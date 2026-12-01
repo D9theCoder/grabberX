@@ -4,29 +4,24 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AdvancedFields } from "@/components/advanced-fields";
 import { Disclosure } from "@/components/ui/disclosure";
-import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { TextField } from "@/components/ui/text-field";
 import { formatBytes, formatCount, formatRelative, truncateMiddle } from "@/lib/format";
-import { LAYOUT_LABELS, detectedLayoutOf, layoutPathPreview, layoutSummary } from "@/lib/form-helpers";
-import type { DatePreset, LayoutKind } from "@/lib/form-helpers";
+import type { DatePreset } from "@/lib/form-helpers";
 import { SITES, siteDef } from "@/lib/sites";
 import type { AccountHint, Advanced, JobSpec, Media, SiteId } from "@/lib/spec";
 
-const LAYOUT_ORDER: LayoutKind[] = ["byType", "byTypeYear", "byMonth", "flat", "custom"];
 const MEDIA_HINT: Record<Media, string> = {
   images: "jpg, jpeg, png, webp.",
   videos: "mp4, webm, mov, m4v.",
   all: "Images first, then videos.",
 };
-const TEMPLATE_TOKENS = ["{date:%Y}", "{tweet_id}", "{num}", "{extension}", "{author[name]}"];
 
 interface RunFormProps {
   spec: JobSpec;
   accountInput: string;
   accountError?: string;
   hint: AccountHint | null;
-  folderName: string;
   onSite: (site: SiteId) => void;
   onAccountInput: (raw: string) => void;
   onMedia: (media: Media) => void;
@@ -34,9 +29,6 @@ interface RunFormProps {
   dateError?: string;
   onDatePreset: (preset: DatePreset) => void;
   onDates: (patch: { dateFrom?: string; dateTo?: string }) => void;
-  onLayoutKind: (kind: LayoutKind) => void;
-  templateText: string;
-  onTemplateText: (text: string) => void;
   onAdvanced: (patch: Partial<Advanced>) => void;
   cookiesDefault: Advanced["cookies"];
   folderOverride: string;
@@ -60,7 +52,7 @@ interface RunFormProps {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     // Between 1024 and 1280 px the command panel takes 400 px beside the form, so the heading moves above its
-    // controls there; a side column would leave the site and folder pickers too narrow for one row.
+    // controls there; a side column would leave the site picker too narrow for one row.
     <section className="grid gap-x-4 gap-y-2 border-t border-line py-4 sm:grid-cols-[88px_minmax(0,1fr)] lg:grid-cols-1 xl:grid-cols-[88px_minmax(0,1fr)]">
       <h2 className="m-0 text-label font-semibold sm:pt-2.5 lg:pt-0 xl:pt-2.5">{title}</h2>
       <div className="flex min-w-0 flex-col gap-2.5">{children}</div>
@@ -114,10 +106,6 @@ export function RunForm(props: RunFormProps) {
   const site = siteDef(spec.site);
   const isUrl = spec.site === "url";
   const accountHint = hintText(props.hint, props.linkRuns ?? true);
-  const layoutMismatch =
-    props.hint?.kind === "exists" &&
-    props.hint.layout !== "unknown" &&
-    props.hint.layout !== detectedLayoutOf(spec.layout);
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -203,61 +191,6 @@ export function RunForm(props: RunFormProps) {
               onChange={(event) => props.onDates({ dateFrom: spec.dateFrom, dateTo: event.target.value || undefined })}
             />
           </div>
-        ) : null}
-      </Section>
-
-      <Section title="Folders">
-        <Segmented
-          label="Folder layout"
-          columns={3}
-          value={spec.layout.kind}
-          onChange={(value) => props.onLayoutKind(value as LayoutKind)}
-          options={LAYOUT_ORDER.map((kind) => ({
-            value: kind,
-            label: LAYOUT_LABELS[kind],
-            title: kind === "custom" ? `${props.folderName}/<your template>/` : layoutSummary({ kind }, props.folderName),
-          }))}
-        />
-        {spec.layout.kind === "custom" ? (
-          <div className="flex flex-col gap-2">
-            <TextField
-              label="Template"
-              mono
-              value={props.templateText}
-              placeholder="{date:%Y}/{tweet_id}"
-              hint="Folders inside the account folder, separated by /."
-              onChange={(event) => props.onTemplateText(event.target.value)}
-            />
-            <div className="flex flex-wrap gap-1.5" aria-label="Template keys">
-              {TEMPLATE_TOKENS.map((token) => (
-                <button
-                  key={token}
-                  type="button"
-                  onClick={() =>
-                    props.onTemplateText(props.templateText ? `${props.templateText}/${token}` : token)
-                  }
-                  className="h-8 rounded-sm border border-line-strong px-2 font-mono text-small text-ink-2 hover:border-ink-2 hover:text-ink"
-                >
-                  {token}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-small text-ink-2">Example file</span>
-          <span
-            className="min-w-0 truncate font-mono text-code text-ink"
-            title={layoutPathPreview(spec.layout, props.folderName, "image")}
-          >
-            {truncateMiddle(layoutPathPreview(spec.layout, props.folderName, "image"), 56)}
-          </span>
-        </div>
-        {layoutMismatch ? (
-          <Notice tone="warning">
-            Existing files use a different layout. They won&apos;t be moved. New files go to the new layout, and
-            nothing is downloaded twice.
-          </Notice>
         ) : null}
       </Section>
 

@@ -14,8 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
 import { parallelBlock } from "@/lib/command";
-import { changedAdvancedKeys, datePresetRange, templateToSegments } from "@/lib/form-helpers";
-import type { DatePreset, LayoutKind } from "@/lib/form-helpers";
+import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
+import type { DatePreset } from "@/lib/form-helpers";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@/lib/sites";
 import { createDefaultSpec } from "@/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
@@ -24,18 +24,13 @@ import { parseXPostUrl } from "@/lib/x-url";
 // Same values as the desktop Run screen, so a run started from the phone behaves like one started at the PC.
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
-const DEFAULT_TEMPLATE = "{date:%Y}";
 
-export type MobileRunDefaults = Pick<Settings, "defaultMedia" | "defaultLayout" | "cookies">;
+export type MobileRunDefaults = Pick<Settings, "defaultMedia" | "cookies">;
 
 interface MobileDownloadClientProps {
   defaults: MobileRunDefaults;
   initialSite?: SiteId;
   initialAccount?: string;
-}
-
-function layoutFor(kind: LayoutKind, templateText: string): Layout {
-  return kind === "custom" ? { kind, template: templateToSegments(templateText) } : { kind };
 }
 
 function xPostOf(raw: string) {
@@ -59,9 +54,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   );
   const [onlyPost, setOnlyPost] = useState(true);
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
-  const [templateText, setTemplateText] = useState(
-    defaults.defaultLayout.kind === "custom" ? defaults.defaultLayout.template.join("/") : DEFAULT_TEMPLATE,
-  );
   const [folderOverride, setFolderOverride] = useState("");
   const [caughtUpChoice, setCaughtUpChoice] = useState<boolean | null>(null);
   const [remoteHint, setRemoteHint] = useState<{ key: string; hint: AccountHint } | null>(null);
@@ -107,12 +99,14 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   const defaultCaughtUp = hint?.kind === "exists";
   const caughtUp = caughtUpChoice ?? defaultCaughtUp;
 
-  const parallelReason = parallelBlock({ ...spec, account });
+  const layout: Layout = hint && "resolvedLayout" in hint ? hint.resolvedLayout : { kind: "byType" };
+  const parallelReason = parallelBlock({ ...spec, account, layout });
   const parallel = parallelReason === null ? spec.advanced.parallel : undefined;
 
   const effectiveSpec: JobSpec = {
     ...spec,
     account,
+    layout,
     ...(singlePost && postId ? { postId } : {}),
     folder: folderError ? undefined : folderTrimmed || undefined,
     advanced: {
@@ -129,7 +123,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
     datePreset === "custom" && spec.dateFrom && spec.dateTo && spec.dateFrom > spec.dateTo
       ? "Start date is after end date."
       : undefined;
-  const emptyTemplate = spec.layout.kind === "custom" && spec.layout.template.length === 0;
 
   let reason: string | null = null;
   if (loaded && !canDownload) reason = 'Turn on "Can start downloads" for this phone in Settings on the PC.';
@@ -138,7 +131,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   else if (hint?.kind === "reserved") reason = "Choose a different folder name in Advanced → Folder name";
   else if (folderError) reason = "Fix the folder name first";
   else if (dateError) reason = dateError;
-  else if (emptyTemplate) reason = "Enter a folder template first";
 
   const advancedChanged =
     changedAdvancedKeys({ ...spec.advanced, parallel }, defaults.cookies).length +
@@ -170,15 +162,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   function onDatePreset(preset: DatePreset) {
     setDatePreset(preset);
     if (preset !== "custom") patchSpec({ dateFrom: undefined, dateTo: undefined, ...datePresetRange(preset, new Date()) });
-  }
-
-  function onLayoutKind(kind: LayoutKind) {
-    patchSpec({ layout: layoutFor(kind, templateText) });
-  }
-
-  function onTemplateText(text: string) {
-    setTemplateText(text);
-    if (spec.layout.kind === "custom") patchSpec({ layout: layoutFor("custom", text) });
   }
 
   async function submit(simulate: boolean) {
@@ -223,7 +206,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
           accountInput={accountInput}
           accountError={accountError}
           hint={hint}
-          folderName={folderName}
           onSite={onSite}
           onAccountInput={onAccountInput}
           onMedia={(media) => patchSpec({ media })}
@@ -231,9 +213,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
           dateError={dateError}
           onDatePreset={onDatePreset}
           onDates={(dates) => patchSpec(dates)}
-          onLayoutKind={onLayoutKind}
-          templateText={templateText}
-          onTemplateText={onTemplateText}
           onAdvanced={(patch: Partial<Advanced>) => patchSpec({ advanced: { ...spec.advanced, ...patch } })}
           cookiesDefault={defaults.cookies}
           folderOverride={folderOverride}

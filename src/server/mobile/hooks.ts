@@ -44,7 +44,7 @@ import { getOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
-import { accountHintInput, prepareRunSpec } from "@/server/run-request";
+import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
@@ -301,10 +301,9 @@ async function onDownloadStart(req: IncomingMessage, res: ServerResponse): Promi
     return json(res, 500, { ok: false, error: "The download couldn't be started." });
   }
 
-  const validated = prepareRunSpec(specInput);
-  if (!validated.ok) return json(res, 400, { ok: false, error: validated.error });
-
   try {
+    const validated = await prepareNewRunSpec(specInput);
+    if (!validated.ok) return json(res, 400, { ok: false, error: validated.error });
     const run = await runQueue.enqueue(validated.spec, { remote: true });
     const position = runQueue.queuePosition(run.id);
     return json(res, 200, { ok: true, runId: run.id, position, run: summarizeMobileRun(run, position) });

@@ -199,11 +199,25 @@ test.describe("mobile gallery", () => {
       const startBox = await tiles.nth(0).boundingBox();
       const endBox = await tiles.nth(2).boundingBox();
       expect(startBox && endBox).toBeTruthy();
+      const center = (box: { x: number; y: number; width: number; height: number }) => ({
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        id: 1,
+      });
+      // A press shorter than the hold is a tap: it opens the viewer and selects nothing.
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center(startBox!)] });
+      await mobile.waitForTimeout(250);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(viewer).toContainText("1 / 5");
+      await mobile.goBack();
+      await expect(viewer).toHaveCount(0);
+      await expect(mobile.getByRole("toolbar", { name: "Selection" })).toHaveCount(0);
+
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchStart",
         touchPoints: [{ x: startBox!.x + startBox!.width / 2, y: startBox!.y + startBox!.height / 2, id: 1 }],
       });
-      await mobile.waitForTimeout(480);
+      await mobile.waitForTimeout(650);
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
         touchPoints: [{ x: endBox!.x + endBox!.width / 2, y: endBox!.y + endBox!.height / 2, id: 1 }],
@@ -239,6 +253,37 @@ test.describe("mobile gallery", () => {
       await expect(bar).toContainText("5 files selected");
       await bar.getByRole("button", { name: "Clear", exact: true }).click();
       await expect(bar).toContainText("Nothing selected");
+
+      // In select mode a sideways slide selects at once, with no hold.
+      const swipe = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+        for (let step = 1; step <= 8; step++) {
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: from.x + ((to.x - from.x) * step) / 8, y: from.y + ((to.y - from.y) * step) / 8, id: 1 }],
+          });
+        }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await swipe(center((await tiles.nth(0).boundingBox())!), center((await tiles.nth(1).boundingBox())!));
+      await expect(bar).toContainText("2 files selected");
+      await expect(tiles.nth(0)).toHaveAttribute("aria-pressed", "true");
+      await expect(tiles.nth(1)).toHaveAttribute("aria-pressed", "true");
+      await bar.getByRole("button", { name: "Clear", exact: true }).click();
+      await expect(bar).toContainText("Nothing selected");
+
+      // A vertical swipe in select mode scrolls and selects nothing. Five tiles only overflow a short screen.
+      await mobile.setViewportSize({ width: 412, height: 420 });
+      await expect.poll(() => mobile.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(50);
+      await tiles.nth(0).evaluate((element) => element.scrollIntoView({ block: "center" }));
+      const scrolled = await mobile.evaluate(() => window.scrollY);
+      const swipeStart = center((await tiles.nth(0).boundingBox())!);
+      await swipe(swipeStart, { x: swipeStart.x, y: swipeStart.y - 150 });
+      await expect.poll(() => mobile.evaluate(() => window.scrollY)).toBeGreaterThan(scrolled);
+      await expect(bar).toContainText("Nothing selected");
+      await mobile.setViewportSize({ width: 412, height: 915 });
+      await mobile.evaluate(() => window.scrollTo(0, 0));
+
       await tiles.nth(2).click();
       await tiles.nth(3).click();
       await expect(bar).toContainText("2 files selected");

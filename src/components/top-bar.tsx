@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { GearIcon, MoonIcon, SunIcon } from "@/components/icons";
+import { isLibraryPath } from "@/components/page-frame";
 import { TaskBubble } from "@/components/task-bubble";
 import { cn } from "@/lib/cn";
 import { useTheme } from "@/lib/theme";
@@ -47,7 +48,10 @@ export function TopBar() {
     <header className="border-b border-line">
       <nav
         aria-label="Main"
-        className="mx-auto flex h-14 w-full max-w-[1120px] items-stretch gap-3 px-4 sm:gap-6 sm:px-8"
+        className={cn(
+          "flex h-14 w-full items-stretch gap-3 px-4 sm:gap-6",
+          isLibraryPath(pathname) ? "sm:px-5" : "mx-auto max-w-[1120px] sm:px-8",
+        )}
       >
         <Link href="/" className="flex items-center font-mono text-code font-normal text-ink">
           grabberX

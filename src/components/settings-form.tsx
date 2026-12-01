@@ -17,7 +17,6 @@ import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
-import { LAYOUT_LABELS } from "@/lib/form-helpers";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { useShell } from "@/lib/shell";
@@ -31,7 +30,6 @@ type FieldKey =
   | "cookies"
   | "profile"
   | "defaultMedia"
-  | "defaultLayout"
   | "historyRetention"
   | "concurrency"
   | "closeToTray";
@@ -286,22 +284,6 @@ export function SettingsForm({
             ]}
           />
           {saved === "defaultMedia" ? <span className="text-small"><Saved /></span> : null}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Folder layout</span>
-          <Segmented
-            label="Default folder layout"
-            size="sm"
-            value={settings.defaultLayout.kind}
-            onChange={(kind) =>
-              save("defaultLayout", { defaultLayout: { kind } as Settings["defaultLayout"] })
-            }
-            options={(["byType", "byTypeYear", "byMonth", "flat"] as const).map((kind) => ({
-              value: kind,
-              label: LAYOUT_LABELS[kind],
-            }))}
-          />
-          {saved === "defaultLayout" ? <span className="text-small"><Saved /></span> : null}
         </div>
       </Group>
 

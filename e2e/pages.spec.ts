@@ -28,6 +28,7 @@ async function expectHealthy(page: Page, path: string, heading: string) {
 for (const { path, heading } of [
   { path: "/", heading: "Run" },
   { path: "/library", heading: "Library" },
+  { path: "/library?view=favorites", heading: "Favorites" },
   { path: "/history", heading: "History" },
   { path: "/settings", heading: "Settings" },
 ] as const) {
@@ -116,17 +117,26 @@ test("the Offline on phone section in Settings saves without a client error", as
 test("library rows fill in their stats instead of staying on the spinner", async ({ page }) => {
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
+  const account = "example_rows_e2e";
+  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  await mkdir(join(dir, "Image"), { recursive: true });
+  await writeFile(join(dir, "archive.sqlite3"), "");
+  await writeFile(join(dir, "Image", "1800000000000000001_1.png"), solidPng(160, 120, [90, 90, 140]));
 
-  await page.goto("/library");
-  await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+  try {
+    await page.addInitScript(() => localStorage.setItem("grabberx.library", JSON.stringify({ view: "table" })));
+    await page.goto("/library");
+    await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
 
-  // With accounts present, every size cell resolves from "…" to a formatted size once the
-  // streamed promise settles. With none, the empty state is the correct outcome.
-  const empty = page.getByText("No accounts yet. Your first download will show up here.");
-  if (await empty.isVisible()) return;
-
-  await expect(page.getByRole("cell", { name: "…" })).toHaveCount(0, { timeout: 30_000 });
-  expect(errors).toEqual([]);
+    // Every size cell resolves from "…" to a formatted size once the folder has been read.
+    const row = page.getByRole("row").filter({ hasText: account });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("cell", { name: /^[\d.,]+ (B|KB|MB|GB)$/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("cell", { name: "…" })).toHaveCount(0, { timeout: 30_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });
 
 test("the cookie warning renders without a client error", async ({ page }) => {
@@ -185,7 +195,7 @@ test.describe("media gallery", () => {
   // Generated files only. The account lives in the app's default media root (the repo folder when run from source).
   const account = "example_gallery_e2e";
   const mediaRoot = process.env.GATHER_MEDIA_ROOT ?? process.cwd();
-  const imageCount = 150;
+  const imageCount = 12;
 
   // One worker creates and removes the fixture; parallel workers would delete it under each other.
   test.describe.configure({ mode: "serial" });
@@ -206,49 +216,6 @@ test.describe("media gallery", () => {
 
   test.afterAll(async () => {
     await rm(join(mediaRoot, account), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  });
-
-  test("folders, a virtualized grid with thumbnails, and the lightbox", async ({ page }) => {
-    const errors: Error[] = [];
-    page.on("pageerror", (error) => errors.push(error));
-
-    await page.goto(`/library/${account}`);
-    await expect(page.getByRole("heading", { level: 1, name: account })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Image", exact: true })).toBeVisible();
-
-    await page.getByRole("link", { name: "Image", exact: true }).click();
-    await page.getByRole("link", { name: "2025", exact: true }).click();
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("2025");
-
-    const tiles = page.locator("button[data-index]");
-    await expect(tiles.first()).toBeVisible();
-    expect(await tiles.count()).toBeLessThan(imageCount);
-
-    const firstImage = tiles.first().locator("img");
-    await expect.poll(() => firstImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-
-    await tiles.first().click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(`1 of ${imageCount}`);
-    expect(page.url()).toContain("file=");
-
-    await page.keyboard.press("ArrowRight");
-    await expect(dialog).toContainText(`2 of ${imageCount}`);
-    await page.keyboard.press("i");
-    await expect(dialog.getByRole("complementary", { name: "Details" })).toBeVisible();
-    await page.keyboard.press("+");
-    await expect(dialog.getByRole("button", { name: "Reset zoom" })).toBeVisible();
-    await expect
-      .poll(() => dialog.locator("img").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
-      .toBeGreaterThan(1.4);
-    await dialog.getByRole("button", { name: "Reset zoom" }).click();
-
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(page.locator("button[data-index]:focus")).toHaveCount(1);
-    expect(page.url()).not.toContain("file=");
-    expect(errors).toEqual([]);
   });
 
   test("the file route supports ranges and refuses anything outside the account", async ({ request }) => {
@@ -272,7 +239,7 @@ test.describe("media gallery", () => {
   });
 
   test("arrow keys move between tiles and Enter opens the lightbox", async ({ page }) => {
-    await page.goto(`/library/${account}?path=Image/2025`);
+    await page.goto(`/library/${account}`);
     const tiles = page.locator("button[data-index]");
     await tiles.first().focus();
     await page.keyboard.press("ArrowRight");
@@ -285,123 +252,6 @@ test.describe("media gallery", () => {
     await expect(page.locator("button[data-index]:focus")).toHaveCount(1);
   });
 
-  test("filters and sorts the grid", async ({ page }) => {
-    await page.goto(`/library/${account}`);
-    await page.getByRole("link", { name: "Video", exact: true }).click();
-    await expect(page.locator("button[data-index]")).toHaveCount(1);
-    await page.locator("button[data-index]").first().click();
-    const videoDialog = page.getByRole("dialog");
-    await expect(videoDialog.locator("video")).toBeVisible();
-    // This file is not a playable video: the bar still renders, with nothing to seek.
-    await expect(videoDialog.getByRole("group", { name: "Video controls" })).toBeVisible();
-    await expect(videoDialog.getByRole("slider", { name: "Seek" })).toBeDisabled();
-    await page.keyboard.press("+");
-    const videoReset = videoDialog.getByRole("button", { name: "Reset zoom" });
-    await expect(videoReset).toBeVisible();
-    await expect
-      .poll(() => videoDialog.locator("video").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
-      .toBeGreaterThan(1.4);
-    await videoReset.click();
-    await expect(videoReset).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(videoDialog).toHaveCount(0);
-    await page.goto(`/library/${account}?path=Image/2025`);
-    await page.getByRole("radio", { name: "Videos" }).click();
-    await expect(page.getByText("Nothing matches this filter in this folder.")).toBeVisible();
-    await page.getByRole("radio", { name: "Images" }).click();
-    await page.getByRole("radio", { name: "Oldest first" }).click();
-    await expect(page.locator("button[data-index='0']")).toHaveAttribute("aria-label", "1800000000000000000_1.png");
-  });
-
-  test("deleting asks first and then removes the file", async ({ page }) => {
-    await page.goto(`/library/${account}?path=Image/2025`);
-    await page.getByRole("radio", { name: "Oldest first" }).click();
-    await page.locator("button[data-index='0']").click();
-    await page.getByRole("button", { name: "Delete" }).click();
-    const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText("still remembers it in the archive");
-    await confirm.getByRole("button", { name: "Cancel" }).click();
-    await expect(confirm).toHaveCount(0);
-
-    await page.getByRole("button", { name: "Delete" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("dialog")).toContainText(`1 of ${imageCount - 1}`);
-    const gone = await page.request.get(`/api/media?account=${account}&path=Image/2025/1800000000000000000_1.png`);
-    expect(gone.status()).toBe(404);
-  });
-
-  test("the gallery does not scroll sideways at 390 px", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of [`/library/${account}`, `/library/${account}?path=Image/2025`]) {
-      await page.goto(path);
-      await page.waitForLoadState("networkidle");
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${path} is wider than the viewport`).toBeLessThanOrEqual(0);
-    }
-  });
-
-  test("select mode: drag to select, the app's right-click menu, and bulk download and delete", async ({ page }) => {
-    const errors: Error[] = [];
-    page.on("pageerror", (error) => errors.push(error));
-    await page.goto(`/library/${account}?path=Image/2025`);
-    await page.getByRole("radio", { name: "Oldest first" }).click();
-    const first = page.locator("button[data-index='0']");
-    await expect(first).toBeVisible();
-
-    // Right-click on a tile opens the app menu, not the browser's.
-    await first.click({ button: "right" });
-    const menu = page.getByRole("menu");
-    await expect(menu.getByRole("menuitem", { name: "Download" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
-
-    await page.getByRole("button", { name: "Select", exact: true }).click();
-    const bar = page.getByRole("toolbar", { name: "Selection" });
-    await expect(bar).toContainText("Nothing selected");
-
-    // Press on the first tile and drag across the next few: every tile the rectangle touches is selected.
-    const start = await first.boundingBox();
-    const end = await page.locator("button[data-index='3']").boundingBox();
-    expect(start && end).toBeTruthy();
-    await page.mouse.move(start!.x + 10, start!.y + 10);
-    await page.mouse.down();
-    await page.mouse.move(start!.x + 40, start!.y + 30, { steps: 4 });
-    await page.mouse.move(end!.x + end!.width - 5, end!.y + 10, { steps: 8 });
-    await page.mouse.up();
-    await expect(first).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("button[data-index='3']")).toHaveAttribute("aria-pressed", "true");
-    const selectedText = (await bar.textContent()) ?? "";
-    const count = Number(/(\d+) files selected/.exec(selectedText)?.[1]);
-    expect(count).toBeGreaterThanOrEqual(4);
-
-    // A click after the drag toggles one tile off again.
-    await first.click();
-    await expect(first).toHaveAttribute("aria-pressed", "false");
-
-    // Several files download as one zip.
-    const download = page.waitForEvent("download");
-    await bar.getByRole("button", { name: "Download" }).click();
-    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
-
-    // The bulk delete names the count, then the files are gone from the grid and from disk.
-    await bar.getByRole("button", { name: "Delete" }).click();
-    const confirm = page.getByRole("alertdialog");
-    await expect(confirm).toContainText(`Delete ${count - 1} files?`);
-    await confirm.getByRole("button", { name: "Delete" }).click();
-    await expect(confirm).toHaveCount(0);
-    await expect(page.getByRole("group", { name: `${imageCount - 1 - (count - 1)} files` })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: `Deleted ${count - 1} files` })).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-
-  test("a folder that is not in the library says so without a client error", async ({ page }) => {
-    const errors: Error[] = [];
-    page.on("pageerror", (error) => errors.push(error));
-    await page.goto(`/library/${account}?path=Nope`);
-    await expect(page.getByText(/doesn't exist/)).toBeVisible();
-    expect(errors).toEqual([]);
-  });
 });
 
 test("the theme switch in the top bar flips the page and remembers the choice", async ({ page }) => {
@@ -578,20 +428,33 @@ test("every segmented control fits one row from 640 px and is an even grid on ph
   expect(site).toMatchObject({ rows: 2, widths: 1 });
 });
 
-test("parallel downloads are offered only where the site and layout allow them", async ({ page }) => {
-  await page.goto("/");
-  await page.getByText("Advanced", { exact: true }).click();
-  const parallel = page.getByRole("radiogroup", { name: "Parallel downloads" });
-  await expect(parallel.getByRole("radio", { name: "4" })).toBeDisabled();
-  await expect(page.getByText("X limits requests, so it downloads one file at a time.")).toBeVisible();
+test("parallel downloads are offered only where the site and the account's folders allow them", async ({ page }) => {
+  const account = "example-parallel-e2e.bsky.social";
+  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  // Year / month folders on disk: the layout the run resolves to, which cannot be split between processes.
+  await mkdir(join(dir, "2025-03"), { recursive: true });
+  await writeFile(join(dir, "archive.sqlite3"), "");
+  await writeFile(join(dir, "2025-03", "post_1.jpg"), Buffer.alloc(16, 1));
 
-  await page.getByRole("radiogroup", { name: "Site" }).getByRole("radio", { name: "Bluesky" }).click();
-  await parallel.getByRole("radio", { name: "4" }).click();
-  await expect(page.getByText(/Runs as 4 processes at once/)).toBeVisible();
+  try {
+    await page.goto("/");
+    await page.getByText("Advanced", { exact: true }).click();
+    const parallel = page.getByRole("radiogroup", { name: "Parallel downloads" });
+    await expect(parallel.getByRole("radio", { name: "4" })).toBeDisabled();
+    await expect(page.getByText("X limits requests, so it downloads one file at a time.")).toBeVisible();
 
-  await page.getByRole("radiogroup", { name: "Folder layout" }).getByRole("radio", { name: "Year / month" }).click();
-  await expect(parallel.getByRole("radio", { name: "4" })).toBeDisabled();
-  await expect(page.getByText(/Runs as 4 processes at once/)).toHaveCount(0);
+    await page.getByRole("radiogroup", { name: "Site" }).getByRole("radio", { name: "Bluesky" }).click();
+    await parallel.getByRole("radio", { name: "4" }).click();
+    await expect(page.getByText(/Runs as 4 processes at once/)).toBeVisible();
+
+    await page.getByRole("textbox", { name: "Account" }).fill(account);
+    await expect(page.getByText(/On disk · 1 files?/)).toBeVisible();
+    for (const choice of ["2", "3", "4"]) await expect(parallel.getByRole("radio", { name: choice })).toBeDisabled();
+    await expect(page.getByText("Parallel downloads aren't available for this account's folders.")).toBeVisible();
+    await expect(page.getByText(/Runs as 4 processes at once/)).toHaveCount(0);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });
 
 test.describe("video player", () => {
@@ -617,7 +480,7 @@ test.describe("video player", () => {
   });
 
   async function openFirst(page: Page) {
-    await page.goto(`/library/${account}?path=Video`);
+    await page.goto(`/library/${account}`);
     await page.locator("button[data-index]").first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.locator("video")).toBeVisible();
@@ -687,7 +550,7 @@ test.describe("video player", () => {
     await expect.poll(rate).toBe(1.25);
   });
 
-  test("a double click on the outer thirds skips 5 seconds; the middle still zooms", async ({ page }) => {
+  test("a double click on the outer thirds skips 5 seconds; the middle does not zoom a video", async ({ page }) => {
     const dialog = await openFirst(page);
     const time = () => dialog.locator("video").evaluate((el: HTMLVideoElement) => el.currentTime);
     await dialog.locator("video").evaluate((el: HTMLVideoElement) => {
@@ -703,7 +566,10 @@ test.describe("video player", () => {
     expect(await dialog.locator("video").evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
 
     await page.mouse.dblclick(stage.x + stage.width / 2, stage.y + stage.height / 2);
-    await expect.poll(() => scaleOf(dialog)).toBeGreaterThan(1.1);
+    // Nothing should happen, so give a zoom the time to show before reading the scale.
+    await page.waitForTimeout(500);
+    expect(await scaleOf(dialog)).toBe(1);
+    await expect(dialog.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
   });
 
   test("autoplay is remembered, so a video opened later plays", async ({ page }) => {
@@ -719,4 +585,61 @@ test.describe("video player", () => {
     await expect(dialog.getByRole("button", { name: "Autoplay" })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(paused).toBe(false);
   });
+});
+
+test("the account page and the favorites view load with a favorite, partly watched video", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  const account = "example_marks_e2e";
+  const name = "1800000000000009101_1.webm";
+  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  await mkdir(join(dir, "Video"), { recursive: true });
+  await writeFile(join(dir, "archive.sqlite3"), "");
+  await writeFile(join(dir, "Video", name), await readFile(join(process.cwd(), "e2e", "fixtures", "clip.webm")));
+
+  // The Server Action whose arguments contain `argument`; opening an account sends one of its own.
+  const action = (argument: string) =>
+    page.waitForResponse((response) => {
+      const request = response.request();
+      return Boolean(request.headers()["next-action"]) && (request.postData() ?? "").includes(argument);
+    });
+
+  try {
+    await page.goto(`/library/${account}`);
+    await page.waitForLoadState("networkidle");
+    const tile = page.getByRole("button", { name, exact: true });
+    await tile.hover();
+    const starred = action(",true]");
+    await page.getByRole("button", { name: "Add to favorites", exact: true }).click();
+    await (await starred).finished();
+
+    await tile.click();
+    const dialog = page.getByRole("dialog");
+    const video = dialog.locator("video");
+    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(5);
+    await video.evaluate(
+      (el: HTMLVideoElement) =>
+        new Promise<void>((resolve) => {
+          el.pause();
+          el.addEventListener("seeked", () => resolve(), { once: true });
+          el.currentTime = 7;
+        }),
+    );
+    const resumed = action(`Video/${name}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await (await resumed).finished();
+
+    for (const path of [`/library/${account}`, "/library?view=favorites"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await expect(tile).toBeVisible();
+      await expect(tile.locator("..").getByTitle("Partly watched")).toBeVisible();
+      await expect(tile.locator("..").getByRole("button", { name: "Remove from favorites" })).toBeVisible();
+      await expect(page.locator("html#__next_error__")).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });

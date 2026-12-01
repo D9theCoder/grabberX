@@ -1,7 +1,9 @@
 "use server";
 
 import { stat } from "node:fs/promises";
+import { FILE_BATCH } from "@/lib/gallery";
 import { isPackaged } from "@/server/env";
+import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
 import { deleteMediaFile, MediaPathError, statMediaFile } from "@/server/media";
 
@@ -47,10 +49,12 @@ export async function deleteFile(account: string, path: string, trashed: boolean
       await deleteMediaFile(account, path);
     }
     invalidateAccountStats(account);
+    await forgetFile(account, path).catch(() => {});
     return { ok: true };
   } catch (error) {
     if (trashed && error instanceof MediaPathError && error.status === 404) {
       invalidateAccountStats(account);
+      await forgetFile(account, path).catch(() => {});
       return { ok: true };
     }
     console.error("grabberX: could not delete a media file.", error);
@@ -60,15 +64,13 @@ export async function deleteFile(account: string, path: string, trashed: boolean
 
 export type PathsResult = { ok: true; paths: Record<string, string>; recycle: boolean } | { ok: false; error: string };
 
-const BULK_MAX = 5000;
-
 function joinPath(folder: string, name: string): string {
   return folder === "" ? name : `${folder}/${name}`;
 }
 
 /** Absolute paths for a selection, for the shell (Recycle Bin, Show in folder). Unknown names are left out. */
 export async function getFilePaths(account: string, folder: string, names: string[]): Promise<PathsResult> {
-  if (names.length > BULK_MAX) return { ok: false, error: "That is too many files at once." };
+  if (names.length > FILE_BATCH) return { ok: false, error: "That is too many files at once." };
   const paths: Record<string, string> = {};
   for (const name of names) {
     try {
@@ -92,7 +94,7 @@ export async function deleteFiles(
   names: string[],
   trashed: string[],
 ): Promise<BulkDeleteResult> {
-  if (names.length > BULK_MAX) return { ok: false, error: "That is too many files at once." };
+  if (names.length > FILE_BATCH) return { ok: false, error: "That is too many files at once." };
   const wasTrashed = new Set(trashed);
   const deleted: string[] = [];
   const failed: string[] = [];

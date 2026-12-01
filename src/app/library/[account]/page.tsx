@@ -1,20 +1,47 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import Link from "next/link";
 import { Breadcrumb } from "@/components/gallery/breadcrumb";
 import { Gallery } from "@/components/gallery/gallery";
-import type { FolderListing } from "@/components/gallery/types";
-import type { SiteId } from "@/lib/spec";
-import { runsForFolder } from "@/lib/update-spec";
-import { listFolder, MediaPathError, resolveMediaPath } from "@/server/media";
-import { knownMeta } from "@/server/media-index";
-import type { FolderMeta } from "@/server/media-index";
-import { getSettings, listRuns } from "@/server/store";
+import { LiveRefresh } from "@/components/live-refresh";
+import { formatBytes, formatCount, formatRelative } from "@/lib/format";
+import { siteDef } from "@/lib/sites";
+import { enrichLibraryEntry } from "@/lib/update-spec";
+import { knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
+import { accountSite, getAccountMarks } from "@/server/gallery-state";
+import { MediaPathError, resolveMediaPath } from "@/server/media";
+import { runQueue } from "@/server/run-queue";
 import { requireSetup } from "@/server/setup";
+import { getSettings, listRuns } from "@/server/store";
 import { ZIP_MAX_BYTES, ZIP_MAX_FILES } from "@/server/zip";
+import { HeaderActions } from "./header-actions";
 
 export const dynamic = "force-dynamic";
 
+const NO_ACCOUNT = "That account doesn't exist.";
+
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+async function loadAccount(account: string) {
+  const settings = await getSettings();
+  const { full } = await resolveMediaPath(settings.mediaRoot, account, "");
+  const [items, marks, runs, archive] = await Promise.all([
+    // The page refreshes every two seconds during a run; re-reading a big account that often is too much.
+    listAccountMedia(account, true),
+    getAccountMarks(account),
+    listRuns(Number.MAX_SAFE_INTEGER),
+    stat(join(full, "archive.sqlite3")).catch(() => null),
+  ]);
+  const entry = enrichLibraryEntry(
+    { folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() },
+    runs,
+  );
+  // Only what the on-disk index already has: no file is opened here, so the page renders at once.
+  const meta = await knownAccountMeta(account, items);
+  const site = await accountSite(account, entry.site);
+  return { items, marks, meta, site, lastRunAt: entry.lastRunAt };
 }
 
 export default async function AccountGalleryPage({ params, searchParams }: PageProps<"/library/[account]">) {
@@ -22,61 +49,61 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
   const { account: rawAccount } = await params;
   const query = await searchParams;
   const account = decodeURIComponent(rawAccount);
-  const path = first(query.path).replace(/\/+$/, "");
   const file = first(query.file);
 
-  let listing: FolderListing | null = null;
-  let meta: FolderMeta | null = null;
-  let site: SiteId | undefined;
+  let data: Awaited<ReturnType<typeof loadAccount>> | null = null;
   let problem = "";
   try {
-    const [folderListing, settings, runs] = await Promise.all([
-      listFolder(account, path),
-      getSettings(),
-      listRuns(200),
-    ]);
-    listing = folderListing;
-    // Only what the on-disk index already has: no file is opened here, so the page renders at once.
-    const { full } = await resolveMediaPath(settings.mediaRoot, account, path);
-    meta = await knownMeta(full, listing.files);
-    const history = runsForFolder(account, runs);
-    site = (history.find((run) => !run.spec.simulate) ?? history[0])?.spec.site;
+    data = await loadAccount(account);
   } catch (error) {
-    problem = error instanceof MediaPathError ? error.message : "That folder couldn't be read.";
-    if (!(error instanceof MediaPathError)) console.error("grabberX: could not list a library folder.", error);
+    problem = error instanceof MediaPathError ? NO_ACCOUNT : "That account couldn't be read.";
+    if (!(error instanceof MediaPathError)) console.error("grabberX: could not list a library account.", error);
   }
 
-  const segments = path === "" ? [] : path.split("/");
-  const crumbs = [
-    { label: "Library", href: "/library" },
-    { label: account, href: `/library/${encodeURIComponent(account)}` },
-    ...segments.map((segment, index) => ({
-      label: segment,
-      href: `/library/${encodeURIComponent(account)}?path=${encodeURIComponent(segments.slice(0, index + 1).join("/"))}`,
-    })),
-  ];
+  const activeRun = runQueue.findActive(account);
+  const now = Date.now();
+  const bytes = data?.items.reduce((sum, item) => sum + item.size, 0) ?? 0;
+  const updated = data?.lastRunAt ? formatRelative(data.lastRunAt, new Date(now)) : "";
 
   return (
-    <main className="flex flex-col gap-6 pt-8 pb-16">
-      <div className="flex flex-col gap-3">
-        <Breadcrumb items={crumbs} />
-        <h1 className="m-0 font-mono text-display font-normal">{segments.at(-1) ?? account}</h1>
+    <main>
+      <LiveRefresh active={activeRun !== undefined} />
+      <div className="flex flex-col gap-2 px-4 pt-5 pb-4 sm:px-6">
+        <Breadcrumb
+          items={[
+            { label: "Library", href: "/library" },
+            { label: account, href: `/library/${encodeURIComponent(account)}` },
+          ]}
+        />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="m-0 min-w-0 font-mono text-display font-normal break-all">{account}</h1>
+          {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}
+        </div>
+        {data ? (
+          <p className="m-0 flex flex-wrap gap-x-4 text-small text-ink-2 tabular-nums">
+            {data.site ? <span>{siteDef(data.site).label}</span> : null}
+            <span>
+              {formatCount(data.items.length)} {data.items.length === 1 ? "file" : "files"}
+            </span>
+            <span>{formatBytes(bytes)}</span>
+            {updated ? <span>Updated {updated}</span> : null}
+          </p>
+        ) : null}
       </div>
-      {listing ? (
+      {data ? (
         <Gallery
-          key={`${account}/${path}`}
+          key={account}
           account={account}
-          path={path}
-          site={site}
-          listing={listing}
+          site={data.site}
+          items={data.items}
+          meta={data.meta}
+          marks={data.marks}
           initialFile={file === "" ? undefined : file}
-          initialDimensions={meta?.dimensions}
-          initialDurations={meta?.durations}
           maxZipFiles={ZIP_MAX_FILES}
           maxZipBytes={ZIP_MAX_BYTES}
         />
       ) : (
-        <p className="text-body text-ink-2">
+        <p className="px-4 text-body text-ink-2 sm:px-6">
           {problem}{" "}
           <Link href="/library" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
             Back to the library

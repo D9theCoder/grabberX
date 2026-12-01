@@ -37,7 +37,8 @@ export class MediaPathError extends Error {
 const FORBIDDEN_SEGMENT_CHARS = /[\\/:*?"<>|%\x00-\x1f\x7f]/;
 
 function isValidSegment(segment: string): boolean {
-  if (segment.length === 0 || segment.length > 200) return false;
+  // 255 is Windows' own limit; TikTok names with a title and a hash run past 200.
+  if (segment.length === 0 || segment.length > 255) return false;
   if (FORBIDDEN_SEGMENT_CHARS.test(segment)) return false;
   if (segment === "." || segment === "..") return false;
   if (segment.endsWith(".") || segment.endsWith(" ")) return false;

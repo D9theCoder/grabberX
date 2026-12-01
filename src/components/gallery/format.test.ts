@@ -33,6 +33,30 @@ describe("post helpers", () => {
     // Without a known site, short numeric IDs (e.g. Pixiv/Fapello) are not decoded as X snowflakes.
     expect(postInfoOf("12345678_1.jpg")).toBeNull();
   });
+
+  it("dates Instagram files from the post id and gives a carousel one id", () => {
+    const single = postInfoOf("2914822265913150732.jpg", "instagram");
+    expect(single).toEqual({ id: "2914822265913150732", date: expect.any(Date) });
+    expect(single!.date!.toISOString().slice(0, 7)).toBe("2022-08");
+    expect(postInfoOf("2914822265913150732_2914822261735468044.jpg", "instagram")).toEqual(single);
+    expect(postInfoOf("2914822265913150732_2914822261735477538.mp4", "instagram")?.id).toBe(single!.id);
+    // History can be pruned; the carousel name is still only Instagram's, and never an X date.
+    expect(postInfoOf("2241380313565249813_2241380311325585395.jpg")?.date?.getUTCFullYear()).toBe(2020);
+  });
+
+  it("dates TikTok files from the video id, with or without a photo number", () => {
+    const video = postInfoOf("7284378509680594218 #cosplay #fyp .mp4", "url");
+    expect(video).toEqual({ id: "7284378509680594218", date: expect.any(Date) });
+    expect(video!.date!.toISOString().slice(0, 7)).toBe("2023-09");
+    expect(postInfoOf("7284378509680594218_02 a title.jpg", "url")?.id).toBe(video!.id);
+    expect(postInfoOf("7284378509680594218 #cosplay .mp4")?.id).toBe(video!.id);
+  });
+
+  it("leaves other link downloads undated", () => {
+    expect(postInfoOf("takomayuyi_304.mp4", "url")).toBeNull();
+    expect(postInfoOf("673849331144470528-e5j0J9da.mp4", "url")).toBeNull();
+    expect(postInfoOf("1234567890123456789 notes.jpg", "url")).toBeNull();
+  });
 });
 
 describe("formatDuration", () => {

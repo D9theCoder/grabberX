@@ -154,7 +154,7 @@ export interface AccountStats {
   bytes: number;
 }
 
-export type DetectedLayout = "byType" | "byTypeYear" | "flat" | "unknown";
+export type DetectedLayout = "byType" | "byTypeYear" | "byMonth" | "flat" | "unknown";
 
 export interface LibraryEntry {
   folder: string;
@@ -181,9 +181,11 @@ export type AccountHint =
       bytes: number;
       lastRunAt?: string;
       layout: DetectedLayout;
+      /** What a new run into this folder will use (DESIGN §5.4). */
+      resolvedLayout: Layout;
     }
-  | { kind: "new"; folder: string }
-  | { kind: "active"; runId: string };
+  | { kind: "new"; folder: string; resolvedLayout: Layout }
+  | { kind: "active"; runId: string; resolvedLayout: Layout };
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -197,12 +199,14 @@ export const DEFAULT_ADVANCED: Advanced = {
   cookies: { browser: "firefox" },
 };
 
-export function createDefaultSpec(settings: Pick<Settings, "defaultMedia" | "defaultLayout" | "cookies">): JobSpec {
+export function createDefaultSpec(
+  settings: Pick<Settings, "defaultMedia" | "cookies"> & Partial<Pick<Settings, "defaultLayout">>,
+): JobSpec {
   return {
     site: "x",
     account: "",
     media: settings.defaultMedia,
-    layout: settings.defaultLayout,
+    layout: { kind: "byType" },
     simulate: false,
     advanced: { ...DEFAULT_ADVANCED, cookies: { ...settings.cookies } },
   };

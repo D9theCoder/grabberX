@@ -21,7 +21,7 @@ export function parallelBlock(spec: Pick<JobSpec, "site" | "layout" | "account">
   const site = (spec.site === "url" ? siteForUrl(spec.account) : null) ?? siteDef(spec.site);
   if (!site.parallel) return `${site.label} limits requests, so it downloads one file at a time.`;
   if (spec.layout.kind !== "byType" && spec.layout.kind !== "flat") {
-    return "Parallel downloads need the By type or Flat layout.";
+    return "Parallel downloads aren't available for this account's folders.";
   }
   return null;
 }

@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { AccountHint, ActionResult, Settings, SiteId } from "@/lib/spec";
+import type { AccountHint, ActionResult, JobSpec, Settings, SiteId } from "@/lib/spec";
 import { classifyCookieCheck } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { folderNameFor, siteDef, validateAccount } from "@/lib/sites";
@@ -14,7 +14,7 @@ import { readArchiveTip } from "@/server/archive";
 import { lastLine, runGalleryDl } from "@/server/gallery-dl";
 import { getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
-import { accountHintInput, prepareRunSpec } from "@/server/run-request";
+import { accountHintInput, prepareNewRunSpec, prepareRunSpec } from "@/server/run-request";
 import { killTreeWindows } from "@/server/runner";
 import { refreshScheduler } from "@/server/scheduler";
 import {
@@ -45,10 +45,18 @@ function settingsError(error: unknown): string {
 export async function startRun(
   input: unknown,
 ): Promise<ActionResult<{ runId: string; position: number }>> {
-  const prepared = prepareRunSpec(input);
+  let prepared: Awaited<ReturnType<typeof prepareNewRunSpec>>;
+  try {
+    prepared = await prepareNewRunSpec(input);
+  } catch (error) {
+    console.error("grabberX: could not prepare the run.", error);
+    return { ok: false, error: "The run couldn't be started." };
+  }
   if (!prepared.ok) return { ok: false, error: prepared.error };
-  const spec = prepared.spec;
+  return queueRun(prepared.spec);
+}
 
+async function queueRun(spec: JobSpec): Promise<ActionResult<{ runId: string; position: number }>> {
   try {
     const run = await runQueue.enqueue(spec);
     revalidatePath("/history");
@@ -320,7 +328,9 @@ export async function runAgain(
       }
     }
   }
-  return startRun(spec);
+  const prepared = prepareRunSpec(spec);
+  if (!prepared.ok) return { ok: false, error: prepared.error };
+  return queueRun(prepared.spec);
 }
 
 /**

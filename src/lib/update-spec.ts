@@ -59,6 +59,15 @@ export function runsForFolder(folder: string, runs: readonly Run[]): Run[] {
 }
 
 /**
+ * The layout a new run into this folder uses: the latest real run's, else what the folder on disk already
+ * looks like, else by type. `Run again` and `Update` repeat a recorded spec and do not come through here.
+ */
+export function resolveLayout(folder: string, runs: readonly Run[], onDisk: Layout | null): Layout {
+  const latest = runsForFolder(folder, runs).find((run) => !run.spec.simulate);
+  return latest?.spec.layout ?? onDisk ?? { kind: "byType" };
+}
+
+/**
  * Enriches a Library folder entry with its latest real run timestamp and whether all contents are
  * currently up to date (latest non-preview run was unbounded, finished `done` with 0 failures, and
  * no run is currently active for the folder).

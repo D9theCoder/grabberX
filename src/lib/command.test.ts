@@ -564,7 +564,9 @@ describe("parallel downloads", () => {
 
   it("refuses sites that limit requests and layouts that create folders mid-run", () => {
     expect(parallelBlock({ site: "x", account: "username", layout: { kind: "byType" } })).toMatch(/limits requests/);
-    expect(parallelBlock({ site: "bluesky", account: "name.bsky.social", layout: { kind: "byTypeYear" } })).toMatch(/By type or Flat/);
+    expect(parallelBlock({ site: "bluesky", account: "name.bsky.social", layout: { kind: "byTypeYear" } })).toBe(
+      "Parallel downloads aren't available for this account's folders.",
+    );
     expect(parallelBlock({ site: "url", account: "https://example.com/gallery", layout: { kind: "flat" } })).toBeNull();
     expect(parallelBlock({ site: "url", account: "https://bsky.app/profile/name", layout: { kind: "flat" } })).toBeNull();
     expect(workerCount(makeSpec({ advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "firefox" }, parallel: 4 } }))).toBe(1);

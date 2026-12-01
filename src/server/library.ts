@@ -5,20 +5,24 @@ import type {
   AccountHint,
   AccountStats,
   DetectedLayout,
+  Layout,
   LibraryEntry,
   SiteId,
 } from "@/lib/spec";
 import { folderNameFor, validateAccount } from "@/lib/sites";
+import { resolveLayout } from "@/lib/update-spec";
+import { renameAccountState } from "@/server/gallery-state";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { runQueue } from "@/server/run-queue";
-import { getSettings, renameFolderInRuns, saveSettings } from "@/server/store";
+import { getSettings, listRuns, renameFolderInRuns, saveSettings } from "@/server/store";
 
 const STATS_CACHE_MAX = 64;
 const STAT_BATCH = 64;
 /** While a run writes into an account its folders change every second; recount at most this often. */
 const ACTIVE_RECOUNT_MS = 15_000;
 const YEAR_FOLDER = /^\d{4}$/;
+const MONTH_FOLDER = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const FOLDER_NAME_MESSAGE =
   "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
@@ -41,6 +45,7 @@ async function mtimeMsOrZero(path: string): Promise<number> {
   return info?.mtimeMs ?? 0;
 }
 
+/** Only media files make a folder flat: a stray sidecar or `desktop.ini` says nothing about where files go. */
 async function detectLayout(dir: string): Promise<DetectedLayout> {
   if (await isDirectory(join(dir, "Image"))) {
     const entries = await readdir(join(dir, "Image"), { withFileTypes: true }).catch(() => []);
@@ -49,14 +54,23 @@ async function detectLayout(dir: string): Promise<DetectedLayout> {
   }
   if (await isDirectory(join(dir, "Video"))) return "byType";
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const hasFiles = entries.some(
-    (entry) => entry.isFile() && !entry.name.startsWith("archive.sqlite3"),
+  if (entries.some((entry) => entry.isDirectory() && MONTH_FOLDER.test(entry.name))) return "byMonth";
+  const loose = entries.some(
+    (entry) => entry.isFile() && (IMAGE_EXTENSION.test(entry.name) || VIDEO_EXTENSION.test(entry.name)),
   );
-  return hasFiles ? "flat" : "unknown";
+  return loose ? "flat" : "unknown";
 }
 
 const IMAGE_EXTENSION = /\.(jpe?g|png|webp|gif)$/i;
 const VIDEO_EXTENSION = /\.(mp4|webm|mov|m4v)$/i;
+
+export async function resolveFolderLayout(folder: string): Promise<Layout> {
+  const settings = await getSettings();
+  // Every record: history retention can be larger than listRuns' default window.
+  const runs = await listRuns(Number.MAX_SAFE_INTEGER);
+  const detected = await detectLayout(resolveAccountDir(settings.mediaRoot, folder));
+  return resolveLayout(folder, runs, detected === "unknown" ? null : { kind: detected });
+}
 
 /**
  * The one counting rule for every layout. Counting by extension keeps `.json` sidecars (`--write-metadata`)
@@ -68,6 +82,7 @@ async function walkByExtension(dir: string): Promise<AccountStats> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const media: { path: string; image: boolean }[] = [];
   for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       const nested = await walkByExtension(full);
@@ -103,18 +118,12 @@ async function subfolderMtimes(dir: string): Promise<number[]> {
 }
 
 async function accountStats(folder: string, dir: string): Promise<AccountStats> {
-  const imageDir = join(dir, "Image");
-  const videoDir = join(dir, "Video");
-  const typed = (await isDirectory(imageDir)) || (await isDirectory(videoDir));
-
   const signature = (
     await Promise.all([
       mtimeMsOrZero(dir),
-      mtimeMsOrZero(imageDir),
-      mtimeMsOrZero(videoDir),
-      subfolderMtimes(imageDir),
-      subfolderMtimes(videoDir),
-      typed ? [] : subfolderMtimes(dir),
+      subfolderMtimes(dir),
+      subfolderMtimes(join(dir, "Image")),
+      subfolderMtimes(join(dir, "Video")),
     ])
   )
     .flat()
@@ -123,20 +132,7 @@ async function accountStats(folder: string, dir: string): Promise<AccountStats> 
   if (cached && cached.signature === signature) return cached.stats;
   if (cached && Date.now() - cached.at < ACTIVE_RECOUNT_MS && runQueue.findActive(folder)) return cached.stats;
 
-  // Typed accounts count only their Image/ and Video/ folders: the cache signature covers just those,
-  // and anything else under the account folder (a manual export, a backup) is not downloaded media.
-  let stats: AccountStats;
-  if (typed) {
-    const [images, videos] = await Promise.all([walkByExtension(imageDir), walkByExtension(videoDir)]);
-    stats = {
-      images: images.images + videos.images,
-      videos: images.videos + videos.videos,
-      bytes: images.bytes + videos.bytes,
-    };
-  } else {
-    stats = await walkByExtension(dir);
-  }
-
+  const stats = await walkByExtension(dir);
   if (statsCache.size >= STATS_CACHE_MAX) {
     const oldest = statsCache.keys().next().value;
     if (oldest !== undefined) statsCache.delete(oldest);
@@ -266,6 +262,9 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
   await renameFolderInRuns(source, target).catch((error: unknown) => {
     console.warn("grabberX: could not update run history after moving a folder.", error);
   });
+  await renameAccountState(source, target).catch((error: unknown) => {
+    console.warn("grabberX: could not move favorites after moving a folder.", error);
+  });
 }
 
 interface FolderState {
@@ -307,19 +306,20 @@ export async function getAccountHint(input: {
 
   if (isReserved(folder)) return { kind: "reserved", folder };
 
-  const active = runQueue.findActive(folder);
-  if (active) return { kind: "active", runId: active.id };
-
   const settings = await getSettings();
   let dir: string;
   try {
     dir = resolveAccountDir(settings.mediaRoot, folder);
   } catch {
-    return { kind: "new", folder };
+    return { kind: "new", folder, resolvedLayout: { kind: "byType" } };
   }
 
+  const active = runQueue.findActive(folder);
+  if (active) return { kind: "active", runId: active.id, resolvedLayout: await resolveFolderLayout(folder) };
+
   const state = await inspectFolder(dir);
-  if (!state.exists) return { kind: "new", folder };
+  // A folder that is gone may still have history, and a new run follows it.
+  if (!state.exists) return { kind: "new", folder, resolvedLayout: await resolveFolderLayout(folder) };
 
   const stats = await accountStats(folder, dir);
   return {
@@ -329,5 +329,6 @@ export async function getAccountHint(input: {
     bytes: stats.bytes,
     ...(state.lastRunAt ? { lastRunAt: state.lastRunAt } : {}),
     layout: await detectLayout(dir),
+    resolvedLayout: await resolveFolderLayout(folder),
   };
 }

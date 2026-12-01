@@ -1,0 +1,75 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
+import { MediaGrid } from "@/components/gallery/media-grid";
+import { favoriteSections, fileIdOf } from "@/components/gallery/sections";
+import { formatCount } from "@/lib/format";
+import { postKeyOf, ROW_HEIGHT } from "@/lib/gallery";
+import type { FavoriteGroup } from "@/lib/gallery";
+
+/** Favorite posts of every account, one section each, with the account gallery's tiles, viewer and menus. */
+export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
+  const [viewing, setViewing] = useState(false);
+  const [size] = useThumbSize();
+
+  const favoriteBase = useMemo(
+    () =>
+      new Set(
+        groups.flatMap(({ account, site, items }) => items.map((item) => fileIdOf(account, postKeyOf(item, site)))),
+      ),
+    [groups],
+  );
+  const { favorites, setFavorite, problem } = useFavorites(favoriteBase);
+  // Removing a star removes the tile, but not from under an open viewer, so the star can be put back there.
+  const filtered = useHeld(favorites, viewing);
+  const held = useHeld(groups, viewing);
+
+  const resumeBase = useMemo(
+    () =>
+      Object.fromEntries(
+        groups.flatMap(({ account, resume }) =>
+          Object.entries(resume).map(([path, point]) => [fileIdOf(account, path), point]),
+        ),
+      ),
+    [groups],
+  );
+  const { resume, saveResume } = useResume(resumeBase);
+  const { dimensions, durations } = useGalleryMeta(
+    useMemo(() => held.map(({ account, meta }) => ({ account, meta })), [held]),
+  );
+  const sections = useMemo(() => favoriteSections(held, filtered), [held, filtered]);
+
+  return (
+    <MediaGrid
+      sections={sections}
+      dimensions={dimensions}
+      durations={durations}
+      resume={resume}
+      favorites={favorites}
+      rowHeight={ROW_HEIGHT[size]}
+      onFavorite={setFavorite}
+      onResume={saveResume}
+      onViewingChange={setViewing}
+      notice={problem}
+      empty="No favorites yet. Press the star on a photo or video to keep it here."
+      sectionTitle={(section) => (
+        <Link
+          href={`/library/${encodeURIComponent(section.id)}`}
+          className="rounded-sm font-mono font-normal underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+        >
+          {section.title}
+        </Link>
+      )}
+      sectionExtra={(section) => {
+        const count = section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0);
+        return (
+          <span className="flex-none text-small text-ink-2 tabular-nums">
+            {formatCount(count)} {count === 1 ? "file" : "files"}
+          </span>
+        );
+      }}
+    />
+  );
+}

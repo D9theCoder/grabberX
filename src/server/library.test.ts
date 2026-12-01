@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run } from "@/lib/spec";
-import { getAccountHint, getAccountStats, listAccounts, moveAccountFolder } from "@/server/library";
+import {
+  getAccountHint,
+  getAccountStats,
+  listAccounts,
+  moveAccountFolder,
+  resolveFolderLayout,
+} from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { getRun, getSettings, saveRun, saveSettings } from "@/server/store";
 
@@ -76,13 +82,16 @@ describe("listAccounts", () => {
     await touch(join(media, "yearacct", "Image", "2025", "b.jpg"));
     await touch(join(media, "flatacct", "archive.sqlite3"));
     await touch(join(media, "flatacct", "c.jpg"));
+    await touch(join(media, "monthacct", "archive.sqlite3"));
+    await touch(join(media, "monthacct", "2025-03", "e.jpg"));
     await touch(join(media, "src", "archive.sqlite3"));
     await touch(join(media, "noarchive", "Image", "d.jpg"));
     await touch(join(media, "loose-file.txt"));
 
     const accounts = await listAccounts();
-    expect(accounts.map((entry) => entry.folder)).toEqual(["flatacct", "username", "yearacct"]);
+    expect(accounts.map((entry) => entry.folder)).toEqual(["flatacct", "monthacct", "username", "yearacct"]);
     const byFolder = new Map(accounts.map((entry) => [entry.folder, entry]));
+    expect(byFolder.get("monthacct")?.layout).toBe("byMonth");
     expect(byFolder.get("username")?.layout).toBe("byType");
     expect(byFolder.get("yearacct")?.layout).toBe("byTypeYear");
     expect(byFolder.get("flatacct")?.layout).toBe("flat");
@@ -216,6 +225,7 @@ describe("getAccountHint", () => {
     expect(await getAccountHint({ site: "x", account: "username" })).toEqual({
       kind: "active",
       runId: "2026-11-11T09-14-02_username",
+      resolvedLayout: { kind: "byType" },
     });
     expect(findActive).toHaveBeenCalledWith("username");
   });
@@ -233,6 +243,7 @@ describe("getAccountHint", () => {
       bytes: 4,
       lastRunAt: archive.mtime.toISOString(),
       layout: "byType",
+      resolvedLayout: { kind: "byType" },
     });
   });
 
@@ -240,6 +251,7 @@ describe("getAccountHint", () => {
     expect(await getAccountHint({ site: "x", account: "new_account" })).toEqual({
       kind: "new",
       folder: "new_account",
+      resolvedLayout: { kind: "byType" },
     });
   });
 
@@ -247,6 +259,40 @@ describe("getAccountHint", () => {
     expect(await getAccountHint({ site: "x", account: "username", folder: "renamed" })).toEqual({
       kind: "new",
       folder: "renamed",
+      resolvedLayout: { kind: "byType" },
+    });
+  });
+});
+
+describe("resolveFolderLayout", () => {
+  it.each([
+    ["by type", ["Image/1_1.jpg"], "byType"],
+    ["by type with only videos", ["Video/1_1.mp4"], "byType"],
+    ["by type + year", ["Image/2025/1_1.jpg"], "byTypeYear"],
+    ["year / month", ["2025-03/1_1.jpg"], "byMonth"],
+    ["flat", ["1_1.jpg"], "flat"],
+    ["nothing recognisable", ["archive.sqlite3", "notes.txt", "backup/1_1.jpg"], "byType"],
+  ])("reads %s from disk", async (_name, files, kind) => {
+    for (const file of files) await touch(join(media, "disk_acct", file));
+    expect(await resolveFolderLayout("disk_acct")).toEqual({ kind });
+  });
+
+  it("is by type for a folder that does not exist", async () => {
+    expect(await resolveFolderLayout("missing_acct")).toEqual({ kind: "byType" });
+  });
+
+  it("prefers the latest real run, custom template included, and reports it in the hint", async () => {
+    const layout = { kind: "custom" as const, template: ["{date:%Y}"] };
+    const id = "2026-11-11T09-14-02_history_acct";
+    const record = activeRun(id, "history_acct");
+    await saveRun({ ...record, status: "done", spec: { ...record.spec, layout } });
+    await touch(join(media, "history_acct", "1_1.jpg"));
+
+    expect(await resolveFolderLayout("history_acct")).toEqual(layout);
+    expect(await getAccountHint({ site: "x", account: "history_acct" })).toMatchObject({
+      kind: "exists",
+      layout: "flat",
+      resolvedLayout: layout,
     });
   });
 });
@@ -298,14 +344,15 @@ describe("getAccountStats: layouts and cache", () => {
     });
   });
 
-  it("ignores media outside Image/ and Video/ in a by-type account", async () => {
+  it("counts media outside Image/ and Video/ too, as the gallery shows it, but not dot folders", async () => {
     const typed = join(media, "typed_backup");
     await touch(join(typed, "Image", "1_1.jpg"), "aaaa");
     await touch(join(typed, "Video", "4_1.mp4"), "bb");
     await touch(join(typed, "export", "old.jpg"), "zzzzzz");
     await touch(join(typed, "loose.mp4"), "zz");
+    await touch(join(typed, ".gather-parts", "5_1.jpg"), "partial");
 
-    await expect(getAccountStats("typed_backup")).resolves.toEqual({ images: 1, videos: 1, bytes: 6 });
+    await expect(getAccountStats("typed_backup")).resolves.toEqual({ images: 2, videos: 2, bytes: 14 });
   });
 
   it("reports the same numbers for the same files in a flat account", async () => {

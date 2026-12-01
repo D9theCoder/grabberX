@@ -11,7 +11,8 @@ function fail(error: string, status: number): Response {
 
 /**
  * Several gallery files as one zip. The page posts a plain form (account, folder path, one `name` per file),
- * so the browser treats the answer as a download and streams it straight to disk.
+ * so the browser treats the answer as a download and streams it straight to disk. A name may itself be a path
+ * inside that folder; the zip keeps those folders only where two files would otherwise share a name.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedOrigin(request.headers.get("origin"))) return fail("That request didn't come from this app.", 403);
@@ -28,12 +29,14 @@ export async function POST(request: Request): Promise<Response> {
   if (names.length > ZIP_MAX_FILES) return fail("Too many files for one zip. Choose fewer.", 400);
 
   const entries: ZipEntry[] = [];
+  const posted: string[] = [];
   let total = 0;
   try {
     for (const name of names) {
       const file = await statMediaFile(account, folder === "" ? name : `${folder}/${name}`);
       total += file.info.size;
       entries.push({ name: file.name, path: file.full, size: file.info.size, mtime: file.info.mtime });
+      posted.push(name);
     }
   } catch (error) {
     if (error instanceof MediaPathError) return fail(error.message, error.status);
@@ -41,8 +44,14 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (total > ZIP_MAX_BYTES) return fail("Those files are over 4 GB together. Choose fewer.", 413);
 
+  const shared = new Map<string, number>();
+  for (const entry of entries) shared.set(entry.name.toLowerCase(), (shared.get(entry.name.toLowerCase()) ?? 0) + 1);
+  const named = entries.map((entry, index) =>
+    shared.get(entry.name.toLowerCase())! > 1 ? { ...entry, name: posted[index]! } : entry,
+  );
+
   const label = `${account}${folder ? `-${folder.replaceAll("/", "-")}` : ""}-${entries.length}-files`.replace(/[^\w.-]/g, "_");
-  return new Response(zipStream(entries), {
+  return new Response(zipStream(named), {
     headers: {
       "content-type": "application/zip",
       "content-disposition": `attachment; filename="${label}.zip"`,

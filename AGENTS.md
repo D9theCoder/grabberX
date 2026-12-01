@@ -58,6 +58,26 @@ npm run typecheck  # next typegen && tsc --noEmit
 - Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, and every
   dot-folder are reserved names (`src/server/paths.ts`).
 
+## Library gallery
+
+Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs put files.
+
+- An account is one flat stream of files, whatever folders hold them (dot folders and links skipped); there is no
+  folder browsing. A file's account-relative path is its identity (`?file=`, selection, resume points); a favorite
+  is a post key.
+- Post keys and dates come from file names (`postInfoOf`, per site). Changing what it returns for a site changes
+  stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
+- Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
+  `src/server/gallery-state.ts` through the desktop Server Actions in `src/app/library/gallery-actions.ts`.
+  Renaming an account folder must call `renameAccountState`, deleting a file `forgetFile`.
+- The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
+  is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
+  keeps the recorded layout.
+- Press and hold to select is one hook, `src/components/gallery/use-hold-select.ts`, for the PC and phone
+  galleries; the rules and numbers are in `docs/DESIGN.md` §6.5. No timer while select mode is on.
+- Run Playwright with `GATHER_HOME` and `GATHER_MEDIA_ROOT` set to empty temporary folders: the repo's `.gather`
+  holds the real settings and library path, and the specs create accounts, delete files and save favorites.
+
 ## Mobile gallery (opt-in)
 
 Settings → Mobile gallery shares the library with an Android phone on the same network (or Tailscale). Read

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   readArchiveTip: vi.fn<(mediaRoot: string, folder: string) => Promise<{ tweetId?: string; timelineId?: string } | undefined>>(),
   getSettings: vi.fn<() => Promise<Settings>>(),
   listRuns: vi.fn<(limit?: number) => Promise<Run[]>>(),
-  revalidatePath: vi.fn<(path: string) => void>(),
+  revalidatePath: vi.fn<(path: string, type?: "layout" | "page") => void>(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -208,7 +208,7 @@ describe("moveAccount", () => {
     expect(result).toEqual({ ok: true, data: { folder: "new_name" } });
     expect(mocks.moveAccountFolder).toHaveBeenCalledWith("old_name", "new_name");
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(1);
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/library");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/library", "layout");
   });
 
   it("returns the library's refusal message as-is", async () => {

@@ -620,6 +620,28 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   (`kind: "tailnet"`) whenever one is present, while letting the user pick another address.
 - **Revisit if:** per-device offline account or quality policies are needed.
 
+### ADR-14: The library is a gallery; folder layout is automatic
+
+- **Decision:** The Run form, the phone's download form and Settings no longer offer a folder layout. A new run takes
+  the layout of the account's latest real run, else what is on disk, else by type, resolved on the server. `Run again`
+  and `Update` repeat the recorded layout. Files are never moved. Browsing ignores the layout: the desktop account page
+  lists every media file of the account as one stream and sorts, filters and groups it there.
+- **Gallery state:** favorites, "seen" marks and video resume points are plain JSON in `gallery.json` in the state
+  folder (ADR-3), written only through desktop Server Actions. The desktop library pages also record each account's
+  site there, because history is pruned and the site decides how a post is read from a file name. Nothing is written
+  into media folders or `archive.sqlite3`, and the phone gateway exposes none of it.
+- **Dates and posts come from names:** X, Instagram and TikTok ids carry the post time. Reading it from the name
+  needs no change to any file; downloaded files often carry the server's time instead.
+- **No library index database:** one account is viewed at a time, so the account page reads its folder tree on demand
+  (names and stats; sizes of images come from the existing per-folder index). Library counts and covers are cached by
+  directory modification times.
+- **Why:** A layout is a storage detail. Asking for it at download time forced a decision about browsing before there
+  was anything to browse.
+- **Consequences:** The `Layout` types stay, because history, `Run again` and older accounts still carry them.
+  `defaultLayout` stays in `settings.json` so existing files still load, but nothing reads it to choose a layout. The
+  phone gallery keeps its folder browsing.
+- **Revisit if:** searching or sorting across all accounts is needed; that would justify an index.
+
 ## 9. Build order (each step ends with something that works)
 
 1. **Scaffold at the root:** `npx create-next-app@latest . --ts --tailwind --app --src-dir

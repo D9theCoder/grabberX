@@ -48,3 +48,6 @@ export const OpenIcon = createIcon("M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a
 export const BackIcon = createIcon("M15 6l-6 6 6 6");
 export const ForwardIcon = createIcon("M9 6l6 6-6 6");
 export const ReloadIcon = createIcon("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7");
+export const StarIcon = createIcon("M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9l-5.3 2.7 1-5.8L3.5 9.7l5.9-.9z");
+export const StackIcon = createIcon("M9 9h11v11H9zM5 15H4V4h11v1");
+export const GridIcon = createIcon("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z");

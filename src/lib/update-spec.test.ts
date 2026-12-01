@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionResult, Advanced, JobSpec, LibraryEntry, Run, Settings } from "@/lib/spec";
-import { CAUGHT_UP_AFTER, buildUpdateSpec, enrichLibraryEntry } from "@/lib/update-spec";
+import { CAUGHT_UP_AFTER, buildUpdateSpec, enrichLibraryEntry, resolveLayout } from "@/lib/update-spec";
 
 const SETTINGS: Settings = {
   galleryDlPath: "C:\\tools\\gallery-dl.exe",
@@ -58,6 +58,30 @@ function expectOk<T>(result: ActionResult<T>): T {
   if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
   return result.data;
 }
+
+describe("resolveLayout", () => {
+  it("takes the latest real run's layout over what is on disk", () => {
+    const runs = [
+      run("2026-11-01T09-00-00_username", spec({ layout: { kind: "flat" } })),
+      run("2026-11-03T09-00-00_username", spec({ layout: { kind: "byMonth" } }), { status: "failed" }),
+      run("2026-11-04T09-00-00_username", spec({ layout: { kind: "byTypeYear" }, simulate: true })),
+      run("2026-11-05T09-00-00_other", spec({ account: "other", layout: { kind: "flat" } })),
+    ];
+    expect(resolveLayout("username", runs, { kind: "byType" })).toEqual({ kind: "byMonth" });
+  });
+
+  it("keeps a custom template", () => {
+    const layout = { kind: "custom" as const, template: ["{date:%Y}", "{author[name]}"] };
+    const runs = [run("2026-11-01T09-00-00_username", spec({ layout }))];
+    expect(resolveLayout("username", runs, { kind: "flat" })).toEqual(layout);
+  });
+
+  it("falls back to the disk, then to by type", () => {
+    const previews = [run("2026-11-01T09-00-00_username", spec({ layout: { kind: "flat" }, simulate: true }))];
+    expect(resolveLayout("username", previews, { kind: "byTypeYear" })).toEqual({ kind: "byTypeYear" });
+    expect(resolveLayout("username", previews, null)).toEqual({ kind: "byType" });
+  });
+});
 
 describe("buildUpdateSpec", () => {
   it("drops the one-off parts of the last run and turns on stop-when-caught-up", () => {

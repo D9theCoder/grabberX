@@ -1,7 +1,9 @@
 "use client";
 
 import { deleteFiles, getFilePaths } from "@/app/library/[account]/actions";
+import { baseName } from "@/components/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
+import { FILE_BATCH } from "@/lib/gallery";
 
 /** One file downloads as itself; several stream from the server as one zip, straight to disk. */
 export function downloadFiles(account: string, folder: string, names: readonly string[]) {
@@ -9,7 +11,7 @@ export function downloadFiles(account: string, folder: string, names: readonly s
   if (names.length === 1) {
     const link = document.createElement("a");
     link.href = `${mediaUrl(account, folder, names[0]!)}&download=1`;
-    link.download = names[0]!;
+    link.download = baseName(names[0]!);
     document.body.append(link);
     link.click();
     link.remove();
@@ -52,10 +54,34 @@ export async function copyImage(account: string, folder: string, name: string): 
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
-export async function copyPaths(account: string, folder: string, names: readonly string[]): Promise<number> {
-  const result = await getFilePaths(account, folder, [...names]);
-  if (!result.ok) throw new Error(result.error);
-  const paths = names.map((name) => result.paths[name]).filter((path): path is string => Boolean(path));
+function batches(names: readonly string[]): string[][] {
+  const result: string[][] = [];
+  for (let from = 0; from < names.length; from += FILE_BATCH) result.push(names.slice(from, from + FILE_BATCH));
+  return result;
+}
+
+async function locate(account: string, folder: string, names: readonly string[]) {
+  const paths: Record<string, string> = {};
+  let recycle = false;
+  for (const batch of batches(names)) {
+    const result = await getFilePaths(account, folder, batch);
+    if (!result.ok) return result;
+    Object.assign(paths, result.paths);
+    recycle = result.recycle;
+  }
+  return { ok: true as const, paths, recycle };
+}
+
+/** One clipboard write for the whole list, which may span accounts. */
+export async function copyPaths(files: readonly { account: string; path: string }[]): Promise<number> {
+  const byAccount = new Map<string, string[]>();
+  for (const file of files) byAccount.set(file.account, [...(byAccount.get(file.account) ?? []), file.path]);
+  const paths: string[] = [];
+  for (const [account, names] of byAccount) {
+    const result = await locate(account, "", names);
+    if (!result.ok) throw new Error(result.error);
+    paths.push(...names.map((name) => result.paths[name]).filter((path): path is string => Boolean(path)));
+  }
   await navigator.clipboard.writeText(paths.join("\r\n"));
   return paths.length;
 }
@@ -97,7 +123,7 @@ export interface DeleteOutcome {
  * Bin through the shell first, then the server checks they are gone. The archive is never touched.
  */
 export async function deleteSelection(account: string, folder: string, names: readonly string[]): Promise<DeleteOutcome> {
-  const located = await getFilePaths(account, folder, [...names]);
+  const located = await locate(account, folder, names);
   if (!located.ok) return { deleted: [], error: located.error };
   const trashed: string[] = [];
   if (located.recycle) {
@@ -110,11 +136,16 @@ export async function deleteSelection(account: string, folder: string, names: re
   }
   const targets = located.recycle ? trashed : [...names];
   if (targets.length === 0) return { deleted: [], error: "No files could be moved to the Recycle Bin." };
-  const result = await deleteFiles(account, folder, targets, trashed);
-  if (!result.ok) return { deleted: [], error: result.error };
-  const missed = names.length - result.deleted.length;
+  const wasTrashed = new Set(trashed);
+  const deleted: string[] = [];
+  for (const batch of batches(targets)) {
+    const result = await deleteFiles(account, folder, batch, batch.filter((name) => wasTrashed.has(name)));
+    if (!result.ok) return { deleted, error: result.error };
+    deleted.push(...result.deleted);
+  }
+  const missed = names.length - deleted.length;
   return {
-    deleted: result.deleted,
+    deleted,
     error: missed > 0 ? `${missed} ${missed === 1 ? "file" : "files"} couldn't be deleted. Close anything using them and try again.` : undefined,
   };
 }

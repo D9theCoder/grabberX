@@ -26,8 +26,38 @@ export function postUrlOf(id: string): string {
 export interface PostInfo {
   id: string;
   date: Date | null;
-  url: string;
-  label: string;
+  /** Absent where the file name alone can't give a link. */
+  url?: string;
+  label?: string;
+}
+
+// gallery-dl names an Instagram file `<media id>.<ext>`, or `<post id>_<media id>.<ext>` inside a carousel.
+const INSTAGRAM_NAME = /^(\d{17,20})(?:_\d{17,20})?\./;
+const INSTAGRAM_CAROUSEL_NAME = /^(\d{17,20})_\d{17,20}\./;
+const INSTAGRAM_EPOCH_MS = BigInt("1314220021721");
+// TikTok: `<post id> <title>.<ext>`, and `<post id>_<n> <title>.<ext>` for a photo post.
+const TIKTOK_NAME = /^(\d{19})(?:_\d{1,3})? /;
+
+/** The date inside an id, unless it is one no real post could have: then the number was not that kind of id. */
+function decodedDate(ms: bigint, fromYear: number): Date | null {
+  const date = new Date(Number(ms));
+  const real = date.getUTCFullYear() >= fromYear && date.getTime() <= Date.now() + 24 * 3600_000;
+  return real ? date : null;
+}
+
+function instagramInfo(name: string, pattern: RegExp): PostInfo | null {
+  const id = pattern.exec(name)?.[1];
+  if (!id) return null;
+  const date = decodedDate((BigInt(id) >> BigInt(23)) + INSTAGRAM_EPOCH_MS, 2010);
+  return date ? { id, date } : null;
+}
+
+function tiktokInfo(name: string): PostInfo | null {
+  const id = TIKTOK_NAME.exec(name)?.[1];
+  if (!id) return null;
+  // The top 32 bits are seconds since 1970.
+  const date = decodedDate((BigInt(id) >> BigInt(32)) * BigInt(1000), 2016);
+  return date ? { id, date } : null;
 }
 
 /**
@@ -40,7 +70,14 @@ export function postInfoOf(name: string, site?: SiteId): PostInfo | null {
     const id = match?.[1];
     return id ? { id, date: null, url: `https://www.pixiv.net/artworks/${id}`, label: "Open on Pixiv" } : null;
   }
+  if (site === "instagram") return instagramInfo(name, INSTAGRAM_NAME);
+  // TikTok accounts come from a pasted link, so their site is only "url".
+  if (site === "url") return tiktokInfo(name);
   if (site && site !== "x") return null;
+  if (!site) {
+    const other = instagramInfo(name, INSTAGRAM_CAROUSEL_NAME) ?? tiktokInfo(name);
+    if (other) return other;
+  }
   const id = postIdOf(name);
   if (!id) return null;
   // When site is unknown (imported folder), require a plausible Twitter Snowflake length (>= 15 digits)

@@ -1,26 +1,39 @@
 import Link from "next/link";
-import { LibraryTable } from "@/components/library-table";
+import { loadLibraryRows } from "@/app/library/library-data";
+import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
+import { LibraryView } from "@/components/library-view";
 import { LiveRefresh } from "@/components/live-refresh";
-import { enrichLibraryEntry } from "@/lib/update-spec";
-import { getAccountStats, listAccounts } from "@/server/library";
+import { listFavorites } from "@/server/gallery-media";
 import { runQueue } from "@/server/run-queue";
 import { requireSetup } from "@/server/setup";
-import { listRuns } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
-export default async function LibraryPage() {
-  await requireSetup();
-  const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
-  const activeRuns = runQueue.list();
-  const now = Date.now();
+const PAGE = "flex flex-col gap-6 px-4 pt-6 pb-16 sm:px-6";
 
-  // An empty library only needs one way forward: the Run page. The table draws its own header.
-  if (accounts.length === 0) {
+export default async function LibraryPage({ searchParams }: PageProps<"/library">) {
+  await requireSetup();
+  const { view } = await searchParams;
+  const active = runQueue.list().length > 0;
+
+  if (view === "favorites") {
     return (
-      <main className="pt-12 pb-16">
+      <main className={PAGE}>
+        <LiveRefresh active={active} />
+        <h1 className="m-0 text-display">Favorites</h1>
+        <FavoritesGallery groups={await listFavorites()} />
+      </main>
+    );
+  }
+
+  const rows = await loadLibraryRows();
+
+  // An empty library only needs one way forward: the Run page.
+  if (rows.length === 0) {
+    return (
+      <main className={PAGE}>
         <h1 className="m-0 text-display">Library</h1>
-        <p className="mt-6 text-body text-ink-2">
+        <p className="m-0 text-body text-ink-2">
           No accounts yet. Your first download will show up here.{" "}
           <Link href="/" className="text-ink underline underline-offset-2">
             Start a download
@@ -30,16 +43,10 @@ export default async function LibraryPage() {
     );
   }
 
-  // Sizes are not awaited here: the table renders now and each row fills in when its folder scan finishes.
-  const rows = accounts.map((account) => ({
-    entry: enrichLibraryEntry(account, runs, activeRuns),
-    stats: getAccountStats(account.folder),
-  }));
-
   return (
-    <main className="pt-12 pb-16">
-      <LiveRefresh active={activeRuns.length > 0} />
-      <LibraryTable rows={rows} now={now} />
+    <main className={PAGE}>
+      <LiveRefresh active={active} />
+      <LibraryView rows={rows} now={Date.now()} />
     </main>
   );
 }

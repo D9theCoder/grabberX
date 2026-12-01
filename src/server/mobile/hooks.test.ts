@@ -387,7 +387,7 @@ describe("remote downloads via mobile hooks", () => {
     const data = await res.json();
     const finished = await queueModule.runQueue.waitFor(data.runId);
     expect(finished?.remote).toBe(true);
-    expect(finished?.spec).toMatchObject({ site: "instagram", account: "some.artist", layout: { kind: "byTypeYear" } });
+    expect(finished?.spec).toMatchObject({ site: "instagram", account: "some.artist", layout: { kind: "byType" } });
     const steps = runnerMock.calls.filter((argv) => !argv.includes("-j"));
     expect(steps.at(-1)!.at(-1)).toBe("https://www.instagram.com/some.artist/");
 
@@ -400,6 +400,36 @@ describe("remote downloads via mobile hooks", () => {
     ]) {
       expect((await start({ mode: "run", spec: bad })).status, JSON.stringify(bad)).toBe(400);
     }
+  });
+
+  it("decides the folder layout on the PC, ignoring the phone's", async () => {
+    const cookie = await pairPhone(true);
+    const start = async (body: unknown) => {
+      const res = await fetch(url("/m/api/downloads"), {
+        method: "POST",
+        headers: { ...JSON_HEADERS, cookie },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return queueModule.runQueue.waitFor((await res.json()).runId);
+    };
+    await mkdir(join(mediaRoot, "phone_flat"), { recursive: true });
+    await writeFile(join(mediaRoot, "phone_flat", "1_1.jpg"), "x");
+    const phoneSpec = {
+      site: "x",
+      account: "phone_flat",
+      media: "images",
+      layout: { kind: "byMonth" },
+      simulate: false,
+      advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "firefox" } },
+    };
+
+    const run = await start({ mode: "run", spec: phoneSpec });
+    expect(run?.spec.layout).toEqual({ kind: "flat" });
+    expect(runnerMock.calls.some((argv) => argv.includes('directory=["phone_flat"]'))).toBe(true);
+
+    const post = await start({ mode: "post", url: "https://x.com/phone_flat/status/1834220145123456789" });
+    expect(post?.spec.layout).toEqual({ kind: "flat" });
   });
 
   it("queues a named-site account and an Other URL link from the share sheet", async () => {

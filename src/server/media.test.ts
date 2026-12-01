@@ -55,6 +55,9 @@ describe("parseRelativePath", () => {
     expect(parseRelativePath("Image/2025/100_1.jpg")).toEqual(["Image", "2025", "100_1.jpg"]);
     expect(parseRelativePath("Image/作品_12345_p0.png")).toEqual(["Image", "作品_12345_p0.png"]);
     expect(parseRelativePath("Image/it's & cool! #1.jpg")).toEqual(["Image", "it's & cool! #1.jpg"]);
+    const long = `${"a".repeat(251)}.jpg`;
+    expect(parseRelativePath(long)).toEqual([long]);
+    expect(() => parseRelativePath(`a${long}`)).toThrow(MediaPathError);
   });
 
   it.each([

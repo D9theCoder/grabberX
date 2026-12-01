@@ -20,7 +20,6 @@ export default async function MobileDownloadPage({ searchParams }: PageProps<"/m
     <MobileDownloadClient
       defaults={{
         defaultMedia: settings.defaultMedia,
-        defaultLayout: settings.defaultLayout,
         cookies: settings.cookies,
       }}
       initialSite={site}

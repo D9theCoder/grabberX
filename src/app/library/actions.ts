@@ -142,7 +142,7 @@ export async function moveAccount(
   } finally {
     for (const key of keys) moving.delete(key);
   }
-  revalidatePath("/library");
+  revalidatePath("/library", "layout");
   return { ok: true, data: { folder: target } };
 }
 

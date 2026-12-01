@@ -1,8 +1,10 @@
 import "server-only";
 import { z } from "zod";
+import { parallelBlock } from "@/lib/command";
 import { folderNameFor, validateAccount } from "@/lib/sites";
 import type { JobSpec } from "@/lib/spec";
 import { parseJobSpec } from "@/lib/spec-schema";
+import { resolveFolderLayout } from "@/server/library";
 import { isReserved, isValidFolderName } from "@/server/paths";
 
 export const accountHintInput = z.object({
@@ -21,9 +23,11 @@ export function folderProblem(folder: string): string | null {
   return null;
 }
 
+type PreparedRun = { ok: true; spec: JobSpec } | { ok: false; error: string };
+
 // The desktop Run screen and a paired phone start runs through this one check, so a phone can never
 // queue anything the desktop form would refuse.
-export function prepareRunSpec(input: unknown): { ok: true; spec: JobSpec } | { ok: false; error: string } {
+export function prepareRunSpec(input: unknown): PreparedRun {
   const parsed = parseJobSpec(input);
   if (!parsed.ok) return { ok: false, error: parsed.error };
 
@@ -42,5 +46,19 @@ export function prepareRunSpec(input: unknown): { ok: true; spec: JobSpec } | { 
   }
   const problem = folderProblem(folder);
   if (problem) return { ok: false, error: problem };
+  return { ok: true, spec };
+}
+
+/** A new run from the desktop or phone form: the PC decides the folder layout, whatever the client sent. */
+export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
+  const prepared = prepareRunSpec(input);
+  if (!prepared.ok) return prepared;
+  const spec: JobSpec = { ...prepared.spec, layout: await resolveFolderLayout(folderNameFor(prepared.spec)) };
+  // The form judged parallel downloads by its own idea of the layout; History must not claim a blocked count.
+  if (parallelBlock(spec) !== null) {
+    const advanced = { ...spec.advanced };
+    delete advanced.parallel;
+    spec.advanced = advanced;
+  }
   return { ok: true, spec };
 }

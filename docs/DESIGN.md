@@ -24,9 +24,9 @@
 4. **Monochrome, words for status.** Ink and greys on `paper` (#FCFCFC). Selection is an ink fill
    or an ink radio, never a tinted fill with a colored border. Status is a word with a glyph, never a
    pill or an uppercase label. Color only means *failed* (`danger`) or *wait* (`warn`).
-5. **Safe by default.** Defaults match the folder layout already in use
-   (`<account>/Image`, `<account>/Video`, shared `archive.sqlite3`), so a run never re-downloads
-   or scatters files.
+5. **Safe by default.** grabberX decides where files go (§5.4), keeping each account the way it already is
+   (new accounts: `<account>/Image`, `<account>/Video`, shared `archive.sqlite3`), so a run never re-downloads
+   or scatters files. Sorting and filtering happen in the gallery, on what is already on disk.
 
 ## 2. Tokens (summary)
 
@@ -78,14 +78,15 @@ in the design system is the contract), styled with Tailwind from the tokens:
 
 ```
 /            Run          the form + live run panel (90% of use)
-/library     Library      accounts already on disk: files, size, last run, "Update" button
+/library     Library      every account on disk, as covers or a table; `?view=favorites` for favorites
+/library/[account]        one account's media as a gallery
 /history     History      past runs, filterable by account and status
 /history/[id]             one run: settings used, command, full log
 /settings    Settings     gallery-dl path, media root, cookie browser + profile, defaults
 ```
 
 Top bar: wordmark on the left, then `Run · Library · History`, with `Settings` as a gear on the right.
-The current page shows an ink underline 2 px thick. No sidebar. In a browser, a quiet
+The current page shows an ink underline 2 px thick. No sidebar except in the Library (§6.0). In a browser, a quiet
 `Get the desktop app` text link sits just before the gear and is hidden below 640 px.
 
 ---
@@ -110,11 +111,11 @@ The current page shows an ink underline 2 px thick. No sidebar. In a browser, a 
 │ │ DATES   (All time)(30 days)(This year)  │  │ ● Running  username  02:14   ││
 │ │         (Custom) [from] → [to]          │  │ 312 saved  1,090 skipped  0 ✕ ││
 │ │                                         │  │ Video/1834…_1.mp4             ││
-│ │ FOLDERS (•) By type   Image/ Video/     │  │ ┌ log ──────────────────────┐ ││
-│ │         ( ) By type + year              │  │ │ …                         │ ││
-│ │         ( ) Flat                        │  │ └───────────────────────────┘ ││
-│ │         ( ) Custom                      │  │ [ Stop ]                     ││
-│ │         preview: username/Image/…jpg    │  └──────────────────────────────┘│
+│ │                                         │  │ ┌ log ──────────────────────┐ ││
+│ │                                         │  │ │ …                         │ ││
+│ │                                         │  │ └───────────────────────────┘ ││
+│ │                                         │  │ [ Stop ]                     ││
+│ │                                         │  └──────────────────────────────┘│
 │ │                                         │        (sticky, top: 24px)       │
 │ │ ▸ Advanced  (3 changed)                 │                                  │
 │ └─────────────────────────────────────────┘                                  │
@@ -134,7 +135,7 @@ The current page shows an ink underline 2 px thick. No sidebar. In a browser, a 
 - **Every segmented control is one row from 640 px up.** A ragged wrap, with one option alone on a second
   row, is a defect, not a fallback. If a set does not fit, shorten the labels, move qualifiers out of the
   options, or give the section more width; never let it wrap. Below 640 px a long set becomes an even grid
-  (`columns`: Site 3, Folders 3, Dates 2), so every row has equal cells. `e2e/pages.spec.ts` checks every
+  (`columns`: Site 3, Dates 2), so every row has equal cells. `e2e/pages.spec.ts` checks every
   `Segmented` on Run and Settings at 640, 1024, 1280 and 1440 px.
 - The command block scrolls inside itself past 176 px, so a long two-step command never pushes the run
   panel down.
@@ -149,8 +150,7 @@ The current page shows an ink underline 2 px thick. No sidebar. In a browser, a 
 | 2 | **Account** | `TextField` with a fixed `prefix` (`@` for X, `bsky.app/profile/` for Bluesky, and so on) | empty | Accepts a handle or a pasted profile URL. On paste, the URL is parsed and only the handle is kept. Below it, an **account hint** line (see 5.3). |
 | 3 | **Media** | `Segmented`: Images · Videos · All | All | "All" runs images first, then videos, in one job. Each option has a tooltip listing the extensions it covers. |
 | 4 | **Dates** | `Segmented` (sm): All time · Last 30 days · This year · Custom. "Custom" shows two native date inputs: *From* → *To* | All time | Both ends are optional. Hint text: "Uses the post date, not the download date." |
-| 5 | **Folders** | `Segmented` (each option's tooltip shows the path it produces) plus the example path | By type | See 5.4. |
-| 6 | **Advanced** | `Disclosure`, closed by default, `meta` reads "n changed" when n > 0 | closed | See 5.5. |
+| 5 | **Advanced** | `Disclosure`, closed by default, `meta` reads "n changed" when n > 0 | closed | See 5.5. |
 
 ### 5.3 Account hint states
 
@@ -164,23 +164,18 @@ The current page shows an ink underline 2 px thick. No sidebar. In a browser, a 
 | Reserved name | `"src" is used by the app itself. Choose a different folder name in Advanced → Folder name.` | danger |
 | Run already active | `A run for this account is in progress` (links to it) | warn |
 
-### 5.4 Folder layouts
+### 5.4 Where files go (decided automatically)
 
-| Option | Writes to | gallery-dl `directory` |
-|---|---|---|
-| **By type** (default) | `<acct>/Image/…`, `<acct>/Video/…` | `["<acct>","Image"]` / `["<acct>","Video"]` |
-| **By type + year** | `<acct>/Image/2025/…`, `<acct>/Video/…` | `["<acct>","Image","{date:%Y}"]` |
-| **Year / month** | `<acct>/2025-03/…` | `["<acct>","{date:%Y-%m}"]` |
-| **Flat** | `<acct>/…` | `["<acct>"]` |
-| **Custom** | user template | text field, mono font, with a key picker (`{date:%Y}`, `{tweet_id}`, `{num}`, `{extension}`, `{author[name]}`) |
+The form has no folder options. grabberX picks the layout when a run starts, on the PC, for both the desktop
+and a paired phone:
 
-Under the list, show one **path preview** line in `code`, built from a sample post:
-`username/Image/1834220145_1.jpg`. It updates on every change.
+1. The layout of the account's latest real run (a template set up that way keeps being used).
+2. Otherwise what the folder on disk already looks like: by type, by type + year, year / month, or flat.
+3. Otherwise by type: `<acct>/Image/…`, `<acct>/Video/…`.
 
-If the account folder already exists with a different layout (for example it has `Image/2024/`
-but "By type" is selected), show a `Notice` (info):
-*"Existing files use a different layout. They won't be moved. New files go to the new layout,
-and nothing is downloaded twice."*
+Existing files are never moved. `Run again` and `Update` repeat the run's recorded layout. The command panel
+shows the resolved `directory`, so what will be written is still visible. The gallery shows every file of an
+account as one stream whatever the layout, so the choice has no effect on browsing.
 
 ### 5.5 Advanced (folded)
 
@@ -207,7 +202,7 @@ A changed value shows "Changed · Reset" in `small` `ink-2` after its label; the
 | Bandwidth cap | none | `--limit-rate` | "e.g. 2M" |
 | Stop when caught up | **on** for accounts already on disk, off for new | `-A 20` | "Stops after 20 files in a row are already saved. Makes updates fast." |
 | Only the newest N files | empty | `--range 1-N` | Useful for a quick test |
-| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` (sm) 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) with the By type or Flat layout; otherwise 2–4 are disabled and the hint gives the reason ("X limits requests, so it downloads one file at a time." / "Parallel downloads need the By type or Flat layout."). When active, a line under the command says "Runs as N processes at once…". History shows "Parallel downloads: N at once". |
+| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` (sm) 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason ("X limits requests, so it downloads one file at a time." / "Parallel downloads aren't available for this account's folders."). When active, a line under the command says "Runs as N processes at once…". History shows "Parallel downloads: N at once". |
 
 **Output and session**
 
@@ -265,7 +260,7 @@ system (brand book → States, and each component's guideline). Screen-specific 
 |---|---|
 | ≥ 1024 px | Two columns, as above |
 | 640–1023 px | One column. The command panel moves under the form. A **sticky bottom bar** (`paper`, `line` top border) holds `Preview files` + `Download`, plus the run status when one is active. Tapping it scrolls to the run panel. |
-| < 640 px | Long `Segmented` sets become even grids (Site and Folders in 3 columns, Dates in 2). Date inputs stack. Command preview is folded behind a "Show command" link. 16 px gutter. No horizontal page scroll. |
+| < 640 px | Long `Segmented` sets become even grids (Site in 3 columns, Dates in 2). Date inputs stack. Command preview is folded behind a "Show command" link. 16 px gutter. No horizontal page scroll. |
 
 Touch targets are at least 40 × 40 px everywhere, and the segmented controls reach 44 px tall on phones.
 One control height (`--spacing-control`) applies to every control, whatever its size.
@@ -289,7 +284,7 @@ One control height (`--spacing-control`) applies to every control, whatever its 
 
 ### 5.11 Accessibility
 
-- Focus order: Site → Account → Media → Dates → Folders → Advanced toggle → (Advanced fields) →
+- Focus order: Site → Account → Media → Dates → Advanced toggle → (Advanced fields) →
   Copy → Preview files → Download → Stop.
 - Every control has a visible `<label>`. `Segmented` is a `radiogroup` with arrow keys.
 - `Ctrl+Enter` anywhere in the form = Download (shown as a hint in the button tooltip).
@@ -302,85 +297,141 @@ One control height (`--spacing-control`) applies to every control, whatever its 
 
 ## 6. Library (`/library`)
 
-A table, not cards. Columns: **Account** (mono) · Images · Videos · Size · Last run · Layout · actions.
+A gallery used one account at a time, like a drive tuned for looking at media. How files sit on disk is
+grabberX's job (§5.4); sorting and filtering are done here.
 
-- Sort by last run (default), name, or size. A search box filters as you type.
-- Row actions: `Update` (starts a run with the account's saved settings, "Stop when caught up" on
-  via `-T 20`, and a post-level cutoff at the newest stored post ID from `archive.sqlite3` for X,
-  Instagram, Fapello and Pixiv so both image and video passes stop as soon as they reach
-  already-stored posts; after a failed or stopped update it still bounds the retry by the last
-  completed run's checkpoint rather than re-walking the whole account, and only walks the full
-  account when no complete run exists yet so a backlog is never skipped), `Open folder`, and an
-  overflow menu with `Move` (inline rename form; refuses while a run is queued or running for
-  either name, and when the target exists — files and the archive never re-download after a move)
-  and "Use as new run" (fills the form). Rows whose latest unbounded run finished `done` with 0
-  failures (and no run active) show a `✓ Up to date` marker beside the last run time.
-- Accounts are detected as top-level folders that contain `archive.sqlite3`, so app folders
-  (`src`, `public`, `node_modules`…) never appear.
-- Empty state: "No accounts yet. Your first download will show up here." followed by a **Start a
-  download** link to Run. `Update all` stays disabled until there is an account.
-- `Update all` button top-right runs every account one after another (queued).
-- Below 768 px the table becomes a stacked list: account, the three counters, last run, layout, and
-  an overflow menu with the row actions.
+### 6.0 Frame
 
-### 6.1 Account gallery (`/library/[account]`)
+- Library pages use the whole window, and the top bar does too while there. Run, History and Settings keep
+  their widths.
+- From 1024 px a 248 px **sidebar** sits on the left, sticky and full height, with a `line` edge. Below that it
+  is hidden and the Library page is the account list.
+- The window itself scrolls. The grid has no inner scroller, so virtualization, edge scrolling and sticky bars
+  work.
 
-Opened from the account name in the Library table. Media is the focus: no tiles with captions, no chrome
-beyond a breadcrumb, a filter and a sort.
+Sidebar, top to bottom:
 
-- **Route.** `/library/[account]?path=Image/2025` shows one folder. The query string keeps the URL
-  shareable and Back working. `?file=<name>` opens the lightbox on that file, so a reload keeps the place.
-- **Header.** Breadcrumb `Library / account / Image / 2025`, then the folder name as the page title (mono).
-- **Browse.** Sub-folders first as `FolderCard`s (Image, Video, year folders), then the files as justified
-  rows that keep each file's aspect ratio. Only the rows near the viewport are rendered, so a folder of
-  thousands of files stays responsive.
-- **Thumbnails.** Every tile loads a 480 px WebP from `/api/media?...&thumb=480&v=<version>`. The version is the
-  file's size and modified time, so the URL is cached by the browser for good and a revisited folder paints
-  from its cache. Thumbnails are built ahead of time by a background warmer (after each download, and once
-  shortly after start) and kept under the state folder (`thumbs/`, capped at 1 GB). Videos show a poster frame
-  that the warmer captures with ffmpeg when available, or one the browser captured the first time the tile
-  loaded the video's metadata; either way the tile also shows a play glyph and the length. The same ffmpeg pass
-  records each video's length in the media index. If thumbnails are unavailable (`sharp` failed to load) the
-  browser scales the original.
-- **Layout without waiting.** Image sizes and video lengths come from a per-folder index on disk
-  (`index/`), read with the page, so the justified rows are right on the first paint. Files the index does
-  not know yet are filled in by `/api/media/dims`, which reads only image headers.
-- **Select mode.** The Select button beside Sort (also `S`, Ctrl+A, Space on a tile, Ctrl/Shift+click, or the
-  context menu) turns tiles into toggles with a check box. Click toggles, Shift+click selects a range, and
-  pressing the mouse and dragging draws a rectangle that selects every tile it touches, scrolling the page when
-  the pointer nears the top or bottom edge. A drag that starts on a selected tile deselects instead. The
-  `SelectionBar` sticks to the bottom: count, Select all, Clear, Download, Delete, Done. Esc leaves select mode.
-- **Download.** One file downloads as itself. Several stream from `/api/media/zip` as one stored zip (no
-  re-compression; at most 4 GB and 65,535 files).
-- **Right-click.** The app's `ContextMenu` replaces the browser menu everywhere except text fields. On a tile:
-  Open, Open with default app (desktop) or Open in new tab (browser), Show in folder (desktop; the browser
-  opens the account folder), Download, Copy image, Copy path, Select, Delete. On a selected tile with others
-  selected: Download n files, Copy n paths, Clear selection, Delete n files. On the grid: Select all, Select
-  files, Download all, Open account folder. In the lightbox: the tile items plus Delete. Elsewhere: Copy
-  (when text is selected), Back, Forward, Reload.
-- **Filter and sort.** Show: All, Images, Videos. Sort: Newest first, Oldest first, Name. File names are
-  `{post_id}_{n}.{ext}`, so name and post order agree.
-- **Keyboard.** One tile takes Tab. Arrow keys move between tiles (up and down keep the column), Home and End
-  jump, Enter opens the lightbox. Esc in the lightbox returns focus to the tile.
-- **Empty folder.** "No files here yet." with a link back to the account. A filter with no match says
-  "Nothing matches this filter in this folder."
-- **Lightbox.** `stage` ground. Fit to screen; scroll or pinch to zoom, double-click for 100 percent, drag to
-  pan. Left and right arrows move, Esc closes, `F` fullscreen, `I` details, Space plays a video. Counter
-  "3 of 128". Details: file, dimensions, size, post date, link to the post. Actions: Open in Explorer (opens the
-  account folder), Copy path, Delete.
-- **Video player.** A video has no native controls: zooming transforms only the picture, so a control bar under the
-  stage (play, ±5 s, seek, time, mute and volume, speed, fullscreen) never scales with it. Fullscreen always
-  fullscreens the viewer, never the `<video>`, so zoom still works there. Speed is a short snapping slider on the
-  button row (the speed button shows or hides it), 0.1×, 0.25×, then every 0.25× up to 3×; a double click on the
-  slider resets it to 1×. It holds across the files of one open viewer and starts at 1× next time. A double click (double tap on the phone) on the left third skips 5 s back, on the right third 5 s forward,
-  in the middle it still toggles zoom; a single click or tap plays or pauses. Autoplay, volume and mute are
-  remembered between visits (`localStorage`, key `grabberx.video-player`); loop and speed are not.
-- **Delete.** Asks first: "It moves to the Recycle Bin. grabberX still remembers it in the archive, so a later
-  update will not download it again." For a selection the dialog names the count. In the packaged app the files
-  go to the Recycle Bin; from source they are deleted for good and the dialog says so. The archive is never
-  touched.
-- **Safety.** Every path is resolved inside the account folder. `..`, absolute paths, reserved folders, other
-  accounts, symlinks that leave the folder and non-media extensions are refused.
+- **All accounts** (count) and **Favorites** (post count). The current entry is an ink fill with `on-ink` text.
+- **Find an account** (mono), filtering the list as you type. No match: "No account has that name."
+- Accounts: 28 px cover (radius 4), mono handle, a 6 px dot when it has new files (title "n new"), file count.
+- Footer: "31.1 GB on this PC", a two-part bar (videos `ink`, photos `line-strong`), and both sizes as words.
+
+The sidebar draws at once; counts, covers and sizes stream in.
+
+### 6.1 All accounts
+
+- Header: `Library`, "38 accounts, 21,661 files", and `Update all` top right (every account, queued).
+- **Sort accounts**: Last opened (default) · Last updated · Name · Size. **View as**: Covers · Table. Both are
+  remembered (`localStorage`, key `grabberx.library`).
+- **Covers** (default): columns of at least 232 px. A card is a 4:3 mosaic (one large file left, two stacked
+  right, 2 px gaps, `line` edge that turns `ink` on hover, radius 6), the mono handle with "n new" (600) beside
+  it, then site, files and size in `small` `ink-2`. Missing cells stay `sunken`. The whole card is one link.
+- **Table**: Account · Images · Videos · Size · Last run · actions, with its search, status and site filters,
+  `Update selected`, `Update stale` and `Update all`. There is no Layout column. Row actions: `Update` (starts a
+  run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level cutoff at the
+  newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello and Pixiv so both passes stop as soon
+  as they reach already-stored posts; after a failed or stopped update it still bounds the retry by the last
+  completed run's checkpoint, and only walks the full account when no complete run exists yet),
+  `Pause`/`Resume`, `Open folder`, and an overflow menu with `Move` (inline rename; refuses while a run is
+  queued or running for either name, and when the target exists; favorites and history follow the folder) and
+  "Use as new run". Rows whose latest unbounded run finished `done` with 0 failures show `✓ Up to date`. Below
+  768 px the rows stack.
+- Accounts are top-level folders that contain `archive.sqlite3`, so app folders never appear.
+- Empty: "No accounts yet. Your first download will show up here." with **Start a download**.
+
+### 6.2 One account (`/library/[account]`)
+
+One flat stream of every file in the account, whatever folders hold them (dot folders and links are skipped).
+No folder browsing.
+`?file=<path inside the account>` opens the viewer on that file, so a reload keeps the place.
+
+- **Header.** Breadcrumb `Library / account`, the handle as title (mono), `Open folder` and `Update` (primary;
+  the same run as the table's Update; reads `Queued` or `Running` while the account has a run), and a meta line:
+  site, files, size, "Updated 3 days ago".
+- **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Show** All · Photos · Videos ·
+  Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
+  280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
+  All and Newest.
+- **New since your last visit** is the first section while Show is All and Sort is Newest and files were added
+  after the account was last marked seen, with **Mark all seen**. Those posts do not repeat further down. Added
+  means created on this PC. The mark starts when the gallery first runs, so an existing library is not all new.
+- **Month sections** ("November 2026", `title`), newest first. The date is the post's where the file name
+  encodes it (X, Instagram, TikTok links), otherwise the file's modified time. A downloaded file's time is often
+  the server's, not the post's, so the name wins. An Instagram carousel and a TikTok photo post stack into one
+  tile. The site that decides how names are read comes from run history and is remembered when history is pruned.
+- **Tiles** are justified rows, one per post. Files of one post stack: the first is the picture, with a badge top
+  right (stack glyph, count). A video has a badge bottom left (play, length) and a 3 px bar along the bottom when
+  partly watched. A favorite star bottom right shows on hover and focus and stays when on. In select mode a
+  check box top left takes over and the star hides. Only rows near the viewport are rendered.
+- **Month rail** (from 1024 px, 112 px, sticky on the right): years, then months with a bar proportional to the
+  month's posts. The month in view is bold with an `ink` bar. A click jumps there. Hidden for fewer than two
+  months.
+- **Select mode.** Select button, `S`, `Ctrl+A`, `Space` on a tile, Ctrl/Shift+click, the context menu, or
+  press and hold (§6.5). A tile selects every file of its post; counts name files. The bar sticks to the bottom:
+  count and size, Select all, Clear, Favorite, Download, Delete, Done. A mouse drag draws a rectangle that
+  selects every tile it touches, whether or not select mode was already on, and scrolls near the edges; starting
+  on a selected tile deselects. A finger drag selects the run of tiles from where it began. Esc leaves.
+- **Right-click** (the app's `ContextMenu`). One tile: Open, Add to or Remove from favorites, Open with default
+  app (desktop) or Open in new tab, Show in folder or Open account folder, Download, Copy image, Copy path,
+  Select, Delete. For a stacked post, Download, Copy paths and Delete cover all its files and say how many.
+  Several selected: Add n to favorites, Download n files, Copy n paths, Clear selection, Delete n files.
+- **Keyboard.** One tile takes Tab. Arrows move (up and down keep the column), Home and End jump, Enter opens.
+  Esc in the viewer returns focus to the tile.
+- **Download.** One file downloads as itself. Several stream from `/api/media/zip` as one stored zip (at most
+  4 GB and 65,535 files). Two files with the same name keep their folders inside the zip.
+- **Delete** asks first: "It moves to the Recycle Bin. grabberX still remembers it in the archive, so a later
+  update will not download it again." A selection names the count. From source, files are deleted for good and
+  the dialog says so. The archive is never touched.
+- **Empty.** "No files here yet." with a link to the Library. A filter with no match: "Nothing matches this
+  filter. Choose All to see every file." An unknown account: "That account doesn't exist."
+- **Thumbnails.** 480 px WebP from `/api/media?...&thumb=480&v=<version>`, built ahead by the warmer, cached by
+  size and modified time. Image sizes and video lengths come from the per-folder index, so rows are right on the
+  first paint; `/api/media/dims?account=…&all=1` fills the rest.
+
+### 6.3 Favorites (`/library?view=favorites`)
+
+Favorite posts from every account, one section per account (handle linking to it, file count), with the same
+tiles, viewer and menus. Removing a star removes the tile; while the viewer is open it waits until the viewer
+closes, so `L` can put the star back. A selection may span accounts for Favorite, Delete and Copy paths; several
+files download as one zip from one account only ("Choose files from one account to download them together.").
+Empty: "No favorites yet. Press the star on a photo or video to keep it here." Favorites, seen marks and resume
+points live in `gallery.json` in the state folder, never in media folders or the archive.
+
+### 6.4 Viewer
+
+- `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",
+  file name, and "2 of 4 in this post" for a stack. Actions: Favorite (`L`, applies to the post), Download,
+  Loop and Autoplay (videos), Slideshow, Details (`I`), Show in folder, Copy path, Delete, Fullscreen (`F`).
+- Fit to screen; scroll or pinch to zoom, double-click a photo for 100 percent, drag to pan. Arrows move, `R` jumps to a
+  random file, `F` fullscreen, Space plays a video, Esc closes.
+- **Filmstrip** under the stage: nearby files 56 px high, 2 px apart inside a post and 12 px between posts, the
+  current one ringed. A click jumps.
+- **Video player.** No native controls: zoom transforms only the picture, so the control bar (play, ±5 s, seek,
+  time, mute, volume, speed, fullscreen) never scales. Fullscreen takes the viewer, never the `<video>`. Speed is
+  a snapping slider (0.1×, 0.25×, then every 0.25× to 3×; double-click resets to 1×), held across files of one
+  viewer. Double-click or double-tap on the left or right third skips 5 s; a single click or tap plays or pauses.
+  Autoplay, volume and mute are remembered (`localStorage` `grabberx.video-player`).
+- **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
+  percent. A resumed video says "Resumed where you left off" with **Start over**.
+- **Details:** posted, account, dimensions, size, file, path, link to the post.
+
+### 6.5 Press and hold to select (desktop and phone)
+
+| State | Pointer | Gesture |
+|---|---|---|
+| Browsing | Touch, pen | Hold **500 ms** while moving no more than **10 px**: select mode starts with that tile selected, and dragging on extends the range. Moving sooner scrolls. The tile shrinks slightly while the hold is pending, so the wait does not read as lag. |
+| Browsing | Mouse | The same hold, or press and drag past 6 px, which starts select mode without waiting. |
+| Selecting | Touch | **No wait.** A drag that starts mostly sideways selects; mostly up or down scrolls; a tap toggles. |
+| Selecting | Mouse, pen | No wait: drag past 6 px. |
+
+500 ms and 10 px are the iOS long-press defaults; Android's default is 400 ms. Apple Photos selects by sliding
+in Select mode, with no hold. A timed hold while already selecting (previously 75 ms on the phone) cancelled
+quick slides and caught scrolls that began with a pause. A drag that reaches the top or bottom edge scrolls.
+
+### 6.6 Safety
+
+Every path is resolved inside the account folder. `..`, absolute paths, reserved folders, other accounts,
+symlinks that leave the folder and non-media extensions are refused.
 
 ## 7. History (`/history`, `/history/[id]`)
 
@@ -395,7 +446,7 @@ Plain form, saved on blur with a quiet "Saved" tick, in this order:
 gallery-dl path (with a `Check` button that runs `--version`, `Look for updates` and the installed
 version beside it) · Media root (default: the app folder) · Session (Cookie browser, profile, and a
 `Check cookies` button) · Defaults for new runs · Runs · Automatic updates · Appearance (Theme: System,
-Light, Dark) · Desktop app (desktop only) · About (last).
+Light, Dark) · Desktop app (desktop only) · About (last). "Defaults for new runs" has no folder layout (§5.4).
 
 **Desktop app → "Keep grabberX in the tray when the window closes"** (`closeToTray`, on by default). On: closing
 hides the window, a one-time balloon says grabberX is still in the tray, and scheduled runs and app updates keep
@@ -417,8 +468,8 @@ once when this page starts a run.
 updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or "Couldn't
 check for updates: …". Once an update is downloaded the button becomes "Restart and update" (asks first while
 downloads run). The tray menu has the same item. Settings is deliberately
-narrow (max 672 px): it is read one field at a time, while Run, Library and History use the full
-1120 px container.
+narrow (max 672 px): it is read one field at a time, while Run and History use the full 1120 px container
+and the Library uses the whole window.
 
 `Check cookies` probes x.com with the selected browser, since Settings has no account to check. It
 shows the same two warnings as the Run screen, and reads nothing when the browser is **None**.
@@ -457,7 +508,7 @@ The hint notes that anything cached on the phone is visible to anyone who can un
   lightbox, and shows PC-only actions (`Download`, `Download zip`, `View original`) as disabled. When offline with no synced
   data, falls back to `"Can’t reach your PC"` and `Try again`.
 - **Download (`/m/download`).** The desktop Run form itself (`RunForm`), stacked one column: every site (X, Instagram,
-  Bluesky, Pixiv, Reddit, Other URL), Media, Dates, Folders, and Advanced, with the same account hint (read from
+  Bluesky, Pixiv, Reddit, Other URL), Media, Dates, and Advanced, with the same account hint (read from
   `GET /m/api/downloads/hint`; "View run" is left out because the phone can't open History). Pasting an X post link adds an
   **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run) sit
   side by side at 44 px, the reason sits under them when they are disabled, and a live `Runs` list below shows status,

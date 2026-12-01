@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Fragment_Mono, Schibsted_Grotesk } from "next/font/google";
 import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
+import { PageFrame } from "@/components/page-frame";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -33,7 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh bg-paper text-ink">
         <ContextMenuRoot>
           <DesktopChrome />
-          <div className="mx-auto w-full max-w-[1120px] px-4 sm:px-8">{children}</div>
+          <PageFrame>{children}</PageFrame>
         </ContextMenuRoot>
       </body>
     </html>

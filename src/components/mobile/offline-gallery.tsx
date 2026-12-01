@@ -244,7 +244,8 @@ function OfflineLightbox({
   }, [go, onClose]);
 
   if (!file) return null;
-  const post = postInfoOf(file.filename, "x");
+  // The offline index carries no site, so only the name decides.
+  const post = postInfoOf(file.filename);
 
   return (
     <div

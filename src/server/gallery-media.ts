@@ -1,0 +1,263 @@
+import "server-only";
+import { readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { mediaKindOf } from "@/components/gallery/types";
+import { sortPosts, toPosts } from "@/lib/gallery";
+import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@/lib/gallery";
+import type { SiteId } from "@/lib/spec";
+import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
+import { accountSite, getAccountMarks } from "@/server/gallery-state";
+import { listAccounts } from "@/server/library";
+import { MediaPathError, parseRelativePath, resolveMediaPath } from "@/server/media";
+import { completeMeta, knownMeta } from "@/server/media-index";
+import { runQueue } from "@/server/run-queue";
+import { getSettings, listRuns } from "@/server/store";
+
+const STAT_BATCH = 64;
+const CACHE_MAX = 512;
+/** While a run writes into an account its folders change every second; recount at most this often. */
+const ACTIVE_RECOUNT_MS = 15_000;
+const COVERS = 3;
+
+interface Walk {
+  items: GalleryItem[];
+  /** Every folder read, with the mtime it had just before, to tell whether the walk still holds. */
+  folders: [string, number][];
+  at: number;
+  /** Grouping 20k files again for every render of every account adds up. */
+  posts: Map<SiteId | undefined, GalleryPost[]>;
+}
+
+interface WalkState {
+  cache: Map<string, Walk>;
+  pending: Map<string, Promise<Walk>>;
+}
+
+const WALK_STATE = Symbol.for("gather.gallery-media");
+
+function walkState(): WalkState {
+  const holder = globalThis as unknown as Record<symbol, WalkState | undefined>;
+  return (holder[WALK_STATE] ??= { cache: new Map(), pending: new Map() });
+}
+
+async function mtimeMsOrZero(path: string): Promise<number> {
+  const info = await stat(path).catch(() => null);
+  return info?.mtimeMs ?? 0;
+}
+
+function isSafeName(name: string): boolean {
+  try {
+    parseRelativePath(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Links and junctions are neither files nor directories to a Dirent, so the recursion never follows one. */
+async function walkFolder(dir: string, prefix: string, walk: Walk): Promise<void> {
+  walk.folders.push([dir, await mtimeMsOrZero(dir)]);
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const files: GalleryItem[] = [];
+  for (const entry of entries) {
+    if (!isSafeName(entry.name)) continue;
+    if (entry.isDirectory()) {
+      await walkFolder(join(dir, entry.name), `${prefix}${entry.name}/`, walk);
+      continue;
+    }
+    const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
+    if (kind) files.push({ path: `${prefix}${entry.name}`, name: entry.name, size: 0, mtimeMs: 0, addedAt: 0, kind });
+  }
+  for (let index = 0; index < files.length; index += STAT_BATCH) {
+    const batch = files.slice(index, index + STAT_BATCH);
+    const infos = await Promise.all(batch.map((item) => stat(join(dir, item.name)).catch(() => null)));
+    batch.forEach((item, position) => {
+      const info = infos[position];
+      if (!info) return;
+      walk.items.push({ ...item, size: info.size, mtimeMs: info.mtimeMs, addedAt: info.birthtimeMs || info.mtimeMs });
+    });
+  }
+}
+
+/** Every media file under the account, whatever folders hold it; the Library counts follow the same rule. */
+async function walkAccount(accountDir: string): Promise<Walk> {
+  const walk: Walk = { items: [], folders: [], at: Date.now(), posts: new Map() };
+  await walkFolder(accountDir, "", walk);
+  return walk;
+}
+
+async function isCurrent(walk: Walk): Promise<boolean> {
+  const mtimes = await Promise.all(walk.folders.map(([dir]) => mtimeMsOrZero(dir)));
+  return mtimes.every((mtime, index) => mtime === walk.folders[index]![1]);
+}
+
+async function accountDirOf(account: string): Promise<string> {
+  const settings = await getSettings();
+  const { accountDir } = await resolveMediaPath(settings.mediaRoot, account, "");
+  const info = await stat(accountDir).catch(() => null);
+  if (!info?.isDirectory()) throw new MediaPathError("That account doesn't exist.", 404);
+  return accountDir;
+}
+
+/** `allowStale` lets counts lag a running download instead of re-reading a big account every two seconds. */
+async function walkOf(account: string, allowStale = false): Promise<Walk> {
+  const dir = await accountDirOf(account);
+  const key = folderKey(dir);
+  const { cache, pending } = walkState();
+  // A caller that needs the current files must not join a load that is allowed to hand back an old one.
+  const pendingKey = `${allowStale}:${key}`;
+  const running = pending.get(pendingKey);
+  if (running) return running;
+
+  const load = (async () => {
+    const cached = cache.get(key);
+    if (cached) {
+      if (allowStale && Date.now() - cached.at < ACTIVE_RECOUNT_MS && runQueue.findActive(account)) return cached;
+      if (await isCurrent(cached)) return cached;
+    }
+    const walk = await walkAccount(dir);
+    cache.delete(key);
+    if (cache.size >= CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, walk);
+    return walk;
+  })().finally(() => pending.delete(pendingKey));
+  pending.set(pendingKey, load);
+  return load;
+}
+
+/** Every media file of one account as one flat list. Throws MediaPathError. `allowStale` as in `walkOf`. */
+export async function listAccountMedia(account: string, allowStale = false): Promise<GalleryItem[]> {
+  return [...(await walkOf(account, allowStale)).items];
+}
+
+interface MediaFolderItems {
+  dir: string;
+  items: GalleryItem[];
+}
+
+function byFolder(accountDir: string, items: readonly GalleryItem[]): MediaFolderItems[] {
+  const folders = new Map<string, MediaFolderItems>();
+  for (const item of items) {
+    const parent = item.path.slice(0, Math.max(0, item.path.lastIndexOf("/")));
+    let folder = folders.get(parent);
+    if (!folder) {
+      folder = { dir: join(accountDir, ...parseRelativePath(parent)), items: [] };
+      folders.set(parent, folder);
+    }
+    folder.items.push(item);
+  }
+  return [...folders.values()];
+}
+
+function addMeta(into: GalleryMeta, items: readonly GalleryItem[], from: GalleryMeta): void {
+  for (const item of items) {
+    const dimensions = from.dimensions[item.name];
+    const duration = from.durations[item.name];
+    if (dimensions) into.dimensions[item.path] = dimensions;
+    if (duration !== undefined) into.durations[item.path] = duration;
+  }
+}
+
+/** Sizes and lengths the media index already holds. Opens no media file. */
+export async function knownAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
+  const accountDir = await accountDirOf(account);
+  const meta: GalleryMeta = { dimensions: {}, durations: {} };
+  for (const folder of byFolder(accountDir, items)) {
+    addMeta(meta, folder.items, await knownMeta(folder.dir, folder.items));
+  }
+  return meta;
+}
+
+/** Fills in every image size the index is missing. */
+export async function completeAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
+  const accountDir = await accountDirOf(account);
+  // completeMeta drops index entries for names it is not given, so it always gets whole folders.
+  const folders = new Map(
+    byFolder(accountDir, (await walkOf(account)).items).map((folder) => [folder.dir, folder.items]),
+  );
+  const meta: GalleryMeta = { dimensions: {}, durations: {} };
+  for (const wanted of byFolder(accountDir, items)) {
+    const whole = folders.get(wanted.dir);
+    if (whole) addMeta(meta, wanted.items, await completeMeta(wanted.dir, whole));
+  }
+  return meta;
+}
+
+function postsOf(walk: Walk, site: SiteId | undefined): GalleryPost[] {
+  let posts = walk.posts.get(site);
+  if (!posts) {
+    posts = sortPosts(toPosts(walk.items, site), "newest");
+    walk.posts.set(site, posts);
+  }
+  return posts;
+}
+
+/** Counts, sizes, new and favorite counts and cover files for the sidebar and Library cards. */
+export async function getAccountCard(account: string, site?: SiteId): Promise<AccountCard> {
+  const [walk, marks] = await Promise.all([walkOf(account, true), getAccountMarks(account)]);
+  const posts = postsOf(walk, site);
+  const favorites = new Set(marks.favorites);
+  const card: AccountCard = {
+    folder: account,
+    images: 0,
+    videos: 0,
+    bytes: 0,
+    videoBytes: 0,
+    newCount: 0,
+    favoriteCount: favorites.size === 0 ? 0 : posts.filter((post) => favorites.has(post.key)).length,
+    ...(marks.openedAt === undefined ? {} : { openedAt: marks.openedAt }),
+    covers: posts.slice(0, COVERS).map((post) => post.items[0]!),
+  };
+  for (const item of walk.items) {
+    card.bytes += item.size;
+    if (item.kind === "video") {
+      card.videos += 1;
+      card.videoBytes += item.size;
+    } else {
+      card.images += 1;
+    }
+    if (item.addedAt > marks.seenAt) card.newCount += 1;
+    if (item.addedAt > (card.latestAddedAt ?? 0)) card.latestAddedAt = item.addedAt;
+  }
+  return card;
+}
+
+/** Favorite posts of every account that has any, grouped by account. */
+export async function listFavorites(): Promise<FavoriteGroup[]> {
+  const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const groups = await Promise.all(
+    accounts.map(async (account): Promise<FavoriteGroup | null> => {
+      const marks = await getAccountMarks(account.folder);
+      const favorites = new Set(marks.favorites);
+      if (favorites.size === 0) return null;
+      try {
+        const site = await accountSite(account.folder, enrichLibraryEntry(account, runs).site);
+        const items = postsOf(await walkOf(account.folder), site)
+          .filter((post) => favorites.has(post.key))
+          .flatMap((post) => post.items);
+        if (items.length === 0) return null;
+        const meta = await knownAccountMeta(account.folder, items);
+        const resume = Object.fromEntries(
+          items.flatMap((item) => {
+            const point = marks.resume[item.path];
+            return point ? [[item.path, point] as const] : [];
+          }),
+        );
+        return { account: account.folder, ...(site ? { site } : {}), items, meta, resume };
+      } catch (error) {
+        console.warn(`grabberX: could not list favorites of ${account.folder}.`, error);
+        return null;
+      }
+    }),
+  );
+  return groups.filter((group) => group !== null);
+}
+
+/** For tests: forget every cached walk. */
+export function resetGalleryMediaCache(): void {
+  walkState().cache.clear();
+  walkState().pending.clear();
+}

@@ -11,6 +11,7 @@ import { AutoplayIcon, LoopIcon } from "@/components/gallery/gallery-icons";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import type { MediaFile } from "@/components/gallery/types";
+import { useHoldSelect } from "@/components/gallery/use-hold-select";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
@@ -40,10 +41,6 @@ const GRID_GAP = 4;
 const SWIPE_GAP = 16;
 const SWIPE_MS = 240;
 const DRAG_THRESHOLD = 6;
-const HOLD_MOVE_TOLERANCE = 8;
-const LONG_PRESS_MS = 400;
-const SELECTING_HOLD_MS = 75;
-const EDGE_SCROLL = 72;
 const DOUBLE_TAP_MS = 280;
 // A lone tap on a video plays or pauses it, a little after the double-tap window closes.
 const TAP_TOGGLE_MS = DOUBLE_TAP_MS + 5;
@@ -165,7 +162,7 @@ function MobileTile({
       onClick={() => onPress(index)}
       onContextMenu={(event) => event.preventDefault()}
       className={cn(
-        "group relative aspect-square select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-colors duration-120",
+        "group relative aspect-square select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-[color,background-color,border-color,scale] duration-120 data-holding:scale-96 data-holding:duration-400 data-holding:ease-linear motion-reduce:data-holding:scale-100",
         selected ? "border-ink" : "border-line hover:border-ink-2",
       )}
     >
@@ -858,7 +855,7 @@ function Viewer({
           ) : null}
           <dt className="text-white/60">{posted ? "Posted" : "Modified"}</dt>
           <dd className="m-0">{(posted ?? new Date(file.mtimeMs)).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</dd>
-          {post ? (
+          {post?.url ? (
             <>
               <dt className="text-white/60">Post</dt>
               <dd className="m-0">
@@ -875,21 +872,6 @@ function Viewer({
       <div className="h-[env(safe-area-inset-bottom)]" />
     </div>
   );
-}
-
-interface DragState {
-  pointerId: number;
-  startIndex: number;
-  startClientX: number;
-  startClientY: number;
-  clientX: number;
-  clientY: number;
-  timer: ReturnType<typeof setTimeout> | null;
-  active: boolean;
-  remove: boolean;
-  base: ReadonlySet<string>;
-  lastTarget: number;
-  frame: number;
 }
 
 function gridTileAt(element: HTMLElement, clientX: number, clientY: number, count: number): number | null {
@@ -944,19 +926,13 @@ export function MobileGallery({
   const [open, setOpen] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [dragging, setDragging] = useState(false);
 
-  const container = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const pushed = useRef(false);
-  const suppressClick = useRef(false);
-  const suppressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const drag = useRef<DragState | null>(null);
+  const sweep = useRef<{ start: number; last: number; remove: boolean; base: ReadonlySet<string> } | null>(null);
 
   const selectingRef = useRef(selecting);
   selectingRef.current = selecting;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -995,25 +971,6 @@ export function MobileGallery({
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  // Once hold-to-select activates, prevent native scroll on touchmove so the finger can sweep across tiles.
-  useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    function onTouchMove(event: TouchEvent) {
-      if (drag.current?.active) event.preventDefault();
-    }
-    element.addEventListener("touchmove", onTouchMove, { passive: false });
-    return () => element.removeEventListener("touchmove", onTouchMove);
-  }, [shown.length]);
-
-  useEffect(() => {
-    return () => {
-      if (drag.current?.timer) clearTimeout(drag.current.timer);
-      if (drag.current?.frame) cancelAnimationFrame(drag.current.frame);
-      if (suppressTimer.current) clearTimeout(suppressTimer.current);
-    };
-  }, []);
-
   const openAt = useCallback((index: number) => {
     if (!pushed.current) {
       window.history.pushState({ viewer: true }, "");
@@ -1043,10 +1000,6 @@ export function MobileGallery({
 
   const onPress = useCallback(
     (index: number) => {
-      if (suppressClick.current) {
-        suppressClick.current = false;
-        return;
-      }
       const file = shownRef.current[index];
       if (!file) return;
       if (selectingRef.current) toggle(file.name);
@@ -1057,156 +1010,41 @@ export function MobileGallery({
 
   // ---- Hold and drag block selection ----------------------------------------------------------------
 
-  const applyRange = useCallback((state: DragState, targetIndex: number) => {
-    const low = Math.min(state.startIndex, targetIndex);
-    const high = Math.max(state.startIndex, targetIndex);
-    const currentFiles = shownRef.current;
+  function applyRange(target: number) {
+    const state = sweep.current;
+    if (!state) return;
     const next = new Set(state.base);
-    for (let index = low; index <= high; index++) {
-      const name = currentFiles[index]?.name;
+    for (let index = Math.min(state.start, target); index <= Math.max(state.start, target); index++) {
+      const name = shown[index]?.name;
       if (!name) continue;
       if (state.remove) next.delete(name);
       else next.add(name);
     }
     setSelected(next);
-  }, []);
+  }
 
-  const updateDragFromClient = useCallback(
-    (state: DragState) => {
-      const element = container.current;
-      if (!element) return;
-      const target = gridTileAt(element, state.clientX, state.clientY, shownRef.current.length);
-      if (target !== null && target !== state.lastTarget) {
-        state.lastTarget = target;
-        setVisible((current) => (target >= current ? target + CHUNK : current));
-        applyRange(state, target);
+  const gridRef = useHoldSelect({
+    selecting,
+    onDragStart: (drag) => {
+      const start = drag.startIndex;
+      const file = start === null ? undefined : shown[start];
+      if (start === null || !file) {
+        sweep.current = null;
+        return;
       }
-    },
-    [applyRange],
-  );
-
-  const edgeScroll = useCallback(() => {
-    const state = drag.current;
-    if (!state?.active) return;
-    let delta = 0;
-    if (state.clientY < EDGE_SCROLL) delta = -Math.ceil((EDGE_SCROLL - state.clientY) / 4);
-    else if (state.clientY > window.innerHeight - EDGE_SCROLL) {
-      delta = Math.ceil((state.clientY - (window.innerHeight - EDGE_SCROLL)) / 4);
-    }
-    if (delta !== 0) {
-      window.scrollBy(0, delta);
-      updateDragFromClient(state);
-    }
-    state.frame = requestAnimationFrame(edgeScroll);
-  }, [updateDragFromClient]);
-
-  const activateDrag = useCallback(
-    (state: DragState) => {
-      if (state.active) return;
-      state.active = true;
-      suppressClick.current = true;
-      setDragging(true);
+      sweep.current = { start, last: start, remove: drag.selecting && selected.has(file.name), base: selected };
       setSelecting(true);
-      try {
-        container.current?.setPointerCapture(state.pointerId);
-      } catch {
-        /* ignore if synthetic pointer is not active */
-      }
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(10);
-        } catch {
-          /* ignore */
-        }
-      }
-      applyRange(state, state.startIndex);
-      state.frame = requestAnimationFrame(edgeScroll);
+      applyRange(start);
     },
-    [applyRange, edgeScroll],
-  );
-
-  function clearPendingHold() {
-    const state = drag.current;
-    if (!state) return;
-    if (state.timer) clearTimeout(state.timer);
-    cancelAnimationFrame(state.frame);
-    drag.current = null;
-    setDragging(false);
-  }
-
-  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (suppressTimer.current) {
-      clearTimeout(suppressTimer.current);
-      suppressTimer.current = null;
-    }
-    suppressClick.current = false;
-    if (event.button !== 0 || !container.current) return;
-    const tile = (event.target as Element).closest<HTMLElement>("[data-index]");
-    if (!tile) return;
-    const index = Number(tile.dataset.index);
-    const file = shown[index];
-    if (!Number.isInteger(index) || !file) return;
-
-    clearPendingHold();
-    const base = new Set(selectedRef.current);
-    const state: DragState = {
-      pointerId: event.pointerId,
-      startIndex: index,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      timer: null,
-      active: false,
-      remove: selectingRef.current && base.has(file.name),
-      base,
-      lastTarget: index,
-      frame: 0,
-    };
-    drag.current = state;
-
-    if (event.pointerType === "touch" || !selectingRef.current) {
-      const delay = selectingRef.current ? SELECTING_HOLD_MS : LONG_PRESS_MS;
-      state.timer = setTimeout(() => {
-        if (drag.current !== state) return;
-        state.timer = null;
-        activateDrag(state);
-      }, delay);
-    }
-  }
-
-  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const state = drag.current;
-    if (!state || event.pointerId !== state.pointerId) return;
-    state.clientX = event.clientX;
-    state.clientY = event.clientY;
-    if (!state.active) {
-      const distance = Math.hypot(event.clientX - state.startClientX, event.clientY - state.startClientY);
-      if (event.pointerType !== "touch" && selectingRef.current) {
-        if (distance < DRAG_THRESHOLD) return;
-        activateDrag(state);
-        updateDragFromClient(state);
-      } else if (distance > HOLD_MOVE_TOLERANCE) {
-        clearPendingHold();
-      }
-      return;
-    }
-    updateDragFromClient(state);
-  }
-
-  function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    const state = drag.current;
-    if (!state || event.pointerId !== state.pointerId) return;
-    const wasActive = state.active;
-    clearPendingHold();
-    if (wasActive) {
-      suppressClick.current = true;
-      suppressTimer.current = setTimeout(() => {
-        suppressClick.current = false;
-        suppressTimer.current = null;
-      }, 300);
-    }
-  }
+    onDragMove: ({ container, x, y }) => {
+      const state = sweep.current;
+      const target = gridTileAt(container, x, y, shown.length);
+      if (!state || target === null || target === state.last) return;
+      state.last = target;
+      setVisible((current) => (target >= current ? target + CHUNK : current));
+      applyRange(target);
+    },
+  });
 
   const chosen = useMemo(() => shown.filter((file) => selected.has(file.name)), [shown, selected]);
   const chosenBytes = chosen.reduce((sum, file) => sum + file.size, 0);
@@ -1276,15 +1114,11 @@ export function MobileGallery({
 
       {shown.length > 0 ? (
         <div
-          ref={container}
+          ref={gridRef}
           role="group"
           aria-label={`${shown.length} files`}
           aria-multiselectable={selecting || undefined}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          className={`grid grid-cols-3 gap-1 select-none sm:grid-cols-4 ${dragging ? "touch-none" : "touch-pan-y"}`}
+          className="grid touch-pan-y grid-cols-3 gap-1 select-none sm:grid-cols-4"
         >
           {shown.slice(0, visible).map((file, index) => (
             <MobileTile

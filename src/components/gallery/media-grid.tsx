@@ -1,0 +1,952 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useContextMenu } from "@/components/context-menu";
+import type { MenuEntry } from "@/components/context-menu";
+import {
+  copyImage,
+  copyPaths,
+  deleteSelection,
+  downloadFiles,
+  openWithApp,
+  showInFolder,
+} from "@/components/gallery/file-actions";
+import { ExpandIcon, TrashIcon } from "@/components/gallery/gallery-icons";
+import type { PostRef } from "@/components/gallery/gallery-state";
+import { centreOf, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@/components/gallery/layout";
+import type { Row } from "@/components/gallery/layout";
+import { Lightbox } from "@/components/gallery/lightbox";
+import { MonthRail } from "@/components/gallery/month-rail";
+import {
+  baseName,
+  fileIdOf,
+  layoutSections,
+  monthAt,
+  pruneSections,
+  shownRowStarts,
+  tileIds,
+  toggleIds,
+  viewerFiles,
+} from "@/components/gallery/sections";
+import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
+import { Thumbnail } from "@/components/gallery/thumbnail";
+import { useHoldSelect } from "@/components/gallery/use-hold-select";
+import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
+import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
+import { formatBytes, formatCount } from "@/lib/format";
+import type { ResumePoint } from "@/lib/gallery";
+
+// Matches the `space-1` token. The justified layout needs the number, so it cannot come from a class.
+const GAP = 4;
+const HEADER_HEIGHT = 34;
+const SECTION_GAP = 28;
+const OVERSCAN = 900;
+const VIDEO_ASPECT = 16 / 9;
+const DEFAULT_ASPECT = 3 / 2;
+const NARROW_WIDTH = 520;
+const NARROW_ROW_HEIGHT = 120;
+const DEFAULT_MAX_ZIP_FILES = 0xfffe;
+const DEFAULT_MAX_ZIP_BYTES = 0xffffffff - 64 * 1024 * 1024;
+
+export interface MediaGridProps {
+  sections: GridSection[];
+  /** Keyed by file id. */
+  dimensions: Record<string, [number, number]>;
+  durations: Record<string, number>;
+  resume: Record<string, ResumePoint>;
+  /** Ids of account and post key. */
+  favorites: ReadonlySet<string>;
+  rowHeight: number;
+  onFavorite: (refs: PostRef[], on: boolean) => void;
+  onResume: (account: string, path: string, position: number, duration: number) => void;
+  onViewingChange: (viewing: boolean) => void;
+  /** The sticky bar above the grid. */
+  toolbar?: (select: { selecting: boolean; toggle: () => void }) => ReactNode;
+  /** Gives the grid the page's side padding, for a page that has none of its own. */
+  inset?: boolean;
+  sectionTitle?: (section: GridSection) => ReactNode;
+  sectionExtra?: (section: GridSection) => ReactNode;
+  /** Shown when no section has a tile. */
+  empty: ReactNode;
+  /** A problem from outside the grid, in the same status line as the grid's own messages. */
+  notice?: string;
+  monthRail?: boolean;
+  /** Keep `?file=` in step with the viewer, so a reload keeps the place. */
+  urlParam?: boolean;
+  initialFileId?: string;
+  maxZipFiles?: number;
+  maxZipBytes?: number;
+}
+
+interface Marquee {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+type FileRef = Pick<ViewerFile, "id" | "account" | "item" | "postKey">;
+
+/** Tiles whose box touches the rectangle, from the layout alone, so tiles scrolled out of the DOM still count. */
+function tilesIn(rows: readonly Row[], rect: Marquee): number[] {
+  const left = Math.min(rect.x0, rect.x1);
+  const right = Math.max(rect.x0, rect.x1);
+  const hits: number[] = [];
+  for (const row of visibleRows(rows, Math.min(rect.y0, rect.y1), Math.max(rect.y0, rect.y1))) {
+    let x = 0;
+    row.widths.forEach((width, offset) => {
+      if (x < right && x + width > left) hits.push(row.start + offset);
+      x += width + GAP;
+    });
+  }
+  return hits;
+}
+
+export function MediaGrid({
+  sections,
+  dimensions,
+  durations,
+  resume,
+  favorites,
+  rowHeight,
+  onFavorite,
+  onResume,
+  onViewingChange,
+  toolbar,
+  inset = false,
+  sectionTitle,
+  sectionExtra,
+  empty,
+  notice,
+  monthRail = false,
+  urlParam = false,
+  initialFileId,
+  maxZipFiles = DEFAULT_MAX_ZIP_FILES,
+  maxZipBytes = DEFAULT_MAX_ZIP_BYTES,
+}: MediaGridProps) {
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [width, setWidth] = useState(0);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [range, setRange] = useState({ from: -OVERSCAN, to: 1200 + OVERSCAN });
+  const [currentMonth, setCurrentMonth] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(initialFileId ?? null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const [confirm, setConfirm] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const router = useRouter();
+  const menu = useContextMenu();
+  const container = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const wantFocus = useRef(false);
+  const anchor = useRef<number | null>(null);
+  const sweep = useRef<{
+    base: ReadonlySet<string>;
+    remove: boolean;
+    start: number | null;
+    /** Where the rectangle is anchored, in grid coordinates; null for a range in tile order. */
+    origin: { x: number; y: number } | null;
+  } | null>(null);
+  const hasToolbar = toolbar !== undefined;
+
+  const pruned = useMemo(() => pruneSections(sections, removed), [sections, removed]);
+  const files = useMemo(() => viewerFiles(pruned), [pruned]);
+  const filesById = useMemo(() => new Map(files.map((file) => [file.id, file])), [files]);
+
+  const targetHeight = width < NARROW_WIDTH ? NARROW_ROW_HEIGHT : rowHeight;
+  const layout = useMemo(
+    () =>
+      layoutSections(pruned, {
+        aspectOf: (tile) => {
+          const first = tile.post.items[0]!;
+          const size = dimensions[fileIdOf(tile.account, first.path)];
+          if (size) return size[0] / size[1];
+          return first.kind === "video" ? VIDEO_ASPECT : DEFAULT_ASPECT;
+        },
+        width,
+        rowHeight: targetHeight,
+        gap: GAP,
+        headerHeight: HEADER_HEIGHT,
+        sectionGap: SECTION_GAP,
+      }),
+    [pruned, dimensions, width, targetHeight],
+  );
+  const { tiles, rows, blocks } = layout;
+
+  const selectedBytes = useMemo(() => {
+    let sum = 0;
+    for (const id of selected) sum += filesById.get(id)?.item.size ?? 0;
+    return sum;
+  }, [selected, filesById]);
+
+  const months = useMemo(
+    () =>
+      pruned.flatMap((section) =>
+        section.month ? [{ id: section.id, ...section.month, posts: section.tiles.length }] : [],
+      ),
+    [pruned],
+  );
+
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setWidth(element.clientWidth);
+      setToolbarHeight(bar.current?.offsetHeight ?? 0);
+    });
+    observer.observe(element);
+    if (bar.current) observer.observe(bar.current);
+    setWidth(element.clientWidth);
+    setToolbarHeight(bar.current?.offsetHeight ?? 0);
+    return () => observer.disconnect();
+  }, [hasToolbar]);
+
+  // Scrolling re-renders only when the rows near the viewport or the month in view change, not on every frame.
+  const updateRange = useCallback(() => {
+    const element = container.current;
+    if (!element) return;
+    const top = element.getBoundingClientRect().top;
+    const from = -top - OVERSCAN;
+    const to = -top + window.innerHeight + OVERSCAN;
+    const shownNow = shownRowStarts(rows, from, to);
+    setRange((current) => {
+      const before = shownRowStarts(rows, current.from, current.to);
+      const same = before.size === shownNow.size && [...before].every((start) => shownNow.has(start));
+      return same ? current : { from, to };
+    });
+    setCurrentMonth(monthAt(blocks, -top + (bar.current?.offsetHeight ?? 0) + HEADER_HEIGHT));
+  }, [rows, blocks]);
+
+  useEffect(() => {
+    let frame = 0;
+    function onScroll() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateRange);
+    }
+    updateRange();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [updateRange]);
+
+  const shown = useMemo(() => shownRowStarts(rows, range.from, range.to), [rows, range]);
+  const clampedActive = Math.min(active, Math.max(0, tiles.length - 1));
+  // One tile takes Tab. While the active one is scrolled out of the DOM, the first one drawn stands in.
+  const activeRow = rowOfIndex(rows, clampedActive);
+  const tabbable = activeRow && shown.has(activeRow.start) ? clampedActive : Math.min(...shown);
+  const openIndex = openId === null ? -1 : files.findIndex((file) => file.id === openId);
+  const viewing = openIndex >= 0;
+
+  useEffect(() => {
+    onViewingChange(viewing);
+  }, [viewing, onViewingChange]);
+
+  useEffect(() => {
+    if (!wantFocus.current) return;
+    const tile = container.current?.querySelector<HTMLElement>(`[data-index="${clampedActive}"]`);
+    if (tile) {
+      tile.focus({ preventScroll: true });
+      wantFocus.current = false;
+    }
+  }, [clampedActive, shown, viewing]);
+
+  // A file that left the view (filter, delete) leaves the selection too.
+  useEffect(() => {
+    setSelected((current) => {
+      if (current.size === 0) return current;
+      const kept = [...current].filter((id) => filesById.has(id));
+      return kept.length === current.size ? current : new Set(kept);
+    });
+  }, [filesById]);
+
+  const open = useCallback(
+    (id: string | null) => {
+      setOpenId(id);
+      if (!urlParam) return;
+      const url = new URL(window.location.href);
+      if (id === null) url.searchParams.delete("file");
+      else url.searchParams.set("file", id.slice(id.indexOf("/") + 1));
+      window.history.replaceState(window.history.state, "", url);
+    },
+    [urlParam],
+  );
+
+  function gridTop(): number {
+    return (container.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
+  }
+
+  function moveTo(next: number) {
+    const target = Math.max(0, Math.min(tiles.length - 1, next));
+    const row = rowOfIndex(rows, target);
+    const covered = bar.current?.offsetHeight ?? 0;
+    if (row) {
+      const top = gridTop() + row.top;
+      if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
+        window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3) });
+      }
+    }
+    wantFocus.current = true;
+    setActive(target);
+  }
+
+  function jumpToMonth(id: string) {
+    const block = blocks.find((entry) => entry.section.id === id);
+    if (!block) return;
+    window.scrollTo({ top: gridTop() + block.top - (bar.current?.offsetHeight ?? 0) - 8 });
+  }
+
+  const startSelecting = useCallback((ids: Iterable<string> = []) => {
+    setSelecting(true);
+    setSelected(new Set(ids));
+    setMessage("");
+  }, []);
+
+  const stopSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelected(new Set());
+    anchor.current = null;
+  }, []);
+
+  function toggleTile(tile: GridTile) {
+    setSelected((current) => toggleIds(current, tileIds(tile)));
+  }
+
+  function selectRange(from: number, to: number) {
+    const [low, high] = from < to ? [from, to] : [to, from];
+    setSelected((current) => new Set([...current, ...tiles.slice(low, high + 1).flatMap(tileIds)]));
+  }
+
+  const onPress = useCallback(
+    (index: number, event: ReactMouseEvent) => {
+      const tile = tiles[index];
+      if (!tile) return;
+      const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+      if (!selecting && !modified) {
+        open(tileIds(tile)[0]!);
+        return;
+      }
+      if (!selecting) setSelecting(true);
+      if (event.shiftKey && anchor.current !== null) selectRange(anchor.current, index);
+      else toggleTile(tile);
+      anchor.current = index;
+    },
+    // selectRange and toggleTile only touch state setters and `tiles`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tiles, selecting, open],
+  );
+
+  const onToggleFavorite = useCallback(
+    (index: number) => {
+      const tile = tiles[index];
+      if (!tile) return;
+      const ref = { account: tile.account, key: tile.post.key };
+      onFavorite([ref], !favorites.has(fileIdOf(ref.account, ref.key)));
+    },
+    [tiles, favorites, onFavorite],
+  );
+
+  // ---- Drag to select -------------------------------------------------------------------------------
+
+  function contentPoint(clientX: number, clientY: number) {
+    const rect = container.current!.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  function selectSwept(indexes: Iterable<number>) {
+    const state = sweep.current;
+    if (!state) return;
+    const next = new Set(state.base);
+    for (const index of indexes) {
+      const tile = tiles[index];
+      if (!tile) continue;
+      for (const id of tileIds(tile)) {
+        if (state.remove) next.delete(id);
+        else next.add(id);
+      }
+    }
+    setSelected(next);
+  }
+
+  function startSweep(drag: HoldSelectDrag) {
+    const start = drag.startIndex;
+    const startTile = start === null ? undefined : tiles[start];
+    // A mouse draws a rectangle; so does a pen once select mode is on. A finger sweeps tiles in order.
+    const rectangle = drag.pointerType === "mouse" || (drag.pointerType === "pen" && drag.selecting);
+    sweep.current = {
+      base: selected,
+      // Starting on a tile that is already selected drags to deselect, the way photo apps do.
+      remove: startTile !== undefined && tileIds(startTile).every((id) => selected.has(id)),
+      start,
+      origin: rectangle ? contentPoint(drag.startPageX - window.scrollX, drag.startPageY - window.scrollY) : null,
+    };
+    if (!drag.selecting) {
+      setSelecting(true);
+      setMessage("");
+    }
+    if (start === null) return;
+    anchor.current = start;
+    selectSwept([start]);
+  }
+
+  function moveSweep(drag: HoldSelectDrag) {
+    const state = sweep.current;
+    if (!state) return;
+    const point = contentPoint(drag.x, drag.y);
+    if (state.origin) {
+      const rect = { x0: state.origin.x, y0: state.origin.y, x1: point.x, y1: point.y };
+      setMarquee(rect);
+      selectSwept(tilesIn(rows, rect));
+      return;
+    }
+    const target = tileAt(rows, point.x, point.y, GAP);
+    if (state.start === null || target === null) return;
+    const low = Math.min(state.start, target);
+    selectSwept(Array.from({ length: Math.abs(target - state.start) + 1 }, (_, offset) => low + offset));
+  }
+
+  const holdRef = useHoldSelect({
+    selecting,
+    startOffTiles: true,
+    topInset: toolbarHeight,
+    onDragStart: startSweep,
+    onDragMove: moveSweep,
+    onDragEnd: () => setMarquee(null),
+  });
+
+  // Stable, so a render in the middle of a drag does not detach the gesture and drop it.
+  const gridRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      container.current = node;
+      const detach = holdRef(node);
+      return () => {
+        detach?.();
+        container.current = null;
+      };
+    },
+    [holdRef],
+  );
+
+  // ---- Actions ----------------------------------------------------------------------------------------
+
+  const say = useCallback((text: string) => setMessage(text), []);
+
+  const filesOf = useCallback(
+    (ids: readonly string[]) => ids.flatMap((id) => filesById.get(id) ?? []),
+    [filesById],
+  );
+
+  const byAccount = useCallback(
+    (ids: readonly string[]) => {
+      const groups = new Map<string, string[]>();
+      for (const file of filesOf(ids)) {
+        groups.set(file.account, [...(groups.get(file.account) ?? []), file.item.path]);
+      }
+      return groups;
+    },
+    [filesOf],
+  );
+
+  const favoriteAll = useCallback(
+    (ids: readonly string[], on: boolean) => {
+      const refs = new Map(
+        filesOf(ids).map((file) => [
+          fileIdOf(file.account, file.postKey),
+          { account: file.account, key: file.postKey },
+        ]),
+      );
+      onFavorite([...refs.values()], on);
+    },
+    [filesOf, onFavorite],
+  );
+
+  const zipProblemFor = useCallback(
+    (ids: readonly string[]): string | null => {
+      if (ids.length <= 1) return null;
+      if (byAccount(ids).size > 1) return "Choose files from one account to download them together.";
+      if (ids.length > maxZipFiles) return `Choose ${formatCount(maxZipFiles)} files or fewer for one zip.`;
+      const bytes = filesOf(ids).reduce((sum, file) => sum + file.item.size, 0);
+      if (bytes > maxZipBytes) return "Those files are over 4 GB together. Choose fewer.";
+      return null;
+    },
+    [byAccount, filesOf, maxZipFiles, maxZipBytes],
+  );
+
+  const download = useCallback(
+    (ids: readonly string[]) => {
+      const problem = zipProblemFor(ids);
+      if (problem) {
+        say(problem);
+        return;
+      }
+      for (const [account, paths] of byAccount(ids)) downloadFiles(account, "", paths);
+    },
+    [byAccount, say, zipProblemFor],
+  );
+
+  const run = useCallback(
+    (label: string, task: () => Promise<unknown>) => {
+      void task().catch((error: unknown) => {
+        console.error(error);
+        say(`${label} didn't work.`);
+      });
+    },
+    [say],
+  );
+
+  const copyPathsOf = useCallback(
+    (ids: readonly string[]) =>
+      run("Copying the paths", async () => {
+        const count = await copyPaths(filesOf(ids).map((file) => ({ account: file.account, path: file.item.path })));
+        say(count === 1 ? "Path copied" : `${formatCount(count)} paths copied`);
+      }),
+    [filesOf, run, say],
+  );
+
+  /** The menu of one tile or of the viewer's file; `ids` are every file the download, copy and delete items cover. */
+  const fileEntries = useCallback(
+    (file: FileRef, ids: string[], inViewer: boolean): MenuEntry[] => {
+      const desktop = Boolean(window.gatherShell);
+      const { account, item } = file;
+      const favorite = favorites.has(fileIdOf(account, file.postKey));
+      const many = ids.length > 1;
+      const count = `${formatCount(ids.length)} files`;
+      const isSelected = selecting && ids.every((id) => selected.has(id));
+      const entries: MenuEntry[] = [];
+      if (!inViewer) entries.push({ label: "Open", icon: <ExpandIcon />, shortcut: "Enter", onSelect: () => open(file.id) });
+      entries.push(
+        {
+          label: favorite ? "Remove from favorites" : "Add to favorites",
+          icon: <StarIcon fill={favorite ? "currentColor" : "none"} />,
+          shortcut: inViewer ? "L" : undefined,
+          onSelect: () => favoriteAll([file.id], !favorite),
+        },
+        "separator",
+        {
+          label: desktop ? "Open with default app" : "Open in new tab",
+          icon: <OpenIcon />,
+          onSelect: () => run("Opening the file", () => openWithApp(account, "", item.path)),
+        },
+        {
+          label: desktop ? "Show in folder" : "Open account folder",
+          icon: <FolderIcon />,
+          onSelect: () => run("Opening the folder", () => showInFolder(account, "", item.path)),
+        },
+        { label: many ? `Download ${count}` : "Download", icon: <DownloadIcon />, onSelect: () => download(ids) },
+      );
+      if (item.kind === "image") {
+        entries.push({
+          label: "Copy image",
+          icon: <CopyIcon />,
+          onSelect: () => run("Copying the image", async () => {
+            await copyImage(account, "", item.path);
+            say("Image copied");
+          }),
+        });
+      }
+      entries.push({
+        label: many ? `Copy ${formatCount(ids.length)} paths` : "Copy path",
+        icon: <CopyIcon />,
+        onSelect: () => copyPathsOf(ids),
+      });
+      if (!inViewer) {
+        entries.push(
+          {
+            label: isSelected ? "Deselect" : "Select",
+            icon: <SelectIcon />,
+            shortcut: "Space",
+            onSelect: () => (selecting ? setSelected((current) => toggleIds(current, ids)) : startSelecting(ids)),
+          },
+          "separator",
+          {
+            label: many ? `Delete ${count}` : "Delete",
+            icon: <TrashIcon />,
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => setConfirm(ids),
+          },
+        );
+      }
+      return entries;
+    },
+    [favorites, selecting, selected, open, favoriteAll, run, download, copyPathsOf, say, startSelecting],
+  );
+
+  const bulkEntries = useCallback(
+    (ids: string[]): MenuEntry[] => {
+      const count = formatCount(ids.length);
+      return [
+        { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
+        { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
+        { label: `Copy ${count} paths`, icon: <CopyIcon />, onSelect: () => copyPathsOf(ids) },
+        { label: "Clear selection", icon: <SelectIcon />, onSelect: () => setSelected(new Set()) },
+        "separator",
+        { label: `Delete ${count} files`, icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirm(ids) },
+      ];
+    },
+    [favoriteAll, download, copyPathsOf],
+  );
+
+  const onTileMenu = useCallback(
+    (index: number, event: ReactMouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const tile = tiles[index];
+      if (!tile) return;
+      const ids = tileIds(tile);
+      const first = filesById.get(ids[0]!);
+      if (!first) return;
+      setActive(index);
+      if (selecting && selected.size > 1 && ids.every((id) => selected.has(id))) {
+        menu.open(event, `${selected.size} selected files`, bulkEntries([...selected]));
+      } else {
+        menu.open(event, first.item.name, fileEntries(first, ids, false));
+      }
+    },
+    [tiles, filesById, selecting, selected, menu, bulkEntries, fileEntries],
+  );
+
+  function onGridMenu(event: ReactMouseEvent) {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const ids = files.map((file) => file.id);
+    const accounts = [...new Set(files.map((file) => file.account))];
+    const entries: MenuEntry[] = [
+      { label: "Select all", icon: <SelectIcon />, shortcut: "Ctrl+A", onSelect: () => startSelecting(ids) },
+      selecting
+        ? { label: "Leave select mode", icon: <SelectIcon />, shortcut: "Esc", onSelect: stopSelecting }
+        : { label: "Select files", icon: <SelectIcon />, shortcut: "S", onSelect: () => startSelecting() },
+      "separator",
+      { label: "Download all", icon: <DownloadIcon />, disabled: ids.length === 0, onSelect: () => download(ids) },
+    ];
+    if (accounts.length === 1) {
+      entries.push({
+        label: "Open account folder",
+        icon: <FolderIcon />,
+        onSelect: () =>
+          run("Opening the folder", async () => {
+            const response = await fetch("/api/open-folder", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ folder: accounts[0] }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          }),
+      });
+    }
+    menu.open(event, "Gallery", entries);
+  }
+
+  async function confirmDelete() {
+    if (!confirm) return;
+    setBusy(true);
+    try {
+      const deleted: string[] = [];
+      let problem: string | undefined;
+      for (const [account, paths] of byAccount(confirm)) {
+        const outcome = await deleteSelection(account, "", paths);
+        deleted.push(...outcome.deleted.map((path) => fileIdOf(account, path)));
+        problem = outcome.error ?? problem;
+      }
+      if (deleted.length > 0) {
+        setRemoved((current) => new Set([...current, ...deleted]));
+        setSelected((current) => new Set([...current].filter((id) => !deleted.includes(id))));
+        router.refresh();
+      }
+      say(
+        problem ??
+          (deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`),
+      );
+      setConfirm(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onGridKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (tiles.length === 0 || event.altKey) return;
+    const current = tiles[clampedActive];
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      startSelecting(files.map((file) => file.id));
+      return;
+    }
+    if (event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape" && selecting) {
+      event.preventDefault();
+      stopSelecting();
+      return;
+    }
+    if (event.key.toLowerCase() === "s" && !event.shiftKey) {
+      event.preventDefault();
+      if (selecting) stopSelecting();
+      else startSelecting();
+      return;
+    }
+    // The star and Mark all seen are buttons of their own: Space and the arrows stay theirs.
+    if (!(event.target as Element).closest("button[data-index]")) return;
+    if (event.key === " " && current) {
+      event.preventDefault();
+      if (!selecting) startSelecting(tileIds(current));
+      else toggleTile(current);
+      anchor.current = clampedActive;
+      return;
+    }
+    if (event.key === "Delete" && current) {
+      event.preventDefault();
+      setConfirm(selecting && selected.size > 0 ? [...selected] : tileIds(current));
+      return;
+    }
+    const row = rowOfIndex(rows, clampedActive);
+    if (!row) return;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = clampedActive + 1;
+    else if (event.key === "ArrowLeft") next = clampedActive - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tiles.length - 1;
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const target = rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)];
+      if (target) next = nearestInRow(target, centreOf(row, clampedActive, GAP), GAP);
+    }
+    if (next === null) return;
+    event.preventDefault();
+    if (event.shiftKey && selecting) {
+      const target = Math.max(0, Math.min(tiles.length - 1, next));
+      selectRange(anchor.current ?? clampedActive, target);
+    }
+    moveTo(next);
+  }
+
+  function closeViewer() {
+    const file = files[openIndex];
+    if (file) moveTo(file.tile);
+    open(null);
+  }
+
+  function onDeleted(id: string) {
+    const position = files.findIndex((file) => file.id === id);
+    setRemoved((current) => new Set(current).add(id));
+    const remaining = files.filter((file) => file.id !== id);
+    open(remaining[Math.min(position, remaining.length - 1)]?.id ?? null);
+    router.refresh();
+  }
+
+  const selectedCount = selected.size;
+  const zipProblem = selectedCount > 1 ? zipProblemFor([...selected]) : null;
+
+  return (
+    <div className="flex flex-col">
+      {toolbar ? (
+        <div
+          ref={bar}
+          className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-2 sm:px-6"
+        >
+          {toolbar({ selecting, toggle: () => (selecting ? stopSelecting() : startSelecting()) })}
+        </div>
+      ) : null}
+
+      <div className="flex items-start">
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-3", inset && "px-4 pt-5 sm:px-6")}>
+          {tiles.length === 0 ? <p className="m-0 text-body text-ink-2">{empty}</p> : null}
+
+          <div
+            ref={gridRef}
+            role="group"
+            aria-label={`${files.length} files`}
+            aria-multiselectable={selecting || undefined}
+            onKeyDown={onGridKeyDown}
+            onContextMenu={onGridMenu}
+            className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none]"
+            style={{ height: layout.height }}
+          >
+            {blocks.map((block) => (
+              <section key={block.section.id} aria-label={block.section.title}>
+                <div className="absolute inset-x-0 flex h-6 items-center gap-3" style={{ top: block.top }}>
+                  <h2 className="m-0 truncate text-title">
+                    {sectionTitle ? sectionTitle(block.section) : block.section.title}
+                  </h2>
+                  {sectionExtra?.(block.section)}
+                </div>
+                {block.rows
+                  .filter((row) => shown.has(row.start))
+                  .map((row) => (
+                    <div
+                      key={row.start}
+                      className="absolute left-0 flex"
+                      style={{ top: row.top, gap: GAP, height: row.height }}
+                    >
+                      {tiles.slice(row.start, row.end).map((tile, offset) => {
+                        const index = row.start + offset;
+                        const first = tile.post.items[0]!;
+                        const id = fileIdOf(tile.account, first.path);
+                        const point = resume[id];
+                        return (
+                          <Thumbnail
+                            key={id}
+                            file={first}
+                            account={tile.account}
+                            index={index}
+                            width={row.widths[offset] ?? 0}
+                            height={row.height}
+                            active={index === tabbable}
+                            selecting={selecting}
+                            selected={tileIds(tile).every((file) => selected.has(file))}
+                            count={tile.post.items.length}
+                            duration={durations[id]}
+                            progress={point ? Math.min(1, point.position / point.duration) : undefined}
+                            favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
+                            onPress={onPress}
+                            onActivate={setActive}
+                            onMenu={onTileMenu}
+                            onToggleFavorite={onToggleFavorite}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+              </section>
+            ))}
+            {marquee ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute z-10 border border-ink bg-ink/8"
+                style={{
+                  left: Math.min(marquee.x0, marquee.x1),
+                  top: Math.min(marquee.y0, marquee.y1),
+                  width: Math.abs(marquee.x1 - marquee.x0),
+                  height: Math.abs(marquee.y1 - marquee.y0),
+                }}
+              />
+            ) : null}
+          </div>
+
+          {selecting ? (
+            <div
+              role="toolbar"
+              aria-label="Selection"
+              className="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line-strong bg-surface py-2 pr-2 pl-4"
+            >
+              <span className="text-label font-semibold tabular-nums" aria-live="polite">
+                {selectedCount === 0
+                  ? "Nothing selected"
+                  : `${formatCount(selectedCount)} ${selectedCount === 1 ? "file" : "files"} selected · ${formatBytes(selectedBytes)}`}
+              </span>
+              <div className="flex gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setSelected(new Set(files.map((file) => file.id)))}>
+                  Select all
+                </Button>
+                <Button variant="ghost" size="sm" disabled={selectedCount === 0} onClick={() => setSelected(new Set())}>
+                  Clear
+                </Button>
+              </div>
+              <div className="ml-auto flex flex-wrap gap-1">
+                <Button size="sm" disabled={selectedCount === 0} onClick={() => favoriteAll([...selected], true)}>
+                  <StarIcon />
+                  Favorite
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={selectedCount === 0 || zipProblem !== null}
+                  title={zipProblem ?? undefined}
+                  onClick={() => download([...selected])}
+                >
+                  <DownloadIcon />
+                  Download
+                </Button>
+                <Button variant="danger" size="sm" disabled={selectedCount === 0} onClick={() => setConfirm([...selected])}>
+                  <TrashIcon />
+                  Delete
+                </Button>
+                <Button variant="ghost" size="sm" onClick={stopSelecting}>
+                  Done
+                </Button>
+              </div>
+              {zipProblem ? (
+                <p role="alert" className="m-0 w-full text-small text-danger">
+                  {zipProblem}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <p role="status" aria-live="polite" className="m-0 min-h-[18px] pb-8 text-small text-ink-2">
+            {notice || message}
+          </p>
+        </div>
+
+        {monthRail && months.length > 1 ? (
+          <MonthRail months={months} current={currentMonth} top={toolbarHeight} onPick={jumpToMonth} />
+        ) : null}
+      </div>
+
+      {confirm ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !busy) setConfirm(null);
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="bulk-delete-title"
+            aria-describedby="bulk-delete-body"
+            className="w-full max-w-md rounded-lg border border-line-strong bg-surface p-6"
+          >
+            <h2 id="bulk-delete-title" className="m-0 text-title break-all">
+              {confirm.length === 1 ? `Delete ${baseName(confirm[0]!)}?` : `Delete ${formatCount(confirm.length)} files?`}
+            </h2>
+            <p id="bulk-delete-body" className="mt-2 mb-0 text-body text-ink-2">
+              {confirm.length === 1
+                ? window.gatherShell
+                  ? "It moves to the Recycle Bin."
+                  : "It is deleted for good."
+                : window.gatherShell
+                  ? "They move to the Recycle Bin."
+                  : "They are deleted for good."}{" "}
+              grabberX still remembers {confirm.length === 1 ? "it" : "them"} in the archive, so a later update will not
+              download {confirm.length === 1 ? "it" : "them"} again.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <Button variant="secondary" autoFocus onClick={() => setConfirm(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button variant="secondary" className="text-danger" loading={busy} onClick={() => void confirmDelete()}>
+                Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {viewing ? (
+        <Lightbox
+          files={files}
+          index={openIndex}
+          dimensions={dimensions}
+          onIndexChange={(position) => open(files[position]?.id ?? null)}
+          onClose={closeViewer}
+          onDeleted={onDeleted}
+          isFavorite={(file) => favorites.has(fileIdOf(file.account, file.postKey))}
+          onToggleFavorite={(file) =>
+            favoriteAll([file.id], !favorites.has(fileIdOf(file.account, file.postKey)))
+          }
+          resumeOf={(file) => resume[file.id]}
+          onResume={(file, position, duration) => onResume(file.account, file.item.path, position, duration)}
+          menuEntries={(file) => fileEntries(file, [file.id], true)}
+        />
+      ) : null}
+    </div>
+  );
+}

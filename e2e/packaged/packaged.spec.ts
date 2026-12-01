@@ -205,7 +205,7 @@ test("the gallery renders a sharp thumbnail and the shell can move files to the 
   await writeFile(join(sandbox, "library", "example_gallery", "archive.sqlite3"), "");
   await writeFile(join(folder, "1800000000000000001_1.png"), PNG);
 
-  await page.goto(`${origin}/library/example_gallery?path=Image`);
+  await page.goto(`${origin}/library/example_gallery`);
   const tile = page.getByRole("button", { name: "1800000000000000001_1.png" });
   await expect(tile).toBeVisible();
   await expect

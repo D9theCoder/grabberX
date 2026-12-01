@@ -136,7 +136,7 @@ export function resetOfflineIndexCache(): void {
 }
 
 function isValidSegment(segment: string): boolean {
-  if (segment.length === 0 || segment.length > 200) return false;
+  if (segment.length === 0 || segment.length > 255) return false;
   if (FORBIDDEN_SEGMENT_CHARS.test(segment)) return false;
   if (segment === "." || segment === ".." || segment.startsWith(".")) return false;
   if (segment.endsWith(".") || segment.endsWith(" ")) return false;

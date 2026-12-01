@@ -2,15 +2,15 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { CheckIcon, PlayIcon } from "@/components/icons";
+import { CheckIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { formatDuration } from "@/components/gallery/format";
 import type { MediaFile } from "@/components/gallery/types";
 import { cn } from "@/lib/cn";
+import type { GalleryItem } from "@/lib/gallery";
 
 export interface ThumbnailProps {
-  file: MediaFile;
+  file: GalleryItem;
   account: string;
-  path: string;
   index: number;
   width: number;
   height: number;
@@ -18,13 +18,17 @@ export interface ThumbnailProps {
   active: boolean;
   selecting: boolean;
   selected: boolean;
+  /** Files in the post; more than one draws the stack badge. */
+  count: number;
   /** Length from the media index, when a browser has reported it before. */
   duration?: number;
-  /** Desktop posts captured video posters back to the server; the read-only mobile gateway forbids it. */
-  capturePoster?: boolean;
+  /** How far a partly watched video got, 0 to 1. */
+  progress?: number;
+  favorite: boolean;
   onPress: (index: number, event: ReactMouseEvent) => void;
   onActivate: (index: number) => void;
-  onMenu?: (index: number, event: ReactMouseEvent) => void;
+  onMenu: (index: number, event: ReactMouseEvent) => void;
+  onToggleFavorite: (index: number) => void;
 }
 
 /** The same version string the media route puts in its etag, so a thumbnail URL changes only with the file. */
@@ -62,13 +66,11 @@ function VideoFallback({
   source,
   relative,
   account,
-  capturePoster,
   onDuration,
 }: {
   source: string;
   relative: string;
   account: string;
-  capturePoster: boolean;
   onDuration: (seconds: number) => void;
 }) {
   const sent = useRef(false);
@@ -85,7 +87,7 @@ function VideoFallback({
         onDuration(event.currentTarget.duration);
       }}
       onLoadedData={(event) => {
-        if (!capturePoster || sent.current) return;
+        if (sent.current) return;
         sent.current = true;
         const element = event.currentTarget;
         // The #t=0.1 seek lands a moment after loadeddata; draw once the frame is there.
@@ -98,34 +100,39 @@ function VideoFallback({
   );
 }
 
+const BADGE =
+  "pointer-events-none absolute flex items-center gap-1 rounded-sm bg-stage/80 px-1.5 py-0.5 text-small text-on-stage tabular-nums";
+
 /**
- * One tile. A button named after the file. Images and videos both show a cached 480 px WebP with a URL that
- * changes only with the file, so a revisited folder paints from the browser cache. A video with no poster
- * yet loads its metadata once, and that first frame becomes the poster.
+ * One tile: a button named after the post's first file, with its badges and the favorite star beside it.
+ * Images and videos both show a cached 480 px WebP with a URL that changes only with the file, so a revisited
+ * account paints from the browser cache. A video with no poster yet loads its metadata once, and that first
+ * frame becomes the poster.
  */
 export const Thumbnail = memo(function Thumbnail({
   file,
   account,
-  path,
   index,
   width,
   height,
   active,
   selecting,
   selected,
+  count,
   duration,
-  capturePoster = true,
+  progress,
+  favorite,
   onPress,
   onActivate,
   onMenu,
+  onToggleFavorite,
 }: ThumbnailProps) {
   const [fallback, setFallback] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(duration ?? null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const relative = path === "" ? file.name : `${path}/${file.name}`;
-  const source = mediaUrl(account, path, file.name);
-  const thumb = mediaUrl(account, path, file.name, 480, versionOf(file));
+  const source = mediaUrl(account, "", file.path);
+  const thumb = mediaUrl(account, "", file.path, 480, versionOf(file));
   const imgSrc = file.kind === "image" && fallback ? source : thumb;
 
   useEffect(() => {
@@ -140,64 +147,84 @@ export const Thumbnail = memo(function Thumbnail({
   }, [imgSrc]);
 
   return (
-    <button
-      type="button"
-      data-index={index}
-      data-name={file.name}
-      aria-label={file.name}
-      aria-pressed={selecting ? selected : undefined}
-      tabIndex={active ? 0 : -1}
-      onClick={(event) => onPress(index, event)}
-      onFocus={() => onActivate(index)}
-      onContextMenu={(event) => {
-        if (onMenu) onMenu(index, event);
-        else event.preventDefault();
-      }}
-      style={{ width, height }}
-      className={cn(
-        "group relative block flex-none select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-colors duration-120",
-        selected ? "border-ink" : "border-line hover:border-ink-2",
-      )}
-    >
-      {file.kind === "image" || !fallback ? (
-        // eslint-disable-next-line @next/next/no-img-element -- thumbnails come from our own route, next/image would re-encode them
-        <img
-          ref={imgRef}
-          src={imgSrc}
-          alt=""
-          decoding="async"
-          draggable={false}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFallback(true)}
-          className={cn("size-full object-cover transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
-        />
-      ) : (
-        <VideoFallback
-          source={source}
-          relative={relative}
-          account={account}
-          capturePoster={capturePoster}
-          onDuration={setSeconds}
-        />
-      )}
-      {selected ? <span className="pointer-events-none absolute inset-0 rounded-sm shadow-[inset_0_0_0_2px_var(--color-ink)]" /> : null}
+    <div style={{ width, height }} onContextMenu={(event) => onMenu(index, event)} className="group relative flex-none">
+      <button
+        type="button"
+        data-index={index}
+        aria-label={file.name}
+        aria-pressed={selecting ? selected : undefined}
+        tabIndex={active ? 0 : -1}
+        onClick={(event) => onPress(index, event)}
+        onFocus={() => onActivate(index)}
+        className={cn(
+          "relative block size-full select-none overflow-hidden rounded-sm border bg-sunken p-0 [-webkit-touch-callout:none] transition-[color,background-color,border-color,scale] duration-120 data-holding:scale-96 data-holding:duration-400 data-holding:ease-linear motion-reduce:data-holding:scale-100",
+          selected ? "border-ink" : "border-line group-hover:border-ink",
+        )}
+      >
+        {file.kind === "image" || !fallback ? (
+          // eslint-disable-next-line @next/next/no-img-element -- thumbnails come from our own route, next/image would re-encode them
+          <img
+            ref={imgRef}
+            src={imgSrc}
+            alt=""
+            decoding="async"
+            draggable={false}
+            onLoad={() => setLoaded(true)}
+            onError={() => setFallback(true)}
+            className={cn("size-full object-cover transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
+          />
+        ) : (
+          <VideoFallback source={source} relative={file.path} account={account} onDuration={setSeconds} />
+        )}
+        {selected ? (
+          <span className="pointer-events-none absolute inset-0 rounded-sm border-2 border-ink outline-2 -outline-offset-4 outline-paper" />
+        ) : null}
+      </button>
       {selecting ? (
         <span
           aria-hidden="true"
           className={cn(
-            "absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-sm border-[1.5px]",
+            "pointer-events-none absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-sm border-[1.5px]",
             selected ? "border-ink bg-ink text-on-ink" : "border-on-stage bg-stage/40 text-on-stage",
           )}
         >
           {selected ? <CheckIcon className="size-3.5" strokeWidth={2.5} /> : null}
         </span>
       ) : null}
+      {count > 1 ? (
+        <span title={`${count} files`} className={cn(BADGE, "top-1.5 right-1.5")}>
+          <StackIcon className="size-3" />
+          {count}
+        </span>
+      ) : null}
       {file.kind === "video" ? (
-        <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded-sm bg-stage/80 px-1.5 py-0.5 text-small text-on-stage tabular-nums">
-          <PlayIcon className="size-3" />
+        <span className={cn(BADGE, "bottom-2 left-1.5")}>
+          <PlayIcon className="size-3" fill="currentColor" />
           {seconds !== null ? formatDuration(seconds) : null}
         </span>
       ) : null}
-    </button>
+      {file.kind === "video" && progress !== undefined ? (
+        <span title="Partly watched" className="pointer-events-none absolute inset-x-px bottom-px h-[3px] bg-on-stage/40">
+          <span className="block h-full bg-on-stage" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </span>
+      ) : null}
+      {selecting ? null : (
+        <button
+          type="button"
+          aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
+          aria-pressed={favorite}
+          tabIndex={active ? 0 : -1}
+          onClick={() => onToggleFavorite(index)}
+          className={cn(
+            "absolute right-1 bottom-1.5 flex size-7 items-center justify-center rounded-sm bg-stage/70 text-on-stage transition-opacity duration-120",
+            favorite
+              ? "opacity-100"
+              : "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
+          )}
+        >
+          <StarIcon className="size-4" fill={favorite ? "currentColor" : "none"} />
+        </button>
+      )}
+    </div>
   );
 });

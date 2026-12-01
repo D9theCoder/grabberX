@@ -8,12 +8,14 @@ import type {
 } from "react";
 import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
 import type { FileDetails } from "@/app/library/[account]/actions";
-import { showInFolder } from "@/components/gallery/file-actions";
+import { downloadFiles, showInFolder } from "@/components/gallery/file-actions";
+import { Filmstrip } from "@/components/gallery/filmstrip";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@/components/gallery/format";
+import { resumePointFor } from "@/components/gallery/sections";
+import type { ViewerFile } from "@/components/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
-import type { MediaFile } from "@/components/gallery/types";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
@@ -24,27 +26,22 @@ import {
   useVideoSettings,
 } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, SKIP_SECONDS, tapRegion } from "@/components/gallery/video-player";
-import { CopyIcon, CrossIcon, ExternalIcon, FolderIcon, InfoIcon, PlayIcon, StopIcon } from "@/components/icons";
+import {
+  CopyIcon,
+  CrossIcon,
+  DownloadIcon,
+  ExternalIcon,
+  FolderIcon,
+  InfoIcon,
+  PlayIcon,
+  StarIcon,
+  StopIcon,
+} from "@/components/icons";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
-import type { SiteId } from "@/lib/spec";
-
-export interface LightboxProps {
-  account: string;
-  /** Folder shown in the grid, relative to the account. Empty at the account root. */
-  path: string;
-  site?: SiteId;
-  files: readonly MediaFile[];
-  index: number;
-  onIndexChange: (index: number) => void;
-  onClose: () => void;
-  onDeleted: (name: string) => void;
-  /** The gallery's own right-click items for the file on show; the lightbox adds Delete. */
-  menuEntries?: (file: MediaFile) => MenuEntry[];
-}
-
+import type { ResumePoint } from "@/lib/gallery";
 import {
   doubleTapScale,
   FIT_VIEW,
@@ -55,16 +52,49 @@ import {
   type ZoomView,
 } from "@/components/gallery/zoom";
 
+export interface LightboxProps {
+  /** Every file of the grid, in its order. */
+  files: readonly ViewerFile[];
+  index: number;
+  /** Keyed by file id. */
+  dimensions: Record<string, [number, number]>;
+  onIndexChange: (index: number) => void;
+  onClose: () => void;
+  onDeleted: (id: string) => void;
+  isFavorite: (file: ViewerFile) => boolean;
+  onToggleFavorite: (file: ViewerFile) => void;
+  resumeOf: (file: ViewerFile) => ResumePoint | undefined;
+  onResume: (file: ViewerFile, position: number, duration: number) => void;
+  /** The gallery's own right-click items for the file on show; the lightbox adds Delete. */
+  menuEntries?: (file: ViewerFile) => MenuEntry[];
+}
+
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const SLIDESHOW_INTERVAL_MS = 4000;
 // A single click on a video plays or pauses it, but only once it is clear the click is not half of a double click.
 const SINGLE_CLICK_MS = 250;
+const RESUME_SAVE_MS = 5000;
 
-export function Lightbox({ account, path, site, files, index, onIndexChange, onClose, onDeleted, menuEntries }: LightboxProps) {
+export function Lightbox({
+  files,
+  index,
+  dimensions,
+  onIndexChange,
+  onClose,
+  onDeleted,
+  isFavorite,
+  onToggleFavorite,
+  resumeOf,
+  onResume,
+  menuEntries,
+}: LightboxProps) {
   const menu = useContextMenu();
-  const file = files[index];
-  const relative = file ? (path === "" ? file.name : `${path}/${file.name}`) : "";
+  const current = files[index];
+  const file = current?.item;
+  const account = current?.account ?? "";
+  const relative = file?.path ?? "";
+  const id = current?.id ?? "";
 
   const dialog = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -92,6 +122,13 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
   const pinchStart = useRef<{ distance: number; px: number; py: number; view: ZoomView } | null>(null);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
+  const [resumed, setResumed] = useState(false);
+  const deletedId = useRef("");
+  // The playback and slideshow effects outlive many renders; they read the latest props from here.
+  const latest = useRef({ current, resumeOf, onResume, onIndexChange });
+  useEffect(() => {
+    latest.current = { current, resumeOf, onResume, onIndexChange };
+  });
 
   const activeMedia = useCallback(
     (): HTMLElement | null => (file?.kind === "video" ? video.current : image.current),
@@ -113,7 +150,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
     }
   }
 
-  useEffect(() => cancelPendingClick, [relative]);
+  useEffect(() => cancelPendingClick, [id]);
 
   useEffect(() => {
     opener.current = document.activeElement;
@@ -123,7 +160,10 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
     return () => {
       document.body.style.overflow = previous;
       const target = opener.current;
-      if (target instanceof HTMLElement && target.isConnected) target.focus();
+      // The grid focuses the tile of the file last shown itself; refocusing the one that opened the viewer would undo that.
+      if (target instanceof HTMLElement && target.isConnected && !target.matches("[data-index]")) {
+        target.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -134,7 +174,61 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
     setDetails(null);
     setConfirming(false);
     setStatus("");
-  }, [relative]);
+    setResumed(false);
+  }, [id]);
+
+  // The delete box takes its focused button with it; without this the keyboard shortcuts would die with it.
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (wasConfirming.current && !confirming) dialog.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
+
+  useEffect(() => {
+    const element = videoEl;
+    const shown = latest.current.current;
+    if (!element || !shown) return;
+    let ready = false;
+    // Only a file that was played or sought is saved, so opening one never overwrites its point.
+    let watched = false;
+    let savedAt = Date.now();
+    const save = () => {
+      if (!ready || !watched || !Number.isFinite(element.duration) || element.duration <= 0) return;
+      // Saving while the viewer moves off a deleted file would bring its resume point back.
+      if (deletedId.current === shown.id) return;
+      savedAt = Date.now();
+      latest.current.onResume(shown, element.currentTime, element.duration);
+    };
+    const start = () => {
+      ready = true;
+      const point = latest.current.resumeOf(shown);
+      if (point && resumePointFor(point.position, element.duration)) {
+        element.currentTime = point.position;
+        setResumed(true);
+      }
+      if (!element.paused) watched = true;
+    };
+    const touch = () => {
+      if (ready) watched = true;
+    };
+    const tick = () => {
+      if (Date.now() - savedAt >= RESUME_SAVE_MS) save();
+    };
+    if (element.readyState >= 1) start();
+    else element.addEventListener("loadedmetadata", start);
+    element.addEventListener("playing", touch);
+    element.addEventListener("seeking", touch);
+    element.addEventListener("timeupdate", tick);
+    element.addEventListener("pause", save);
+    return () => {
+      element.removeEventListener("loadedmetadata", start);
+      element.removeEventListener("playing", touch);
+      element.removeEventListener("seeking", touch);
+      element.removeEventListener("timeupdate", tick);
+      element.removeEventListener("pause", save);
+      save();
+    };
+  }, [videoEl]);
 
   useEffect(() => {
     if ((!showDetails && !confirming) || relative === "") return;
@@ -149,9 +243,9 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
 
   useEffect(() => {
     for (const neighbour of [files[index + 1], files[index - 1]]) {
-      if (neighbour?.kind === "image") new Image().src = mediaUrl(account, path, neighbour.name);
+      if (neighbour?.item.kind === "image") new Image().src = mediaUrl(neighbour.account, "", neighbour.item.path);
     }
-  }, [account, path, files, index]);
+  }, [files, index]);
 
   const zoomBy = useCallback(
     (factor: number, px = 0, py = 0, animate = false) => {
@@ -178,7 +272,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
     }
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [file, zoomBy, relative]);
+  }, [file, zoomBy, id]);
 
   function toggleActualSize(event: { clientX: number; clientY: number }) {
     const element = activeMedia();
@@ -327,10 +421,20 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
   useEffect(() => {
     if (!slideshow || confirming || view.scale > 1.01 || file?.kind === "video" || files.length <= 1) return;
     const timer = setTimeout(() => {
-      onIndexChange((index + 1) % files.length);
+      latest.current.onIndexChange((index + 1) % files.length);
     }, SLIDESHOW_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [slideshow, confirming, view.scale, file?.kind, files.length, index, onIndexChange]);
+  }, [slideshow, confirming, view.scale, file?.kind, files.length, index]);
+
+  function startOver() {
+    const element = video.current;
+    if (element && current) {
+      element.currentTime = 0;
+      onResume(current, 0, element.duration);
+    }
+    setResumed(false);
+    dialog.current?.focus();
+  }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === "Tab") {
@@ -377,6 +481,9 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
     } else if (event.key === "f" || event.key === "F") {
       event.preventDefault();
       toggleFullscreen();
+    } else if ((event.key === "l" || event.key === "L") && current && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      onToggleFavorite(current);
     } else if (event.key === "i" || event.key === "I") {
       event.preventDefault();
       setShowDetails((open) => !open);
@@ -409,7 +516,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
 
   function openInExplorer() {
     if (!file) return;
-    void showInFolder(account, path, file.name).then(
+    void showInFolder(account, "", file.path).then(
       (ok) => setStatus(ok ? (window.gatherShell ? "Shown in folder" : "Opened the account folder") : "The folder couldn't be opened."),
       () => setStatus("The folder couldn't be opened."),
     );
@@ -443,17 +550,19 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
         return;
       }
       setConfirming(false);
-      onDeleted(file.name);
+      deletedId.current = id;
+      onDeleted(id);
     } finally {
       setBusy(false);
     }
   }
 
-  if (!file) return null;
+  if (!current || !file) return null;
 
-  const post = postInfoOf(file.name, site);
+  const favorite = isFavorite(current);
+  const post = postInfoOf(file.name, current.site);
   const postDate = post?.date ?? null;
-  const source = mediaUrl(account, path, file.name);
+  const source = mediaUrl(account, "", file.path);
   const recycle = details?.ok ? details.recycle : false;
   const zoomed = view.scale > 1.01;
   const mediaStyle = {
@@ -471,14 +580,32 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
       onKeyDown={onKeyDown}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-4 py-2">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <span className="text-label tabular-nums" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
+        <div className="flex min-w-0 items-center gap-3">
+          <ToolbarButton label="Close (Esc)" onClick={onClose} className="flex-none">
+            <CrossIcon />
+          </ToolbarButton>
+          <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
             {index + 1} of {files.length}
           </span>
           <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+          {current.parts > 1 ? (
+            <span className="flex-none text-small text-on-stage/80 tabular-nums">
+              {current.part + 1} of {current.parts} in this post
+            </span>
+          ) : null}
         </div>
-        <Toolbar label="Viewer actions">
+        <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+          <ToolbarButton
+            label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
+            pressed={favorite}
+            onClick={() => onToggleFavorite(current)}
+          >
+            <StarIcon fill={favorite ? "currentColor" : "none"} />
+          </ToolbarButton>
+          <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
+            <DownloadIcon />
+          </ToolbarButton>
           {file.kind === "video" ? (
             <>
               <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
@@ -505,7 +632,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
           <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
             <InfoIcon />
           </ToolbarButton>
-          <ToolbarButton label="Open in Explorer" onClick={openInExplorer}>
+          <ToolbarButton label="Show in folder" onClick={openInExplorer}>
             <FolderIcon />
           </ToolbarButton>
           <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
@@ -516,9 +643,6 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
           </ToolbarButton>
           <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
             <ExpandIcon />
-          </ToolbarButton>
-          <ToolbarButton label="Close (Esc)" onClick={onClose}>
-            <CrossIcon />
           </ToolbarButton>
         </Toolbar>
       </div>
@@ -546,7 +670,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
             event.preventDefault();
             event.stopPropagation();
             menu.open(event, file.name, [
-              ...(menuEntries?.(file) ?? []),
+              ...(menuEntries?.(current) ?? []),
               "separator",
               { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
             ]);
@@ -559,7 +683,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
           {file.kind === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element -- the original file from our own route, shown at full size
             <img
-              key={relative}
+              key={id}
               ref={image}
               src={source}
               alt={file.name}
@@ -570,7 +694,7 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
             />
           ) : (
             <video
-              key={relative}
+              key={id}
               ref={setVideo}
               src={source}
               playsInline
@@ -598,22 +722,17 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
           </button>
         ) : null}
 
-        <ToolbarButton
-          label="Previous"
-          onClick={() => go(-1)}
-          disabled={index === 0}
-          className="absolute top-1/2 left-2 -translate-y-1/2 bg-stage/60"
-        >
-          <PrevIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Next"
-          onClick={() => go(1)}
-          disabled={index === files.length - 1}
-          className="absolute top-1/2 right-2 -translate-y-1/2 bg-stage/60"
-        >
-          <NextIcon />
-        </ToolbarButton>
+        {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
+        <span className="absolute top-1/2 left-2 -translate-y-1/2">
+          <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
+            <PrevIcon />
+          </ToolbarButton>
+        </span>
+        <span className="absolute top-1/2 right-2 -translate-y-1/2">
+          <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
+            <NextIcon />
+          </ToolbarButton>
+        </span>
         </div>
 
         {file.kind === "video" ? (
@@ -628,22 +747,44 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
             onPointerDone={() => dialog.current?.focus()}
           />
         ) : null}
+        {file.kind === "video" && resumed ? (
+          <p className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
+            <span className="text-on-stage/80">Resumed where you left off</span>
+            <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
+              Start over
+            </button>
+          </p>
+        ) : null}
+        {files.length > 1 ? (
+          <Filmstrip
+            files={files}
+            index={index}
+            dimensions={dimensions}
+            onPick={(position) => {
+              onIndexChange(position);
+              // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
+              dialog.current?.focus();
+            }}
+          />
+        ) : null}
         </div>
 
         {showDetails ? (
           <aside aria-label="Details" className="w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
             <dl className="m-0 flex flex-col gap-3">
-              <Detail term="File" value={file.name} mono />
-              <Detail term="Dimensions" value={size ? `${size[0]} × ${size[1]}` : "…"} />
-              <Detail term="Size" value={formatBytes(file.size)} />
               <Detail
-                term="Post date"
+                term="Posted"
                 value={postDate ? postDate.toLocaleDateString(undefined, { dateStyle: "long" }) : "Unknown"}
               />
+              <Detail term="Account" value={account} mono />
+              <Detail term="Dimensions" value={size ? `${size[0]} × ${size[1]}` : "…"} />
+              <Detail term="Size" value={formatBytes(file.size)} />
+              <Detail term="File" value={file.name} mono />
+              {details?.ok ? <Detail term="Path" value={details.absolutePath} mono /> : null}
               <div>
                 <dt className="text-small text-on-stage/70">Original post</dt>
                 <dd className="m-0">
-                  {post ? (
+                  {post?.url ? (
                     <a
                       href={post.url}
                       target="_blank"
@@ -658,7 +799,6 @@ export function Lightbox({ account, path, site, files, index, onIndexChange, onC
                   )}
                 </dd>
               </div>
-              {details?.ok ? <Detail term="Path" value={details.absolutePath} mono /> : null}
             </dl>
           </aside>
         ) : null}
