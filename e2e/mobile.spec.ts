@@ -399,8 +399,27 @@ test.describe("mobile gallery", () => {
       await viewer.getByRole("button", { name: "Fullscreen", exact: true }).click();
       for (const part of chrome) await expect(part).toHaveCount(0);
       await expect(controls).toBeVisible();
+
+      // Bars hidden on a photo must not follow back to the video: the control bar is the way out.
+      const photoBars = viewer.getByRole("toolbar", { name: "File actions" });
+      let steps = 0;
+      while ((await photoBars.count()) === 0 && steps < 9) {
+        await mobile.keyboard.press("ArrowRight");
+        steps++;
+      }
+      await expect(photoBars).toBeVisible();
+      await mobile.getByTestId("viewer-stage").click();
+      await expect(photoBars).toHaveCSS("opacity", "0");
+      for (let step = 0; step < steps; step++) await mobile.keyboard.press("ArrowLeft");
+      await expect(viewer).toHaveAccessibleName(`${CLIPS[1]}, 2 of 9`);
+      await expect(controls.locator("..")).toHaveCSS("opacity", "1");
       await viewer.getByRole("button", { name: "Exit fullscreen" }).click();
       for (const part of chrome) await expect(part).toBeVisible();
+      // The bars are still off, so tap them back on at the photo for what follows.
+      for (let step = 0; step < steps; step++) await mobile.keyboard.press("ArrowRight");
+      await mobile.getByTestId("viewer-stage").click();
+      await expect(photoBars).toHaveCSS("opacity", "1");
+      for (let step = 0; step < steps; step++) await mobile.keyboard.press("ArrowLeft");
       await expect.poll(() => activeClip().evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(5);
       await activeClip().evaluate((el: HTMLVideoElement) => {
         el.pause();

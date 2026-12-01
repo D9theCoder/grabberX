@@ -567,8 +567,9 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
         ) : null}
       </div>
 
+      {/* Bars hidden on a photo must not hide these in fullscreen: they hold the only way out. */}
       {video && activeVideo && !details ? (
-        <div className={cn(chrome, immersive && "pb-[env(safe-area-inset-bottom)]")}>
+        <div className={immersive ? "pb-[env(safe-area-inset-bottom)]" : chrome}>
           <VideoControls
             video={activeVideo}
             prefs={prefs}
