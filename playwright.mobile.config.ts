@@ -18,6 +18,8 @@ mkdirSync(media, { recursive: true });
 // Keep each mobile E2E run isolated from any saved desktop settings so real gallery-dl / X is never called.
 rmSync(join(home, "settings.json"), { force: true });
 rmSync(join(home, "offline.json"), { force: true });
+rmSync(join(home, "gallery.json"), { force: true });
+rmSync(join(home, "offline-failed.json"), { force: true });
 
 const APP_PORT = "3410";
 const MOBILE_PORT = "3411";

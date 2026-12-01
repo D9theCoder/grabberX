@@ -81,7 +81,7 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 ## Mobile gallery (opt-in)
 
 Settings → Mobile gallery shares the library with an Android phone on the same network (or Tailscale). Read
-ADR-11, ADR-12 and ADR-13 in `docs/ARCHITECTURE.md` before changing it.
+ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app on `127.0.0.1:3210` is unchanged. Do not add a route a phone should reach without adding
@@ -95,6 +95,12 @@ ADR-11, ADR-12 and ADR-13 in `docs/ARCHITECTURE.md` before changing it.
   for offline index/thumbnail caches) because `instrumentation.ts` and Server Actions can load separate module copies.
 - Phones are read-only by default: browse, sort and filter, multi-select, single-file download (`download=1`),
   zip download (`POST /api/media/zip`, same-origin + session cookie, 1 MB cap), and run status (`GET /m/api/downloads`).
+- The phone screens are in `src/components/mobile/phone/`; the offline view renders the same screens from storage
+  (`offline-media.tsx`). An account is one flat stream, with no folder browsing. Anything that closes with the
+  Android Back gesture registers through `useBackLayer`.
+- Favorites from a phone are opt-in per device (`canFavorite`, "Can change favorites"): `GET`/`POST
+  /m/api/favorites` is the only way a phone writes gallery state. Phone pages read it with `peekAccountMarks` and
+  `readOnly: true`, which never write.
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, stored in `.gather/offline.json`, `enabled: false`
   by default): exposes session-protected read-only `GET /m/api/offline/index` (ETag/`If-None-Match` 304, `?since=`
   incremental sync, per-account `selection`/`newestCount` filtering, `phoneBudgetBytes`, and per-file `offline: { bytes,
@@ -108,6 +114,9 @@ ADR-11, ADR-12 and ADR-13 in `docs/ARCHITECTURE.md` before changing it.
   within `phoneBudgetMB` in `gather-m-offline-files-v1` (used first by the `/m/offline` lightbox, including Blob URL video
   playback). `public/m/sw.js` (`gather-m-shell-v2`) precaches `/m/offline` and its `/_next/static/*` chunks; on `401`
   (device revoked), the phone wipes all offline storage.
+  A sync takes only `ready` copies and never waits; `?prepare=1` on the index asks the PC to make the rest.
+  Conversions that fail are remembered for 7 days (`.gather/offline-failed.json`) and reported as `noCopy` / `422`.
+  With 25 or more ready copies, Android's Background Fetch downloads them (`src/lib/offline-background.ts`).
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Mobile gallery). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Run form's full `JobSpec` for any site, a site account, a link, or a single X

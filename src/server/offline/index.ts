@@ -23,6 +23,8 @@ import type {
   OfflineIndexResponse,
   OfflineSettings,
 } from "@/lib/offline";
+import { enrichLibraryEntry } from "@/lib/update-spec";
+import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { knownMeta } from "@/server/media-index";
 import {
@@ -32,9 +34,10 @@ import {
   offlineDerivativeKey,
   onOfflineDerivativeChange,
 } from "@/server/offline/derivatives";
+import { hasOfflineFailure, loadOfflineFailures } from "@/server/offline/failures";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { isDeviceName, resolveAccountDir } from "@/server/paths";
-import { getSettings } from "@/server/store";
+import { gatherHome, getSettings, listRuns } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
 
 const STAT_BATCH = 64;
@@ -166,7 +169,9 @@ async function directoryMtimeSignature(dir: string, depth = 0): Promise<string[]
 function fileFingerprint(file: OfflineIndexFile): string {
   const copy = file.offline
     ? `${file.offline.preset}:${file.offline.ready ? 1 : 0}:${file.offline.bytes}`
-    : "";
+    : file.noCopy
+      ? "x"
+      : "";
   return `${file.v}|${file.width ?? ""}|${file.height ?? ""}|${file.duration ?? ""}|${copy}`;
 }
 
@@ -262,6 +267,7 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
   );
   for (const account of accounts) {
     hash.update(`A:${account.folder}:${account.layout}:${account.lastRunAt ?? ""}\n`);
+    hash.update(`M:${account.site ?? ""}:${(account.favorites ?? []).join(",")}\n`);
   }
   for (const file of files) {
     hash.update(`F:${file.id}:${fileFingerprint(file)}\n`);
@@ -271,7 +277,7 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
 
 export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings): Promise<OfflineIndexSnapshot> {
   const state = cacheState();
-  await ensureDerivativeCacheLoaded();
+  await Promise.all([ensureDerivativeCacheLoaded(), loadOfflineFailures()]);
   const appSettings = await getSettings();
   const allAccounts = await listAccounts();
   const included = allAccounts.filter((entry) => isAccountIncluded(offlineSettings, entry.folder));
@@ -283,6 +289,8 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
     appSettings.mediaRoot,
     JSON.stringify(offlineSettings),
     String(await mtimeMsOrZero(appSettings.mediaRoot)),
+    // Favorites live here.
+    String(await mtimeMsOrZero(join(gatherHome(), "gallery.json"))),
   ];
   const resolvedDirs: { entry: (typeof included)[number]; dir: string; dirSig: string }[] = [];
   for (const entry of included) {
@@ -318,8 +326,11 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   const accounts: OfflineIndexAccount[] = [];
   const files: OfflineIndexFile[] = [];
 
+  const runs = await listRuns(Number.MAX_SAFE_INTEGER).catch(() => []);
   for (let i = 0; i < resolvedDirs.length; i += 1) {
     const { entry } = resolvedDirs[i]!;
+    const marks = await peekAccountMarks(entry.folder);
+    const site = enrichLibraryEntry(entry, runs).site ?? marks.site;
     const rawFiles = rawPerAccount[i] ?? [];
     const matchingKind = rawFiles.filter((f) => isKindIncluded(offlineSettings, f.kind));
     const keptRaw =
@@ -337,11 +348,15 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
         const rel = offlineRelPath(raw.folder, raw.filename);
         const key = offlineDerivativeKey(raw.account, rel, raw.v, preset);
         const cached = getCachedDerivativeSync(key);
-        item.offline = {
-          bytes: cached ? cached.size : estimateDerivativeBytes(item, offlineSettings),
-          ready: cached !== null,
-          preset,
-        };
+        if (!cached && hasOfflineFailure(key)) {
+          item.noCopy = true;
+        } else {
+          item.offline = {
+            bytes: cached ? cached.size : estimateDerivativeBytes(item, offlineSettings),
+            ready: cached !== null,
+            preset,
+          };
+        }
       }
       files.push(item);
       if (raw.kind === "image") images += 1;
@@ -350,6 +365,8 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
     }
 
     accounts.push({
+      ...(site ? { site } : {}),
+      ...(marks.favorites.length > 0 ? { favorites: marks.favorites } : {}),
       folder: entry.folder,
       layout: entry.layout,
       ...(entry.lastRunAt ? { lastRunAt: entry.lastRunAt } : {}),

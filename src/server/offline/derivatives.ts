@@ -19,6 +19,7 @@ import {
   selectVideoEncoder,
 } from "@/server/offline/encoder";
 import type { EncoderDetectionResult } from "@/server/offline/encoder";
+import { hasOfflineFailure, loadOfflineFailures, recordOfflineFailure } from "@/server/offline/failures";
 import { isPluggedIn } from "@/server/offline/power";
 import { isGalleryDlRunActive } from "@/server/offline/thumbs";
 import type { FfmpegCommand } from "@/server/offline/thumbs";
@@ -290,6 +291,8 @@ export async function transcodeVideoToFile(
     signal?: AbortSignal;
     onChild?: (child: ChildProcess | null) => void;
     detectEncodersFn?: () => Promise<EncoderDetectionResult>;
+    /** ffmpeg ran on this file and failed, as opposed to being unavailable or stopped. */
+    onFailed?: () => void;
   } = {},
 ): Promise<boolean> {
   const encoders = await (options.detectEncodersFn ? options.detectEncodersFn() : detectVideoEncoders());
@@ -330,10 +333,12 @@ export async function transcodeVideoToFile(
     !options.signal?.aborted &&
     video.encoder === "auto" &&
     selected.codec !== "libx264" &&
-    encoders.hasCpu
+    encoders.hasCpu &&
+    (await tryCodec("libx264"))
   ) {
-    return tryCodec("libx264");
+    return true;
   }
+  if (!options.signal?.aborted) options.onFailed?.();
   return false;
 }
 
@@ -364,6 +369,12 @@ export interface OfflineDerivativeSchedulerDeps {
 interface QueuedEntry {
   job: DerivativeJob;
   resolve: (result: CachedDerivative | null) => void;
+}
+
+/** A file that changed or vanished while being converted says nothing about whether it can be converted. */
+async function sourceUnchanged(job: DerivativeJob): Promise<boolean> {
+  const info = await stat(job.fullPath).catch(() => null);
+  return info !== null && info.size === job.size && Math.floor(info.mtimeMs) === Math.floor(job.mtimeMs);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -533,16 +544,31 @@ export class OfflineDerivativeScheduler {
     }
   }
 
+  private async rememberFailure(job: DerivativeJob, signal: AbortSignal): Promise<void> {
+    if (signal.aborted || !(await sourceUnchanged(job))) return;
+    await recordOfflineFailure(job.key);
+    this.onDerivativeWritten?.();
+  }
+
   private async executeJob(job: DerivativeJob, signal: AbortSignal): Promise<CachedDerivative | null> {
     const dir = this.getCacheDir();
     const cached = await lookupCachedDerivativeInDir(dir, job.key);
     if (cached) return cached;
+    await loadOfflineFailures();
+    if (hasOfflineFailure(job.key)) return null;
 
     await mkdir(dir, { recursive: true });
     let written: CachedDerivative | null = null;
 
     if (job.kind === "image") {
-      const fitted = await fitImageToOfflineLimits(job.fullPath, job.size, job.settings.image, this.loadSharpFn);
+      let fitted: PreparedImageResult | null;
+      try {
+        fitted = await fitImageToOfflineLimits(job.fullPath, job.size, job.settings.image, this.loadSharpFn);
+      } catch (error) {
+        // System errors (locked file, no memory) carry a code; sharp's errors about the content do not.
+        if (!(error as NodeJS.ErrnoException).code) await this.rememberFailure(job, signal);
+        return null;
+      }
       if (!fitted || signal.aborted) return null;
       const target = join(/*turbopackIgnore: true*/ dir, `${job.key}.${fitted.ext}`);
       const temp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
@@ -568,13 +594,18 @@ export class OfflineDerivativeScheduler {
       }
     } else {
       const target = join(/*turbopackIgnore: true*/ dir, `${job.key}.mp4`);
+      let failed = false;
       const ok = await transcodeVideoToFile(job.fullPath, target, job.settings.video, {
         signal,
         onChild: (child) => {
           this.activeChild = child;
         },
         detectEncodersFn: this.detectEncodersFn,
+        onFailed: () => {
+          failed = true;
+        },
       });
+      if (failed) await this.rememberFailure(job, signal);
       if (!ok || signal.aborted) return null;
       const info = await stat(target).catch(() => null);
       if (!info) return null;

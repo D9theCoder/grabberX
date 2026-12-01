@@ -16,6 +16,8 @@ export type RouteClass =
   | "downloads-hint"
   | "downloads-start"
   | "downloads-stop"
+  | "favorites-access"
+  | "favorites-set"
   | "offline-index"
   | "offline-thumb"
   | "offline-file"
@@ -57,6 +59,7 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
     if (path === "/m/api/logout") return "logout";
     if (path === "/m/api/downloads") return "downloads-start";
     if (path === "/m/api/downloads/stop") return "downloads-stop";
+    if (path === "/m/api/favorites") return "favorites-set";
     // The one read-only POST: the file names to put in a zip. It writes nothing on the PC.
     if (path === "/api/media/zip") return "session";
     return "blocked";
@@ -65,6 +68,7 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
   if (path === "/m/ca.crt") return "ca";
   if (path === "/m/api/downloads") return "downloads-status";
   if (path === "/m/api/downloads/hint") return "downloads-hint";
+  if (path === "/m/api/favorites") return "favorites-access";
   if (path === "/m/api/offline/index") return "offline-index";
   if (path === "/m/api/offline/thumb") return "offline-thumb";
   if (path === "/m/api/offline/file") return "offline-file";
@@ -181,6 +185,11 @@ export interface GatewayHooks {
   authorize(sessionToken: string | null, peerIp: string): boolean;
   /** True when the paired phone is opted into starting and stopping remote downloads on the PC. */
   canDownload?(sessionToken: string | null): boolean;
+  /** True when the paired phone is opted into changing favorites. */
+  canFavorite?(sessionToken: string | null): boolean;
+  /** Handles `GET /m/api/favorites`: whether this phone may change favorites. */
+  onFavoritesAccess?(req: IncomingMessage, res: ServerResponse): void;
+  onFavoritesSet?(req: IncomingMessage, res: ServerResponse): void;
   /** Handles `POST /m/api/pair`. Absent means pairing is not available and the route answers 404. */
   onPair?(req: IncomingMessage, res: ServerResponse): void;
   onLogout?(req: IncomingMessage, res: ServerResponse): void;
@@ -282,8 +291,14 @@ export function createGatewayHandler(options: GatewayOptions) {
       case "logout":
         return options.onLogout ? options.onLogout(req, res) : reply(res, 404, "Not found.\n");
       case "downloads-status":
-      case "downloads-hint": {
-        const handler = route === "downloads-status" ? options.onDownloadsStatus : options.onDownloadHint;
+      case "downloads-hint":
+      case "favorites-access": {
+        const handler =
+          route === "downloads-status"
+            ? options.onDownloadsStatus
+            : route === "downloads-hint"
+              ? options.onDownloadHint
+              : options.onFavoritesAccess;
         if (!handler) return reply(res, 404, "Not found.\n");
         const token = readSessionCookie(req.headers.cookie);
         if (!options.authorize(token, peerOf(req))) {
@@ -333,6 +348,23 @@ export function createGatewayHandler(options: GatewayOptions) {
           });
         }
         return handler(req, res);
+      }
+      case "favorites-set": {
+        if (!options.onFavoritesSet) return reply(res, 404, "Not found.\n");
+        if (!isSameOriginPost(req.headers)) {
+          return replyJson(res, 403, { ok: false, error: "That request didn't come from this page." });
+        }
+        const token = readSessionCookie(req.headers.cookie);
+        if (!options.authorize(token, peerOf(req))) {
+          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+        }
+        if (!options.canFavorite?.(token)) {
+          return replyJson(res, 403, {
+            ok: false,
+            error: "Favorites are read-only on this phone. Turn on \"Can change favorites\" for it in grabberX on the PC.",
+          });
+        }
+        return options.onFavoritesSet(req, res);
       }
       case "session":
         if (req.method === "POST" && !isSameOriginPost(req.headers)) return reply(res, 403, "That request didn't come from this page.\n");

@@ -1,6 +1,7 @@
 import "server-only";
 import { join } from "node:path";
-import { compareOfflineNewestFirst, isCopyEnabledForKind, offlineRelPath } from "@/lib/offline";
+import { compareOfflineNewestFirst, offlineRelPath } from "@/lib/offline";
+import type { OfflineSettings } from "@/lib/offline";
 import {
   enqueueOfflineDerivative,
   getCachedOfflineDerivative,
@@ -20,6 +21,8 @@ interface PreloaderState {
   started: boolean;
   generation: number;
   running: boolean;
+  again: boolean;
+  requestedByPhone: boolean;
 }
 
 const PRELOADER_STATE_KEY = Symbol.for("gather.offline.preloader");
@@ -30,39 +33,62 @@ function preloaderState(): PreloaderState {
     started: false,
     generation: 0,
     running: false,
+    again: false,
+    requestedByPhone: false,
   });
 }
 
 /**
- * Walks the selected offline set newest-first and queues uncached Layer 3 derivatives for background
- * preparation whenever `enabled && prepareInBackground` is on. Stops if settings change or cache budget fills.
+ * Walks the selected offline set newest-first and queues uncached Layer 3 derivatives. Runs when
+ * `prepareInBackground` is on or a phone is syncing; for a phone alone it stops at that phone's storage cap.
+ * Only one pass runs at a time, and a call during a pass makes it go round once more.
  */
-export async function runOfflineBackgroundPrep(): Promise<void> {
+export async function runOfflineBackgroundPrep(options: { requestedByPhone?: boolean } = {}): Promise<void> {
   const state = preloaderState();
-  const runGen = ++state.generation;
-  const offlineSettings = await getOfflineSettings();
-  if (!offlineSettings.enabled || !offlineSettings.prepareInBackground) return;
-  if (state.running) return;
+  if (options.requestedByPhone) state.requestedByPhone = true;
+  if (state.running) {
+    state.again = true;
+    return;
+  }
   state.running = true;
 
   try {
+    do {
+      state.again = false;
+      await prepareCopies(state);
+    } while (state.again);
+  } finally {
+    state.running = false;
+    state.requestedByPhone = false;
+  }
+}
+
+async function prepareCopies(state: PreloaderState): Promise<void> {
+  const runGen = state.generation;
+  const wanted = (settings: OfflineSettings) =>
+    settings.enabled && (settings.prepareInBackground || state.requestedByPhone);
+
+  try {
+    const offlineSettings = await getOfflineSettings();
+    if (!wanted(offlineSettings)) return;
     const [appSettings, snapshot] = await Promise.all([
       getSettings(),
       getOfflineIndexSnapshot(offlineSettings),
     ]);
     if (state.generation !== runGen) return;
 
-    const candidates = snapshot.files
-      .filter((file) => isCopyEnabledForKind(offlineSettings, file.kind))
-      .sort(compareOfflineNewestFirst);
+    const candidates = snapshot.files.filter((file) => file.offline).sort(compareOfflineNewestFirst);
 
-    const cacheBudget = offlineSettings.pcCacheMB * 1024 * 1024;
+    const budgetMB = offlineSettings.prepareInBackground
+      ? offlineSettings.pcCacheMB
+      : Math.min(offlineSettings.pcCacheMB, offlineSettings.phoneBudgetMB);
+    const cacheBudget = budgetMB * 1024 * 1024;
     let plannedBytes = 0;
 
     for (const file of candidates) {
       if (state.generation !== runGen) break;
       const latest = await getOfflineSettings();
-      if (!latest.enabled || !latest.prepareInBackground) break;
+      if (!wanted(latest)) break;
 
       const relPath = offlineRelPath(file.folder, file.filename);
       const cached = await getCachedOfflineDerivative(file.account, relPath, file.v, file.kind, latest);
@@ -100,8 +126,6 @@ export async function runOfflineBackgroundPrep(): Promise<void> {
     }
   } catch (error) {
     console.error("grabberX: background offline preparation stopped.", error);
-  } finally {
-    state.running = false;
   }
 }
 

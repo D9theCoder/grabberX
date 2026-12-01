@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { BackIcon } from "@/components/icons";
 import {
   MobilePermissionNotice,
   MobileRunsList,
   useMobileDownloads,
 } from "@/components/mobile/mobile-runs-list";
+import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import { RunForm } from "@/components/run-form";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -184,15 +184,10 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   }
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-5 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12">
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/m"
-          className="inline-flex min-h-11 items-center gap-1 self-start text-small text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink"
-        >
-          <BackIcon className="size-4" />
-          Back to library
-        </Link>
+    <main
+      className={`mx-auto flex max-w-xl flex-col gap-5 px-4 pt-[calc(env(safe-area-inset-top)+2rem)] ${TAB_BAR_SPACE}`}
+    >
+      <div className="flex flex-col">
         <h1 className="m-0 text-display">Download</h1>
         <p className="m-0 text-small text-ink-2">Runs on the PC and saves straight into your library.</p>
       </div>
@@ -272,6 +267,7 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
       </form>
 
       <MobileRunsList runs={runs} canDownload={canDownload} onStop={stopDownload} />
+      <PhoneTabs current="download" />
     </main>
   );
 }

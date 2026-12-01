@@ -12,6 +12,7 @@ import type { GatewayHooks } from "@/server/mobile/gateway";
 import {
   authorizeSession,
   canDeviceDownload,
+  canDeviceFavorite,
   createDevice,
   DeviceLimitError,
   revokeSession,
@@ -32,12 +33,17 @@ import { folderNameFor } from "@/lib/sites";
 import { createDefaultSpec, DEFAULT_ADVANCED } from "@/lib/spec";
 import type { Run } from "@/lib/spec";
 import { parseXPostUrl } from "@/lib/x-url";
-import { etagOf, MediaPathError, parseRange, statMediaFile } from "@/server/media";
+import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
+import { setFavorites } from "@/server/gallery-state";
+import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
 import {
   enqueueOfflineDerivative,
   getCachedOfflineDerivative,
   getOfflineDerivativeScheduler,
+  offlineDerivativeKey,
 } from "@/server/offline/derivatives";
+import { hasOfflineFailure, loadOfflineFailures } from "@/server/offline/failures";
+import { runOfflineBackgroundPrep } from "@/server/offline/preloader";
 import { getOfflineEncoderStatus } from "@/server/offline/encoder";
 import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
 import { getOfflineSettings } from "@/server/offline/settings";
@@ -49,9 +55,13 @@ import { getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
+// Room for a full batch of FAVORITE_BATCH post keys.
+const MAX_FAVORITES_BODY_BYTES = 256 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
 const STATUS_RUN_LIMIT = 20;
 
+const FAVORITES_FORBIDDEN_MESSAGE =
+  "Favorites are read-only on this phone. Turn on \"Can change favorites\" for it in grabberX on the PC.";
 const DOWNLOAD_FORBIDDEN_MESSAGE =
   "Downloads are turned off for this phone. Turn on \"Can start downloads\" for this phone in grabberX on the PC.";
 
@@ -151,7 +161,12 @@ function summarizeMobileRun(run: Run, position: number): MobileRunSummary {
   };
 }
 
-function requireWriteAccess(req: IncomingMessage, res: ServerResponse): { ok: true; token: string } | { ok: false } {
+function requireWriteAccess(
+  req: IncomingMessage,
+  res: ServerResponse,
+  allowed: (token: string) => boolean = canDeviceDownload,
+  forbidden: string = DOWNLOAD_FORBIDDEN_MESSAGE,
+): { ok: true; token: string } | { ok: false } {
   if (!isSameOriginPost(req.headers)) {
     json(res, 403, { ok: false, error: "That request didn't come from this page." });
     return { ok: false };
@@ -165,11 +180,51 @@ function requireWriteAccess(req: IncomingMessage, res: ServerResponse): { ok: tr
     json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
     return { ok: false };
   }
-  if (!canDeviceDownload(token)) {
-    json(res, 403, { ok: false, error: DOWNLOAD_FORBIDDEN_MESSAGE });
+  if (!allowed(token)) {
+    json(res, 403, { ok: false, error: forbidden });
     return { ok: false };
   }
   return { ok: true, token };
+}
+
+async function onFavoritesAccess(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const token = readSessionCookie(req.headers.cookie);
+  if (!authorizeSession(token, peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  json(res, 200, { ok: true, canFavorite: canDeviceFavorite(token) }, {}, (req.method ?? "GET").toUpperCase() === "HEAD");
+}
+
+async function onFavoritesSet(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!requireWriteAccess(req, res, canDeviceFavorite, FAVORITES_FORBIDDEN_MESSAGE).ok) return;
+
+  const raw = await readBody(req, MAX_FAVORITES_BODY_BYTES);
+  if (raw === null) return json(res, 413, { ok: false, error: "That request was too large." });
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json(res, 400, { ok: false, error: "That request wasn't valid." });
+  }
+  const { account, keys, on } = (body ?? {}) as { account?: unknown; keys?: unknown; on?: unknown };
+  if (!isGalleryAccount(account) || !isFavoriteKeys(keys) || typeof on !== "boolean") {
+    return json(res, 400, { ok: false, error: "That favorite isn't valid." });
+  }
+
+  try {
+    await resolveMediaPath((await getSettings()).mediaRoot, account, "");
+  } catch (error) {
+    if (error instanceof MediaPathError) return json(res, 404, { ok: false, error: "That account doesn't exist." });
+    console.error("grabberX: could not check an account for a phone's favorite.", error);
+    return json(res, 500, { ok: false, error: "Favorites couldn't be saved." });
+  }
+  try {
+    await setFavorites(account, keys, on);
+  } catch (error) {
+    console.error("grabberX: could not save a phone's favorites.", error);
+    return json(res, 500, { ok: false, error: "Favorites couldn't be saved." });
+  }
+  json(res, 200, { ok: true });
 }
 
 async function onPair(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -378,10 +433,22 @@ async function onOfflineIndex(req: IncomingMessage, res: ServerResponse): Promis
   const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
 
   try {
+    const settings = await getOfflineSettings();
+    let pauseHeader: Record<string, string> = {};
+    if (settings.enabled) {
+      // The phone saves only finished copies, so its sync is what asks the PC to make the others.
+      if (!headOnly && parsedUrl.searchParams.get("prepare") === "1") {
+        void runOfflineBackgroundPrep({ requestedByPhone: true });
+      }
+      const paused = await getOfflineDerivativeScheduler().getPauseReason(settings.onlyWhenPluggedIn);
+      if (paused) pauseHeader = { "x-offline-paused": paused };
+    }
+
     const result = await buildOfflineIndex({ ifNoneMatch, since });
     if (result.notModified) {
       res.writeHead(304, {
         ...securityHeaders(),
+        ...pauseHeader,
         etag: result.etag,
         "cache-control": "no-cache",
       });
@@ -392,7 +459,7 @@ async function onOfflineIndex(req: IncomingMessage, res: ServerResponse): Promis
       res,
       200,
       result.payload,
-      { etag: result.etag, "cache-control": "no-cache" },
+      { ...pauseHeader, etag: result.etag, "cache-control": "no-cache" },
       headOnly,
     );
   } catch (error) {
@@ -543,6 +610,17 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
   try {
     const cached = await getCachedOfflineDerivative(account, relPath, fileV, kind, offlineSettings);
     if (!cached) {
+      await loadOfflineFailures();
+      if (hasOfflineFailure(offlineDerivativeKey(account, relPath, fileV, preset))) {
+        return json(
+          res,
+          422,
+          { ok: false, unavailable: true, error: "The PC couldn't make an offline copy of this file." },
+          {},
+          headOnly,
+        );
+      }
+
       const pauseReason = await getOfflineDerivativeScheduler().getPauseReason(offlineSettings.onlyWhenPluggedIn);
       if (pauseReason === "download") {
         return json(
@@ -659,6 +737,9 @@ export function createMobileHooks(): GatewayHooks {
   return {
     authorize: (token, ip) => authorizeSession(token, ip),
     canDownload: (token) => canDeviceDownload(token),
+    canFavorite: (token) => canDeviceFavorite(token),
+    onFavoritesAccess: (req, res) => void onFavoritesAccess(req, res),
+    onFavoritesSet: (req, res) => void onFavoritesSet(req, res),
     onPair: (req, res) => void onPair(req, res),
     onLogout: (req, res) => void onLogout(req, res),
     onDownloadsStatus: (req, res) => void onDownloadsStatus(req, res),

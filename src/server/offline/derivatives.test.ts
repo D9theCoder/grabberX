@@ -25,6 +25,7 @@ import {
   resetEncoderCache,
   selectVideoEncoder,
 } from "@/server/offline/encoder";
+import { hasOfflineFailure, OFFLINE_FAILURE_TTL_MS } from "@/server/offline/failures";
 import { parseBatteryStatusOutput } from "@/server/offline/power";
 
 const fakeFfmpegScript = fileURLToPath(new URL("../__fixtures__/fake-ffmpeg.mjs", import.meta.url));
@@ -394,5 +395,76 @@ describe("pruneOfflineFilesCache LRU eviction", () => {
     expect(res.evicted).toBe(2);
     expect(res.remainingBytes).toBe(2000);
     expect((await readdir(dir)).sort()).toEqual(["ccc.webp", "ddd.webp"]);
+  });
+});
+
+describe("files that cannot be converted", () => {
+  const settings = { ...DEFAULT_OFFLINE_SETTINGS, enabled: true, onlyWhenPluggedIn: false };
+
+  async function jobFor(fullPath: string, kind: "image" | "video", name: string) {
+    const info = await stat(fullPath);
+    return {
+      key: offlineDerivativeKey("a", name, "v1", "p1"),
+      account: "a",
+      relPath: name,
+      fullPath,
+      kind,
+      size: info.size,
+      mtimeMs: info.mtimeMs,
+      v: "v1",
+      settings,
+    };
+  }
+
+  function scheduler() {
+    return new OfflineDerivativeScheduler({
+      isDownloadActive: () => false,
+      detectEncodersFn: async () => ({
+        ffmpegAvailable: true,
+        command: fakeFfmpeg,
+        listed: ["libx264"],
+        verifiedGpus: [],
+        bestGpu: null,
+        hasCpu: true,
+      }),
+    });
+  }
+
+  it("remembers a file that is not really an image", async () => {
+    const path = join(process.env.GATHER_HOME!, "broken.jpg");
+    await writeFile(path, "not an image");
+    const job = await jobFor(path, "image", "broken.jpg");
+
+    expect(await scheduler().enqueue(job)).toBeNull();
+
+    expect(hasOfflineFailure(job.key)).toBe(true);
+    expect(hasOfflineFailure(job.key, Date.now() + OFFLINE_FAILURE_TTL_MS)).toBe(false);
+    const saved = JSON.parse(await readFile(join(process.env.GATHER_HOME!, "offline-failed.json"), "utf8"));
+    expect(Object.keys(saved.items)).toEqual([job.key]);
+  });
+
+  it("remembers a video ffmpeg fails on, and does not run it again", async () => {
+    process.env.FAKE_FFMPEG_FAIL = "1";
+    const log = join(process.env.GATHER_HOME!, "ffmpeg.log");
+    process.env.FAKE_FFMPEG_LOG = log;
+    const job = await jobFor(videoPath, "video", "clip.mp4");
+
+    expect(await scheduler().enqueue(job)).toBeNull();
+    expect(hasOfflineFailure(job.key)).toBe(true);
+    const runs = await readFile(log, "utf8");
+
+    expect(await scheduler().enqueue(job)).toBeNull();
+    expect(await readFile(log, "utf8")).toBe(runs);
+  });
+
+  it("does not blame a file that changed or vanished while being converted", async () => {
+    const path = join(process.env.GATHER_HOME!, "gone.jpg");
+    await writeFile(path, "not an image");
+    const job = await jobFor(path, "image", "gone.jpg");
+    await rm(path);
+
+    expect(await scheduler().enqueue(job)).toBeNull();
+
+    expect(hasOfflineFailure(job.key)).toBe(false);
   });
 });

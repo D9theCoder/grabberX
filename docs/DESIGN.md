@@ -476,6 +476,7 @@ shows the same two warnings as the Run screen, and reads nothing when the browse
 
 **Mobile gallery.** Lists paired phones with inline rename, `Remove`, and a per-device **Can start downloads**
 switch (off by default). Turning it on lets that phone queue downloads onto the PC from `/m/download` and `/m/share`.
+A second switch, **Can change favorites** (off by default), lets that phone add and remove favorites (§8.1).
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
 
@@ -496,17 +497,48 @@ The hint notes that anything cached on the phone is visible to anyone who can un
 
 ### 8.1 Mobile screens (`/m`, `/m/download`, `/m/share`, `/m/offline`)
 
-- **Library (`/m`).** Account list with a 44 px **Download** button in the header linking to `/m/download`, and an
-  **Offline gallery** card below showing last sync time, cached thumbnail count, Layer 3 offline copies count and size
-  (`Offline copies: 412 of 840 · 1.1 GB`), browser storage usage (`navigator.storage.estimate`), a 44 px **Sync for offline**
-  button (resumable, with progress bar and automatic throttled sync on open), **Offline view** link, and **Clear offline
-  data**.
-- **Offline gallery (`/m/offline`).** Pure client-rendered shell precached by `public/m/sw.js` so navigating to `/m` while
-  the PC is off loads cached accounts, a virtualized thumbnail grid, and a swipeable lightbox directly from IndexedDB and
-  Cache Storage. Shows `"Offline · last synced <relative time>"` with a `Try again` / `Live library` action, serves cached
-  Layer 3 reduced-quality images and playable MP4s (`Saved offline copy`) before falling back to 320 px thumbnails in the
-  lightbox, and shows PC-only actions (`Download`, `Download zip`, `View original`) as disabled. When offline with no synced
-  data, falls back to `"Can’t reach your PC"` and `Try again`.
+Apple Photos is the reference for layout and gestures, without its translucent "glass": bars are opaque `paper`
+with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
+
+- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`, a query so an account named
+  "favorites" is not hidden) and **Download**. The viewer covers it; select mode replaces it.
+- **Back.** The Android Back gesture closes the top layer first (menu, sheet, viewer details, viewer, select mode,
+  and in the offline view the open account) and only then leaves the page.
+- **Library (`/m`).** Two columns of account cards (a cover mosaic of the three newest posts, the mono folder name,
+  file count and "n new"). Header buttons: **Offline on this phone** and **Sort accounts** (Last opened, Name, Size,
+  remembered on the phone).
+- **Account (`/m/<account>`).** One flat stream, as on the desktop; links to a folder inside it land on the account.
+  Square tiles in month sections with sticky headers, 2, 3 or 5 across (menu, or pinch; remembered). Badges: file
+  count for a stacked post, length for a video, a star for a favorite. **Select** and a **⋯** menu (Show All, Photos,
+  Videos, Favorites; Sort by Newest, Oldest; tiles across) sit in the header. There is no "New since your last visit"
+  section, and the phone never marks anything as seen.
+- **Select mode.** **Cancel** and **Select all** in the header; the bottom bar has **Download**, "n selected" and
+  **Favorite**. Press and hold works as in §6.5. Several files come back as one zip (at most 5,000 files, 4 GB).
+- **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down
+  puts them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a
+  photo; double-tap on the left or right third of a video skips 5 s. Header: Close, date and time, "2 of 4" inside a
+  stack, and for a video a **⋯** menu with Loop and Autoplay. A filmstrip sits above the bar **Download**,
+  **Favorite**, **Details**. Details show the date, account, post position, dimensions, size, file name and
+  **Open the post**.
+- **Favorites.** One section per account (name, post count), the same list as on the PC. Empty: "No favorites yet.
+  Press the star on a photo or video to keep it here."
+- **Who may change favorites.** Settings → Mobile gallery has **Can change favorites** per phone, off by default.
+  While it is off the star and the select bar's Favorite are disabled and the list is read-only.
+- **Offline on this phone** (a bottom sheet over the Library). Last sync, thumbnail and copy counts ("Offline copies:
+  412 of 840, 1.1 GB, 30 not made yet, 2 can't be converted"), storage used, **Sync for offline** or **Stop sync**
+  with a progress bar, **Open offline view**, **Clear offline data** and **Forget this phone**.
+- **What a sync does.** It saves the index and thumbnails, then only the copies the PC has already made. It never
+  waits for one. Asking tells the PC to make the rest; the sheet says how many are still to be made, and why if that
+  is paused (battery, or a running download), and the next sync picks them up: on
+  **Sync for offline**, or when the Library is opened again at least a minute later. A file
+  the PC cannot convert is counted and not asked for again. It keeps going while you move between phone screens.
+- **Background download.** On Android Chrome, 25 or more ready copies are handed to Background Fetch (up to 1,000 at a
+  time): "Saving n more in the background. You can close grabberX." The next batch starts when the app is open.
+  Cancelling from the system notification discards that batch. Elsewhere the page downloads them itself.
+- **Offline view (`/m/offline`).** The same Library, Account, viewer and Favorites screens, read from the phone,
+  without the Download tab. A banner says "Offline, last synced <time>" with **Try again** (or "Offline copy" with
+  **Live library**). The viewer shows the saved copy ("Saved offline copy"), else the thumbnail with a note.
+  Download and Favorite are disabled. With nothing synced: "Can’t reach your PC" and **Try again**.
 - **Download (`/m/download`).** The desktop Run form itself (`RunForm`), stacked one column: every site (X, Instagram,
   Bluesky, Pixiv, Reddit, Other URL), Media, Dates, and Advanced, with the same account hint (read from
   `GET /m/api/downloads/hint`; "View run" is left out because the phone can't open History). Pasting an X post link adds an

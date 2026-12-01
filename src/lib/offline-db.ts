@@ -4,6 +4,7 @@ import {
   OFFLINE_FILES_CACHE,
   OFFLINE_THUMBS_CACHE,
 } from "@/lib/offline";
+import { stopBackgroundDownload } from "@/lib/offline-background";
 import type {
   OfflineIndexAccount,
   OfflineIndexFile,
@@ -26,6 +27,8 @@ export interface OfflineSyncMeta {
   fileCount?: number;
   fileBytes?: number;
   filePending?: number;
+  fileFailed?: number;
+  fileBackground?: number;
 }
 
 function requestPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -186,6 +189,7 @@ export class OfflineDb {
       fileCount: previous?.fileCount ?? 0,
       fileBytes: previous?.fileBytes ?? 0,
       filePending: previous?.filePending ?? 0,
+      fileFailed: previous?.fileFailed ?? 0,
     };
     metaStore.put(meta);
     await transactionDone(tx);
@@ -218,6 +222,8 @@ export function getOfflineDb(): OfflineDb {
 
 /** Clears IndexedDB and both offline media caches (thumbnails + step-2 full files). */
 export async function wipeOfflineStorage(db: OfflineDb = getOfflineDb()): Promise<void> {
+  // First, so a download finishing now cannot refill what is being cleared.
+  await stopBackgroundDownload();
   await db.clear().catch(() => {});
   if (typeof caches !== "undefined") {
     await Promise.all([

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DetectedLayout } from "@/lib/spec";
+import type { DetectedLayout, SiteId } from "@/lib/spec";
 import type { MediaKind } from "@/components/gallery/types";
 
 export const OFFLINE_SHELL_CACHE = "gather-m-shell-v2";
@@ -167,6 +167,10 @@ export interface OfflineFileCopyInfo {
 }
 
 export interface OfflineIndexAccount {
+  /** The site the files came from, which decides how they group into posts. */
+  site?: SiteId;
+  /** Favorite post keys. */
+  favorites?: string[];
   folder: string;
   layout: DetectedLayout;
   lastRunAt?: string;
@@ -193,6 +197,8 @@ export interface OfflineIndexFile {
   duration?: number;
   /** Present when this file is eligible for a Layer 3 offline copy. */
   offline?: OfflineFileCopyInfo;
+  /** The PC tried and could not convert this file. */
+  noCopy?: boolean;
 }
 
 export interface OfflineIndexResponse {

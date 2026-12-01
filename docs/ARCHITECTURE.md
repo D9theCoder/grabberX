@@ -524,7 +524,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** An opt-in gateway (`src/server/mobile/`) can listen on `0.0.0.0:3211` (`GATHER_MOBILE_PORT`) and forward a strict
   allowlist to the app on `127.0.0.1:3210`. The desktop app, its Server Actions and every write route are never reachable through
   it: only `GET`/`HEAD` for the `/m` pages, `/api/media`, `/api/media/poster` and static assets, `POST /api/media/zip` (a read-only
-  zip download, same-origin only), plus two `POST` routes the gateway answers itself (pair, logout). Anything else is a 404. Phones pair with a one-time QR token and then hold a per-device,
+  zip download, same-origin only), plus two `POST` routes the gateway answers itself (pair, logout) and the opt-in routes of ADR-12 and ADR-15. Anything else is a 404. Phones pair with a one-time QR token and then hold a per-device,
   hashed, revocable session cookie.
 - **Why:** The owner wants to browse the PC's library from Android. Opening port 3210 would expose Run, Stop, Settings and
   open-folder to the network. A gateway makes the exposed surface one small, testable file, and Next stays as it is.
@@ -578,7 +578,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      falls back to a browser `<canvas>` 320 px resize of `/api/media`. The phone caches thumbnails in Cache Storage
      (`gather-m-offline-thumbs-v1`) keyed by `/m/api/offline/thumb?account=...&path=...&v=...`.
   3. **Offline app shell** (`/m/offline`): pure client-rendered gallery reading only IndexedDB + Cache Storage. Its lightbox
-     checks `gather-m-offline-files-v1` (keyed by `/m/api/offline/file?account=...&path=...&v=...`) for a Layer 3 copy
+     (the same screens as the live phone gallery, fed from storage) checks `gather-m-offline-files-v1` (keyed by
+     `/m/api/offline/file?account=...&path=...&v=...`) for a Layer 3 copy
      before falling back to `gather-m-offline-thumbs-v1`, playing cached MP4s via Blob URLs. `public/m/sw.js`
      (`gather-m-shell-v2`) precaches `/m/offline` and its `/_next/static/*` chunks and redirects failed `/m` navigations to
      `/m/offline?from=...` (falling back to the static `OFFLINE_HTML` only when no shell is cached). API routes are never
@@ -602,10 +603,23 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        when `onlyWhenPluggedIn` is enabled (`Win32_Battery.BatteryStatus`, cached 60 s; desktops without a battery count as
        plugged in). Uncached requests enqueue with priority and return `202` + `Retry-After` (or `503` + `Retry-After` when
        paused); cached responses return `200`/`206` with `Accept-Ranges: bytes`, `ETag`, and `immutable` caching.
-     - **Phone sync & budget**: `GET /m/api/offline/index` includes `phoneBudgetBytes`, active preset IDs, and per-file
-       `offline: { bytes, ready, preset }`. `src/lib/offline-sync.ts` downloads eligible copies newest-first into
-       `gather-m-offline-files-v1` up to `phoneBudgetBytes`, retries `202` items on short retries and subsequent syncs,
-       and prunes files removed from the index, invalidated by a preset change, or over budget.
+     - **Phone sync & budget**: `GET /m/api/offline/index` includes `phoneBudgetBytes`, active preset IDs, per-file
+       `offline: { bytes, ready, preset }` (or `noCopy: true`), and each account's site and favorite keys.
+       `src/lib/offline-sync.ts` downloads, newest first and up to `phoneBudgetBytes`, only the copies that are
+       already `ready`; it never polls or waits for one. It prunes files removed from the index, invalidated by a
+       preset change, or over budget.
+     - **Asking for copies**: the phone requests the index with `?prepare=1`, which runs one preparation pass even
+       when `prepareInBackground` is off, bounded by the smaller of `pcCacheMB` and `phoneBudgetMB`. A second request
+       during a pass makes it go round once more instead of restarting it. The response header
+       `x-offline-paused: download|battery` says why nothing is being made.
+     - **Files that cannot be converted**: a conversion that fails on an unchanged source (ffmpeg ran and failed, or
+       an image decode error that is not a file system error) is recorded for 7 days in
+       `.gather/offline-failed.json` (`src/server/offline/failures.ts`). The index marks the file `noCopy`, the file
+       route answers `422`, and no scheduler tries it again until the file or the quality settings change.
+     - **Background download**: where the browser has Background Fetch, 25 or more ready copies are handed to it as one
+       registration (`gather-offline`, at most 1,000 URLs, within the remaining budget).
+       `public/m/sw.js` stores the successful responses on `backgroundfetchsuccess` and `backgroundfetchfail`.
+       Clearing, forgetting, revoking or stopping a sync aborts it.
 - **Why:** Lets the user browse their library on Android when the PC is off or away from LAN/Tailscale without hosting the
   app or media on any external server.
 - **Supersedes in part:** Reverses the earlier `public/m/sw.js` rule that account listings and media are never stored on the
@@ -629,7 +643,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Gallery state:** favorites, "seen" marks and video resume points are plain JSON in `gallery.json` in the state
   folder (ADR-3), written only through desktop Server Actions. The desktop library pages also record each account's
   site there, because history is pruned and the site decides how a post is read from a file name. Nothing is written
-  into media folders or `archive.sqlite3`, and the phone gateway exposes none of it.
+  into media folders or `archive.sqlite3`. Phones read it, and change favorites only as ADR-15 allows.
 - **Dates and posts come from names:** X, Instagram and TikTok ids carry the post time. Reading it from the name
   needs no change to any file; downloaded files often carry the server's time instead.
 - **No library index database:** one account is viewed at a time, so the account page reads its folder tree on demand
@@ -639,8 +653,20 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   was anything to browse.
 - **Consequences:** The `Layout` types stay, because history, `Run again` and older accounts still carry them.
   `defaultLayout` stays in `settings.json` so existing files still load, but nothing reads it to choose a layout. The
-  phone gallery keeps its folder browsing.
+  phone gallery shows an account as the same single stream.
 - **Revisit if:** searching or sorting across all accounts is needed; that would justify an index.
+
+### ADR-15: Opt-in favorites from paired phones
+
+- **Decision:** A per-device `canFavorite` flag (off by default, in `.gather/devices.json`) lets a paired phone add and
+  remove favorites. `GET /m/api/favorites` (session) answers whether it may; `POST /m/api/favorites`
+  (`{ account, keys, on }`) is checked for same origin, a live session and the flag, caps the body at 256 KB, accepts
+  only an existing library account, and writes through `src/server/gallery-state.ts`. Phone pages only read
+  `gallery.json` (`peekAccountMarks`, `readOnly` cards and favorites), so browsing from a phone changes nothing.
+- **Why:** The phone is where the owner browses, and one list shared with the PC is the point of a favorite.
+- **Supersedes in part:** ADR-11's read-only rule for this one route, and ADR-14's statement that the gateway exposes
+  no gallery state.
+- **Revisit if:** phones should keep favorites made while offline, or each phone needs its own list.
 
 ## 9. Build order (each step ends with something that works)
 

@@ -5,7 +5,13 @@ import { z } from "zod";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
 import type { OfflineEncoderStatus, OfflineEstimate, OfflineSettings } from "@/lib/offline";
 import type { ActionResult } from "@/lib/spec";
-import { renameDevice, revokeAllDevices, revokeDevice, setDeviceCanDownload } from "@/server/mobile/devices";
+import {
+  renameDevice,
+  revokeAllDevices,
+  revokeDevice,
+  setDeviceCanDownload,
+  setDeviceCanFavorite,
+} from "@/server/mobile/devices";
 import {
   createPairingOffer,
   disableMobileAccess,
@@ -93,6 +99,24 @@ export async function setDeviceDownloadPermissionAction(
   }
   try {
     if (!(await setDeviceCanDownload(id, canDownload))) {
+      return { ok: false, error: "That phone isn't paired anymore." };
+    }
+    revalidatePath("/settings");
+    return { ok: true, data: await getMobileStatus() };
+  } catch (error) {
+    return failure(error, "That permission couldn't be saved.");
+  }
+}
+
+export async function setDeviceFavoritePermissionAction(
+  id: unknown,
+  canFavorite: unknown,
+): Promise<ActionResult<MobileStatus>> {
+  if (typeof id !== "string" || typeof canFavorite !== "boolean") {
+    return { ok: false, error: "That permission isn't valid." };
+  }
+  try {
+    if (!(await setDeviceCanFavorite(id, canFavorite))) {
       return { ok: false, error: "That phone isn't paired anymore." };
     }
     revalidatePath("/settings");

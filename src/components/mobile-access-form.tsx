@@ -7,6 +7,7 @@ import {
   revokeAllDevicesAction,
   revokeDeviceAction,
   setDeviceDownloadPermissionAction,
+  setDeviceFavoritePermissionAction,
   setMobileAccessAction,
 } from "@/app/settings/mobile-actions";
 import { Button } from "@/components/ui/button";
@@ -112,7 +113,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
         onChange={toggle}
         hint={
           on
-            ? "Phones on this network can browse and save files from your library. They stay read-only unless you turn on Can start downloads for a phone below."
+            ? "Phones on this network can browse and save files from your library. They stay read-only unless you turn on a permission for a phone below."
             : "Off. Nothing listens on the network. Turn on to pair an Android phone with a QR code."
         }
       />
@@ -275,6 +276,14 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
                   checked={device.canDownload}
                   disabled={busy}
                   onChange={(next) => updateDevices(() => setDeviceDownloadPermissionAction(device.id, next))}
+                  className="py-1"
+                />
+                <Switch
+                  label="Can change favorites"
+                  hint="Lets this phone add and remove favorites in your library."
+                  checked={device.canFavorite}
+                  disabled={busy}
+                  onChange={(next) => updateDevices(() => setDeviceFavoritePermissionAction(device.id, next))}
                   className="py-1"
                 />
               </li>

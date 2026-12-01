@@ -139,24 +139,23 @@ function accountOf(state: State, account: string): Account {
 }
 
 /** Never throws: an unreadable file reads as no marks, so a page still renders. */
-async function load(): Promise<State> {
+async function load({ save = true } = {}): Promise<State> {
   try {
     let read = await readState();
-    if (read.kind === "missing") {
+    if (read.kind === "missing" && save) {
       // The baseline has to be on disk at once, or it would move on every render and nothing would ever be new.
       await update(() => false);
       read = await readState();
     }
     if (read.kind === "ok") return read.state;
-    console.warn("grabberX: ignoring an unreadable gallery.json.");
+    if (read.kind === "corrupt") console.warn("grabberX: ignoring an unreadable gallery.json.");
   } catch (error) {
     console.warn("grabberX: could not read gallery.json.", error);
   }
   return { baseline: Date.now(), accounts: new Map() };
 }
 
-export async function getAccountMarks(account: string): Promise<AccountMarks> {
-  const state = await load();
+function marksOf(state: State, account: string): AccountMarks {
   const entry = state.accounts.get(folderKey(account));
   return {
     seenAt: entry?.seenAt ?? state.baseline,
@@ -165,6 +164,15 @@ export async function getAccountMarks(account: string): Promise<AccountMarks> {
     favorites: entry ? [...entry.favorites] : [],
     resume: entry ? Object.fromEntries(entry.resume) : {},
   };
+}
+
+export async function getAccountMarks(account: string): Promise<AccountMarks> {
+  return marksOf(await load(), account);
+}
+
+/** For the phone's pages and the offline index, which must never write. */
+export async function peekAccountMarks(account: string): Promise<AccountMarks> {
+  return marksOf(await load({ save: false }), account);
 }
 
 /**

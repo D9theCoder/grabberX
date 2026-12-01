@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, CDPSession, Locator, Page } from "@playwright/test";
 
 /**
  * Drives the mobile gallery end to end: turn sharing on in Settings, pair a "phone" (a second browser
@@ -18,6 +19,12 @@ const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
+/** Post ids are snowflakes, so these all date from June 2024. */
+const photo = (index: number, part = 1) => `180000000000000000${index}_${part}.png`;
+const FAKE_VIDEO = "1800000000000009999_1.mp4";
+const CLIPS = ["1800000000000009001_1.webm", "1800000000000009002_1.webm"] as const;
+/** Older than the other photos, so it sorts last. */
+const DAMAGED = "1700000000000000000_1.png";
 
 async function sharingSwitch(page: Page) {
   return page.getByRole("switch", { name: "Share the gallery on my network" });
@@ -39,6 +46,64 @@ async function cleanUp(page: Page) {
   await expect(page.getByRole("button", { name: "Remove all" })).toHaveCount(0);
 }
 
+type Point = { x: number; y: number };
+
+/** One finger from `from` to `to`, as a touch screen would send it. */
+async function swipe(cdp: CDPSession, from: Point, to: Point) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...from, id: 1 }] });
+  for (let step = 1; step <= 8; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: from.x + ((to.x - from.x) * step) / 8, y: from.y + ((to.y - from.y) * step) / 8, id: 1 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+async function centerOf(locator: Locator): Promise<Point> {
+  const box = (await locator.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+const imageLoaded = (img: Locator) => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
+
+/** Turns sharing on and returns a pairing link, or skips the test on a machine with no private network. */
+async function pairingLink(page: Page): Promise<string> {
+  const toggle = await sharingSwitch(page);
+  if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+  const noNetwork = page.getByText("No network found");
+  const pairButton = page.getByRole("button", { name: /Pair a phone|Make a new code/ });
+  await expect(pairButton.or(noNetwork)).toBeVisible();
+  test.skip(await noNetwork.isVisible(), "this machine has no private network address");
+
+  await pairButton.click();
+  await page.getByText("Can't scan? Use the link instead").click();
+  return (await page.getByTestId("pairing-link").textContent()) ?? "";
+}
+
+function newPhone(browser: Browser) {
+  return browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, ignoreHTTPSErrors: true });
+}
+
+/** Flips a per-phone permission on the PC. */
+async function setPermission(page: Page, name: string, on: boolean) {
+  await page.reload();
+  const toggle = page.getByRole("switch", { name });
+  await expect(toggle).toHaveAttribute("aria-checked", String(!on));
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", String(on));
+}
+
+/** Presses the viewer's star and waits for the PC to answer. */
+async function pressStar(mobile: Page, viewer: Locator) {
+  await Promise.all([
+    mobile.waitForResponse((res) => res.url().endsWith("/m/api/favorites") && res.request().method() === "POST" && res.ok()),
+    viewer.getByRole("button", { name: "Favorite" }).click(),
+  ]);
+}
+
 test.describe("mobile gallery", () => {
   test.describe.configure({ mode: "serial" });
   const mediaRoot = process.env.GATHER_MEDIA_ROOT ?? process.cwd();
@@ -48,44 +113,35 @@ test.describe("mobile gallery", () => {
     await mkdir(dir, { recursive: true });
     await mkdir(join(mediaRoot, ACCOUNT, "Video"), { recursive: true });
     await writeFile(join(mediaRoot, ACCOUNT, "archive.sqlite3"), "");
-    for (let index = 0; index < 5; index++) await writeFile(join(dir, `180000000000000000${index}_1.png`), PNG_1X1);
-    await writeFile(join(mediaRoot, ACCOUNT, "Video", "1800000000000009999_1.mp4"), Buffer.alloc(2048, 7));
-    // Two tiny playable clips for the viewer's own controls, in a folder of their own so the fake video above stays alone.
+    for (let index = 0; index < 5; index++) await writeFile(join(dir, photo(index)), PNG_1X1);
+    // One post with two files.
+    await writeFile(join(dir, photo(2, 2)), PNG_1X1);
+    await writeFile(join(mediaRoot, ACCOUNT, "Video", FAKE_VIDEO), Buffer.alloc(2048, 7));
+    // Two tiny playable clips for the viewer's own controls.
     await mkdir(join(mediaRoot, ACCOUNT, "Clips"), { recursive: true });
     const clip = await readFile(join(process.cwd(), "e2e", "fixtures", "clip.webm"));
-    await writeFile(join(mediaRoot, ACCOUNT, "Clips", "1800000000000009001_1.webm"), clip);
-    await writeFile(join(mediaRoot, ACCOUNT, "Clips", "1800000000000009002_1.webm"), clip);
+    for (const name of CLIPS) await writeFile(join(mediaRoot, ACCOUNT, "Clips", name), clip);
   });
 
   test.afterAll(async () => {
     await rm(join(mediaRoot, ACCOUNT), { recursive: true, force: true });
   });
 
-  test("pairs a phone, browses read only, and refuses desktop routes", async ({ page, browser }) => {
+  test("pairs a phone, browses and favorites, and refuses desktop routes", async ({ page, browser }) => {
+    test.setTimeout(180_000);
     // A run that was cut short can leave a phone behind in the temp state; start from none.
     await cleanUp(page);
     await page.goto("/settings");
     await page.waitForLoadState("networkidle");
-    const toggle = await sharingSwitch(page);
     try {
-      if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "true");
-
-      const noNetwork = page.getByText("No network found");
-      const pairButton = page.getByRole("button", { name: /Pair a phone|Make a new code/ });
-      await expect(pairButton.or(noNetwork)).toBeVisible();
-      test.skip(await noNetwork.isVisible(), "this machine has no private network address");
-
-      await pairButton.click();
-      await page.getByText("Can't scan? Use the link instead").click();
-      const link = (await page.getByTestId("pairing-link").textContent()) ?? "";
+      const link = await pairingLink(page);
       expect(link).toMatch(new RegExp(`^http://[0-9.]+:${MOBILE_PORT}/m/pair#[a-z2-7]{26}$`));
       await page.getByRole("radiogroup", { name: "Connection mode" }).getByRole("radio", { name: "HTTPS (installable PWA)" }).click();
       const httpsLink = (await page.getByTestId("pairing-link").textContent()) ?? "";
       expect(httpsLink).toMatch(new RegExp(`^https://[0-9.]+:${MOBILE_PORT}/m/pair#[a-z2-7]{26}$`));
       const hash = new URL(link).hash;
 
-      const phone = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, ignoreHTTPSErrors: true });
+      const phone = await newPhone(browser);
       const mobile = await phone.newPage();
       const errors: Error[] = [];
       mobile.on("pageerror", (error) => errors.push(error));
@@ -94,59 +150,71 @@ test.describe("mobile gallery", () => {
       expect(caCertRes.status()).toBe(200);
       expect(caCertRes.headers()["content-type"]).toBe("application/x-x509-ca-cert");
 
+      const video = `${GATEWAY}/api/media?account=${ACCOUNT}&path=Video/${FAKE_VIDEO}`;
+      const favoriteBody = { account: ACCOUNT, keys: ["1800000000000000000"], on: true };
       expect((await phone.request.get(`${GATEWAY}/m`)).status()).toBe(401);
-      expect((await phone.request.get(`${GATEWAY}/api/media?account=${ACCOUNT}&path=Video/1800000000000009999_1.mp4`)).status()).toBe(401);
+      expect((await phone.request.get(video)).status()).toBe(401);
+      expect((await phone.request.get(`${GATEWAY}/m/api/favorites`)).status()).toBe(401);
+      expect((await phone.request.post(`${GATEWAY}/m/api/favorites`, { data: favoriteBody })).status()).toBe(401);
 
       await mobile.goto(`https://127.0.0.1:${MOBILE_PORT}/m/pair${hash}`);
       await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
       await mobile.goto(`${GATEWAY}/m`);
       await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
       expect(mobile.url()).toBe(`${GATEWAY}/m`);
+      await expect(mobile.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Library", "Favorites", "Download"]);
 
       // The code is spent.
       expect((await phone.request.post(`${GATEWAY}/m/api/pair`, { data: { token: hash.slice(1) } })).status()).toBe(401);
 
-      // Browse: account, folders, the grid, and the viewer.
+      // An account is one stream of files, whatever folders hold them.
       await mobile.getByRole("link", { name: ACCOUNT }).click();
-      await mobile.getByRole("link", { name: "Image", exact: true }).click();
-      await mobile.getByRole("link", { name: "2025", exact: true }).click();
-      await expect(mobile.getByRole("navigation", { name: "Breadcrumb" })).toContainText("2025");
-      const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow).toBeLessThanOrEqual(0);
-
+      await expect(mobile.getByRole("heading", { level: 1, name: ACCOUNT })).toBeVisible();
       const tiles = mobile.locator("button[data-index]");
-      await expect(tiles).toHaveCount(5);
-      await expect
-        .poll(() => tiles.first().locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
-        .toBe(true);
+      await expect(tiles).toHaveCount(8);
+      await expect(mobile.getByRole("button", { name: `${photo(2)}, 2 files` })).toBeVisible();
+      expect(await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await expect.poll(() => imageLoaded(mobile.getByRole("button", { name: photo(0) }).locator("img"))).toBe(true);
+      // A link to a folder it used to show lands on the account.
+      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}/Image/2025`);
+      await expect(mobile).toHaveURL(`${GATEWAY}/m/${ACCOUNT}`);
 
-      await tiles.first().click();
+      // Filter and sort.
+      const choose = async (label: string) => {
+        await mobile.getByRole("button", { name: "Filter and sort" }).click();
+        await mobile.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+        await expect(mobile.getByRole("menu")).toHaveCount(0);
+      };
+      await choose("Photos");
+      await expect(tiles).toHaveCount(5);
+      await choose("Videos");
+      await expect(tiles).toHaveCount(3);
+      await choose("Favorites");
+      await expect(mobile.getByText("Nothing matches this filter.")).toBeVisible();
+      await choose("All");
+      await choose("Oldest");
+      await expect(tiles.first()).toHaveAttribute("aria-label", photo(0));
+
+      // The viewer: swipe sideways for the next file.
       const viewer = mobile.getByRole("dialog");
-      await expect(viewer).toContainText("1 / 5");
+      const stage = viewer.getByTestId("viewer-stage");
+      const actions = viewer.getByRole("toolbar", { name: "File actions" });
+      await tiles.first().click();
+      await expect(viewer).toHaveAccessibleName(`${photo(0)}, 1 of 9`);
       await expect(viewer.getByRole("button", { name: "Previous" })).toHaveCount(0);
       await expect(viewer.getByRole("button", { name: "Next" })).toHaveCount(0);
-      await expect(viewer.getByRole("button", { name: "Details" })).toBeVisible();
-      await expect(viewer.getByRole("button", { name: "Download" })).toBeVisible();
-      await expect(viewer.getByRole("button", { name: "Close" })).toBeVisible();
+      await expect(viewer.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+      await expect(actions.getByRole("button", { name: "Download" })).toBeEnabled();
+      await expect(actions.getByRole("button", { name: "Details" })).toBeVisible();
+      // This phone may not change favorites yet.
+      await expect(actions.getByRole("button", { name: "Favorite" })).toBeDisabled();
 
       const cdp = await phone.newCDPSession(mobile);
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchStart",
-        touchPoints: [{ x: 320, y: 450, id: 1 }],
-      });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: 260, y: 450, id: 1 }],
-      });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: 90, y: 450, id: 1 }],
-      });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchEnd",
-        touchPoints: [],
-      });
-      await expect(viewer).toContainText("2 / 5");
+      await swipe(cdp, { x: 320, y: 450 }, { x: 90, y: 450 });
+      await expect(viewer).toHaveAccessibleName(`${photo(1)}, 2 of 9`);
+      await viewer.getByRole("button", { name: "File 3", exact: true }).click();
+      await expect(viewer).toHaveAccessibleName(`${photo(2)}, 3 of 9`);
+      await expect(viewer).toContainText("1 of 2");
 
       // Pinch-to-zoom scales the media element directly rather than zooming the web page viewport.
       await cdp.send("Input.dispatchTouchEvent", {
@@ -163,133 +231,97 @@ test.describe("mobile gallery", () => {
           { x: 310, y: 450, id: 2 },
         ],
       });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchEnd",
-        touchPoints: [],
-      });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       const resetZoom = viewer.getByRole("button", { name: "Reset zoom" });
       await expect(resetZoom).toBeVisible();
       expect(await mobile.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
-      expect(await viewer.locator('img[alt]:not([alt=""])').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)).toBeGreaterThan(1.1);
+      expect(await stage.locator('img[alt]:not([alt=""])').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)).toBeGreaterThan(1.1);
       await resetZoom.click();
       await expect(resetZoom).toHaveCount(0);
 
-      await mobile.goBack();
+      // A tap hides the bars on a photo and a second tap brings them back.
+      await mobile.touchscreen.tap(206, 300);
+      await expect(actions).toHaveCSS("opacity", "0");
+      await mobile.touchscreen.tap(206, 300);
+      await expect(actions).toHaveCSS("opacity", "1");
+
+      // Swipe up for details, down to put them away, down again to close.
+      await swipe(cdp, { x: 206, y: 600 }, { x: 206, y: 380 });
+      await expect(viewer).toContainText("Dimensions");
+      await expect(viewer).toContainText(photo(2));
+      await swipe(cdp, { x: 206, y: 250 }, { x: 206, y: 470 });
+      await expect(viewer.getByText("Dimensions")).toHaveCount(0);
+      await swipe(cdp, { x: 206, y: 300 }, { x: 206, y: 520 });
       await expect(viewer).toHaveCount(0);
-      expect(mobile.url()).toContain(`/m/${ACCOUNT}/Image/2025`);
 
-      // Sort and filter.
-      await mobile.getByRole("radio", { name: "Oldest first" }).click();
-      await expect(tiles.first()).toHaveAttribute("aria-label", "1800000000000000000_1.png");
-      await mobile.getByRole("radio", { name: "Videos" }).click();
-      await expect(mobile.getByText("Nothing matches this filter in this folder.")).toBeVisible();
-      await mobile.getByRole("radio", { name: "All" }).click();
-
-      // One file downloads from the viewer, with its details.
+      // One file downloads from the viewer; Back closes the viewer and stays on the account.
       await tiles.first().click();
-      await mobile.getByRole("button", { name: "Details" }).click();
-      await expect(viewer).toContainText("1800000000000000000_1.png");
-      const [single] = await Promise.all([mobile.waitForEvent("download"), mobile.getByRole("button", { name: "Download" }).click()]);
-      expect(single.suggestedFilename()).toBe("1800000000000000000_1.png");
+      await actions.getByRole("button", { name: "Details" }).click();
+      await expect(viewer).toContainText(photo(0));
+      const [single] = await Promise.all([mobile.waitForEvent("download"), actions.getByRole("button", { name: "Download" }).click()]);
+      expect(single.suggestedFilename()).toBe(photo(0));
+      await mobile.goBack();
+      await expect(viewer.getByText("Dimensions")).toHaveCount(0);
       await mobile.goBack();
       await expect(viewer).toHaveCount(0);
+      expect(mobile.url()).toBe(`${GATEWAY}/m/${ACCOUNT}`);
 
-      // No separate Select button; hold on an image and drag to select a block, then download as one zip.
-      await expect(mobile.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
-      const startBox = await tiles.nth(0).boundingBox();
-      const endBox = await tiles.nth(2).boundingBox();
-      expect(startBox && endBox).toBeTruthy();
-      const center = (box: { x: number; y: number; width: number; height: number }) => ({
-        x: box.x + box.width / 2,
-        y: box.y + box.height / 2,
-        id: 1,
-      });
       // A press shorter than the hold is a tap: it opens the viewer and selects nothing.
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center(startBox!)] });
+      const bar = mobile.getByRole("toolbar", { name: "Selection" });
+      const start = await centerOf(tiles.nth(0));
+      const end = await centerOf(tiles.nth(2));
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...start, id: 1 }] });
       await mobile.waitForTimeout(250);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await expect(viewer).toContainText("1 / 5");
-      await mobile.goBack();
+      await expect(viewer).toHaveAccessibleName(`${photo(0)}, 1 of 9`);
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
       await expect(viewer).toHaveCount(0);
-      await expect(mobile.getByRole("toolbar", { name: "Selection" })).toHaveCount(0);
+      await expect(bar).toHaveCount(0);
 
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchStart",
-        touchPoints: [{ x: startBox!.x + startBox!.width / 2, y: startBox!.y + startBox!.height / 2, id: 1 }],
-      });
+      // Hold on a tile and drag to select a block.
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...start, id: 1 }] });
       await mobile.waitForTimeout(650);
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: endBox!.x + endBox!.width / 2, y: endBox!.y + endBox!.height / 2, id: 1 }],
-      });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchEnd",
-        touchPoints: [],
-      });
-
-      const bar = mobile.getByRole("toolbar", { name: "Selection" });
-      await expect(bar).toContainText("3 files selected");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...end, id: 1 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(bar).toContainText("3 selected");
       await expect(viewer).toHaveCount(0);
-      await expect(tiles.nth(0)).toHaveAttribute("aria-pressed", "true");
-      await expect(tiles.nth(1)).toHaveAttribute("aria-pressed", "true");
-      await expect(tiles.nth(2)).toHaveAttribute("aria-pressed", "true");
-
-      // Bottom bar puts the X cancel button on the left and the selection count in the center.
-      const cancelButton = bar.getByRole("button", { name: "Cancel selection" });
-      const countText = bar.getByText("3 files selected");
-      const downloadButton = bar.getByRole("button", { name: "Download", exact: true });
-      const cancelBox = await cancelButton.boundingBox();
-      const countBox = await countText.boundingBox();
-      const downloadBox = await downloadButton.boundingBox();
-      const barBox = await bar.boundingBox();
-      expect(cancelBox && countBox && downloadBox && barBox).toBeTruthy();
-      expect(cancelBox!.x).toBeLessThan(countBox!.x);
-      expect(countBox!.x).toBeLessThan(downloadBox!.x);
-      expect(Math.abs(cancelBox!.y + cancelBox!.height / 2 - (downloadBox!.y + downloadBox!.height / 2))).toBeLessThanOrEqual(2);
-      expect(barBox!.height).toBeLessThanOrEqual(52);
-      expect(Math.abs(countBox!.x + countBox!.width / 2 - (barBox!.x + barBox!.width / 2))).toBeLessThan(20);
-
-      await bar.getByRole("button", { name: "All", exact: true }).click();
-      await expect(bar).toContainText("5 files selected");
-      await bar.getByRole("button", { name: "Clear", exact: true }).click();
-      await expect(bar).toContainText("Nothing selected");
+      for (const at of [0, 1, 2]) await expect(tiles.nth(at)).toHaveAttribute("aria-pressed", "true");
+      await expect(bar.getByRole("button", { name: "Favorite" })).toBeDisabled();
+      await mobile.getByRole("button", { name: "Select all" }).click();
+      await expect(bar).toContainText("8 selected");
+      await mobile.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(bar).toHaveCount(0);
 
       // In select mode a sideways slide selects at once, with no hold.
-      const swipe = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
-        for (let step = 1; step <= 8; step++) {
-          await cdp.send("Input.dispatchTouchEvent", {
-            type: "touchMove",
-            touchPoints: [{ x: from.x + ((to.x - from.x) * step) / 8, y: from.y + ((to.y - from.y) * step) / 8, id: 1 }],
-          });
-        }
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      };
-      await swipe(center((await tiles.nth(0).boundingBox())!), center((await tiles.nth(1).boundingBox())!));
-      await expect(bar).toContainText("2 files selected");
-      await expect(tiles.nth(0)).toHaveAttribute("aria-pressed", "true");
-      await expect(tiles.nth(1)).toHaveAttribute("aria-pressed", "true");
-      await bar.getByRole("button", { name: "Clear", exact: true }).click();
-      await expect(bar).toContainText("Nothing selected");
+      const select = mobile.getByRole("button", { name: "Select", exact: true });
+      const cancel = mobile.getByRole("button", { name: "Cancel", exact: true });
+      await select.click();
+      await expect(bar).toContainText("Select items");
+      await swipe(cdp, await centerOf(tiles.nth(0)), await centerOf(tiles.nth(1)));
+      await expect(bar).toContainText("2 selected");
+      await cancel.click();
+      await expect(bar).toHaveCount(0);
 
-      // A vertical swipe in select mode scrolls and selects nothing. Five tiles only overflow a short screen.
+      // A vertical swipe in select mode scrolls and selects nothing.
+      await select.click();
       await mobile.setViewportSize({ width: 412, height: 420 });
       await expect.poll(() => mobile.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(50);
       await tiles.nth(0).evaluate((element) => element.scrollIntoView({ block: "center" }));
       const scrolled = await mobile.evaluate(() => window.scrollY);
-      const swipeStart = center((await tiles.nth(0).boundingBox())!);
-      await swipe(swipeStart, { x: swipeStart.x, y: swipeStart.y - 150 });
+      const swipeStart = await centerOf(tiles.nth(0));
+      await swipe(cdp, swipeStart, { x: swipeStart.x, y: swipeStart.y - 150 });
       await expect.poll(() => mobile.evaluate(() => window.scrollY)).toBeGreaterThan(scrolled);
-      await expect(bar).toContainText("Nothing selected");
+      await expect(bar).toContainText("Select items");
       await mobile.setViewportSize({ width: 412, height: 915 });
       await mobile.evaluate(() => window.scrollTo(0, 0));
 
+      // Several files come back as one zip.
       await tiles.nth(2).click();
       await tiles.nth(3).click();
-      await expect(bar).toContainText("2 files selected");
-      const [zip] = await Promise.all([mobile.waitForEvent("download"), bar.getByRole("button", { name: "Download", exact: true }).click()]);
+      await expect(bar).toContainText("2 selected");
+      const [zip] = await Promise.all([mobile.waitForEvent("download"), bar.getByRole("button", { name: "Download" }).click()]);
       expect(zip.suggestedFilename()).toMatch(/\.zip$/);
-      await cancelButton.click();
+      await cancel.click();
       await expect(bar).toHaveCount(0);
 
       // The zip request is read only, needs the session and the phone's own page, and cannot leave the library.
@@ -302,7 +334,6 @@ test.describe("mobile gallery", () => {
       expect((await phone.request.post(`${GATEWAY}/api/media/zip`, { form: { account: "src", path: "", name: "package.json" } })).status()).toBeGreaterThanOrEqual(400);
 
       // Range requests pass through; anything outside the library does not.
-      const video = `${GATEWAY}/api/media?account=${ACCOUNT}&path=Video/1800000000000009999_1.mp4`;
       const partial = await phone.request.get(video, { headers: { range: "bytes=0-99" } });
       expect(partial.status()).toBe(206);
       expect(partial.headers()["content-range"]).toBe("bytes 0-99/2048");
@@ -313,37 +344,47 @@ test.describe("mobile gallery", () => {
       // A video with no captured poster still shows a first frame on the phone: the tile falls back to a muted
       // preview instead of staying blank, and never uploads a poster through the read-only gateway.
       expect((await phone.request.get(`${video}&thumb=480`)).status()).toBe(404);
-      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}/Video`);
-      const videoTile = mobile.getByRole("button", { name: "1800000000000009999_1.mp4" });
+      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}`);
+      const videoTile = mobile.getByRole("button", { name: FAKE_VIDEO });
       await expect(videoTile.locator("video")).toHaveCount(1);
       await expect(videoTile.locator("video")).toHaveAttribute("preload", "metadata");
       await videoTile.click();
-      const loopBtn = viewer.getByRole("button", { name: "Loop" });
-      const autoplayBtn = viewer.getByRole("button", { name: "Autoplay" });
-      await expect(loopBtn).toHaveAttribute("aria-pressed", "false");
-      await expect(autoplayBtn).toHaveAttribute("aria-pressed", "false");
-      await loopBtn.click();
-      await autoplayBtn.click();
-      await expect(loopBtn).toHaveAttribute("aria-pressed", "true");
-      await expect(autoplayBtn).toHaveAttribute("aria-pressed", "true");
-      await expect(viewer.locator("video")).toHaveAttribute("loop", "");
+      const activeClip = () => stage.locator("video[preload=auto]");
+      const videoMenu = async () => {
+        await viewer.getByRole("button", { name: "Video options" }).click();
+        return {
+          loop: mobile.getByRole("menuitemcheckbox", { name: "Loop" }),
+          autoplay: mobile.getByRole("menuitemcheckbox", { name: "Autoplay" }),
+        };
+      };
+      let items = await videoMenu();
+      await expect(items.loop).toHaveAttribute("aria-checked", "false");
+      await expect(items.autoplay).toHaveAttribute("aria-checked", "false");
+      await items.loop.click();
+      items = await videoMenu();
+      await items.autoplay.click();
+      items = await videoMenu();
+      await expect(items.loop).toHaveAttribute("aria-checked", "true");
+      await expect(items.autoplay).toHaveAttribute("aria-checked", "true");
+      // Back closes the menu, not the viewer.
+      await mobile.goBack();
+      await expect(mobile.getByRole("menu")).toHaveCount(0);
+      await expect(activeClip()).toHaveAttribute("loop", "");
       await mobile.keyboard.press("+");
       const videoReset = viewer.getByRole("button", { name: "Reset zoom" });
       await expect(videoReset).toBeVisible();
       await expect
-        .poll(() => viewer.locator("video").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
+        .poll(() => activeClip().evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
         .toBeGreaterThan(1.4);
       await videoReset.click();
       await expect(videoReset).toHaveCount(0);
-      await viewer.getByRole("button", { name: "Close" }).click();
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
       await expect(viewer).toHaveCount(0);
 
       // The viewer's own video controls, on real clips. Autoplay was switched on above and is remembered, so
       // the first clip plays as soon as it opens.
-      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}/Clips`);
-      await tiles.first().click();
-      await expect(viewer).toContainText("1 / 2");
-      const activeClip = () => viewer.locator("video[preload=auto]");
+      await mobile.getByRole("button", { name: CLIPS[1] }).click();
+      await expect(viewer).toHaveAccessibleName(`${CLIPS[1]}, 2 of 9`);
       await expect.poll(() => activeClip().evaluate((el: HTMLVideoElement) => el.paused)).toBe(false);
       await expect(activeClip()).not.toHaveAttribute("controls", /.*/);
       const controls = viewer.getByRole("group", { name: "Video controls" });
@@ -355,7 +396,7 @@ test.describe("mobile gallery", () => {
       });
 
       // A double tap on the right third skips 5 seconds forward, the left third back; neither plays nor pauses.
-      const stageBox = (await viewer.locator("[style*='touch-action']").first().boundingBox())!;
+      const stageBox = (await stage.boundingBox())!;
       const tapStage = (fraction: number) => mobile.touchscreen.tap(stageBox.x + stageBox.width * fraction, stageBox.y + stageBox.height * 0.4);
       await tapStage(0.9);
       await tapStage(0.9);
@@ -385,10 +426,10 @@ test.describe("mobile gallery", () => {
         });
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await expect(viewer).toContainText("2 / 2");
+      await expect(viewer).toHaveAccessibleName(`${CLIPS[0]}, 3 of 9`);
       await expect.poll(() => activeClip().evaluate((el: HTMLVideoElement) => el.playbackRate)).toBe(0.5);
       expect(await activeClip().evaluate((el: HTMLVideoElement) => el.muted)).toBe(true);
-      await viewer.getByRole("button", { name: "Close" }).click();
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
       await expect(viewer).toHaveCount(0);
 
       // Everything on the desktop is closed to the phone, writes included.
@@ -397,11 +438,78 @@ test.describe("mobile gallery", () => {
       }
       expect((await phone.request.post(`${GATEWAY}/m`, { data: {} })).status()).toBe(404);
       expect((await phone.request.post(`${GATEWAY}/api/media/poster?account=a&path=b.mp4`, { data: "x" })).status()).toBe(404);
+
+      // Favorites are read-only until the PC allows this phone to change them.
+      const access = await phone.request.get(`${GATEWAY}/m/api/favorites`);
+      expect(await access.json()).toMatchObject({ canFavorite: false });
+      const refused = await phone.request.post(`${GATEWAY}/m/api/favorites`, { data: favoriteBody, headers: { origin: GATEWAY } });
+      expect(refused.status()).toBe(403);
+      expect((await refused.json()).error).toContain("Can change favorites");
+      expect((await phone.request.delete(`${GATEWAY}/m/api/favorites`)).status()).toBe(404);
+      // Everything above only read: no phone page has written favorites, marks or resume points.
+      expect(existsSync(join(process.env.GATHER_HOME!, "gallery.json"))).toBe(false);
       expect(errors).toEqual([]);
 
-      // The desktop lists the phone; forgetting it ends the session.
+      // The desktop lists the phone and can let it change favorites.
       await page.reload();
       await expect(page.getByLabel("Phone name")).toHaveCount(1);
+      await setPermission(page, "Can change favorites", true);
+      expect(
+        (await phone.request.post(`${GATEWAY}/m/api/favorites`, { data: favoriteBody, headers: { origin: "http://evil.example" } })).status(),
+      ).toBe(403);
+      for (const [data, status] of [
+        [{ ...favoriteBody, account: "src" }, 400],
+        [{ ...favoriteBody, account: "nobody_here" }, 404],
+        [{ ...favoriteBody, keys: "1800000000000000000" }, 400],
+      ] as const) {
+        const res = await phone.request.post(`${GATEWAY}/m/api/favorites`, { data, headers: { origin: GATEWAY } });
+        expect(res.status(), JSON.stringify(data)).toBe(status);
+      }
+
+      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}`);
+      const first = mobile.getByRole("button", { name: photo(0) });
+      await first.click();
+      const star = viewer.getByRole("button", { name: "Favorite" });
+      await expect(star).toBeEnabled();
+      await expect(star).toHaveAttribute("aria-pressed", "false");
+      await pressStar(mobile, viewer);
+      await expect(star).toHaveAttribute("aria-pressed", "true");
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(first).toContainText("Favorite");
+
+      // Select mode stars several posts at once.
+      await select.click();
+      await mobile.getByRole("button", { name: photo(3) }).click();
+      await mobile.getByRole("button", { name: photo(4) }).click();
+      await Promise.all([
+        mobile.waitForResponse((res) => res.url().endsWith("/m/api/favorites") && res.request().method() === "POST" && res.ok()),
+        bar.getByRole("button", { name: "Favorite" }).click(),
+      ]);
+      await expect(bar).toHaveCount(0);
+
+      const tabs = mobile.getByRole("navigation", { name: "Main" });
+      await tabs.getByRole("link", { name: "Favorites" }).click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "Favorites" })).toBeVisible();
+      await expect(mobile.getByText("3 posts")).toBeVisible();
+      await expect(tiles).toHaveCount(3);
+      // Back restores the account from the router's cache; its stars must still be current.
+      await mobile.goBack();
+      await expect(mobile.getByRole("heading", { level: 1, name: ACCOUNT })).toBeVisible();
+      for (const at of [0, 3, 4]) await expect(mobile.getByRole("button", { name: photo(at) })).toContainText("Favorite");
+      await tabs.getByRole("link", { name: "Favorites" }).click();
+      await expect(tiles).toHaveCount(3);
+      await tiles.first().click();
+      await pressStar(mobile, viewer);
+      // The file leaves the list and the viewer shows the one now in its place.
+      await expect(viewer).toHaveAccessibleName(`${photo(3)}, 1 of 2`);
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(mobile.getByText("2 posts")).toBeVisible();
+
+      await setPermission(page, "Can change favorites", false);
+      await mobile.reload();
+      await tiles.first().click();
+      await expect(star).toBeDisabled();
+      expect(errors).toEqual([]);
       await mobile.goto(`${GATEWAY}/m`);
 
       // PWA: manifest, active service worker controlling /m, in-app install prompt, and offline fallback.
@@ -446,13 +554,17 @@ test.describe("mobile gallery", () => {
       expect(await mobile.evaluate(() => (window as unknown as { __promptCalled?: boolean }).__promptCalled)).toBe(true);
 
       await phone.setOffline(true);
-      await mobile.reload();
-      await expect(mobile.getByRole("heading", { level: 1, name: /Can.t reach your PC/ })).toBeVisible();
+      // The service worker can take a moment to see the emulated outage, and until then a reload is answered live.
+      await expect(async () => {
+        await mobile.reload();
+        await expect(mobile.getByRole("heading", { level: 1, name: /Can.t reach your PC/ })).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
       await phone.setOffline(false);
       await mobile.getByRole("button", { name: "Try again" }).click();
       await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
 
       mobile.on("dialog", (dialog) => void dialog.accept());
+      await mobile.getByRole("button", { name: "Offline on this phone" }).click();
       await mobile.getByRole("button", { name: "Forget this phone" }).click();
       await expect.poll(async () => (await phone.request.get(`${GATEWAY}/m`)).status()).toBe(401);
       await phone.close();
@@ -506,7 +618,7 @@ test.describe("mobile gallery", () => {
       });
 
       // Default device has Can start downloads OFF.
-      await mobile.getByRole("link", { name: "Download" }).click();
+      await mobile.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Download" }).click();
       await expect(mobile.getByRole("heading", { level: 1, name: "Download" })).toBeVisible();
       await expect(mobile.getByText("Downloads are off for this phone")).toBeVisible();
       const submitBtn = mobile.getByRole("button", { name: "Download", exact: true });
@@ -589,41 +701,23 @@ test.describe("mobile gallery", () => {
     }
   });
 
-  test("offline phone gallery: syncs index and thumbnails, then browses cached thumbnails while offline", async ({
-    page,
-    browser,
-  }) => {
+  test("offline phone gallery: saves copies the PC has made, then browses them while offline", async ({ page, browser }) => {
+    test.setTimeout(180_000);
     await cleanUp(page);
     await page.goto("/settings");
     await page.waitForLoadState("networkidle");
-    const toggle = await sharingSwitch(page);
+    const damaged = join(mediaRoot, ACCOUNT, "Image", "2025", DAMAGED);
+    await writeFile(damaged, "not a picture");
     let phone: Awaited<ReturnType<typeof browser.newContext>> | undefined;
     try {
-      if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "true");
-
-      const noNetwork = page.getByText("No network found");
-      const pairButton = page.getByRole("button", { name: /Pair a phone|Make a new code/ });
-      await expect(pairButton.or(noNetwork)).toBeVisible();
-      test.skip(await noNetwork.isVisible(), "this machine has no private network address");
-
       // Enable offline sync in desktop Settings.
       const offlineToggle = page.getByRole("switch", { name: "Allow offline sync on paired phones" });
       await expect(offlineToggle).toHaveAttribute("aria-checked", "false");
       await offlineToggle.click();
       await expect(offlineToggle).toHaveAttribute("aria-checked", "true");
+      const hash = new URL(await pairingLink(page)).hash;
 
-      await pairButton.click();
-      await page.getByText("Can't scan? Use the link instead").click();
-      const link = (await page.getByTestId("pairing-link").textContent()) ?? "";
-      const hash = new URL(link).hash;
-
-      phone = await browser.newContext({
-        viewport: { width: 412, height: 915 },
-        hasTouch: true,
-        isMobile: true,
-        ignoreHTTPSErrors: true,
-      });
+      phone = await newPhone(browser);
       const mobile = await phone.newPage();
       const errors: Error[] = [];
       mobile.on("pageerror", (error) => errors.push(error));
@@ -644,82 +738,99 @@ test.describe("mobile gallery", () => {
         )
         .toBe(true);
 
-      // Trigger manual sync and wait for thumbnails AND Layer 3 offline copies to be cached.
-      await mobile.getByRole("button", { name: "Sync for offline" }).click();
-      await expect(mobile.getByRole("link", { name: "Offline view" })).toBeVisible();
+      // One favorite, so the offline view has something to list.
+      await setPermission(page, "Can change favorites", true);
+      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}`);
+      const viewer = mobile.getByRole("dialog");
+      await mobile.getByRole("button", { name: photo(1) }).click();
+      const star = viewer.getByRole("button", { name: "Favorite" });
+      await expect(star).toBeEnabled();
+      if ((await star.getAttribute("aria-pressed")) !== "true") await pressStar(mobile, viewer);
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
+
+      // The phone takes only copies that are ready, so it takes a few syncs while the PC makes them.
+      await mobile.goto(`${GATEWAY}/m`);
+      await mobile.getByRole("button", { name: "Offline on this phone" }).click();
+      const sheet = mobile.getByRole("dialog", { name: "Offline on this phone" });
+      const syncButton = sheet.getByRole("button", { name: "Sync for offline" });
+      const cached = (name: string) => mobile.evaluate(async (cache) => (await (await caches.open(cache)).keys()).length, name);
       await expect
-        .poll(() =>
-          mobile.evaluate(async () => {
-            const cache = await caches.open("gather-m-offline-thumbs-v1");
-            return (await cache.keys()).length;
-          }),
+        .poll(
+          async () => {
+            if (await syncButton.isVisible()) await syncButton.click();
+            await expect(syncButton).toBeVisible();
+            return cached("gather-m-offline-files-v1");
+          },
+          { timeout: 90_000, intervals: [2_000] },
         )
-        .toBeGreaterThanOrEqual(5);
+        .toBeGreaterThanOrEqual(6);
+      await expect.poll(() => cached("gather-m-offline-thumbs-v1")).toBeGreaterThanOrEqual(6);
+      await expect(sheet.getByText(/Offline copies:/)).toBeVisible();
+      // The damaged picture can't be converted; the phone says so instead of waiting for it.
       await expect
-        .poll(() =>
-          mobile.evaluate(async () => {
-            const cache = await caches.open("gather-m-offline-files-v1");
-            return (await cache.keys()).length;
-          }),
+        .poll(
+          async () => {
+            if (await syncButton.isVisible()) await syncButton.click();
+            await expect(syncButton).toBeVisible();
+            return sheet.getByText(/1 can't be converted/).count();
+          },
+          { timeout: 60_000, intervals: [2_000] },
         )
-        .toBeGreaterThanOrEqual(5);
-      await expect(mobile.getByText(/Offline copies:/)).toBeVisible();
+        .toBeGreaterThan(0);
+      await expect(sheet.getByRole("link", { name: "Open offline view" })).toBeVisible();
+      await sheet.getByRole("button", { name: "Done" }).click();
+      await expect(sheet).toHaveCount(0);
 
       // Go offline and reload /m -> service worker redirects to cached /m/offline shell.
       await phone.setOffline(true);
       await mobile.reload();
-      await expect(mobile.getByText(/Offline · last synced/)).toBeVisible();
-      await expect(mobile.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+      await expect(mobile.getByText(/Offline, last synced/)).toBeVisible();
+      const tabs = mobile.getByRole("navigation", { name: "Main" });
+      await expect(tabs.getByRole("button")).toHaveText(["Library", "Favorites"]);
 
-      // Open synced account and verify cached thumbnails render offline.
-      await mobile.getByRole("button", { name: new RegExp(ACCOUNT) }).click();
-      await mobile.getByRole("radio", { name: "Images" }).click();
+      // The saved account renders its cached thumbnails.
+      await mobile.getByRole("button", { name: ACCOUNT }).click();
+      await expect(mobile.getByRole("heading", { level: 1, name: ACCOUNT })).toBeVisible();
+      await mobile.getByRole("button", { name: "Filter and sort" }).click();
+      await mobile.getByRole("menuitemcheckbox", { name: "Photos" }).click();
       const tiles = mobile.locator("button[data-index]");
-      await expect(tiles).toHaveCount(5);
-      await expect
-        .poll(() =>
-          tiles
-            .first()
-            .locator("img")
-            .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
-        )
-        .toBe(true);
+      await expect(tiles).toHaveCount(6);
+      await expect.poll(() => imageLoaded(tiles.first().locator("img"))).toBe(true);
 
-      // Open lightbox offline: shows Layer 3 full offline copy and disabled PC-only actions.
+      // The viewer shows the saved copy and offers nothing that needs the PC.
       await tiles.first().click();
-      const dialog = mobile.getByRole("dialog");
-      await expect(dialog).toBeVisible();
-      await expect(dialog.locator("img")).toBeVisible();
-      await expect(dialog.getByText("Saved offline copy")).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "View original (needs PC)" })).toBeDisabled();
-      await expect(dialog.getByRole("button", { name: "Download (needs PC)" })).toBeDisabled();
-      await dialog.getByRole("button", { name: "Close" }).click();
-      await expect(dialog).toHaveCount(0);
+      await expect(viewer.getByText("Saved offline copy")).toBeVisible();
+      await expect(viewer.getByTestId("viewer-stage").locator('img[alt]:not([alt=""])')).toBeVisible();
+      await expect(viewer.getByRole("button", { name: "Download" })).toBeDisabled();
+      await expect(viewer.getByRole("button", { name: "Favorite" })).toBeDisabled();
+      await mobile.goBack();
+      await expect(viewer).toHaveCount(0);
+      // Back again returns to the saved library, still on this page.
+      await mobile.goBack();
+      await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+
+      await tabs.getByRole("button", { name: "Favorites" }).click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "Favorites" })).toBeVisible();
+      await expect(mobile.getByRole("button", { name: photo(1) })).toBeVisible();
 
       // Come back online and return to the live library.
       await phone.setOffline(false);
-      await mobile.getByRole("button", { name: "Try again" }).click();
-      await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+      await mobile.getByRole("button", { name: /Try again|Live library/ }).click();
+      await expect(mobile.getByRole("button", { name: "Offline on this phone" })).toBeVisible();
 
       // Revoking the phone on the PC causes the next sync (401) to wipe both thumbnail and file caches.
       await page.reload();
       await page.getByRole("button", { name: "Remove", exact: true }).first().click();
       await expect(page.getByText("No phone is paired.")).toBeVisible();
-      await mobile.getByRole("button", { name: "Sync for offline" }).click();
-      await expect(mobile.getByText(/Offline data was cleared/)).toBeVisible();
+      await mobile.getByRole("button", { name: "Offline on this phone" }).click();
+      await syncButton.click();
+      await expect(sheet.getByText(/Offline data was cleared/)).toBeVisible();
       await expect
-        .poll(() =>
-          mobile.evaluate(async () => {
-            const [thumbs, files] = await Promise.all([
-              caches.open("gather-m-offline-thumbs-v1").then((c) => c.keys()),
-              caches.open("gather-m-offline-files-v1").then((c) => c.keys()),
-            ]);
-            return thumbs.length + files.length;
-          }),
-        )
+        .poll(async () => (await cached("gather-m-offline-thumbs-v1")) + (await cached("gather-m-offline-files-v1")))
         .toBe(0);
       expect(errors).toEqual([]);
     } finally {
+      await rm(damaged, { force: true });
       await phone?.close();
       await cleanUp(page);
     }

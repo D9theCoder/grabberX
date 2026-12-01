@@ -6,7 +6,7 @@ import { sortPosts, toPosts } from "@/lib/gallery";
 import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@/lib/gallery";
 import type { SiteId } from "@/lib/spec";
 import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
-import { accountSite, getAccountMarks } from "@/server/gallery-state";
+import { accountSite, getAccountMarks, peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { MediaPathError, parseRelativePath, resolveMediaPath } from "@/server/media";
 import { completeMeta, knownMeta } from "@/server/media-index";
@@ -196,8 +196,11 @@ function postsOf(walk: Walk, site: SiteId | undefined): GalleryPost[] {
 }
 
 /** Counts, sizes, new and favorite counts and cover files for the sidebar and Library cards. */
-export async function getAccountCard(account: string, site?: SiteId): Promise<AccountCard> {
-  const [walk, marks] = await Promise.all([walkOf(account, true), getAccountMarks(account)]);
+export async function getAccountCard(account: string, site?: SiteId, { readOnly = false } = {}): Promise<AccountCard> {
+  const [walk, marks] = await Promise.all([
+    walkOf(account, true),
+    readOnly ? peekAccountMarks(account) : getAccountMarks(account),
+  ]);
   const posts = postsOf(walk, site);
   const favorites = new Set(marks.favorites);
   const card: AccountCard = {
@@ -226,15 +229,16 @@ export async function getAccountCard(account: string, site?: SiteId): Promise<Ac
 }
 
 /** Favorite posts of every account that has any, grouped by account. */
-export async function listFavorites(): Promise<FavoriteGroup[]> {
+export async function listFavorites({ readOnly = false } = {}): Promise<FavoriteGroup[]> {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const groups = await Promise.all(
     accounts.map(async (account): Promise<FavoriteGroup | null> => {
-      const marks = await getAccountMarks(account.folder);
+      const marks = await (readOnly ? peekAccountMarks : getAccountMarks)(account.folder);
       const favorites = new Set(marks.favorites);
       if (favorites.size === 0) return null;
       try {
-        const site = await accountSite(account.folder, enrichLibraryEntry(account, runs).site);
+        const fromHistory = enrichLibraryEntry(account, runs).site;
+        const site = readOnly ? (fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
         const items = postsOf(await walkOf(account.folder), site)
           .filter((post) => favorites.has(post.key))
           .flatMap((post) => post.items);

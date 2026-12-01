@@ -48,6 +48,10 @@ describe("classifyRoute", () => {
     expect(classifyRoute("HEAD", "/m/api/downloads")).toBe("downloads-status");
     expect(classifyRoute("POST", "/m/api/downloads")).toBe("downloads-start");
     expect(classifyRoute("POST", "/m/api/downloads/stop")).toBe("downloads-stop");
+    expect(classifyRoute("GET", "/m/api/favorites")).toBe("favorites-access");
+    expect(classifyRoute("POST", "/m/api/favorites")).toBe("favorites-set");
+    expect(classifyRoute("DELETE", "/m/api/favorites")).toBe("blocked");
+    expect(classifyRoute("POST", "/m/api/favorites/all")).toBe("blocked");
     expect(classifyRoute("DELETE", "/m/api/downloads")).toBe("blocked");
     expect(classifyRoute("PUT", "/m/api/downloads")).toBe("blocked");
     expect(classifyRoute("GET", "/m/api/pair")).toBe("blocked");

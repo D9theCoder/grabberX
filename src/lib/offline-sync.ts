@@ -15,11 +15,13 @@ import {
   wipeAllOnRevoke,
 } from "@/lib/offline-db";
 import type { OfflineDb, OfflineSyncMeta } from "@/lib/offline-db";
+import { downloadInBackground } from "@/lib/offline-background";
 
 export const SYNC_CONCURRENCY = 4;
 export const FILE_SYNC_CONCURRENCY = 2;
 export const AUTO_SYNC_THROTTLE_MS = 5 * 60 * 1000;
-const MAX_PREPARE_RETRIES = 2;
+/** Used instead while the PC still has copies to make, so they are picked up soon after. */
+export const PENDING_RESYNC_MS = 60 * 1000;
 
 export interface SyncProgress {
   phase: "index" | "thumbs" | "files" | "pruning";
@@ -44,7 +46,13 @@ export type SyncOutcome =
       filesCached: number;
       filesTotal: number;
       filesBytes: number;
+      /** Copies the PC has not finished making yet. */
       filesPending: number;
+      /** Files the PC could not convert. */
+      filesFailed: number;
+      /** Copies handed to Android's background download. */
+      filesInBackground: number;
+      preparePaused?: "download" | "battery";
     }
   | { status: "disabled" }
   | { status: "revoked" }
@@ -75,12 +83,12 @@ export async function getStorageUsage(): Promise<StorageUsage | null> {
   }
 }
 
-export function shouldAutoSync(now = Date.now()): boolean {
+export function shouldAutoSync(now = Date.now(), minAgeMs = AUTO_SYNC_THROTTLE_MS): boolean {
   try {
     const raw = window.localStorage.getItem(LAST_AUTOSYNC_KEY);
     if (!raw) return true;
     const prev = Number(raw);
-    return !Number.isFinite(prev) || now - prev >= AUTO_SYNC_THROTTLE_MS;
+    return !Number.isFinite(prev) || now - prev >= minAgeMs;
   } catch {
     return true;
   }
@@ -97,24 +105,6 @@ export function recordAutoSync(now = Date.now()): void {
 function requestShellPrecache(): void {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   navigator.serviceWorker.controller?.postMessage({ type: "PRECACHE_OFFLINE_SHELL" });
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve();
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 function responseSizeBytes(res: Response | undefined, fallback: number): number {
@@ -215,9 +205,9 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
   });
 
   const previousMeta = await db.getMeta().catch(() => null);
-  const query =
+  const since =
     previousMeta?.indexVersion && previousMeta.indexVersion !== "disabled"
-      ? `?since=${encodeURIComponent(previousMeta.indexVersion)}`
+      ? `&since=${encodeURIComponent(previousMeta.indexVersion)}`
       : "";
   const headers: Record<string, string> = {};
   if (previousMeta?.indexVersion) {
@@ -226,7 +216,7 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
 
   let indexRes: Response;
   try {
-    indexRes = await fetch(`/m/api/offline/index${query}`, {
+    indexRes = await fetch(`/m/api/offline/index?prepare=1${since}`, {
       method: "GET",
       credentials: "same-origin",
       headers,
@@ -246,6 +236,8 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
     return { status: "revoked" };
   }
 
+  const pausedHeader = indexRes.headers.get("x-offline-paused");
+  const preparePaused = pausedHeader === "download" || pausedHeader === "battery" ? pausedHeader : undefined;
   const now = Date.now();
   let meta: OfflineSyncMeta;
 
@@ -277,6 +269,7 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
   const budgetBytes = meta.phoneBudgetBytes ?? DEFAULT_OFFLINE_SETTINGS.phoneBudgetMB * 1024 * 1024;
   const selectedLayer3 = selectLayer3FilesWithinBudget(allFiles, budgetBytes);
   const filesTotal = selectedLayer3.length;
+  const filesFailed = allFiles.filter((file) => file.noCopy).length;
 
   if (typeof caches === "undefined") {
     const finalMeta: OfflineSyncMeta = {
@@ -287,6 +280,7 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
       fileCount: 0,
       fileBytes: 0,
       filePending: 0,
+      fileFailed: filesFailed,
     };
     await db.setMeta(finalMeta);
     return {
@@ -299,6 +293,8 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
       filesTotal,
       filesBytes: 0,
       filesPending: 0,
+      filesFailed,
+      filesInBackground: 0,
     };
   }
 
@@ -514,151 +510,104 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
     }
   }
 
-  // Phase 2: sync Layer 3 offline copies newest-first within phoneBudgetBytes.
-  let pendingQueue = fileEntries.filter((entry) => !cachedFileBytesMap.has(entry.abs));
-  let filesDone = cachedFileCount;
-  let filesPending = 0;
+  // Phase 2: save the copies the PC has finished, newest first within phoneBudgetBytes. Nothing waits for
+  // the others; a later sync collects them.
+  const missingCopies = fileEntries.filter((entry) => !cachedFileBytesMap.has(entry.abs));
+  const readyQueue = missingCopies.filter((entry) => entry.file.offline?.ready);
+  let filesPending = missingCopies.length - readyQueue.length;
+  const filesInBackground =
+    readyQueue.length > 0 && !signal?.aborted
+      ? await downloadInBackground(
+          readyQueue.map((entry) => ({ url: entry.url, bytes: entry.file.offline?.bytes ?? 0 })),
+          budgetBytes - cachedFileBytes,
+        )
+      : 0;
 
-  if (pendingQueue.length > 0) {
-    emitProgress({
-      phase: "files",
-      done: doneThumbCount,
-      total,
-      cached: cachedThumbCount,
-      skipped: skippedThumbCount,
-      filesDone,
-      filesTotal,
-      filesCached: cachedFileCount,
-      filesBytes: cachedFileBytes,
-      filesPending: 0,
-    });
-
+  if (readyQueue.length > 0 && filesInBackground === 0) {
+    const runTotal = cachedFileCount + readyQueue.length;
+    let filesDone = cachedFileCount;
+    let cursor = 0;
     let revoked = false;
-    let paused = false;
-    let pauseReason: "download" | "battery" | undefined;
     let budgetReached = false;
 
-    for (let attempt = 0; attempt <= MAX_PREPARE_RETRIES && pendingQueue.length > 0; attempt += 1) {
-      if (signal?.aborted || revoked || paused || budgetReached) break;
+    const report = () =>
+      emitProgress({
+        phase: "files",
+        done: doneThumbCount,
+        total,
+        cached: cachedThumbCount,
+        skipped: skippedThumbCount,
+        filesDone,
+        filesTotal: runTotal,
+        filesCached: cachedFileCount,
+        filesBytes: cachedFileBytes,
+        filesPending,
+      });
+    report();
 
-      const nextRetry: typeof pendingQueue = [];
-      let maxRetryMs = 500;
+    const workerAbort = new AbortController();
+    const onOuterAbort = () => workerAbort.abort();
+    if (signal?.aborted) workerAbort.abort();
+    signal?.addEventListener("abort", onOuterAbort, { once: true });
 
-      const workerAbort = new AbortController();
-      const onOuterAbort = () => workerAbort.abort();
-      signal?.addEventListener("abort", onOuterAbort, { once: true });
+    async function fileWorker(): Promise<void> {
+      while (!workerAbort.signal.aborted && cursor < readyQueue.length) {
+        const entry = readyQueue[cursor++]!;
+        const estBytes = entry.file.offline?.bytes ?? 0;
+        if (cachedFileBytes + estBytes > budgetBytes && cachedFileCount > 0) {
+          budgetReached = true;
+          workerAbort.abort();
+          return;
+        }
 
-      let cursor = 0;
-      const batch = pendingQueue;
-
-      async function fileWorker(): Promise<void> {
-        while (!workerAbort.signal.aborted) {
-          if (budgetReached) return;
-          const index = cursor++;
-          if (index >= batch.length) return;
-          const entry = batch[index]!;
-          const estBytes = entry.file.offline?.bytes ?? 0;
-          if (cachedFileBytes + estBytes > budgetBytes && cachedFileCount > 0) {
-            budgetReached = true;
+        try {
+          const res = await fetch(entry.url, {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: workerAbort.signal,
+          });
+          if (res.status === 401) {
+            revoked = true;
             workerAbort.abort();
             return;
           }
-
-          try {
-            const res = await fetch(entry.url, {
-              method: "GET",
-              credentials: "same-origin",
-              cache: "no-store",
-              signal: workerAbort.signal,
-            });
-            if (res.status === 401) {
-              revoked = true;
+          if (res.status === 202 || res.status === 503) {
+            // The PC dropped its copy after listing it and has to make it again.
+            filesPending += 1;
+          } else if (res.ok) {
+            const actualBytes = responseSizeBytes(res, estBytes);
+            if (cachedFileBytes + actualBytes > budgetBytes && cachedFileCount > 0) {
+              budgetReached = true;
               workerAbort.abort();
               return;
             }
-            if (res.status === 503) {
-              paused = true;
-              try {
-                const body = (await res.json()) as { reason?: "download" | "battery" };
-                pauseReason = body.reason;
-              } catch {
-                // ignore
-              }
-              workerAbort.abort();
-              return;
-            }
-            if (res.status === 202) {
-              const retrySec = Number(res.headers.get("retry-after") ?? "1");
-              if (Number.isFinite(retrySec) && retrySec > 0) {
-                maxRetryMs = Math.max(maxRetryMs, Math.min(2000, retrySec * 1000));
-              }
-              nextRetry.push(entry);
-            } else if (res.ok) {
-              const actualBytes = responseSizeBytes(res, estBytes);
-              if (cachedFileBytes + actualBytes > budgetBytes && cachedFileCount > 0) {
-                budgetReached = true;
-                workerAbort.abort();
-                return;
-              }
-              await filesCache.put(entry.url, res);
-              cachedFileBytesMap.set(entry.abs, actualBytes);
-              cachedFileCount += 1;
-              cachedFileBytes += actualBytes;
-              filesDone += 1;
-            } else {
-              // 403/404/501 — excluded or unavailable (e.g. no ffmpeg on PC); skip cleanly.
-              filesDone += 1;
-            }
-          } catch {
-            if (workerAbort.signal.aborted) return;
-            filesDone += 1;
+            await filesCache.put(entry.url, res);
+            cachedFileCount += 1;
+            cachedFileBytes += actualBytes;
           }
-
-          emitProgress({
-            phase: "files",
-            done: doneThumbCount,
-            total,
-            cached: cachedThumbCount,
-            skipped: skippedThumbCount,
-            filesDone,
-            filesTotal,
-            filesCached: cachedFileCount,
-            filesBytes: cachedFileBytes,
-            filesPending: nextRetry.length,
-          });
+          filesDone += 1;
+        } catch {
+          if (workerAbort.signal.aborted) return;
+          filesPending += 1;
         }
-      }
-
-      try {
-        await Promise.all(
-          Array.from({ length: Math.min(FILE_SYNC_CONCURRENCY, batch.length) }, () => fileWorker()),
-        );
-      } finally {
-        signal?.removeEventListener("abort", onOuterAbort);
-      }
-
-      pendingQueue = nextRetry;
-      if (pendingQueue.length > 0 && attempt < MAX_PREPARE_RETRIES && !revoked && !paused && !budgetReached && !signal?.aborted) {
-        await sleep(Math.min(maxRetryMs, 1500), signal);
+        report();
       }
     }
 
-    filesPending = pendingQueue.length;
+    try {
+      await Promise.all(
+        Array.from({ length: Math.min(FILE_SYNC_CONCURRENCY, readyQueue.length) }, () => fileWorker()),
+      );
+    } finally {
+      signal?.removeEventListener("abort", onOuterAbort);
+    }
+
+    if (budgetReached) filesPending = 0;
 
     if (revoked) {
       await wipeAllOnRevoke(db);
       return { status: "revoked" };
-    }
-    if (paused) {
-      await db.setMeta({
-        ...meta,
-        thumbCount: cachedThumbCount,
-        fileTotal: filesTotal,
-        fileCount: cachedFileCount,
-        fileBytes: cachedFileBytes,
-        filePending: filesPending,
-      });
-      return { status: "paused", done: filesDone, total: filesTotal, reason: pauseReason };
     }
     if (signal?.aborted) {
       await db.setMeta({
@@ -668,8 +617,9 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
         fileCount: cachedFileCount,
         fileBytes: cachedFileBytes,
         filePending: filesPending,
+        fileFailed: filesFailed,
       });
-      return { status: "aborted", done: filesDone, total: filesTotal };
+      return { status: "aborted", done: filesDone, total: runTotal };
     }
   }
 
@@ -681,6 +631,8 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
     fileCount: cachedFileCount,
     fileBytes: cachedFileBytes,
     filePending: filesPending,
+    fileFailed: filesFailed,
+    fileBackground: filesInBackground,
   };
   await db.setMeta(finalMeta);
   recordAutoSync(finalMeta.lastSyncedAt);
@@ -694,5 +646,8 @@ export async function runOfflineSync(options: RunOfflineSyncOptions = {}): Promi
     filesTotal,
     filesBytes: cachedFileBytes,
     filesPending,
+    filesFailed,
+    filesInBackground,
+    ...(preparePaused ? { preparePaused } : {}),
   };
 }

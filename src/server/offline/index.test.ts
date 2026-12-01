@@ -333,3 +333,53 @@ describe("offline index & thumb endpoints via gateway", () => {
     expect(updatedImg?.offline).toMatchObject({ ready: true, bytes: fullBody.length });
   });
 });
+
+describe("copies the phone's sync asks for", () => {
+  const imagePath = "Image/2025/1800000001_1.png";
+
+  async function index(cookie: string, query = ""): Promise<{ body: OfflineIndexResponse; paused: string | null }> {
+    const res = await fetch(url(`/m/api/offline/index${query}`), { headers: { cookie } });
+    expect(res.status).toBe(200);
+    return { body: (await res.json()) as OfflineIndexResponse, paused: res.headers.get("x-offline-paused") };
+  }
+
+  async function until(check: () => Promise<boolean>): Promise<boolean> {
+    for (let i = 0; i < 120; i += 1) {
+      if (await check()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return false;
+  }
+
+  it("makes copies for a syncing phone while background preparation is off", async () => {
+    await saveOfflineSettings({ enabled: true, onlyWhenPluggedIn: false, prepareInBackground: false });
+    invalidateOfflineIndex();
+    const cookie = await pairPhone();
+
+    const before = await index(cookie);
+    expect(before.body.files.filter((f) => f.offline?.ready)).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await index(cookie)).body.files.filter((f) => f.offline?.ready)).toEqual([]);
+
+    await index(cookie, "?prepare=1");
+
+    expect(
+      await until(async () => (await index(cookie)).body.files.filter((f) => f.offline?.ready).length === 2),
+    ).toBe(true);
+  });
+
+  it("marks a file it cannot convert instead of offering a copy of it", async () => {
+    await writeFile(join(mediaRoot, "acct_a", ...imagePath.split("/")), "not an image");
+    await saveOfflineSettings({ enabled: true, onlyWhenPluggedIn: false });
+    invalidateOfflineIndex();
+    const cookie = await pairPhone();
+    const filePath = `/m/api/offline/file?account=acct_a&path=${encodeURIComponent(imagePath)}`;
+
+    expect((await fetch(url(filePath), { headers: { cookie } })).status).toBe(202);
+
+    const entry = async () => (await index(cookie)).body.files.find((f) => f.id === `acct_a/${imagePath}`)!;
+    expect(await until(async () => (await entry()).noCopy === true)).toBe(true);
+    expect((await entry()).offline).toBeUndefined();
+    expect((await fetch(url(filePath), { headers: { cookie } })).status).toBe(422);
+  });
+});

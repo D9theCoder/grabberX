@@ -9,7 +9,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
-import { listDevices, revokeAllDevices, setDeviceCanDownload } from "@/server/mobile/devices";
+import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite } from "@/server/mobile/devices";
+import { peekAccountMarks } from "@/server/gallery-state";
 import { DEFAULT_ADVANCED } from "@/lib/spec";
 
 const runnerMock = vi.hoisted(() => ({
@@ -511,5 +512,51 @@ describe("remote downloads via mobile hooks", () => {
     const stoppedRun = await storeModule.getRun(runId);
     expect(stoppedRun?.status).toBe("stopped");
     expect(await readdir(accountDir)).toEqual([]);
+  });
+});
+
+describe("favorites from a phone", () => {
+  const send = (cookie: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(url("/m/api/favorites"), {
+      method: "POST",
+      headers: { ...JSON_HEADERS, cookie, ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const favorites = async () => (await peekAccountMarks("fav_acct")).favorites;
+
+  it("is read-only until the PC allows this phone, and then writes only valid favorites", async () => {
+    await mkdir(join(mediaRoot, "fav_acct"), { recursive: true });
+    const good = { account: "fav_acct", keys: ["1800000001"], on: true };
+
+    expect((await fetch(url("/m/api/favorites"))).status).toBe(401);
+    expect((await send("", good)).status).toBe(401);
+
+    const cookie = await pairPhone();
+    const access = async () => (await fetch(url("/m/api/favorites"), { headers: { cookie } })).json();
+    expect(await access()).toEqual({ ok: true, canFavorite: false });
+    expect((await send(cookie, good)).status).toBe(403);
+    expect(await favorites()).toEqual([]);
+
+    expect(await setDeviceCanFavorite(listDevices()[0]!.id, true)).toBe(true);
+    expect(await access()).toEqual({ ok: true, canFavorite: true });
+    expect((await send(cookie, good, { origin: "http://evil.example" })).status).toBe(403);
+    for (const bad of [
+      { account: "..", keys: ["1"], on: true },
+      { account: "src", keys: ["1"], on: true },
+      { account: "fav_acct", keys: [], on: true },
+      { account: "fav_acct", keys: ["../1"], on: true },
+      { account: "fav_acct", keys: ["1"], on: "yes" },
+      "not json",
+    ]) {
+      expect((await send(cookie, bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await send(cookie, { account: "nobody", keys: ["1"], on: true })).status).toBe(404);
+    expect(await favorites()).toEqual([]);
+
+    expect((await send(cookie, good)).status).toBe(200);
+    expect(await favorites()).toEqual(["1800000001"]);
+    expect((await send(cookie, { ...good, on: false })).status).toBe(200);
+    expect(await favorites()).toEqual([]);
+    expect(upstreamHits).toBe(0);
   });
 });

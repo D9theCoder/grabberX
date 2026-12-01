@@ -12,6 +12,7 @@ export interface DeviceInfo {
   lastSeenAt: string;
   lastIp: string;
   canDownload: boolean;
+  canFavorite: boolean;
 }
 
 interface StoredDevice extends DeviceInfo {
@@ -63,6 +64,7 @@ function loadFromDisk(file: string): Map<string, StoredDevice> {
         lastSeenAt: typeof d.lastSeenAt === "string" ? d.lastSeenAt : new Date(0).toISOString(),
         lastIp: typeof d.lastIp === "string" ? d.lastIp : "",
         canDownload: d.canDownload === true,
+        canFavorite: d.canFavorite === true,
       });
     }
   } catch {
@@ -129,6 +131,7 @@ export async function createDevice(input: { userAgent: string; ip: string; now?:
     lastSeenAt: stamp,
     lastIp: input.ip.slice(0, 64),
     canDownload: false,
+    canFavorite: false,
   };
   current.byHash.set(stored.tokenHash, stored);
   await persist(current);
@@ -156,16 +159,29 @@ export function canDeviceDownload(token: string | null): boolean {
   return device?.canDownload === true;
 }
 
-export async function setDeviceCanDownload(id: string, canDownload: boolean): Promise<boolean> {
+export function canDeviceFavorite(token: string | null): boolean {
+  if (!token || token.length > 100) return false;
+  return state().byHash.get(hashToken(token))?.canFavorite === true;
+}
+
+async function setPermission(id: string, permission: "canDownload" | "canFavorite", on: boolean): Promise<boolean> {
   const current = state();
   for (const device of current.byHash.values()) {
     if (device.id === id) {
-      device.canDownload = canDownload;
+      device[permission] = on;
       await persist(current);
       return true;
     }
   }
   return false;
+}
+
+export function setDeviceCanDownload(id: string, canDownload: boolean): Promise<boolean> {
+  return setPermission(id, "canDownload", canDownload);
+}
+
+export function setDeviceCanFavorite(id: string, canFavorite: boolean): Promise<boolean> {
+  return setPermission(id, "canFavorite", canFavorite);
 }
 
 export function listDevices(): DeviceInfo[] {

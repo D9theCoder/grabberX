@@ -5,31 +5,14 @@ import { mediaKindOf } from "@/components/gallery/types";
 import { FAVORITE_BATCH } from "@/lib/gallery";
 import type { ActionResult } from "@/lib/spec";
 import { markSeen, recordOpened, saveResume, setFavorites } from "@/server/gallery-state";
-import { parseRelativePath } from "@/server/media";
-import { isReserved, isValidFolderName } from "@/server/paths";
+import { isFavoriteKeys, isGalleryAccount as isAccount, isItemPath } from "@/server/gallery-input";
 
 // Server actions are plain POSTs that anything on 127.0.0.1 can send, so no argument is trusted. The mobile
 // gateway blocks them all.
 
-const PATH_MAX = 1024;
 const SECONDS_MAX = 7 * 24 * 60 * 60;
 
 const BAD_ACCOUNT = "That account isn't valid.";
-
-function isAccount(value: unknown): value is string {
-  return typeof value === "string" && isValidFolderName(value) && !isReserved(value);
-}
-
-/** A post id is a valid one-segment path, so favorite keys and item paths share this check. */
-function isItemPath(value: unknown): value is string {
-  if (typeof value !== "string" || value === "" || value.length > PATH_MAX) return false;
-  try {
-    parseRelativePath(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function isSeconds(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= SECONDS_MAX;
@@ -38,7 +21,7 @@ function isSeconds(value: unknown): value is number {
 export async function setFavoriteAction(account: string, keys: string[], on: boolean): Promise<ActionResult<null>> {
   if (!isAccount(account)) return { ok: false, error: BAD_ACCOUNT };
   if (Array.isArray(keys) && keys.length > FAVORITE_BATCH) return { ok: false, error: "That is too many files at once." };
-  if (!Array.isArray(keys) || keys.length === 0 || typeof on !== "boolean" || !keys.every(isItemPath)) {
+  if (!isFavoriteKeys(keys) || typeof on !== "boolean") {
     return { ok: false, error: "That favorite isn't valid." };
   }
   try {

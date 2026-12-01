@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { stopOfflineSync } from "@/components/mobile/offline-sync-store";
 import { wipeOfflineStorage } from "@/lib/offline-db";
 
 export function ForgetButton() {
@@ -12,6 +13,7 @@ export function ForgetButton() {
       onClick={async () => {
         if (!window.confirm("Forget this phone? You'll need a new QR code to view the gallery again.")) return;
         setBusy(true);
+        await stopOfflineSync();
         await wipeOfflineStorage();
         if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
           navigator.serviceWorker.controller.postMessage({ type: "CLEAR_CACHE" });
@@ -19,7 +21,7 @@ export function ForgetButton() {
         await fetch("/m/api/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
         window.location.replace("/m");
       }}
-      className="min-h-11 text-small text-ink-2 underline decoration-line-strong underline-offset-4"
+      className="min-h-11 text-label font-medium text-danger"
     >
       Forget this phone
     </button>

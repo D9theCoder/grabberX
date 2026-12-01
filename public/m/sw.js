@@ -4,6 +4,7 @@
 // thumbnail/file caches are managed by the client sync engine under gather-m-offline-*.
 const CACHE_NAME = "gather-m-shell-v2";
 const OFFLINE_SHELL_URL = "/m/offline";
+const FILES_CACHE = "gather-m-offline-files-v1";
 const PRECACHE_URLS = ["/manifest.webmanifest", "/m-icons/icon-192.png", "/m-icons/icon-512.png"];
 
 const OFFLINE_HTML = `<!doctype html>
@@ -178,6 +179,39 @@ self.addEventListener("message", (event) => {
     event.waitUntil(caches.open(CACHE_NAME).then((cache) => precacheOfflineShell(cache)));
   }
 });
+
+async function storeBackgroundCopies(registration) {
+  const records = await registration.matchAll();
+  const cache = await caches.open(FILES_CACHE);
+  for (const record of records) {
+    try {
+      const response = await record.responseReady;
+      // A 202 means the PC has to make the copy again; its body is not the copy.
+      if (response.status !== 200) continue;
+      const body = await response.blob();
+      const headers = new Headers(response.headers);
+      headers.set("content-length", String(body.size));
+      await cache.put(record.request, new Response(body, { status: 200, headers }));
+    } catch {
+      // The request failed outright; the next sync asks for it again.
+    }
+  }
+}
+
+async function finishBackgroundCopies(event, ok) {
+  await storeBackgroundCopies(event.registration);
+  try {
+    await event.updateUI({ title: ok ? "Offline copies saved" : "Some offline copies didn't download" });
+  } catch {
+    // The notification is already gone.
+  }
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of windows) client.postMessage({ type: "OFFLINE_BACKGROUND_DONE", ok });
+}
+
+self.addEventListener("backgroundfetchsuccess", (event) => event.waitUntil(finishBackgroundCopies(event, true)));
+self.addEventListener("backgroundfetchfail", (event) => event.waitUntil(finishBackgroundCopies(event, false)));
+self.addEventListener("backgroundfetchclick", (event) => event.waitUntil(self.clients.openWindow("/m")));
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
