@@ -184,6 +184,14 @@ export function Lightbox({
     wasConfirming.current = confirming;
   }, [confirming]);
 
+  // A fullscreen video gets the whole screen: only the picture and its control bar stay.
+  const immersive = fullscreen && file?.kind === "video";
+
+  // Collapsing the chrome takes a focused button with it, and the keyboard shortcuts with that.
+  useEffect(() => {
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
+  }, [immersive]);
+
   useEffect(() => {
     const element = videoEl;
     const shown = latest.current.current;
@@ -580,72 +588,74 @@ export function Lightbox({
       onKeyDown={onKeyDown}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
-        <div className="flex min-w-0 items-center gap-3">
-          <ToolbarButton label="Close (Esc)" onClick={onClose} className="flex-none">
-            <CrossIcon />
-          </ToolbarButton>
-          <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
-            {index + 1} of {files.length}
-          </span>
-          <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
-          {current.parts > 1 ? (
-            <span className="flex-none text-small text-on-stage/80 tabular-nums">
-              {current.part + 1} of {current.parts} in this post
-            </span>
-          ) : null}
-        </div>
-        <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
-          <ToolbarButton
-            label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
-            pressed={favorite}
-            onClick={() => onToggleFavorite(current)}
-          >
-            <StarIcon fill={favorite ? "currentColor" : "none"} />
-          </ToolbarButton>
-          <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
-            <DownloadIcon />
-          </ToolbarButton>
-          {file.kind === "video" ? (
-            <>
-              <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
-                <LoopIcon />
-              </ToolbarButton>
-              <ToolbarButton
-                label="Autoplay"
-                pressed={prefs.autoplay}
-                onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
-              >
-                <AutoplayIcon />
-              </ToolbarButton>
-            </>
-          ) : null}
-          {files.length > 1 ? (
-            <ToolbarButton
-              label={slideshow ? "Stop slideshow" : "Slideshow"}
-              pressed={slideshow}
-              onClick={() => setSlideshow((on) => !on)}
-            >
-              {slideshow ? <StopIcon /> : <PlayIcon />}
+      {immersive ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
+          <div className="flex min-w-0 items-center gap-3">
+            <ToolbarButton label="Close (Esc)" onClick={onClose} className="flex-none">
+              <CrossIcon />
             </ToolbarButton>
-          ) : null}
-          <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
-            <InfoIcon />
-          </ToolbarButton>
-          <ToolbarButton label="Show in folder" onClick={openInExplorer}>
-            <FolderIcon />
-          </ToolbarButton>
-          <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
-            <CopyIcon />
-          </ToolbarButton>
-          <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-            <TrashIcon />
-          </ToolbarButton>
-          <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
-            <ExpandIcon />
-          </ToolbarButton>
-        </Toolbar>
-      </div>
+            <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
+              {index + 1} of {files.length}
+            </span>
+            <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+            {current.parts > 1 ? (
+              <span className="flex-none text-small text-on-stage/80 tabular-nums">
+                {current.part + 1} of {current.parts} in this post
+              </span>
+            ) : null}
+          </div>
+          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+            <ToolbarButton
+              label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
+              pressed={favorite}
+              onClick={() => onToggleFavorite(current)}
+            >
+              <StarIcon fill={favorite ? "currentColor" : "none"} />
+            </ToolbarButton>
+            <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
+              <DownloadIcon />
+            </ToolbarButton>
+            {file.kind === "video" ? (
+              <>
+                <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
+                  <LoopIcon />
+                </ToolbarButton>
+                <ToolbarButton
+                  label="Autoplay"
+                  pressed={prefs.autoplay}
+                  onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
+                >
+                  <AutoplayIcon />
+                </ToolbarButton>
+              </>
+            ) : null}
+            {files.length > 1 ? (
+              <ToolbarButton
+                label={slideshow ? "Stop slideshow" : "Slideshow"}
+                pressed={slideshow}
+                onClick={() => setSlideshow((on) => !on)}
+              >
+                {slideshow ? <StopIcon /> : <PlayIcon />}
+              </ToolbarButton>
+            ) : null}
+            <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
+              <InfoIcon />
+            </ToolbarButton>
+            <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+              <FolderIcon />
+            </ToolbarButton>
+            <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
+              <CopyIcon />
+            </ToolbarButton>
+            <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+              <TrashIcon />
+            </ToolbarButton>
+            <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
+              <ExpandIcon />
+            </ToolbarButton>
+          </Toolbar>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -747,7 +757,7 @@ export function Lightbox({
             onPointerDone={() => dialog.current?.focus()}
           />
         ) : null}
-        {file.kind === "video" && resumed ? (
+        {file.kind === "video" && resumed && !immersive ? (
           <p className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
             <span className="text-on-stage/80">Resumed where you left off</span>
             <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
@@ -755,7 +765,7 @@ export function Lightbox({
             </button>
           </p>
         ) : null}
-        {files.length > 1 ? (
+        {files.length > 1 && !immersive ? (
           <Filmstrip
             files={files}
             index={index}
@@ -769,7 +779,7 @@ export function Lightbox({
         ) : null}
         </div>
 
-        {showDetails ? (
+        {showDetails && !immersive ? (
           <aside aria-label="Details" className="w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
             <dl className="m-0 flex flex-col gap-3">
               <Detail
@@ -832,9 +842,12 @@ export function Lightbox({
         ) : null}
       </div>
 
-      <div role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
-        {status}
-      </div>
+      {/* A failed action still has to be readable in fullscreen. */}
+      {immersive && !status ? null : (
+        <div role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
+          {status}
+        </div>
+      )}
     </div>
   );
 }

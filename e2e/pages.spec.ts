@@ -507,12 +507,31 @@ test.describe("video player", () => {
 
     // Fullscreen is the viewer's, never the video's, so the zoom keeps working inside it.
     await page.keyboard.press("0");
+    const header = dialog.getByRole("toolbar", { name: "Viewer actions" });
+    const filmstrip = dialog.getByRole("group", { name: "Nearby files" });
+    await expect(header).toBeVisible();
+    await expect(filmstrip).toBeVisible();
     await dialog.getByRole("button", { name: "Fullscreen", exact: true }).click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("role") ?? null)).toBe("dialog");
+    // Only the picture and its control bar stay.
+    await expect(header).toHaveCount(0);
+    await expect(filmstrip).toHaveCount(0);
+    await expect(bar).toBeVisible();
     await page.keyboard.press("+");
     await expect.poll(() => scaleOf(dialog)).toBeGreaterThan(1.4);
     await dialog.getByRole("button", { name: "Exit fullscreen" }).click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+    await expect(header).toBeVisible();
+    await expect(filmstrip).toBeVisible();
+
+    // The header's own button goes away with the header; the shortcuts must outlive it.
+    await page.keyboard.press("0");
+    await dialog.getByRole("button", { name: "Fullscreen (F)" }).click();
+    await expect(header).toHaveCount(0);
+    await page.keyboard.press("+");
+    await expect.poll(() => scaleOf(dialog)).toBeGreaterThan(1.4);
+    await page.keyboard.press("f");
+    await expect(header).toBeVisible();
     expect(errors).toEqual([]);
   });
 

@@ -231,6 +231,9 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
     }
   }
 
+  // A fullscreen video gets the whole screen: only the picture and its control bar stay.
+  const immersive = fullscreen && files[index]?.item.kind === "video";
+
   function scheduleTap() {
     cancelTap();
     tapTimer.current = setTimeout(() => {
@@ -432,6 +435,8 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
         return;
       }
       if (dy <= -VERTICAL_SWIPE) {
+        // Details would take the control bar, the only way out of fullscreen on a phone.
+        if (immersive) return;
         setBars(true);
         setDetails(true);
       } else if (dy >= VERTICAL_SWIPE) {
@@ -479,20 +484,22 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
       aria-label={`${file.item.name}, ${index + 1} of ${files.length}`}
       className="fixed inset-0 z-40 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)]"
     >
-      <div className={cn("grid min-h-14 grid-cols-[2.75rem_1fr_2.75rem] items-center px-1 pt-[env(safe-area-inset-top)]", chrome)}>
-        <button type="button" aria-label="Close" onClick={onClose} className={ICON_BUTTON}>
-          <BackIcon className="size-6" />
-        </button>
-        <span className="flex flex-col items-center leading-4.5" aria-live="polite">
-          <span className="text-body font-semibold">{title.day}</span>
-          <span className="text-small opacity-70 tabular-nums">{title.sub}</span>
-        </span>
-        {video ? (
-          <button type="button" aria-label="Video options" onClick={() => setMenu(true)} className={ICON_BUTTON}>
-            <MoreIcon className="size-6" strokeWidth={3} />
+      {immersive ? null : (
+        <div className={cn("grid min-h-14 grid-cols-[2.75rem_1fr_2.75rem] items-center px-1 pt-[env(safe-area-inset-top)]", chrome)}>
+          <button type="button" aria-label="Close" onClick={onClose} className={ICON_BUTTON}>
+            <BackIcon className="size-6" />
           </button>
-        ) : null}
-      </div>
+          <span className="flex flex-col items-center leading-4.5" aria-live="polite">
+            <span className="text-body font-semibold">{title.day}</span>
+            <span className="text-small opacity-70 tabular-nums">{title.sub}</span>
+          </span>
+          {video ? (
+            <button type="button" aria-label="Video options" onClick={() => setMenu(true)} className={ICON_BUTTON}>
+              <MoreIcon className="size-6" strokeWidth={3} />
+            </button>
+          ) : null}
+        </div>
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
@@ -561,7 +568,7 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
       </div>
 
       {video && activeVideo && !details ? (
-        <div className={chrome}>
+        <div className={cn(chrome, immersive && "pb-[env(safe-area-inset-bottom)]")}>
           <VideoControls
             video={activeVideo}
             prefs={prefs}
@@ -574,7 +581,7 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
         </div>
       ) : null}
 
-      {details ? (
+      {immersive ? null : details ? (
         <ViewerDetails file={file} size={size} />
       ) : (
         <div className={cn("flex justify-center gap-0.5 overflow-hidden py-2", chrome)}>
@@ -600,28 +607,30 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
         </div>
       )}
 
-      <div
-        role="toolbar"
-        aria-label="File actions"
-        className={cn("flex justify-between px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]", chrome)}
-      >
-        <button type="button" aria-label="Download" disabled={!onDownload} onClick={() => onDownload?.(file)} className={ICON_BUTTON}>
-          <DownloadIcon className="size-6" />
-        </button>
-        <button
-          type="button"
-          aria-label="Favorite"
-          aria-pressed={favorite}
-          disabled={!onFavorite}
-          onClick={() => onFavorite?.(file, !favorite)}
-          className={ICON_BUTTON}
+      {immersive ? null : (
+        <div
+          role="toolbar"
+          aria-label="File actions"
+          className={cn("flex justify-between px-6 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]", chrome)}
         >
-          <StarIcon className={cn("size-6", favorite && "fill-current")} />
-        </button>
-        <button type="button" aria-label="Details" aria-pressed={details} onClick={() => setDetails((on) => !on)} className={ICON_BUTTON}>
-          <InfoIcon className="size-6" />
-        </button>
-      </div>
+          <button type="button" aria-label="Download" disabled={!onDownload} onClick={() => onDownload?.(file)} className={ICON_BUTTON}>
+            <DownloadIcon className="size-6" />
+          </button>
+          <button
+            type="button"
+            aria-label="Favorite"
+            aria-pressed={favorite}
+            disabled={!onFavorite}
+            onClick={() => onFavorite?.(file, !favorite)}
+            className={ICON_BUTTON}
+          >
+            <StarIcon className={cn("size-6", favorite && "fill-current")} />
+          </button>
+          <button type="button" aria-label="Details" aria-pressed={details} onClick={() => setDetails((on) => !on)} className={ICON_BUTTON}>
+            <InfoIcon className="size-6" />
+          </button>
+        </div>
+      )}
 
       {menu ? (
         <PhoneMenu

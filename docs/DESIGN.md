@@ -411,6 +411,10 @@ points live in `gallery.json` in the state folder, never in media folders or the
   a snapping slider (0.1×, 0.25×, then every 0.25× to 3×; double-click resets to 1×), held across files of one
   viewer. Double-click or double-tap on the left or right third skips 5 s; a single click or tap plays or pauses.
   Autoplay, volume and mute are remembered (`localStorage` `grabberx.video-player`).
+- **Fullscreen video** collapses everything but the picture and its control bar: no header, filmstrip, details
+  panel, resume line or status row (the row returns only to report an action). Previous, Next and the keyboard still
+  work, and a photo keeps the full viewer. The phone viewer does the same with its header, filmstrip and action bar,
+  and swipe up does not open details there.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
   percent. A resumed video says "Resumed where you left off" with **Start over**.
 - **Details:** posted, account, dimensions, size, file, path, link to the post.

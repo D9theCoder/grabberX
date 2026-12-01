@@ -389,6 +389,18 @@ test.describe("mobile gallery", () => {
       await expect(activeClip()).not.toHaveAttribute("controls", /.*/);
       const controls = viewer.getByRole("group", { name: "Video controls" });
       await expect(controls).toBeVisible();
+
+      // Fullscreen leaves only the picture and its control bar.
+      const chrome = [
+        viewer.getByRole("button", { name: "Close", exact: true }),
+        viewer.getByRole("button", { name: "File 2", exact: true }),
+        viewer.getByRole("toolbar", { name: "File actions" }),
+      ];
+      await viewer.getByRole("button", { name: "Fullscreen", exact: true }).click();
+      for (const part of chrome) await expect(part).toHaveCount(0);
+      await expect(controls).toBeVisible();
+      await viewer.getByRole("button", { name: "Exit fullscreen" }).click();
+      for (const part of chrome) await expect(part).toBeVisible();
       await expect.poll(() => activeClip().evaluate((el: HTMLVideoElement) => el.duration)).toBeGreaterThan(5);
       await activeClip().evaluate((el: HTMLVideoElement) => {
         el.pause();
