@@ -7,13 +7,13 @@
 
 ```powershell
 npm ci; npm ci --prefix electron     # app dependencies, then the shell's own (electron-updater)
-npm run dist                          # next build + standalone prep + gallery-dl seed + NSIS installer
+npm run dist                          # next build + standalone prep + gallery-dl and ffmpeg seed + NSIS installer
 npm run pack                          # same, unpacked into release\win-unpacked (faster, for testing)
 npm run electron                      # run the shell from source against .next/standalone
 npm run test:e2e:packaged             # drives the real Electron app; set GATHER_EXE to test a built grabberX.exe
 ```
 
-Output: `release\grabberX-Setup-<version>.exe` (about 150 MB). Verified end to end: silent install into a temp
+Output: `release\grabberX-Setup-<version>.exe` (about 175 MB, ffmpeg included). Verified end to end: silent install into a temp
 folder, the packaged suite against the installed app (welcome screen, setup, every page, Host check, a real
 download through the bundled gallery-dl, clean quit), then uninstall, which removed the app and kept
 `%APPDATA%\gather`.
@@ -44,9 +44,14 @@ Differences from the plan below:
 - **gallery-dl:** the standalone exe is published at `gdl-org/builds`, not the main repo. `scripts/fetch-gallery-dl.mjs`
   pins a tag and SHA-256 and refuses a mismatch. Settings has "Look for updates" / "Update now" (`gallery-dl
   --update-check` and `--update`), refused while a run is active.
-- **Optional ffmpeg:** the thumbnail warmer can pre-build video posters with ffmpeg. From source it detects
-  `ffmpeg` on PATH; the packaged app uses only `GATHER_FFMPEG` and never searches PATH, so an installed binary is
-  not run implicitly. Without it, the desktop browser captures posters as before.
+- **ffmpeg ships in the installer** (`resources\ffmpeg\ffmpeg.exe`, about 30 MB more in the installer, 110 MB on disk).
+  Offline video copies need it, and a person who has never heard of ffmpeg must not have to install it.
+  `scripts/fetch-ffmpeg.mjs` downloads the gyan.dev 9.1 "essentials" build into `build/ffmpeg/`, pinned by SHA-256 like
+  gallery-dl, and `npm run pack` and `npm run dist` run it. The shell passes the path as `GATHER_FFMPEG`. From source the
+  order is `GATHER_FFMPEG`, the fetched copy, then PATH; the packaged app uses only `GATHER_FFMPEG` and never searches PATH.
+  The build is **GPL** (it includes libx264 and libx265): its `LICENSE.txt` is installed next to it, and the source offer
+  is the gyan.dev release page it comes from. Verified: the packaged suite launches the real app with every folder
+  that holds an ffmpeg removed from PATH and converts an HEVC 10-bit video to H.264 yuv420p.
 - **Auto-update of the app** is on for CI builds and off for local ones. The workflow passes this repository as
   the publish target (`-c.publish.*`), so the build writes `app-update.yml` and `latest.yml`, and a `v*` tag
   uploads the installer, its blockmap and `latest.yml` to the GitHub release. The installed app checks on

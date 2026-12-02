@@ -24,6 +24,12 @@ extraResources:
     filter:
       - gallery-dl.exe
       - LICENSE.txt
+  # Offline video copies and video thumbnails need ffmpeg; users must never have to install it themselves.
+  - from: build/ffmpeg
+    to: ffmpeg
+    filter:
+      - ffmpeg.exe
+      - LICENSE.txt
 
 asar: true
 

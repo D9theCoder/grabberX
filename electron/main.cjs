@@ -15,6 +15,10 @@ const seedGalleryDlPath =
     ? path.join(process.resourcesPath, "gallery-dl", "gallery-dl.exe")
     : path.join(repoRoot, "build", "gallery-dl", "gallery-dl.exe"));
 const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "gallery-dl.exe");
+// ffmpeg ships inside the installer, so offline video copies and video thumbnails work with nothing else installed.
+const ffmpegPath =
+  process.env.GATHER_FFMPEG ||
+  path.join(app.isPackaged ? process.resourcesPath : path.join(repoRoot, "build"), "ffmpeg", "ffmpeg.exe");
 const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
@@ -214,6 +218,7 @@ function startServerProcess(port) {
     GATHER_HOME: home,
     GATHER_MEDIA_ROOT: process.env.GATHER_MEDIA_ROOT || path.join(app.getPath("pictures"), "grabberX"),
     GATHER_GALLERY_DL: galleryDlPath,
+    ...(fs.existsSync(ffmpegPath) ? { GATHER_FFMPEG: ffmpegPath } : {}),
     GATHER_APP_VERSION: app.getVersion(),
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,
     // Thumbnails, image headers and file reads all share libuv's pool; the default 4 lets a big folder starve page loads.

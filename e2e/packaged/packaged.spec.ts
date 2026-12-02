@@ -1,9 +1,10 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
 import type { Server } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { ElectronApplication, Page } from "@playwright/test";
 
@@ -22,6 +23,18 @@ let origin = "";
 let imageServer: Server;
 let imageUrl = "";
 const pageErrors: Error[] = [];
+
+/** The machine's PATH without any folder that holds an ffmpeg, so only the one that ships with the app can be used. */
+function envWithoutFfmpegOnPath(env: Record<string, string>): Record<string, string> {
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path");
+  if (!pathKey) return env;
+  const kept = env[pathKey]!.split(delimiter).filter((folder) => folder && !existsSync(join(folder, "ffmpeg.exe")));
+  return { ...env, [pathKey]: kept.join(delimiter) };
+}
+
+const bundledFfmpeg = executablePath
+  ? join(dirname(executablePath), "resources", "ffmpeg", "ffmpeg.exe")
+  : join(process.cwd(), "build", "ffmpeg", "ffmpeg.exe");
 
 async function filesUnder(dir: string): Promise<string[]> {
   const found: string[] = [];
@@ -46,7 +59,7 @@ test.beforeAll(async () => {
   imageUrl = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}/sample.png`;
 
   const env = {
-    ...(process.env as Record<string, string>),
+    ...envWithoutFfmpegOnPath(process.env as Record<string, string>),
     GATHER_HOME: join(sandbox, "home"),
     GATHER_MEDIA_ROOT: join(sandbox, "library"),
     GATHER_NO_UPDATE: "1",
@@ -219,6 +232,44 @@ test("the gallery renders a sharp thumbnail and the shell can move files to the 
   expect(response.headers()["content-type"]).toBe("image/webp");
 
   expect(await page.evaluate(() => typeof window.gatherShell?.trashItem)).toBe("function");
+  expect(pageErrors).toEqual([]);
+});
+
+test("offline sync converts a video with the ffmpeg that ships with the app, with none on the PATH", async () => {
+  expect(existsSync(bundledFfmpeg), "the installer must contain ffmpeg").toBe(true);
+  expect(
+    spawnSync("where", ["ffmpeg"], { env: envWithoutFfmpegOnPath(process.env as Record<string, string>), encoding: "utf8" }).status,
+    "this test is only meaningful when no other ffmpeg can be found",
+  ).not.toBe(0);
+
+  // HEVC 10-bit is something a phone browser may not play, so the app has to convert it rather than pass it on.
+  const folder = join(sandbox, "library", "example_offline", "Video");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(sandbox, "library", "example_offline", "archive.sqlite3"), "");
+  const clip = join(folder, "1800000000000000002_1.mp4");
+  execFileSync(
+    bundledFfmpeg,
+    ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:d=2", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-an", clip],
+    { stdio: "pipe" },
+  );
+
+  await page.goto(`${origin}/settings`);
+  const toggle = page.getByRole("switch", { name: "Allow offline sync on paired phones" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText(/^Video converter: /)).toBeVisible();
+  await expect(page.getByText("Videos can't be prepared")).toHaveCount(0);
+
+  const copies = join(sandbox, "home", "offline-files");
+  await expect
+    .poll(async () => (await filesUnder(copies)).filter((file) => file.endsWith(".mp4")).length, { timeout: 120_000, intervals: [1_000] })
+    .toBe(1);
+  const [made] = (await filesUnder(copies)).filter((file) => file.endsWith(".mp4"));
+  const report = spawnSync(bundledFfmpeg, ["-hide_banner", "-i", made!], { encoding: "utf8" }).stderr;
+  expect(report).toMatch(/Video: h264/);
+  expect(report).toMatch(/yuv420p/);
+  expect((await filesUnder(copies)).filter((file) => file.includes(".tmp"))).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 

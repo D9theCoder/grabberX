@@ -19,6 +19,7 @@
 /release/
 /electron/node_modules/
 /build/gallery-dl/
+/build/ffmpeg/
 *.tsbuildinfo
 next-env.d.ts
 .env*
