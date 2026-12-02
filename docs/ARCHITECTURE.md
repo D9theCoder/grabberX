@@ -484,7 +484,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `GATHER_HOME` (`%APPDATA%\gather`), the library in a user-chosen folder; the uninstaller keeps both.
   Quitting sends the server a `shutdown` message (`src/server/shutdown-hook.ts`) because Windows has no
   SIGTERM. Packaged mode (`GATHER_PACKAGED=1`) refuses to fall back to `process.cwd()`.
-- **Revisit if:** the size (~150 MB installer) matters; the alternative is a Node-less shell such as Tauri
+- **Revisit if:** the size (~175 MB installer, ffmpeg included) matters; the alternative is a Node-less shell such as Tauri
   with a smaller sidecar, at the cost of Rust glue.
 
 ### ADR-10: Parallel downloads as several gallery-dl processes on one profile
@@ -561,78 +561,101 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-13: Offline phone gallery
 
-- **Decision:** Paired phones can opt into caching a browsable offline copy of the PC library when enabled in PC Settings
-  → **Offline on phone** (`.gather/offline.json`, `enabled: false` by default, with `accounts: "all" | string[]`,
-  `includeImages`, `includeVideos`). Three layers build on one another:
-  1. **Library index** (`GET /m/api/offline/index`, session-protected, allowlisted in `classifyRoute`): returns included
-     accounts and per-file metadata (reusing `listAccounts` and `.gather/index/` dimensions/durations, cached by directory
-     mtime signature and invalidated on `folderChanges` or settings changes) with a strong `ETag` (`If-None-Match` → `304`)
-     and `?since=<version>` incremental deltas. The phone stores the index in IndexedDB (`gather-m-offline`, native API).
-  2. **Thumbnails** (`GET /m/api/offline/thumb`, session-protected, allowlisted in `classifyRoute`): PC-side 320 px WebP
-     thumbnails for images and video posters, cached once per file under `.gather/offline-thumbs/` (512 MB cap). Generation
-     is throttled to 1 job at a time (`OfflineThumbScheduler` on `globalThis`), pauses while any `gallery-dl` run is active
-     in `RunQueue` (HTTP returns `503` + `Retry-After: 5` on uncached requests during a run), and runs `ffmpeg` (optional:
-     PATH from source, `GATHER_FFMPEG` only when packaged) with `-threads 1` and `os.setPriority(..., PRIORITY_BELOW_NORMAL)`.
-     When `ffmpeg` is unavailable (and no desktop poster exists), video thumb requests answer `404` and the phone renders a
-     monochrome placeholder; when neither `sharp` nor `ffmpeg` can encode an image, the route answers `501` and the phone
-     falls back to a browser `<canvas>` 320 px resize of `/api/media`. The phone caches thumbnails in Cache Storage
-     (`gather-m-offline-thumbs-v1`) keyed by `/m/api/offline/thumb?account=...&path=...&v=...`.
-  3. **Offline app shell** (`/m/offline`): pure client-rendered gallery reading only IndexedDB + Cache Storage. Its lightbox
-     (the same screens as the live phone gallery, fed from storage) checks `gather-m-offline-files-v1` (keyed by
-     `/m/api/offline/file?account=...&path=...&v=...`) for a Layer 3 copy
-     before falling back to `gather-m-offline-thumbs-v1`, playing cached MP4s via Blob URLs. `public/m/sw.js`
-     (`gather-m-shell-v2`) precaches `/m/offline` and its `/_next/static/*` chunks and redirects failed `/m` navigations to
-     `/m/offline?from=...` (falling back to the static `OFFLINE_HTML` only when no shell is cached). API routes are never
-     auto-cached by the service worker.
-  4. **Layer 3 reduced-quality offline copies** (`GET`/`HEAD /m/api/offline/file`, session-protected, allowlisted in
-     `classifyRoute`): PC-prepared, phone-sized copies configured in `.gather/offline.json` (`selection: "all" | "newest"`,
-     `newestCount`, `image: { enabled, maxEdge, maxKB, format, quality }`, `video: { enabled, maxHeight, bitrateKbps, audio,
-     audioKbps, encoder, cpuThreads }`, `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`, `prepareInBackground`).
-     - **PC derivative cache** (`.gather/offline-files/`, `src/server/offline/derivatives.ts`): keyed by
-       `sha1(account/path | v | presetId)` with `pcCacheMB` LRU eviction, atomic temp-file writes, and clean `taskkill /T /F`
-       cleanup on shutdown or settings changes. Images already within `maxEdge` and `maxKB` in JPEG/WebP/PNG (non-animated,
-       normal orientation) are served as-is; larger images resize via `sharp` (never upscaled), step quality down by 5 to a
-       floor of 40, then reduce dimensions in 15% steps until within `maxKB`. Videos transcode via `ffmpeg` (PATH from source,
-       `GATHER_FFMPEG` only when packaged) to H.264 + optional AAC MP4 with `-movflags +faststart` and even non-upscaled
-       dimensions (`scale=-2:'trunc(min(maxHeight,ih)/2)*2'`). Encoder detection (`src/server/offline/encoder.ts`) runs
-       `ffmpeg -hide_banner -encoders` once per process (cached on `globalThis`) and verifies hardware encoders in order
-       `h264_nvenc` → `h264_qsv` → `h264_amf` via a tiny test encode, falling back to `libx264 -preset veryfast`.
-     - **Throttling & scheduling**: `OfflineDerivativeScheduler` (on `globalThis`) runs strictly 1 job at a time at
-       `PRIORITY_BELOW_NORMAL`, prioritizes on-demand phone requests ahead of optional background pre-generation
-       (`src/server/offline/preloader.ts`, newest-first), and pauses while any `gallery-dl` run is active or while on battery
-       when `onlyWhenPluggedIn` is enabled (`Win32_Battery.BatteryStatus`, cached 60 s; desktops without a battery count as
-       plugged in). Uncached requests enqueue with priority and return `202` + `Retry-After` (or `503` + `Retry-After` when
-       paused); cached responses return `200`/`206` with `Accept-Ranges: bytes`, `ETag`, and `immutable` caching.
-     - **Phone sync & budget**: `GET /m/api/offline/index` includes `phoneBudgetBytes`, active preset IDs, per-file
-       `offline: { bytes, ready, preset }` (or `noCopy: true`), and each account's site and favorite keys.
-       `src/lib/offline-sync.ts` downloads, newest first and up to `phoneBudgetBytes`, only the copies that are
-       already `ready`; it never polls or waits for one. It prunes files removed from the index, invalidated by a
-       preset change, or over budget.
-     - **Asking for copies**: the phone requests the index with `?prepare=1`, which runs one preparation pass even
-       when `prepareInBackground` is off, bounded by the smaller of `pcCacheMB` and `phoneBudgetMB`. A second request
-       during a pass makes it go round once more instead of restarting it. The response header
-       `x-offline-paused: download|battery` says why nothing is being made.
-     - **Files that cannot be converted**: a conversion that fails on an unchanged source (ffmpeg ran and failed, or
-       an image decode error that is not a file system error) is recorded for 7 days in
-       `.gather/offline-failed.json` (`src/server/offline/failures.ts`). The index marks the file `noCopy`, the file
-       route answers `422`, and no scheduler tries it again until the file or the quality settings change.
-     - **Background download**: where the browser has Background Fetch, 25 or more ready copies are handed to it as one
-       registration (`gather-offline`, at most 1,000 URLs, within the remaining budget).
-       `public/m/sw.js` stores the successful responses on `backgroundfetchsuccess` and `backgroundfetchfail`.
-       Clearing, forgetting, revoking or stopping a sync aborts it.
-- **Why:** Lets the user browse their library on Android when the PC is off or away from LAN/Tailscale without hosting the
-  app or media on any external server.
-- **Supersedes in part:** Reverses the earlier `public/m/sw.js` rule that account listings and media are never stored on the
-  phone.
-- **Privacy & revocation:** Anything synced to the phone (account names, filenames, thumbnails, and Layer 3 offline copies)
-  is stored unencrypted in the browser profile and is visible to whoever can unlock the phone; the PWA relies on the
-  phone's OS lock screen rather than adding a separate PIN. If the phone is revoked on the PC (`401` on index, thumb, or file
-  sync), the sync client wipes IndexedDB, `gather-m-offline-thumbs-v1`, `gather-m-offline-files-v1`, and posts `CLEAR_CACHE`
-  to the service worker. **Forget this phone** and **Clear offline data** also wipe local offline storage immediately.
-- **One origin:** Browser storage (IndexedDB, Cache Storage, Service Worker) is partitioned per origin, so a LAN IP and a
-  Tailscale IP act as separate apps. Pairing in PC Settings therefore defaults to and recommends the Tailscale address
-  (`kind: "tailnet"`) whenever one is present, while letting the user pick another address.
-- **Revisit if:** per-device offline account or quality policies are needed.
+- **Decision:** Paired phones can opt into a browsable offline copy of the PC library when enabled in PC Settings →
+  **Offline on phone** (`.gather/offline.json`, version 2, `enabled: false` by default: `accounts: "all" | string[]`,
+  `includeImages`, `includeVideos`, `selection: "all" | "newest"` with `newestCount`, `quality: "high" | "balanced" | "compact"`,
+  `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`). A file written by the first version still loads; its
+  `image`, `video` and `prepareInBackground` keys are ignored. The **PC prepares, the phone collects**, and neither side
+  waits for a button:
+  1. **Library index** (`GET /m/api/offline/index`, session-protected, allowlisted in `classifyRoute`): included accounts and
+     per-file metadata (`listAccounts` plus the `.gather/index/` dimensions and durations, cached by directory signature,
+     invalidated on `folderChanges` or a settings change) with a strong `ETag` (`If-None-Match` → `304`) and `?since=`
+     deltas. It says what exists and says nothing about copies. The phone keeps it in IndexedDB (`gather-m-offline`).
+  2. **Thumbnails** (`GET /m/api/offline/thumb`): 320 px WebP images and video posters under `.gather/offline-thumbs/`
+     (512 MB cap). The engine builds them ahead of the phone, newest first, in a lane of their own, so a first sync finds
+     them ready. They are cheap, so they are also made while a `gallery-dl` run is active. Without ffmpeg a video
+     thumbnail answers `404`; when neither `sharp` nor ffmpeg can encode an image the route answers `501` and the phone
+     resizes it in a `<canvas>`. The phone caches them in `gather-m-offline-thumbs-v1`.
+  3. **Offline app shell** (`/m/offline`): client-rendered gallery reading only IndexedDB and Cache Storage. `public/m/sw.js`
+     (`gather-m-shell-v3`) precaches it and its `/_next/static/*` chunks and redirects a failed `/m` navigation to
+     `/m/offline?from=...`. API responses are never cached by the worker on its own. `src/lib/offline-sw.test.ts` keeps
+     the worker's cache names equal to `src/lib/offline.ts`.
+  4. **Offline copies**, in three parts:
+     - **The PC engine** (`src/server/offline/engine.ts`, one `OfflineEngine` on `globalThis`, started by
+       `instrumentation.ts`, stopped by the shutdown hook). While offline sync is on it works by itself: it computes a
+       **plan**, the newest files of the included accounts that fit `min(phoneBudgetMB, pcCacheMB)`, and makes the copies in
+       plan order. An image lane (1 worker, 2 above 4 CPUs), a video lane (1 worker) and a thumbnail lane run
+       independently; ffmpeg (videos and thumbnails) runs at below-normal priority, picture encoding inside the app process.
+       It looks at the library again every 30 s and on every folder change or
+       settings change; a phone's request for a missing copy moves that file to the front of its lane. The video lane
+       waits while a `gallery-dl` run is active; both lanes wait on battery when `onlyWhenPluggedIn` is on
+       (`Win32_Battery`, cached 60 s; a PC without a battery counts as plugged in). Changing the quality aborts the
+       conversion in progress and starts over; copies of another quality stay on disk until `pcCacheMB` needs the room
+       (`DerivativeCache.prune`, oldest first, never a file the plan still wants). Switching the feature off empties the plan
+       and stops the work but does not delete the copies; they leave the same way, when the room is needed.
+     - **Copies** (`.gather/offline-files/`, `cache.ts`): keyed by `sha1(account/path | v | presetId)` with preset ids
+       `img-v2-<quality>` and `vid-v2-<quality>`, written through a temporary name so a half-written copy is never
+       listed. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` records that
+       the original is the copy. For a picture the engine encodes AVIF with `sharp` and compares it with the original by
+       block SSIM; a result below the quality's floor is retried once at +8 quality, and WebP is the fallback. The copy is
+       kept only if it is under 85% of the original. Animated pictures and pictures under 48 KB pass unchanged. For a
+       video, the engine reads the stream details from ffmpeg's own output and decides: pass an H.264 yuv420p MP4 that is
+       small enough, remux the same streams into an MP4 when only the container is wrong, otherwise encode H.264 with
+       `+faststart`, CRF by quality, short-edge scaling (never up), fps capped at 60, and AAC audio copied when it is
+       already AAC at 192 kbps or less in stereo. The graphics card encodes only videos over 240 s, where waiting matters
+       more than the extra size. Measured on a 4K 20 Mbps clip: 1080p at CRF 23 came out at about 27% of the source (VMAF
+       about 96), CRF 25 at about 22% (VMAF 94). Re-encoding a clip that was already small could make it bigger, which is
+       why the pass and remux paths exist.
+     - **ffmpeg ships with the app** (`build/ffmpeg/ffmpeg.exe`, fetched and SHA-256-checked by
+       `scripts/fetch-ffmpeg.mjs`, copied to `resources/ffmpeg` by `electron-builder.yml`, passed to the server as `GATHER_FFMPEG`).
+       The packaged app uses only that path, never PATH. Without it pictures still sync and videos are reported as failed,
+       with a notice in Settings.
+  5. **Plan and copy protocol.** `GET /m/api/offline/plan` (session-protected, allowlisted) answers
+     `{ epoch, seq, full, entries[], removed[], totals, budgetBytes, paused, etaSeconds, ffmpeg, imagePreset, videoPreset }`.
+     `entries` are newest first with `state: "ready" | "pending" | "failed"` and exact bytes once ready. `epoch` changes
+     when the PC restarts; a phone that sends `?since=<seq>&epoch=<epoch>` gets only what changed (the removed log keeps
+     5,000 entries, beyond which it gets the whole plan). `GET`/`HEAD /m/api/offline/file` serves a ready copy with
+     `Accept-Ranges`, an `ETag` of `"<v>-<preset>"` (`If-None-Match` → `304`), `200`/`206`/`416`, and `immutable`
+     caching. A `pass` copy is the original streamed from the library. Other answers: `403` outside the selection,
+     `202` + `Retry-After: 5` for a copy that is not ready (and the file goes to the front of its lane), `422` for a file
+     the PC gave up on, `501` for a video when the PC has no ffmpeg.
+  6. **The phone engine** (`src/lib/offline-sync.ts`, `OfflineSyncEngine`, started by `mobile-pwa.tsx` on every phone
+     page except pairing and `/m/offline`). A main loop reads the index and the plan, then downloads the `ready` copies
+     newest first within the plan's budget, two at a time, and asks the PC again every 25 copies and after each pass, so
+     copies finished meanwhile are taken in the same sitting. A thumbnail loop works independently. What the phone holds is
+     read from its own records (`copies` store in IndexedDB, version 2) and from Cache Storage, never from how far a
+     previous run got, so any interruption resumes by itself. Waiting is always visible and never final: no connection
+     (waits for `online`), PC out of reach (backoff 3 s → 60 s), PC busy or on battery, phone out of storage (retries
+     every 5 min), or the feature switched off (checks every 5 min); `visibilitychange`, `online` and **Check now** wake
+     it at once. A copy that failed is left alone for 30 s, 2 min, 10 min, then 30 min, and for the rest of the session
+     after 5 tries; a changed plan entry gets a fresh start. **Pause sync** is remembered in `localStorage`.
+  7. **Failures.** A still picture that the decoder rejects is recorded as failed at once, since the same bytes fail the same
+     way; a video that ffmpeg cannot convert or times out on is retried after 10 min, 20 min, then given up on after 3 tries.
+     Failures are kept 7 days in `.gather/offline-failed.json` (version 2; a version 1 file is ignored), keyed by file
+     version and preset, so a changed file or quality is tried again. The plan shows them as `failed`, and the phone
+     reports "n can't be converted".
+  8. **Background download.** Where the browser has Background Fetch, the page hands the remaining ready copies to it when
+     it is hidden (`gather-offline-*`, at most 300 per registration). `public/m/sw.js` stores the responses as they stream
+     in and starts the next batch by itself while copies are ready; when the page comes back it adopts what the worker
+     stored. If the downloads make no progress for 3 minutes while the page is in front, the page stops them and takes
+     over. Clearing, forgetting, revoking or pausing aborts it.
+- **Why:** Browse the library on Android when the PC is off or away from LAN/Tailscale without hosting anything outside the
+  machine. The first version made copies only when a phone asked, paused its whole queue during every download, needed
+  a hand-installed ffmpeg for videos and stopped after the first batch it could not finish; this one never waits to be
+  asked, works through the whole plan whenever the PC is idle, and ships its own ffmpeg so a person who does not know what
+  ffmpeg is can use it.
+- **Supersedes in part:** Reverses the earlier `public/m/sw.js` rule that listings and media are never stored on the phone,
+  and replaces the first version's derivative scheduler, encoder detection, preloader, `?prepare=1`, per-file `offline`
+  fields in the index and the image/video options in `offline.json`.
+- **Privacy & revocation:** Everything synced (account names, file names, thumbnails and copies) is stored unencrypted in the
+  browser profile and is visible to whoever can unlock the phone; the PWA relies on the phone's lock screen. When the PC
+  answers `401` to the index, plan, thumbnail or copy route, the phone wipes IndexedDB, `gather-m-offline-thumbs-v1`,
+  `gather-m-offline-files-v2` and posts `CLEAR_CACHE` to the worker, and its engine stops for good.
+  **Forget this phone** and **Clear offline data** wipe local storage at once; clearing leaves sync paused.
+- **One origin:** Browser storage is partitioned per origin, so a LAN IP and a Tailscale IP act as separate apps. Pairing
+  defaults to the Tailscale address (`kind: "tailnet"`) whenever one is present, while letting the user pick another.
+- **Revisit if:** per-device offline account or quality policies are needed, a phone with no Background Fetch needs its
+  downloads to survive the app being closed, or ffmpeg's licence (the bundled build is GPL) matters for distribution.
 
 ### ADR-14: The library is a gallery; folder layout is automatic
 

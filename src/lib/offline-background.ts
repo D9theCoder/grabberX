@@ -1,14 +1,15 @@
 // Android's Background Fetch, which keeps downloading with the screen off or the app closed.
-// `public/m/sw.js` stores what it brings in.
-export const BACKGROUND_FETCH_ID = "gather-offline";
-/** Fewer copies than this download quickly enough in the page, without a system notification. */
-export const BACKGROUND_FETCH_MIN = 25;
-export const BACKGROUND_FETCH_LIMIT = 1000;
+// `public/m/sw.js` stores what it brings in, and starts the next batch itself when one finishes.
+export const BACKGROUND_FETCH_PREFIX = "gather-offline-";
+/** One batch. The service worker starts another when it finishes, so this only bounds what one notification covers. */
+export const BACKGROUND_FETCH_LIMIT = 300;
 // Some browsers never settle the call that starts a download; the page then fetches the copies itself.
 export const BACKGROUND_START_TIMEOUT_MS = 15_000;
 export const BACKGROUND_DONE_MESSAGE = "OFFLINE_BACKGROUND_DONE";
 
 interface BackgroundDownload {
+  id: string;
+  downloaded?: number;
   abort(): Promise<boolean>;
 }
 
@@ -16,9 +17,10 @@ export interface BackgroundDownloader {
   fetch(
     id: string,
     requests: string[],
-    options: { title: string; icons: { src: string; sizes: string; type: string }[] },
+    options: { title: string; icons: { src: string; sizes: string; type: string }[]; downloadTotal?: number },
   ): Promise<unknown>;
   get(id: string): Promise<BackgroundDownload | undefined>;
+  getIds(): Promise<string[]>;
 }
 
 export async function getBackgroundDownloader(): Promise<BackgroundDownloader | null> {
@@ -32,17 +34,32 @@ export async function getBackgroundDownloader(): Promise<BackgroundDownloader | 
   }
 }
 
-async function currentDownload(): Promise<BackgroundDownload | undefined> {
-  const downloader = await getBackgroundDownloader();
-  return downloader?.get(BACKGROUND_FETCH_ID).catch(() => undefined);
+async function currentDownloads(downloader?: BackgroundDownloader | null): Promise<BackgroundDownload[]> {
+  const source = downloader === undefined ? await getBackgroundDownloader() : downloader;
+  if (!source) return [];
+  try {
+    const ids = (await source.getIds()).filter((id) => id.startsWith(BACKGROUND_FETCH_PREFIX));
+    const found = await Promise.all(ids.map((id) => source.get(id).catch(() => undefined)));
+    return found.filter((download): download is BackgroundDownload => download !== undefined);
+  } catch {
+    return [];
+  }
 }
 
 export async function backgroundDownloadActive(): Promise<boolean> {
-  return (await currentDownload()) !== undefined;
+  return (await currentDownloads()).length > 0;
+}
+
+/** Bytes the running background downloads have brought in so far, or null when none runs or it cannot be read. */
+export async function backgroundDownloadedBytes(): Promise<number | null> {
+  const downloads = await currentDownloads();
+  if (downloads.length === 0) return null;
+  return downloads.reduce((sum, download) => sum + (download.downloaded ?? 0), 0);
 }
 
 export async function stopBackgroundDownload(): Promise<void> {
-  await (await currentDownload())?.abort().catch(() => false);
+  const downloads = await currentDownloads();
+  await Promise.all(downloads.map((download) => download.abort().catch(() => false)));
 }
 
 /** False when `started` is still pending after the time limit; a rejection is passed on. */
@@ -59,31 +76,27 @@ async function settledInTime(started: Promise<unknown>): Promise<boolean> {
 }
 
 /**
- * Hands `queue` (newest first) to the background downloader, as far as `roomBytes` allows.
+ * Hands `queue` (newest first) to the background downloader, up to one batch.
  * Returns how many copies it now holds; 0 means the page should download them itself.
  */
-export async function downloadInBackground(
-  queue: readonly { url: string; bytes: number }[],
-  roomBytes: number,
-): Promise<number> {
+export async function downloadInBackground(queue: readonly { url: string; bytes: number }[]): Promise<number> {
   const downloader = await getBackgroundDownloader();
   if (!downloader) return 0;
   try {
-    if (await downloader.get(BACKGROUND_FETCH_ID)) return queue.length;
-    if (queue.length < BACKGROUND_FETCH_MIN) return 0;
-    const urls: string[] = [];
-    let bytes = 0;
-    for (const entry of queue) {
-      bytes += entry.bytes;
-      if (bytes > roomBytes || urls.length === BACKGROUND_FETCH_LIMIT) break;
-      urls.push(entry.url);
-    }
-    if (urls.length === 0) return 0;
-    const started = downloader.fetch(BACKGROUND_FETCH_ID, urls, {
-      title: "Saving offline copies",
-      icons: [{ src: "/m-icons/icon-192.png", sizes: "192x192", type: "image/png" }],
-    });
-    if (await settledInTime(started)) return urls.length;
+    const running = await currentDownloads(downloader);
+    if (running.length > 0) return queue.length;
+    const batch = queue.slice(0, BACKGROUND_FETCH_LIMIT);
+    if (batch.length === 0) return 0;
+    const started = downloader.fetch(
+      `${BACKGROUND_FETCH_PREFIX}${Date.now()}`,
+      batch.map((entry) => entry.url),
+      {
+        title: "Saving offline copies",
+        icons: [{ src: "/m-icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        downloadTotal: batch.reduce((sum, entry) => sum + entry.bytes, 0),
+      },
+    );
+    if (await settledInTime(started)) return batch.length;
     // Whatever it did register must not download alongside the page, now or when the call settles later.
     void stopBackgroundDownload();
     void started.then(stopBackgroundDownload, () => {});

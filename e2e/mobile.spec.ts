@@ -762,7 +762,7 @@ test.describe("mobile gallery", () => {
             if (!("serviceWorker" in navigator)) return false;
             await navigator.serviceWorker.ready;
             if (!navigator.serviceWorker.controller) return false;
-            const cache = await caches.open("gather-m-shell-v2");
+            const cache = await caches.open("gather-m-shell-v3");
             return Boolean(await cache.match("/m/offline"));
           }),
         )
@@ -778,35 +778,17 @@ test.describe("mobile gallery", () => {
       if ((await star.getAttribute("aria-pressed")) !== "true") await pressStar(mobile, viewer);
       await viewer.getByRole("button", { name: "Close", exact: true }).click();
 
-      // The phone takes only copies that are ready, so it takes a few syncs while the PC makes them.
+      // Nobody presses a sync button: the phone saves what the PC has made, and keeps collecting the rest as it appears.
       await mobile.goto(`${GATEWAY}/m`);
       await mobile.getByRole("button", { name: "Offline on this phone" }).click();
       const sheet = mobile.getByRole("dialog", { name: "Offline on this phone" });
-      const syncButton = sheet.getByRole("button", { name: "Sync for offline" });
       const cached = (name: string) => mobile.evaluate(async (cache) => (await (await caches.open(cache)).keys()).length, name);
-      await expect
-        .poll(
-          async () => {
-            if (await syncButton.isVisible()) await syncButton.click();
-            await expect(syncButton).toBeVisible();
-            return cached("gather-m-offline-files-v1");
-          },
-          { timeout: 90_000, intervals: [2_000] },
-        )
-        .toBeGreaterThanOrEqual(6);
+      await expect.poll(() => cached("gather-m-offline-files-v2"), { timeout: 90_000, intervals: [1_000] }).toBeGreaterThanOrEqual(6);
       await expect.poll(() => cached("gather-m-offline-thumbs-v1")).toBeGreaterThanOrEqual(6);
       await expect(sheet.getByText(/Offline copies:/)).toBeVisible();
       // The damaged picture can't be converted; the phone says so instead of waiting for it.
-      await expect
-        .poll(
-          async () => {
-            if (await syncButton.isVisible()) await syncButton.click();
-            await expect(syncButton).toBeVisible();
-            return sheet.getByText(/1 can't be converted/).count();
-          },
-          { timeout: 60_000, intervals: [2_000] },
-        )
-        .toBeGreaterThan(0);
+      await expect(sheet.getByText(/1 can't be converted/)).toBeVisible({ timeout: 60_000 });
+      await expect(sheet.getByRole("button", { name: "Pause sync" })).toBeVisible();
       await expect(sheet.getByRole("link", { name: "Open offline view" })).toBeVisible();
       await sheet.getByRole("button", { name: "Done" }).click();
       await expect(sheet).toHaveCount(0);
@@ -848,15 +830,16 @@ test.describe("mobile gallery", () => {
       await mobile.getByRole("button", { name: /Try again|Live library/ }).click();
       await expect(mobile.getByRole("button", { name: "Offline on this phone" })).toBeVisible();
 
-      // Revoking the phone on the PC causes the next sync (401) to wipe both thumbnail and file caches.
+      // Revoking the phone on the PC makes the next look at the PC (401) wipe both thumbnail and file caches.
       await page.reload();
       await page.getByRole("button", { name: "Remove", exact: true }).first().click();
       await expect(page.getByText("No phone is paired.")).toBeVisible();
       await mobile.getByRole("button", { name: "Offline on this phone" }).click();
-      await syncButton.click();
-      await expect(sheet.getByText(/Offline data was cleared/)).toBeVisible();
+      const checkNow = sheet.getByRole("button", { name: "Check now" });
+      if (await checkNow.isVisible()) await checkNow.click();
+      await expect(sheet.getByText(/Offline data was cleared/)).toBeVisible({ timeout: 30_000 });
       await expect
-        .poll(async () => (await cached("gather-m-offline-thumbs-v1")) + (await cached("gather-m-offline-files-v1")))
+        .poll(async () => (await cached("gather-m-offline-thumbs-v1")) + (await cached("gather-m-offline-files-v2")))
         .toBe(0);
       expect(errors).toEqual([]);
     } finally {

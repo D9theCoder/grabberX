@@ -91,25 +91,24 @@ test("the Offline on phone section in Settings saves without a client error", as
   await accountsGroup.getByRole("radio", { name: "Selected" }).click();
   await accountsGroup.getByRole("radio", { name: "All accounts" }).click();
 
-  // Exercise Layer 3 controls (selection, image size, video toggle) and restore defaults.
+  // Exercise the selection, quality and media-kind controls and restore the defaults.
   const filesGroup = page.getByRole("radiogroup", { name: "Files per account" });
   await filesGroup.getByRole("radio", { name: "200 newest" }).click();
   await expect(page.getByLabel("Newest files per account")).toBeVisible();
   await filesGroup.getByRole("radio", { name: "All" }).click();
 
-  const imageEdgeGroup = page.getByRole("radiogroup", { name: "Max image size" });
-  await imageEdgeGroup.getByRole("radio", { name: "1280 px" }).click();
-  await imageEdgeGroup.getByRole("radio", { name: "2048 px" }).click();
+  const qualityGroup = page.getByRole("radiogroup", { name: "Offline copy quality" });
+  await qualityGroup.getByRole("radio", { name: "Compact" }).click();
+  await expect(qualityGroup.getByRole("radio", { name: "Compact" })).toBeChecked();
+  await qualityGroup.getByRole("radio", { name: "Very high" }).click();
+  await expect(qualityGroup.getByRole("radio", { name: "Very high" })).toBeChecked();
 
-  const videoCopiesSwitch = page.getByRole("switch", { name: "Save playable offline video copies" });
-  const initialVideoCopies = (await videoCopiesSwitch.getAttribute("aria-checked")) === "true";
-  await videoCopiesSwitch.click();
-  await expect(videoCopiesSwitch).toHaveAttribute("aria-checked", String(!initialVideoCopies));
-  if (!initialVideoCopies) {
-    await expect(page.getByRole("radiogroup", { name: "Max video height" })).toBeVisible();
-  }
-  await videoCopiesSwitch.click();
-  await expect(videoCopiesSwitch).toHaveAttribute("aria-checked", String(initialVideoCopies));
+  const videosSwitch = page.getByRole("switch", { name: "Include videos" });
+  const initialVideos = (await videosSwitch.getAttribute("aria-checked")) === "true";
+  await videosSwitch.click();
+  await expect(videosSwitch).toHaveAttribute("aria-checked", String(!initialVideos));
+  await videosSwitch.click();
+  await expect(videosSwitch).toHaveAttribute("aria-checked", String(initialVideos));
 
   expect(errors).toEqual([]);
 });

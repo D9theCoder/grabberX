@@ -4,20 +4,8 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { mediaKindOf } from "@/components/gallery/types";
 import type { MediaFile } from "@/components/gallery/types";
-import {
-  compareOfflineNewestFirst,
-  estimateDerivativeBytes,
-  imagePresetId,
-  isAccountIncluded,
-  isCopyEnabledForKind,
-  isKindIncluded,
-  offlineFileId,
-  offlineRelPath,
-  presetIdForKind,
-  videoPresetId,
-} from "@/lib/offline";
+import { compareOfflineNewestFirst, isAccountIncluded, isKindIncluded, offlineFileId } from "@/lib/offline";
 import type {
-  OfflineEstimate,
   OfflineIndexAccount,
   OfflineIndexFile,
   OfflineIndexResponse,
@@ -27,14 +15,6 @@ import { enrichLibraryEntry } from "@/lib/update-spec";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { knownMeta } from "@/server/media-index";
-import {
-  ensureDerivativeCacheLoaded,
-  getCachedDerivativeSync,
-  getDerivativesRevision,
-  offlineDerivativeKey,
-  onOfflineDerivativeChange,
-} from "@/server/offline/derivatives";
-import { hasOfflineFailure, loadOfflineFailures } from "@/server/offline/failures";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { isDeviceName, resolveAccountDir } from "@/server/paths";
 import { gatherHome, getSettings, listRuns } from "@/server/store";
@@ -43,7 +23,6 @@ import { folderChanges } from "@/server/warm-signal";
 const STAT_BATCH = 64;
 const ACCOUNT_SCAN_CONCURRENCY = 4;
 const SNAPSHOT_HISTORY_LIMIT = 8;
-const EST_THUMB_BYTES = 20 * 1024;
 const FORBIDDEN_SEGMENT_CHARS = /[\\/:*?"<>|%\x00-\x1f\x7f]/;
 
 interface RawAccountFile {
@@ -101,10 +80,6 @@ function cacheState(): OfflineIndexCacheState {
       state.generation += 1;
       state.current = null;
       state.rawAccounts.clear();
-    });
-    onOfflineDerivativeChange(() => {
-      state.generation += 1;
-      state.current = null;
     });
   }
   return state;
@@ -167,12 +142,7 @@ async function directoryMtimeSignature(dir: string, depth = 0): Promise<string[]
 }
 
 function fileFingerprint(file: OfflineIndexFile): string {
-  const copy = file.offline
-    ? `${file.offline.preset}:${file.offline.ready ? 1 : 0}:${file.offline.bytes}`
-    : file.noCopy
-      ? "x"
-      : "";
-  return `${file.v}|${file.width ?? ""}|${file.height ?? ""}|${file.duration ?? ""}|${copy}`;
+  return `${file.v}|${file.width ?? ""}|${file.height ?? ""}|${file.duration ?? ""}`;
 }
 
 async function walkRawFolderFiles(
@@ -260,11 +230,14 @@ async function getRawAccountFiles(
   return files;
 }
 
+/** The settings that decide which files the index lists. Quality and the phone's budget shape the plan, not the index. */
+function selectionKey(settings: OfflineSettings): string {
+  return JSON.stringify([settings.accounts, settings.includeImages, settings.includeVideos, settings.selection, settings.newestCount]);
+}
+
 function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile[], settings: OfflineSettings): string {
   const hash = createHash("sha256");
-  hash.update(
-    `v2|${settings.includeImages ? 1 : 0}|${settings.includeVideos ? 1 : 0}|${settings.selection}:${settings.newestCount}|${settings.phoneBudgetMB}|${settings.image.enabled ? imagePresetId(settings.image) : "off"}|${settings.video.enabled ? videoPresetId(settings.video) : "off"}|`,
-  );
+  hash.update(`v3|${selectionKey(settings)}|`);
   for (const account of accounts) {
     hash.update(`A:${account.folder}:${account.layout}:${account.lastRunAt ?? ""}\n`);
     hash.update(`M:${account.site ?? ""}:${(account.favorites ?? []).join(",")}\n`);
@@ -277,17 +250,15 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
 
 export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings): Promise<OfflineIndexSnapshot> {
   const state = cacheState();
-  await Promise.all([ensureDerivativeCacheLoaded(), loadOfflineFailures()]);
   const appSettings = await getSettings();
   const allAccounts = await listAccounts();
   const included = allAccounts.filter((entry) => isAccountIncluded(offlineSettings, entry.folder));
 
-  // Lightweight signature check: directory mtimes + settings + derivative revision.
+  // Lightweight signature check: directory mtimes plus the settings that pick the files.
   const sigParts: string[] = [
     String(state.generation),
-    String(getDerivativesRevision()),
     appSettings.mediaRoot,
-    JSON.stringify(offlineSettings),
+    selectionKey(offlineSettings),
     String(await mtimeMsOrZero(appSettings.mediaRoot)),
     // Favorites live here.
     String(await mtimeMsOrZero(join(gatherHome(), "gallery.json"))),
@@ -342,23 +313,7 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
     let videos = 0;
     let bytes = 0;
     for (const raw of keptRaw) {
-      const item: OfflineIndexFile = { ...raw };
-      if (isCopyEnabledForKind(offlineSettings, raw.kind)) {
-        const preset = presetIdForKind(raw.kind, offlineSettings);
-        const rel = offlineRelPath(raw.folder, raw.filename);
-        const key = offlineDerivativeKey(raw.account, rel, raw.v, preset);
-        const cached = getCachedDerivativeSync(key);
-        if (!cached && hasOfflineFailure(key)) {
-          item.noCopy = true;
-        } else {
-          item.offline = {
-            bytes: cached ? cached.size : estimateDerivativeBytes(item, offlineSettings),
-            ready: cached !== null,
-            preset,
-          };
-        }
-      }
-      files.push(item);
+      files.push({ ...raw });
       if (raw.kind === "image") images += 1;
       else videos += 1;
       bytes += raw.size;
@@ -420,39 +375,6 @@ export async function isFileInOfflineSelection(
   return false;
 }
 
-/** Computes a server-side storage estimate for the Settings → Offline on phone summary line. */
-export async function getOfflineEstimate(settings?: OfflineSettings): Promise<OfflineEstimate> {
-  const effective = settings ?? (await getOfflineSettings());
-  const snapshot = await getOfflineIndexSnapshot(effective);
-  let imageCount = 0;
-  let videoCount = 0;
-  let estimatedBytes = snapshot.files.length * EST_THUMB_BYTES;
-  let cachedCount = 0;
-  let cachedBytes = 0;
-
-  for (const file of snapshot.files) {
-    if (!file.offline) continue;
-    if (file.kind === "image") imageCount += 1;
-    else videoCount += 1;
-    estimatedBytes += file.offline.bytes;
-    if (file.offline.ready) {
-      cachedCount += 1;
-      cachedBytes += file.offline.bytes;
-    }
-  }
-
-  const phoneBudgetBytes = effective.phoneBudgetMB * 1024 * 1024;
-  return {
-    imageCount,
-    videoCount,
-    thumbCount: snapshot.files.length,
-    estimatedBytes,
-    cachedCount,
-    cachedBytes,
-    overPhoneBudget: estimatedBytes > phoneBudgetBytes,
-  };
-}
-
 export function normalizeEtag(header: string | undefined | null): string | null {
   if (!header) return null;
   const trimmed = header.trim();
@@ -468,18 +390,6 @@ export interface BuildOfflineIndexOptions {
 export type OfflineIndexResult =
   | { notModified: true; etag: string; version: string }
   | { notModified: false; etag: string; payload: OfflineIndexResponse };
-
-function presetFields(settings: OfflineSettings): {
-  phoneBudgetBytes: number;
-  imagePreset?: string;
-  videoPreset?: string;
-} {
-  return {
-    phoneBudgetBytes: settings.phoneBudgetMB * 1024 * 1024,
-    ...(settings.includeImages && settings.image.enabled ? { imagePreset: imagePresetId(settings.image) } : {}),
-    ...(settings.includeVideos && settings.video.enabled ? { videoPreset: videoPresetId(settings.video) } : {}),
-  };
-}
 
 export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}): Promise<OfflineIndexResult> {
   const offlineSettings = await getOfflineSettings();
@@ -503,14 +413,12 @@ export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}):
         accounts: [],
         files: [],
         totalFiles: 0,
-        phoneBudgetBytes: offlineSettings.phoneBudgetMB * 1024 * 1024,
       },
     };
   }
 
   const snapshot = await getOfflineIndexSnapshot(offlineSettings);
   const etag = `"${snapshot.version}"`;
-  const presets = presetFields(offlineSettings);
 
   if (match === snapshot.version) {
     return { notModified: true, etag, version: snapshot.version };
@@ -531,7 +439,6 @@ export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}):
         files: [],
         removed: [],
         totalFiles: snapshot.files.length,
-        ...presets,
       },
     };
   }
@@ -562,7 +469,6 @@ export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}):
         files: changed,
         removed,
         totalFiles: snapshot.files.length,
-        ...presets,
       },
     };
   }
@@ -579,7 +485,6 @@ export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}):
       accounts: snapshot.accounts,
       files: snapshot.files,
       totalFiles: snapshot.files.length,
-      ...presets,
     },
   };
 }

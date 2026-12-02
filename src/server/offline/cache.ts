@@ -1,0 +1,229 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { gatherHome } from "@/server/store";
+
+const CONTENT_TYPES: Record<string, string> = {
+  avif: "image/avif",
+  webp: "image/webp",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  mp4: "video/mp4",
+};
+
+export function offlineContentType(ext: string): string | null {
+  return CONTENT_TYPES[ext.toLowerCase()] ?? null;
+}
+
+export function offlineFilesCacheDir(): string {
+  return join(gatherHome(), "offline-files");
+}
+
+/** One key per file version and preset, so a changed file or a changed quality makes a new copy. */
+export function offlineCopyKey(account: string, relPath: string, version: string, preset: string): string {
+  return createHash("sha1").update(`${account}/${relPath}|${version}|${preset}`).digest("hex");
+}
+
+export interface CachedCopy {
+  key: string;
+  /** `pass`: the original file is the copy and nothing was written but a marker. */
+  kind: "file" | "pass";
+  /** The copy on disk; null for `pass`. */
+  path: string | null;
+  ext: string;
+  contentType: string;
+  size: number;
+  mtimeMs: number;
+}
+
+/** `<key>.<size>.<ext>.pass`: an empty file whose name says everything, so thousands of them load without reading any. */
+function parsePassName(name: string): { key: string; size: number; ext: string } | null {
+  const parts = name.split(".");
+  if (parts.length !== 4 || parts[3] !== "pass") return null;
+  const size = Number(parts[1]);
+  if (!Number.isInteger(size) || size < 0 || offlineContentType(parts[2]!) === null) return null;
+  return { key: parts[0]!, size, ext: parts[2]! };
+}
+
+function parseFileName(name: string): { key: string; ext: string } | null {
+  if (name.includes(".tmp")) return null;
+  const parts = name.split(".");
+  if (parts.length !== 2) return null;
+  return offlineContentType(parts[1]!) === null ? null : { key: parts[0]!, ext: parts[1]!.toLowerCase() };
+}
+
+export class DerivativeCache {
+  private map = new Map<string, CachedCopy>();
+  private loading: Promise<void> | null = null;
+  private diskBytes = 0;
+  revision = 0;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly dirOf: () => string = offlineFilesCacheDir) {}
+
+  dir(): string {
+    return this.dirOf();
+  }
+
+  pathFor(key: string, ext: string): string {
+    return join(/*turbopackIgnore: true*/ this.dir(), `${key}.${ext}`);
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(): void {
+    this.revision += 1;
+    for (const listener of this.listeners) listener();
+  }
+
+  load(): Promise<void> {
+    this.loading ??= this.scan();
+    return this.loading;
+  }
+
+  /** Forgets what was read, so the next `load` looks at the folder again. For tests and a changed library folder. */
+  reset(): void {
+    this.map = new Map();
+    this.loading = null;
+    this.diskBytes = 0;
+    this.changed();
+  }
+
+  private async scan(): Promise<void> {
+    const dir = this.dir();
+    const names = await readdir(/*turbopackIgnore: true*/ dir).catch(() => []);
+    const map = new Map<string, CachedCopy>();
+    let bytes = 0;
+    await Promise.all(
+      names.map(async (name) => {
+        const full = join(/*turbopackIgnore: true*/ dir, name);
+        if (name.includes(".tmp")) {
+          // Nothing is running yet, so a temporary file is the leftover of an interrupted copy.
+          await rm(full, { force: true }).catch(() => {});
+          return;
+        }
+        const pass = parsePassName(name);
+        if (pass) {
+          map.set(pass.key, { key: pass.key, kind: "pass", path: null, ext: pass.ext, contentType: offlineContentType(pass.ext)!, size: pass.size, mtimeMs: 0 });
+          return;
+        }
+        const file = parseFileName(name);
+        if (!file) return;
+        const info = await stat(full).catch(() => null);
+        if (!info?.isFile() || info.size === 0) return;
+        map.set(file.key, { key: file.key, kind: "file", path: full, ext: file.ext, contentType: offlineContentType(file.ext)!, size: info.size, mtimeMs: info.mtimeMs });
+        bytes += info.size;
+      }),
+    );
+    this.map = map;
+    this.diskBytes = bytes;
+    this.changed();
+  }
+
+  get(key: string): CachedCopy | undefined {
+    return this.map.get(key);
+  }
+
+  /** Bytes the copies take on this PC. Files served as they are cost nothing here. */
+  get bytes(): number {
+    return this.diskBytes;
+  }
+
+  get count(): number {
+    return this.map.size;
+  }
+
+  keys(): IterableIterator<string> {
+    return this.map.keys();
+  }
+
+  async writeBytes(key: string, ext: string, bytes: Buffer): Promise<CachedCopy> {
+    const target = this.pathFor(key, ext);
+    const temp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    await this.ensureDir();
+    try {
+      await writeFile(temp, bytes);
+      await rename(temp, target);
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => {});
+      throw error;
+    }
+    return this.recordFile(key, ext);
+  }
+
+  /** The file is already at `pathFor(key, ext)`, written by something else. */
+  async recordFile(key: string, ext: string): Promise<CachedCopy> {
+    const path = this.pathFor(key, ext);
+    const info = await stat(path);
+    this.drop(key);
+    const entry: CachedCopy = { key, kind: "file", path, ext, contentType: offlineContentType(ext)!, size: info.size, mtimeMs: info.mtimeMs };
+    this.map.set(key, entry);
+    this.diskBytes += info.size;
+    this.changed();
+    return entry;
+  }
+
+  async recordPass(key: string, size: number, ext: string): Promise<CachedCopy> {
+    await this.ensureDir();
+    await writeFile(join(/*turbopackIgnore: true*/ this.dir(), `${key}.${size}.${ext}.pass`), "");
+    this.drop(key);
+    const entry: CachedCopy = { key, kind: "pass", path: null, ext, contentType: offlineContentType(ext)!, size, mtimeMs: Date.now() };
+    this.map.set(key, entry);
+    this.changed();
+    return entry;
+  }
+
+  private async ensureDir(): Promise<void> {
+    await mkdir(this.dir(), { recursive: true });
+  }
+
+  private drop(key: string): void {
+    const previous = this.map.get(key);
+    if (previous?.kind === "file") this.diskBytes -= previous.size;
+    this.map.delete(key);
+  }
+
+  async remove(key: string): Promise<void> {
+    const entry = this.map.get(key);
+    if (!entry) return;
+    this.drop(key);
+    const target = entry.kind === "file" ? entry.path! : join(/*turbopackIgnore: true*/ this.dir(), `${key}.${entry.size}.${entry.ext}.pass`);
+    await rm(target, { force: true }).catch(() => {});
+    this.changed();
+  }
+
+  /**
+   * Removes every copy outside `keep`, oldest first, until the copies on disk fit `limitBytes`.
+   * What is kept is never touched: the plan already fits the budget.
+   */
+  async prune(limitBytes: number, keep: ReadonlySet<string>): Promise<number> {
+    let removed = 0;
+    const loose = [...this.map.values()].filter((entry) => !keep.has(entry.key)).sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const entry of loose) {
+      if (entry.kind === "file" && this.diskBytes <= limitBytes) continue;
+      await this.remove(entry.key);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /** Removes everything, for a changed quality or a switched-off feature. */
+  async clear(): Promise<void> {
+    for (const key of [...this.map.keys()]) await this.remove(key);
+  }
+}
+
+interface CacheHolder {
+  cache: DerivativeCache;
+}
+
+const CACHE_KEY = Symbol.for("gather.offline.cache");
+
+export function getDerivativeCache(): DerivativeCache {
+  const holder = globalThis as unknown as Record<symbol, CacheHolder | undefined>;
+  return (holder[CACHE_KEY] ??= { cache: new DerivativeCache() }).cache;
+}

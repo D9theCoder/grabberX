@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
-import type { OfflineEncoderStatus, OfflineEstimate, OfflineSettings } from "@/lib/offline";
+import type { OfflineEngineStatus, OfflineSettings } from "@/lib/offline";
 import type { ActionResult } from "@/lib/spec";
 import {
   renameDevice,
@@ -19,9 +19,7 @@ import {
   getMobileStatus,
 } from "@/server/mobile/service";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
-import { getOfflineEncoderStatus } from "@/server/offline/encoder";
-import { getOfflineEstimate, invalidateOfflineSettingsView } from "@/server/offline/index";
-import { handleOfflineSettingsChanged } from "@/server/offline/preloader";
+import { getOfflineEngine, notifyOfflineSettingsChanged } from "@/server/offline/engine";
 import { saveOfflineSettings } from "@/server/offline/settings";
 
 const hoursInput = z.union([z.literal(0), z.literal(1), z.literal(8)]);
@@ -128,8 +126,7 @@ export async function setDeviceFavoritePermissionAction(
 
 export interface OfflineSettingsSaveResult {
   settings: OfflineSettings;
-  estimate: OfflineEstimate;
-  encoderStatus: OfflineEncoderStatus;
+  status: OfflineEngineStatus;
 }
 
 export async function saveOfflineSettingsAction(
@@ -141,15 +138,21 @@ export async function saveOfflineSettingsAction(
   }
   try {
     const settings = await saveOfflineSettings(parsed.data);
-    invalidateOfflineSettingsView();
-    await handleOfflineSettingsChanged();
-    const [estimate, encoderStatus] = await Promise.all([
-      getOfflineEstimate(settings),
-      getOfflineEncoderStatus(settings.video.encoder),
-    ]);
+    notifyOfflineSettingsChanged();
+    const status = await getOfflineEngine().status();
     revalidatePath("/settings");
-    return { ok: true, data: { settings, estimate, encoderStatus } };
+    return { ok: true, data: { settings, status } };
   } catch (error) {
     return failure(error, "Offline settings couldn't be saved.");
+  }
+}
+
+/** The Settings page asks this every few seconds while it is open, to show what the PC is preparing. */
+export async function offlineStatusAction(): Promise<OfflineEngineStatus | null> {
+  try {
+    return await getOfflineEngine().status();
+  } catch (error) {
+    console.error("grabberX: could not read the offline status.", error);
+    return null;
   }
 }

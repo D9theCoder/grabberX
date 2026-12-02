@@ -154,7 +154,7 @@ export function OfflineGallery() {
         <p className="m-0 text-body text-ink-2">
           {isOffline
             ? "Check that grabberX is open on your PC with Mobile gallery turned on, and that this phone is on the same network."
-            : "Nothing is saved on this phone yet. Turn on Offline on phone in PC Settings, then tap Sync for offline in the Library."}
+            : "Nothing is saved on this phone yet. Turn on Offline on phone in PC Settings, then open the Library with your PC on. This phone saves it by itself."}
         </p>
         <div className="pt-1">
           <Button variant="primary" className="min-h-11" onClick={reconnect}>

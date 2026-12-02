@@ -67,11 +67,16 @@ describe("classifyRoute", () => {
     expect(classifyRoute("GET", "/m/api/offline/index")).toBe("offline-index");
     expect(classifyRoute("HEAD", "/m/api/offline/index")).toBe("offline-index");
     expect(classifyRoute("GET", "/m/api/offline/index?since=abc")).toBe("offline-index");
+    expect(classifyRoute("GET", "/m/api/offline/plan")).toBe("offline-plan");
+    expect(classifyRoute("HEAD", "/m/api/offline/plan")).toBe("offline-plan");
+    expect(classifyRoute("GET", "/m/api/offline/plan?since=4&epoch=abc")).toBe("offline-plan");
     expect(classifyRoute("GET", "/m/api/offline/thumb?account=a&path=Image%2F1.jpg")).toBe("offline-thumb");
     expect(classifyRoute("HEAD", "/m/api/offline/thumb?account=a&path=Image%2F1.jpg")).toBe("offline-thumb");
     expect(classifyRoute("GET", "/m/api/offline/file?account=a&path=Image%2F1.jpg&v=1")).toBe("offline-file");
     expect(classifyRoute("HEAD", "/m/api/offline/file?account=a&path=Image%2F1.jpg&v=1")).toBe("offline-file");
     expect(classifyRoute("POST", "/m/api/offline/index")).toBe("blocked");
+    expect(classifyRoute("POST", "/m/api/offline/plan")).toBe("blocked");
+    expect(classifyRoute("DELETE", "/m/api/offline/plan")).toBe("blocked");
     expect(classifyRoute("POST", "/m/api/offline/thumb")).toBe("blocked");
     expect(classifyRoute("POST", "/m/api/offline/file")).toBe("blocked");
     expect(classifyRoute("DELETE", "/m/api/offline/file")).toBe("blocked");
@@ -246,13 +251,15 @@ describe("the running gateway", () => {
     expect((await get("/m/api/downloads", { method: "POST", headers: { cookie: "gather_m=good" }, body: "{}" })).status).toBe(404);
     expect((await get("/m/api/downloads/stop", { method: "POST", headers: { cookie: "gather_m=good" }, body: "{}" })).status).toBe(404);
     expect((await get("/m/api/offline/index", { headers: { cookie: "gather_m=good" } })).status).toBe(404);
+    expect((await get("/m/api/offline/plan", { headers: { cookie: "gather_m=good" } })).status).toBe(404);
     expect((await get("/m/api/offline/thumb?account=a&path=b.jpg", { headers: { cookie: "gather_m=good" } })).status).toBe(404);
     expect((await get("/m/api/offline/file?account=a&path=b.jpg", { headers: { cookie: "gather_m=good" } })).status).toBe(404);
   });
 
-  it("requires a valid session on offline index, thumb, and file hooks", async () => {
+  it("requires a valid session on offline index, plan, thumb, and file hooks", async () => {
     const upstreamPort = (upstream.address() as AddressInfo).port;
     let indexHits = 0;
+    let planHits = 0;
     let thumbHits = 0;
     let fileHits = 0;
     const offlineGw = await startGateway({
@@ -262,6 +269,11 @@ describe("the running gateway", () => {
       authorize: (token) => token === "good",
       onOfflineIndex: (_req, res) => {
         indexHits += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      },
+      onOfflinePlan: (_req, res) => {
+        planHits += 1;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
       },
@@ -279,16 +291,20 @@ describe("the running gateway", () => {
     try {
       const u = (p: string) => `http://127.0.0.1:${offlineGw.port}${p}`;
       expect((await fetch(u("/m/api/offline/index"))).status).toBe(401);
+      expect((await fetch(u("/m/api/offline/plan"))).status).toBe(401);
       expect((await fetch(u("/m/api/offline/thumb?account=a&path=1.jpg"))).status).toBe(401);
       expect((await fetch(u("/m/api/offline/file?account=a&path=1.jpg"))).status).toBe(401);
       expect(indexHits).toBe(0);
+      expect(planHits).toBe(0);
       expect(thumbHits).toBe(0);
       expect(fileHits).toBe(0);
 
       expect((await fetch(u("/m/api/offline/index"), { headers: { cookie: "gather_m=good" } })).status).toBe(200);
+      expect((await fetch(u("/m/api/offline/plan"), { headers: { cookie: "gather_m=good" } })).status).toBe(200);
       expect((await fetch(u("/m/api/offline/thumb?account=a&path=1.jpg"), { headers: { cookie: "gather_m=good" } })).status).toBe(200);
       expect((await fetch(u("/m/api/offline/file?account=a&path=1.jpg"), { headers: { cookie: "gather_m=good" } })).status).toBe(200);
       expect(indexHits).toBe(1);
+      expect(planHits).toBe(1);
       expect(thumbHits).toBe(1);
       expect(fileHits).toBe(1);
     } finally {

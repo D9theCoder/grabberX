@@ -1,110 +1,70 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ForgetButton } from "@/components/mobile/forget-button";
 import {
-  backgroundDownloadFinished,
-  checkBackgroundDownload,
+  clearOfflineData,
+  nudgeOfflineSync,
   offlineSyncState,
+  pauseOfflineSync,
+  resumeOfflineSync,
   serverOfflineSyncState,
-  setOfflineSyncNote,
   startOfflineSync,
-  stopOfflineSync,
   subscribeOfflineSync,
 } from "@/components/mobile/offline-sync-store";
 import { useBackLayer } from "@/components/mobile/phone/use-back-layer";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/use-now";
 import { formatBytes, formatCount, formatRelative } from "@/lib/format";
-import { BACKGROUND_DONE_MESSAGE } from "@/lib/offline-background";
-import { getOfflineDb, wipeOfflineStorage } from "@/lib/offline-db";
-import type { OfflineSyncMeta } from "@/lib/offline-db";
-import { AUTO_SYNC_THROTTLE_MS, getStorageUsage, PENDING_RESYNC_MS, shouldAutoSync } from "@/lib/offline-sync";
+import { describePhoneSync } from "@/lib/offline-status";
+import { getStorageUsage } from "@/lib/offline-sync";
 import type { StorageUsage } from "@/lib/offline-sync";
 
 function useSyncState() {
   return useSyncExternalStore(subscribeOfflineSync, offlineSyncState, serverOfflineSyncState);
 }
 
-/** Syncs on opening the library, whether or not the offline sheet is ever opened. */
+/** Starts the sync, and keeps it going, from whichever phone screen opens first. */
 export function useOfflineAutoSync(): void {
-  const triedRef = useRef(false);
-
   useEffect(() => {
-    if (triedRef.current) return;
-    triedRef.current = true;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    void getOfflineDb()
-      .getMeta()
-      .catch(() => null)
-      .then((stored) => {
-        void checkBackgroundDownload(stored?.fileBackground ?? 0);
-        const waiting = Boolean(stored?.filePending || stored?.fileBackground);
-        if (shouldAutoSync(Date.now(), waiting ? PENDING_RESYNC_MS : AUTO_SYNC_THROTTLE_MS)) {
-          startOfflineSync(true);
-        }
-      });
-  }, []);
-
-  useEffect(() => {
-    const container = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
-    if (!container) return;
-    const onMessage = (event: MessageEvent<{ type?: string; ok?: boolean }>) => {
-      if (event.data?.type === BACKGROUND_DONE_MESSAGE) backgroundDownloadFinished(event.data.ok === true);
-    };
-    container.addEventListener("message", onMessage);
-    container.startMessages();
-    return () => container.removeEventListener("message", onMessage);
+    startOfflineSync();
   }, []);
 }
 
 export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClose: () => void }) {
   const now = useNow(true, 30_000) || initialNow;
-  const [meta, setMeta] = useState<OfflineSyncMeta | null>(null);
+  const sync = useSyncState();
   const [storage, setStorage] = useState<StorageUsage | null>(null);
   const [clearing, setClearing] = useState(false);
-  const { syncing, progress, note, disabledOnPc, background, finished } = useSyncState();
   useBackLayer(true, onClose);
 
-  const refresh = useCallback(async () => {
-    const [storedMeta, usage] = await Promise.all([
-      getOfflineDb()
-        .getMeta()
-        .catch(() => null),
-      getStorageUsage(),
-    ]);
-    setMeta(storedMeta);
-    setStorage(usage);
-  }, []);
-
+  const savedCopies = sync.copies.done;
   useEffect(() => {
-    void refresh();
-  }, [refresh, finished]);
+    let cancelled = false;
+    void getStorageUsage().then((usage) => {
+      if (!cancelled) setStorage(usage);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedCopies, sync.phase]);
 
   async function clear() {
-    if (clearing || syncing) return;
+    if (clearing) return;
     setClearing(true);
     try {
-      // Also drops a background download, so the sheet stops saying one is running.
-      await stopOfflineSync();
-      await wipeOfflineStorage();
-      setMeta(null);
-      setOfflineSyncNote("Offline data cleared from this phone.");
-      await refresh();
+      await clearOfflineData();
     } finally {
       setClearing(false);
     }
   }
 
-  const stored = meta && meta.lastSyncedAt > 0 && meta.enabled ? meta : null;
-  const bar =
-    syncing && progress?.phase === "thumbs" && progress.total > 0
-      ? { label: "Saving thumbnails", done: progress.done, total: progress.total }
-      : syncing && progress?.phase === "files" && progress.filesTotal > 0
-        ? { label: "Saving copies", done: progress.filesCached, total: progress.filesTotal }
-        : null;
-  const percent = bar ? Math.min(100, Math.round((bar.done / bar.total) * 100)) : 0;
+  const { headline, detail } = describePhoneSync(sync);
+  const showBar = sync.phase !== "disabled" && sync.phase !== "revoked" && sync.copies.planned > 0;
+  const percent = showBar ? Math.min(100, Math.round((sync.copies.done / sync.copies.planned) * 100)) : 0;
+  const hasData = sync.copies.done > 0 || sync.thumbs.done > 0;
+  const enabled = sync.phase !== "disabled" && sync.phase !== "revoked";
 
   return (
     <>
@@ -123,53 +83,38 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
         </div>
 
         <div className="flex flex-col gap-1.5" role="status" aria-live="polite">
-          {syncing ? (
-            <>
-              <span className="tabular-nums">
-                {bar
-                  ? `${bar.label}, ${formatCount(bar.done)} of ${formatCount(bar.total)}`
-                  : progress?.phase === "pruning"
-                    ? "Updating what is saved…"
-                    : "Checking the library…"}
-              </span>
-              {bar ? (
-                <span
-                  role="progressbar"
-                  aria-label="Offline sync progress"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={percent}
-                  className="block h-1.5 overflow-hidden rounded-sm bg-sunken"
-                >
-                  <span className="block h-full bg-ink" style={{ width: `${percent}%` }} />
-                </span>
-              ) : null}
-              <span className="text-small text-ink-2">You can keep browsing while this runs.</span>
-            </>
-          ) : background > 0 ? (
-            <span>Downloading in the background. You can close grabberX.</span>
-          ) : stored ? null : (
-            <span className="text-ink-2">
-              {disabledOnPc
-                ? "Turned off in PC Settings → Offline on phone."
-                : "Save thumbnails and offline copies to browse while the PC is off."}
+          <span className="tabular-nums">{headline}</span>
+          {showBar ? (
+            <span
+              role="progressbar"
+              aria-label="Offline copies saved"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              className="block h-1.5 overflow-hidden rounded-sm bg-sunken"
+            >
+              <span className="block h-full bg-ink" style={{ width: `${percent}%` }} />
             </span>
-          )}
-          {note ? <span className="text-small text-ink-2">{note}</span> : null}
+          ) : null}
+          {detail ? <span className="text-small text-ink-2">{detail}</span> : null}
+          {sync.background ? <span className="text-small text-ink-2">Android is saving copies in the background. You can close grabberX.</span> : null}
+          {enabled && !sync.ffmpeg ? (
+            <span className="text-small text-ink-2">Videos can&apos;t be prepared: the PC has no video converter.</span>
+          ) : null}
+          {sync.note ? <span className="text-small text-ink-2">{sync.note}</span> : null}
         </div>
 
-        {stored ? (
+        {enabled && hasData ? (
           <div className="flex flex-col text-small text-ink-2 tabular-nums">
             <span>
-              {formatCount(stored.thumbCount)} of {formatCount(stored.totalFiles)} thumbnails, synced{" "}
-              {formatRelative(new Date(stored.lastSyncedAt).toISOString(), new Date(now))}
+              {formatCount(sync.thumbs.done)} of {formatCount(sync.thumbs.total)} thumbnails
+              {sync.lastSyncedAt ? `, checked ${formatRelative(new Date(sync.lastSyncedAt).toISOString(), new Date(now))}` : ""}
             </span>
-            {stored.fileTotal ? (
+            {sync.copies.planned > 0 ? (
               <span>
-                Offline copies: {formatCount(stored.fileCount ?? 0)} of {formatCount(stored.fileTotal)},{" "}
-                {formatBytes(stored.fileBytes ?? 0)}
-                {stored.filePending ? `, ${formatCount(stored.filePending)} not made yet` : ""}
-                {stored.fileFailed ? `, ${formatCount(stored.fileFailed)} can't be converted` : ""}
+                Offline copies: {formatCount(sync.copies.done)} of {formatCount(sync.copies.planned)}, {formatBytes(sync.copies.bytes)}
+                {sync.copies.pending > 0 ? `, ${formatCount(sync.copies.pending)} not made yet` : ""}
+                {sync.copies.failed > 0 ? `, ${formatCount(sync.copies.failed)} can't be converted` : ""}
               </span>
             ) : null}
             {storage ? (
@@ -181,16 +126,23 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
           </div>
         ) : null}
 
-        {syncing || background > 0 ? (
-          <Button variant="secondary" className="min-h-11 flex-none" onClick={() => void stopOfflineSync()}>
-            Stop sync
-          </Button>
-        ) : (
-          <Button variant="secondary" className="min-h-11 flex-none" onClick={() => startOfflineSync()}>
-            Sync for offline
-          </Button>
-        )}
-        {stored ? (
+        {enabled ? (
+          sync.phase === "paused" ? (
+            <Button variant="secondary" className="min-h-11 flex-none" onClick={resumeOfflineSync}>
+              Resume sync
+            </Button>
+          ) : (
+            <div className="flex gap-2">
+              <Button variant="secondary" className="min-h-11 flex-1" onClick={nudgeOfflineSync}>
+                Check now
+              </Button>
+              <Button variant="secondary" className="min-h-11 flex-1" onClick={pauseOfflineSync}>
+                Pause sync
+              </Button>
+            </div>
+          )
+        ) : null}
+        {hasData ? (
           <Link
             href="/m/offline"
             className="inline-flex min-h-11 flex-none items-center justify-center rounded-md border border-line-strong bg-surface text-label font-medium"
@@ -200,10 +152,10 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
         ) : null}
 
         <div className="flex justify-between gap-3 border-t border-line pt-1">
-          {stored ? (
+          {hasData ? (
             <button
               type="button"
-              disabled={syncing || clearing}
+              disabled={clearing}
               onClick={() => void clear()}
               className="min-h-11 text-label font-medium text-ink-2 disabled:text-ink-3"
             >

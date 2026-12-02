@@ -19,6 +19,7 @@ export type RouteClass =
   | "favorites-access"
   | "favorites-set"
   | "offline-index"
+  | "offline-plan"
   | "offline-thumb"
   | "offline-file"
   | "ca"
@@ -70,6 +71,7 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
   if (path === "/m/api/downloads/hint") return "downloads-hint";
   if (path === "/m/api/favorites") return "favorites-access";
   if (path === "/m/api/offline/index") return "offline-index";
+  if (path === "/m/api/offline/plan") return "offline-plan";
   if (path === "/m/api/offline/thumb") return "offline-thumb";
   if (path === "/m/api/offline/file") return "offline-file";
   if (path.startsWith("/m/api/")) return "blocked";
@@ -199,6 +201,7 @@ export interface GatewayHooks {
   onDownloadStart?(req: IncomingMessage, res: ServerResponse): void;
   onDownloadStop?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineIndex?(req: IncomingMessage, res: ServerResponse): void;
+  onOfflinePlan?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineThumb?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineFile?(req: IncomingMessage, res: ServerResponse): void;
   /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
@@ -313,6 +316,14 @@ export function createGatewayHandler(options: GatewayOptions) {
           return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
         }
         return options.onOfflineIndex(req, res);
+      }
+      case "offline-plan": {
+        if (!options.onOfflinePlan) return reply(res, 404, "Not found.\n");
+        const token = readSessionCookie(req.headers.cookie);
+        if (!options.authorize(token, peerOf(req))) {
+          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+        }
+        return options.onOfflinePlan(req, res);
       }
       case "offline-thumb": {
         if (!options.onOfflineThumb) return reply(res, 404, "Not found.\n");

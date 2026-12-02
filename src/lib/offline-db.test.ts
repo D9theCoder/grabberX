@@ -163,8 +163,6 @@ describe("OfflineDb", () => {
         sampleFile({ id: "bob/Video/3_1.mp4", account: "bob", folder: "Video", filename: "3_1.mp4", kind: "video" }),
       ],
       totalFiles: 3,
-      phoneBudgetBytes: 2000 * 1024 * 1024,
-      imagePreset: "img-webp-2048-512k-q80",
     };
 
     const meta1 = await db.applySyncResponse(fullResponse, 1700000000000, 2);
@@ -173,8 +171,6 @@ describe("OfflineDb", () => {
       totalFiles: 3,
       thumbCount: 2,
       enabled: true,
-      phoneBudgetBytes: 2000 * 1024 * 1024,
-      imagePreset: "img-webp-2048-512k-q80",
     });
 
     const accounts = await db.listAccounts();
@@ -197,7 +193,6 @@ describe("OfflineDb", () => {
         files: [sampleFile({ id: "alice/Image/4_1.jpg", filename: "4_1.jpg" })],
         removed: ["alice/Image/1_1.jpg"],
         totalFiles: 3,
-        phoneBudgetBytes: 2000 * 1024 * 1024,
       },
       1700000300000,
       3,
@@ -213,5 +208,77 @@ describe("OfflineDb", () => {
     expect(await db.getMeta()).toBeNull();
     expect(await db.listAccounts()).toEqual([]);
     expect(await db.listFiles()).toEqual([]);
+  });
+
+  const response = (over: Partial<OfflineIndexResponse> = {}): OfflineIndexResponse => ({
+    ok: true,
+    enabled: true,
+    version: "v1",
+    generatedAt: "2026-11-23T00:00:00.000Z",
+    incremental: false,
+    accounts: [],
+    files: [sampleFile()],
+    totalFiles: 1,
+    ...over,
+  });
+
+  it("keeps the saved copies as records of their own, apart from the file listing", async () => {
+    const db = new OfflineDb(createFakeIdbFactory(), "test-offline-copies");
+    expect(await db.listCopies()).toEqual([]);
+
+    const first = { id: "alice/Image/1_1.jpg", url: "/m/api/offline/file?path=1", v: "3e8-3e8", kind: "image" as const, preset: "img-v2-high", bytes: 400 };
+    const second = { id: "alice/Video/2_1.mp4", url: "/m/api/offline/file?path=2", v: "9-9", kind: "video" as const, preset: "vid-v2-high", bytes: 9000 };
+    await db.putCopies([first, second]);
+    await db.putCopies([]);
+    expect((await db.listCopies()).map((copy) => copy.id).sort()).toEqual([first.id, second.id]);
+
+    await db.putCopies([{ ...first, bytes: 380 }]);
+    expect((await db.listCopies()).find((copy) => copy.id === first.id)?.bytes).toBe(380);
+
+    await db.applySyncResponse(response({ files: [], totalFiles: 0 }), 1);
+    expect(await db.listCopies()).toHaveLength(2);
+
+    await db.deleteCopies([first.id]);
+    await db.deleteCopies([]);
+    expect((await db.listCopies()).map((copy) => copy.id)).toEqual([second.id]);
+
+    await db.clear();
+    expect(await db.listCopies()).toEqual([]);
+  });
+
+  it("changes part of the sync record without losing the rest, and does nothing before the first sync", async () => {
+    const db = new OfflineDb(createFakeIdbFactory(), "test-offline-meta");
+    expect(await db.patchMeta({ fileCount: 5 })).toBeNull();
+    expect(await db.getMeta()).toBeNull();
+
+    await db.applySyncResponse(response(), 100, 4);
+    const patched = await db.patchMeta({ fileCount: 7, fileBytes: 1234, imagePreset: "img-v2-high", lastSyncedAt: 200 });
+    expect(patched).toMatchObject({ indexVersion: "v1", thumbCount: 4, fileCount: 7, fileBytes: 1234, imagePreset: "img-v2-high", lastSyncedAt: 200 });
+    expect(await db.getMeta()).toEqual(patched);
+  });
+
+  it("carries the copy counts and presets over a listing refresh, so the screen does not flash empty", async () => {
+    const db = new OfflineDb(createFakeIdbFactory(), "test-offline-carry");
+    await db.applySyncResponse(response(), 100, 1);
+    await db.patchMeta({ fileTotal: 10, fileCount: 6, fileBytes: 600, filePending: 3, fileFailed: 1, imagePreset: "img-v2-high", videoPreset: "vid-v2-high" });
+
+    const refreshed = await db.applySyncResponse(response({ version: "v2", incremental: true, files: [], removed: [] }), 300);
+    expect(refreshed).toMatchObject({
+      indexVersion: "v2",
+      thumbCount: 1,
+      fileTotal: 10,
+      fileCount: 6,
+      fileBytes: 600,
+      filePending: 3,
+      fileFailed: 1,
+      imagePreset: "img-v2-high",
+      videoPreset: "vid-v2-high",
+    });
+  });
+
+  it("records that the PC switched the feature off", async () => {
+    const db = new OfflineDb(createFakeIdbFactory(), "test-offline-off");
+    const meta = await db.applySyncResponse(response({ enabled: false, files: [], totalFiles: 0 }), 5);
+    expect(meta.enabled).toBe(false);
   });
 });

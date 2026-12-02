@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { startOfflineSync } from "@/components/mobile/offline-sync-store";
 import { Button } from "@/components/ui/button";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -52,6 +53,9 @@ export function MobilePwa() {
     } catch {
       // Storage can throw in restricted browser modes; ignore.
     }
+
+    // Offline sync runs from every phone screen, not only the library, and keeps going while the app stays open.
+    if (window.location.pathname !== "/m/pair" && window.location.pathname !== "/m/offline") startOfflineSync();
 
     if ("serviceWorker" in window.navigator && window.isSecureContext) {
       void window.navigator.serviceWorker

@@ -506,20 +506,22 @@ A second switch, **Can change favorites** (off by default), lets that phone add 
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
 
-**Offline on phone.** Controls whether paired phones can sync an offline copy of the library (`Allow offline sync on paired
-phones`, off by default), with a live server-computed storage estimate (`About 1.2 GB for 840 images and 32 videos`) and
-video encoder status (`Using NVIDIA GPU (h264_nvenc)` or `ffmpeg not found — videos can't be saved offline`). Grouped into:
+**Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
+off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is
+online, so nothing here needs to be pressed again. While it is on, a status box says in one sentence what the PC is doing
+(`412 of 840 files ready (1.1 GB).`, then `Preparing the rest, about 20 min to go.`, or why it is paused: a running
+download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`) and shows the video converter
+(`Video converter: <name>`). The converter ships with grabberX, so the only warning, **Videos can't be prepared**, means a
+damaged install and tells the user to reinstall. Grouped into:
+- **Quality:** `Offline copy quality`, `Very high` (default; photos up to 3072 px, videos up to 1080p), `Balanced` (2560 px,
+  1080p) or `Compact` (1920 px, 720p), with one line saying what it means. Pictures and videos that are already small are
+  kept exactly as they are.
 - **What to save:** `All accounts` or `Selected` account checkboxes, `Files per account` (`All`, `50 newest`, `200 newest`,
-  `500 newest`, or custom count), `Include images`, and `Include videos`.
-- **Image copies:** `Save full-size offline image copies`, `Max image size` (`1280 px`, `2048 px`, `2560 px`, `Original`),
-  `Image format` (`WebP`, `JPEG`), `Target max size (KB)`, and `Starting quality`.
-- **Video copies:** `Save playable offline video copies`, `Max video height` (`360p`–`1080p`), `Video audio` (`Keep audio` /
-  `No audio`), `Audio bitrate` (`64`/`96`/`128 kbps`), `Video encoder` (`Auto` / `GPU` / `CPU`), `Video bitrate (kbps)`, and
-  `CPU threads`.
-- **Limits and behaviour:** `Phone storage limit (MB)`, `PC cache limit (MB)`, `Only prepare while plugged in`, and
-  `Prepare copies in the background`.
+  `500 newest`, or a custom count), `Include images` and `Include videos`.
+- **Limits and behaviour:** `Phone storage limit (MB)` (the phone keeps the newest files that fit), `PC cache limit (MB)`
+  (shows what the prepared copies take now) and `Only prepare while plugged in`.
 
-The hint notes that anything cached on the phone is visible to anyone who can unlock it.
+The hint notes that anything saved on the phone is visible to anyone who can unlock it.
 
 ### 8.1 Mobile screens (`/m`, `/m/download`, `/m/share`, `/m/offline`)
 
@@ -550,17 +552,20 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   Press the star on a photo or video to keep it here."
 - **Who may change favorites.** Settings → Mobile gallery has **Can change favorites** per phone, off by default.
   While it is off the star and the select bar's Favorite are disabled and the list is read-only.
-- **Offline on this phone** (a bottom sheet over the Library). Last sync, thumbnail and copy counts ("Offline copies:
-  412 of 840, 1.1 GB, 30 not made yet, 2 can't be converted"), storage used, **Sync for offline** or **Stop sync**
-  with a progress bar, **Open offline view**, **Clear offline data** and **Forget this phone**.
-- **What a sync does.** It saves the index and thumbnails, then only the copies the PC has already made. It never
-  waits for one. Asking tells the PC to make the rest; the sheet says how many are still to be made, and why if that
-  is paused (battery, or a running download), and the next sync picks them up: on
-  **Sync for offline**, or when the Library is opened again at least a minute later. A file
-  the PC cannot convert is counted and not asked for again. It keeps going while you move between phone screens.
-- **Background download.** On Android Chrome, 25 or more ready copies are handed to Background Fetch (up to 1,000 at a
-  time): "Saving n more in the background. You can close grabberX." The next batch starts when the app is open.
-  Cancelling from the system notification discards that batch. Elsewhere the page downloads them itself.
+- **Offline on this phone** (a bottom sheet over the Library). One plain sentence about the sync (`Saving offline copies,
+  412 of 840.`, `All 840 offline copies are saved (1.1 GB).`, `Waiting for the PC to prepare 30 more copies.`, `Can't reach
+  your PC.`, `Waiting for a connection.`, `This phone is out of storage.`, `Sync is paused.`) with a second line for the
+  reason or the time left, a progress bar, thumbnail and copy counts (`Offline copies: 412 of 840, 1.1 GB, 30 not made yet,
+  2 can't be converted`), storage used, **Check now**, **Pause sync** (**Resume sync** while paused), **Open offline
+  view**, **Clear offline data** and **Forget this phone**. There is no sync button: the phone syncs by itself.
+- **What a sync does.** It runs from the moment any phone page opens and keeps running. It saves the index and the
+  thumbnails, then the copies the PC has finished, newest first, and looks again soon after, so copies finished later are
+  collected without anyone asking. Losing the connection or the PC makes it wait and say so, and it carries on by itself;
+  it never stops at the first batch. A file the PC cannot convert is counted and not asked for again. A removed phone
+  wipes its offline data. **Clear offline data** leaves sync paused until **Resume sync**.
+- **Background download.** On Android Chrome the remaining ready copies are handed to Background Fetch when the app leaves
+  the screen: "Android is saving copies in the background. You can close grabberX." The service worker keeps going while
+  copies are ready; the page takes over if Android's downloads stall. Elsewhere the page downloads them itself.
 - **Offline view (`/m/offline`).** The same Library, Account, viewer and Favorites screens, read from the phone,
   without the Download tab. A banner says "Offline, last synced <time>" with **Try again** (or "Offline copy" with
   **Live library**). The viewer shows the saved copy ("Saved offline copy"), else the thumbnail with a note.

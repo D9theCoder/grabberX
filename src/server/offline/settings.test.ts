@@ -1,24 +1,22 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  DEFAULT_OFFLINE_IMAGE_SETTINGS,
+  compareOfflineNewestFirst,
   DEFAULT_OFFLINE_SETTINGS,
-  DEFAULT_OFFLINE_VIDEO_SETTINGS,
-  estimateDerivativeBytes,
-  imagePresetId,
+  estimateOfflineBytes,
   isAccountIncluded,
   isKindIncluded,
+  OFFLINE_QUALITIES,
+  OFFLINE_QUALITY_SPECS,
   offlineFileId,
   offlineFileUrl,
+  offlinePresetId,
   offlineSettingsPatchSchema,
   offlineSettingsSchema,
   offlineThumbUrl,
-  selectLayer3FilesWithinBudget,
-  videoPresetId,
 } from "@/lib/offline";
-import type { OfflineIndexFile } from "@/lib/offline";
 import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
 
 let sandbox = "";
@@ -36,203 +34,156 @@ afterAll(async () => {
   if (sandbox) await rm(sandbox, { recursive: true, force: true });
 });
 
-describe("offline settings schema & helpers", () => {
-  it("provides safe defaults (disabled by default)", () => {
+describe("offline settings schema", () => {
+  it("is off by default and starts at the highest quality", () => {
     const parsed = offlineSettingsSchema.parse({});
     expect(parsed).toEqual(DEFAULT_OFFLINE_SETTINGS);
-    expect(parsed.enabled).toBe(false);
-    expect(parsed.accounts).toBe("all");
-    expect(parsed.includeImages).toBe(true);
-    expect(parsed.includeVideos).toBe(true);
-    expect(parsed.selection).toBe("all");
-    expect(parsed.newestCount).toBe(200);
-    expect(parsed.image).toEqual(DEFAULT_OFFLINE_IMAGE_SETTINGS);
-    expect(parsed.video).toEqual(DEFAULT_OFFLINE_VIDEO_SETTINGS);
-    expect(parsed.phoneBudgetMB).toBe(2000);
-    expect(parsed.pcCacheMB).toBe(10000);
-    expect(parsed.onlyWhenPluggedIn).toBe(true);
-    expect(parsed.prepareInBackground).toBe(false);
+    expect(parsed).toMatchObject({ enabled: false, quality: "high", accounts: "all", phoneBudgetMB: 2000, onlyWhenPluggedIn: true });
   });
 
-  it("rejects unknown or out-of-range fields in strict patch schema", () => {
-    expect(offlineSettingsPatchSchema.safeParse({ enabled: true }).success).toBe(true);
-    expect(offlineSettingsPatchSchema.safeParse({ image: { maxKB: 256, format: "jpeg" } }).success).toBe(true);
-    expect(offlineSettingsPatchSchema.safeParse({ video: { enabled: true, maxHeight: 480, audio: "drop" } }).success).toBe(true);
-
-    expect(offlineSettingsPatchSchema.safeParse({ enabled: true, extra: 1 }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ image: { bogus: 1 } }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ image: { maxKB: 64 } }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ image: { maxEdge: 999 } }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ video: { maxHeight: 1440 } }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ video: { bitrateKbps: 100 } }).success).toBe(false);
+  it("rejects values outside the limits", () => {
     expect(offlineSettingsPatchSchema.safeParse({ phoneBudgetMB: 100 }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ accounts: "none" }).success).toBe(false);
-    expect(offlineSettingsPatchSchema.safeParse({ accounts: [""] }).success).toBe(false);
+    expect(offlineSettingsPatchSchema.safeParse({ phoneBudgetMB: 60000 }).success).toBe(false);
+    expect(offlineSettingsPatchSchema.safeParse({ newestCount: 0 }).success).toBe(false);
+    expect(offlineSettingsPatchSchema.safeParse({ quality: "ultra" }).success).toBe(false);
   });
 
-  it("filters accounts (case-insensitive) and media kinds", () => {
-    expect(isAccountIncluded({ accounts: "all" }, "alice")).toBe(true);
-    expect(isAccountIncluded({ accounts: ["Alice", "bob"] }, "alice")).toBe(true);
-    expect(isAccountIncluded({ accounts: ["Alice"] }, "charlie")).toBe(false);
-
-    expect(isKindIncluded({ includeImages: true, includeVideos: false }, "image")).toBe(true);
-    expect(isKindIncluded({ includeImages: true, includeVideos: false }, "video")).toBe(false);
-    expect(isKindIncluded({ includeImages: false, includeVideos: true }, "image")).toBe(false);
-    expect(isKindIncluded({ includeImages: false, includeVideos: true }, "video")).toBe(true);
+  it("refuses keys that are not settings, such as the removed per-media options", () => {
+    expect(offlineSettingsPatchSchema.safeParse({ image: { enabled: true } }).success).toBe(false);
+    expect(offlineSettingsPatchSchema.safeParse({ prepareInBackground: true }).success).toBe(false);
   });
 
-  it("changes preset IDs whenever quality settings change", () => {
-    const baseImg = imagePresetId(DEFAULT_OFFLINE_IMAGE_SETTINGS);
-    expect(imagePresetId({ ...DEFAULT_OFFLINE_IMAGE_SETTINGS, maxKB: 256 })).not.toBe(baseImg);
-    expect(imagePresetId({ ...DEFAULT_OFFLINE_IMAGE_SETTINGS, format: "jpeg" })).not.toBe(baseImg);
-    expect(imagePresetId({ ...DEFAULT_OFFLINE_IMAGE_SETTINGS, maxEdge: "original" })).not.toBe(baseImg);
-
-    const baseVid = videoPresetId(DEFAULT_OFFLINE_VIDEO_SETTINGS);
-    expect(videoPresetId({ ...DEFAULT_OFFLINE_VIDEO_SETTINGS, maxHeight: 480 })).not.toBe(baseVid);
-    expect(videoPresetId({ ...DEFAULT_OFFLINE_VIDEO_SETTINGS, audio: "drop" })).not.toBe(baseVid);
-    expect(videoPresetId({ ...DEFAULT_OFFLINE_VIDEO_SETTINGS, bitrateKbps: 2000 })).not.toBe(baseVid);
-  });
-
-  it("selects Layer 3 files newest-first within phoneBudgetBytes", () => {
-    const mk = (num: number, bytes: number): OfflineIndexFile => ({
-      id: `acct/Image/${num}_1.jpg`,
-      account: "acct",
-      folder: "Image",
-      filename: `${num}_1.jpg`,
-      kind: "image",
-      size: bytes * 2,
-      mtime: num * 1000,
-      v: `1-${num}`,
-      offline: { bytes, ready: true, preset: "p1" },
-    });
-    const files = [mk(10, 400), mk(30, 400), mk(20, 400)];
-    const selected = selectLayer3FilesWithinBudget(files, 850);
-    expect(selected.map((f) => f.filename)).toEqual(["30_1.jpg", "20_1.jpg"]);
-  });
-
-  it("estimates derivative bytes sensibly for images and videos", () => {
-    const imgEst = estimateDerivativeBytes(
-      { kind: "image", size: 4_000_000, width: 4000, height: 3000 },
-      DEFAULT_OFFLINE_SETTINGS,
-    );
-    expect(imgEst).toBeGreaterThan(0);
-    expect(imgEst).toBeLessThanOrEqual(DEFAULT_OFFLINE_SETTINGS.image.maxKB * 1024);
-
-    const vidEst = estimateDerivativeBytes(
-      { kind: "video", size: 50_000_000, duration: 10 },
-      DEFAULT_OFFLINE_SETTINGS,
-    );
-    expect(vidEst).toBeGreaterThan(1_000_000);
-    expect(vidEst).toBeLessThan(3_000_000);
-  });
-
-  it("builds deterministic file IDs and cache URLs for layer 2 and layer 3", () => {
-    expect(offlineFileId("alice", "Image/2025", "100_1.jpg")).toBe("alice/Image/2025/100_1.jpg");
-    expect(offlineFileId("alice", "", "100_1.jpg")).toBe("alice/100_1.jpg");
-    expect(offlineThumbUrl("alice", "Image/2025", "100_1.jpg", "a-b")).toBe(
-      "/m/api/offline/thumb?account=alice&path=Image%2F2025%2F100_1.jpg&v=a-b",
-    );
-    expect(offlineFileUrl("alice", "Video", "200_1.mp4", "c-d")).toBe(
-      "/m/api/offline/file?account=alice&path=Video%2F200_1.mp4&v=c-d",
-    );
+  it("names every quality level, each one stricter about size than the one before", () => {
+    const edges = OFFLINE_QUALITIES.map((quality) => OFFLINE_QUALITY_SPECS[quality].imageMaxEdge);
+    expect(edges).toEqual([...edges].sort((a, b) => b - a));
+    for (const quality of OFFLINE_QUALITIES) {
+      const spec = OFFLINE_QUALITY_SPECS[quality];
+      expect(spec.ssimFloor).toBeGreaterThan(0.9);
+      expect(spec.crf).toBeGreaterThan(18);
+    }
   });
 });
 
-describe("offline settings persistence (.gather/offline.json)", () => {
-  it("returns defaults when file does not exist and persists nested patches atomically", async () => {
+describe("offline settings storage", () => {
+  it("returns the defaults when nothing is saved", async () => {
     expect(await getOfflineSettings()).toEqual(DEFAULT_OFFLINE_SETTINGS);
-
-    const updated = await saveOfflineSettings({
-      enabled: true,
-      accounts: ["alice", "ALICE", "src", "../bad", "bob"],
-      includeVideos: false,
-      selection: "newest",
-      newestCount: 50,
-      image: { maxEdge: 1280, maxKB: 256, format: "jpeg" },
-      video: { enabled: true, maxHeight: 480, audio: "drop" },
-      phoneBudgetMB: 1500,
-      prepareInBackground: true,
-    });
-    expect(updated).toEqual({
-      ...DEFAULT_OFFLINE_SETTINGS,
-      enabled: true,
-      accounts: ["alice", "bob"],
-      includeImages: true,
-      includeVideos: false,
-      selection: "newest",
-      newestCount: 50,
-      image: {
-        ...DEFAULT_OFFLINE_IMAGE_SETTINGS,
-        maxEdge: 1280,
-        maxKB: 256,
-        format: "jpeg",
-      },
-      video: {
-        ...DEFAULT_OFFLINE_VIDEO_SETTINGS,
-        enabled: true,
-        maxHeight: 480,
-        audio: "drop",
-      },
-      phoneBudgetMB: 1500,
-      prepareInBackground: true,
-    });
-    expect(await getOfflineSettings()).toEqual(updated);
   });
 
-  it("migrates legacy Step 1 offline.json files by filling Layer 3 defaults", async () => {
-    const home = process.env.GATHER_HOME!;
+  it("saves a patch on top of what is stored and keeps the rest", async () => {
+    await saveOfflineSettings({ enabled: true, quality: "balanced" });
+    const next = await saveOfflineSettings({ phoneBudgetMB: 4000 });
+    expect(next).toMatchObject({ enabled: true, quality: "balanced", phoneBudgetMB: 4000 });
+    expect(await getOfflineSettings()).toEqual(next);
+  });
+
+  it("drops duplicate and invalid account folder names", async () => {
+    const saved = await saveOfflineSettings({ accounts: ["Alice", "alice", "..", "bob", "con"] });
+    expect(saved.accounts).toEqual(["Alice", "bob"]);
+  });
+
+  it("reads a file written by the first version: valid values stay, old keys are ignored", async () => {
     await writeFile(
-      join(home, "offline.json"),
+      join(process.env.GATHER_HOME!, "offline.json"),
       JSON.stringify({
         version: 1,
         enabled: true,
         accounts: ["alice"],
-        includeImages: true,
         includeVideos: false,
+        selection: "newest",
+        newestCount: 50,
+        image: { enabled: true, maxEdge: 1280, maxKB: 300, format: "jpeg", quality: 60 },
+        video: { enabled: true, maxHeight: 480, bitrateKbps: 800 },
+        prepareInBackground: true,
+        phoneBudgetMB: 1500,
       }),
     );
-    const loaded = await getOfflineSettings();
-    expect(loaded).toEqual({
-      ...DEFAULT_OFFLINE_SETTINGS,
+    const settings = await getOfflineSettings();
+    expect(settings).toMatchObject({
+      version: 2,
       enabled: true,
       accounts: ["alice"],
-      includeImages: true,
       includeVideos: false,
+      selection: "newest",
+      newestCount: 50,
+      phoneBudgetMB: 1500,
+      quality: "high",
     });
+    expect(settings).not.toHaveProperty("image");
+    expect(settings).not.toHaveProperty("prepareInBackground");
   });
 
-  it("salvages valid top-level and nested fields if offline.json has corrupted values", async () => {
-    const home = process.env.GATHER_HOME!;
+  it("keeps the valid values when one is out of range, instead of resetting everything", async () => {
     await writeFile(
-      join(home, "offline.json"),
-      JSON.stringify({
-        version: 1,
-        enabled: true,
-        accounts: 12345,
-        includeImages: false,
-        includeVideos: true,
-        image: { maxEdge: 1280, maxKB: "bad", format: "jpeg" },
-        video: { enabled: true, maxHeight: 9999, bitrateKbps: 1800 },
-        phoneBudgetMB: -5,
-      }),
+      join(process.env.GATHER_HOME!, "offline.json"),
+      JSON.stringify({ enabled: true, quality: "compact", phoneBudgetMB: 5, newestCount: 120 }),
     );
-    const loaded = await getOfflineSettings();
-    expect(loaded).toEqual({
-      ...DEFAULT_OFFLINE_SETTINGS,
-      enabled: true,
-      accounts: "all",
-      includeImages: false,
-      includeVideos: true,
-      image: {
-        ...DEFAULT_OFFLINE_IMAGE_SETTINGS,
-        maxEdge: 1280,
-        format: "jpeg",
-      },
-      video: {
-        ...DEFAULT_OFFLINE_VIDEO_SETTINGS,
-        enabled: true,
-        bitrateKbps: 1800,
-      },
+    expect(await getOfflineSettings()).toMatchObject({ enabled: true, quality: "compact", newestCount: 120, phoneBudgetMB: 2000 });
+  });
+
+  it("falls back to defaults for a file that is not JSON, and writes valid JSON on save", async () => {
+    await writeFile(join(process.env.GATHER_HOME!, "offline.json"), "{not json");
+    expect(await getOfflineSettings()).toEqual(DEFAULT_OFFLINE_SETTINGS);
+    await saveOfflineSettings({ enabled: true });
+    expect(JSON.parse(await readFile(join(process.env.GATHER_HOME!, "offline.json"), "utf8"))).toMatchObject({ version: 2, enabled: true });
+  });
+
+  it("rejects an invalid patch with a readable message", async () => {
+    await expect(saveOfflineSettings({ phoneBudgetMB: 1 })).rejects.toThrow("Use at least 500 MB.");
+  });
+});
+
+describe("offline helpers", () => {
+  it("matches accounts case-insensitively and kinds by their toggle", () => {
+    expect(isAccountIncluded({ accounts: "all" }, "x")).toBe(true);
+    expect(isAccountIncluded({ accounts: ["Alice"] }, "alice")).toBe(true);
+    expect(isAccountIncluded({ accounts: ["Alice"] }, "bob")).toBe(false);
+    expect(isKindIncluded({ includeImages: true, includeVideos: false }, "image")).toBe(true);
+    expect(isKindIncluded({ includeImages: true, includeVideos: false }, "video")).toBe(false);
+  });
+
+  it("builds ids, preset ids and the URLs the service worker also builds", () => {
+    expect(offlineFileId("a", "Image/2025", "1.png")).toBe("a/Image/2025/1.png");
+    expect(offlineFileId("a", "", "1.png")).toBe("a/1.png");
+    expect(offlinePresetId("image", "high")).toBe("img-v2-high");
+    expect(offlinePresetId("video", "compact")).toBe("vid-v2-compact");
+    expect(offlineThumbUrl("a", "Image", "1 2.png", "ff-1")).toBe("/m/api/offline/thumb?account=a&path=Image%2F1+2.png&v=ff-1");
+    expect(offlineFileUrl("a", "", "1.png", "ff-1")).toBe("/m/api/offline/file?account=a&path=1.png&v=ff-1");
+  });
+
+  it("orders files newest first by the post id in the name", () => {
+    const files = [
+      { id: "a/9.png", filename: "9.png", mtime: 1 },
+      { id: "a/100.png", filename: "100.png", mtime: 1 },
+      { id: "a/20.png", filename: "20.png", mtime: 1 },
+    ];
+    expect([...files].sort(compareOfflineNewestFirst).map((file) => file.filename)).toEqual(["100.png", "20.png", "9.png"]);
+  });
+
+  describe("estimateOfflineBytes", () => {
+    it("keeps small pictures as they are and shrinks big ones", () => {
+      expect(estimateOfflineBytes({ kind: "image", size: 30_000 }, "high")).toBe(30_000);
+      const big = estimateOfflineBytes({ kind: "image", size: 8_000_000, width: 6000, height: 4000 }, "high");
+      expect(big).toBeLessThan(8_000_000 * 0.45);
+      expect(big).toBeGreaterThan(0);
+      const compact = estimateOfflineBytes({ kind: "image", size: 8_000_000, width: 6000, height: 4000 }, "compact");
+      expect(compact).toBeLessThan(big);
+    });
+
+    it("counts a small video at its full size, because it is kept as it is", () => {
+      const size = 3_000_000;
+      expect(estimateOfflineBytes({ kind: "video", size, width: 720, height: 1280, duration: 20 }, "high")).toBe(size);
+    });
+
+    it("estimates a heavy video well under its size and never above it", () => {
+      const size = 200_000_000;
+      const estimate = estimateOfflineBytes({ kind: "video", size, width: 3840, height: 2160, duration: 80 }, "high");
+      expect(estimate).toBeLessThan(size * 0.4);
+      expect(estimate).toBeGreaterThan(0);
+      expect(estimateOfflineBytes({ kind: "video", size: 1000, width: 3840, height: 2160, duration: 80 }, "high")).toBeLessThanOrEqual(1000);
+    });
+
+    it("halves a video of unknown length rather than guessing a bitrate", () => {
+      expect(estimateOfflineBytes({ kind: "video", size: 10_000 }, "high")).toBe(5_000);
     });
   });
 });

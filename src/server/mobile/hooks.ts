@@ -20,7 +20,7 @@ import {
 import { consumePairingToken } from "@/server/mobile/pairing";
 import { classifyPeer } from "@/server/mobile/network";
 import { mediaKindOf } from "@/components/gallery/types";
-import { isAccountIncluded, isCopyEnabledForKind, isKindIncluded, presetIdForKind } from "@/lib/offline";
+import { isAccountIncluded, isKindIncluded, offlinePresetId } from "@/lib/offline";
 import {
   KIND_TO_MEDIA,
   remoteDownloadRequestSchema,
@@ -36,15 +36,7 @@ import { parseXPostUrl } from "@/lib/x-url";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
 import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
-import {
-  enqueueOfflineDerivative,
-  getCachedOfflineDerivative,
-  getOfflineDerivativeScheduler,
-  offlineDerivativeKey,
-} from "@/server/offline/derivatives";
-import { hasOfflineFailure, loadOfflineFailures } from "@/server/offline/failures";
-import { runOfflineBackgroundPrep } from "@/server/offline/preloader";
-import { getOfflineEncoderStatus } from "@/server/offline/encoder";
+import { getOfflineEngine } from "@/server/offline/engine";
 import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
@@ -433,38 +425,38 @@ async function onOfflineIndex(req: IncomingMessage, res: ServerResponse): Promis
   const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
 
   try {
-    const settings = await getOfflineSettings();
-    let pauseHeader: Record<string, string> = {};
-    if (settings.enabled) {
-      // The phone saves only finished copies, so its sync is what asks the PC to make the others.
-      if (!headOnly && parsedUrl.searchParams.get("prepare") === "1") {
-        void runOfflineBackgroundPrep({ requestedByPhone: true });
-      }
-      const paused = await getOfflineDerivativeScheduler().getPauseReason(settings.onlyWhenPluggedIn);
-      if (paused) pauseHeader = { "x-offline-paused": paused };
-    }
-
     const result = await buildOfflineIndex({ ifNoneMatch, since });
     if (result.notModified) {
-      res.writeHead(304, {
-        ...securityHeaders(),
-        ...pauseHeader,
-        etag: result.etag,
-        "cache-control": "no-cache",
-      });
+      res.writeHead(304, { ...securityHeaders(), etag: result.etag, "cache-control": "no-cache" });
       res.end();
       return;
     }
-    json(
-      res,
-      200,
-      result.payload,
-      { ...pauseHeader, etag: result.etag, "cache-control": "no-cache" },
-      headOnly,
-    );
+    json(res, 200, result.payload, { etag: result.etag, "cache-control": "no-cache" }, headOnly);
   } catch (error) {
     console.error("grabberX: could not build the offline library index.", error);
     json(res, 500, { ok: false, error: "The library index couldn't be read." });
+  }
+}
+
+/** What the phone should keep, newest first, and which copies the PC has made. It only reads; the PC does the work. */
+async function onOfflinePlan(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const token = readSessionCookie(req.headers.cookie);
+  if (!authorizeSession(token, peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  const parsedUrl = new URL(req.url ?? "/m/api/offline/plan", "http://127.0.0.1");
+  const sinceParam = parsedUrl.searchParams.get("since");
+  const since = sinceParam !== null && /^\d{1,12}$/.test(sinceParam) ? Number(sinceParam) : null;
+  const epoch = parsedUrl.searchParams.get("epoch");
+  const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
+
+  try {
+    const settings = await getOfflineSettings();
+    const plan = await getOfflineEngine().getPlan(settings, since, epoch);
+    json(res, 200, plan, {}, headOnly);
+  } catch (error) {
+    console.error("grabberX: could not build the offline plan.", error);
+    json(res, 500, { ok: false, error: "The offline plan couldn't be built." });
   }
 }
 
@@ -520,15 +512,7 @@ async function onOfflineThumb(req: IncomingMessage, res: ServerResponse): Promis
   }
 
   try {
-    const outcome = await getOfflineThumbnail(file.full, kind, file.info, { failFastWhenPaused: true });
-    if (outcome.status === "paused") {
-      return json(
-        res,
-        503,
-        { ok: false, paused: true, error: "Thumbnail generation is paused while a download is running." },
-        { "retry-after": "5" },
-      );
-    }
+    const outcome = await getOfflineThumbnail(file.full, kind, file.info);
     if (outcome.status === "unavailable") {
       return json(
         res,
@@ -557,6 +541,54 @@ async function onOfflineThumb(req: IncomingMessage, res: ServerResponse): Promis
     console.error("grabberX: could not generate an offline thumbnail.", error);
     json(res, 500, { ok: false, error: "That thumbnail couldn't be built." });
   }
+}
+
+interface ServedFile {
+  path: string;
+  size: number;
+  contentType: string;
+}
+
+function serveFileRange(
+  req: IncomingMessage,
+  res: ServerResponse,
+  served: ServedFile,
+  cacheHeaders: Record<string, string>,
+  headOnly: boolean,
+): void {
+  const rawRange = req.headers.range;
+  const rangeHeader = Array.isArray(rawRange) ? rawRange[0] ?? null : rawRange ?? null;
+  const range = parseRange(rangeHeader, served.size);
+  if (range === "unsatisfiable") {
+    res.writeHead(416, { ...securityHeaders(), ...cacheHeaders, "content-range": `bytes */${served.size}` });
+    res.end();
+    return;
+  }
+
+  const start = range?.start ?? 0;
+  const end = range?.end ?? Math.max(0, served.size - 1);
+  const length = served.size === 0 ? 0 : end - start + 1;
+  res.writeHead(range ? 206 : 200, {
+    ...securityHeaders(),
+    ...cacheHeaders,
+    "content-type": served.contentType,
+    "accept-ranges": "bytes",
+    "content-length": String(length),
+    ...(range ? { "content-range": `bytes ${start}-${end}/${served.size}` } : {}),
+  });
+
+  if (headOnly || served.size === 0) {
+    res.end();
+    return;
+  }
+
+  const stream = createReadStream(served.path, { start, end });
+  res.on("close", () => stream.destroy());
+  stream.on("error", () => {
+    if (!res.headersSent) json(res, 500, { ok: false, error: "That offline copy couldn't be read." });
+    else res.destroy();
+  });
+  stream.pipe(res);
 }
 
 async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -590,7 +622,7 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
 
   const kind = mediaKindOf(file.name);
   if (!kind) return json(res, 400, { ok: false, error: "That isn't a media file." });
-  if (!isKindIncluded(offlineSettings, kind) || !isCopyEnabledForKind(offlineSettings, kind)) {
+  if (!isKindIncluded(offlineSettings, kind)) {
     return json(res, 403, { ok: false, error: "Offline copies are turned off for this media type." });
   }
   if (!(await isFileInOfflineSelection(account, relPath, offlineSettings))) {
@@ -598,7 +630,7 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
   }
 
   const fileV = etagOf(file.info).replaceAll('"', "");
-  const preset = presetIdForKind(kind, offlineSettings);
+  const preset = offlinePresetId(kind, offlineSettings.quality);
   const etag = `"${fileV}-${preset}"`;
   const versioned = versionParam === fileV;
   const cacheHeaders = {
@@ -608,73 +640,32 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
   };
 
   try {
-    const cached = await getCachedOfflineDerivative(account, relPath, fileV, kind, offlineSettings);
-    if (!cached) {
-      await loadOfflineFailures();
-      if (hasOfflineFailure(offlineDerivativeKey(account, relPath, fileV, preset))) {
+    const engine = getOfflineEngine();
+    await engine.ready();
+    const ref = { account, path: relPath, v: fileV, kind };
+    const copy = engine.lookup(ref, offlineSettings.quality);
+    if (!copy) {
+      if (engine.isFailed(ref, offlineSettings.quality)) {
+        const noFfmpeg = kind === "video" && engine.ffmpegMissing;
         return json(
           res,
-          422,
-          { ok: false, unavailable: true, error: "The PC couldn't make an offline copy of this file." },
+          noFfmpeg ? 501 : 422,
+          {
+            ok: false,
+            unavailable: true,
+            error: noFfmpeg ? "This PC has no video converter, so videos cannot be prepared for offline use." : "The PC couldn't make an offline copy of this file.",
+          },
           {},
           headOnly,
         );
       }
-
-      const pauseReason = await getOfflineDerivativeScheduler().getPauseReason(offlineSettings.onlyWhenPluggedIn);
-      if (pauseReason === "download") {
-        return json(
-          res,
-          503,
-          { ok: false, paused: true, reason: "download", error: "Offline copy preparation is paused while a download is running." },
-          { "retry-after": "5" },
-          headOnly,
-        );
-      }
-      if (pauseReason === "battery") {
-        return json(
-          res,
-          503,
-          { ok: false, paused: true, reason: "battery", error: "Offline copy preparation is paused while the PC is on battery." },
-          { "retry-after": "30" },
-          headOnly,
-        );
-      }
-
-      if (kind === "video") {
-        const encStatus = await getOfflineEncoderStatus(offlineSettings.video.encoder);
-        if (!encStatus.codec) {
-          return json(
-            res,
-            501,
-            { ok: false, unavailable: true, error: encStatus.label },
-            {},
-            headOnly,
-          );
-        }
-      }
-
-      // Enqueue with priority ahead of background pre-generation and tell the phone to retry shortly.
-      void enqueueOfflineDerivative(
-        {
-          account,
-          relPath,
-          fullPath: file.full,
-          kind,
-          size: file.info.size,
-          mtimeMs: file.info.mtimeMs,
-          v: fileV,
-          settings: offlineSettings,
-        },
-        { priority: true },
-      );
-
-      const retryAfter = kind === "video" ? "5" : "1";
+      // The phone asks for ready copies only, so this is a race with a change on the PC. Make this file next.
+      engine.prioritize(`${account}/${relPath}`);
       return json(
         res,
         202,
-        { ok: false, preparing: true, retryAfter: Number(retryAfter) },
-        { "retry-after": retryAfter },
+        { ok: false, preparing: true, paused: engine.pause(), retryAfter: 5 },
+        { "retry-after": "5" },
         headOnly,
       );
     }
@@ -687,46 +678,12 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
       return;
     }
 
-    const rawRange = req.headers.range;
-    const rangeHeader = Array.isArray(rawRange) ? rawRange[0] ?? null : rawRange ?? null;
-    const range = parseRange(rangeHeader, cached.size);
-    if (range === "unsatisfiable") {
-      res.writeHead(416, {
-        ...securityHeaders(),
-        ...cacheHeaders,
-        "content-range": `bytes */${cached.size}`,
-      });
-      res.end();
-      return;
-    }
-
-    const start = range?.start ?? 0;
-    const end = range?.end ?? Math.max(0, cached.size - 1);
-    const length = cached.size === 0 ? 0 : end - start + 1;
-    res.writeHead(range ? 206 : 200, {
-      ...securityHeaders(),
-      ...cacheHeaders,
-      "content-type": cached.contentType,
-      "accept-ranges": "bytes",
-      "content-length": String(length),
-      ...(range ? { "content-range": `bytes ${start}-${end}/${cached.size}` } : {}),
-    });
-
-    if (headOnly || cached.size === 0) {
-      res.end();
-      return;
-    }
-
-    const stream = createReadStream(cached.path, { start, end });
-    res.on("close", () => stream.destroy());
-    stream.on("error", () => {
-      if (!res.headersSent) {
-        json(res, 500, { ok: false, error: "That offline copy couldn't be read." });
-      } else {
-        res.destroy();
-      }
-    });
-    stream.pipe(res);
+    // A copy of kind "pass" is the original file itself: it was already small and playable, so nothing was written.
+    const served: ServedFile =
+      copy.kind === "pass"
+        ? { path: file.full, size: file.info.size, contentType: copy.contentType }
+        : { path: copy.path!, size: copy.size, contentType: copy.contentType };
+    serveFileRange(req, res, served, cacheHeaders, headOnly);
   } catch (error) {
     console.error("grabberX: could not serve an offline copy.", error);
     json(res, 500, { ok: false, error: "That offline copy couldn't be built." });
@@ -747,6 +704,7 @@ export function createMobileHooks(): GatewayHooks {
     onDownloadStart: (req, res) => void onDownloadStart(req, res),
     onDownloadStop: (req, res) => void onDownloadStop(req, res),
     onOfflineIndex: (req, res) => void onOfflineIndex(req, res),
+    onOfflinePlan: (req, res) => void onOfflinePlan(req, res),
     onOfflineThumb: (req, res) => void onOfflineThumb(req, res),
     onOfflineFile: (req, res) => void onOfflineFile(req, res),
   };

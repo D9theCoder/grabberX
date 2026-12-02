@@ -4,8 +4,7 @@ import { SettingsForm } from "@/components/settings-form";
 import { appVersion } from "@/server/env";
 import { listAccounts } from "@/server/library";
 import { getMobileStatus } from "@/server/mobile/service";
-import { getOfflineEncoderStatus } from "@/server/offline/encoder";
-import { getOfflineEstimate } from "@/server/offline/index";
+import { getOfflineEngine } from "@/server/offline/engine";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { getSettings } from "@/server/store";
 
@@ -18,10 +17,7 @@ export default async function SettingsPage() {
     getOfflineSettings(),
     listAccounts(),
   ]);
-  const [offlineEstimate, encoderStatus] = await Promise.all([
-    getOfflineEstimate(offline),
-    getOfflineEncoderStatus(offline.video.encoder),
-  ]);
+  const offlineStatus = await getOfflineEngine().status();
 
   return (
     <main className="pt-12 pb-16">
@@ -32,8 +28,7 @@ export default async function SettingsPage() {
         offlineSlot={
           <OfflineSettingsForm
             initial={offline}
-            initialEstimate={offlineEstimate}
-            initialEncoderStatus={encoderStatus}
+            initialStatus={offlineStatus}
             availableAccounts={accounts.map((account) => account.folder)}
           />
         }

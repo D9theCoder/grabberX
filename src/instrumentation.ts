@@ -6,21 +6,21 @@ export async function register(): Promise<void> {
     { startScheduler },
     { startThumbWarmer },
     { startMobileIfEnabled },
-    { startOfflinePreloader },
+    { startOfflineEngine },
   ] = await Promise.all([
     import("@/server/shutdown-hook"),
     import("@/server/scheduler"),
     import("@/server/thumb-warmer"),
     import("@/server/mobile/service"),
-    import("@/server/offline/preloader"),
+    import("@/server/offline/engine"),
   ]);
   listenForShutdown();
   // The same Node-only hook starts the automatic updates timer. It does nothing while they are off.
   startScheduler();
   // Builds thumbnails in the background so a gallery opens with them cached.
   startThumbWarmer();
-  // Pre-builds reduced-quality offline copies when the user turned on background prep.
-  startOfflinePreloader();
+  // Makes the offline copies for paired phones whenever "offline sync" is on; idle otherwise.
+  startOfflineEngine();
   // Off unless the user turned on sharing in Settings; then it listens again after a restart.
   void startMobileIfEnabled();
 }

@@ -101,22 +101,27 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - Favorites from a phone are opt-in per device (`canFavorite`, "Can change favorites"): `GET`/`POST
   /m/api/favorites` is the only way a phone writes gallery state. Phone pages read it with `peekAccountMarks` and
   `readOnly: true`, which never write.
-- Offline phone gallery (opt-in via Settings → **Offline on phone**, stored in `.gather/offline.json`, `enabled: false`
-  by default): exposes session-protected read-only `GET /m/api/offline/index` (ETag/`If-None-Match` 304, `?since=`
-  incremental sync, per-account `selection`/`newestCount` filtering, `phoneBudgetBytes`, and per-file `offline: { bytes,
-  ready, preset }`), `GET /m/api/offline/thumb` (320 px WebP thumbnails cached under `.gather/offline-thumbs/`), and
-  `GET`/`HEAD /m/api/offline/file` (Layer 3 reduced-quality image copies via `sharp` and H.264/AAC faststart MP4 copies
-  via `ffmpeg` with NVENC/QSV/AMF → `libx264` auto-detection, cached under `.gather/offline-files/` with `pcCacheMB` LRU
-  eviction, Range support, `202`/`503` + `Retry-After` while preparing or paused). Both schedulers run 1 job at a time at
-  below-normal priority and pause while a `gallery-dl` run is active; Layer 3 also pauses on battery when
-  `onlyWhenPluggedIn` is on and optionally pre-generates newest-first when `prepareInBackground` is on. The phone stores
-  the index in IndexedDB (`gather-m-offline`), thumbnails in `gather-m-offline-thumbs-v1`, and Layer 3 copies newest-first
-  within `phoneBudgetMB` in `gather-m-offline-files-v1` (used first by the `/m/offline` lightbox, including Blob URL video
-  playback). `public/m/sw.js` (`gather-m-shell-v2`) precaches `/m/offline` and its `/_next/static/*` chunks; on `401`
-  (device revoked), the phone wipes all offline storage.
-  A sync takes only `ready` copies and never waits; `?prepare=1` on the index asks the PC to make the rest.
-  Conversions that fail are remembered for 7 days (`.gather/offline-failed.json`) and reported as `noCopy` / `422`.
-  With 25 or more ready copies, Android's Background Fetch downloads them (`src/lib/offline-background.ts`).
+- Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
+  Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
+  - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
+    builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
+    deltas) and fills it in an image lane, a video lane and a thumbnail lane. Videos wait while a `gallery-dl` run is
+    active; both lanes wait on battery when `onlyWhenPluggedIn`. Copies live in `.gather/offline-files/` (`cache.ts`,
+    keys `sha1(account/path|v|preset)`, `pass` markers for files served as they are). Quality is one of `high`/
+    `balanced`/`compact` (`OFFLINE_QUALITY_SPECS`); `images.ts` makes AVIF with a block-SSIM guard, `videos.ts` passes,
+    remuxes or encodes H.264 with ffmpeg. A picture the decoder rejects is failed at once; a video is retried 3 times.
+  - Routes (all session-protected, in `classifyRoute`): `GET /m/api/offline/index` (listing only, ETag + `?since=`),
+    `GET /m/api/offline/plan` (`?since=&epoch=`), `GET /m/api/offline/thumb`, `GET`/`HEAD /m/api/offline/file` (`200`/
+    `206`/`304`/`416`, `202` not ready, `422` gave up, `501` no ffmpeg). The index carries no copy state; add one for a
+    phone only through the plan.
+  - Phone: `src/lib/offline-sync.ts` (`OfflineSyncEngine`) starts from `mobile-pwa.tsx` on every phone page except pairing
+    and `/m/offline`, never ends except `stop()` or a revoked phone, and reads what it holds from IndexedDB (`copies`
+    store) and Cache Storage, not from progress. Thumbnails `gather-m-offline-thumbs-v1`, copies
+    `gather-m-offline-files-v2`, shell `gather-m-shell-v3` (`public/m/sw.js` must keep the same names; `offline-sw.test.ts`
+    checks it). Change a cache name together with its contents. Pause is in `localStorage` (`gather-m-offline-paused`).
+  - Test the pure pieces and the engines with fakes (`engine.test.ts`, `offline-sync.test.ts`); the real ffmpeg is used by
+    `videos.test.ts` when `build/ffmpeg/ffmpeg.exe` exists. On a real phone, Background Fetch and the worker's chaining
+    are not covered by any test.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Mobile gallery). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Run form's full `JobSpec` for any site, a site account, a link, or a single X
@@ -137,9 +142,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - `gallery-dl` = standalone exe `C:\tools\gallery-dl.exe`, v1.32.19 (bundled Python 3.14). `pip`/`python`
   on PATH is a *different* interpreter (3.11) without gallery-dl installed — do not try to `pip install` it.
 - `yt-dlp` is **not installed** and is not needed: gallery-dl downloads X MP4s natively.
-- `ffmpeg`/`ffprobe` 8.1.1 are on PATH (`C:\ProgramData\chocolatey\bin\`). From source the thumbnail warmer
-  auto-detects `ffmpeg` on PATH to pre-build video posters; the packaged app uses only `GATHER_FFMPEG`, so it never
-  runs an arbitrary PATH binary. It stays optional, and without it the browser captures posters as before.
+- `ffmpeg` ships with the app (`build/ffmpeg/ffmpeg.exe`, fetched by `npm run fetch:ffmpeg`, gyan.dev 9.1 essentials, GPL,
+  SHA-256 pinned; `resources\ffmpeg` when packaged, passed as `GATHER_FFMPEG`). Offline video copies need it. From source
+  the order is `GATHER_FFMPEG`, `build/ffmpeg`, then PATH (the chocolatey 8.1.1 on this machine); the packaged app uses only
+  `GATHER_FFMPEG`, never PATH. Thumbnail posters still work without it, as before.
 - Auth is always `--cookies-from-browser firefox` (129 cookies, profile `a1b2c3d4.default-release-*`).
   Requires the user to be logged into x.com in Firefox; cookies are read fresh each run.
 - Global config `%APPDATA%\gallery-dl\config.json` sets `base-directory: D:/Photos/p/scrapper/` and

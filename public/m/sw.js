@@ -2,9 +2,13 @@
 // Precaches the static shell, /m/offline HTML, and its /_next/static chunks so /m loads the offline
 // client gallery when the PC is unreachable. API responses are never auto-cached here; explicit offline
 // thumbnail/file caches are managed by the client sync engine under gather-m-offline-*.
-const CACHE_NAME = "gather-m-shell-v2";
+const CACHE_NAME = "gather-m-shell-v3";
 const OFFLINE_SHELL_URL = "/m/offline";
-const FILES_CACHE = "gather-m-offline-files-v1";
+const FILES_CACHE = "gather-m-offline-files-v2";
+// Copies made by earlier versions were lossier and are no longer read.
+const LEGACY_FILES_CACHES = ["gather-m-offline-files-v1"];
+const BACKGROUND_PREFIX = "gather-offline-";
+const BACKGROUND_BATCH = 300;
 const PRECACHE_URLS = ["/manifest.webmanifest", "/m-icons/icon-192.png", "/m-icons/icon-512.png"];
 
 const OFFLINE_HTML = `<!doctype html>
@@ -156,8 +160,10 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            // Remove older shell versions only; preserve explicit offline thumbnail/file caches.
-            .filter((key) => key.startsWith("gather-m-shell-") && key !== CACHE_NAME)
+            // Remove older shell versions and old copy caches; keep the current thumbnail and copy caches.
+            .filter(
+              (key) => (key.startsWith("gather-m-shell-") && key !== CACHE_NAME) || LEGACY_FILES_CACHES.includes(key),
+            )
             .map((key) => caches.delete(key)),
         ),
       )
@@ -180,33 +186,80 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// Moves what a finished Background Fetch downloaded into the files cache. The response is passed on as a stream,
+// so a long video is never held in memory.
 async function storeBackgroundCopies(registration) {
   const records = await registration.matchAll();
   const cache = await caches.open(FILES_CACHE);
+  let stored = 0;
   for (const record of records) {
     try {
       const response = await record.responseReady;
       // A 202 means the PC has to make the copy again; its body is not the copy.
-      if (response.status !== 200) continue;
-      const body = await response.blob();
-      const headers = new Headers(response.headers);
-      headers.set("content-length", String(body.size));
-      await cache.put(record.request, new Response(body, { status: 200, headers }));
+      if (!response || response.status !== 200) continue;
+      await cache.put(record.request, response);
+      stored += 1;
     } catch {
-      // The request failed outright; the next sync asks for it again.
+      // The request failed outright; the app asks for it again.
     }
+  }
+  return stored;
+}
+
+function copyPathOf(entry) {
+  return "/m/api/offline/file?" + new URLSearchParams({ account: entry.account, path: entry.path, v: entry.v }).toString();
+}
+
+// With no page open nothing else can carry on, so a finished batch starts the next one itself: it asks the PC what is
+// ready and not yet saved. It stops when nothing is ready; the app collects the rest the next time it opens.
+async function startNextBackgroundBatch(registration) {
+  const manager = registration.backgroundFetch;
+  if (!manager) return false;
+  try {
+    const res = await fetch("/m/api/offline/plan", { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) return false;
+    const plan = await res.json();
+    if (!plan || !plan.enabled || !Array.isArray(plan.entries)) return false;
+    const cache = await caches.open(FILES_CACHE);
+    const have = new Set((await cache.keys()).map((request) => {
+      const url = new URL(request.url);
+      return url.pathname + url.search;
+    }));
+    const batch = [];
+    let bytes = 0;
+    for (const entry of plan.entries) {
+      if (entry.state !== "ready") continue;
+      const path = copyPathOf(entry);
+      if (have.has(path)) continue;
+      batch.push(path);
+      bytes += entry.bytes || 0;
+      if (batch.length >= BACKGROUND_BATCH) break;
+    }
+    if (batch.length === 0) return false;
+    await manager.fetch(BACKGROUND_PREFIX + Date.now(), batch, {
+      title: "Saving offline copies",
+      icons: [{ src: "/m-icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      downloadTotal: bytes,
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
 async function finishBackgroundCopies(event, ok) {
-  await storeBackgroundCopies(event.registration);
+  const stored = await storeBackgroundCopies(event.registration);
+  // A batch that stored nothing is not followed by another, so a broken download cannot repeat forever.
+  const chained = ok && stored > 0 ? await startNextBackgroundBatch(event.registration) : false;
   try {
-    await event.updateUI({ title: ok ? "Offline copies saved" : "Some offline copies didn't download" });
+    await event.updateUI({
+      title: chained ? "Saving more offline copies" : ok ? "Offline copies saved" : "Some offline copies didn't download",
+    });
   } catch {
     // The notification is already gone.
   }
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  for (const client of windows) client.postMessage({ type: "OFFLINE_BACKGROUND_DONE", ok });
+  for (const client of windows) client.postMessage({ type: "OFFLINE_BACKGROUND_DONE", ok, chained });
 }
 
 self.addEventListener("backgroundfetchsuccess", (event) => event.waitUntil(finishBackgroundCopies(event, true)));

@@ -15,7 +15,7 @@ const CACHE_LIMIT_BYTES = 512 * 1024 * 1024;
 const PRUNE_EVERY = 200;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const PAUSE_POLL_MS = 250;
+const DEFAULT_THUMB_CONCURRENCY = 2;
 
 type Sharp = typeof import("sharp").default;
 let sharpModule: Promise<Sharp | null> | null = null;
@@ -49,82 +49,58 @@ export function isGalleryDlRunActive(): boolean {
   return runQueue.list().some((run) => run.status === "running" || run.status === "stopping");
 }
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Aborted"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Aborted"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 export interface OfflineThumbSchedulerDeps {
-  isDownloadActive?: () => boolean;
-  pollMs?: number;
+  concurrency?: number;
 }
 
 /**
- * Low-impact thumbnail job scheduler:
- * - Strictly 1 job at a time (concurrency = 1)
- * - Deduplicates concurrent callers asking for the same key
- * - Pauses before starting any job while a gallery-dl download run is active
+ * Thumbnail job queue: a few jobs at a time, and callers asking for the same key share one job. A thumbnail is a
+ * small decode at below-normal priority, so it does not wait for a gallery-dl run; waiting is what once made a
+ * phone's sync give up whenever a download was running.
  */
 export class OfflineThumbScheduler {
-  private readonly isDownloadActive: () => boolean;
-  private readonly pollMs: number;
+  private readonly concurrency: number;
   private readonly inFlight = new Map<string, Promise<Buffer | null>>();
-  private tail: Promise<void> = Promise.resolve();
+  private readonly waiting: (() => void)[] = [];
   private runningCount = 0;
 
   constructor(deps: OfflineThumbSchedulerDeps = {}) {
-    this.isDownloadActive = deps.isDownloadActive ?? isGalleryDlRunActive;
-    this.pollMs = deps.pollMs ?? PAUSE_POLL_MS;
+    this.concurrency = Math.max(1, deps.concurrency ?? DEFAULT_THUMB_CONCURRENCY);
   }
 
   get activeJobs(): number {
     return this.runningCount;
   }
 
-  get paused(): boolean {
-    return this.isDownloadActive();
+  private acquire(): Promise<void> {
+    if (this.runningCount < this.concurrency) {
+      this.runningCount += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => this.waiting.push(resolve));
   }
 
-  schedule(key: string, work: () => Promise<Buffer | null>, signal?: AbortSignal): Promise<Buffer | null> {
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.runningCount -= 1;
+  }
+
+  schedule(key: string, work: () => Promise<Buffer | null>): Promise<Buffer | null> {
     const existing = this.inFlight.get(key);
     if (existing) return existing;
-
-    const job = this.tail
-      .catch(() => {})
+    const job = this.acquire()
       .then(async () => {
-        while (this.isDownloadActive()) {
-          await sleep(this.pollMs, signal);
-        }
-        if (signal?.aborted) return null;
-        this.runningCount += 1;
         try {
           return await work();
         } finally {
-          this.runningCount -= 1;
+          this.release();
         }
       })
       .finally(() => {
         this.inFlight.delete(key);
       });
-
     this.inFlight.set(key, job);
-    this.tail = job.then(
-      () => undefined,
-      () => undefined,
-    );
     return job;
   }
 }
@@ -317,14 +293,17 @@ export async function cachedOfflineThumbnail(
   return readFile(cachePath(fullPath, file)).catch(() => null);
 }
 
+/** A stat, not a read: the engine asks this for every file in the library. */
+export async function hasOfflineThumbnail(fullPath: string, file: { size: number; mtimeMs: number }): Promise<boolean> {
+  const info = await stat(cachePath(fullPath, file)).catch(() => null);
+  return info !== null && info.size > 0;
+}
+
 export type OfflineThumbOutcome =
   | { status: "ok"; bytes: Buffer }
-  | { status: "paused" }
   | { status: "unavailable"; fallback: "canvas" | "placeholder" };
 
 export interface GetOfflineThumbOptions {
-  /** If true, returns `{ status: "paused" }` immediately when a download run is active instead of waiting. */
-  failFastWhenPaused?: boolean;
   scheduler?: OfflineThumbScheduler;
   findFfmpegFn?: () => Promise<FfmpegCommand | null>;
   loadSharpFn?: () => Promise<Sharp | null>;
@@ -332,8 +311,7 @@ export interface GetOfflineThumbOptions {
 
 /**
  * Returns a 320 px WebP thumbnail for an image or video, cached under `.gather/offline-thumbs/`.
- * Cache hits return immediately. Cache misses are serialized one at a time, paused while gallery-dl runs,
- * and run ffmpeg at below-normal process priority.
+ * Cache hits return immediately. Cache misses run a couple at a time, and ffmpeg runs at below-normal priority.
  */
 export async function getOfflineThumbnail(
   fullPath: string,
@@ -346,10 +324,6 @@ export async function getOfflineThumbnail(
   if (hit) return { status: "ok", bytes: hit };
 
   const scheduler = options.scheduler ?? getOfflineThumbScheduler();
-  if (options.failFastWhenPaused && scheduler.paused) {
-    return { status: "paused" };
-  }
-
   const getSharp = options.loadSharpFn ?? loadSharp;
   const getFfmpeg = options.findFfmpegFn ?? findFfmpeg;
 

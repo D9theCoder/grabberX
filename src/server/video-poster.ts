@@ -1,13 +1,16 @@
 import "server-only";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { envFfmpeg, isPackaged } from "@/server/env";
 import { savePoster } from "@/server/thumbs";
 
 /**
- * ffmpeg is optional. From source it is looked up on PATH; the packaged app uses only `GATHER_FFMPEG`, so it
- * never runs an arbitrary PATH binary. Without it, the first desktop tile still captures a poster in the
- * browser. The phone never uploads one.
+ * The installer ships ffmpeg and the shell passes it as `GATHER_FFMPEG`; the packaged app uses only that, so it
+ * never runs an arbitrary PATH binary. From source the order is `GATHER_FFMPEG`, the copy `npm run fetch:ffmpeg`
+ * puts in `build/ffmpeg`, then PATH. Without any, the first desktop tile still captures a poster in the browser
+ * and offline video copies are unavailable. The phone never uploads a poster.
  */
 
 const DETECT_TIMEOUT_MS = 5_000;
@@ -17,6 +20,11 @@ const MAX_LOG_BYTES = 64 * 1024;
 const DURATION = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/;
 
 let detected: Promise<string | null> | null = null;
+
+function fetchedFfmpeg(): string | undefined {
+  const path = join(/*turbopackIgnore: true*/ process.cwd(), "build", "ffmpeg", "ffmpeg.exe");
+  return existsSync(/*turbopackIgnore: true*/ path) ? path : undefined;
+}
 
 /** Windows' Chocolatey shim spawns the real ffmpeg, so killing only the shim can leave the decoder running. */
 function killTree(child: ChildProcess): void {
@@ -39,7 +47,7 @@ export function findFfmpeg(): Promise<string | null> {
     detected = Promise.resolve(null);
     return detected;
   }
-  const binary = override ?? "ffmpeg";
+  const binary = override ?? fetchedFfmpeg() ?? "ffmpeg";
   detected = new Promise((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;

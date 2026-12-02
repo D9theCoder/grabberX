@@ -2,8 +2,10 @@ import {
   OFFLINE_DB_NAME,
   OFFLINE_DB_VERSION,
   OFFLINE_FILES_CACHE,
+  OFFLINE_LEGACY_FILES_CACHES,
   OFFLINE_THUMBS_CACHE,
 } from "@/lib/offline";
+import type { MediaKind } from "@/components/gallery/types";
 import { stopBackgroundDownload } from "@/lib/offline-background";
 import type {
   OfflineIndexAccount,
@@ -11,7 +13,8 @@ import type {
   OfflineIndexResponse,
 } from "@/lib/offline";
 
-export const LAST_AUTOSYNC_KEY = "gather-m-last-autosync";
+/** Written by the first version of offline sync; only ever removed. */
+const LEGACY_AUTOSYNC_KEY = "gather-m-last-autosync";
 
 export interface OfflineSyncMeta {
   key: "sync";
@@ -20,15 +23,25 @@ export interface OfflineSyncMeta {
   totalFiles: number;
   thumbCount: number;
   enabled: boolean;
-  phoneBudgetBytes?: number;
+  /** The preset ids the stored copies were made with. A different one from the PC means they are out of date. */
   imagePreset?: string;
   videoPreset?: string;
+  /** Copies the PC plans for this phone, how many are saved, their size, and how many are still to come. */
   fileTotal?: number;
   fileCount?: number;
   fileBytes?: number;
   filePending?: number;
   fileFailed?: number;
-  fileBackground?: number;
+}
+
+/** A copy saved in the files cache. This list, not the cache, is what the sync engine trusts and reports. */
+export interface OfflineCopyRecord {
+  id: string;
+  url: string;
+  v: string;
+  kind: MediaKind;
+  preset: string;
+  bytes: number;
 }
 
 function requestPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -84,6 +97,9 @@ export class OfflineDb {
         }
         if (!db.objectStoreNames.contains("accounts")) {
           db.createObjectStore("accounts", { keyPath: "folder" });
+        }
+        if (!db.objectStoreNames.contains("copies")) {
+          db.createObjectStore("copies", { keyPath: "id" });
         }
         if (!db.objectStoreNames.contains("files")) {
           const filesStore = db.createObjectStore("files", { keyPath: "id" });
@@ -144,6 +160,36 @@ export class OfflineDb {
     return requestPromise(store.getAll() as IDBRequest<OfflineIndexFile[]>);
   }
 
+  async patchMeta(patch: Partial<Omit<OfflineSyncMeta, "key">>): Promise<OfflineSyncMeta | null> {
+    const current = await this.getMeta();
+    if (!current) return null;
+    const next = { ...current, ...patch };
+    await this.setMeta(next);
+    return next;
+  }
+
+  async listCopies(): Promise<OfflineCopyRecord[]> {
+    const db = await this.open();
+    const tx = db.transaction("copies", "readonly");
+    return requestPromise(tx.objectStore("copies").getAll() as IDBRequest<OfflineCopyRecord[]>);
+  }
+
+  async putCopies(records: readonly OfflineCopyRecord[]): Promise<void> {
+    if (records.length === 0) return;
+    const db = await this.open();
+    const tx = db.transaction("copies", "readwrite");
+    for (const record of records) tx.objectStore("copies").put(record);
+    await transactionDone(tx);
+  }
+
+  async deleteCopies(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await this.open();
+    const tx = db.transaction("copies", "readwrite");
+    for (const id of ids) tx.objectStore("copies").delete(id);
+    await transactionDone(tx);
+  }
+
   async applySyncResponse(
     response: OfflineIndexResponse,
     syncedAt: number,
@@ -182,9 +228,8 @@ export class OfflineDb {
       totalFiles: response.totalFiles,
       thumbCount: thumbCount ?? previous?.thumbCount ?? 0,
       enabled: response.enabled,
-      phoneBudgetBytes: response.phoneBudgetBytes,
-      ...(response.imagePreset ? { imagePreset: response.imagePreset } : {}),
-      ...(response.videoPreset ? { videoPreset: response.videoPreset } : {}),
+      ...(previous?.imagePreset ? { imagePreset: previous.imagePreset } : {}),
+      ...(previous?.videoPreset ? { videoPreset: previous.videoPreset } : {}),
       fileTotal: previous?.fileTotal ?? 0,
       fileCount: previous?.fileCount ?? 0,
       fileBytes: previous?.fileBytes ?? 0,
@@ -198,10 +243,11 @@ export class OfflineDb {
 
   async clear(): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction(["meta", "accounts", "files"], "readwrite");
+    const tx = db.transaction(["meta", "accounts", "files", "copies"], "readwrite");
     tx.objectStore("meta").clear();
     tx.objectStore("accounts").clear();
     tx.objectStore("files").clear();
+    tx.objectStore("copies").clear();
     await transactionDone(tx);
   }
 
@@ -220,7 +266,7 @@ export function getOfflineDb(): OfflineDb {
   return sharedDb;
 }
 
-/** Clears IndexedDB and both offline media caches (thumbnails + step-2 full files). */
+/** Clears IndexedDB and the offline media caches (thumbnails and saved copies, including those of older versions). */
 export async function wipeOfflineStorage(db: OfflineDb = getOfflineDb()): Promise<void> {
   // First, so a download finishing now cannot refill what is being cleared.
   await stopBackgroundDownload();
@@ -229,10 +275,11 @@ export async function wipeOfflineStorage(db: OfflineDb = getOfflineDb()): Promis
     await Promise.all([
       caches.delete(OFFLINE_THUMBS_CACHE).catch(() => false),
       caches.delete(OFFLINE_FILES_CACHE).catch(() => false),
+      ...OFFLINE_LEGACY_FILES_CACHES.map((name) => caches.delete(name).catch(() => false)),
     ]);
   }
   try {
-    window.localStorage.removeItem(LAST_AUTOSYNC_KEY);
+    window.localStorage.removeItem(LEGACY_AUTOSYNC_KEY);
   } catch {
     // ignore
   }

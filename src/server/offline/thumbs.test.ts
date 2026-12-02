@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   getOfflineThumbnail,
+  hasOfflineThumbnail,
   offlineFfmpegThumbArgs,
   offlineThumbCacheDir,
   OfflineThumbScheduler,
@@ -55,8 +56,8 @@ describe("offlineFfmpegThumbArgs", () => {
 });
 
 describe("OfflineThumbScheduler", () => {
-  it("runs strictly one job at a time and deduplicates identical keys", async () => {
-    const scheduler = new OfflineThumbScheduler({ isDownloadActive: () => false, pollMs: 10 });
+  it("runs a few jobs at a time and shares the job between callers of the same key", async () => {
+    const scheduler = new OfflineThumbScheduler({ concurrency: 2 });
     let active = 0;
     let maxActive = 0;
     let runs = 0;
@@ -77,7 +78,7 @@ describe("OfflineThumbScheduler", () => {
       scheduler.schedule("k3", makeWork("three")),
     ]);
 
-    expect(maxActive).toBe(1);
+    expect(maxActive).toBe(2);
     expect(runs).toBe(3);
     expect(a1).toEqual(Buffer.from("one"));
     expect(a2).toBe(a1);
@@ -85,30 +86,22 @@ describe("OfflineThumbScheduler", () => {
     expect(c).toEqual(Buffer.from("three"));
   });
 
-  it("pauses while a gallery-dl download run is active and resumes once finished", async () => {
-    let downloadRunning = true;
-    const scheduler = new OfflineThumbScheduler({ isDownloadActive: () => downloadRunning, pollMs: 15 });
-    let started = false;
-
-    const pending = scheduler.schedule("paused-job", async () => {
-      started = true;
-      return Buffer.from("done");
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(started).toBe(false);
-
-    downloadRunning = false;
-    const result = await pending;
-    expect(started).toBe(true);
-    expect(result).toEqual(Buffer.from("done"));
+  it("keeps going after a job fails", async () => {
+    const scheduler = new OfflineThumbScheduler({ concurrency: 1 });
+    await expect(
+      scheduler.schedule("bad", async () => {
+        throw new Error("decode failed");
+      }),
+    ).rejects.toThrow("decode failed");
+    expect(await scheduler.schedule("good", async () => Buffer.from("ok"))).toEqual(Buffer.from("ok"));
+    expect(scheduler.activeJobs).toBe(0);
   });
 });
 
 describe("getOfflineThumbnail", () => {
   it("builds a 320 px WebP thumbnail for images and serves subsequent calls from disk cache", async () => {
     const info = await stat(imagePath);
-    const scheduler = new OfflineThumbScheduler({ isDownloadActive: () => false, pollMs: 10 });
+    const scheduler = new OfflineThumbScheduler();
 
     const first = await getOfflineThumbnail(imagePath, "image", info, { scheduler });
     expect(first.status).toBe("ok");
@@ -119,14 +112,10 @@ describe("getOfflineThumbnail", () => {
     expect(meta.height).toBe(160);
     expect(await readdir(offlineThumbCacheDir())).toHaveLength(1);
 
-    // Even when a download run is active, an already-cached thumbnail serves immediately.
-    const pausedScheduler = new OfflineThumbScheduler({ isDownloadActive: () => true, pollMs: 10 });
-    const cached = await getOfflineThumbnail(imagePath, "image", info, {
-      scheduler: pausedScheduler,
-      failFastWhenPaused: true,
-    });
-    expect(cached.status).toBe("ok");
-    if (cached.status === "ok") expect(cached.bytes).toEqual(first.bytes);
+    const again = await getOfflineThumbnail(imagePath, "image", info, { scheduler });
+    expect(again.status).toBe("ok");
+    if (again.status === "ok") expect(again.bytes).toEqual(first.bytes);
+    expect(await hasOfflineThumbnail(imagePath, info)).toBe(true);
   });
 
   it("runs fake ffmpeg at below-normal priority for videos and caches the result once", async () => {
@@ -136,7 +125,7 @@ describe("getOfflineThumbnail", () => {
     // Give the parent a brief window to lower child priority before the fake exe reads getPriority().
     process.env.FAKE_FFMPEG_DELAY_MS = "40";
 
-    const scheduler = new OfflineThumbScheduler({ isDownloadActive: () => false, pollMs: 10 });
+    const scheduler = new OfflineThumbScheduler();
     const first = await getOfflineThumbnail(videoPath, "video", info, {
       scheduler,
       findFfmpegFn: async () => fakeFfmpeg,
@@ -159,20 +148,10 @@ describe("getOfflineThumbnail", () => {
     }
   });
 
-  it("returns paused when failFastWhenPaused is set during an active run", async () => {
-    const info = await stat(imagePath);
-    const pausedScheduler = new OfflineThumbScheduler({ isDownloadActive: () => true, pollMs: 10 });
-    const result = await getOfflineThumbnail(imagePath, "image", info, {
-      scheduler: pausedScheduler,
-      failFastWhenPaused: true,
-    });
-    expect(result).toEqual({ status: "paused" });
-  });
-
   it("falls back gracefully when ffmpeg / sharp are unavailable", async () => {
     const infoImg = await stat(imagePath);
     const infoVid = await stat(videoPath);
-    const scheduler = new OfflineThumbScheduler({ isDownloadActive: () => false, pollMs: 10 });
+    const scheduler = new OfflineThumbScheduler();
 
     const videoFallback = await getOfflineThumbnail(videoPath, "video", infoVid, {
       scheduler,
