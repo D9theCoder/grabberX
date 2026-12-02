@@ -437,6 +437,28 @@ quick slides and caught scrolls that began with a pause. A drag that reaches the
 Every path is resolved inside the account folder. `..`, absolute paths, reserved folders, other accounts,
 symlinks that leave the folder and non-media extensions are refused.
 
+### 6.7 Motion (desktop and phone)
+
+Apple Photos is the reference: motion follows the finger, carries its velocity, and settles with a small overshoot.
+It stays monochrome. Only `transform`, `opacity` and `clip-path` move; `will-change` is set for the length of a
+flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib/motion.ts`.
+
+| Motion | Behaviour |
+|---|---|
+| Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in and the bars fade and slide 8 px in after the flight. It flies from the tile's cached 480 px thumbnail and hands over to the real file once that is decoded, so nothing flashes. The real tile is hidden for the flight. Videos use their poster. |
+| Close | Esc, Close, Back (Android gesture or button) and swipe down all take one exit: the picture flies to wherever its tile is now, scrolling the tile into view first (its position comes from the layout, so a virtualized tile works). With no tile (reload on `?file=`, a favorite that left the list) it fades with a slight scale. |
+| Drag to dismiss (phone) | The photo follows the finger and shrinks toward 0.8 while the backdrop fades. Past 110 px, or 60 px with a fast flick, the close flight starts from that pose; otherwise it springs back. |
+| Swipe between files (phone) | The settle starts at the release speed (180 to 380 ms). A touch during the settle catches it where it is. Both ends resist progressively (rubber band). The next file crossfades from its thumbnail to the full image. The filmstrip glides. |
+| Zoom | Pinch and drag may pull past 1x, the maximum and the edges, and are eased back on release. A released pan glides. A mouse wheel eases toward its target (120 ms time constant) around the cursor; a trackpad pinch is not smoothed. Double tap or double click is a 250 to 400 ms spring. |
+| Grid reflow | Column or size change, filter, sort, delete, and unfavoriting in Favorites move the tiles from where they were (one FLIP mechanism for both grids). Only drawn tiles move; tiles entering the window fade in. A window resize does not animate. A size or column change keeps the tile in the middle of the window where it was. |
+| Pinch the phone grid | The grid scales live around the fingers; the column count steps at 1.3x or on release past 1.12x, with a haptic tick where supported. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large. |
+| Desktop prev/next | A 200 ms slide with a fade in the direction of travel. Skipped while a key is held or when files go by faster than 220 ms. A slideshow dissolves over 500 ms. |
+| Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
+
+**Reduced motion.** `prefers-reduced-motion` removes every flight, slide and spring. CSS motion is cut by the global
+rule in `globals.css`; scripted motion goes through `animate()` in `src/lib/motion.ts`, which keeps only an opacity
+change (at most 120 ms) and otherwise finishes at once. Opening and closing then crossfade in place.
+
 ## 7. History (`/history`, `/history/[id]`)
 
 - List: `Status`, account, media, started, duration, saved/skipped/failed.

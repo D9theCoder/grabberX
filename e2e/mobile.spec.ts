@@ -232,12 +232,13 @@ test.describe("mobile gallery", () => {
         ],
       });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      const resetZoom = viewer.getByRole("button", { name: "Reset zoom" });
-      await expect(resetZoom).toBeVisible();
+      const photoScale = () => stage.locator('img[alt]:not([alt=""])').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+      await expect.poll(photoScale).toBeGreaterThan(1.1);
       expect(await mobile.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
-      expect(await stage.locator('img[alt]:not([alt=""])').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)).toBeGreaterThan(1.1);
-      await resetZoom.click();
-      await expect(resetZoom).toHaveCount(0);
+      // Nothing is laid over the picture while it is zoomed: no readout and no reset button.
+      await expect(viewer.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
+      await mobile.keyboard.press("0");
+      await expect.poll(photoScale).toBeCloseTo(1, 2);
 
       // A tap hides the bars on a photo and a second tap brings them back.
       await mobile.touchscreen.tap(206, 300);
@@ -371,13 +372,11 @@ test.describe("mobile gallery", () => {
       await expect(mobile.getByRole("menu")).toHaveCount(0);
       await expect(activeClip()).toHaveAttribute("loop", "");
       await mobile.keyboard.press("+");
-      const videoReset = viewer.getByRole("button", { name: "Reset zoom" });
-      await expect(videoReset).toBeVisible();
-      await expect
-        .poll(() => activeClip().evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
-        .toBeGreaterThan(1.4);
-      await videoReset.click();
-      await expect(videoReset).toHaveCount(0);
+      const clipScale = () => activeClip().evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+      await expect.poll(clipScale).toBeGreaterThan(1.4);
+      await expect(viewer.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
+      await mobile.keyboard.press("0");
+      await expect.poll(clipScale).toBeCloseTo(1, 2);
       await viewer.getByRole("button", { name: "Close", exact: true }).click();
       await expect(viewer).toHaveCount(0);
 

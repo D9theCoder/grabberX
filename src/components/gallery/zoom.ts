@@ -1,3 +1,5 @@
+import { rubberBand } from "@/lib/motion";
+
 export interface ZoomView {
   scale: number;
   x: number;
@@ -96,4 +98,52 @@ export function mediaBoundsOf(stage: HTMLElement | null, media: HTMLElement | nu
     mediaWidth: media.clientWidth,
     mediaHeight: media.clientHeight,
   };
+}
+
+const MIN_PINCH_SCALE = 0.3;
+
+/** `pinchZoomAt` without the limits, so a pinch can pull past them and be eased back on release. */
+export function pinchZoomRaw(
+  startView: ZoomView,
+  startDistance: number,
+  startPx: number,
+  startPy: number,
+  currentDistance: number,
+  currentPx: number,
+  currentPy: number,
+): ZoomView {
+  const scale = Math.max(MIN_PINCH_SCALE, startView.scale * (currentDistance / Math.max(1, startDistance)));
+  const ratio = scale / Math.max(MIN_PINCH_SCALE, startView.scale);
+  return {
+    scale,
+    x: currentPx - (startPx - startView.x) * ratio,
+    y: currentPy - (startPy - startView.y) * ratio,
+  };
+}
+
+export function panRaw(view: ZoomView, dx: number, dy: number): ZoomView {
+  return { scale: view.scale, x: view.x + dx, y: view.y + dy };
+}
+
+/** What a raw view looks like while it is held past a limit: the scale and the pan resist like a stretched band. */
+export function rubberView(raw: ZoomView, bounds?: ZoomBounds | null): ZoomView {
+  let scale = raw.scale;
+  if (scale < 1) scale = 1 - rubberBand(1 - scale, 0.5);
+  else if (scale > MAX_ZOOM_SCALE) scale = MAX_ZOOM_SCALE + rubberBand(scale - MAX_ZOOM_SCALE, MAX_ZOOM_SCALE * 0.25);
+  const shown = { scale, x: raw.x, y: raw.y };
+  if (!bounds) return shown;
+  const limit = (media: number, stage: number) => (stage > 0 && media > 0 ? Math.max(0, (media * scale - stage) / 2) : Infinity);
+  const soft = (value: number, max: number, stage: number) => {
+    const excess = Math.abs(value) - max;
+    if (excess <= 0 || !Number.isFinite(max)) return value;
+    return Math.sign(value) * (max + rubberBand(excess, stage * 0.5));
+  };
+  shown.x = soft(raw.x, limit(bounds.mediaWidth, bounds.stageWidth), bounds.stageWidth);
+  shown.y = soft(raw.y, limit(bounds.mediaHeight, bounds.stageHeight), bounds.stageHeight);
+  return shown;
+}
+
+/** Where a released raw view comes to rest: back inside the limits, and fitted when it ended almost at fit. */
+export function restingView(raw: ZoomView, bounds?: ZoomBounds | null, snap = 1.04): ZoomView {
+  return raw.scale <= snap ? FIT_VIEW : clampZoomView(raw, bounds);
 }

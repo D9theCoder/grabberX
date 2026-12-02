@@ -1,18 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { favoriteSections, fileIdOf } from "@/components/gallery/sections";
 import { formatCount } from "@/lib/format";
 import { postKeyOf, ROW_HEIGHT } from "@/lib/gallery";
-import type { FavoriteGroup } from "@/lib/gallery";
+import type { FavoriteGroup, ThumbSize } from "@/lib/gallery";
+
+const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
 
 /** Favorite posts of every account, one section each, with the account gallery's tiles, viewer and menus. */
 export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
   const [viewing, setViewing] = useState(false);
-  const [size] = useThumbSize();
+  const [size, setSize] = useThumbSize();
+  const stepSize = useCallback(
+    (direction: -1 | 1) => setSize(SIZE_ORDER[Math.max(0, Math.min(SIZE_ORDER.length - 1, SIZE_ORDER.indexOf(size) - direction))]!),
+    [size, setSize],
+  );
 
   const favoriteBase = useMemo(
     () =>
@@ -49,6 +55,7 @@ export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
       resume={resume}
       favorites={favorites}
       rowHeight={ROW_HEIGHT[size]}
+      onStepSize={stepSize}
       onFavorite={setFavorite}
       onResume={saveResume}
       onViewingChange={setViewing}

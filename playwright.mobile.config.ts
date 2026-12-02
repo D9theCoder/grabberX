@@ -33,7 +33,7 @@ Object.assign(process.env, {
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "mobile.spec.ts",
+  testMatch: ["mobile.spec.ts", "mobile-motion.spec.ts"],
   timeout: 90_000,
   expect: { timeout: 10_000 },
   workers: 1,

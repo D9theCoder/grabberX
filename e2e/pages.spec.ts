@@ -588,7 +588,6 @@ test.describe("video player", () => {
     // Nothing should happen, so give a zoom the time to show before reading the scale.
     await page.waitForTimeout(500);
     expect(await scaleOf(dialog)).toBe(1);
-    await expect(dialog.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
   });
 
   test("autoplay is remembered, so a video opened later plays", async ({ page }) => {

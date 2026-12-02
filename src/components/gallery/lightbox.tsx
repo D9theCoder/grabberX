@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -15,6 +15,11 @@ import { postInfoOf } from "@/components/gallery/format";
 import { resumePointFor } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
+import { useJustOn } from "@/components/gallery/use-just-on";
+import { useZoom } from "@/components/gallery/use-zoom";
+import type { ZoomPinch } from "@/components/gallery/use-zoom";
+import { useViewerTransition } from "@/components/gallery/viewer-transition";
+import type { HeroTarget } from "@/components/gallery/viewer-transition";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
@@ -41,17 +46,18 @@ import {
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
-import {
-  doubleTapScale,
-  FIT_VIEW,
-  mediaBoundsOf,
-  panZoomView,
-  pinchZoomAt,
-  zoomAt,
-  type ZoomView,
-} from "@/components/gallery/zoom";
+import { animate, DURATION, finishedOf } from "@/lib/motion";
+import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
+
+/** Where the viewer's flight starts and ends. Without a tile it fades. */
+export interface LightboxHero {
+  open: (file: ViewerFile) => HeroTarget | null;
+  /** Scrolls the file's tile into view if it is not, then gives it. */
+  close: (file: ViewerFile) => Promise<HeroTarget | null>;
+}
 
 export interface LightboxProps {
   /** Every file of the grid, in its order. */
@@ -60,7 +66,9 @@ export interface LightboxProps {
   /** Keyed by file id. */
   dimensions: Record<string, [number, number]>;
   onIndexChange: (index: number) => void;
+  /** Called once the viewer has played its exit. */
   onClose: () => void;
+  hero?: LightboxHero;
   onDeleted: (id: string) => void;
   isFavorite: (file: ViewerFile) => boolean;
   onToggleFavorite: (file: ViewerFile) => void;
@@ -76,6 +84,10 @@ const SLIDESHOW_INTERVAL_MS = 4000;
 // A single click on a video plays or pauses it, but only once it is clear the click is not half of a double click.
 const SINGLE_CLICK_MS = 250;
 const RESUME_SAVE_MS = 5000;
+const SLIDE_MS = 200;
+const SLIDE_SHIFT = 48;
+const RAPID_NAV_MS = 220;
+const DISSOLVE_MS = 500;
 
 export function Lightbox({
   files,
@@ -83,6 +95,7 @@ export function Lightbox({
   dimensions,
   onIndexChange,
   onClose,
+  hero,
   onDeleted,
   isFavorite,
   onToggleFavorite,
@@ -102,9 +115,15 @@ export function Lightbox({
   const image = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const opener = useRef<Element | null>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const previousOverflow = useRef("");
+  const exiting = useRef(false);
+  const navigation = useRef({ at: 0, held: false, slideshow: false, index, source: "" });
 
-  const [view, setView] = useState<ZoomView>(FIT_VIEW);
-  const [zoomAnimating, setZoomAnimating] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [ghost, setGhost] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [details, setDetails] = useState<FileDetails | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
@@ -120,7 +139,8 @@ export function Lightbox({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinchStart = useRef<{ distance: number; px: number; py: number; view: ZoomView } | null>(null);
+  const pinchStart = useRef<ZoomPinch | null>(null);
+  const panning = useRef(false);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const [resumed, setResumed] = useState(false);
@@ -141,6 +161,22 @@ export function Lightbox({
     setVideoEl(node);
   }, []);
 
+  const zoom = useZoom({ stage, media: activeMedia, onScale: setScale });
+  const heroRef = useRef(hero);
+  heroRef.current = hero;
+  const transition = useViewerTransition({
+    root: dialog,
+    stage,
+    backdrop,
+    bars: [
+      { ref: header, from: -1 },
+      { ref: strip, from: 1 },
+    ],
+    getOpenTarget: () => (latest.current.current ? (heroRef.current?.open(latest.current.current) ?? null) : null),
+    getCloseTarget: async () => (latest.current.current ? ((await heroRef.current?.close(latest.current.current)) ?? null) : null),
+    ready: size !== null,
+  });
+
   useVideoSettings(videoEl, { speed, volume: prefs.volume, muted: prefs.muted });
   useAutoplay(videoEl, prefs.autoplay);
 
@@ -157,6 +193,7 @@ export function Lightbox({
     opener.current = document.activeElement;
     dialog.current?.focus();
     const previous = document.body.style.overflow;
+    previousOverflow.current = previous;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previous;
@@ -169,13 +206,13 @@ export function Lightbox({
   }, []);
 
   useEffect(() => {
-    setView(FIT_VIEW);
-    setZoomAnimating(false);
+    zoom.discard();
     setSize(null);
     setDetails(null);
     setConfirming(false);
     setStatus("");
     setResumed(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- zoom is stable and only a new file resets
   }, [id]);
 
   // The delete box takes its focused button with it; without this the keyboard shortcuts would die with it.
@@ -188,6 +225,8 @@ export function Lightbox({
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
   const idle = useIdleReveal(immersive);
+  const ghostElement = useRef<HTMLImageElement>(null);
+  const starPop = useJustOn(current ? isFavorite(current) : false);
 
   // Collapsing the chrome takes a focused button with it, and the keyboard shortcuts with that.
   useEffect(() => {
@@ -257,38 +296,23 @@ export function Lightbox({
     }
   }, [files, index]);
 
-  const zoomBy = useCallback(
-    (factor: number, px = 0, py = 0, animate = false) => {
-      setZoomAnimating(animate);
-      setView((current) => zoomAt(current, current.scale * factor, px, py, mediaBoundsOf(stage.current, activeMedia())));
-    },
-    [activeMedia],
-  );
-
-  const resetZoom = useCallback((animate = true) => {
-    setZoomAnimating(animate);
-    setView(FIT_VIEW);
-  }, []);
-
   useEffect(() => {
     const element = stage.current;
     if (!element || !file) return;
     function onWheel(event: WheelEvent) {
       event.preventDefault();
       const rect = element!.getBoundingClientRect();
-      const px = event.clientX - rect.left - rect.width / 2;
-      const py = event.clientY - rect.top - rect.height / 2;
-      zoomBy(Math.exp(-event.deltaY * 0.0015), px, py, false);
+      zoom.wheel(event, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
     }
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [file, zoomBy, id]);
+  }, [file, zoom, id]);
 
   function toggleActualSize(event: { clientX: number; clientY: number }) {
     const element = activeMedia();
     if (!element || !stage.current) return;
-    if (view.scale > 1.01) {
-      resetZoom(true);
+    if (zoom.view().scale > 1.01) {
+      zoom.reset(true);
       return;
     }
     const rect = stage.current.getBoundingClientRect();
@@ -299,8 +323,7 @@ export function Lightbox({
           ? element.naturalWidth
           : 0;
     const target = doubleTapScale(intrinsicWidth, element.clientWidth, 2);
-    setZoomAnimating(true);
-    setView(
+    zoom.animateTo(
       zoomAt(
         FIT_VIEW,
         target,
@@ -339,8 +362,8 @@ export function Lightbox({
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!file) return;
-    setZoomAnimating(false);
+    if (!file || exiting.current) return;
+    zoom.grab();
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size === 1) {
       dragOrigin.current = { x: event.clientX, y: event.clientY };
@@ -350,10 +373,10 @@ export function Lightbox({
       const [a, b] = [...pointers.current.values()];
       const rect = stage.current.getBoundingClientRect();
       pinchStart.current = {
-        distance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
-        px: (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
-        py: (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
-        view,
+        startDistance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+        startPx: (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
+        startPy: (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
+        startView: zoom.view(),
       };
       dragged.current = true;
     }
@@ -366,26 +389,16 @@ export function Lightbox({
     if (pointers.current.size === 2 && pinchStart.current && stage.current) {
       const [a, b] = [...pointers.current.values()];
       const rect = stage.current.getBoundingClientRect();
-      const distance = Math.hypot(a!.x - b!.x, a!.y - b!.y);
-      const px = (a!.x + b!.x) / 2 - rect.left - rect.width / 2;
-      const py = (a!.y + b!.y) / 2 - rect.top - rect.height / 2;
-      const start = pinchStart.current;
-      setView(
-        pinchZoomAt(
-          start.view,
-          start.distance,
-          start.px,
-          start.py,
-          distance,
-          px,
-          py,
-          mediaBoundsOf(stage.current, activeMedia()),
-        ),
+      zoom.pinch(
+        pinchStart.current,
+        Math.hypot(a!.x - b!.x, a!.y - b!.y),
+        (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
+        (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
       );
       dragged.current = true;
       return;
     }
-    if (view.scale > 1.01) {
+    if (zoom.view().scale > 1.01) {
       const dx = event.clientX - previous.x;
       const dy = event.clientY - previous.y;
       if (dragOrigin.current && Math.hypot(event.clientX - dragOrigin.current.x, event.clientY - dragOrigin.current.y) > 3) {
@@ -394,7 +407,8 @@ export function Lightbox({
           event.currentTarget.setPointerCapture(event.pointerId);
         }
       }
-      setView((current) => panZoomView(current, dx, dy, mediaBoundsOf(stage.current, activeMedia())));
+      panning.current = true;
+      zoom.pan(dx, dy, performance.now());
     }
   }
 
@@ -403,8 +417,13 @@ export function Lightbox({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    const wasPinching = pinchStart.current !== null;
     if (pointers.current.size < 2) pinchStart.current = null;
-    if (pointers.current.size === 0) dragOrigin.current = null;
+    if (pointers.current.size === 0) {
+      dragOrigin.current = null;
+      if (wasPinching || panning.current) zoom.release(performance.now(), !wasPinching);
+      panning.current = false;
+    }
   }
 
   function toggleFullscreen() {
@@ -413,9 +432,12 @@ export function Lightbox({
   }
 
   const go = useCallback(
-    (step: number) => {
+    (step: number, held = false) => {
       const next = index + step;
-      if (next >= 0 && next < files.length) onIndexChange(next);
+      if (next < 0 || next >= files.length) return;
+      navigation.current.held = held;
+      navigation.current.slideshow = false;
+      onIndexChange(next);
     },
     [index, files.length, onIndexChange],
   );
@@ -429,12 +451,68 @@ export function Lightbox({
 
   // Auto-advance during slideshow (paused while zoomed, confirming delete, or viewing a video).
   useEffect(() => {
-    if (!slideshow || confirming || view.scale > 1.01 || file?.kind === "video" || files.length <= 1) return;
+    if (!slideshow || confirming || scale > 1.01 || file?.kind === "video" || files.length <= 1) return;
     const timer = setTimeout(() => {
+      navigation.current.slideshow = true;
       latest.current.onIndexChange((index + 1) % files.length);
     }, SLIDESHOW_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [slideshow, confirming, view.scale, file?.kind, files.length, index]);
+  }, [slideshow, confirming, scale, file?.kind, files.length, index]);
+
+  // A slide between files, skipped while a key is held or when files go by quickly, so browsing stays instant.
+  useLayoutEffect(() => {
+    const state = navigation.current;
+    const previousIndex = state.index;
+    const now = performance.now();
+    const rapid = state.held || now - state.at < RAPID_NAV_MS;
+    const previousSource = state.source;
+    state.index = index;
+    state.at = now;
+    state.source = file && file.kind === "image" ? mediaUrl(account, "", file.path) : "";
+    const element = activeMedia();
+    if (previousIndex === index || !element || exiting.current) return;
+    if (state.slideshow) {
+      if (previousSource) setGhost(previousSource);
+      animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DISSOLVE_MS, easing: "linear" });
+      return;
+    }
+    if (rapid) return;
+    const direction = Math.sign(index - previousIndex) || 1;
+    animate(
+      element,
+      [
+        { opacity: 0, transform: `translate3d(${direction * SLIDE_SHIFT}px, 0, 0)` },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: SLIDE_MS },
+    );
+    // Only a change of file replays it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
+  useEffect(() => {
+    if (!ghost) return;
+    const element = ghostElement.current;
+    if (!element) return;
+    let cancelled = false;
+    void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: DISSOLVE_MS, easing: "linear" })).then(() => {
+      if (!cancelled) setGhost(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ghost]);
+
+  const requestClose = useCallback(async () => {
+    if (exiting.current) return;
+    exiting.current = true;
+    zoom.reset(false);
+    // The page's scrollbar comes back now, so the tile the viewer flies to is where it will stay.
+    document.body.style.overflow = previousOverflow.current;
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    await transition.exit();
+    onClose();
+  }, [transition, onClose, zoom]);
 
   function startOver() {
     const element = video.current;
@@ -447,6 +525,10 @@ export function Lightbox({
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (exiting.current) {
+      event.preventDefault();
+      return;
+    }
     if (immersive) idle.reveal();
     if (event.key === "Tab") {
       const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
@@ -469,7 +551,7 @@ export function Lightbox({
     if (event.key === "Escape") {
       event.preventDefault();
       if (confirming) setConfirming(false);
-      else if (!document.fullscreenElement) onClose();
+      else if (!document.fullscreenElement) void requestClose();
       return;
     }
     if (confirming) return;
@@ -478,10 +560,10 @@ export function Lightbox({
     if (typing) return;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      go(-1);
+      go(-1, event.repeat);
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      go(1);
+      go(1, event.repeat);
     } else if (event.key === "Delete" && file) {
       event.preventDefault();
       setSlideshow(false);
@@ -503,11 +585,11 @@ export function Lightbox({
       const element = video.current;
       if (element) void (element.paused ? element.play() : element.pause());
     } else if ((event.key === "+" || event.key === "=") && file) {
-      zoomBy(1.5, 0, 0, true);
+      zoom.zoomBy(1.5);
     } else if (event.key === "-" && file) {
-      zoomBy(1 / 1.5, 0, 0, true);
+      zoom.zoomBy(1 / 1.5);
     } else if (event.key === "0" && file) {
-      resetZoom(true);
+      zoom.reset(true);
     }
   }
 
@@ -575,11 +657,8 @@ export function Lightbox({
   const postDate = post?.date ?? null;
   const source = mediaUrl(account, "", file.path);
   const recycle = details?.ok ? details.recycle : false;
-  const zoomed = view.scale > 1.01;
-  const mediaStyle = {
-    transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
-    transition: zoomAnimating ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
-  };
+  const zoomed = scale > 1.01;
+  const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
 
   return (
     <div
@@ -591,14 +670,15 @@ export function Lightbox({
       onKeyDown={onKeyDown}
       onPointerMoveCapture={immersive ? idle.reveal : undefined}
       onPointerDownCapture={immersive ? idle.reveal : undefined}
-      className={`fixed inset-0 z-50 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)] ${
+      className={`fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)] ${
         immersive && !idle.visible ? "cursor-none" : ""
       }`}
     >
+      <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
       {immersive ? null : (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
+        <div ref={header} className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            <ToolbarButton label="Close (Esc)" onClick={onClose} className="flex-none">
+            <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
               <CrossIcon />
             </ToolbarButton>
             <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
@@ -617,7 +697,7 @@ export function Lightbox({
               pressed={favorite}
               onClick={() => onToggleFavorite(current)}
             >
-              <StarIcon fill={favorite ? "currentColor" : "none"} />
+              <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
             </ToolbarButton>
             <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
               <DownloadIcon />
@@ -697,6 +777,16 @@ export function Lightbox({
             zoomed ? "cursor-grab active:cursor-grabbing" : file.kind === "image" ? "cursor-zoom-in" : ""
           }`}
         >
+          {ghost ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the file that was just on show, fading out
+            <img
+              ref={ghostElement}
+              src={ghost}
+              alt=""
+              draggable={false}
+              className="pointer-events-none absolute max-h-full max-w-full select-none object-contain"
+            />
+          ) : null}
           {file.kind === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element -- the original file from our own route, shown at full size
             <img
@@ -724,20 +814,6 @@ export function Lightbox({
             </video>
           )}
         </div>
-
-        {zoomed ? (
-          <button
-            type="button"
-            aria-label="Reset zoom"
-            onClick={() => {
-              resetZoom(true);
-              dialog.current?.focus();
-            }}
-            className="absolute right-3 bottom-3 z-10 rounded-full border border-on-stage/30 bg-stage/80 px-3 py-1 text-small text-on-stage tabular-nums backdrop-blur-xs transition-colors duration-120 hover:bg-stage"
-          >
-            {view.scale.toFixed(1)}× · Reset
-          </button>
-        ) : null}
 
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
         <span className="absolute top-1/2 left-2 -translate-y-1/2">
@@ -785,21 +861,25 @@ export function Lightbox({
           </p>
         ) : null}
         {files.length > 1 && !immersive ? (
-          <Filmstrip
-            files={files}
-            index={index}
-            dimensions={dimensions}
-            onPick={(position) => {
-              onIndexChange(position);
-              // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
-              dialog.current?.focus();
-            }}
-          />
+          <div ref={strip} className="flex-none">
+            <Filmstrip
+              files={files}
+              index={index}
+              dimensions={dimensions}
+              onPick={(position) => {
+                navigation.current.held = false;
+                navigation.current.slideshow = false;
+                onIndexChange(position);
+                // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
+                dialog.current?.focus();
+              }}
+            />
+          </div>
         ) : null}
         </div>
 
         {showDetails && !immersive ? (
-          <aside aria-label="Details" className="w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
+          <aside aria-label="Details" className="motion-fade-in w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
             <dl className="m-0 flex flex-col gap-3">
               <Detail
                 term="Posted"
@@ -833,13 +913,13 @@ export function Lightbox({
         ) : null}
 
         {confirming ? (
-          <div className="fixed inset-0 z-10 flex items-center justify-center bg-stage/85 p-4">
+          <div className="motion-fade-in fixed inset-0 z-10 flex items-center justify-center bg-stage/85 p-4">
             <div
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="delete-title"
               aria-describedby="delete-body"
-              className="w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
+              className="motion-slide-up w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
             >
               <h2 id="delete-title" className="m-0 text-title">
                 Delete {file.name}?
@@ -860,6 +940,8 @@ export function Lightbox({
           </div>
         ) : null}
       </div>
+
+      {transition.overlay}
 
       {/* A failed action still has to be readable in fullscreen. */}
       {immersive && !status ? null : (

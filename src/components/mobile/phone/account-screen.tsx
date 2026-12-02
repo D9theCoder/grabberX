@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { accountSections, fileIdOf, tileIds, viewerFiles } from "@/components/gallery/sections";
 import { BackIcon, DownloadIcon, MoreIcon, StarIcon } from "@/components/icons";
 import { startPhoneDownload, zipProblem } from "@/components/mobile/phone/download";
 import { PhoneGrid } from "@/components/mobile/phone/grid";
+import type { PhoneGridHandle } from "@/components/mobile/phone/grid";
 import { COLUMN_CHOICES } from "@/components/mobile/phone/grid-layout";
-import { PC_MEDIA } from "@/components/mobile/phone/media";
+import { PC_MEDIA, pcThumbUrl } from "@/components/mobile/phone/media";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
@@ -20,6 +21,7 @@ import { useViewerPosition } from "@/components/mobile/phone/use-viewer-position
 import { PhoneViewer } from "@/components/mobile/phone/viewer";
 import type { GalleryFilter, GalleryItem, GallerySort } from "@/lib/gallery";
 import { formatBytes, formatCount } from "@/lib/format";
+import { cn } from "@/lib/cn";
 import { siteDef } from "@/lib/sites";
 import type { SiteId } from "@/lib/spec";
 
@@ -99,6 +101,14 @@ export function AccountScreen({
   const files = useMemo(() => viewerFiles(sections), [sections]);
   const tiles = useMemo(() => sections.flatMap((section) => section.tiles), [sections]);
   const viewer = useViewerPosition(files);
+  const gridHandle = useRef<PhoneGridHandle>(null);
+  const hero = useMemo(
+    () => ({
+      open: (file: { tile: number }) => gridHandle.current?.tileTarget(file.tile) ?? null,
+      close: async (file: { tile: number }) => (await gridHandle.current?.revealTile(file.tile)) ?? null,
+    }),
+    [],
+  );
   const idDurations = useMemo(
     () => Object.fromEntries(Object.entries(durations).map(([path, value]) => [fileIdOf(account, path), value])),
     [account, durations],
@@ -139,16 +149,16 @@ export function AccountScreen({
     <main className={selecting ? "pb-[calc(env(safe-area-inset-bottom)+5rem)]" : TAB_BAR_SPACE}>
       <div className={`${PHONE_HEADER} justify-between`}>
         {selecting ? (
-          <>
+          <div key="selecting" className="motion-fade-in flex w-full items-center justify-between">
             <button type="button" className={TEXT_BUTTON} onClick={stopSelecting}>
               Cancel
             </button>
             <button type="button" className={TEXT_BUTTON} onClick={() => setSelected(new Set(files.map((file) => file.id)))}>
               Select all
             </button>
-          </>
+          </div>
         ) : (
-          <>
+          <div key="browsing" className="motion-fade-in flex w-full items-center justify-between">
             {offline ? (
               <button type="button" className={TEXT_BUTTON} onClick={offline.onBack}>
                 {back}
@@ -171,7 +181,7 @@ export function AccountScreen({
                 <MoreIcon className="size-6" strokeWidth={3} />
               </button>
             </span>
-          </>
+          </div>
         )}
       </div>
 
@@ -203,6 +213,7 @@ export function AccountScreen({
           sections={sections}
           columns={columns}
           onColumns={setColumns}
+          handle={gridHandle}
           media={media}
           durations={idDurations}
           favorites={favorites}
@@ -212,51 +223,53 @@ export function AccountScreen({
         />
       )}
 
-      {selecting ? (
-        <div
-          role="toolbar"
-          aria-label="Selection"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-        >
-          {tooBig ? (
-            <p role="alert" className="mt-1 mb-0 text-center text-small text-danger">
-              {tooBig}
-            </p>
-          ) : null}
-          <div className="grid min-h-14 grid-cols-[1fr_auto_1fr] items-center">
-            <button
-              type="button"
-              className={`${TEXT_BUTTON} gap-1.5 justify-self-start`}
-              disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
-              onClick={() => startPhoneDownload(chosenFiles)}
-            >
-              <DownloadIcon className="size-6" />
-              Download
-            </button>
-            <span aria-live="polite" className="text-small font-semibold tabular-nums">
-              {chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
-            </span>
-            <button
-              type="button"
-              className={`${TEXT_BUTTON} gap-1.5 justify-self-end`}
-              disabled={!change || chosenTiles.length === 0}
-              onClick={() => {
-                void change?.(
-                  account,
-                  chosenTiles.map((tile) => tile.post.key),
-                  true,
-                );
-                stopSelecting();
-              }}
-            >
-              <StarIcon className="size-6" />
-              Favorite
-            </button>
-          </div>
+      <div
+        role="toolbar"
+        aria-label="Selection"
+        aria-hidden={!selecting || undefined}
+        inert={!selecting}
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-transform duration-250 ease-out",
+          !selecting && "translate-y-full",
+        )}
+      >
+        {tooBig ? (
+          <p role="alert" className="mt-1 mb-0 text-center text-small text-danger">
+            {tooBig}
+          </p>
+        ) : null}
+        <div className="grid min-h-14 grid-cols-[1fr_auto_1fr] items-center">
+          <button
+            type="button"
+            className={`${TEXT_BUTTON} gap-1.5 justify-self-start`}
+            disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
+            onClick={() => startPhoneDownload(chosenFiles)}
+          >
+            <DownloadIcon className="size-6" />
+            Download
+          </button>
+          <span aria-live="polite" className="text-small font-semibold tabular-nums">
+            {chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
+          </span>
+          <button
+            type="button"
+            className={`${TEXT_BUTTON} gap-1.5 justify-self-end`}
+            disabled={!change || chosenTiles.length === 0}
+            onClick={() => {
+              void change?.(
+                account,
+                chosenTiles.map((tile) => tile.post.key),
+                true,
+              );
+              stopSelecting();
+            }}
+          >
+            <StarIcon className="size-6" />
+            Favorite
+          </button>
         </div>
-      ) : (
-        <PhoneTabs current="library" onSelect={offline?.onTab} />
-      )}
+      </div>
+      <PhoneTabs current="library" onSelect={offline?.onTab} hidden={selecting} />
 
       {menu ? (
         <PhoneMenu
@@ -291,6 +304,10 @@ export function AccountScreen({
           favorites={favorites}
           onIndex={viewer.open}
           onClose={viewer.close}
+          closing={viewer.closing}
+          onExited={viewer.exited}
+          hero={hero}
+          thumbUrl={media === PC_MEDIA ? pcThumbUrl : undefined}
           onDownload={offline ? undefined : (file) => startPhoneDownload([file])}
           onFavorite={change ? (file, on) => void change(file.account, [file.postKey], on) : undefined}
         />

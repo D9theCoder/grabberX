@@ -56,6 +56,46 @@
   --spacing-page-header: 40px;
 
   --shadow-*: initial;
+
+  --duration-fast: 120ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Springs as linear() curves; src/lib/motion.ts samples the same ones for the animations it runs. */
+  --ease-spring-pop: linear(0, 0.068, 0.229, 0.428, 0.625, 0.796, 0.93, 1.023, 1.078, 1.103, 1.106, 1.094, 1.075, 1.053, 1.033, 1.016, 1.003, 0.995, 0.99, 0.989, 0.989, 0.991, 0.993, 0.995, 1);
+  --ease-spring-sheet: linear(0, 0.024, 0.085, 0.166, 0.256, 0.349, 0.44, 0.524, 0.601, 0.669, 0.729, 0.78, 0.824, 0.86, 0.89, 0.915, 0.935, 0.951, 0.963, 0.973, 0.981, 0.987, 0.991, 0.995, 1);
+}
+
+@keyframes gx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes gx-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+@keyframes gx-slide-up {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+@utility motion-fade-in {
+  animation: gx-fade-in var(--duration-fast) linear backwards;
+}
+
+@utility motion-pop-in {
+  animation: gx-pop-in var(--duration-slow) var(--ease-spring-pop) backwards;
+}
+
+@utility motion-slide-up {
+  animation: gx-slide-up var(--duration-base) var(--ease-out) backwards;
 }
 
 @theme inline {

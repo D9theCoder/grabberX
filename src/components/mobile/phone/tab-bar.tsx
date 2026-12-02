@@ -19,14 +19,26 @@ export const TAB_BAR_SPACE = "pb-[calc(env(safe-area-inset-bottom)+4.5rem)]";
  * The offline view passes `onSelect`: the tabs switch what it shows instead of loading a page the PC would
  * have to serve, and Download is left out.
  */
-export function PhoneTabs({ current, onSelect }: { current: PhoneTab; onSelect?: (tab: PhoneTab) => void }) {
+export function PhoneTabs({
+  current,
+  onSelect,
+  hidden = false,
+}: {
+  current: PhoneTab;
+  onSelect?: (tab: PhoneTab) => void;
+  /** Slides the bar off the bottom edge, as while another bar takes its place. */
+  hidden?: boolean;
+}) {
   const tabs = onSelect ? TABS.filter((tab) => tab.id !== "download") : TABS;
   return (
     <nav
       aria-label="Main"
+      aria-hidden={hidden || undefined}
+      inert={hidden}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-paper pb-[env(safe-area-inset-bottom)]",
+        "fixed inset-x-0 bottom-0 z-30 grid border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] transition-transform duration-250 ease-out",
         onSelect ? "grid-cols-2" : "grid-cols-3",
+        hidden && "translate-y-full",
       )}
     >
       {tabs.map(({ id, label, href, Icon }) => {

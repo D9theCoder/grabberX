@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { markSeenAction, recordOpenedAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
@@ -28,11 +28,17 @@ export interface GalleryProps {
   maxZipBytes?: number;
 }
 
+const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
+
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize] = useThumbSize();
+  const stepSize = useCallback(
+    (direction: -1 | 1) => setSize(SIZE_ORDER[Math.max(0, Math.min(SIZE_ORDER.length - 1, SIZE_ORDER.indexOf(size) - direction))]!),
+    [size, setSize],
+  );
   const [viewing, setViewing] = useState(false);
   const [seenHere, setSeenHere] = useState(0);
   const [seenProblem, setSeenProblem] = useState("");
@@ -97,6 +103,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
       resume={resume}
       favorites={favorites}
       rowHeight={ROW_HEIGHT[size]}
+      onStepSize={stepSize}
       onFavorite={setFavorite}
       onResume={saveResume}
       onViewingChange={setViewing}

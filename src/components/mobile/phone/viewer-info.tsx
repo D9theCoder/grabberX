@@ -23,8 +23,7 @@ export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width:
   const date = dateOf(file);
   const url = postInfoOf(file.item.name, file.site)?.url;
   return (
-    <div className="flex flex-col gap-2.5 rounded-t-lg border-t border-line-strong bg-surface px-4 pt-2 pb-3 text-ink [--focus:var(--color-ink)]">
-      <span aria-hidden="true" className="h-1 w-9 self-center rounded-full bg-line-strong" />
+    <div className="flex flex-col gap-2.5 px-4 pb-3">
       <p className="m-0 text-title">
         {date.getDate()} {MONTH_NAMES[date.getMonth()]} {date.getFullYear()}, {timeOf(date)}
       </p>

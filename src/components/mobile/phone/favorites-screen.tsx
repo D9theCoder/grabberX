@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { favoriteSections, fileIdOf, viewerFiles } from "@/components/gallery/sections";
 import type { GridSection } from "@/components/gallery/sections";
 import { startPhoneDownload } from "@/components/mobile/phone/download";
 import { PhoneGrid } from "@/components/mobile/phone/grid";
-import { PC_MEDIA } from "@/components/mobile/phone/media";
+import type { PhoneGridHandle } from "@/components/mobile/phone/grid";
+import { PC_MEDIA, pcThumbUrl } from "@/components/mobile/phone/media";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import type { PhoneTab } from "@/components/mobile/phone/tab-bar";
@@ -36,6 +37,14 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
   const sections = useMemo(() => favoriteSections(groups, favorites), [groups, favorites]);
   const files = useMemo(() => viewerFiles(sections), [sections]);
   const viewer = useViewerPosition(files);
+  const gridHandle = useRef<PhoneGridHandle>(null);
+  const hero = useMemo(
+    () => ({
+      open: (file: { tile: number }) => gridHandle.current?.tileTarget(file.tile) ?? null,
+      close: async (file: { tile: number }) => (await gridHandle.current?.revealTile(file.tile)) ?? null,
+    }),
+    [],
+  );
   const durations = useMemo(
     () =>
       Object.fromEntries(
@@ -93,6 +102,7 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
           headerTop="env(safe-area-inset-top)"
           topInset={0}
           renderHeader={header}
+          handle={gridHandle}
           onOpen={(tile) => viewer.open(files.findIndex((file) => file.tile === tile))}
         />
       )}
@@ -107,6 +117,10 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
           favorites={favorites}
           onIndex={viewer.open}
           onClose={viewer.close}
+          closing={viewer.closing}
+          onExited={viewer.exited}
+          hero={hero}
+          thumbUrl={media === PC_MEDIA ? pcThumbUrl : undefined}
           onDownload={offline ? undefined : (file) => startPhoneDownload([file])}
           onFavorite={change ? (file, on) => void change(file.account, [file.postKey], on) : undefined}
         />

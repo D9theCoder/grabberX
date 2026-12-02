@@ -194,13 +194,15 @@ test("the viewer walks a post's files, keeps its place on reload and has a films
   await expect(dialog).toContainText(`2 of ${FILES}`);
   await page.keyboard.press("i");
   await expect(dialog.getByRole("complementary", { name: "Details" })).toContainText(account);
+  const pictureScale = () =>
+    dialog.locator("[style*='touch-action'] img").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
   await page.keyboard.press("+");
-  await expect(dialog.getByRole("button", { name: "Reset zoom" })).toBeVisible();
-  await expect
-    .poll(() => dialog.locator("[style*='touch-action'] img").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
-    .toBeGreaterThan(1.4);
-  await dialog.getByRole("button", { name: "Reset zoom" }).click();
+  await expect.poll(pictureScale).toBeGreaterThan(1.4);
+  // The zoom has no readout or reset button over the picture; the keyboard, double-click and zooming out all reset it.
   await expect(dialog.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
+  await expect(dialog).not.toContainText(/\d×/);
+  await page.keyboard.press("0");
+  await expect.poll(pictureScale).toBeCloseTo(1, 2);
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

@@ -5,8 +5,12 @@ import {
   doubleTapScale,
   FIT_VIEW,
   MAX_ZOOM_SCALE,
+  panRaw,
   panZoomView,
   pinchZoomAt,
+  pinchZoomRaw,
+  restingView,
+  rubberView,
   zoomAt,
 } from "./zoom";
 
@@ -55,5 +59,29 @@ describe("gallery zoom helpers", () => {
     expect(doubleTapScale(1920, 480)).toBe(4);
     expect(doubleTapScale(400, 400)).toBe(2.5);
     expect(doubleTapScale(0, 400)).toBe(2.5);
+  });
+});
+
+describe("rubber zoom", () => {
+  it("shows a raw pinch below fit and above the maximum as a resisted scale", () => {
+    expect(rubberView({ scale: 0.5, x: 0, y: 0 }, bounds).scale).toBeGreaterThan(0.5);
+    expect(rubberView({ scale: 0.5, x: 0, y: 0 }, bounds).scale).toBeLessThan(1);
+    expect(rubberView({ scale: 20, x: 0, y: 0 }, bounds).scale).toBeGreaterThan(MAX_ZOOM_SCALE);
+    expect(rubberView({ scale: 20, x: 0, y: 0 }, bounds).scale).toBeLessThan(20);
+    expect(rubberView({ scale: 2, x: 0, y: 0 }, bounds)).toEqual({ scale: 2, x: 0, y: 0 });
+  });
+
+  it("lets the pan pass an edge only part of the way", () => {
+    const shown = rubberView({ scale: 2, x: 300, y: 0 }, bounds);
+    expect(shown.x).toBeGreaterThan(200);
+    expect(shown.x).toBeLessThan(300);
+  });
+
+  it("pinches without limits and rests inside them", () => {
+    const raw = pinchZoomRaw(FIT_VIEW, 100, 0, 0, 20, 0, 0);
+    expect(raw.scale).toBeCloseTo(0.3);
+    expect(restingView(raw, bounds)).toEqual(FIT_VIEW);
+    expect(restingView({ scale: 2, x: 500, y: 0 }, bounds)).toEqual({ scale: 2, x: 200, y: 0 });
+    expect(panRaw({ scale: 2, x: 5, y: 5 }, 10, -10)).toEqual({ scale: 2, x: 15, y: -5 });
   });
 });

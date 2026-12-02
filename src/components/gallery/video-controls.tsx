@@ -67,7 +67,7 @@ export function SkipFlash({ flash }: { flash: SkipFlashState | null }) {
         flash.side === "back" ? "left-0" : "right-0",
       )}
     >
-      <span key={flash.id} className="rounded-full bg-stage/70 px-4 py-2 text-label text-on-stage tabular-nums">
+      <span key={flash.id} className="motion-pop-in rounded-full bg-stage/70 px-4 py-2 text-label text-on-stage tabular-nums">
         {flash.side === "back" ? "−" : "+"}
         {flash.seconds}s
       </span>

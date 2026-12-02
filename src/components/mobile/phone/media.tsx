@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
@@ -31,6 +31,7 @@ function PcThumb({ account, item }: { account: string; item: GalleryItem }) {
   const [broken, setBroken] = useState(false);
   const [posterMissing, setPosterMissing] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [instant, setInstant] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
   const source = originalUrl(account, item);
   // 480 is the size the warmer pre-builds; asking for 240 would decode every thumbnail on demand.
@@ -42,11 +43,13 @@ function PcThumb({ account, item }: { account: string; item: GalleryItem }) {
     else setBroken(true);
   }, [item.kind, posterMissing]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const img = imgRef.current;
     if (!img || !img.complete) return;
-    if (img.naturalWidth > 0) setLoaded(true);
-    else handleError();
+    if (img.naturalWidth > 0) {
+      setInstant(true);
+      setLoaded(true);
+    } else handleError();
   }, [imgSrc, handleError]);
 
   // A video with no saved poster yet shows its first frame directly; the phone never posts one back.
@@ -78,7 +81,7 @@ function PcThumb({ account, item }: { account: string; item: GalleryItem }) {
       draggable={false}
       onLoad={() => setLoaded(true)}
       onError={handleError}
-      className={cn("size-full object-cover transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
+      className={cn("size-full object-cover", !instant && "transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
     />
   );
 }
@@ -87,3 +90,8 @@ export const PC_MEDIA: PhoneMedia = {
   Thumb: PcThumb,
   useSource: (file) => ({ src: originalUrl(file.account, file.item), kind: file.item.kind }),
 };
+
+/** The cached 480 px copy of a file on the PC, for the viewer to show while the file itself loads. */
+export function pcThumbUrl(file: ViewerFile): string {
+  return mediaUrl(file.account, "", file.item.path, 480, versionOf(file.item));
+}

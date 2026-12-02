@@ -18,6 +18,7 @@ import type { PostRef } from "@/components/gallery/gallery-state";
 import { centreOf, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@/components/gallery/layout";
 import type { Row } from "@/components/gallery/layout";
 import { Lightbox } from "@/components/gallery/lightbox";
+import type { LightboxHero } from "@/components/gallery/lightbox";
 import { MonthRail } from "@/components/gallery/month-rail";
 import {
   baseName,
@@ -32,6 +33,8 @@ import {
 } from "@/components/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
 import { Thumbnail } from "@/components/gallery/thumbnail";
+import { useFlip } from "@/components/gallery/use-flip";
+import { heroTargetOf, waitForElement } from "@/components/gallery/viewer-transition";
 import { useHoldSelect } from "@/components/gallery/use-hold-select";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
 import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
@@ -39,6 +42,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatCount } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
+import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
+import type { Rect } from "@/lib/motion";
 
 // Matches the `space-1` token. The justified layout needs the number, so it cannot come from a class.
 const GAP = 4;
@@ -61,6 +66,8 @@ export interface MediaGridProps {
   /** Ids of account and post key. */
   favorites: ReadonlySet<string>;
   rowHeight: number;
+  /** Ctrl+wheel and a trackpad pinch over the grid ask for a size one step larger (-1) or smaller (1). */
+  onStepSize?: (direction: -1 | 1) => void;
   onFavorite: (refs: PostRef[], on: boolean) => void;
   onResume: (account: string, path: string, position: number, duration: number) => void;
   onViewingChange: (viewing: boolean) => void;
@@ -113,6 +120,7 @@ export function MediaGrid({
   resume,
   favorites,
   rowHeight,
+  onStepSize,
   onFavorite,
   onResume,
   onViewingChange,
@@ -147,6 +155,8 @@ export function MediaGrid({
   const container = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const wantFocus = useRef(false);
+  const heroArmed = useRef(false);
+  const wheelState = useRef(WHEEL_STEP_START);
   const anchor = useRef<number | null>(null);
   const sweep = useRef<{
     base: ReadonlySet<string>;
@@ -242,6 +252,33 @@ export function MediaGrid({
   }, [updateRange]);
 
   const shown = useMemo(() => shownRowStarts(rows, range.from, range.to), [rows, range]);
+  const drawn = useMemo(() => {
+    const rects = new Map<string, Rect>();
+    const byRow = new Map<number, { id: string; index: number; tile: GridTile; rect: Rect }[]>();
+    for (const row of rows) {
+      if (!shown.has(row.start)) continue;
+      let left = 0;
+      const entries = row.widths.flatMap((tileWidth, offset) => {
+        const index = row.start + offset;
+        const tile = tiles[index];
+        const x = left;
+        left += tileWidth + GAP;
+        if (!tile) return [];
+        const id = fileIdOf(tile.account, tile.post.items[0]!.path);
+        const rect = { left: x, top: row.top, width: tileWidth, height: row.height };
+        rects.set(id, rect);
+        return [{ id, index, tile, rect }];
+      });
+      byRow.set(row.start, entries);
+    }
+    return { rects, byRow };
+  }, [rows, shown, tiles]);
+  useFlip(container, drawn.rects, { resetKey: width, anchorKey: targetHeight });
+
+  const tileElement = useCallback((index: number) => {
+    const button = container.current?.querySelector<HTMLElement>(`button[data-index="${index}"]`);
+    return (button?.closest("[data-tile-id]") as HTMLElement | null) ?? null;
+  }, []);
   const clampedActive = Math.min(active, Math.max(0, tiles.length - 1));
   // One tile takes Tab. While the active one is scrolled out of the DOM, the first one drawn stands in.
   const activeRow = rowOfIndex(rows, clampedActive);
@@ -273,6 +310,7 @@ export function MediaGrid({
 
   const open = useCallback(
     (id: string | null) => {
+      if (id !== null) heroArmed.current = true;
       setOpenId(id);
       if (!urlParam) return;
       const url = new URL(window.location.href);
@@ -728,6 +766,47 @@ export function MediaGrid({
     moveTo(next);
   }
 
+  useEffect(() => {
+    const element = container.current;
+    if (!element || !onStepSize) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const result = wheelStep(wheelState.current, event, performance.now());
+      wheelState.current = result.state;
+      if (result.step !== 0) onStepSize(result.step);
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [onStepSize]);
+
+  const hero = useMemo<LightboxHero>(
+    () => ({
+      open: (file) => {
+        if (!heroArmed.current) return null;
+        const target = heroTargetOf(tileElement(file.tile));
+        if (!target || target.rect.top + target.rect.height < 0 || target.rect.top > window.innerHeight) return null;
+        return target;
+      },
+      close: async (file) => {
+        // The page's scrollbar comes back when the viewer lets go of it, which moves the tiles; let that settle first.
+        await waitForElement(() => null, 2);
+        const row = rowOfIndex(rows, file.tile);
+        const covered = bar.current?.offsetHeight ?? 0;
+        if (row) {
+          const top = gridTop() + row.top;
+          if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
+            window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3), behavior: "instant" });
+          }
+        }
+        return heroTargetOf(await waitForElement(() => tileElement(file.tile)));
+      },
+    }),
+    // gridTop only reads refs; rows is the one thing that changes what a tile's place is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, tileElement],
+  );
+
   function closeViewer() {
     const file = files[openIndex];
     if (file) moveTo(file.tile);
@@ -767,7 +846,7 @@ export function MediaGrid({
             aria-multiselectable={selecting || undefined}
             onKeyDown={onGridKeyDown}
             onContextMenu={onGridMenu}
-            className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none]"
+            className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none] [overflow-anchor:none]"
             style={{ height: layout.height }}
           >
             {blocks.map((block) => (
@@ -780,41 +859,34 @@ export function MediaGrid({
                 </div>
                 {block.rows
                   .filter((row) => shown.has(row.start))
-                  .map((row) => (
-                    <div
-                      key={row.start}
-                      className="absolute left-0 flex"
-                      style={{ top: row.top, gap: GAP, height: row.height }}
-                    >
-                      {tiles.slice(row.start, row.end).map((tile, offset) => {
-                        const index = row.start + offset;
-                        const first = tile.post.items[0]!;
-                        const id = fileIdOf(tile.account, first.path);
-                        const point = resume[id];
-                        return (
-                          <Thumbnail
-                            key={id}
-                            file={first}
-                            account={tile.account}
-                            index={index}
-                            width={row.widths[offset] ?? 0}
-                            height={row.height}
-                            active={index === tabbable}
-                            selecting={selecting}
-                            selected={tileIds(tile).every((file) => selected.has(file))}
-                            count={tile.post.items.length}
-                            duration={durations[id]}
-                            progress={point ? Math.min(1, point.position / point.duration) : undefined}
-                            favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
-                            onPress={onPress}
-                            onActivate={setActive}
-                            onMenu={onTileMenu}
-                            onToggleFavorite={onToggleFavorite}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
+                  .flatMap((row) => drawn.byRow.get(row.start) ?? [])
+                  .map(({ id, index, tile, rect }) => {
+                    const first = tile.post.items[0]!;
+                    const point = resume[id];
+                    return (
+                      <Thumbnail
+                        key={id}
+                        file={first}
+                        account={tile.account}
+                        index={index}
+                        x={rect.left}
+                        y={rect.top}
+                        width={rect.width}
+                        height={rect.height}
+                        active={index === tabbable}
+                        selecting={selecting}
+                        selected={tileIds(tile).every((file) => selected.has(file))}
+                        count={tile.post.items.length}
+                        duration={durations[id]}
+                        progress={point ? Math.min(1, point.position / point.duration) : undefined}
+                        favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
+                        onPress={onPress}
+                        onActivate={setActive}
+                        onMenu={onTileMenu}
+                        onToggleFavorite={onToggleFavorite}
+                      />
+                    );
+                  })}
               </section>
             ))}
             {marquee ? (
@@ -937,6 +1009,7 @@ export function MediaGrid({
           dimensions={dimensions}
           onIndexChange={(position) => open(files[position]?.id ?? null)}
           onClose={closeViewer}
+          hero={hero}
           onDeleted={onDeleted}
           isFavorite={(file) => favorites.has(fileIdOf(file.account, file.postKey))}
           onToggleFavorite={(file) =>

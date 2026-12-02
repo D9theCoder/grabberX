@@ -13,7 +13,7 @@ export default defineConfig({
   testDir: "./e2e",
   // e2e/packaged drives the Electron app and has its own config (playwright.packaged.config.ts); e2e/mobile.spec.ts
   // needs a production build on spare ports (playwright.mobile.config.ts).
-  testIgnore: ["**/packaged/**", "**/mobile.spec.ts"],
+  testIgnore: ["**/packaged/**", "**/mobile.spec.ts", "**/mobile-motion.spec.ts"],
   // A cold Turbopack dev server compiles each route on first request; give that room before failing.
   timeout: 60_000,
   expect: { timeout: 10_000 },
@@ -26,7 +26,21 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Most specs assert state, not motion, so they run with reduced motion to stay fast and deterministic; motion.spec.ts
+  // runs with animations on.
+  projects: [
+    {
+      name: "chromium",
+      testIgnore: ["**/packaged/**", "**/mobile.spec.ts", "**/mobile-motion.spec.ts", "**/motion.spec.ts"],
+      // PW_ANIMATIONS=1 runs the same specs with animations on, to check that nothing depends on motion being off.
+      use: { ...devices["Desktop Chrome"], reducedMotion: process.env.PW_ANIMATIONS ? "no-preference" : "reduce" },
+    },
+    {
+      name: "motion",
+      testMatch: "**/motion.spec.ts",
+      use: { ...devices["Desktop Chrome"], reducedMotion: "no-preference" },
+    },
+  ],
   webServer: externalBaseURL
     ? undefined
     : {

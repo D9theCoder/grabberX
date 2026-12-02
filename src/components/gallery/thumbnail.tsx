@@ -1,9 +1,11 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
+import { fileIdOf } from "@/components/gallery/sections";
 import { formatDuration } from "@/components/gallery/format";
+import { useJustOn } from "@/components/gallery/use-just-on";
 import type { MediaFile } from "@/components/gallery/types";
 import { cn } from "@/lib/cn";
 import type { GalleryItem } from "@/lib/gallery";
@@ -12,6 +14,9 @@ export interface ThumbnailProps {
   file: GalleryItem;
   account: string;
   index: number;
+  /** The tile's box in the grid, from its corner. */
+  x: number;
+  y: number;
   width: number;
   height: number;
   /** The one tile in the grid that takes Tab. */
@@ -113,6 +118,8 @@ export const Thumbnail = memo(function Thumbnail({
   file,
   account,
   index,
+  x,
+  y,
   width,
   height,
   active,
@@ -129,8 +136,10 @@ export const Thumbnail = memo(function Thumbnail({
 }: ThumbnailProps) {
   const [fallback, setFallback] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [instant, setInstant] = useState(false);
   const [seconds, setSeconds] = useState<number | null>(duration ?? null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const starPop = useJustOn(favorite);
   const source = mediaUrl(account, "", file.path);
   const thumb = mediaUrl(account, "", file.path, 480, versionOf(file));
   const imgSrc = file.kind === "image" && fallback ? source : thumb;
@@ -139,15 +148,22 @@ export const Thumbnail = memo(function Thumbnail({
     if (duration !== undefined) setSeconds(duration);
   }, [duration]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const img = imgRef.current;
     if (!img || !img.complete) return;
-    if (img.naturalWidth > 0) setLoaded(true);
-    else setFallback(true);
+    if (img.naturalWidth > 0) {
+      setInstant(true);
+      setLoaded(true);
+    } else setFallback(true);
   }, [imgSrc]);
 
   return (
-    <div style={{ width, height }} onContextMenu={(event) => onMenu(index, event)} className="group relative flex-none">
+    <div
+      data-tile-id={fileIdOf(account, file.path)}
+      style={{ left: x, top: y, width, height }}
+      onContextMenu={(event) => onMenu(index, event)}
+      className="group absolute"
+    >
       <button
         type="button"
         data-index={index}
@@ -161,6 +177,7 @@ export const Thumbnail = memo(function Thumbnail({
           selected ? "border-ink" : "border-line group-hover:border-ink",
         )}
       >
+        <span className={cn("block size-full transition-[scale] duration-200 ease-out", selected && "scale-90")}>
         {file.kind === "image" || !fallback ? (
           // eslint-disable-next-line @next/next/no-img-element -- thumbnails come from our own route, next/image would re-encode them
           <img
@@ -171,24 +188,25 @@ export const Thumbnail = memo(function Thumbnail({
             draggable={false}
             onLoad={() => setLoaded(true)}
             onError={() => setFallback(true)}
-            className={cn("size-full object-cover transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
+            className={cn("size-full object-cover", !instant && "transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
           />
         ) : (
           <VideoFallback source={source} relative={file.path} account={account} onDuration={setSeconds} />
         )}
+        </span>
         {selected ? (
-          <span className="pointer-events-none absolute inset-0 rounded-sm border-2 border-ink outline-2 -outline-offset-4 outline-paper" />
+          <span className="motion-fade-in pointer-events-none absolute inset-0 rounded-sm border-2 border-ink outline-2 -outline-offset-4 outline-paper" />
         ) : null}
       </button>
       {selecting ? (
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-sm border-[1.5px]",
+            "motion-fade-in pointer-events-none absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-sm border-[1.5px] transition-colors duration-120",
             selected ? "border-ink bg-ink text-on-ink" : "border-on-stage bg-stage/40 text-on-stage",
           )}
         >
-          {selected ? <CheckIcon className="size-3.5" strokeWidth={2.5} /> : null}
+          {selected ? <CheckIcon className="motion-pop-in size-3.5" strokeWidth={2.5} /> : null}
         </span>
       ) : null}
       {count > 1 ? (
@@ -222,7 +240,7 @@ export const Thumbnail = memo(function Thumbnail({
               : "pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           )}
         >
-          <StarIcon className="size-4" fill={favorite ? "currentColor" : "none"} />
+          <StarIcon className={cn("size-4", starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
         </button>
       )}
     </div>
