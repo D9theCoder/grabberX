@@ -595,7 +595,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        and stops the work but does not delete the copies; they leave the same way, when the room is needed.
      - **Copies** (`.gather/offline-files/`, `cache.ts`): keyed by `sha1(account/path | v | presetId)` with preset ids
        `img-v2-<quality>` and `vid-v2-<quality>`, written through a temporary name so a half-written copy is never
-       listed. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` records that
+       listed. The `<hash>.jpg` copies of the first version are deleted when the folder is first read. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` records that
        the original is the copy. For a picture the engine encodes AVIF with `sharp` and compares it with the original by
        block SSIM; a result below the quality's floor is retried once at +8 quality, and WebP is the fallback. The copy is
        kept only if it is under 85% of the original. Animated pictures and pictures under 48 KB pass unchanged. For a

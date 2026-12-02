@@ -111,6 +111,12 @@ export class DerivativeCache {
           map.set(pass.key, { key: pass.key, kind: "pass", path: null, ext: pass.ext, contentType: offlineContentType(pass.ext)!, size: pass.size, mtimeMs: 0 });
           return;
         }
+        if (name.endsWith(".jpg")) {
+          // The first version of offline sync made `<hash>.jpg` copies. No plan asks for them now and, with no
+          // content type for "jpg", nothing would ever count or prune them, so they would stay on the disk for good.
+          await rm(full, { force: true }).catch(() => {});
+          return;
+        }
         const file = parseFileName(name);
         if (!file) return;
         const info = await stat(full).catch(() => null);
@@ -211,7 +217,7 @@ export class DerivativeCache {
     return removed;
   }
 
-  /** Removes everything, for a changed quality or a switched-off feature. */
+  /** Removes everything. The engine does not call it: copies of another quality or of a switched-off feature leave through `prune`. */
   async clear(): Promise<void> {
     for (const key of [...this.map.keys()]) await this.remove(key);
   }

@@ -64,6 +64,16 @@ describe("DerivativeCache", () => {
     expect(await readdir(dir)).toEqual(["k2.4096.jpeg.pass"]);
   });
 
+  it("removes the .jpg copies of the first version of offline sync and keeps the current ones", async () => {
+    const legacy = join(dir, `${"a".repeat(40)}.jpg`);
+    await writeFile(legacy, Buffer.alloc(900));
+    await writeFile(join(dir, "k9.avif"), Buffer.alloc(300));
+    await cache.load();
+    expect(await readdir(dir)).toEqual(["k9.avif"]);
+    expect(cache.bytes).toBe(300);
+    expect(cache.count).toBe(1);
+  });
+
   it("adopts a file another program wrote at its path", async () => {
     await cache.load();
     await writeFile(cache.pathFor("k3", "mp4"), Buffer.alloc(777));
