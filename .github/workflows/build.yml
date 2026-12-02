@@ -31,10 +31,24 @@ jobs:
 
       # Every push to main is a release: bump the patch version in all four files, commit it back, then build with it.
       # The bump commit is pushed with GITHUB_TOKEN, which GitHub never re-triggers a workflow for, so there is no loop.
+      # A version that has no release tag yet (a minor or major set by hand) is released as it is, without a bump.
       - name: Bump the version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
+          current="$(node -p "require('./package.json').version")"
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/v$current" > /dev/null
+          found=$?
+          set -e
+          if [ "$found" -eq 2 ]; then
+            echo "v$current has no release yet, so it ships as it is."
+            exit 0
+          fi
+          if [ "$found" -ne 0 ]; then
+            echo "Could not look up the release tags."
+            exit 1
+          fi
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           npm version patch --no-git-tag-version
