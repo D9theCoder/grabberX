@@ -984,6 +984,8 @@ describe("RunQueue", () => {
     const normal = await queue.enqueue({ ...spec("alice"), media: "images" });
     await waitFor(() => queue.get(normal.id)?.status === "done");
     expect(queue.get(normal.id)?.newestPostId).toBe("2120165612320411776");
+    // The status flips in memory before the record is written, so the file can lag behind for a moment.
+    await waitUntil(async () => (await storeModule.getRun(normal.id))?.newestPostId === "2120165612320411776");
     expect((await storeModule.getRun(normal.id))?.newestPostId).toBe("2120165612320411776");
 
     const insta = await queue.enqueue({ ...spec("berryooon"), site: "instagram", media: "images" });
