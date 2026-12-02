@@ -20,6 +20,7 @@ import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
   useAutoplay,
+  useIdleReveal,
   useIsFullscreen,
   useSkipFlash,
   useVideoPrefs,
@@ -186,6 +187,7 @@ export function Lightbox({
 
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
+  const idle = useIdleReveal(immersive);
 
   // Collapsing the chrome takes a focused button with it, and the keyboard shortcuts with that.
   useEffect(() => {
@@ -445,6 +447,7 @@ export function Lightbox({
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (immersive) idle.reveal();
     if (event.key === "Tab") {
       const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       if (items.length === 0) {
@@ -586,7 +589,11 @@ export function Lightbox({
       aria-label={`${file.name}, ${index + 1} of ${files.length}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="fixed inset-0 z-50 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)]"
+      onPointerMoveCapture={immersive ? idle.reveal : undefined}
+      onPointerDownCapture={immersive ? idle.reveal : undefined}
+      className={`fixed inset-0 z-50 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)] ${
+        immersive && !idle.visible ? "cursor-none" : ""
+      }`}
     >
       {immersive ? null : (
         <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
@@ -658,7 +665,7 @@ export function Lightbox({
       )}
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
         <div
@@ -746,16 +753,28 @@ export function Lightbox({
         </div>
 
         {file.kind === "video" ? (
-          <VideoControls
-            video={videoEl}
-            prefs={prefs}
-            speed={speed}
-            onSpeedChange={setSpeed}
-            onSkip={(delta) => skip(video.current, delta)}
-            onFullscreen={toggleFullscreen}
-            fullscreen={fullscreen}
-            onPointerDone={() => dialog.current?.focus()}
-          />
+          // Fullscreen lays the bar over the picture so hiding it never resizes the video.
+          <div
+            {...(immersive ? idle.holdProps : {})}
+            className={
+              immersive
+                ? `absolute inset-x-0 bottom-0 z-20 bg-stage/85 transition-opacity duration-150 ${
+                    idle.visible ? "" : "pointer-events-none opacity-0"
+                  }`
+                : undefined
+            }
+          >
+            <VideoControls
+              video={videoEl}
+              prefs={prefs}
+              speed={speed}
+              onSpeedChange={setSpeed}
+              onSkip={(delta) => skip(video.current, delta)}
+              onFullscreen={toggleFullscreen}
+              fullscreen={fullscreen}
+              onPointerDone={() => dialog.current?.focus()}
+            />
+          </div>
         ) : null}
         {file.kind === "video" && resumed && !immersive ? (
           <p className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">

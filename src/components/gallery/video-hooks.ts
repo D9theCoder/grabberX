@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { DEFAULT_PREFS, parsePrefs, skipTarget } from "@/components/gallery/video-player";
 import type { VideoPrefs } from "@/components/gallery/video-player";
 
@@ -142,6 +143,89 @@ export function useIsFullscreen(): boolean {
 
 export function useCanFullscreen(): boolean {
   return useSyncExternalStore(noopSubscribe, () => document.fullscreenEnabled, () => false);
+}
+
+const IDLE_HIDE_MS = 3000;
+
+export interface IdleReveal {
+  /** Always true while `active` is false. */
+  visible: boolean;
+  /** Shows the controls and starts the countdown to hide them again. */
+  reveal: () => void;
+  /** Spread on the controls' wrapper: a hovered mouse or a held finger keeps them up. */
+  holdProps: {
+    onPointerEnter: (event: ReactPointerEvent) => void;
+    onPointerLeave: (event: ReactPointerEvent) => void;
+    onPointerDown: () => void;
+    onFocus: () => void;
+  };
+}
+
+/** Controls that fade out after a few idle seconds while `active` (fullscreen) and come back on `reveal()`. */
+export function useIdleReveal(active: boolean): IdleReveal {
+  const [shown, setShown] = useState(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hovered = useRef(false);
+  const pressed = useRef(false);
+
+  const clear = useCallback(() => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  const arm = useCallback(() => {
+    clear();
+    if (hovered.current || pressed.current) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setShown(false);
+    }, IDLE_HIDE_MS);
+  }, [clear]);
+
+  const reveal = useCallback(() => {
+    setShown(true);
+    arm();
+  }, [arm]);
+
+  useEffect(() => {
+    if (!active) return;
+    arm();
+    return () => {
+      clear();
+      hovered.current = false;
+      setShown(true);
+    };
+  }, [active, arm, clear]);
+
+  const holdProps = {
+    onPointerEnter: (event: ReactPointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      hovered.current = true;
+      reveal();
+    },
+    onPointerLeave: (event: ReactPointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      hovered.current = false;
+      arm();
+    },
+    onPointerDown: () => {
+      pressed.current = true;
+      reveal();
+      const release = () => {
+        pressed.current = false;
+        window.removeEventListener("pointerup", release);
+        window.removeEventListener("pointercancel", release);
+        arm();
+      };
+      window.addEventListener("pointerup", release);
+      window.addEventListener("pointercancel", release);
+    },
+    onFocus: reveal,
+  };
+
+  return { visible: !active || shown, reveal, holdProps };
 }
 
 export interface SkipFlashState {

@@ -7,6 +7,7 @@ import type { ViewerFile } from "@/components/gallery/sections";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
+  useIdleReveal,
   useIsFullscreen,
   useSkipFlash,
   useVideoPrefs,
@@ -233,6 +234,7 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
 
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && files[index]?.item.kind === "video";
+  const idle = useIdleReveal(immersive);
 
   function scheduleTap() {
     cancelTap();
@@ -482,6 +484,8 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
       role="dialog"
       aria-modal="true"
       aria-label={`${file.item.name}, ${index + 1} of ${files.length}`}
+      onPointerMoveCapture={immersive ? idle.reveal : undefined}
+      onPointerDownCapture={immersive ? idle.reveal : undefined}
       className="fixed inset-0 z-40 flex flex-col bg-stage text-on-stage outline-none [--focus:var(--color-on-stage)]"
     >
       {immersive ? null : (
@@ -569,7 +573,18 @@ export function PhoneViewer({ files, index, media, favorites, onIndex, onClose, 
 
       {/* Bars hidden on a photo must not hide these in fullscreen: they hold the only way out. */}
       {video && activeVideo && !details ? (
-        <div className={immersive ? "pb-[env(safe-area-inset-bottom)]" : chrome}>
+        // Fullscreen lays the bar over the picture and fades it out when idle, so the video never resizes.
+        <div
+          {...(immersive ? idle.holdProps : {})}
+          className={
+            immersive
+              ? cn(
+                  "absolute inset-x-0 bottom-0 z-20 bg-stage/85 pb-[env(safe-area-inset-bottom)] transition-opacity duration-150",
+                  !idle.visible && "pointer-events-none opacity-0",
+                )
+              : chrome
+          }
+        >
           <VideoControls
             video={activeVideo}
             prefs={prefs}
