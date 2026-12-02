@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ForgetButton } from "@/components/mobile/forget-button";
 import {
   clearOfflineData,
@@ -13,6 +13,7 @@ import {
   startOfflineSync,
   subscribeOfflineSync,
 } from "@/components/mobile/offline-sync-store";
+import { PhoneSheet } from "@/components/mobile/phone/sheet";
 import { useBackLayer } from "@/components/mobile/phone/use-back-layer";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/use-now";
@@ -37,7 +38,10 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
   const sync = useSyncState();
   const [storage, setStorage] = useState<StorageUsage | null>(null);
   const [clearing, setClearing] = useState(false);
-  useBackLayer(true, onClose);
+  // Done, Back, the scrim and a drag down all slide the sheet out before it closes, like every phone sheet.
+  const dismissRef = useRef<(() => void) | null>(null);
+  const dismiss = () => dismissRef.current?.();
+  useBackLayer(true, dismiss);
 
   const savedCopies = sync.copies.done;
   useEffect(() => {
@@ -67,17 +71,11 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
   const enabled = sync.phase !== "disabled" && sync.phase !== "revoked";
 
   return (
-    <>
-      <button type="button" aria-label="Close" onClick={onClose} className="fixed inset-0 z-40 cursor-default bg-stage/45" />
-      <div
-        role="dialog"
-        aria-label="Offline on this phone"
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col gap-3.5 overflow-y-auto rounded-t-lg border-t border-line-strong bg-surface px-4 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
-      >
-        <span aria-hidden="true" className="h-1 w-9 flex-none self-center rounded-full bg-line-strong" />
+    <PhoneSheet open role="dialog" aria-label="Offline on this phone" onClose={onClose} dismissRef={dismissRef} className="max-h-[85dvh]">
+      <div className="flex flex-col gap-3.5 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between">
           <h2 className="m-0 text-title">Offline on this phone</h2>
-          <button type="button" onClick={onClose} className="min-h-11 pl-3 text-body font-semibold">
+          <button type="button" onClick={dismiss} className="min-h-11 pl-3 text-body font-semibold">
             Done
           </button>
         </div>
@@ -97,6 +95,9 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
             </span>
           ) : null}
           {detail ? <span className="text-small text-ink-2">{detail}</span> : null}
+          {sync.phase === "waiting" && sync.waiting === "pc" && sync.errorDetail ? (
+            <span className="font-mono text-small text-ink-3 break-all">{sync.errorDetail}</span>
+          ) : null}
           {sync.background ? <span className="text-small text-ink-2">Android is saving copies in the background. You can close grabberX.</span> : null}
           {enabled && !sync.ffmpeg ? (
             <span className="text-small text-ink-2">Videos can&apos;t be prepared: the PC has no video converter.</span>
@@ -167,6 +168,6 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
           <ForgetButton />
         </div>
       </div>
-    </>
+    </PhoneSheet>
   );
 }

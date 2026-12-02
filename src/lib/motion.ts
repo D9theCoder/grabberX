@@ -27,6 +27,8 @@ export const SPRINGS = {
   zoom: { damping: 0.86, response: 0.4 },
   sheet: { damping: 0.9, response: 0.42 },
   release: { damping: 0.9, response: 0.32 },
+  /** Menus, popovers and dialogs; `--ease-spring-menu` in globals.css is the same curve. */
+  menu: { damping: 0.78, response: 0.3 },
 } as const satisfies Record<string, SpringSpec>;
 
 function springAt({ damping, response }: SpringSpec, seconds: number): number {

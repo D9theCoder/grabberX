@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { LibraryEnter } from "@/components/gallery/album-transition";
 import { OFFLINE_MEDIA } from "@/components/mobile/offline-media";
 import { AccountCards, librarySummary, sortCards, useLibrarySort } from "@/components/mobile/phone/account-cards";
 import type { PhoneAccountCard } from "@/components/mobile/phone/account-cards";
@@ -209,11 +210,11 @@ export function OfflineGallery() {
   return (
     <main className={TAB_BAR_SPACE}>
       <div className="pt-[calc(env(safe-area-inset-top)+0.5rem)]">{banner}</div>
-      <div className="px-4 pt-2 pb-5">
+      <LibraryEnter className="px-4 pt-2 pb-5">
         <h1 className="m-0 text-display">Library</h1>
         <p className="mt-0.5 mb-4 text-small text-ink-2 tabular-nums">{librarySummary(cards)}</p>
         <AccountCards cards={sortCards(cards, sort)} media={OFFLINE_MEDIA} onOpen={setSelected} />
-      </div>
+      </LibraryEnter>
       <PhoneTabs current="library" onSelect={onTab} />
     </main>
   );

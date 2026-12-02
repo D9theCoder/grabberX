@@ -113,6 +113,9 @@ export class OfflineDb {
           db.close();
           this.dbPromise = null;
         };
+        db.onclose = () => {
+          this.dbPromise = null;
+        };
         resolve(db);
       };
       req.onerror = () => {

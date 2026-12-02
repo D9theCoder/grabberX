@@ -98,6 +98,9 @@ describe("describePhoneSync", () => {
     expect(describePhoneSync(phone({ phase: "waiting", waiting: "network" })).detail).toMatch(/carries on by itself/);
     expect(describePhoneSync(phone({ phase: "waiting", waiting: "pc" })).headline).toBe("Can't reach your PC.");
     expect(describePhoneSync(phone({ phase: "waiting", waiting: "storage" })).headline).toBe("This phone is out of storage.");
+    const err = describePhoneSync(phone({ phase: "waiting", waiting: "error", errorDetail: "storage: SecurityError: blocked" }));
+    expect(err.headline).toBe("Offline sync ran into a problem on this phone.");
+    expect(err.detail).toBe("storage: SecurityError: blocked");
   });
 
   it("explains why the PC is not preparing copies", () => {

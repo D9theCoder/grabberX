@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Browser, CDPSession, Locator, Page } from "@playwright/test";
@@ -162,7 +162,7 @@ test.describe("mobile gallery", () => {
       await mobile.goto(`${GATEWAY}/m`);
       await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
       expect(mobile.url()).toBe(`${GATEWAY}/m`);
-      await expect(mobile.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Library", "Favorites", "Download"]);
+      await expect(mobile.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Library", "Favorites", "Download", "History"]);
 
       // The code is spent.
       expect((await phone.request.post(`${GATEWAY}/m/api/pair`, { data: { token: hash.slice(1) } })).status()).toBe(401);
@@ -682,8 +682,31 @@ test.describe("mobile gallery", () => {
       await mobile.getByLabel("Account", { exact: true }).fill("alice_e2e");
       await expect(submitBtn).toBeEnabled();
       await submitBtn.click();
-      await expect(mobile.getByText("@alice_e2e").first()).toBeVisible();
+      const aliceRun = mobile.getByRole("link", { name: /^alice_e2e, / }).first();
+      await expect(aliceRun).toBeVisible();
       expect(await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+      // History lists the PC's runs and opens one; deleting it waits for "Can manage runs and history".
+      await mobile.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "History" }).click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
+      const runHref = (await aliceRun.getAttribute("href"))!;
+      await aliceRun.click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "alice_e2e" })).toBeVisible();
+      await expect(mobile.getByRole("button", { name: "Run again" })).toBeEnabled({ timeout: 20_000 });
+      await mobile.getByRole("button", { name: "Run options" }).click();
+      await expect(mobile.getByRole("menuitem", { name: /Delete from History/ })).toBeDisabled();
+      const manageRuns = page.getByRole("switch", { name: "Can manage runs and history" });
+      await expect(manageRuns).toHaveAttribute("aria-checked", "false");
+      await manageRuns.click();
+      await expect(manageRuns).toHaveAttribute("aria-checked", "true");
+      await mobile.reload();
+      await mobile.getByRole("button", { name: "Run options" }).click();
+      await mobile.getByRole("menuitem", { name: /Delete from History/ }).click();
+      await mobile.getByRole("alertdialog", { name: "Delete this run?" }).getByRole("button", { name: "Delete" }).click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
+      await expect(mobile.locator(`a[href="${runHref}"]`)).toHaveCount(0);
+      await manageRuns.click();
+      await expect(manageRuns).toHaveAttribute("aria-checked", "false");
 
       // A shared Instagram profile offers the whole account and the link itself.
       await mobile.goto(`${GATEWAY}/m/share?url=https%3A%2F%2Fwww.instagram.com%2Fsome.artist%2F`);
@@ -728,6 +751,84 @@ test.describe("mobile gallery", () => {
     } finally {
       await phone?.close();
       await cleanUp(page);
+    }
+  });
+
+  test("phone deletes files, renames an account and changes settings only with its switches", async ({ page, browser }) => {
+    // Named like a phone page on purpose: the Library must still open it.
+    const folder = "history";
+    const mediaRoot = process.env.GATHER_MEDIA_ROOT ?? process.cwd();
+    test.skip(mediaRoot === process.cwd(), "needs a temporary GATHER_MEDIA_ROOT: this test deletes and renames folders");
+    const dir = join(mediaRoot, folder, "Image");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(mediaRoot, folder, "archive.sqlite3"), "");
+    for (let index = 0; index < 3; index++) await writeFile(join(dir, photo(index)), PNG_1X1);
+    await cleanUp(page);
+    await page.goto("/settings");
+    let phone: Awaited<ReturnType<typeof browser.newContext>> | undefined;
+    try {
+      const link = await pairingLink(page);
+      phone = await newPhone(browser);
+      const mobile = await phone.newPage();
+      const errors: Error[] = [];
+      mobile.on("pageerror", (error) => errors.push(error));
+      await mobile.goto(`${GATEWAY}/m/pair${new URL(link).hash}`);
+      await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+
+      await mobile.getByRole("link", { name: folder, exact: true }).first().click();
+      await expect(mobile).toHaveURL(new RegExp(`/m\\?account=${folder}$`));
+      await expect(mobile.getByRole("heading", { level: 1, name: folder })).toBeVisible();
+      const tiles = mobile.locator("button[data-index]");
+      await expect(tiles).toHaveCount(3);
+
+      // Deleting waits for "Can delete and rename".
+      await mobile.getByRole("button", { name: "Select", exact: true }).click();
+      await tiles.first().click();
+      await expect(mobile.getByRole("button", { name: "Delete" })).toBeDisabled();
+      await setPermission(page, "Can delete and rename", true);
+      await mobile.reload();
+      await expect(tiles).toHaveCount(3);
+      await mobile.getByRole("button", { name: "Select", exact: true }).click();
+      await tiles.first().click();
+      await mobile.getByRole("button", { name: "Delete" }).click();
+      await mobile.getByRole("alertdialog", { name: /Delete 1 file/ }).getByRole("button", { name: "Delete" }).click();
+      await expect(tiles).toHaveCount(2);
+      await expect.poll(async () => (await readdir(dir)).length).toBe(2);
+
+      // Renaming moves the phone to the new folder's address.
+      await mobile.getByRole("button", { name: "Filter and sort" }).click();
+      await mobile.getByRole("menuitem", { name: "Rename folder" }).click();
+      const rename = mobile.getByRole("dialog", { name: /Rename/ });
+      await rename.getByRole("textbox").fill("history_renamed");
+      await rename.getByRole("button", { name: "Rename" }).click();
+      await expect(mobile).toHaveURL(/\/m\/history_renamed$/);
+      await expect(mobile.getByRole("heading", { level: 1, name: "history_renamed" })).toBeVisible();
+      expect(existsSync(join(mediaRoot, "history_renamed", "Image"))).toBe(true);
+
+      // Settings are read-only until "Can change settings" is on.
+      await mobile.goto(`${GATEWAY}/m/settings`);
+      await expect(mobile.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+      const retention = mobile.getByRole("textbox", { name: "History retention (runs)" });
+      await expect(retention).toBeDisabled();
+      await setPermission(page, "Can change settings", true);
+      await mobile.reload();
+      await expect(retention).toBeEnabled();
+      const before = await retention.inputValue();
+      await retention.fill("123");
+      await retention.blur();
+      await expect(mobile.getByText("Saved", { exact: true })).toBeVisible();
+      await page.goto("/settings");
+      await expect(page.getByRole("spinbutton", { name: /History retention/ })).toHaveValue("123");
+      await mobile.getByRole("textbox", { name: "History retention (runs)" }).fill(before);
+      await mobile.getByRole("textbox", { name: "History retention (runs)" }).blur();
+      await expect(mobile.getByText("Saved", { exact: true })).toBeVisible();
+      expect(await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await phone?.close();
+      await cleanUp(page);
+      await rm(join(mediaRoot, folder), { recursive: true, force: true });
+      await rm(join(mediaRoot, "history_renamed"), { recursive: true, force: true });
     }
   });
 

@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 import type { ReactNode } from "react";
+import { rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
 import { useStored } from "@/components/mobile/phone/use-stored";
 import type { GalleryItem } from "@/lib/gallery";
 import { formatCount } from "@/lib/format";
+import { albumHref } from "@/lib/phone-routes";
 
 export interface PhoneAccountCard {
   folder: string;
@@ -49,7 +52,7 @@ export function librarySummary(cards: readonly PhoneAccountCard[]): string {
 
 function Cover({ card, media }: { card: PhoneAccountCard; media: PhoneMedia }) {
   return (
-    <span className="grid aspect-square w-full grid-cols-[2fr_1fr] grid-rows-2 gap-0.5 overflow-hidden rounded-lg border border-line">
+    <span data-album-cover className="grid aspect-square w-full grid-cols-[2fr_1fr] grid-rows-2 gap-0.5 overflow-hidden rounded-lg border border-line bg-paper">
       {[0, 1, 2].map((slot) => {
         const item = card.covers[slot];
         return (
@@ -72,8 +75,11 @@ export function AccountCards({
   media: PhoneMedia;
   onOpen?: (folder: string) => void;
 }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useCardFlip(listRef, cards.map((card) => card.folder).join("\0"));
+
   return (
-    <ul className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-4.5 p-0 sm:grid-cols-3">
+    <ul ref={listRef} className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-4.5 p-0 sm:grid-cols-3">
       {cards.map((card) => {
         const content: ReactNode = (
           <>
@@ -87,15 +93,29 @@ export function AccountCards({
             </span>
           </>
         );
-        const className = "flex w-full min-w-0 flex-col text-left";
+        const className =
+          "flex w-full min-w-0 flex-col text-left transition-transform duration-120 ease-out active:scale-[0.97] motion-reduce:active:scale-100";
         return (
-          <li key={card.folder} className="min-w-0">
+          <li key={card.folder} data-album-id={card.folder} className="min-w-0">
             {onOpen ? (
-              <button type="button" aria-label={card.folder} className={className} onClick={() => onOpen(card.folder)}>
+              <button
+                type="button"
+                aria-label={card.folder}
+                className={className}
+                onClick={(event) => {
+                  rememberAlbumOrigin(card.folder, event.currentTarget);
+                  onOpen(card.folder);
+                }}
+              >
                 {content}
               </button>
             ) : (
-              <Link href={`/m/${encodeURIComponent(card.folder)}`} aria-label={card.folder} className={className}>
+              <Link
+                href={albumHref(card.folder)}
+                aria-label={card.folder}
+                className={className}
+                onClick={(event) => rememberAlbumOrigin(card.folder, event.currentTarget)}
+              >
                 {content}
               </Link>
             )}

@@ -446,13 +446,15 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib
 | Motion | Behaviour |
 |---|---|
 | Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in and the bars fade and slide 8 px in after the flight. It flies from the tile's cached 480 px thumbnail and hands over to the real file once that is decoded, so nothing flashes. The real tile is hidden for the flight. Videos use their poster. |
-| Close | Esc, Close, Back (Android gesture or button) and swipe down all take one exit: the picture flies to wherever its tile is now, scrolling the tile into view first (its position comes from the layout, so a virtualized tile works). With no tile (reload on `?file=`, a favorite that left the list) it fades with a slight scale. |
+| Close | Esc, Close, Back (Android gesture or button) and swipe down all take one exit, and every bar (the video bar included) fades out with it: the picture flies to wherever its tile is now, scrolling the tile into view first (its position comes from the layout, so a virtualized tile works). With no tile (reload on `?file=`, a favorite that left the list) it fades with a slight scale. |
 | Drag to dismiss (phone) | The photo follows the finger and shrinks toward 0.8 while the backdrop fades. Past 110 px, or 60 px with a fast flick, the close flight starts from that pose; otherwise it springs back. |
-| Swipe between files (phone) | The settle starts at the release speed (180 to 380 ms). A touch during the settle catches it where it is. Both ends resist progressively (rubber band). The next file crossfades from its thumbnail to the full image. The filmstrip glides. |
+| Swipe between files (phone) | The settle starts at the release speed (180 to 380 ms), measured from the touch events' own times so a busy frame does not drop it. A touch during the settle catches it where it is and commits the file it was heading to. Both ends resist progressively (rubber band). The next file crossfades from its thumbnail to the full image only once the full image is decoded off the main thread; the thumbnail stays under it until the fade ends. A video keeps one source, so landing on it never reloads it. The filmstrip glides. |
 | Zoom | Pinch and drag may pull past 1x, the maximum and the edges, and are eased back on release. A released pan glides. A mouse wheel eases toward its target (120 ms time constant) around the cursor; a trackpad pinch is not smoothed. Double tap or double click is a 250 to 400 ms spring. |
+| Open and leave an album | Tapping a Library card grows a copy of its cover from the card to the whole window on the hero spring (one uniform scale, no squish) and crossfades into the album. Coming back, the cover shrinks from the window into its card on the zoom spring while the Library fades in. Only opacity touches the page, so the viewer inside it stays fixed. Without a tapped card (reload, deep link) or with the card off screen, the page only fades. Card order changes (sort) FLIP. |
 | Grid reflow | Column or size change, filter, sort, delete, and unfavoriting in Favorites move the tiles from where they were (one FLIP mechanism for both grids). Only drawn tiles move; tiles entering the window fade in. A window resize does not animate. A size or column change keeps the tile in the middle of the window where it was. |
 | Pinch the phone grid | The grid scales live around the fingers; the column count steps at 1.3x or on release past 1.12x, with a haptic tick where supported. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large. |
 | Desktop prev/next | A 200 ms slide with a fade in the direction of travel. Skipped while a key is held or when files go by faster than 220 ms. A slideshow dissolves over 500 ms. |
+| Menus and dialogs | Every desktop menu (right-click and app menu, a library row's ⋯, the task bubble) grows out of the corner it hangs from: scale 0.9 to 1 and a fade on the menu spring (`--ease-spring-menu`, 312 ms, a hint of overshoot). Delete dialogs scale in from 0.94 over a fading scrim. Closing is quicker than opening: 140 ms, a fade and a shrink to 0.96 (`usePresence`), so nothing vanishes in one frame. On the phone every menu, confirmation, prompt and the Offline sheet is a bottom sheet on the sheet spring, and slides back down to close. Inline confirmations (History) fade in. |
 | Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
 
 **Reduced motion.** `prefers-reduced-motion` removes every flight, slide and spring. CSS motion is cut by the global
@@ -502,7 +504,10 @@ shows the same two warnings as the Run screen, and reads nothing when the browse
 
 **Mobile gallery.** Lists paired phones with inline rename, `Remove`, and a per-device **Can start downloads**
 switch (off by default). Turning it on lets that phone queue downloads onto the PC from `/m/download` and `/m/share`.
-A second switch, **Can change favorites** (off by default), lets that phone add and remove favorites (§8.1).
+A second switch, **Can change favorites** (off by default), lets that phone add and remove favorites (§8.1). Three more,
+also off by default, follow ADR-16: **Can manage runs and history** (stop any run, clear the queue, delete runs, clear
+History), **Can delete and rename** (send files to the Recycle Bin, rename an account folder) and **Can change
+settings** (the phone's Settings page and pausing an account).
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
 
@@ -523,30 +528,35 @@ damaged install and tells the user to reinstall. Grouped into:
 
 The hint notes that anything saved on the phone is visible to anyone who can unlock it.
 
-### 8.1 Mobile screens (`/m`, `/m/download`, `/m/share`, `/m/offline`)
+### 8.1 Mobile screens (`/m`, `/m/download`, `/m/history`, `/m/settings`, `/m/share`, `/m/offline`)
 
 Apple Photos is the reference for layout and gestures, without its translucent "glass": bars are opaque `paper`
 with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
 
-- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`, a query so an account named
-  "favorites" is not hidden) and **Download**. The viewer covers it; select mode replaces it.
+- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`), **Download** and **History**.
+  The viewer covers it; select mode replaces it.
+- **Folder names.** An account folder named like a phone page (`download`, `history`, `settings`, `offline`, `pair`,
+  `share`) or a file the gateway serves (`api`, `sw.js`, `ca.crt`) opens at `/m?account=<name>` instead of `/m/<name>` (`albumHref`), so no account is hidden.
 - **Back.** The Android Back gesture closes the top layer first (menu, sheet, viewer details, viewer, select mode,
   and in the offline view the open account) and only then leaves the page.
 - **Library (`/m`).** Two columns of account cards (a cover mosaic of the three newest posts, the mono folder name,
-  file count and "n new"). Header buttons: **Offline on this phone** and **Sort accounts** (Last opened, Name, Size,
-  remembered on the phone).
+  file count and "n new"). Header buttons: **Settings**, **Offline on this phone** and **Library options** (Sort
+  accounts by Last opened, Name or Size, remembered on the phone; **Check all accounts for new files**; Settings).
 - **Account (`/m/<account>`).** One flat stream, as on the desktop; links to a folder inside it land on the account.
   Square tiles in month sections with sticky headers, 2, 3 or 5 across (menu, or pinch; remembered). Badges: file
   count for a stacked post, length for a video, a star for a favorite. **Select** and a **⋯** menu (Show All, Photos,
-  Videos, Favorites; Sort by Newest, Oldest; tiles across) sit in the header. There is no "New since your last visit"
-  section, and the phone never marks anything as seen.
-- **Select mode.** **Cancel** and **Select all** in the header; the bottom bar has **Download**, "n selected" and
-  **Favorite**. Press and hold works as in §6.5. Several files come back as one zip (at most 5,000 files, 4 GB).
+  Videos, Favorites; Sort by Newest, Oldest; tiles across; and for the account **Check for new files**, **Pause** or
+  **Resume automatic updates** and **Rename folder**) sit in the header. Rename asks for the new name in a bottom-sheet
+  prompt and moves the phone to the new address. There is no "New since your last visit" section, and the phone never
+  marks anything as seen.
+- **Select mode.** **Cancel** and **Select all** in the header; the bottom bar has **Download**, "n selected",
+  **Favorite** and **Delete**. Delete asks first ("Delete 3 files?", "They go to the Recycle Bin on the PC, so you can restore them there.") and
+  removes the tiles once the PC answers; files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5. Several files come back as one zip (at most 5,000 files, 4 GB).
 - **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down
   puts them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a
   photo; double-tap on the left or right third of a video skips 5 s. Header: Close, date and time, "2 of 4" inside a
   stack, and for a video a **⋯** menu with Loop and Autoplay. A filmstrip sits above the bar **Download**,
-  **Favorite**, **Details**. Details show the date, account, post position, dimensions, size, file name and
+  **Favorite**, **Details**, and **Delete** when the phone may delete. Details show the date, account, post position, dimensions, size, file name and
   **Open the post**.
 - **Favorites.** One section per account (name, post count), the same list as on the PC. Empty: "No favorites yet.
   Press the star on a photo or video to keep it here."
@@ -572,12 +582,23 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   Download and Favorite are disabled. With nothing synced: "Can’t reach your PC" and **Try again**.
 - **Download (`/m/download`).** The desktop Run form itself (`RunForm`), stacked one column: every site (X, Instagram,
   Bluesky, Pixiv, Reddit, Other URL), Media, Dates, and Advanced, with the same account hint (read from
-  `GET /m/api/downloads/hint`; "View run" is left out because the phone can't open History). Pasting an X post link adds an
-  **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run) sit
-  side by side at 44 px, the reason sits under them when they are disabled, and a live `Runs` list below shows status,
-  counters, progress, and `Stop`/`Cancel` for phone-started runs. There is no command panel: the phone never sees PC
+  `GET /m/api/downloads/hint`; the hint does not link to the run). The header's ⋯ menu has **Clear the form**. Pasting an X
+  post link adds an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account
+  has a run) sit side by side in a bar fixed above the tabs, with the reason under them when they are disabled. Below the
+  form, **Running now** (or **Recent runs**) lists the active runs and the latest finished ones with status, counters and
+  progress; each row opens the run, and **See all** opens History. There is no command panel: the phone never sees PC
   paths. When **Can start downloads** is off for this phone, a notice explains how to turn it on in PC Settings.
   `?site=&account=` prefill the form (used by the share page's **More options**).
+- **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, as rows with the account, status and
+  counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A run's page shows its outcome, counters,
+  progress, **Stop**/**Cancel** or **Run again**, **Open album**, the settings it used (secrets masked) and the last 400
+  log lines. Delete from History is in its ⋯ menu.
+- **Settings (`/m/settings`).** The PC settings a phone may change, saved as they change, as on the desktop: Downloads
+  (default media, cookies browser and profile), Runs (runs at the same time, history retention), Automatic updates and
+  Offline on phones. Each section says "Saved" or shows the PC's error. A last section lists this phone's switches. The
+  gallery-dl path, the media folder, the folder layout, closing to the tray, pairing and the switches stay on the PC.
+- **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
+  Settings → Mobile gallery on the PC; it is never hidden.
 - **Share target (`/m/share`).** Installed PWA share target (`share_target` in `manifest.ts`, GET `title`/`text`/`url`).
   Takes the best link in `url`, `text` or `title` (an X post first, then any supported site, then any web link). An X post
   offers **Download this post** and **Download all media from @handle**; another site's link with a readable profile offers

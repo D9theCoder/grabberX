@@ -63,6 +63,8 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* Springs as linear() curves; src/lib/motion.ts samples the same ones for the animations it runs. */
   --ease-spring-pop: linear(0, 0.068, 0.229, 0.428, 0.625, 0.796, 0.93, 1.023, 1.078, 1.103, 1.106, 1.094, 1.075, 1.053, 1.033, 1.016, 1.003, 0.995, 0.99, 0.989, 0.989, 0.991, 0.993, 0.995, 1);
+  /* SPRINGS.menu: a menu, popover or dialog settles with a hint of overshoot, as on iOS and macOS. 312 ms. */
+  --ease-spring-menu: linear(0, 0.032, 0.111, 0.216, 0.332, 0.448, 0.557, 0.655, 0.739, 0.81, 0.868, 0.914, 0.949, 0.975, 0.993, 1.006, 1.014, 1.018, 1.02, 1.02, 1.018, 1.017, 1.014, 1.012, 1);
   --ease-spring-sheet: linear(0, 0.024, 0.085, 0.166, 0.256, 0.349, 0.44, 0.524, 0.601, 0.669, 0.729, 0.78, 0.824, 0.86, 0.89, 0.915, 0.935, 0.951, 0.963, 0.973, 0.981, 0.987, 0.991, 0.995, 1);
 }
 
@@ -84,6 +86,45 @@
     opacity: 0;
     translate: 0 8px;
   }
+}
+
+@keyframes gx-menu-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+@keyframes gx-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+@keyframes gx-sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+
+/* Grows out of the corner it hangs from; pair with an origin-* class that names that corner. */
+@utility motion-menu-in {
+  animation: gx-menu-in 312ms var(--ease-spring-menu) backwards;
+}
+
+@utility motion-dialog-in {
+  animation: gx-dialog-in 312ms var(--ease-spring-menu) backwards;
+}
+
+@utility motion-sheet-in {
+  animation: gx-sheet-in var(--duration-slow) var(--ease-spring-sheet) backwards;
 }
 
 @utility motion-fade-in {

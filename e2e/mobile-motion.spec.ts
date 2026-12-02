@@ -10,7 +10,6 @@ import { finishAll, forgetAnimations, hold, installAnimationHold, sampleAt } fro
  * through `npm run test:e2e:mobile` (a production build on spare ports, with its own state and media folders).
  */
 const MOBILE_PORT = process.env.GATHER_MOBILE_PORT ?? "3411";
-const GATEWAY = `http://127.0.0.1:${MOBILE_PORT}`;
 const ACCOUNT = "example_mobile_motion_e2e";
 const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
@@ -110,7 +109,44 @@ test.describe("mobile gallery motion", () => {
 
       await mobile.goto(`https://127.0.0.1:${MOBILE_PORT}/m/pair${hash}`);
       await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
-      await mobile.goto(`${GATEWAY}/m/${ACCOUNT}`);
+
+      // Opening an album card grows its cover from the card to the whole screen, then crossfades into the album.
+      await forgetAnimations(mobile);
+      await hold(mobile, true);
+      const card = mobile.getByRole("link", { name: ACCOUNT });
+      const cardBox = (await card.locator("[data-album-cover]").boundingBox())!;
+      await card.click();
+      await expect(mobile.getByRole("heading", { level: 1, name: ACCOUNT })).toBeAttached();
+      const flight = mobile.getByTestId("album-flight");
+      const [albumStart] = await sampleAt(mobile, '[data-testid="album-enter"]', 0);
+      expect(Number(albumStart!.opacity)).toBeLessThan(0.2);
+      await sampleAt(mobile, '[data-testid="album-flight"]', 0);
+      const coverStart = (await flight.boundingBox())!;
+      expect(await flight.locator("img").first().evaluate((img: HTMLImageElement) => img.naturalWidth > 0 && getComputedStyle(img).opacity === "1")).toBe(true);
+      expect(coverStart.x).toBeCloseTo(cardBox.x, 0);
+      expect(coverStart.width).toBeCloseTo(cardBox.width, 0);
+      await sampleAt(mobile, '[data-testid="album-flight"]', 0.99);
+      const coverEnd = (await flight.boundingBox())!;
+      expect(coverEnd.width).toBeGreaterThanOrEqual(400);
+      expect(coverEnd.height).toBeGreaterThanOrEqual(900);
+      await hold(mobile, false);
+      await finishAll(mobile);
+      await expect(flight).toHaveCount(0);
+
+      // Back in the Library the cover shrinks into its card, showing its picture, and the card comes back after.
+      await forgetAnimations(mobile);
+      await hold(mobile, true);
+      await mobile.getByRole("link", { name: "Library" }).first().click();
+      await expect(mobile.getByRole("heading", { level: 1, name: "Library" })).toBeAttached();
+      await sampleAt(mobile, '[data-testid="album-flight"]', 0.5);
+      await expect(flight).toHaveCount(1);
+      expect(await flight.locator("img").first().evaluate((img: HTMLImageElement) => img.naturalWidth > 0 && getComputedStyle(img).opacity === "1")).toBe(true);
+      await expect(card.locator("[data-album-cover]")).toHaveCSS("visibility", "hidden");
+      await hold(mobile, false);
+      await finishAll(mobile);
+      await expect(flight).toHaveCount(0);
+      await expect(card.locator("[data-album-cover]")).toHaveCSS("visibility", "visible");
+      await card.click();
       await expect(mobile.getByRole("heading", { level: 1, name: ACCOUNT })).toBeVisible();
       const tiles = mobile.locator("button[data-index]");
       await expect(tiles).toHaveCount(12);
@@ -164,21 +200,29 @@ test.describe("mobile gallery motion", () => {
       await expect(viewer).toHaveCount(0);
       await expect(tileBox.nth(1)).toHaveCSS("visibility", "visible");
 
-      // A swipe can be caught while it settles: the next touch holds the photo where it is.
+      // A swipe can be caught while it settles, and a rapid second swipe advances straight to the next photo instead of rubberbanding.
       await tiles.first().click();
       await expect(viewer).toBeVisible();
       await expect(layer).toHaveCount(0, { timeout: 15_000 });
+      await expect(viewer).toHaveAttribute("aria-label", /, 1 of 12$/);
       await forgetAnimations(mobile);
       await hold(mobile, true);
       await drag(cdp, { x: 330, y: 450 }, { x: 80, y: 450 });
       await touch(cdp, "touchEnd", []);
       const [settleHalf] = await sampleAt(mobile, "div", 0.5).then((samples) => samples.filter((sample) => sample.transform.startsWith("matrix") && sample.transform.includes("-")));
       expect(settleHalf).toBeDefined();
+      // Immediately swipe again while the first settle is still held halfway — must land on photo 3, not rubberband back.
       await hold(mobile, false);
-      await touch(cdp, "touchStart", [{ x: 200, y: 450 }]);
+      await drag(cdp, { x: 340, y: 450 }, { x: 100, y: 450 }, 3);
       await touch(cdp, "touchEnd", []);
       await finishAll(mobile);
-      await expect.poll(() => viewer.getAttribute("aria-label")).toMatch(/of 12$/);
+      await expect(viewer).toHaveAttribute("aria-label", /, 3 of 12$/);
+
+      // A fast short flick (few steps) also advances instead of snapping back.
+      await drag(cdp, { x: 300, y: 450 }, { x: 220, y: 450 }, 2);
+      await touch(cdp, "touchEnd", []);
+      await finishAll(mobile);
+      await expect(viewer).toHaveAttribute("aria-label", /, 4 of 12$/);
 
       await mobile.keyboard.press("Escape");
       await expect(viewer).toHaveCount(0);

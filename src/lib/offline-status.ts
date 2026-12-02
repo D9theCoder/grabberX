@@ -51,6 +51,11 @@ export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string
           return { headline: "Can't reach your PC.", detail: "It keeps trying, and carries on once the PC is on and reachable." };
         case "storage":
           return { headline: "This phone is out of storage.", detail: "Free some space and it carries on by itself." };
+        case "error":
+          return {
+            headline: "Offline sync ran into a problem on this phone.",
+            detail: sync.errorDetail ?? "It will try again shortly.",
+          };
         case "preparing": {
           const eta = formatEta(sync.etaSeconds);
           const why =

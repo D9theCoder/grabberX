@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { Counts, Media, RunProgress, RunStatus, SiteId, Step } from "@/lib/spec";
+import { endMessage } from "@/lib/run-copy";
+import { folderNameFor } from "@/lib/sites";
+import type { Counts, Media, Run, RunProgress, RunStatus, SiteId, Step } from "@/lib/spec";
 
 export type DownloadKind = "image" | "video" | "both";
 
@@ -46,6 +48,10 @@ export interface MobileRunSummary {
   progress?: RunProgress;
   position: number;
   remote: boolean;
+  /** A "Preview files" run, which wrote nothing. */
+  simulate?: boolean;
+  /** Started by the schedule on the PC. */
+  scheduled?: boolean;
   startedAt?: string;
   endedAt?: string;
   errorMessage?: string;
@@ -62,3 +68,29 @@ export const KIND_TO_MEDIA: Record<DownloadKind, Media> = {
   video: "videos",
   both: "all",
 };
+
+/** What a phone shows of a run: no command line, no paths, no cookies. */
+export function summarizeMobileRun(run: Run, position: number): MobileRunSummary {
+  const outcome = endMessage(run, "gallery-dl");
+  const step = run.steps[run.stepIndex]?.label;
+  return {
+    id: run.id,
+    account: folderNameFor(run.spec),
+    site: run.spec.site,
+    ...(run.spec.postId ? { postId: run.spec.postId } : {}),
+    media: run.spec.media,
+    status: run.status,
+    ...(step ? { step } : {}),
+    stepIndex: run.stepIndex,
+    steps: run.steps.length,
+    counts: { ...run.counts },
+    ...(run.progress ? { progress: { ...run.progress } } : {}),
+    position: run.status === "queued" ? position : 0,
+    remote: run.remote === true,
+    ...(run.spec.simulate ? { simulate: true } : {}),
+    ...(run.scheduled ? { scheduled: true } : {}),
+    ...(run.startedAt ? { startedAt: run.startedAt } : {}),
+    ...(run.endedAt ? { endedAt: run.endedAt } : {}),
+    ...(outcome ? { errorMessage: outcome.text } : {}),
+  };
+}

@@ -9,6 +9,7 @@ import { FolderIcon, MoreIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { TextField } from "@/components/ui/text-field";
+import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import type { AccountCard } from "@/lib/gallery";
 import { formatBytes, formatCount, formatRelative } from "@/lib/format";
@@ -45,6 +46,7 @@ function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const open = position !== null;
+  const { shown } = usePresence(position, menuRef);
 
   useEffect(() => {
     if (!open) return;
@@ -100,13 +102,13 @@ function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
       >
         <MoreIcon strokeWidth={2.5} className="size-3.5" />
       </button>
-      {open ? (
+      {shown ? (
         <div
           ref={menuRef}
           role="menu"
           aria-label={label}
-          style={{ top: position.top, left: position.left, width: MENU_WIDTH }}
-          className="fixed z-30 rounded-md border border-line-strong bg-surface py-1"
+          style={{ top: shown.top, left: shown.left, width: MENU_WIDTH }}
+          className="motion-menu-in fixed z-30 origin-top-right rounded-md border border-line-strong bg-surface py-1"
         >
           {actions.map((action) =>
             action.href ? (

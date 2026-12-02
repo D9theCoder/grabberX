@@ -46,10 +46,11 @@ import {
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
+import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
-import { animate, DURATION, finishedOf } from "@/lib/motion";
+import { animate, finishedOf } from "@/lib/motion";
 import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
 
 /** Where the viewer's flight starts and ends. Without a tile it fades. */
@@ -118,6 +119,7 @@ export function Lightbox({
   const backdrop = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const previousOverflow = useRef("");
   const exiting = useRef(false);
   const navigation = useRef({ at: 0, held: false, slideshow: false, index, source: "" });
@@ -136,6 +138,8 @@ export function Lightbox({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slideshow, setSlideshow] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const { shown: confirmShown } = usePresence(confirming, confirmRef);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -171,6 +175,7 @@ export function Lightbox({
     bars: [
       { ref: header, from: -1 },
       { ref: strip, from: 1 },
+      { ref: controls, from: 1 },
     ],
     getOpenTarget: () => (latest.current.current ? (heroRef.current?.open(latest.current.current) ?? null) : null),
     getCloseTarget: async () => (latest.current.current ? ((await heroRef.current?.close(latest.current.current)) ?? null) : null),
@@ -746,6 +751,8 @@ export function Lightbox({
 
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Holds the picture and the video bar, so its height and the arrows' middle are the same for both kinds. */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
         <div
@@ -814,23 +821,12 @@ export function Lightbox({
             </video>
           )}
         </div>
-
-        {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
-        <span className="absolute top-1/2 left-2 -translate-y-1/2">
-          <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
-            <PrevIcon />
-          </ToolbarButton>
-        </span>
-        <span className="absolute top-1/2 right-2 -translate-y-1/2">
-          <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
-            <NextIcon />
-          </ToolbarButton>
-        </span>
         </div>
 
         {file.kind === "video" ? (
           // Fullscreen lays the bar over the picture so hiding it never resizes the video.
           <div
+            ref={controls}
             {...(immersive ? idle.holdProps : {})}
             className={
               immersive
@@ -860,6 +856,19 @@ export function Lightbox({
             </button>
           </p>
         ) : null}
+
+        {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
+        <span className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
+          <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
+            <PrevIcon />
+          </ToolbarButton>
+        </span>
+        <span className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
+          <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
+            <NextIcon />
+          </ToolbarButton>
+        </span>
+        </div>
         {files.length > 1 && !immersive ? (
           <div ref={strip} className="flex-none">
             <Filmstrip
@@ -912,14 +921,14 @@ export function Lightbox({
           </aside>
         ) : null}
 
-        {confirming ? (
-          <div className="motion-fade-in fixed inset-0 z-10 flex items-center justify-center bg-stage/85 p-4">
+        {confirmShown ? (
+          <div ref={confirmRef} className="motion-fade-in fixed inset-0 z-10 flex items-center justify-center bg-stage/85 p-4">
             <div
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="delete-title"
               aria-describedby="delete-body"
-              className="motion-slide-up w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
+              className="motion-dialog-in w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
             >
               <h2 id="delete-title" className="m-0 text-title">
                 Delete {file.name}?

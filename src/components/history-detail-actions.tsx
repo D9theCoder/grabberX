@@ -81,7 +81,7 @@ export function DeleteRunButton({ runId }: { runId: string }) {
   return (
     <div className="flex flex-col items-start gap-2">
       {confirming ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="motion-fade-in flex flex-wrap items-center gap-2">
           <Button variant="danger" size="sm" loading={pending} onClick={onConfirm}>
             Confirm delete
           </Button>

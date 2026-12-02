@@ -1,4 +1,5 @@
 import type { PhoneAccountCard } from "@/components/mobile/phone/account-cards";
+import { MobileAccountView } from "@/app/m/account-view";
 import { FavoritesScreen } from "@/components/mobile/phone/favorites-screen";
 import { LibraryScreen } from "@/components/mobile/phone/library-screen";
 import type { FavoriteGroup } from "@/lib/gallery";
@@ -33,8 +34,11 @@ async function loadCards(): Promise<PhoneAccountCard[]> {
 
 export default async function MobileHomePage({ searchParams }: PageProps<"/m">) {
   const now = Date.now();
+  const query = await searchParams;
+  // An account named like a phone page (history, settings…) opens here, since /m/<name> is that page.
+  if (typeof query.account === "string" && query.account !== "") return <MobileAccountView account={query.account} />;
   // A query, not a /m/favorites page, which would hide an account of that name.
-  if ((await searchParams).view === "favorites") {
+  if (query.view === "favorites") {
     let groups: FavoriteGroup[] = [];
     try {
       groups = await listFavorites({ readOnly: true });

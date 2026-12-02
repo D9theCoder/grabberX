@@ -8,13 +8,12 @@ import { LogView } from "@/components/ui/log-view";
 import { Notice } from "@/components/ui/notice";
 import { Stat } from "@/components/ui/stat";
 import { Status } from "@/components/ui/status";
-import { formatCommand, workerCount } from "@/lib/command";
+import { formatCommand } from "@/lib/command";
 import { formatElapsed } from "@/lib/format";
-import { LAYOUT_LABELS, MEDIA_LABELS } from "@/lib/form-helpers";
 import { maskSecrets } from "@/lib/mask";
 import { endMessage, isActiveStatus } from "@/lib/run-copy";
-import { folderNameFor, siteDef } from "@/lib/sites";
-import type { Run } from "@/lib/spec";
+import { settingsRows } from "@/lib/run-settings";
+import { folderNameFor } from "@/lib/sites";
 import { cutoffSiteOf } from "@/lib/twitter-id";
 import { getRunLive } from "@/server/history";
 import { getSettings, isValidRunId, readLogTail } from "@/server/store";
@@ -23,53 +22,6 @@ export const dynamic = "force-dynamic";
 
 /** One DOM node per line: a 50k-line log would freeze the tab, so only the tail is rendered. */
 const LOG_LINES_SHOWN = 2000;
-
-const IMAGE_SIZE_LABELS = { orig: "Original", large: "Large", medium: "Medium" } as const;
-const BROWSER_LABELS = { firefox: "Firefox", chrome: "Chrome", edge: "Edge", none: "None" } as const;
-
-function settingsRows(run: Run): Array<[string, string]> {
-  const { spec } = run;
-  const advanced = spec.advanced;
-  const rows: Array<[string, string]> = [
-    ["Site", siteDef(spec.site).label],
-    ["Account", spec.account],
-    ...(spec.postId ? [["Post", `https://x.com/${spec.account}/status/${spec.postId}`] satisfies [string, string]] : []),
-    ["Folder", folderNameFor(spec)],
-    ["Media", MEDIA_LABELS[spec.media]],
-    ["Dates", spec.dateFrom || spec.dateTo ? `${spec.dateFrom ?? "…"} → ${spec.dateTo ?? "…"}` : "All time"],
-    ["Layout", LAYOUT_LABELS[spec.layout.kind]],
-  ];
-  if (spec.layout.kind === "custom") rows.push(["Template", spec.layout.template.join("/")]);
-  if (spec.simulate) rows.push(["Mode", "Preview files (nothing written)"]);
-
-  rows.push(
-    ["Image size", IMAGE_SIZE_LABELS[advanced.imageSize]],
-    ["Cookies", `${BROWSER_LABELS[advanced.cookies.browser]}${advanced.cookies.profile ? ` · ${advanced.cookies.profile}` : ""}`],
-    ["Include retweets", advanced.retweets ? "Yes" : "No"],
-    ["Include replies", advanced.replies ? "Yes" : "No"],
-    [
-      "Stop when caught up",
-      advanced.abortAfterSkipped !== undefined ? `On · after ${advanced.abortAfterSkipped} skipped` : "Off",
-    ],
-  );
-  if (advanced.sincePostId) rows.push(["Only posts after", advanced.sincePostId]);
-  if (advanced.range !== undefined) rows.push(["Only the newest files", String(advanced.range)]);
-  const workers = workerCount(spec);
-  if (workers > 1) rows.push(["Parallel downloads", `${workers} at once`]);
-  if (advanced.sleepRequest !== undefined) rows.push(["Wait between pages", `${advanced.sleepRequest} s`]);
-  if (advanced.sleep !== undefined) rows.push(["Wait between files", `${advanced.sleep} s`]);
-  if (advanced.sleep429 !== undefined) rows.push(["Wait after a rate limit", `${advanced.sleep429} s`]);
-  if (advanced.retries !== undefined) rows.push(["Retries", String(advanced.retries)]);
-  if (advanced.limitRate) rows.push(["Bandwidth cap", advanced.limitRate]);
-  if (advanced.filesizeMin) rows.push(["Min file size", advanced.filesizeMin]);
-  if (advanced.filesizeMax) rows.push(["Max file size", advanced.filesizeMax]);
-  rows.push(
-    ["Save metadata", advanced.writeMetadata ? "On" : "Off"],
-    ["Overwrite existing files", advanced.noSkip ? "On" : "Off"],
-  );
-  if (advanced.proxy) rows.push(["Proxy", advanced.proxy]);
-  return rows;
-}
 
 export default async function HistoryDetailPage({ params }: PageProps<"/history/[id]">) {
   const { id } = await params;

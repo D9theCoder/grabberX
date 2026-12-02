@@ -39,6 +39,7 @@ import { useHoldSelect } from "@/components/gallery/use-hold-select";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
 import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatCount } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
@@ -147,6 +148,8 @@ export function MediaGrid({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [confirm, setConfirm] = useState<string[] | null>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const { shown: confirmShown } = usePresence(confirm, confirmRef);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -803,7 +806,6 @@ export function MediaGrid({
       },
     }),
     // gridTop only reads refs; rows is the one thing that changes what a tile's place is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, tileElement],
   );
 
@@ -843,7 +845,6 @@ export function MediaGrid({
             ref={gridRef}
             role="group"
             aria-label={`${files.length} files`}
-            aria-multiselectable={selecting || undefined}
             onKeyDown={onGridKeyDown}
             onContextMenu={onGridMenu}
             className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none] [overflow-anchor:none]"
@@ -962,9 +963,10 @@ export function MediaGrid({
         ) : null}
       </div>
 
-      {confirm ? (
+      {confirmShown ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
+          ref={confirmRef}
+          className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
           onKeyDown={(event) => {
             if (event.key === "Escape" && !busy) setConfirm(null);
           }}
@@ -974,21 +976,21 @@ export function MediaGrid({
             aria-modal="true"
             aria-labelledby="bulk-delete-title"
             aria-describedby="bulk-delete-body"
-            className="w-full max-w-md rounded-lg border border-line-strong bg-surface p-6"
+            className="motion-dialog-in w-full max-w-md rounded-lg border border-line-strong bg-surface p-6"
           >
             <h2 id="bulk-delete-title" className="m-0 text-title break-all">
-              {confirm.length === 1 ? `Delete ${baseName(confirm[0]!)}?` : `Delete ${formatCount(confirm.length)} files?`}
+              {confirmShown.length === 1 ? `Delete ${baseName(confirmShown[0]!)}?` : `Delete ${formatCount(confirmShown.length)} files?`}
             </h2>
             <p id="bulk-delete-body" className="mt-2 mb-0 text-body text-ink-2">
-              {confirm.length === 1
+              {confirmShown.length === 1
                 ? window.gatherShell
                   ? "It moves to the Recycle Bin."
                   : "It is deleted for good."
                 : window.gatherShell
                   ? "They move to the Recycle Bin."
                   : "They are deleted for good."}{" "}
-              grabberX still remembers {confirm.length === 1 ? "it" : "them"} in the archive, so a later update will not
-              download {confirm.length === 1 ? "it" : "them"} again.
+              grabberX still remembers {confirmShown.length === 1 ? "it" : "them"} in the archive, so a later update will not
+              download {confirmShown.length === 1 ? "it" : "them"} again.
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <Button variant="secondary" autoFocus onClick={() => setConfirm(null)} disabled={busy}>

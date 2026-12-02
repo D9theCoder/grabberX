@@ -1,0 +1,36 @@
+import "server-only";
+import { stat } from "node:fs/promises";
+import { forgetFile } from "@/server/gallery-state";
+import { invalidateAccountStats } from "@/server/library";
+import { statMediaFile } from "@/server/media";
+import { sendToRecycleBin } from "@/server/recycle";
+
+/**
+ * Moves a selection of one account's files to the Recycle Bin, as the desktop does, so a delete from a phone can be
+ * undone on the PC. Paths are account-relative and checked like every media path; the archive is left alone, so a
+ * later run still skips the files. A file that is already gone counts as deleted.
+ */
+export async function recycleAccountFiles(account: string, paths: readonly string[]): Promise<{ deleted: string[]; failed: string[] }> {
+  const deleted: string[] = [];
+  const failed: string[] = [];
+  const found: { path: string; full: string }[] = [];
+  for (const path of new Set(paths)) {
+    try {
+      found.push({ path, full: (await statMediaFile(account, path)).full });
+    } catch {
+      failed.push(path);
+    }
+  }
+  const sent = await sendToRecycleBin(found.map((file) => file.full));
+  for (const [index, file] of found.entries()) {
+    const gone = sent[index] || !(await stat(file.full).catch(() => null));
+    if (!gone) {
+      failed.push(file.path);
+      continue;
+    }
+    deleted.push(file.path);
+    await forgetFile(account, file.path).catch(() => {});
+  }
+  if (deleted.length > 0) invalidateAccountStats(account);
+  return { deleted, failed };
+}

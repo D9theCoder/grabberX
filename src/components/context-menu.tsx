@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
+import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 
 export interface MenuItem {
@@ -91,6 +92,8 @@ function pageEntries(): MenuEntry[] {
 export function ContextMenuRoot({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  // The menu and where it stands, kept together so a closing menu fades out in place.
+  const current = useMemo(() => (menu ? { menu, position } : null), [menu, position]);
   const panel = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
@@ -177,20 +180,26 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
     next?.focus();
   }
 
+  const { shown } = usePresence(current, panel);
+
   return (
     <MenuContext.Provider value={api}>
       {children}
-      {menu ? (
+      {shown ? (
         <div
           ref={panel}
           role="menu"
-          aria-label={menu.label}
+          aria-label={shown.menu.label}
           onKeyDown={onKeyDown}
           onContextMenu={(event) => event.preventDefault()}
-          style={{ left: position?.left ?? menu.x, top: position?.top ?? menu.y, visibility: position ? "visible" : "hidden" }}
-          className="fixed z-[60] flex min-w-52 max-w-80 flex-col rounded-md border border-line-strong bg-surface p-1 text-ink"
+          style={{
+            left: shown.position?.left ?? shown.menu.x,
+            top: shown.position?.top ?? shown.menu.y,
+            visibility: shown.position ? "visible" : "hidden",
+          }}
+          className="motion-menu-in fixed z-[60] flex min-w-52 max-w-80 origin-top-left flex-col rounded-md border border-line-strong bg-surface p-1 text-ink"
         >
-          {menu.entries.map((entry, index) =>
+          {shown.menu.entries.map((entry, index) =>
             entry === "separator" ? (
               <div key={`separator-${index}`} role="separator" className="mx-1.5 my-1 h-px bg-line" />
             ) : (

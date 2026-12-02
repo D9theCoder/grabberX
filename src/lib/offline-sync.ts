@@ -29,13 +29,15 @@ export const BACKGROUND_STALL_MS = 3 * 60_000;
 export const STATE_EMIT_MS = 250;
 
 export type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
-export type SyncWaiting = "network" | "pc" | "storage" | "preparing";
+export type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error";
 
 /** Everything a screen shows about the sync. A new object is made for every change. */
 export interface OfflineSyncSnapshot {
   phase: SyncPhase;
   /** Why nothing is moving right now, when something is meant to be. */
   waiting: SyncWaiting | null;
+  /** Short diagnostic detail when a request or local storage operation failed. */
+  errorDetail: string | null;
   /** What the PC says it is not doing, when it is not doing it. */
   pcPaused: OfflinePause | null;
   etaSeconds: number | null;
@@ -62,6 +64,7 @@ export interface OfflineSyncSnapshot {
 export const INITIAL_SNAPSHOT: OfflineSyncSnapshot = {
   phase: "idle",
   waiting: null,
+  errorDetail: null,
   pcPaused: null,
   etaSeconds: null,
   ffmpeg: true,
@@ -128,8 +131,40 @@ function isAbort(error: unknown): boolean {
 }
 
 function isQuota(error: unknown): boolean {
-  const name = (error as { name?: string } | null)?.name;
-  return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED";
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { name?: string; code?: number; message?: string };
+  if (candidate.name === "QuotaExceededError" || candidate.name === "NS_ERROR_DOM_QUOTA_REACHED") return true;
+  if (candidate.code === 22) return true;
+  return typeof candidate.message === "string" && /\bquota\b/i.test(candidate.message);
+}
+
+function isReachabilityError(error: unknown): boolean {
+  if (error instanceof NetworkError) return true;
+  return error instanceof HttpError && (error.status === 502 || error.status === 503 || error.status === 504);
+}
+
+function describeSyncError(step: string, error: unknown): string {
+  let detail: string;
+  if (error instanceof HttpError) {
+    detail = `HTTP ${error.status}`;
+  } else if (error instanceof Error) {
+    const label = error.name && error.name !== "Error" && error.name !== "NetworkError" ? `${error.name}: ` : "";
+    detail = `${label}${error.message || "Unexpected error"}`;
+  } else {
+    detail = String(error || "Unexpected error");
+  }
+  const compact = detail.replace(/\s+/g, " ").trim().slice(0, 140);
+  return `${step}: ${compact}`;
+}
+
+/** Chromium's Cache.keys() rejects with AbortError ("Operation too large") once a cache holds tens of thousands of entries. */
+async function readCacheUrls(cache: Cache): Promise<Set<string> | null> {
+  try {
+    return new Set((await cache.keys()).map((request) => request.url));
+  } catch (error) {
+    if (isQuota(error)) throw error;
+    return null;
+  }
 }
 
 function splitPath(path: string): { folder: string; filename: string } {
@@ -188,6 +223,10 @@ export class OfflineSyncEngine {
   private disabled = false;
   private offline = false;
   private pcDown = false;
+  private syncError: string | null = null;
+  private errorDetail: string | null = null;
+  private currentStep = "sync";
+  private failures = 0;
   private storageFull = false;
   private copying = false;
   private thumbing = false;
@@ -201,6 +240,7 @@ export class OfflineSyncEngine {
   private files: OfflineIndexFile[] = [];
   private filesGeneration = 0;
   private thumbUrls = new Set<string>();
+  private thumbKeysKnown = true;
   private thumbSkip = new Map<string, number>();
   private thumbsDone = 0;
 
@@ -254,6 +294,7 @@ export class OfflineSyncEngine {
     this.copies = new Map();
     this.heldBytes = 0;
     this.thumbUrls = new Set();
+    this.thumbKeysKnown = true;
     this.thumbSkip.clear();
     this.thumbsDone = 0;
     this.plan = new Map();
@@ -273,6 +314,9 @@ export class OfflineSyncEngine {
     this.background = false;
     this.storageFull = false;
     this.pcDown = false;
+    this.syncError = null;
+    this.errorDetail = null;
+    this.failures = 0;
     this.lastSyncedAt = null;
     this.ready = this.newReady();
     this.emit(true);
@@ -416,14 +460,16 @@ export class OfflineSyncEngine {
   }
 
   private async mainLoop(): Promise<void> {
-    let failures = 0;
+    this.failures = 0;
     while (!this.stopped) {
       try {
         if (!(await this.gate())) break;
         const waitMs = await this.cycle();
-        failures = 0;
-        if (this.pcDown) {
+        this.failures = 0;
+        if (this.pcDown || this.syncError) {
           this.pcDown = false;
+          this.syncError = null;
+          this.errorDetail = null;
           this.emit(true);
         }
         await this.sleep(waitMs);
@@ -434,21 +480,31 @@ export class OfflineSyncEngine {
           break;
         }
         if (error instanceof AbortedError) continue;
-        failures += 1;
+        this.failures += 1;
         this.copying = false;
-        if (error instanceof StorageFullError) {
+        if (error instanceof StorageFullError || isQuota(error)) {
+          this.pcDown = false;
+          this.syncError = null;
+          this.errorDetail = null;
           this.storageFull = true;
           this.emit(true);
           await this.sleep(WAIT_STORAGE_FULL_MS);
           this.storageFull = false;
           continue;
         }
-        if (!(error instanceof NetworkError) && !(error instanceof HttpError)) {
+        const detail = describeSyncError(this.currentStep, error);
+        if (isReachabilityError(error)) {
+          this.syncError = null;
+          this.pcDown = this.env.online();
+          this.errorDetail = this.pcDown ? detail : null;
+        } else {
           console.error("grabberX: the offline sync hit a problem and will try again.", error);
+          this.pcDown = false;
+          this.syncError = detail;
+          this.errorDetail = detail;
         }
-        this.pcDown = this.env.online();
         this.emit(true);
-        await this.sleep(this.backoff(failures));
+        await this.sleep(this.backoff(this.failures));
       }
     }
   }
@@ -490,6 +546,7 @@ export class OfflineSyncEngine {
       this.needsAdopt = true;
     }
 
+    this.currentStep = "storage";
     await this.reconcile();
     this.passAbort = new AbortController();
     this.passError = null;
@@ -497,6 +554,7 @@ export class OfflineSyncEngine {
     this.emit(true);
     let saved = 0;
     try {
+      this.currentStep = "copy";
       saved = await this.copyPass();
     } finally {
       this.copying = false;
@@ -538,8 +596,8 @@ export class OfflineSyncEngine {
     }
   }
 
-  private classify(error: unknown): Error {
-    if (this.stopped || isAbort(error)) return new AbortedError();
+  private classify(error: unknown, signal?: AbortSignal): Error {
+    if (this.stopped || signal?.aborted || isAbort(error)) return new AbortedError();
     if (isQuota(error)) return new StorageFullError();
     return new NetworkError(error instanceof Error ? error.message : "The PC could not be reached.");
   }
@@ -553,14 +611,30 @@ export class OfflineSyncEngine {
   }
 
   private async refreshNow(): Promise<void> {
-    if (!this.loaded) await this.load();
+    if (!this.loaded) {
+      this.currentStep = "storage";
+      await this.load();
+    }
+    this.currentStep = "index";
     await this.syncIndex();
-    if (this.disabled) return;
+    if (this.disabled) {
+      this.failures = 0;
+      this.pcDown = false;
+      this.syncError = null;
+      this.errorDetail = null;
+      this.emit(true);
+      return;
+    }
+    this.currentStep = "plan";
     await this.syncPlan();
+    const recovered = this.pcDown || this.syncError !== null;
+    this.failures = 0;
     this.pcDown = false;
+    this.syncError = null;
+    this.errorDetail = null;
     this.lastSyncedAt = this.env.now();
     this.markReady();
-    this.emit();
+    this.emit(recovered);
   }
 
   private async load(): Promise<void> {
@@ -573,7 +647,14 @@ export class OfflineSyncEngine {
     if (this.env.caches) {
       await Promise.all(OFFLINE_LEGACY_FILES_CACHES.map((name) => this.env.caches!.delete(name).catch(() => false)));
       const thumbs = await this.env.caches.open(OFFLINE_THUMBS_CACHE);
-      this.thumbUrls = new Set((await thumbs.keys()).map((request) => request.url));
+      const urls = await readCacheUrls(thumbs);
+      if (urls) {
+        this.thumbUrls = urls;
+        this.thumbKeysKnown = true;
+      } else {
+        this.thumbUrls = new Set();
+        this.thumbKeysKnown = false;
+      }
     }
     this.loaded = true;
     this.env.precacheShell?.();
@@ -609,7 +690,8 @@ export class OfflineSyncEngine {
       return;
     }
     this.disabled = false;
-    await this.env.db.applySyncResponse(payload, now, this.thumbUrls.size);
+    this.currentStep = "storage";
+    await this.env.db.applySyncResponse(payload, now, this.thumbKeysKnown ? this.thumbUrls.size : undefined);
     this.files = this.sortFiles(await this.env.db.listFiles());
     this.filesGeneration += 1;
     await this.dropStaleThumbs();
@@ -724,26 +806,45 @@ export class OfflineSyncEngine {
     const cache = await this.env.caches.open(OFFLINE_FILES_CACHE);
     if (this.needsAdopt) {
       this.needsAdopt = false;
-      const cached = new Set((await cache.keys()).map((request) => request.url));
-      const byUrl = new Map([...this.plan.values()].map((entry) => [this.absolute(this.copyUrl(entry)), entry]));
+      const cached = await readCacheUrls(cache);
       const adopted: OfflineCopyRecord[] = [];
-      for (const url of cached) {
-        const entry = byUrl.get(url);
-        if (!entry) {
-          await cache.delete(url).catch(() => false);
-          continue;
+      let lost: OfflineCopyRecord[];
+      if (cached) {
+        const byUrl = new Map([...this.plan.values()].map((entry) => [this.absolute(this.copyUrl(entry)), entry]));
+        for (const url of cached) {
+          const entry = byUrl.get(url);
+          if (!entry) {
+            await cache.delete(url).catch(() => false);
+            continue;
+          }
+          const preset = this.presetOf(entry.kind);
+          const record = this.copies.get(entry.id);
+          if (record && record.v === entry.v) continue;
+          if (!preset || entry.state !== "ready") continue;
+          const made: OfflineCopyRecord = { id: entry.id, url: this.copyUrl(entry), v: entry.v, kind: entry.kind, preset, bytes: entry.bytes };
+          adopted.push(made);
+          this.copies.set(entry.id, made);
+          this.heldBytes += made.bytes;
         }
-        const preset = this.presetOf(entry.kind);
-        const record = this.copies.get(entry.id);
-        if (record && record.v === entry.v) continue;
-        if (!preset || entry.state !== "ready") continue;
-        const made: OfflineCopyRecord = { id: entry.id, url: this.copyUrl(entry), v: entry.v, kind: entry.kind, preset, bytes: entry.bytes };
-        adopted.push(made);
-        this.copies.set(entry.id, made);
-        this.heldBytes += made.bytes;
+        lost = [...this.copies.values()].filter((record) => !cached.has(this.absolute(record.url)));
+      } else {
+        for (const entry of this.plan.values()) {
+          const preset = this.presetOf(entry.kind);
+          const record = this.copies.get(entry.id);
+          if ((record && record.v === entry.v) || !preset || entry.state !== "ready") continue;
+          const url = this.copyUrl(entry);
+          if ((await cache.match(url).catch(() => undefined)) === undefined) continue;
+          const made: OfflineCopyRecord = { id: entry.id, url, v: entry.v, kind: entry.kind, preset, bytes: entry.bytes };
+          adopted.push(made);
+          this.copies.set(entry.id, made);
+          this.heldBytes += made.bytes;
+        }
+        lost = [];
+        for (const record of this.copies.values()) {
+          if ((await cache.match(record.url).catch(() => undefined)) === undefined) lost.push(record);
+        }
       }
       await this.env.db.putCopies(adopted).catch(() => {});
-      const lost = [...this.copies.values()].filter((record) => !cached.has(this.absolute(record.url)));
       for (const record of lost) {
         this.copies.delete(record.id);
         this.heldBytes -= record.bytes;
@@ -778,6 +879,7 @@ export class OfflineSyncEngine {
   // ---- Downloading copies --------------------------------------------------------------------------------------
 
   private async copyPass(): Promise<number> {
+    if (!this.env.caches) return 0;
     this.todo = this.buildTodo();
     this.cursor = 0;
     this.sinceRefresh = 0;
@@ -831,7 +933,11 @@ export class OfflineSyncEngine {
   /** Between batches: asks the PC what is new, so copies it finished meanwhile are taken in the same pass. */
   private async rebuildTodo(): Promise<void> {
     await this.refresh();
-    if (!this.disabled) await this.reconcile();
+    if (!this.disabled) {
+      this.currentStep = "storage";
+      await this.reconcile();
+    }
+    this.currentStep = "copy";
     this.todo = this.disabled ? [] : this.buildTodo();
     this.cursor = 0;
     this.sinceRefresh = 0;
@@ -855,7 +961,7 @@ export class OfflineSyncEngine {
     try {
       res = await this.env.fetch(url, { credentials: "same-origin", cache: "no-store", signal: this.passAbort.signal });
     } catch (error) {
-      throw this.classify(error);
+      throw this.classify(error, this.passAbort.signal);
     }
     if (res.status === 401) throw new RevokedError();
     if (res.status === 202) {
@@ -893,6 +999,7 @@ export class OfflineSyncEngine {
     this.attempts.delete(entry.id);
     this.coolUntil.delete(entry.id);
     await this.env.db.putCopies([record]).catch(() => {});
+    this.failures = 0;
     this.storageFull = false;
     this.metaDirty += 1;
     if (this.metaDirty >= 25) await this.writeMeta();
@@ -997,6 +1104,12 @@ export class OfflineSyncEngine {
         if (!file) return;
         const rel = queryUrl(thumbRoute, file.account, this.pathOf(file), file.v);
         try {
+          if (!this.thumbKeysKnown && (await thumbCache.match(rel).catch(() => undefined)) !== undefined) {
+            this.thumbUrls.add(this.absolute(rel));
+            this.thumbsDone += 1;
+            this.emit();
+            continue;
+          }
           const res = await this.env.fetch(rel, { credentials: "same-origin", signal: abort.signal });
           if (res.status === 401) throw new RevokedError();
           let stored: Response | null = null;
@@ -1063,6 +1176,9 @@ export class OfflineSyncEngine {
     } else if (this.pcDown) {
       phase = "waiting";
       waiting = "pc";
+    } else if (this.syncError) {
+      phase = "waiting";
+      waiting = "error";
     } else if (this.storageFull) {
       phase = "waiting";
       waiting = "storage";
@@ -1075,6 +1191,7 @@ export class OfflineSyncEngine {
     return {
       phase,
       waiting,
+      errorDetail: waiting === "pc" || waiting === "error" ? this.errorDetail : null,
       pcPaused: info?.paused ?? null,
       etaSeconds: info?.etaSeconds ?? null,
       ffmpeg: info?.ffmpeg ?? true,

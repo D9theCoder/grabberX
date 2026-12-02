@@ -17,6 +17,7 @@ npm run dev        # next dev -H 127.0.0.1 -p 3210
 npm run build; npm start   # production, same host and port
 npm test           # vitest: pure logic, runner (fake exe), queue, routes
 npm run test:e2e   # playwright: real pages in Chromium against a dev server
+npm run lint       # eslint (flat config, eslint-config-next); names its folders, never the media root
 npm run typecheck  # next typegen && tsc --noEmit
 ```
 
@@ -122,6 +123,12 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   - Test the pure pieces and the engines with fakes (`engine.test.ts`, `offline-sync.test.ts`); the real ffmpeg is used by
     `videos.test.ts` when `build/ffmpeg/ffmpeg.exe` exists. On a real phone, Background Fetch and the worker's chaining
     are not covered by any test.
+- Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
+  `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Mobile gallery. Call the server functions
+  (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone History is `/m/history`, phone Settings `/m/settings`. Link
+  an account with `albumHref` (`src/lib/phone-routes.ts`): a folder named like a phone page opens at `/m?account=`. Phone
+  deletes go to the Recycle Bin through `src/server/recycle.ts`; unit tests mock it, and the mobile e2e sets
+  `GATHER_TEST_RECYCLE_DIR` so its deletes land in a temp folder instead of the real bin.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Mobile gallery). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Run form's full `JobSpec` for any site, a site account, a link, or a single X

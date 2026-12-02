@@ -22,6 +22,8 @@ import type { HeroTarget } from "@/components/gallery/viewer-transition";
 import { doubleTapScale, FIT_VIEW, zoomAt } from "@/components/gallery/zoom";
 import { BackIcon, DownloadIcon, InfoIcon, MoreIcon, StarIcon } from "@/components/icons";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
+import { TrashIcon } from "@/components/gallery/gallery-icons";
+import { PhoneConfirm } from "@/components/mobile/phone/confirm";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneSheet } from "@/components/mobile/phone/sheet";
 import { useBackLayer } from "@/components/mobile/phone/use-back-layer";
@@ -89,6 +91,8 @@ export interface PhoneViewerProps {
   onDownload?: (file: ViewerFile) => void;
   /** Absent while this phone may not change favorites. */
   onFavorite?: (file: ViewerFile, on: boolean) => void;
+  /** Absent while this phone may not delete files; present, the toolbar offers Delete after a confirmation. */
+  onDelete?: (file: ViewerFile) => void;
 }
 
 /**
@@ -108,6 +112,7 @@ export function PhoneViewer({
   thumbUrl,
   onDownload,
   onFavorite,
+  onDelete,
 }: PhoneViewerProps) {
   const file = files[index];
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -118,6 +123,7 @@ export function PhoneViewer({
   const filmRef = useRef<HTMLDivElement>(null);
   const filmInnerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const activeMediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const swipe = useRef<{
@@ -125,6 +131,9 @@ export function PhoneViewer({
     startX: number;
     startY: number;
     baseX: number;
+    lastX: number;
+    lastY: number;
+    caught: boolean;
     axis: "x" | "y" | null;
     tracker: VelocityTracker;
   } | null>(null);
@@ -136,7 +145,15 @@ export function PhoneViewer({
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const group = useRef({ x: 0, y: 0, scale: 1 });
-  const settle = useRef<{ animation: Animation | null; delta: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const settle = useRef<{
+    animation: Animation | null;
+    delta: number;
+    to: number;
+    duration: number;
+    velocity: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  const pendingCommit = useRef<{ targetIndex: number; shift: number } | null>(null);
   const closeStart = useRef<string | undefined>(undefined);
   const mounted = useRef(false);
   const filmLefts = useRef(new Map<string, number>());
@@ -148,8 +165,9 @@ export function PhoneViewer({
   const [details, setDetails] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [menu, setMenu] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [scale, setScale] = useState(1);
+  const [, setScale] = useState(1);
   const prefs = useVideoPrefs();
   const fullscreen = useIsFullscreen();
   const { flash, skip } = useSkipFlash();
@@ -175,6 +193,7 @@ export function PhoneViewer({
       { ref: headerRef, from: -1 },
       { ref: filmRef, from: 1 },
       { ref: toolbarRef, from: 1 },
+      { ref: controlsRef, from: 1 },
     ],
     getOpenTarget: () => {
       const shown = fileRef.current;
@@ -228,17 +247,23 @@ export function PhoneViewer({
     if (backdropRef.current) backdropRef.current.style.opacity = opacity >= 1 ? "" : String(opacity);
   }, []);
 
+  const slideStep = useCallback(
+    () => (stageRef.current?.clientWidth || window.innerWidth) + SWIPE_GAP,
+    [],
+  );
+
   const settledSwipe = useCallback(() => {
     const running = settle.current;
     if (running?.timer) clearTimeout(running.timer);
     settle.current = null;
+    const before = pendingCommit.current?.targetIndex ?? indexRef.current;
+    pendingCommit.current = null;
     group.current = { x: 0, y: 0, scale: 1 };
     const delta = running?.delta ?? 0;
     if (delta === 0) {
       paintGroup();
       return;
     }
-    const before = indexRef.current;
     show(before + delta);
     // If the parent kept the file, the offset must not stay behind.
     setTimeout(() => {
@@ -247,10 +272,51 @@ export function PhoneViewer({
   }, [paintGroup, show]);
 
   // The group keeps its sideways offset until the new file is the one on screen, so no frame shows the old one back.
+  // When a rapid swipe commits the previous slide mid-flight, rebase the active drag or settle into the new slide's frame.
   useLayoutEffect(() => {
+    const pending = pendingCommit.current;
+    if (pending && pending.targetIndex === index) {
+      pendingCommit.current = null;
+      const shift = pending.shift;
+      group.current = { x: group.current.x + shift, y: group.current.y, scale: group.current.scale };
+      if (swipe.current) swipe.current.baseX += shift;
+      const running = settle.current;
+      if (running) {
+        const element = groupRef.current;
+        const visual = element ? new DOMMatrix(getComputedStyle(element).transform).e : group.current.x - shift;
+        const elapsed = Number(running.animation?.currentTime ?? 0);
+        const remaining = Math.max(80, Math.round(running.duration - elapsed));
+        const nextFrom = visual + shift;
+        const nextTo = running.to + shift;
+        running.animation?.cancel();
+        if (running.timer) clearTimeout(running.timer);
+        group.current = { x: nextTo, y: 0, scale: 1 };
+        paintGroup();
+        const animation = element
+          ? animate(
+              element,
+              [{ transform: `translate3d(${nextFrom}px, 0, 0)` }, { transform: `translate3d(${nextTo}px, 0, 0)` }],
+              { duration: remaining, easing: settleEasing(nextTo - nextFrom, running.velocity, remaining) },
+            )
+          : null;
+        const state = { animation, delta: running.delta, to: nextTo, duration: remaining, velocity: running.velocity, timer: null };
+        settle.current = state;
+        if (!animation) {
+          settledSwipe();
+        } else {
+          void finishedOf(animation, remaining + 300).then(() => {
+            if (settle.current === state) settledSwipe();
+          });
+        }
+        return;
+      }
+      paintGroup();
+      return;
+    }
+    pendingCommit.current = null;
     group.current = { x: 0, y: 0, scale: 1 };
     paintGroup();
-  }, [index, paintGroup]);
+  }, [index, paintGroup, settledSwipe]);
 
   const settleGroup = useCallback(
     (toX: number, velocity: number, delta: number) => {
@@ -266,7 +332,7 @@ export function PhoneViewer({
         [{ transform: `translate3d(${from}px, 0, 0)` }, { transform: `translate3d(${toX}px, 0, 0)` }],
         { duration, easing: settleEasing(distance, velocity, duration) },
       );
-      const state = { animation, delta, timer: null as ReturnType<typeof setTimeout> | null };
+      const state = { animation, delta, to: toX, duration, velocity, timer: null as ReturnType<typeof setTimeout> | null };
       settle.current = state;
       if (!animation) {
         settledSwipe();
@@ -285,10 +351,21 @@ export function PhoneViewer({
     if (!running || !element) return;
     const current = new DOMMatrix(getComputedStyle(element).transform).e;
     running.animation?.cancel();
+    if (running.timer) clearTimeout(running.timer);
     settle.current = null;
     group.current = { x: current, y: 0, scale: 1 };
     paintGroup();
-  }, [paintGroup]);
+    // Commit an in-flight slide change right away so rapid consecutive swipes keep advancing instead of rubberbanding.
+    if (running.delta !== 0) {
+      const baseIndex = pendingCommit.current?.targetIndex ?? indexRef.current;
+      const nextIndex = baseIndex + running.delta;
+      if (nextIndex >= 0 && nextIndex < files.length) {
+        const shift = (pendingCommit.current?.shift ?? 0) + running.delta * slideStep();
+        pendingCommit.current = { targetIndex: nextIndex, shift };
+        show(nextIndex);
+      }
+    }
+  }, [files.length, paintGroup, show, slideStep]);
 
   useEffect(() => {
     mounted.current = true;
@@ -473,17 +550,33 @@ export function PhoneViewer({
       return;
     }
 
+    // Event times, not handler times: a frame stalled by a decode must not read as a finger that stopped.
     const tracker = new VelocityTracker();
-    tracker.push(0, 0, performance.now());
+    tracker.push(0, 0, event.timeStamp);
+    const caught = group.current.x !== 0 || pendingCommit.current !== null;
     swipe.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       baseX: group.current.x,
-      axis: group.current.x !== 0 ? "x" : null,
+      lastX: 0,
+      lastY: 0,
+      caught,
+      axis: caught ? "x" : null,
       tracker,
     };
-    if (group.current.x !== 0) suppressClick.current = true;
+    if (caught) suppressClick.current = true;
+  }
+
+  function applyHorizontalDrag(baseX: number, dx: number, width: number): void {
+    const effectiveIndex = pendingCommit.current?.targetIndex ?? index;
+    const effectiveShift = pendingCommit.current?.shift ?? 0;
+    const effectiveRaw = baseX + dx + effectiveShift;
+    const atStart = effectiveIndex === 0 && effectiveRaw > 0;
+    const atEnd = effectiveIndex === files.length - 1 && effectiveRaw < 0;
+    const shown = atStart || atEnd ? rubberBand(effectiveRaw, width) : effectiveRaw;
+    group.current = { x: shown - effectiveShift, y: 0, scale: 1 };
+    paintGroup();
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
@@ -525,7 +618,16 @@ export function PhoneViewer({
       current.axis = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
       suppressClick.current = true;
     }
-    current.tracker.push(dx, dy, performance.now());
+    try {
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+    } catch {
+      // Synthetic pointer events in tests may not have an active browser pointer to capture.
+    }
+    current.lastX = dx;
+    current.lastY = dy;
+    current.tracker.push(dx, dy, event.timeStamp);
     const height = stageRef.current?.clientHeight || window.innerHeight;
     if (current.axis === "y") {
       if (dy > 0) {
@@ -539,11 +641,7 @@ export function PhoneViewer({
       return;
     }
     const width = stageRef.current?.clientWidth || window.innerWidth;
-    const raw = current.baseX + dx;
-    const atStart = index === 0 && raw > 0;
-    const atEnd = index === files.length - 1 && raw < 0;
-    group.current = { x: atStart || atEnd ? rubberBand(raw, width) : raw, y: 0, scale: 1 };
-    paintGroup();
+    applyHorizontalDrag(current.baseX, dx, width);
   }
 
   function restGroup() {
@@ -568,6 +666,13 @@ export function PhoneViewer({
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const isCancel = event.type === "pointercancel";
     if (!pointers.current.delete(event.pointerId)) return;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore synthetic events without capture.
+    }
 
     if (pinch.current) {
       if (pointers.current.size < 2) {
@@ -593,9 +698,22 @@ export function PhoneViewer({
     const current = swipe.current;
     if (!current || event.pointerId !== current.pointerId) return;
     swipe.current = null;
+    const now = event.timeStamp;
     const dx = event.clientX - current.startX;
     const dy = event.clientY - current.startY;
-    const velocity = current.tracker.velocity(performance.now());
+    if (!isCancel && (dx !== current.lastX || dy !== current.lastY)) {
+      current.tracker.push(dx, dy, now);
+    }
+    const velocity = current.tracker.velocity(now);
+    const width = stageRef.current?.clientWidth || window.innerWidth;
+
+    if (current.axis === null && !isCancel && Math.hypot(dx, dy) > 8) {
+      current.axis = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+      suppressClick.current = true;
+      if (current.axis === "x") applyHorizontalDrag(current.baseX, dx, width);
+    } else if (current.axis === "x" && !isCancel && dx !== current.lastX) {
+      applyHorizontalDrag(current.baseX, dx, width);
+    }
 
     if (current.axis !== "x") {
       if (isCancel) {
@@ -629,15 +747,24 @@ export function PhoneViewer({
       return;
     }
 
-    const width = stageRef.current?.clientWidth || window.innerWidth;
-    const offset = group.current.x;
-    const passed = Math.abs(offset) > Math.min(90, width * 0.22) || (Math.abs(velocity.x) > 0.35 && Math.abs(dx) > 24);
+    const effectiveIndex = pendingCommit.current?.targetIndex ?? index;
+    const effectiveShift = pendingCommit.current?.shift ?? 0;
+    const effectiveOffset = group.current.x + effectiveShift;
+    const fastFlick = !isCancel && Math.abs(velocity.x) > 0.28 && Math.abs(dx) > 12;
+    const threshold = current.caught ? width * 0.5 : Math.min(90, width * 0.22);
+    const farEnough = !isCancel && Math.abs(effectiveOffset) > threshold;
     let delta = 0;
-    if (passed && offset < 0 && index < files.length - 1) delta = 1;
-    else if (passed && offset > 0 && index > 0) delta = -1;
+    if (fastFlick) {
+      if (velocity.x < 0 && effectiveIndex < files.length - 1) delta = 1;
+      else if (velocity.x > 0 && effectiveIndex > 0) delta = -1;
+    } else if (farEnough) {
+      if (effectiveOffset < 0 && effectiveIndex < files.length - 1) delta = 1;
+      else if (effectiveOffset > 0 && effectiveIndex > 0) delta = -1;
+    }
 
-    const target = delta === 0 ? 0 : -delta * (width + SWIPE_GAP);
-    const toward = Math.sign(target - offset);
+    const effectiveTarget = delta === 0 ? 0 : -delta * (width + SWIPE_GAP);
+    const target = effectiveTarget - effectiveShift;
+    const toward = Math.sign(effectiveTarget - effectiveOffset);
     settleGroup(target, Math.max(0, velocity.x * toward), delta);
   }
 
@@ -772,6 +899,7 @@ export function PhoneViewer({
       {video && activeVideo && !details ? (
         // Fullscreen lays the bar over the picture and fades it out when idle, so the video never resizes.
         <div
+          ref={controlsRef}
           {...(immersive ? idle.holdProps : {})}
           className={
             immersive
@@ -855,6 +983,11 @@ export function PhoneViewer({
             <button type="button" aria-label="Details" aria-pressed={details} onClick={() => setDetails((on) => !on)} className={ICON_BUTTON}>
               <InfoIcon className="size-6" />
             </button>
+            {onDelete ? (
+              <button type="button" aria-label="Delete" onClick={() => setConfirmDelete(true)} className={ICON_BUTTON}>
+                <TrashIcon className="size-6" />
+              </button>
+            ) : null}
           </div>
         </>
       )}
@@ -872,6 +1005,16 @@ export function PhoneViewer({
               ],
             },
           ]}
+        />
+      ) : null}
+
+      {confirmDelete && onDelete ? (
+        <PhoneConfirm
+          title="Delete this file?"
+          body="It goes to the Recycle Bin on the PC, so you can restore it there. A later update won't download it again."
+          action="Delete"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => onDelete(file)}
         />
       ) : null}
 

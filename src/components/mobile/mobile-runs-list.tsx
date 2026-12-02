@@ -10,6 +10,7 @@ import { Status } from "@/components/ui/status";
 import { MEDIA_LABELS } from "@/lib/form-helpers";
 import type { MobileDownloadsResponse, MobileRunSummary, RemoteDownloadRequest } from "@/lib/mobile-downloads";
 import { isActiveStatus } from "@/lib/run-copy";
+import { albumHref } from "@/lib/phone-routes";
 
 const ACTIVE_POLL_MS = 2000;
 const IDLE_POLL_MS = 6000;
@@ -231,7 +232,7 @@ export function MobileRunsList({
                     ) : null}
                     {run.status === "done" ? (
                       <Link
-                        href={`/m/${encodeURIComponent(run.account)}`}
+                        href={albumHref(run.account)}
                         className="inline-flex min-h-11 items-center text-label text-ink underline decoration-line-strong underline-offset-4 hover:text-ink-2"
                       >
                         Open in library

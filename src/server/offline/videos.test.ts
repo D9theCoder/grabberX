@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync } from "node:fs";
+import { readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -104,7 +104,7 @@ describe.skipIf(realFfmpeg === null)("prepareVideo with the bundled ffmpeg", () 
   }
 
   beforeAll(() => {
-    sandbox = require("node:fs").mkdtempSync(join(tmpdir(), "gather-video-"));
+    sandbox = mkdtempSync(join(tmpdir(), "gather-video-"));
     const color = (size: string, rate = 30) => ["-f", "lavfi", "-i", `testsrc2=size=${size}:rate=${rate}:d=2`];
     const sine = ["-f", "lavfi", "-i", "sine=frequency=440:d=2"];
     make("small.mp4", [...color("640x1136"), ...sine, "-c:v", "libx264", "-b:v", "900k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k"]);

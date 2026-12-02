@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { favoriteSections, fileIdOf, viewerFiles } from "@/components/gallery/sections";
 import type { GridSection } from "@/components/gallery/sections";
@@ -18,6 +18,7 @@ import { PhoneViewer } from "@/components/mobile/phone/viewer";
 import { toPosts } from "@/lib/gallery";
 import type { FavoriteGroup } from "@/lib/gallery";
 import { formatCount } from "@/lib/format";
+import { albumHref } from "@/lib/phone-routes";
 
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
@@ -55,16 +56,22 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
     [groups],
   );
 
-  const header = (section: GridSection) => {
+  const openTile = viewer.open;
+  const onOpenTile = useCallback(
+    (tile: number) => openTile(files.findIndex((file) => file.tile === tile)),
+    [openTile, files],
+  );
+  const onAccount = offline?.onAccount;
+  const header = useCallback((section: GridSection) => {
     const name = <span className="min-w-0 truncate font-mono text-body">{section.title}</span>;
     return (
       <>
-        {offline ? (
-          <button type="button" className="inline-flex min-h-10 min-w-0 items-center" onClick={() => offline.onAccount(section.id)}>
+        {onAccount ? (
+          <button type="button" className="inline-flex min-h-10 min-w-0 items-center" onClick={() => onAccount(section.id)}>
             {name}
           </button>
         ) : (
-          <Link href={`/m/${encodeURIComponent(section.id)}`} className="inline-flex min-h-10 min-w-0 items-center">
+          <Link href={albumHref(section.id)} className="inline-flex min-h-10 min-w-0 items-center">
             {name}
           </Link>
         )}
@@ -73,7 +80,7 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
         </span>
       </>
     );
-  };
+  }, [onAccount]);
 
   return (
     <main
@@ -103,7 +110,7 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
           topInset={0}
           renderHeader={header}
           handle={gridHandle}
-          onOpen={(tile) => viewer.open(files.findIndex((file) => file.tile === tile))}
+          onOpen={onOpenTile}
         />
       )}
 

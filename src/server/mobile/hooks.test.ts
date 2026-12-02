@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
-import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite } from "@/server/mobile/devices";
+import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite, setDevicePermission } from "@/server/mobile/devices";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { DEFAULT_ADVANCED } from "@/lib/spec";
 
@@ -19,6 +19,24 @@ const runnerMock = vi.hoisted(() => ({
 }));
 
 const fixture = fileURLToPath(new URL("../__fixtures__/fake-gallery-dl.mjs", import.meta.url));
+
+// A test must never fill the real Recycle Bin: "recycling" here deletes the file and records the path.
+const recycled = vi.hoisted(() => [] as string[]);
+vi.mock("@/server/recycle", async () => {
+  const { unlink } = await import("node:fs/promises");
+  return {
+    sendToRecycleBin: async (paths: readonly string[]) =>
+      Promise.all(
+        paths.map(async (path) => {
+          recycled.push(path);
+          return unlink(path).then(
+            () => true,
+            () => false,
+          );
+        }),
+      ),
+  };
+});
 
 vi.mock("@/server/runner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/runner")>();
@@ -512,6 +530,132 @@ describe("remote downloads via mobile hooks", () => {
     const stoppedRun = await storeModule.getRun(runId);
     expect(stoppedRun?.status).toBe("stopped");
     expect(await readdir(accountDir)).toEqual([]);
+  });
+});
+
+describe("phone actions on runs and history", () => {
+  const act = (cookie: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(url("/m/api/act"), { method: "POST", headers: { ...JSON_HEADERS, cookie, ...headers }, body: JSON.stringify(body) });
+  const desktopRun = (account: string) =>
+    queueModule.runQueue.enqueue({
+      site: "x",
+      account,
+      media: "images",
+      layout: { kind: "byType" },
+      simulate: false,
+      advanced: { ...DEFAULT_ADVANCED },
+    });
+
+  it("reports the phone's switches and refuses each action until its switch is on", async () => {
+    expect((await fetch(url("/m/api/access"))).status).toBe(401);
+    const cookie = await pairPhone();
+    const access = async () => ((await (await fetch(url("/m/api/access"), { headers: { cookie } })).json()) as { access: unknown }).access;
+    expect(await access()).toEqual({
+      canDownload: false,
+      canFavorite: false,
+      canManageRuns: false,
+      canManageFiles: false,
+      canChangeSettings: false,
+    });
+
+    runnerMock.mode = "tree";
+    const run = await desktopRun("act_acct");
+    expect((await act("", { action: "runs.stopAll" })).status).toBe(401);
+    expect((await act(cookie, { action: "runs.stopAll" }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await act(cookie, { action: "nope" })).status).toBe(400);
+    expect((await act(cookie, { action: "run.stop", runId: run.id, extra: 1 })).status).toBe(400);
+    const refused = await act(cookie, { action: "run.stop", runId: run.id });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain("Can manage runs and history");
+    expect((await act(cookie, { action: "run.again", runId: run.id })).status).toBe(403);
+
+    // "Can start downloads" alone still may not stop a run the desktop started.
+    await setDeviceCanDownload(listDevices()[0]!.id, true);
+    expect((await act(cookie, { action: "run.stop", runId: run.id })).status).toBe(403);
+
+    await setDevicePermission(listDevices()[0]!.id, "canManageRuns", true);
+    expect(await access()).toMatchObject({ canDownload: true, canFavorite: false, canManageRuns: true, canManageFiles: false });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect((await act(cookie, { action: "run.stop", runId: run.id })).status).toBe(200);
+    await expect.poll(async () => (await storeModule.getRun(run.id))?.status).toBe("stopped");
+
+    const again = await act(cookie, { action: "run.again", runId: run.id });
+    expect(again.status).toBe(200);
+    const { runId: againId } = (await again.json()) as { runId: string };
+    expect(queueModule.runQueue.get(againId)?.remote).toBe(true);
+    expect((await act(cookie, { action: "runs.stopAll" })).status).toBe(200);
+    await expect.poll(async () => (await storeModule.getRun(againId))?.status).toBe("stopped");
+
+    expect((await act(cookie, { action: "run.delete", runId: run.id })).status).toBe(200);
+    expect(await storeModule.getRun(run.id)).toBeUndefined();
+    const cleared = await act(cookie, { action: "runs.clearHistory" });
+    expect(cleared.status).toBe(200);
+    expect(await storeModule.getRun(againId)).toBeUndefined();
+    expect(upstreamHits).toBe(0);
+  });
+});
+
+describe("phone actions on files, accounts and settings", () => {
+  const act = (cookie: string, body: unknown) =>
+    fetch(url("/m/api/act"), { method: "POST", headers: { ...JSON_HEADERS, cookie }, body: JSON.stringify(body) });
+
+  it("recycles files only with \"Can delete and rename\", and never outside the account", async () => {
+    const dir = join(mediaRoot, "files_acct", "Image");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "1800000001_1.png"), "a");
+    await writeFile(join(dir, "1800000002_1.png"), "b");
+    const cookie = await pairPhone();
+    const remove = { action: "files.delete", account: "files_acct", paths: ["Image/1800000001_1.png"] };
+    expect((await act(cookie, remove)).status).toBe(403);
+    expect(recycled).toEqual([]);
+
+    await setDevicePermission(listDevices()[0]!.id, "canManageFiles", true);
+    const result = await act(cookie, { ...remove, paths: ["Image/1800000001_1.png", "../files_acct/Image/1800000002_1.png", "Image/nope.png"] });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({
+      ok: true,
+      deleted: ["Image/1800000001_1.png"],
+      failed: ["../files_acct/Image/1800000002_1.png", "Image/nope.png"],
+    });
+    expect(await readdir(dir)).toEqual(["1800000002_1.png"]);
+    expect(recycled).toHaveLength(1);
+  });
+
+  it("renames a folder with \"Can delete and rename\" and saves only the settings a phone may change", async () => {
+    await mkdir(join(mediaRoot, "rename_me", "Image"), { recursive: true });
+    const cookie = await pairPhone();
+    expect((await act(cookie, { action: "account.rename", account: "rename_me", to: "renamed" })).status).toBe(403);
+    expect((await act(cookie, { action: "settings.save", patch: { concurrency: 2 } })).status).toBe(403);
+
+    const id = listDevices()[0]!.id;
+    await setDevicePermission(id, "canManageFiles", true);
+    const renamed = await act(cookie, { action: "account.rename", account: "rename_me", to: "renamed" });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({ ok: true, folder: "renamed" });
+    expect(await readdir(mediaRoot)).toContain("renamed");
+    await mkdir(join(mediaRoot, "other_acct"), { recursive: true });
+    for (const to of ["../escape", "a/b", "a\b", "src", ".gather", "node_modules", "other_acct", "..", "con"]) {
+      const refused = await act(cookie, { action: "account.rename", account: "renamed", to });
+      expect([400, 409], `${to} answered ${refused.status}`).toContain(refused.status);
+    }
+    expect((await readdir(mediaRoot)).sort()).toEqual(expect.arrayContaining(["other_acct", "renamed"]));
+    expect(await readdir(join(mediaRoot, ".."))).not.toContain("escape");
+
+    await setDevicePermission(id, "canChangeSettings", true);
+    // A program or folder on the PC is never a phone's to choose, even with the switch on.
+    for (const patch of [{ galleryDlPath: "C:/evil.exe" }, { mediaRoot: "C:/" }, { closeToTray: false }]) {
+      expect((await act(cookie, { action: "settings.save", patch })).status, JSON.stringify(patch)).toBe(400);
+    }
+    const tooMany = await act(cookie, { action: "settings.save", patch: { concurrency: 9 } });
+    expect(tooMany.status).toBe(400);
+    expect(((await tooMany.json()) as { error: string }).error).toMatch(/three/);
+    expect((await act(cookie, { action: "settings.save", patch: { concurrency: 2, historyRetention: 50 } })).status).toBe(200);
+    expect(await storeModule.getSettings()).toMatchObject({ concurrency: 2, historyRetention: 50 });
+    expect((await act(cookie, { action: "account.pause", account: "renamed", paused: true })).status).toBe(200);
+    expect((await storeModule.getSettings()).pausedAccounts).toEqual(["renamed"]);
+    expect((await act(cookie, { action: "offline.save", patch: { phoneBudgetMB: 4000 } })).status).toBe(200);
+    expect((await act(cookie, { action: "offline.save", patch: { phoneBudgetMB: 10 } })).status).toBe(400);
+    expect(upstreamHits).toBe(0);
   });
 });
 

@@ -8,22 +8,20 @@ import { z } from "zod";
 import type { AccountHint, ActionResult, JobSpec, Settings, SiteId } from "@/lib/spec";
 import { classifyCookieCheck } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
-import { folderNameFor, siteDef, validateAccount } from "@/lib/sites";
-import { cutoffSiteOf, tipForSpec } from "@/lib/twitter-id";
-import { readArchiveTip } from "@/server/archive";
+import { siteDef, validateAccount } from "@/lib/sites";
 import { lastLine, runGalleryDl } from "@/server/gallery-dl";
 import { getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
-import { accountHintInput, prepareNewRunSpec, prepareRunSpec } from "@/server/run-request";
+import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
+import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { killTreeWindows } from "@/server/runner";
 import { refreshScheduler } from "@/server/scheduler";
+import { setAccountPaused } from "@/server/settings-commands";
 import {
   clearFinishedRuns,
   deleteRun,
-  getRun,
   getSettings,
   isValidRunId,
-  listRuns,
   saveSettings,
 } from "@/server/store";
 
@@ -298,37 +296,7 @@ export async function runAgain(
   id: string,
   options?: { freshCutoff?: boolean },
 ): Promise<ActionResult<{ runId: string; position: number }>> {
-  if (typeof id !== "string" || !isValidRunId(id)) {
-    return { ok: false, error: "That run doesn't exist." };
-  }
-  const previous = await getRun(id);
-  if (!previous) return { ok: false, error: "That run isn't in history any more." };
-
-  let spec = previous.spec;
-  // When re-running an incremental update (or when freshCutoff is requested), refresh `sincePostId`
-  // from the current archive.sqlite3 so we don't replay a stale cutoff from weeks ago.
-  const shouldRefreshCutoff =
-    !spec.simulate &&
-    !spec.postId &&
-    cutoffSiteOf(spec) !== null &&
-    (options?.freshCutoff === true || (options?.freshCutoff !== false && Boolean(spec.advanced.sincePostId)));
-  if (shouldRefreshCutoff) {
-    const settings = await getSettings().catch(() => undefined);
-    if (settings) {
-      const tip = await readArchiveTip(settings.mediaRoot, folderNameFor(spec)).catch(() => undefined);
-      const newest = tipForSpec(spec, tip);
-      if (newest) {
-        spec = {
-          ...spec,
-          advanced: {
-            ...spec.advanced,
-            sincePostId: newest,
-          },
-        };
-      }
-    }
-  }
-  const prepared = prepareRunSpec(spec);
+  const prepared = await prepareRunAgain(id, options);
   if (!prepared.ok) return { ok: false, error: prepared.error };
   return queueRun(prepared.spec);
 }
@@ -341,34 +309,10 @@ export async function retryFailedRunsAction(
   runIds?: string[],
 ): Promise<ActionResult<{ started: number; skipped: number }>> {
   try {
-    const runs = await listRuns(Number.MAX_SAFE_INTEGER);
-    const idSet = runIds && runIds.length > 0 ? new Set(runIds) : null;
-    const seenFolders = new Set<string>();
-    const targets = runs.filter((run) => {
-      if (run.status !== "failed") return false;
-      if (idSet && !idSet.has(run.id)) return false;
-      const key = folderNameFor(run.spec).toLowerCase();
-      if (seenFolders.has(key)) return false;
-      seenFolders.add(key);
-      return true;
-    });
-    if (targets.length === 0) {
-      return { ok: false, error: "There are no failed runs to retry." };
-    }
-    let started = 0;
-    let skipped = 0;
-    for (const run of targets) {
-      const folder = folderNameFor(run.spec);
-      if (runQueue.findActive(folder)) {
-        skipped += 1;
-        continue;
-      }
-      const result = await runAgain(run.id, { freshCutoff: true });
-      if (result.ok) started += 1;
-      else skipped += 1;
-    }
-    if (started > 0) revalidatePath("/history");
-    return { ok: true, data: { started, skipped } };
+    const result = await retryFailedRuns(runIds);
+    if (!result) return { ok: false, error: "There are no failed runs to retry." };
+    if (result.started > 0) revalidatePath("/history");
+    return { ok: true, data: result };
   } catch (error) {
     console.error("grabberX: could not retry failed runs.", error);
     return { ok: false, error: "Failed runs couldn't be retried." };
@@ -485,16 +429,10 @@ export async function setAccountPausedAction(input: unknown): Promise<ActionResu
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "That account isn't in the library." };
   }
-  const folder = parsed.data.folder;
   try {
-    const settings = await getSettings();
-    const key = folder.toLowerCase();
-    const others = settings.pausedAccounts.filter((name) => name.toLowerCase() !== key);
-    const saved = await saveSettings({
-      pausedAccounts: parsed.data.paused ? [...others, folder] : others,
-    });
+    const paused = await setAccountPaused(parsed.data.folder, parsed.data.paused);
     revalidatePath("/library");
-    return { ok: true, data: saved.pausedAccounts };
+    return { ok: true, data: paused };
   } catch (error) {
     console.error("grabberX: could not change the pause for an account.", error);
     return { ok: false, error: settingsError(error) };

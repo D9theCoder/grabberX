@@ -13,7 +13,24 @@ export interface DeviceInfo {
   lastIp: string;
   canDownload: boolean;
   canFavorite: boolean;
+  /** Stop or cancel any run, clear the queue, and delete or clear run history. */
+  canManageRuns: boolean;
+  /** Move files to the PC's Recycle Bin and rename account folders. */
+  canManageFiles: boolean;
+  /** Change the settings a phone may change (`phoneSettingsPatchSchema`), the schedule and offline sync. */
+  canChangeSettings: boolean;
 }
+
+/** What a paired phone may change on the PC, each off until turned on for that phone in Settings. */
+export type DevicePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
+export const DEVICE_PERMISSIONS: readonly DevicePermission[] = [
+  "canDownload",
+  "canFavorite",
+  "canManageRuns",
+  "canManageFiles",
+  "canChangeSettings",
+];
+export type DeviceAccess = Record<DevicePermission, boolean>;
 
 interface StoredDevice extends DeviceInfo {
   tokenHash: string;
@@ -65,6 +82,9 @@ function loadFromDisk(file: string): Map<string, StoredDevice> {
         lastIp: typeof d.lastIp === "string" ? d.lastIp : "",
         canDownload: d.canDownload === true,
         canFavorite: d.canFavorite === true,
+        canManageRuns: d.canManageRuns === true,
+        canManageFiles: d.canManageFiles === true,
+        canChangeSettings: d.canChangeSettings === true,
       });
     }
   } catch {
@@ -132,6 +152,9 @@ export async function createDevice(input: { userAgent: string; ip: string; now?:
     lastIp: input.ip.slice(0, 64),
     canDownload: false,
     canFavorite: false,
+    canManageRuns: false,
+    canManageFiles: false,
+    canChangeSettings: false,
   };
   current.byHash.set(stored.tokenHash, stored);
   await persist(current);
@@ -164,7 +187,17 @@ export function canDeviceFavorite(token: string | null): boolean {
   return state().byHash.get(hashToken(token))?.canFavorite === true;
 }
 
-async function setPermission(id: string, permission: "canDownload" | "canFavorite", on: boolean): Promise<boolean> {
+/** Every permission of the phone holding `token`; all false for an unknown or missing session. */
+export function deviceAccess(token: string | null): DeviceAccess {
+  const device = token && token.length <= 100 ? state().byHash.get(hashToken(token)) : undefined;
+  return Object.fromEntries(DEVICE_PERMISSIONS.map((permission) => [permission, device?.[permission] === true])) as DeviceAccess;
+}
+
+export function setDevicePermission(id: string, permission: DevicePermission, on: boolean): Promise<boolean> {
+  return setPermission(id, permission, on);
+}
+
+async function setPermission(id: string, permission: DevicePermission, on: boolean): Promise<boolean> {
   const current = state();
   for (const device of current.byHash.values()) {
     if (device.id === id) {

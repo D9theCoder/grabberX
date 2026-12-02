@@ -8,6 +8,7 @@ import {
   revokeDeviceAction,
   setDeviceDownloadPermissionAction,
   setDeviceFavoritePermissionAction,
+  setDevicePermissionAction,
   setMobileAccessAction,
 } from "@/app/settings/mobile-actions";
 import { Button } from "@/components/ui/button";
@@ -284,6 +285,30 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
                   checked={device.canFavorite}
                   disabled={busy}
                   onChange={(next) => updateDevices(() => setDeviceFavoritePermissionAction(device.id, next))}
+                  className="py-1"
+                />
+                <Switch
+                  label="Can manage runs and history"
+                  hint="Lets this phone stop or cancel any run, clear the queue, and delete runs from History."
+                  checked={device.canManageRuns}
+                  disabled={busy}
+                  onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canManageRuns", next))}
+                  className="py-1"
+                />
+                <Switch
+                  label="Can delete and rename"
+                  hint="Lets this phone move files to the Recycle Bin on this PC and rename account folders."
+                  checked={device.canManageFiles}
+                  disabled={busy}
+                  onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canManageFiles", next))}
+                  className="py-1"
+                />
+                <Switch
+                  label="Can change settings"
+                  hint="Lets this phone change cookies, defaults, automatic updates and offline sync. Paths, pairing and these switches stay on this PC."
+                  checked={device.canChangeSettings}
+                  disabled={busy}
+                  onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canChangeSettings", next))}
                   className="py-1"
                 />
               </li>

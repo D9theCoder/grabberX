@@ -7,6 +7,7 @@ import { clearQueuedRuns, stopAllRuns, stopRun } from "@/app/actions";
 import { ClockIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/button";
 import { Status } from "@/components/ui/status";
+import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT, taskCountLabel, taskDetail } from "@/lib/task-list";
 import type { TaskSummary } from "@/lib/task-list";
@@ -121,6 +122,8 @@ export function TaskBubble() {
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const { shown: showPanel } = usePresence(open, panelRef);
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -166,12 +169,13 @@ export function TaskBubble() {
         {running ? <Spinner /> : <ClockIcon strokeWidth={2.25} className="size-3 flex-none" />}
         {tasks.length}
       </button>
-      {open ? (
+      {showPanel ? (
         <div
+          ref={panelRef}
           id={panelId}
           role="region"
           aria-label="Tasks"
-          className="absolute top-[calc(100%+12px)] right-0 z-50 flex w-[min(22rem,calc(100vw-32px))] flex-col rounded-md border border-line-strong bg-surface p-1 text-ink"
+          className="motion-menu-in absolute top-[calc(100%+12px)] right-0 z-50 flex origin-top-right w-[min(22rem,calc(100vw-32px))] flex-col rounded-md border border-line-strong bg-surface p-1 text-ink"
         >
           <div className="flex items-baseline justify-between gap-3 px-2 pt-1.5 pb-1">
             <h2 className="m-0 text-label font-semibold">Tasks</h2>

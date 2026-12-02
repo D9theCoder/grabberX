@@ -58,7 +58,6 @@ test.afterAll(async () => {
 });
 
 const tiles = (page: Page) => page.locator("button[data-index]");
-const backdrop = (page: Page) => page.getByTestId("viewer-backdrop");
 
 function watchErrors(page: Page): Error[] {
   const errors: Error[] = [];

@@ -189,9 +189,14 @@ test("the viewer walks a post's files, keeps its place on reload and has a films
   await expect(dialog).toContainText(`1 of ${FILES}`);
   await expect(dialog.getByRole("group", { name: "Video controls" })).toBeVisible();
   await expect(dialog.getByRole("slider", { name: "Seek" })).toBeDisabled();
+  // The arrows stay at one height whether a video's control bar is showing or not.
+  const nextArrowY = async () => (await dialog.getByRole("button", { name: "Next" }).boundingBox())!.y;
+  const videoArrowY = await nextArrowY();
 
   await page.keyboard.press("ArrowRight");
   await expect(dialog).toContainText(`2 of ${FILES}`);
+  await expect(dialog.getByRole("group", { name: "Video controls" })).toHaveCount(0);
+  expect(await nextArrowY()).toBeCloseTo(videoArrowY, 0);
   await page.keyboard.press("i");
   await expect(dialog.getByRole("complementary", { name: "Details" })).toContainText(account);
   const pictureScale = () =>

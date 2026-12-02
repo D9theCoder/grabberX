@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import Link from "next/link";
+import { AlbumEnter } from "@/components/gallery/album-transition";
 import { Breadcrumb } from "@/components/gallery/breadcrumb";
 import { Gallery } from "@/components/gallery/gallery";
 import { LiveRefresh } from "@/components/live-refresh";
@@ -68,48 +69,50 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
   return (
     <main>
       <LiveRefresh active={activeRun !== undefined} />
-      <div className="flex flex-col gap-2 px-4 pt-5 pb-4 sm:px-6">
-        <Breadcrumb
-          items={[
-            { label: "Library", href: "/library" },
-            { label: account, href: `/library/${encodeURIComponent(account)}` },
-          ]}
-        />
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="m-0 min-w-0 font-mono text-display font-normal break-all">{account}</h1>
-          {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}
+      <AlbumEnter account={account}>
+        <div className="flex flex-col gap-2 px-4 pt-5 pb-4 sm:px-6">
+          <Breadcrumb
+            items={[
+              { label: "Library", href: "/library" },
+              { label: account, href: `/library/${encodeURIComponent(account)}` },
+            ]}
+          />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h1 className="m-0 min-w-0 font-mono text-display font-normal break-all">{account}</h1>
+            {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}
+          </div>
+          {data ? (
+            <p className="m-0 flex flex-wrap gap-x-4 text-small text-ink-2 tabular-nums">
+              {data.site ? <span>{siteDef(data.site).label}</span> : null}
+              <span>
+                {formatCount(data.items.length)} {data.items.length === 1 ? "file" : "files"}
+              </span>
+              <span>{formatBytes(bytes)}</span>
+              {updated ? <span>Updated {updated}</span> : null}
+            </p>
+          ) : null}
         </div>
         {data ? (
-          <p className="m-0 flex flex-wrap gap-x-4 text-small text-ink-2 tabular-nums">
-            {data.site ? <span>{siteDef(data.site).label}</span> : null}
-            <span>
-              {formatCount(data.items.length)} {data.items.length === 1 ? "file" : "files"}
-            </span>
-            <span>{formatBytes(bytes)}</span>
-            {updated ? <span>Updated {updated}</span> : null}
+          <Gallery
+            key={account}
+            account={account}
+            site={data.site}
+            items={data.items}
+            meta={data.meta}
+            marks={data.marks}
+            initialFile={file === "" ? undefined : file}
+            maxZipFiles={ZIP_MAX_FILES}
+            maxZipBytes={ZIP_MAX_BYTES}
+          />
+        ) : (
+          <p className="px-4 text-body text-ink-2 sm:px-6">
+            {problem}{" "}
+            <Link href="/library" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
+              Back to the library
+            </Link>
           </p>
-        ) : null}
-      </div>
-      {data ? (
-        <Gallery
-          key={account}
-          account={account}
-          site={data.site}
-          items={data.items}
-          meta={data.meta}
-          marks={data.marks}
-          initialFile={file === "" ? undefined : file}
-          maxZipFiles={ZIP_MAX_FILES}
-          maxZipBytes={ZIP_MAX_BYTES}
-        />
-      ) : (
-        <p className="px-4 text-body text-ink-2 sm:px-6">
-          {problem}{" "}
-          <Link href="/library" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
-            Back to the library
-          </Link>
-        </p>
-      )}
+        )}
+      </AlbumEnter>
     </main>
   );
 }

@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import {
-  MobilePermissionNotice,
-  MobileRunsList,
-  useMobileDownloads,
-} from "@/components/mobile/mobile-runs-list";
+import { MoreIcon } from "@/components/icons";
+import { MobilePermissionNotice, useMobileDownloads } from "@/components/mobile/mobile-runs-list";
+import { PHONE_HEADER } from "@/components/mobile/phone/account-screen";
+import { PhoneMenu } from "@/components/mobile/phone/menu";
+import { PhoneRunList } from "@/components/mobile/phone/run-rows";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import { RunForm } from "@/components/run-form";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { parallelBlock } from "@/lib/command";
 import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
 import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@/lib/sites";
+import { isActiveStatus } from "@/lib/run-copy";
 import { createDefaultSpec } from "@/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
 import { parseXPostUrl } from "@/lib/x-url";
@@ -24,6 +25,8 @@ import { parseXPostUrl } from "@/lib/x-url";
 // Same values as the desktop Run screen, so a run started from the phone behaves like one started at the PC.
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
+const RECENT_FINISHED = 3;
+const HEADER_BUTTON = "inline-flex size-11 items-center justify-center rounded-md";
 
 export type MobileRunDefaults = Pick<Settings, "defaultMedia" | "cookies">;
 
@@ -39,7 +42,9 @@ function xPostOf(raw: string) {
 }
 
 export function MobileDownloadClient({ defaults, initialSite, initialAccount = "" }: MobileDownloadClientProps) {
-  const { loaded, canDownload, runs, loadError, startDownload, stopDownload } = useMobileDownloads();
+  const { loaded, canDownload, runs, loadError, startDownload } = useMobileDownloads();
+  const [menu, setMenu] = useState(false);
+  const [now, setNow] = useState(0);
   const [spec, setSpec] = useState<JobSpec>(() => ({
     ...createDefaultSpec(defaults),
     site: initialSite ?? "x",
@@ -178,74 +183,112 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
     setStartedNote(simulate ? `Queued a preview of ${what}.` : `Queued ${what}.`);
   }
 
+  function resetForm() {
+    resetNotes();
+    setSpec({ ...createDefaultSpec(defaults), site: spec.site });
+    setAccountInput("");
+    setPostId(null);
+    setOnlyPost(true);
+    setDatePreset("all");
+    setFolderOverride("");
+    setCaughtUpChoice(null);
+  }
+
+  // Relative times come from the phone's clock once mounted, so the server's first frame still hydrates.
+  useEffect(() => {
+    setNow(Date.now());
+  }, [runs]);
+
+  const activeRuns = runs.filter((run) => isActiveStatus(run.status));
+  const recentRuns = [...activeRuns, ...runs.filter((run) => !isActiveStatus(run.status)).slice(0, RECENT_FINISHED)];
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     void submit(false);
   }
 
   return (
-    <main
-      className={`mx-auto flex max-w-xl flex-col gap-5 px-4 pt-[calc(env(safe-area-inset-top)+2rem)] ${TAB_BAR_SPACE}`}
-    >
-      <div className="flex flex-col">
-        <h1 className="m-0 text-display">Download</h1>
-        <p className="m-0 text-small text-ink-2">Runs on the PC and saves straight into your library.</p>
+    <main className={TAB_BAR_SPACE}>
+      <div className={`${PHONE_HEADER} justify-end`}>
+        <button type="button" aria-label="Download options" onClick={() => setMenu(true)} className={HEADER_BUTTON}>
+          <MoreIcon className="size-6" strokeWidth={3} />
+        </button>
+      </div>
+      <div className="mx-auto flex max-w-xl flex-col gap-4 px-4">
+        <div className="flex flex-col">
+          <h1 className="m-0 text-display">Download</h1>
+          <p className="mt-0.5 mb-0 text-small text-ink-2">Runs on the PC and saves straight into your library.</p>
+        </div>
+
+        {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
+        <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
+
+        <form id="phone-download" onSubmit={onSubmit} className="flex flex-col gap-2">
+          <RunForm
+            spec={spec}
+            accountInput={accountInput}
+            accountError={accountError}
+            hint={hint}
+            onSite={onSite}
+            onAccountInput={onAccountInput}
+            onMedia={(media) => patchSpec({ media })}
+            datePreset={datePreset}
+            dateError={dateError}
+            onDatePreset={onDatePreset}
+            onDates={(dates) => patchSpec(dates)}
+            onAdvanced={(patch: Partial<Advanced>) => patchSpec({ advanced: { ...spec.advanced, ...patch } })}
+            cookiesDefault={defaults.cookies}
+            folderOverride={folderOverride}
+            folderError={folderError}
+            onFolderChange={setFolderOverride}
+            caughtUp={caughtUp}
+            caughtUpChanged={caughtUp !== defaultCaughtUp}
+            onCaughtUpChange={setCaughtUpChoice}
+            onCaughtUpReset={() => setCaughtUpChoice(null)}
+            advancedChanged={advancedChanged}
+            parallelBlock={parallelReason}
+            linkRuns={false}
+          />
+
+          {spec.site === "x" && postId ? (
+            <div className="border-t border-line py-4">
+              <Switch
+                label="Only this post"
+                hint={
+                  onlyPost
+                    ? `Downloads post ${postId} only, into ${folderName}/.`
+                    : `Downloads every post from @${account || "this account"}.`
+                }
+                checked={onlyPost}
+                onChange={setOnlyPost}
+              />
+            </div>
+          ) : null}
+        </form>
+
+        <section aria-labelledby="recent-runs-heading" className="flex flex-col border-t border-line pt-3">
+          <div className="flex items-center justify-between">
+            <h2 id="recent-runs-heading" className="m-0 text-title">
+              {activeRuns.length > 0 ? "Running now" : "Recent runs"}
+            </h2>
+            <Link href="/m/history" className="inline-flex min-h-11 items-center text-body font-semibold">
+              See all
+            </Link>
+          </div>
+          <PhoneRunList runs={recentRuns} now={now} empty="No downloads yet." />
+        </section>
       </div>
 
-      {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
-      <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
-
-      <form onSubmit={onSubmit} className="flex flex-col gap-2">
-        <RunForm
-          spec={spec}
-          accountInput={accountInput}
-          accountError={accountError}
-          hint={hint}
-          onSite={onSite}
-          onAccountInput={onAccountInput}
-          onMedia={(media) => patchSpec({ media })}
-          datePreset={datePreset}
-          dateError={dateError}
-          onDatePreset={onDatePreset}
-          onDates={(dates) => patchSpec(dates)}
-          onAdvanced={(patch: Partial<Advanced>) => patchSpec({ advanced: { ...spec.advanced, ...patch } })}
-          cookiesDefault={defaults.cookies}
-          folderOverride={folderOverride}
-          folderError={folderError}
-          onFolderChange={setFolderOverride}
-          caughtUp={caughtUp}
-          caughtUpChanged={caughtUp !== defaultCaughtUp}
-          onCaughtUpChange={setCaughtUpChoice}
-          onCaughtUpReset={() => setCaughtUpChoice(null)}
-          advancedChanged={advancedChanged}
-          parallelBlock={parallelReason}
-          linkRuns={false}
-        />
-
-        {spec.site === "x" && postId ? (
-          <div className="border-t border-line py-4">
-            <Switch
-              label="Only this post"
-              hint={
-                onlyPost
-                  ? `Downloads post ${postId} only, into ${folderName}/.`
-                  : `Downloads every post from @${account || "this account"}.`
-              }
-              checked={onlyPost}
-              onChange={setOnlyPost}
-            />
-          </div>
-        ) : null}
-
-        {error ? <Notice tone="danger">{error}</Notice> : null}
-        {startedNote ? <Notice tone="info">{startedNote}</Notice> : null}
-
-        <div className="flex flex-col gap-2 border-t border-line pt-4">
-          <div className="grid grid-cols-2 gap-2">
+      {/* Pinned above the tab bar, so the form's long Advanced section never hides the button. */}
+      <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-20 mt-4 border-t border-line bg-paper px-4 py-2">
+        <div className="mx-auto flex max-w-xl flex-col gap-1.5">
+          {error ? <Notice tone="danger">{error}</Notice> : null}
+          {startedNote ? <Notice tone="info">{startedNote}</Notice> : null}
+          <div className="grid grid-cols-[1fr_2fr] gap-2">
             <Button
               type="button"
               variant="secondary"
-              className="min-h-11 w-full"
+              className="min-h-12 w-full"
               loading={pending === "preview"}
               disabled={reason !== null || pending !== null || !loaded}
               onClick={() => void submit(true)}
@@ -254,8 +297,9 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
             </Button>
             <Button
               type="submit"
+              form="phone-download"
               variant="primary"
-              className="min-h-11 w-full"
+              className="min-h-12 w-full"
               loading={pending === "download"}
               disabled={reason !== null || pending !== null || !loaded}
             >
@@ -264,10 +308,16 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
           </div>
           {reason ? <p className="m-0 text-small text-ink-2">{reason}</p> : null}
         </div>
-      </form>
+      </div>
 
-      <MobileRunsList runs={runs} canDownload={canDownload} onStop={stopDownload} />
       <PhoneTabs current="download" />
+      {menu ? (
+        <PhoneMenu
+          label="Download options"
+          onClose={() => setMenu(false)}
+          groups={[{ title: "Form", items: [{ label: "Clear the form", press: resetForm }] }]}
+        />
+      ) : null}
     </main>
   );
 }

@@ -14,9 +14,19 @@ import {
   canDeviceDownload,
   canDeviceFavorite,
   createDevice,
+  deviceAccess,
   DeviceLimitError,
   revokeSession,
 } from "@/server/mobile/devices";
+import { PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
+import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
+import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
+import { recycleAccountFiles } from "@/server/file-commands";
+import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { notifyOfflineSettingsChanged } from "@/server/offline/engine";
+import { saveOfflineSettings } from "@/server/offline/settings";
+import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
+import type { Settings } from "@/lib/spec";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import { classifyPeer } from "@/server/mobile/network";
 import { mediaKindOf } from "@/components/gallery/types";
@@ -25,11 +35,9 @@ import {
   KIND_TO_MEDIA,
   remoteDownloadRequestSchema,
   remoteStopRequestSchema,
+  summarizeMobileRun,
 } from "@/lib/mobile-downloads";
-import type { MobileRunSummary } from "@/lib/mobile-downloads";
 import { compareRunIds } from "@/lib/run-order";
-import { endMessage } from "@/lib/run-copy";
-import { folderNameFor } from "@/lib/sites";
 import { createDefaultSpec, DEFAULT_ADVANCED } from "@/lib/spec";
 import type { Run } from "@/lib/spec";
 import { parseXPostUrl } from "@/lib/x-url";
@@ -43,12 +51,13 @@ import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
-import { getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
+import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
 // Room for a full batch of FAVORITE_BATCH post keys.
 const MAX_FAVORITES_BODY_BYTES = 256 * 1024;
+const MAX_ACT_BODY_BYTES = 16 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
 const STATUS_RUN_LIMIT = 20;
 
@@ -130,29 +139,6 @@ function cameOverHttps(req: IncomingMessage): boolean {
   return classifyPeer(peerOf(req)) === "loopback" && req.headers["x-forwarded-proto"] === "https";
 }
 
-function summarizeMobileRun(run: Run, position: number): MobileRunSummary {
-  const outcome = endMessage(run, "gallery-dl");
-  const step = run.steps[run.stepIndex]?.label;
-  return {
-    id: run.id,
-    account: folderNameFor(run.spec),
-    site: run.spec.site,
-    ...(run.spec.postId ? { postId: run.spec.postId } : {}),
-    media: run.spec.media,
-    status: run.status,
-    ...(step ? { step } : {}),
-    stepIndex: run.stepIndex,
-    steps: run.steps.length,
-    counts: { ...run.counts },
-    ...(run.progress ? { progress: { ...run.progress } } : {}),
-    position: run.status === "queued" ? position : 0,
-    remote: run.remote === true,
-    ...(run.startedAt ? { startedAt: run.startedAt } : {}),
-    ...(run.endedAt ? { endedAt: run.endedAt } : {}),
-    ...(outcome ? { errorMessage: outcome.text } : {}),
-  };
-}
-
 function requireWriteAccess(
   req: IncomingMessage,
   res: ServerResponse,
@@ -217,6 +203,126 @@ async function onFavoritesSet(req: IncomingMessage, res: ServerResponse): Promis
     return json(res, 500, { ok: false, error: "Favorites couldn't be saved." });
   }
   json(res, 200, { ok: true });
+}
+
+async function onAccess(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const token = readSessionCookie(req.headers.cookie);
+  if (!authorizeSession(token, peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  json(res, 200, { ok: true, access: deviceAccess(token) }, {}, (req.method ?? "GET").toUpperCase() === "HEAD");
+}
+
+/** Carries out one checked phone action. The caller has already checked the phone's switch for it. */
+async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): Promise<{ status: number; body: PhoneActionResult }> {
+  await runQueue.whenReady();
+  switch (action.action) {
+    case "run.stop": {
+      if (!isValidRunId(action.runId)) return { status: 404, body: { ok: false, error: "That run doesn't exist." } };
+      const run = runQueue.get(action.runId) ?? (await getRun(action.runId));
+      if (!run) return { status: 404, body: { ok: false, error: "That run doesn't exist." } };
+      if (remoteOwnRunsOnly && run.remote !== true) {
+        return { status: 403, body: { ok: false, error: phoneForbiddenMessage("canManageRuns") } };
+      }
+      if (!(await runQueue.stop(action.runId))) return { status: 409, body: { ok: false, error: "That run is no longer active." } };
+      return { status: 200, body: { ok: true } };
+    }
+    case "run.again": {
+      const prepared = await prepareRunAgain(action.runId);
+      if (!prepared.ok) return { status: 400, body: { ok: false, error: prepared.error } };
+      const run = await runQueue.enqueue(prepared.spec, { remote: true });
+      return { status: 200, body: { ok: true, runId: run.id } };
+    }
+    case "run.delete": {
+      if (!isValidRunId(action.runId)) return { status: 404, body: { ok: false, error: "That run doesn't exist." } };
+      if (!(await deleteRun(action.runId))) {
+        return { status: 409, body: { ok: false, error: "That run can't be deleted right now." } };
+      }
+      return { status: 200, body: { ok: true } };
+    }
+    case "runs.retryFailed": {
+      const result = await retryFailedRuns(action.runIds, { remote: true });
+      if (!result) return { status: 409, body: { ok: false, error: "There are no failed runs to retry." } };
+      return { status: 200, body: { ok: true, ...result } };
+    }
+    case "runs.stopAll":
+      return { status: 200, body: { ok: true, count: await runQueue.stopAll() } };
+    case "runs.clearQueue":
+      return { status: 200, body: { ok: true, count: await runQueue.clearQueued() } };
+    case "runs.clearHistory":
+      return { status: 200, body: { ok: true, count: await clearFinishedRuns() } };
+    case "account.update": {
+      const result = await updateAccountFolder(action.account, { remote: true });
+      return result.ok ? { status: 200, body: { ok: true, runId: result.data.runId } } : { status: 409, body: result };
+    }
+    case "accounts.update": {
+      const result = await updateAccountFolders(action.accounts, { remote: true });
+      if (!result.ok) return { status: 500, body: result };
+      return { status: 200, body: { ok: true, started: result.data.started, skipped: result.data.skipped.length } };
+    }
+    case "account.rename": {
+      const result = await renameAccountFolder(action.account, action.to);
+      return result.ok ? { status: 200, body: { ok: true, folder: result.data.folder } } : { status: 409, body: result };
+    }
+    case "account.pause":
+      return displayable(async () => ({ ok: true, count: (await setAccountPaused(action.account, action.paused)).length }));
+    case "files.delete": {
+      const { deleted, failed } = await recycleAccountFiles(action.account, action.paths);
+      return { status: 200, body: { ok: true, deleted, failed } };
+    }
+    case "settings.save":
+      return displayable(async () => {
+        await saveAndApplySettings(action.patch as Partial<Settings>);
+        return { ok: true };
+      });
+    case "offline.save":
+      return displayable(async () => {
+        await saveOfflineSettings(action.patch);
+        notifyOfflineSettingsChanged();
+        return { ok: true };
+      });
+  }
+}
+
+/** Settings refusals throw messages written for display; a file system error gets a plain line instead. */
+async function displayable(save: () => Promise<PhoneActionResult>): Promise<{ status: number; body: PhoneActionResult }> {
+  try {
+    return { status: 200, body: await save() };
+  } catch (error) {
+    if (error instanceof Error && !("code" in error)) return { status: 400, body: { ok: false, error: error.message } };
+    console.error("grabberX: a phone's settings change failed.", error);
+    return { status: 500, body: { ok: false, error: "Those settings couldn't be saved." } };
+  }
+}
+
+async function onAct(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const access = requireWriteAccess(req, res, () => true);
+  if (!access.ok) return;
+  const raw = await readBody(req, MAX_ACT_BODY_BYTES);
+  if (raw === null) return json(res, 413, { ok: false, error: "That request was too large." });
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json(res, 400, { ok: false, error: "That request wasn't valid." });
+  }
+  const parsed = phoneActionSchema.safeParse(body);
+  if (!parsed.success) return json(res, 400, { ok: false, error: parsed.error.issues[0]?.message ?? "That request wasn't valid." });
+
+  const action = parsed.data;
+  const switches = deviceAccess(access.token);
+  const needed = PHONE_ACTION_PERMISSION[action.action];
+  // Stopping its own downloads has always come with "Can start downloads"; anyone else's needs "Can manage runs".
+  const ownStopOnly = action.action === "run.stop" && !switches.canManageRuns && switches.canDownload;
+  if (!switches[needed] && !ownStopOnly) return json(res, 403, { ok: false, error: phoneForbiddenMessage(needed) });
+
+  try {
+    const { status, body: result } = await runPhoneAction(action, ownStopOnly);
+    json(res, status, result);
+  } catch (error) {
+    console.error(`grabberX: a phone's ${action.action} failed.`, error);
+    json(res, 500, { ok: false, error: "That didn't work on the PC. Try again." });
+  }
 }
 
 async function onPair(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -697,6 +803,8 @@ export function createMobileHooks(): GatewayHooks {
     canFavorite: (token) => canDeviceFavorite(token),
     onFavoritesAccess: (req, res) => void onFavoritesAccess(req, res),
     onFavoritesSet: (req, res) => void onFavoritesSet(req, res),
+    onAccess: (req, res) => void onAccess(req, res),
+    onAct: (req, res) => void onAct(req, res),
     onPair: (req, res) => void onPair(req, res),
     onLogout: (req, res) => void onLogout(req, res),
     onDownloadsStatus: (req, res) => void onDownloadsStatus(req, res),

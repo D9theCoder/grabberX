@@ -938,4 +938,59 @@ describe("OfflineSyncEngine: Android's background downloads", () => {
     expect(h.bg.stopped).toBe(0);
     expect(h.pc.log.files).toEqual([]);
   });
+
+  it("reports local storage errors and IndexedDB quota errors without claiming the PC is unreachable", async () => {
+    const h = harness();
+    h.pc.add(0);
+    const openSpy = vi.spyOn(h.caches, "open").mockRejectedValue(new DOMException("blocked", "SecurityError"));
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      h.engine.start();
+      await until(() => h.engine.snapshot.waiting === "error");
+      expect(h.engine.snapshot.errorDetail).toContain("storage:");
+      expect(h.engine.snapshot.errorDetail).toContain("SecurityError");
+
+      openSpy.mockRestore();
+      vi.spyOn(h.db.store, "applySyncResponse").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
+      h.engine.nudge();
+      await until(() => h.engine.snapshot.waiting === "storage");
+      expect(h.engine.snapshot.errorDetail).toBeNull();
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it("falls back to cache.match() when Cache.keys() throws Operation too large on big caches", async () => {
+    const h = harness();
+    const first = h.pc.add(0);
+    const second = h.pc.add(1);
+    const third = h.pc.add(2);
+    // Pre-populate one thumbnail and one copy, plus one stale record whose copy was evicted.
+    const firstFile = h.pc.files[0]!;
+    h.caches.store(OFFLINE_THUMBS_CACHE).set(absolute(thumbUrlOf(firstFile)), new Response("thumb"));
+    h.caches.storeCopy(first);
+    h.db.copies.set(third.id, { id: third.id, url: copyUrlOf(third), v: third.v, kind: third.kind, preset: "img-v2-high", bytes: third.bytes });
+
+    const realOpen = h.caches.open.bind(h.caches);
+    vi.spyOn(h.caches, "open").mockImplementation(async (name) => {
+      const cache = await realOpen(name);
+      return {
+        ...cache,
+        keys: async () => {
+          throw new DOMException("Failed to execute 'keys' on 'Cache': Operation too large.", "AbortError");
+        },
+      };
+    });
+
+    h.engine.start();
+    await until(() => h.db.copies.size === 3 && h.engine.snapshot.thumbs.done === 3, "copies and thumbs via match fallback");
+    expect(h.engine.snapshot.waiting).toBeNull();
+    expect(h.engine.snapshot.errorDetail).toBeNull();
+    // Already-cached first thumbnail and first copy must not be re-fetched.
+    expect(h.pc.log.thumbs).not.toContain("Image/1000_1.jpg");
+    expect(h.pc.log.thumbs).toContain("Image/1001_1.jpg");
+    expect(h.pc.log.files).not.toContain(first.path);
+    expect(h.pc.log.files).toContain(second.path);
+    expect(h.pc.log.files).toContain(third.path);
+  });
 });

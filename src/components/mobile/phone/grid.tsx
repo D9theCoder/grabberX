@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { formatDuration } from "@/components/gallery/format";
 import { fileIdOf, tileIds } from "@/components/gallery/sections";
@@ -150,9 +150,10 @@ function Tile({
 
 /**
  * Month sections of square tiles in the window's own scroll, rendering only the rows near the screen. Hold or
- * drag to select works as on the PC; a pinch changes how many tiles go across.
+ * drag to select works as on the PC; a pinch changes how many tiles go across. Memoized: the viewer changes its
+ * screen's state on every swipe, and the grid under it must not render again for that.
  */
-export function PhoneGrid({
+export const PhoneGrid = memo(function PhoneGrid({
   sections,
   columns,
   media,
@@ -424,7 +425,6 @@ export function PhoneGrid({
       ref={ref}
       role="group"
       aria-label={`${tiles.length} ${tiles.length === 1 ? "item" : "items"}`}
-      aria-multiselectable={selecting || undefined}
       className="touch-pan-y select-none [overflow-anchor:none]"
     >
       {drawn.blocks.map(({ section, entries, rows }) => (
@@ -463,4 +463,4 @@ export function PhoneGrid({
       ))}
     </div>
   );
-}
+});

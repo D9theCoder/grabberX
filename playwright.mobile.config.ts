@@ -51,6 +51,7 @@ export default defineConfig({
       GATHER_GALLERY_DL: fakeGalleryDl,
       GATHER_PORT: APP_PORT,
       GATHER_MOBILE_PORT: MOBILE_PORT,
+      GATHER_TEST_RECYCLE_DIR: join(root, "recycle-bin"),
     },
   },
 });

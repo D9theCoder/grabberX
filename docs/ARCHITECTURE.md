@@ -725,3 +725,30 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   keep it lean.
 - **Post-processing** (zip, exec hooks): gallery-dl supports it. Expose it only if a real use comes up.
 - **Concurrency > 1** works only if 429 rates stay low. Measure before raising the default.
+
+### ADR-16: Phone actions behind per-device switches
+
+- **Decision:** A phone does what the desktop does, except pairing and phone sharing, through one allowlisted route,
+  `POST /m/api/act` (`phoneActionSchema` in `src/lib/mobile-actions.ts`). Each action names the per-device switch it needs
+  in `PHONE_ACTION_PERMISSION`. `GET /m/api/access` returns the phone's switches so its screens offer only what will work.
+  Switches live in `.gather/devices.json` beside `canDownload` and `canFavorite`, all off by default. The first new one is
+  `canManageRuns` ("Can manage runs and history"): stop or cancel any run, clear the queue, delete runs and clear
+  History. Run again and Retry failed start runs, so they need `canDownload`. A phone with only `canDownload` still stops
+  its own phone-started runs.
+- **How:** The gateway checks same-origin and the session; the hook checks JSON, the schema, and the switch, then calls
+  the same server functions the desktop actions use (`src/server/run-commands.ts`, `RunQueue`, `store`). It never calls
+  a Server Action, because `revalidatePath` needs a Next request and the gateway answers outside one. `/m/history` and
+  `/m/history/[id]` are read-only server pages; settings shown there go through `maskSecrets`.
+- **Files and accounts:** `canManageFiles` ("Can delete and rename") covers `files.delete` and `account.rename`. A phone
+  delete sends the files to the Recycle Bin, as the desktop does, but from the server: `src/server/recycle.ts` runs
+  `powershell.exe` with a fixed script that calls `Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(…,
+  SendToRecycleBin)` and reads the paths as base64 JSON on stdin, so no path ever reaches a command line. The Electron
+  shell's `shell.trashItem` is not reachable from the gateway. Each path is resolved inside the account first
+  (`statMediaFile`), and a file counts as deleted only once it is gone. Checking an account or all accounts for new files
+  starts runs, so it needs `canDownload`.
+- **Settings:** `canChangeSettings` covers `settings.save`, `offline.save` and `account.pause`. `phoneSettingsPatchSchema`
+  allows only `cookies`, `defaultMedia`, `historyRetention`, `concurrency` and `schedule`; the values go through the
+  desktop's own settings schema. `galleryDlPath` and `mediaRoot` pick a program and a folder on the PC, so a phone can
+  never set them, even with the switch on; `defaultLayout` and `closeToTray` belong to the desktop window.
+- **Folder names:** an account folder named like a phone page opens at `/m?account=<name>` (`albumHref` in
+  `src/lib/phone-routes.ts`), so `/m/history` and the other phone pages no longer hide an account.

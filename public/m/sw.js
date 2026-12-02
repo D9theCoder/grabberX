@@ -221,16 +221,21 @@ async function startNextBackgroundBatch(registration) {
     const plan = await res.json();
     if (!plan || !plan.enabled || !Array.isArray(plan.entries)) return false;
     const cache = await caches.open(FILES_CACHE);
-    const have = new Set((await cache.keys()).map((request) => {
-      const url = new URL(request.url);
-      return url.pathname + url.search;
-    }));
+    let have = null;
+    try {
+      have = new Set((await cache.keys()).map((request) => {
+        const url = new URL(request.url);
+        return url.pathname + url.search;
+      }));
+    } catch {
+      // Chromium rejects cache.keys() on very large caches ("Operation too large"); check per entry instead.
+    }
     const batch = [];
     let bytes = 0;
     for (const entry of plan.entries) {
       if (entry.state !== "ready") continue;
       const path = copyPathOf(entry);
-      if (have.has(path)) continue;
+      if (have ? have.has(path) : (await cache.match(path)) !== undefined) continue;
       batch.push(path);
       bytes += entry.bytes || 0;
       if (batch.length >= BACKGROUND_BATCH) break;

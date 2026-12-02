@@ -18,6 +18,8 @@ export type RouteClass =
   | "downloads-stop"
   | "favorites-access"
   | "favorites-set"
+  | "access"
+  | "act"
   | "offline-index"
   | "offline-plan"
   | "offline-thumb"
@@ -61,6 +63,8 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
     if (path === "/m/api/downloads") return "downloads-start";
     if (path === "/m/api/downloads/stop") return "downloads-stop";
     if (path === "/m/api/favorites") return "favorites-set";
+    // Every other change a phone may ask for; the hook checks the action against the phone's switches.
+    if (path === "/m/api/act") return "act";
     // The one read-only POST: the file names to put in a zip. It writes nothing on the PC.
     if (path === "/api/media/zip") return "session";
     return "blocked";
@@ -70,6 +74,7 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
   if (path === "/m/api/downloads") return "downloads-status";
   if (path === "/m/api/downloads/hint") return "downloads-hint";
   if (path === "/m/api/favorites") return "favorites-access";
+  if (path === "/m/api/access") return "access";
   if (path === "/m/api/offline/index") return "offline-index";
   if (path === "/m/api/offline/plan") return "offline-plan";
   if (path === "/m/api/offline/thumb") return "offline-thumb";
@@ -192,6 +197,10 @@ export interface GatewayHooks {
   /** Handles `GET /m/api/favorites`: whether this phone may change favorites. */
   onFavoritesAccess?(req: IncomingMessage, res: ServerResponse): void;
   onFavoritesSet?(req: IncomingMessage, res: ServerResponse): void;
+  /** Handles `GET /m/api/access`: every switch this phone has, so its screens offer only what it may do. */
+  onAccess?(req: IncomingMessage, res: ServerResponse): void;
+  /** Handles `POST /m/api/act`: one change from `phoneActionSchema`, checked against the phone's switches. */
+  onAct?(req: IncomingMessage, res: ServerResponse): void;
   /** Handles `POST /m/api/pair`. Absent means pairing is not available and the route answers 404. */
   onPair?(req: IncomingMessage, res: ServerResponse): void;
   onLogout?(req: IncomingMessage, res: ServerResponse): void;
@@ -295,13 +304,16 @@ export function createGatewayHandler(options: GatewayOptions) {
         return options.onLogout ? options.onLogout(req, res) : reply(res, 404, "Not found.\n");
       case "downloads-status":
       case "downloads-hint":
-      case "favorites-access": {
+      case "favorites-access":
+      case "access": {
         const handler =
           route === "downloads-status"
             ? options.onDownloadsStatus
             : route === "downloads-hint"
               ? options.onDownloadHint
-              : options.onFavoritesAccess;
+              : route === "access"
+                ? options.onAccess
+                : options.onFavoritesAccess;
         if (!handler) return reply(res, 404, "Not found.\n");
         const token = readSessionCookie(req.headers.cookie);
         if (!options.authorize(token, peerOf(req))) {
@@ -376,6 +388,16 @@ export function createGatewayHandler(options: GatewayOptions) {
           });
         }
         return options.onFavoritesSet(req, res);
+      }
+      case "act": {
+        if (!options.onAct) return reply(res, 404, "Not found.\n");
+        if (!isSameOriginPost(req.headers)) {
+          return replyJson(res, 403, { ok: false, error: "That request didn't come from this page." });
+        }
+        if (!options.authorize(readSessionCookie(req.headers.cookie), peerOf(req))) {
+          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+        }
+        return options.onAct(req, res);
       }
       case "session":
         if (req.method === "POST" && !isSameOriginPost(req.headers)) return reply(res, 403, "That request didn't come from this page.\n");

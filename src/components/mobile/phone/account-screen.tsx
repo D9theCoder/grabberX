@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { AlbumEnter } from "@/components/gallery/album-transition";
 import { accountSections, fileIdOf, tileIds, viewerFiles } from "@/components/gallery/sections";
+import { TrashIcon } from "@/components/gallery/gallery-icons";
 import { BackIcon, DownloadIcon, MoreIcon, StarIcon } from "@/components/icons";
+import { PhoneConfirm, PhonePrompt } from "@/components/mobile/phone/confirm";
 import { startPhoneDownload, zipProblem } from "@/components/mobile/phone/download";
 import { PhoneGrid } from "@/components/mobile/phone/grid";
 import type { PhoneGridHandle } from "@/components/mobile/phone/grid";
@@ -15,6 +19,7 @@ import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import type { PhoneTab } from "@/components/mobile/phone/tab-bar";
 import { useBackLayer } from "@/components/mobile/phone/use-back-layer";
+import { phoneAct, usePhoneAccess } from "@/components/mobile/phone/use-phone-access";
 import { usePhoneFavorites } from "@/components/mobile/phone/use-favorites";
 import { useStored } from "@/components/mobile/phone/use-stored";
 import { useViewerPosition } from "@/components/mobile/phone/use-viewer-position";
@@ -22,8 +27,11 @@ import { PhoneViewer } from "@/components/mobile/phone/viewer";
 import type { GalleryFilter, GalleryItem, GallerySort } from "@/lib/gallery";
 import { formatBytes, formatCount } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { PHONE_DELETE_BATCH, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
+import type { PhonePermission } from "@/lib/mobile-actions";
 import { siteDef } from "@/lib/sites";
 import type { SiteId } from "@/lib/spec";
+import { albumHref } from "@/lib/phone-routes";
 
 export const TEXT_BUTTON =
   "inline-flex min-h-11 items-center gap-0.5 px-3 text-body font-semibold disabled:cursor-not-allowed disabled:text-ink-3";
@@ -55,6 +63,8 @@ export interface AccountScreenProps {
   maxZipBytes: number;
   /** The offline view: no downloading or changing favorites, and navigation stays on the page. */
   offline?: { banner: ReactNode; onBack: () => void; onTab: (tab: PhoneTab) => void };
+  /** Whether automatic updates skip this account. */
+  paused?: boolean;
 }
 
 export function AccountScreen({
@@ -67,7 +77,16 @@ export function AccountScreen({
   maxZipFiles,
   maxZipBytes,
   offline,
+  paused = false,
 }: AccountScreenProps) {
+  const router = useRouter();
+  const { access } = usePhoneAccess(!offline);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [sheet, setSheet] = useState<"rename" | "delete" | null>(null);
+  const [note, setNote] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Files deleted from this phone leave at once; the page's next read from the PC agrees.
+  const shownItems = useMemo(() => (removed.size === 0 ? items : items.filter((item) => !removed.has(item.path))), [items, removed]);
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [columns, setColumns] = useStored<number>("gather-m-columns", 3, COLUMN_CHOICES);
@@ -89,14 +108,14 @@ export function AccountScreen({
       accountSections({
         account,
         site,
-        items,
+        items: shownItems,
         filter,
         sort,
         favorites: keys,
         // The phone only reads what the PC has marked as seen, so it has no "new" section of its own.
         seenAt: Number.MAX_SAFE_INTEGER,
       }),
-    [account, site, items, filter, sort, keys],
+    [account, site, shownItems, filter, sort, keys],
   );
   const files = useMemo(() => viewerFiles(sections), [sections]);
   const tiles = useMemo(() => sections.flatMap((section) => section.tiles), [sections]);
@@ -112,6 +131,17 @@ export function AccountScreen({
   const idDurations = useMemo(
     () => Object.fromEntries(Object.entries(durations).map(([path, value]) => [fileIdOf(account, path), value])),
     [account, durations],
+  );
+
+  const openTile = viewer.open;
+  const onOpenTile = useCallback(
+    (tile: number) => openTile(files.findIndex((file) => file.tile === tile)),
+    [openTile, files],
+  );
+  const startSelecting = useCallback(() => setSelecting(true), []);
+  const selection = useMemo(
+    () => ({ selecting, selected, start: startSelecting, change: setSelected }),
+    [selecting, selected, startSelecting],
   );
 
   const stopSelecting = useCallback(() => {
@@ -137,7 +167,41 @@ export function AccountScreen({
     maxZipFiles,
     maxZipBytes,
   );
-  const bytes = items.reduce((sum, item) => sum + item.size, 0);
+  const bytes = shownItems.reduce((sum, item) => sum + item.size, 0);
+  const lacking = (permission: PhonePermission) => (access[permission] ? undefined : `Needs "${PHONE_PERMISSION_LABEL[permission]}".`);
+
+  async function deleteFiles(paths: string[]) {
+    setBusy(true);
+    setNote(null);
+    const gone: string[] = [];
+    let failed = 0;
+    for (let start = 0; start < paths.length; start += PHONE_DELETE_BATCH) {
+      const result = await phoneAct({ action: "files.delete", account, paths: paths.slice(start, start + PHONE_DELETE_BATCH) });
+      if (!result.ok) {
+        setNote({ tone: "danger", text: result.error });
+        failed += paths.length - start - gone.length;
+        break;
+      }
+      gone.push(...(result.deleted ?? []));
+      failed += result.failed?.length ?? 0;
+    }
+    setBusy(false);
+    if (gone.length > 0) {
+      setRemoved((current) => new Set([...current, ...gone]));
+      router.refresh();
+    }
+    if (failed > 0) setNote({ tone: "danger", text: `${formatCount(failed)} ${failed === 1 ? "file" : "files"} couldn't be deleted. Close anything using them on the PC and try again.` });
+    else if (gone.length > 0) setNote({ tone: "info", text: `Moved ${formatCount(gone.length)} ${gone.length === 1 ? "file" : "files"} to the Recycle Bin on the PC.` });
+  }
+
+  async function accountAction(run: () => ReturnType<typeof phoneAct>, done: string) {
+    setBusy(true);
+    setNote(null);
+    const result = await run();
+    setBusy(false);
+    setNote(result.ok ? { tone: "info", text: done } : { tone: "danger", text: result.error });
+    if (result.ok) router.refresh();
+  }
   const back = (
     <>
       <BackIcon className="size-6" />
@@ -185,43 +249,51 @@ export function AccountScreen({
         )}
       </div>
 
-      <div className="px-4 pb-1.5">
-        <h1 className="m-0 font-mono text-[24px] leading-8 font-normal">
-          <span className="min-w-0 truncate">{account}</span>
-        </h1>
-        <p className="m-0 flex flex-wrap gap-x-3 text-small text-ink-2 tabular-nums">
-          {site ? <span>{siteDef(site).label}</span> : null}
-          <span>
-            {formatCount(items.length)} {items.length === 1 ? "file" : "files"}
-          </span>
-          <span>{formatBytes(bytes)}</span>
-        </p>
-        {problem ? (
-          <p role="alert" className="mt-1 mb-0 text-small text-danger">
-            {problem}
+      <AlbumEnter account={account}>
+        <div className="px-4 pb-1.5">
+          <h1 className="m-0 font-mono text-[24px] leading-8 font-normal">
+            <span className="min-w-0 truncate">{account}</span>
+          </h1>
+          <p className="m-0 flex flex-wrap gap-x-3 text-small text-ink-2 tabular-nums">
+            {site ? <span>{siteDef(site).label}</span> : null}
+            <span>
+              {formatCount(shownItems.length)} {shownItems.length === 1 ? "file" : "files"}
+            </span>
+            <span>{formatBytes(bytes)}</span>
+            {paused && !offline ? <span>Automatic updates paused</span> : null}
           </p>
-        ) : null}
-      </div>
-      {offline?.banner}
+          {note ? (
+            <p role="status" className={cn("mt-1 mb-0 text-small", note.tone === "danger" ? "text-danger" : "text-ink-2")}>
+              {note.text}
+            </p>
+          ) : null}
+          {problem ? (
+            <p role="alert" className="mt-1 mb-0 text-small text-danger">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+        {offline?.banner}
 
-      {items.length === 0 ? (
-        <p className="m-4 text-body text-ink-2">No files here yet.</p>
-      ) : files.length === 0 ? (
-        <p className="m-4 text-body text-ink-2">Nothing matches this filter. Choose All to see every file.</p>
-      ) : (
-        <PhoneGrid
-          sections={sections}
-          columns={columns}
-          onColumns={setColumns}
-          handle={gridHandle}
-          media={media}
-          durations={idDurations}
-          favorites={favorites}
-          headerTop={BELOW_HEADER}
-          onOpen={(tile) => viewer.open(files.findIndex((file) => file.tile === tile))}
-          selection={{ selecting, selected, start: () => setSelecting(true), change: setSelected }}
-        />
-      )}
+        {shownItems.length === 0 ? (
+          <p className="m-4 text-body text-ink-2">No files here yet.</p>
+        ) : files.length === 0 ? (
+          <p className="m-4 text-body text-ink-2">Nothing matches this filter. Choose All to see every file.</p>
+        ) : (
+          <PhoneGrid
+            sections={sections}
+            columns={columns}
+            onColumns={setColumns}
+            handle={gridHandle}
+            media={media}
+            durations={idDurations}
+            favorites={favorites}
+            headerTop={BELOW_HEADER}
+            onOpen={onOpenTile}
+            selection={selection}
+          />
+        )}
+      </AlbumEnter>
 
       <div
         role="toolbar"
@@ -239,15 +311,28 @@ export function AccountScreen({
           </p>
         ) : null}
         <div className="grid min-h-14 grid-cols-[1fr_auto_1fr] items-center">
-          <button
-            type="button"
-            className={`${TEXT_BUTTON} gap-1.5 justify-self-start`}
-            disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
-            onClick={() => startPhoneDownload(chosenFiles)}
-          >
-            <DownloadIcon className="size-6" />
-            Download
-          </button>
+          <span className="flex justify-self-start">
+            <button
+              type="button"
+              className={`${TEXT_BUTTON} gap-1.5`}
+              disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
+              onClick={() => startPhoneDownload(chosenFiles)}
+            >
+              <DownloadIcon className="size-6" />
+              Download
+            </button>
+            {offline ? null : (
+              <button
+                type="button"
+                aria-label="Delete"
+                className="inline-flex size-11 items-center justify-center rounded-md text-danger disabled:cursor-not-allowed disabled:text-ink-3"
+                disabled={!access.canManageFiles || chosenFiles.length === 0 || busy}
+                onClick={() => setSheet("delete")}
+              >
+                <TrashIcon className="size-6" />
+              </button>
+            )}
+          </span>
           <span aria-live="polite" className="text-small font-semibold tabular-nums">
             {chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
           </span>
@@ -292,6 +377,36 @@ export function AccountScreen({
                 press: () => setColumns(value),
               })),
             },
+            {
+              title: "Account",
+              items: offline
+                ? []
+                : [
+                    {
+                      label: "Check for new files",
+                      disabled: busy || !access.canDownload,
+                      hint: lacking("canDownload"),
+                      press: () =>
+                        void accountAction(() => phoneAct({ action: "account.update", account }), "Queued an update. Follow it in History."),
+                    },
+                    {
+                      label: paused ? "Resume automatic updates" : "Pause automatic updates",
+                      disabled: busy || !access.canChangeSettings,
+                      hint: lacking("canChangeSettings"),
+                      press: () =>
+                        void accountAction(
+                          () => phoneAct({ action: "account.pause", account, paused: !paused }),
+                          paused ? "Automatic updates include this account again." : "Automatic updates skip this account now.",
+                        ),
+                    },
+                    {
+                      label: "Rename folder",
+                      disabled: busy || !access.canManageFiles,
+                      hint: lacking("canManageFiles"),
+                      press: () => setSheet("rename"),
+                    },
+                  ],
+            },
           ]}
         />
       ) : null}
@@ -310,6 +425,40 @@ export function AccountScreen({
           thumbUrl={media === PC_MEDIA ? pcThumbUrl : undefined}
           onDownload={offline ? undefined : (file) => startPhoneDownload([file])}
           onFavorite={change ? (file, on) => void change(file.account, [file.postKey], on) : undefined}
+          onDelete={!offline && access.canManageFiles ? (file) => void deleteFiles([file.item.path]) : undefined}
+        />
+      ) : null}
+
+      {sheet === "delete" ? (
+        <PhoneConfirm
+          title={`Delete ${formatCount(chosenFiles.length)} ${chosenFiles.length === 1 ? "file" : "files"}?`}
+          body="They go to the Recycle Bin on the PC, so you can restore them there. A later update won't download them again."
+          action="Delete"
+          onClose={() => setSheet(null)}
+          onConfirm={() => {
+            void deleteFiles(chosenFiles.map((file) => file.item.path));
+            stopSelecting();
+          }}
+        />
+      ) : null}
+      {sheet === "rename" ? (
+        <PhonePrompt
+          title="Rename folder"
+          label="Folder name on the PC"
+          initial={account}
+          action="Rename"
+          hint="Favorites and download history move with it."
+          onClose={() => setSheet(null)}
+          onSubmit={(to) =>
+            void (async () => {
+              setBusy(true);
+              setNote(null);
+              const result = await phoneAct({ action: "account.rename", account, to });
+              setBusy(false);
+              if (result.ok) router.replace(albumHref(result.folder ?? to));
+              else setNote({ tone: "danger", text: result.error });
+            })()
+          }
         />
       ) : null}
     </main>

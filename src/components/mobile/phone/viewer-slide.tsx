@@ -46,7 +46,8 @@ function VideoSlide({
   return (
     <video
       ref={videoRef}
-      src={active ? src : `${src}#t=0.1`}
+      // The source never changes with `active`: a new one would reload the video the moment a swipe lands on it.
+      src={poster ? src : `${src}#t=0.1`}
       preload={active ? "auto" : "metadata"}
       autoPlay={active && autoplay}
       loop={active && loop}
@@ -82,14 +83,23 @@ function ImageSlide({
   const imageRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [cached, setCached] = useState(false);
+  // The thumbnail stays under the picture until its fade ends, so the crossfade never dips to the stage.
+  const [covered, setCovered] = useState(false);
 
   useLayoutEffect(() => {
     const element = imageRef.current;
     if (element?.complete && element.naturalWidth > 0) {
       setCached(true);
       setLoaded(true);
+      setCovered(true);
     }
   }, [src]);
+
+  useEffect(() => {
+    if (!loaded || covered) return;
+    const timer = setTimeout(() => setCovered(true), 200);
+    return () => clearTimeout(timer);
+  }, [loaded, covered]);
 
   useEffect(() => {
     const element = imageRef.current;
@@ -103,7 +113,7 @@ function ImageSlide({
 
   return (
     <>
-      {thumb && !loaded ? (
+      {thumb && !covered ? (
         // eslint-disable-next-line @next/next/no-img-element -- the cached thumbnail, shown until the file is decoded
         <img src={thumb} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full touch-none object-contain select-none" />
       ) : null}
@@ -113,9 +123,17 @@ function ImageSlide({
         src={src}
         alt={active ? alt : ""}
         draggable={false}
+        decoding="async"
         onLoad={(event) => {
-          setLoaded(true);
-          if (active) onSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+          const element = event.currentTarget;
+          if (active) onSize({ width: element.naturalWidth, height: element.naturalHeight });
+          // A large photo decoded on the main thread stalls a swipe in flight; decode it aside, then show it.
+          void element
+            .decode()
+            .catch(() => {})
+            .then(() => {
+              if (imageRef.current === element) setLoaded(true);
+            });
         }}
         className={`max-h-full max-w-full touch-none select-none object-contain ${
           thumb ? `${cached ? "" : "transition-opacity duration-120"} ${loaded ? "opacity-100" : "opacity-0"}` : ""

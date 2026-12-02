@@ -6,12 +6,15 @@ import { offlineSettingsPatchSchema } from "@/lib/offline";
 import type { OfflineEngineStatus, OfflineSettings } from "@/lib/offline";
 import type { ActionResult } from "@/lib/spec";
 import {
+  DEVICE_PERMISSIONS,
   renameDevice,
   revokeAllDevices,
   revokeDevice,
   setDeviceCanDownload,
   setDeviceCanFavorite,
+  setDevicePermission,
 } from "@/server/mobile/devices";
+import type { DevicePermission } from "@/server/mobile/devices";
 import {
   createPairingOffer,
   disableMobileAccess,
@@ -115,6 +118,25 @@ export async function setDeviceFavoritePermissionAction(
   }
   try {
     if (!(await setDeviceCanFavorite(id, canFavorite))) {
+      return { ok: false, error: "That phone isn't paired anymore." };
+    }
+    revalidatePath("/settings");
+    return { ok: true, data: await getMobileStatus() };
+  } catch (error) {
+    return failure(error, "That permission couldn't be saved.");
+  }
+}
+
+export async function setDevicePermissionAction(
+  id: unknown,
+  permission: unknown,
+  on: unknown,
+): Promise<ActionResult<MobileStatus>> {
+  if (typeof id !== "string" || typeof on !== "boolean" || !DEVICE_PERMISSIONS.includes(permission as DevicePermission)) {
+    return { ok: false, error: "That permission isn't valid." };
+  }
+  try {
+    if (!(await setDevicePermission(id, permission as DevicePermission, on))) {
       return { ok: false, error: "That phone isn't paired anymore." };
     }
     revalidatePath("/settings");

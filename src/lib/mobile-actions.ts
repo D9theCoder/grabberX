@@ -1,0 +1,119 @@
+import { z } from "zod";
+import { offlineSettingsPatchSchema } from "@/lib/offline";
+
+/** The switches in Settings → Mobile gallery that a phone's write needs; mirrors `DevicePermission` on the server. */
+export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
+export type PhoneAccess = Record<PhonePermission, boolean>;
+
+/** The switches in the order Settings → Mobile gallery lists them. */
+export const DEVICE_PERMISSION_ORDER: readonly PhonePermission[] = [
+  "canDownload",
+  "canFavorite",
+  "canManageRuns",
+  "canManageFiles",
+  "canChangeSettings",
+];
+
+export const NO_PHONE_ACCESS: PhoneAccess = {
+  canDownload: false,
+  canFavorite: false,
+  canManageRuns: false,
+  canManageFiles: false,
+  canChangeSettings: false,
+};
+
+/** A phone deletes at most this many files in one request; a bigger selection goes in several. */
+export const PHONE_DELETE_BATCH = 500;
+
+const runId = z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist.");
+const folder = z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.");
+const mediaPath = z.string().min(1).max(1024);
+
+/**
+ * The settings a phone may change. The gallery-dl path, the media folder, the folder layout and closing to the tray
+ * stay on the PC: the first two pick a program and a folder on the PC, the others are the desktop window's.
+ * The values are checked by the same schema the desktop's save uses.
+ */
+export const phoneSettingsPatchSchema = z
+  .strictObject({
+    cookies: z.unknown(),
+    defaultMedia: z.unknown(),
+    historyRetention: z.unknown(),
+    concurrency: z.unknown(),
+    schedule: z.unknown(),
+  })
+  .partial();
+
+/**
+ * Everything a phone may ask the PC to change through `POST /m/api/act`, beyond starting a download and favorites
+ * (which keep their own routes). Each action names the switch it needs in `PHONE_ACTION_PERMISSION`.
+ */
+export const phoneActionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("run.stop"), runId }),
+  z.strictObject({ action: z.literal("run.again"), runId }),
+  z.strictObject({ action: z.literal("run.delete"), runId }),
+  z.strictObject({ action: z.literal("runs.retryFailed"), runIds: z.array(runId).max(200).optional() }),
+  z.strictObject({ action: z.literal("runs.stopAll") }),
+  z.strictObject({ action: z.literal("runs.clearQueue") }),
+  z.strictObject({ action: z.literal("runs.clearHistory") }),
+  z.strictObject({ action: z.literal("account.update"), account: folder }),
+  z.strictObject({ action: z.literal("accounts.update"), accounts: z.array(folder).min(1).max(1000).optional() }),
+  z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
+  z.strictObject({ action: z.literal("account.pause"), account: folder, paused: z.boolean() }),
+  z.strictObject({
+    action: z.literal("files.delete"),
+    account: folder,
+    paths: z.array(mediaPath).min(1, "Choose a file.").max(PHONE_DELETE_BATCH, "That is too many files at once."),
+  }),
+  z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
+  z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
+]);
+
+export type PhoneAction = z.infer<typeof phoneActionSchema>;
+export type PhoneActionName = PhoneAction["action"];
+
+/** Starting a run is "Can start downloads"; changing what is already on the PC needs the switch for that kind of thing. */
+export const PHONE_ACTION_PERMISSION: Record<PhoneActionName, PhonePermission> = {
+  "run.stop": "canManageRuns",
+  "run.again": "canDownload",
+  "run.delete": "canManageRuns",
+  "runs.retryFailed": "canDownload",
+  "runs.stopAll": "canManageRuns",
+  "runs.clearQueue": "canManageRuns",
+  "runs.clearHistory": "canManageRuns",
+  "account.update": "canDownload",
+  "accounts.update": "canDownload",
+  "account.rename": "canManageFiles",
+  "account.pause": "canChangeSettings",
+  "files.delete": "canManageFiles",
+  "settings.save": "canChangeSettings",
+  "offline.save": "canChangeSettings",
+};
+
+export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
+  canDownload: "Can start downloads",
+  canFavorite: "Can change favorites",
+  canManageRuns: "Can manage runs and history",
+  canManageFiles: "Can delete and rename",
+  canChangeSettings: "Can change settings",
+};
+
+export function phoneForbiddenMessage(permission: PhonePermission): string {
+  return `This phone can't do that yet. Turn on "${PHONE_PERMISSION_LABEL[permission]}" for it in grabberX on the PC (Settings → Mobile gallery).`;
+}
+
+/** What `POST /m/api/act` answers with. */
+export type PhoneActionResult =
+  | {
+      ok: true;
+      runId?: string;
+      started?: number;
+      skipped?: number;
+      count?: number;
+      /** `files.delete`: the paths that went to the Recycle Bin and the ones that did not. */
+      deleted?: string[];
+      failed?: string[];
+      /** `account.rename`: the folder's new name. */
+      folder?: string;
+    }
+  | { ok: false; error: string };
