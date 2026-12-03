@@ -102,6 +102,8 @@ export const offlineSettingsSchema = z.object({
   phoneBudgetMB: z.number().int().min(500, "Use at least 500 MB.").max(50000, "Use 50,000 MB or less.").default(2000),
   pcCacheMB: z.number().int().min(256, "Use at least 256 MB.").max(100000, "Use 100,000 MB or less.").default(10000),
   onlyWhenPluggedIn: z.boolean().default(true),
+  /** Where the prepared copies live; empty is the default folder inside the app data folder. Not in the patch schema: a phone must never set a path. */
+  cacheDir: z.string().trim().max(500).default(""),
 });
 
 export const offlineSettingsPatchSchema = z
@@ -135,6 +137,7 @@ export const DEFAULT_OFFLINE_SETTINGS: OfflineSettings = {
   phoneBudgetMB: 2000,
   pcCacheMB: 10000,
   onlyWhenPluggedIn: true,
+  cacheDir: "",
 };
 
 export interface OfflineIndexAccount {

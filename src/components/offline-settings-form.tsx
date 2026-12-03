@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { offlineStatusAction, saveOfflineSettingsAction } from "@/app/settings/mobile-actions";
+import { offlineStatusAction, saveOfflineCacheDirAction, saveOfflineSettingsAction } from "@/app/settings/mobile-actions";
 import { CheckIcon } from "@/components/icons";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -39,6 +39,7 @@ export function OfflineSettingsForm({
     newestCount: String(initial.newestCount),
     phoneBudgetMB: String(initial.phoneBudgetMB),
     pcCacheMB: String(initial.pcCacheMB),
+    cacheDir: initial.cacheDir,
   });
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +91,23 @@ export function OfflineSettingsForm({
         newestCount: String(next.newestCount),
         phoneBudgetMB: String(next.phoneBudgetMB),
         pcCacheMB: String(next.pcCacheMB),
+        cacheDir: next.cacheDir,
       });
+      setSaved(true);
+    });
+  }
+
+  function saveCacheDir(value: string) {
+    setError(null);
+    startBusy(async () => {
+      const result = await saveOfflineCacheDirAction(value);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setSettings(result.data.settings);
+      setStatus(result.data.status);
+      setDraft((previous) => ({ ...previous, cacheDir: result.data.settings.cacheDir }));
       setSaved(true);
     });
   }
@@ -316,6 +333,18 @@ export function OfflineSettingsForm({
             }}
           />
         </div>
+
+        <TextField
+          label="Cache folder"
+          value={draft.cacheDir}
+          placeholder="Default (inside the grabberX data folder)"
+          disabled={busy}
+          hint="Where the prepared copies are kept, for example D:\grabberX-offline. Changing it moves the copies already made. Leave it empty for the default folder."
+          onChange={(event) => setDraft({ ...draft, cacheDir: event.target.value })}
+          onBlur={() => {
+            if (draft.cacheDir.trim() !== settings.cacheDir) saveCacheDir(draft.cacheDir);
+          }}
+        />
 
         <div className="flex flex-col divide-y divide-line border-y border-line">
           <Switch

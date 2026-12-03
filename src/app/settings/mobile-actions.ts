@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
 import type { OfflineEngineStatus, OfflineSettings } from "@/lib/offline";
@@ -22,8 +23,14 @@ import {
   getMobileStatus,
 } from "@/server/mobile/service";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
-import { getOfflineEngine, notifyOfflineSettingsChanged } from "@/server/offline/engine";
-import { saveOfflineSettings } from "@/server/offline/settings";
+import { defaultOfflineCacheDir, moveOfflineCopies, offlineFilesCacheDir } from "@/server/offline/cache";
+import { getOfflineEngine, notifyOfflineSettingsChanged, startOfflineEngine, stopOfflineEngine } from "@/server/offline/engine";
+import {
+  getOfflineSettings,
+  resolveOfflineCacheDir,
+  saveOfflineCacheDir,
+  saveOfflineSettings,
+} from "@/server/offline/settings";
 
 const hoursInput = z.union([z.literal(0), z.literal(1), z.literal(8)]);
 
@@ -166,6 +173,47 @@ export async function saveOfflineSettingsAction(
     return { ok: true, data: { settings, status } };
   } catch (error) {
     return failure(error, "Offline settings couldn't be saved.");
+  }
+}
+
+/**
+ * Desktop only, and not part of `offlineSettingsPatchSchema`: a phone must not be able to choose a folder.
+ * The engine is stopped while the copies move, so no conversion writes into the old folder meanwhile.
+ */
+export async function saveOfflineCacheDirAction(input: unknown): Promise<ActionResult<OfflineSettingsSaveResult>> {
+  if (typeof input !== "string") return { ok: false, error: "That folder isn't valid." };
+  try {
+    const target = await resolveOfflineCacheDir(input);
+    const current = await getOfflineSettings();
+    if (target !== current.cacheDir) {
+      const from = offlineFilesCacheDir();
+      const to = target || defaultOfflineCacheDir();
+      const same = resolve(from).toLowerCase() === resolve(to).toLowerCase();
+      if (!same) {
+        const inside = (outer: string, inner: string) => {
+          const rel = relative(resolve(outer), resolve(inner));
+          return !rel.startsWith("..") && !isAbsolute(rel);
+        };
+        if (inside(from, to) || inside(to, from)) {
+          return { ok: false, error: "Choose a folder that is not inside the current one, and does not contain it." };
+        }
+      }
+      await stopOfflineEngine();
+      try {
+        if (!same) await moveOfflineCopies(from, to);
+        await saveOfflineCacheDir(target);
+      } finally {
+        startOfflineEngine();
+      }
+    }
+    notifyOfflineSettingsChanged();
+    const settings = await getOfflineSettings();
+    const status = await getOfflineEngine().status();
+    revalidatePath("/settings");
+    return { ok: true, data: { settings, status } };
+  } catch (error) {
+    console.error("grabberX: could not change the offline cache folder.", error);
+    return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be changed." };
   }
 }
 

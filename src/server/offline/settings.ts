@@ -1,10 +1,11 @@
 import "server-only";
-import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { DEFAULT_OFFLINE_SETTINGS, offlineSettingsPatchSchema, offlineSettingsSchema } from "@/lib/offline";
 import type { OfflineSettings, OfflineSettingsPatch } from "@/lib/offline";
 import { isReserved, isValidFolderName } from "@/server/paths";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { applyOfflineCacheDir } from "@/server/offline/cache";
+import { gatherHome, getSettings, writeAtomic } from "@/server/store";
 
 function offlineFile(): string {
   return join(gatherHome(), "offline.json");
@@ -41,7 +42,7 @@ function validSavedValues(json: unknown): Partial<OfflineSettings> {
   return valid as Partial<OfflineSettings>;
 }
 
-function mergeSettings(base: OfflineSettings, patch: OfflineSettingsPatch | Partial<OfflineSettings>): OfflineSettings {
+function mergeSettings(base: OfflineSettings, patch: OfflineSettingsPatch & { cacheDir?: string }): OfflineSettings {
   return {
     version: 2,
     enabled: patch.enabled ?? base.enabled,
@@ -54,10 +55,11 @@ function mergeSettings(base: OfflineSettings, patch: OfflineSettingsPatch | Part
     phoneBudgetMB: patch.phoneBudgetMB ?? base.phoneBudgetMB,
     pcCacheMB: patch.pcCacheMB ?? base.pcCacheMB,
     onlyWhenPluggedIn: patch.onlyWhenPluggedIn ?? base.onlyWhenPluggedIn,
+    cacheDir: patch.cacheDir ?? base.cacheDir,
   };
 }
 
-export async function getOfflineSettings(): Promise<OfflineSettings> {
+async function readOfflineSettings(): Promise<OfflineSettings> {
   const defaults: OfflineSettings = { ...DEFAULT_OFFLINE_SETTINGS };
   let raw: string;
   try {
@@ -70,6 +72,48 @@ export async function getOfflineSettings(): Promise<OfflineSettings> {
   } catch {
     return defaults;
   }
+}
+
+export async function getOfflineSettings(): Promise<OfflineSettings> {
+  const settings = await readOfflineSettings();
+  applyOfflineCacheDir(settings.cacheDir);
+  return settings;
+}
+
+/**
+ * Checks a folder for the copies and returns it as a full path ("" for the default). It must be a full path outside the
+ * media library (the library lists every folder it finds as an account) that this app can write to.
+ */
+export async function resolveOfflineCacheDir(input: string): Promise<string> {
+  const trimmed = input.trim();
+  if (!trimmed) return "";
+  if (trimmed.length > 500) throw new Error("That folder path is too long.");
+  if (!isAbsolute(trimmed)) throw new Error("Use a full path, like D:\\grabberX-offline.");
+  const dir = resolve(trimmed);
+  const mediaRoot = (await getSettings()).mediaRoot;
+  if (mediaRoot) {
+    const inside = relative(resolve(mediaRoot), dir);
+    if (!inside.startsWith("..") && !isAbsolute(inside)) throw new Error("Choose a folder outside your media library.");
+  }
+  try {
+    await mkdir(dir, { recursive: true });
+    const probe = join(dir, `.write-test-${process.pid}.tmp`);
+    await writeFile(probe, "");
+    await rm(probe, { force: true });
+  } catch {
+    throw new Error("grabberX can't write to that folder.");
+  }
+  return dir;
+}
+
+/** Saves the folder for the copies. The caller moves the copies first (`moveOfflineCopies`). */
+export async function saveOfflineCacheDir(dir: string): Promise<OfflineSettings> {
+  const current = await readOfflineSettings();
+  const next = { ...current, cacheDir: dir };
+  await mkdir(gatherHome(), { recursive: true });
+  await writeAtomic(offlineFile(), `${JSON.stringify(next, null, 2)}\n`);
+  applyOfflineCacheDir(dir);
+  return next;
 }
 
 export async function saveOfflineSettings(patch: OfflineSettingsPatch): Promise<OfflineSettings> {

@@ -564,7 +564,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** Paired phones can opt into a browsable offline copy of the PC library when enabled in PC Settings →
   **Offline on phone** (`.gather/offline.json`, version 2, `enabled: false` by default: `accounts: "all" | string[]`,
   `includeImages`, `includeVideos`, `selection: "all" | "newest"` with `newestCount`, `quality: "high" | "balanced" | "compact"`,
-  `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`). A file written by the first version still loads; its
+  `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`, `cacheDir`). A file written by the first version still loads; its
   `image`, `video` and `prepareInBackground` keys are ignored. The **PC prepares, the phone collects**, and neither side
   waits for a button:
   1. **Library index** (`GET /m/api/offline/index`, session-protected, allowlisted in `classifyRoute`): included accounts and
@@ -593,7 +593,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        conversion in progress and starts over; copies of another quality stay on disk until `pcCacheMB` needs the room
        (`DerivativeCache.prune`, oldest first, never a file the plan still wants). Switching the feature off empties the plan
        and stops the work but does not delete the copies; they leave the same way, when the room is needed.
-     - **Copies** (`.gather/offline-files/`, `cache.ts`): keyed by `sha1(account/path | v | presetId)` with preset ids
+     - **Copies** (`<state folder>/offline-files/` by default, or `cacheDir` when set; `cache.ts`). `cacheDir` is desktop-only: it is not in
+       `offlineSettingsPatchSchema` (a phone must not choose a path) and is set by `saveOfflineCacheDirAction`, which stops the engine,
+       moves the copies (`moveOfflineCopies`, copy and delete across drives) and restarts it. The cache reads it synchronously through
+       `applyOfflineCacheDir`, mirrored on `globalThis` each time settings are read: keyed by `sha1(account/path | v | presetId)` with preset ids
        `img-v2-<quality>` and `vid-v2-<quality>`, written through a temporary name so a half-written copy is never
        listed. The `<hash>.jpg` copies of the first version are deleted when the folder is first read. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` records that
        the original is the copy. For a picture the engine encodes AVIF with `sharp` and compares it with the original by

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -17,7 +17,8 @@ import {
   offlineSettingsSchema,
   offlineThumbUrl,
 } from "@/lib/offline";
-import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
+import { moveOfflineCopies, offlineFilesCacheDir } from "@/server/offline/cache";
+import { getOfflineSettings, resolveOfflineCacheDir, saveOfflineCacheDir, saveOfflineSettings } from "@/server/offline/settings";
 
 let sandbox = "";
 
@@ -185,5 +186,33 @@ describe("offline helpers", () => {
     it("halves a video of unknown length rather than guessing a bitrate", () => {
       expect(estimateOfflineBytes({ kind: "video", size: 10_000 }, "high")).toBe(5_000);
     });
+  });
+});
+
+describe("offline cache folder", () => {
+  it("keeps the default folder when none is chosen and refuses a relative path", async () => {
+    expect(await resolveOfflineCacheDir("  ")).toBe("");
+    await expect(resolveOfflineCacheDir("offline")).rejects.toThrow("full path");
+  });
+
+  it("accepts a writable folder, saves it, and moves the copies there", async () => {
+    const target = join(sandbox, "elsewhere");
+    expect(await resolveOfflineCacheDir(target)).toBe(target);
+    const from = join(sandbox, "old");
+    await mkdir(from, { recursive: true });
+    await writeFile(join(from, "a.mp4"), "x");
+    await writeFile(join(from, "b.avif.tmp"), "y");
+    expect(await moveOfflineCopies(from, target)).toBe(1);
+    expect(await readdir(target)).toEqual(["a.mp4"]);
+    const saved = await saveOfflineCacheDir(target);
+    expect(saved.cacheDir).toBe(target);
+    expect(offlineFilesCacheDir()).toBe(target);
+    expect((await getOfflineSettings()).cacheDir).toBe(target);
+    await saveOfflineCacheDir("");
+    expect(offlineFilesCacheDir()).toBe(join(process.env.GATHER_HOME!, "offline-files"));
+  });
+
+  it("does not let a patch change the folder", () => {
+    expect(offlineSettingsPatchSchema.safeParse({ cacheDir: "C:/x" }).success).toBe(false);
   });
 });

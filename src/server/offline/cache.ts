@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gatherHome } from "@/server/store";
 
@@ -16,8 +16,58 @@ export function offlineContentType(ext: string): string | null {
   return CONTENT_TYPES[ext.toLowerCase()] ?? null;
 }
 
-export function offlineFilesCacheDir(): string {
+const CACHE_DIR_KEY = Symbol.for("gather.offline.cache-dir");
+
+export function defaultOfflineCacheDir(): string {
   return join(gatherHome(), "offline-files");
+}
+
+/** The folder in the settings, or the default when it is empty. */
+export function offlineFilesCacheDir(): string {
+  const chosen = (globalThis as unknown as Record<symbol, string | undefined>)[CACHE_DIR_KEY];
+  return chosen ? chosen : defaultOfflineCacheDir();
+}
+
+/**
+ * Settings are async and the cache asks for its folder synchronously, so the saved value is mirrored here every time
+ * it is read or written. It lives on `globalThis` because Server Actions and the engine can load separate module copies.
+ * A changed folder makes the cache read the new one.
+ */
+export function applyOfflineCacheDir(dir: string): void {
+  const store = globalThis as unknown as Record<symbol, string | undefined>;
+  const previous = store[CACHE_DIR_KEY];
+  if ((previous ?? "") === dir) {
+    store[CACHE_DIR_KEY] ??= dir;
+    return;
+  }
+  store[CACHE_DIR_KEY] = dir;
+  if (previous !== undefined) getDerivativeCache().reset();
+}
+
+/** Moves every copy to another folder (copy and delete across drives). Temporary files of a stopped conversion are dropped. */
+export async function moveOfflineCopies(from: string, to: string): Promise<number> {
+  await mkdir(to, { recursive: true });
+  const names = await readdir(/*turbopackIgnore: true*/ from).catch(() => []);
+  let moved = 0;
+  for (const name of names) {
+    const source = join(/*turbopackIgnore: true*/ from, name);
+    if (name.includes(".tmp")) {
+      await rm(source, { force: true }).catch(() => {});
+      continue;
+    }
+    const target = join(/*turbopackIgnore: true*/ to, name);
+    try {
+      await rename(source, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+      const partial = `${target}.tmp`;
+      await copyFile(source, partial);
+      await rename(partial, target);
+      await rm(source, { force: true });
+    }
+    moved += 1;
+  }
+  return moved;
 }
 
 /** One key per file version and preset, so a changed file or a changed quality makes a new copy. */
