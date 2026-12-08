@@ -623,3 +623,40 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
 Short, plain, second person, no exclamation marks. Verbs on buttons: **Download**, **Preview files**,
 **Stop**, **Update**, **Run again**, **Open folder**. Don't say "scrape", "job", or "extractor"
 in the UI. Say **run**, **account**, **files**.
+
+---
+
+## 10. Proposed redesign (not built)
+
+Everything above describes the app as it is. This section describes a proposal that has not been approved or built.
+When a screen here ships, move its rules into the matching section above and delete them from here.
+
+Clickable mockup (private to its owner): https://claude.ai/artifact/BixBMDKpsSjVoZcLUdMtCL
+It follows the tokens in §2 and `docs/DESIGN-RULES.md`. It uses made-up data, shows only part of some forms, and
+does not cover the gallery, the viewer or the phone screens.
+
+| Screen | Change | Why |
+|---|---|---|
+| Run | One account field with a site menu, suggesting accounts already in the library | Most runs are for an account you already have |
+| Run | The empty "Runs appear here" box becomes a Recent list with Update or Retry | The column does something before the first run of a session |
+| Run | The command stays visible, under the actions, with Copy | Principle 2 still holds |
+| Library | The update check result is one line with "Update these N"; stale accounts say "N new" | The result and its action sit together |
+| Library | Each cover gets a visible actions menu; the second view is a list | Actions no longer depend on right click or the table |
+| History | Runs grouped by day; a failed run states its reason in the row | The reason is readable without opening the log |
+| History | A run opens in a side sheet with log, Run again and Copy command | The list keeps its place |
+| Settings | A section list on the left, one section at a time | The single column is about 3,500 px tall |
+| Settings | A paired phone is one row ("Can do 2 of 5"); switches open under it; Remove confirms, then the row folds away | Five switches per phone no longer fill the page |
+| First run | Library folder and browser only | Nothing else is needed to start |
+
+Every current setting and action stays, including Advanced, browser profile, cookie check and the theme switch in the
+top bar. The mockup leaves some of them out for brevity.
+
+**Component sources, if approved**
+
+- shadcn/ui on Base UI, only for combobox, dropdown menu, dialog (the side sheet) and toast, restyled with our tokens.
+  This would replace the "No shadcn/ui" rule in §3.
+- Button, TextField, Segmented and Switch stay ours. The mockup draws checkboxes and cycling buttons as stand-ins for
+  Switch and select.
+- ObsidianUI: only the idea of its Active Sessions row (fold away on removal), rebuilt in CSS. No package installed.
+- Motion (from the Emil Kowalski skills): press scale 0.97 over 160 ms, menus from their trigger in 180 ms, the sheet
+  in 300 ms, row fold in 220 ms, all off under reduced motion. No page entrance animations.

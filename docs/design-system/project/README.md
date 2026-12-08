@@ -80,3 +80,16 @@ Use the components in this system (`window.grabberX` in previews; in the app, Re
 - `ContextMenu`: the app's own right-click menu on gallery tiles, folders and the lightbox. It replaces the browser's menu everywhere in the app except text fields, where the native menu (cut, copy, paste) stays.
 - `SelectionBar`: the bar that appears at the bottom of the gallery in select mode: count, Select all, Clear, Download, Delete.
 - `Toolbar`, `Lightbox`: viewing one file. The only place the `stage` token appears, always with `on-stage` (not `on-ink`, which turns dark in the dark theme) for its text and controls.
+
+## Proposed redesign (not built)
+
+A proposal under review. The sections above describe the app as it is.
+
+- **Account field**: one input with a site menu in front, suggesting accounts already in the library.
+- **Result line**: an update check reports in one ruled line with its action beside it, never in a card.
+- **Section list**: Settings shows one section at a time, chosen from a list on the left (`sunken` fill marks it).
+- **Device row**: a paired phone is one row with a summary of what it may do. Its switches open under it. Remove asks once, then the row folds away.
+- **Side sheet**: run details slide in from the right over a dimmed page.
+- **Toast**: `ink` fill, `on-ink` text, bottom right, for a saved setting or a removed phone.
+- Combobox, menu, sheet and toast would come from shadcn/ui on Base UI, restyled with these tokens.
+- Motion would add press scale 0.97 (160ms), menus from their trigger (180ms), sheet (300ms) and row fold (220ms).

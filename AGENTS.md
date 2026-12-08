@@ -10,7 +10,8 @@ re-included one by one), so never `git add -A` blindly and never assume account 
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read
 `docs/DESIGN.md` (screens, copy, states), `docs/ARCHITECTURE.md` (data model, ADRs) and
-`docs/design-system/` (tokens and component specs) before changing it.
+`docs/design-system/` (tokens and component specs) before changing it. Read `docs/DESIGN-RULES.md` before designing or
+changing any screen or user-facing copy.
 
 ```powershell
 npm run dev        # next dev -H 127.0.0.1 -p 3210
