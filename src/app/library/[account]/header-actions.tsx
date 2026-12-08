@@ -41,7 +41,8 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
   }
 
   return (
-    <div className="relative flex flex-col items-end">
+    // The status has its own room: beside the buttons, or under them when the window is narrow. It covers nothing.
+    <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex gap-2">
         <Button onClick={openFolder}>Open folder</Button>
         <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
@@ -50,11 +51,10 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
           </SwapLabel>
         </Button>
       </div>
-      {/* Hangs under the buttons: in the flow it pushed the title and every picture down. */}
       <p
         role="status"
         className={cn(
-          "absolute top-full right-0 m-0 mt-1 w-max max-w-[70vw] text-right text-small",
+          "m-0 min-h-8 w-full text-right text-small leading-[15px] sm:order-first sm:min-h-0 sm:w-auto sm:min-w-0 sm:flex-1",
           message?.tone === "danger" ? "text-danger" : "text-ink-2",
         )}
       >
