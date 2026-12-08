@@ -38,7 +38,7 @@ export function RecentAccounts({
 }) {
   if (accounts.length === 0) return null;
   return (
-    <section aria-label="Recent" className="mx-auto mt-6 w-full max-w-190">
+    <section aria-label="Recent" className="mx-auto mt-4 w-full max-w-190">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="m-0 text-title">Recent</h2>
         <Link href="/library" className="text-accent hover:underline">

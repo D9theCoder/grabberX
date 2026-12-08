@@ -456,7 +456,7 @@ export function RunScreen({
               </DisclosureRow>
             </Group>
 
-            <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+            <div className="mt-4 flex flex-wrap justify-center gap-2.5">
               <Button size="lg" disabled={reason !== null || pending !== null} loading={pending === "preview"} onClick={() => submit(true)}>
                 Preview files
               </Button>
