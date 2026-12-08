@@ -632,31 +632,45 @@ Everything above describes the app as it is. This section describes a proposal t
 When a screen here ships, move its rules into the matching section above and delete them from here.
 
 Clickable mockup (private to its owner): https://claude.ai/artifact/BixBMDKpsSjVoZcLUdMtCL
-It follows the tokens in §2 and `docs/DESIGN-RULES.md`. It uses made-up data, shows only part of some forms, and
-does not cover the gallery, the viewer or the phone screens.
 
-| Screen | Change | Why |
+This is a new visual direction, not a restyle. It deliberately ignores §1 to §3 and the design system.
+`docs/DESIGN-RULES.md` still applies. It uses made-up data and drawn stand-ins for photos, and does not cover the
+gallery, the viewer or the phone screens.
+
+**Look**
+
+| Part | Proposal | Replaces |
 |---|---|---|
-| Run | One account field with a site menu, suggesting accounts already in the library | Most runs are for an account you already have |
-| Run | The empty "Runs appear here" box becomes a Recent list with Update or Retry | The column does something before the first run of a session |
-| Run | The command stays visible, under the actions, with Copy | Principle 2 still holds |
-| Library | The update check result is one line with "Update these N"; stale accounts say "N new" | The result and its action sit together |
-| Library | Each cover gets a visible actions menu; the second view is a list | Actions no longer depend on right click or the table |
-| History | Runs grouped by day; a failed run states its reason in the row | The reason is readable without opening the log |
-| History | A run opens in a side sheet with log, Run again and Copy command | The list keeps its place |
-| Settings | A section list on the left, one section at a time | The single column is about 3,500 px tall |
-| Settings | A paired phone is one row ("Can do 2 of 5"); switches open under it; Remove confirms, then the row folds away | Five switches per phone no longer fill the page |
-| First run | Library folder and browser only | Nothing else is needed to start |
+| Color | Film yellow `#ffcb05`, black `#000`, white; `#ff4b2b` only for failures and removal | Monochrome tokens |
+| Ground | Yellow where you ask for something (Run, First run); black where you look (Library, History, Settings) | Paper, with a dark theme |
+| Type | Archivo, using its width axis: wide and heavy for headings, narrow for huge numbers. Fragment Mono only for commands and logs | Schibsted Grotesk |
+| Shape | Round controls, square pictures | 4 / 6 / 8 px radius |
+| Navigation | Page names as the largest thing on top | 56 px top bar |
 
-Every current setting and action stays, including Advanced, browser profile, cookie check and the theme switch in the
-top bar. The mockup leaves some of them out for brevity.
+**Screens**
 
-**Component sources, if approved**
+| Screen | Idea |
+|---|---|
+| Run | The form is one sentence: "Save everything from sample_studio on X, posted at any time." Underlined words open menus. More options slides in from the right |
+| Run | Library accounts stand below as picture strips; clicking one fills in its name |
+| Run | While downloading, the screen is the progress bar: yellow fills from the left behind a huge file count, and saved pictures arrive in a reel |
+| Run | The command is a strip along the bottom, with Show all and Copy |
+| Library | A wall of accounts where tile size is space used (or file count, or new posts). Check for updates greys accounts with nothing new and stamps the rest with their count |
+| Library | Clicking a tile raises one bar of actions. A list view with a large preview stays |
+| History | 30 days as bars, with failed days capped in red; the chosen day is a 24-hour timeline; the chosen run shows what to do, its log and its actions |
+| Settings | Four stations in the order files travel: Sign-in, Downloads, Library, Phones. A broken sign-in breaks the line. Phones are drawn as phones |
+| First run | One sentence with the library folder and the browser |
 
-- shadcn/ui on Base UI, only for combobox, dropdown menu, dialog (the side sheet) and toast, restyled with our tokens.
-  This would replace the "No shadcn/ui" rule in §3.
-- Button, TextField, Segmented and Switch stay ours. The mockup draws checkboxes and cycling buttons as stand-ins for
-  Switch and select.
-- ObsidianUI: only the idea of its Active Sessions row (fold away on removal), rebuilt in CSS. No package installed.
-- Motion (from the Emil Kowalski skills): press scale 0.97 over 160 ms, menus from their trigger in 180 ms, the sheet
-  in 300 ms, row fold in 220 ms, all off under reduced motion. No page entrance animations.
+**Behavior and motion**
+
+- Press scale 0.97 over 160 ms; menus open from their word in 180 ms; drawers 280 ms; tiles move to their new size in
+  320 ms; removing a phone or a history entry is press and hold for 1.2 s. All motion is off under reduced motion.
+- Every setting and action of today is meant to stay. The mockup draws some choices as buttons that cycle.
+
+**Open before building**
+
+- A light theme is not designed; the theme switch in the mockup does nothing yet.
+- The gallery and the phone screens would look foreign next to this until they follow.
+- The wall needs a rule for a library with dozens of accounts (for example a minimum tile size and scrolling).
+- Components: menus, drawer and toast would come from shadcn/ui on Base UI, replacing the "No shadcn/ui" rule in §3.
+  ObsidianUI contributes only the idea of folding away a removed device. Nothing is installed.

@@ -83,13 +83,15 @@ Use the components in this system (`window.grabberX` in previews; in the app, Re
 
 ## Proposed redesign (not built)
 
-A proposal under review. The sections above describe the app as it is.
+A new visual direction under review. It deliberately breaks the rules above, which still describe the app as it is.
 
-- **Account field**: one input with a site menu in front, suggesting accounts already in the library.
-- **Result line**: an update check reports in one ruled line with its action beside it, never in a card.
-- **Section list**: Settings shows one section at a time, chosen from a list on the left (`sunken` fill marks it).
-- **Device row**: a paired phone is one row with a summary of what it may do. Its switches open under it. Remove asks once, then the row folds away.
-- **Side sheet**: run details slide in from the right over a dimmed page.
-- **Toast**: `ink` fill, `on-ink` text, bottom right, for a saved setting or a removed phone.
-- Combobox, menu, sheet and toast would come from shadcn/ui on Base UI, restyled with these tokens.
-- Motion would add press scale 0.97 (160ms), menus from their trigger (180ms), sheet (300ms) and row fold (220ms).
+- **Color**: film yellow `#ffcb05`, black, white. `#ff4b2b` only for failures and removal. Yellow ground where you ask for something, black where you look.
+- **Type**: Archivo with its width axis (wide heavy headings, narrow huge numbers). Fragment Mono only for commands and logs.
+- **Shape**: round controls, square pictures. Page names are the largest thing in the navigation.
+- **Sentence form**: Run and First run are one sentence; underlined words open menus.
+- **Screen as progress**: while downloading, yellow fills the black screen from the left.
+- **Account wall**: tile size is space used, file count or new posts.
+- **Day timeline**: History is 30 bars, then the chosen day by hour.
+- **Route**: Settings is four stations in the order files travel; a broken sign-in breaks the line.
+- **Motion**: press 0.97 (160ms), menus (180ms), drawer (280ms), wall resize (320ms), hold 1.2s to remove. Off under reduced motion.
+- Not designed yet: a light theme, the gallery, the viewer and the phone screens.
