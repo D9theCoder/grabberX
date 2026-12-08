@@ -75,14 +75,14 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
         <div className="flex items-center justify-between gap-3">
           <Link
             href="/m"
-            className="inline-flex min-h-11 items-center gap-1 text-small text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink"
+            className="-ml-1.5 inline-flex min-h-11 items-center gap-0.5 text-body text-accent active:opacity-50"
           >
-            <BackIcon className="size-4" />
+            <BackIcon className="size-6" />
             Library
           </Link>
           <Link
             href={link ? fullFormHref(link) : "/m/download"}
-            className="inline-flex min-h-11 items-center text-small text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink"
+            className="inline-flex min-h-11 items-center text-body text-accent active:opacity-50"
           >
             {link ? "More options" : "Download page"}
           </Link>
@@ -94,9 +94,9 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
       <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
 
       {link ? (
-        <div className="flex flex-col gap-4 rounded-lg border border-line-strong bg-surface p-4">
+        <div className="flex flex-col gap-4 rounded-lg bg-sunken p-4">
           <div className="flex flex-col gap-1">
-            <span className="font-mono text-title text-ink">
+            <span className="text-title break-words">
               {link.post ? `@${link.post.handle}` : link.account ? accountLabel(link) : (link.site?.label ?? "Other link")}
             </span>
             <span className="font-mono text-small break-all text-ink-2">{link.post?.canonicalUrl ?? link.url}</span>
@@ -165,7 +165,7 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
           </Notice>
           <Link
             href="/m/download"
-            className="inline-flex min-h-11 items-center justify-center rounded-md border border-line-strong bg-surface px-4 text-label font-medium text-ink transition-colors duration-120 hover:border-ink-2"
+            className="inline-flex min-h-11 items-center justify-center rounded-md bg-fill px-4 text-label text-accent transition-[scale] duration-120 ease-out active:scale-[0.97]"
           >
             Open Download
           </Link>

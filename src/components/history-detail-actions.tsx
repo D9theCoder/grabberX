@@ -1,9 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteRunAction } from "@/app/actions";
 import { CopyIcon } from "@/components/icons";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 
@@ -58,8 +59,35 @@ export function LogActions({ lines }: { lines: string[] }) {
   );
 }
 
+export function OpenFolderButton({ folder }: { folder: string }) {
+  const [error, setError] = useState<string | null>(null);
+
+  async function open() {
+    setError(null);
+    try {
+      const response = await fetch("/api/open-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder }),
+      });
+      const result = (await response.json()) as { ok: boolean; error?: string };
+      if (!result.ok) setError(result.error ?? "Couldn't open the folder.");
+    } catch {
+      setError("Couldn't open the folder.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button onClick={() => void open()}>Open folder</Button>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+    </div>
+  );
+}
+
 export function DeleteRunButton({ runId }: { runId: string }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -69,32 +97,31 @@ export function DeleteRunButton({ runId }: { runId: string }) {
     startTransition(async () => {
       const result = await deleteRunAction(runId);
       if (result.ok) {
-        router.push("/history");
+        if (pathname !== "/history") router.push("/history");
         router.refresh();
       } else {
         setError(result.error);
-        setConfirming(false);
       }
+      setConfirming(false);
     });
   }
 
   return (
-    <div className="flex flex-col items-start gap-2">
-      {confirming ? (
-        <div className="motion-fade-in flex flex-wrap items-center gap-2">
-          <Button variant="danger" size="sm" loading={pending} onClick={onConfirm}>
-            Confirm delete
-          </Button>
-          <Button variant="ghost" size="sm" disabled={pending} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <Button variant="ghost" className="text-danger" onClick={() => setConfirming(true)}>
-          Delete from history
-        </Button>
-      )}
+    <div className="flex flex-col items-end gap-2">
+      <Button variant="danger" onClick={() => setConfirming(true)}>
+        Remove
+      </Button>
       {error ? <Notice tone="danger">{error}</Notice> : null}
+      <Alert
+        open={confirming}
+        title="Remove this run?"
+        confirmLabel="Remove"
+        busy={pending}
+        onCancel={() => setConfirming(false)}
+        onConfirm={onConfirm}
+      >
+        Its log goes too. Downloaded files stay.
+      </Alert>
     </div>
   );
 }

@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { ClockIcon, DownloadIcon, GridIcon, StarIcon } from "@/components/icons";
+import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
 
 export type PhoneTab = "library" | "favorites" | "download" | "history";
 
 const TABS = [
-  { id: "library", label: "Library", href: "/m", Icon: GridIcon },
+  { id: "library", label: "Library", href: "/m", Icon: PhotosIcon },
   { id: "favorites", label: "Favorites", href: "/m?view=favorites", Icon: StarIcon },
-  { id: "download", label: "Download", href: "/m/download", Icon: DownloadIcon },
+  { id: "download", label: "Download", href: "/m/download", Icon: DownloadCircleIcon },
   { id: "history", label: "History", href: "/m/history", Icon: ClockIcon },
 ] as const;
 
@@ -45,12 +45,12 @@ export function PhoneTabs({
       {tabs.map(({ id, label, href, Icon }) => {
         const on = id === current;
         const className = cn(
-          "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-3.5",
-          on ? "font-bold text-ink" : "font-medium text-ink-2",
+          "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10.5px] leading-3.5 font-medium transition-opacity duration-120 active:opacity-50",
+          on ? "text-accent" : "text-ink-2",
         );
         const content = (
           <>
-            <Icon className="size-6" strokeWidth={on ? 2.4 : 1.75} />
+            <Icon className="size-6" />
             {label}
           </>
         );

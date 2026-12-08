@@ -28,7 +28,7 @@ export function runLine(run: MobileRunSummary, now: number): string {
 export function PhoneRunList({ runs, now, empty }: { runs: MobileRunSummary[]; now: number; empty: string }) {
   if (runs.length === 0) return <p className="m-0 py-6 text-body text-ink-2">{empty}</p>;
   return (
-    <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
+    <ul className="m-0 list-none overflow-hidden rounded-lg bg-sunken p-0 [&>*+*]:border-t [&>*+*]:border-line">
       {runs.map((run) => {
         const active = isActiveStatus(run.status);
         const { saved, skipped, failed } = run.counts;
@@ -37,11 +37,11 @@ export function PhoneRunList({ runs, now, empty }: { runs: MobileRunSummary[]; n
             <Link
               href={`/m/history/${encodeURIComponent(run.id)}`}
               aria-label={`${run.account}, ${run.status}`}
-              className="-mx-4 flex items-center gap-3 px-4 py-3 transition-colors duration-120 active:bg-sunken"
+              className="flex items-center gap-3 px-3.5 py-3 transition-colors duration-120 active:bg-fill"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-mono text-body">{run.account}</span>
+                  <span className="min-w-0 truncate text-body font-medium">{run.account}</span>
                   <Status state={run.status} className="flex-none" />
                 </span>
                 <span className="truncate text-small text-ink-2">{runLine(run, now)}</span>

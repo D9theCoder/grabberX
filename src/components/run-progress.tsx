@@ -35,7 +35,10 @@ export function RunProgressView({ progress, active, completed = false }: RunProg
             aria-valuenow={percent}
             className="h-1.5 w-full overflow-hidden rounded-full bg-line"
           >
-            <div className="h-full bg-ink" style={{ width: `${percent}%` }} />
+            <div
+              className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear"
+              style={{ transform: `translateX(${percent - 100}%)` }}
+            />
           </div>
           {showCompleted ? (
             <p className="m-0 text-small text-ink-2 tabular-nums">

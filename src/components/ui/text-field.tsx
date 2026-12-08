@@ -41,11 +41,11 @@ export function TextField({
       </label>
       <div
         className={cn(
-          "flex h-10 items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-120",
+          "flex h-control items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-120",
           error
-            ? "border-danger focus-within:shadow-[0_0_0_1px_var(--color-danger)]"
-            : "border-control hover:border-ink-2 focus-within:border-ink focus-within:shadow-[0_0_0_1px_var(--color-ink)]",
-          disabled && "border-transparent bg-sunken hover:border-transparent",
+            ? "border-danger focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-danger)_40%,transparent)]"
+            : "border-line-strong focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-focus)]",
+          disabled && "border-transparent bg-fill",
           mono && "font-mono text-code",
         )}
       >
@@ -60,7 +60,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={message ? hintId : undefined}
           className={cn(
-            "h-full min-w-0 flex-1 bg-transparent px-3 text-label text-ink outline-none",
+            "h-full min-w-0 flex-1 bg-transparent px-2.5 text-label font-normal text-ink outline-none",
             "placeholder:text-ink-2 disabled:cursor-not-allowed disabled:text-ink-3",
             mono && "font-mono text-code",
           )}

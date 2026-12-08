@@ -1,25 +1,31 @@
 import Link from "next/link";
 import { loadLibraryRows } from "@/app/library/library-data";
+import { AutoSync } from "@/components/auto-sync";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
+import { BackIcon } from "@/components/icons";
 import { LibraryView } from "@/components/library-view";
-import { LiveRefresh } from "@/components/live-refresh";
 import { listFavorites } from "@/server/gallery-media";
-import { runQueue } from "@/server/run-queue";
+import { pageVersion } from "@/server/page-version";
 import { requireSetup } from "@/server/setup";
 
 export const dynamic = "force-dynamic";
 
-const PAGE = "flex flex-col gap-6 px-4 pt-6 pb-16 sm:px-6";
+const PAGE = "flex flex-col gap-5 px-5 pt-6 pb-16 sm:px-7";
 
 export default async function LibraryPage({ searchParams }: PageProps<"/library">) {
   await requireSetup();
   const { view } = await searchParams;
-  const active = runQueue.list().length > 0;
+  // Taken before anything is read, so a change made while reading is picked up by the next check.
+  const version = await pageVersion("library");
 
   if (view === "favorites") {
     return (
       <main className={PAGE}>
-        <LiveRefresh active={active} />
+        <AutoSync scope="library" version={version} />
+        <Link href="/library" className="flex items-center gap-0.5 self-start text-accent hover:underline">
+          <BackIcon strokeWidth={2.25} className="size-3.5" />
+          Library
+        </Link>
         <h1 className="m-0 text-display">Favorites</h1>
         <FavoritesGallery groups={await listFavorites()} />
       </main>
@@ -28,14 +34,15 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
 
   const rows = await loadLibraryRows();
 
-  // An empty library only needs one way forward: the Run page.
+  // An empty library only needs one way forward: the Download page.
   if (rows.length === 0) {
     return (
       <main className={PAGE}>
+        <AutoSync scope="library" version={version} />
         <h1 className="m-0 text-display">Library</h1>
         <p className="m-0 text-body text-ink-2">
           No accounts yet. Your first download will show up here.{" "}
-          <Link href="/" className="text-ink underline underline-offset-2">
+          <Link href="/" className="text-accent hover:underline">
             Start a download
           </Link>
         </p>
@@ -45,7 +52,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
 
   return (
     <main className={PAGE}>
-      <LiveRefresh active={active} />
+      <AutoSync scope="library" version={version} />
       <LibraryView rows={rows} now={Date.now()} />
     </main>
   );

@@ -5,11 +5,11 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { MoreIcon } from "@/components/icons";
 import { MobilePermissionNotice, useMobileDownloads } from "@/components/mobile/mobile-runs-list";
-import { PHONE_HEADER } from "@/components/mobile/phone/account-screen";
+import { HEADER_BUTTON, PHONE_HEADER } from "@/components/mobile/phone/account-screen";
+import { PhoneDownloadForm } from "@/components/mobile/phone/download-form";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneRunList } from "@/components/mobile/phone/run-rows";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
-import { RunForm } from "@/components/run-form";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
@@ -26,7 +26,6 @@ import { parseXPostUrl } from "@/lib/x-url";
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
 const RECENT_FINISHED = 3;
-const HEADER_BUTTON = "inline-flex size-11 items-center justify-center rounded-md";
 
 export type MobileRunDefaults = Pick<Settings, "defaultMedia" | "cookies">;
 
@@ -133,7 +132,7 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
   if (loaded && !canDownload) reason = 'Turn on "Can start downloads" for this phone in Settings on the PC.';
   else if (!accountInput.trim()) reason = "Enter an account first";
   else if (accountError) reason = "Fix the account first";
-  else if (hint?.kind === "reserved") reason = "Choose a different folder name in Advanced → Folder name";
+  else if (hint?.kind === "reserved") reason = "Choose a different folder name in Options → Folder name";
   else if (folderError) reason = "Fix the folder name first";
   else if (dateError) reason = dateError;
 
@@ -219,7 +218,7 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
     <main className={TAB_BAR_SPACE}>
       <div className={`${PHONE_HEADER} justify-end`}>
         <button type="button" aria-label="Download options" onClick={() => setMenu(true)} className={HEADER_BUTTON}>
-          <MoreIcon className="size-6" strokeWidth={3} />
+          <MoreIcon className="size-6" strokeWidth={2.5} />
         </button>
       </div>
       <div className="mx-auto flex max-w-xl flex-col gap-4 px-4">
@@ -231,8 +230,8 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
         {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
         <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
 
-        <form id="phone-download" onSubmit={onSubmit} className="flex flex-col gap-2">
-          <RunForm
+        <form id="phone-download" onSubmit={onSubmit} className="flex flex-col gap-4">
+          <PhoneDownloadForm
             spec={spec}
             accountInput={accountInput}
             accountError={accountError}
@@ -255,12 +254,12 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
             onCaughtUpReset={() => setCaughtUpChoice(null)}
             advancedChanged={advancedChanged}
             parallelBlock={parallelReason}
-            linkRuns={false}
           />
 
           {spec.site === "x" && postId ? (
-            <div className="border-t border-line py-4">
+            <div className="rounded-lg bg-sunken">
               <Switch
+                className="px-3.5"
                 label="Only this post"
                 hint={
                   onlyPost
@@ -274,12 +273,12 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
           ) : null}
         </form>
 
-        <section aria-labelledby="recent-runs-heading" className="flex flex-col border-t border-line pt-3">
-          <div className="flex items-center justify-between">
-            <h2 id="recent-runs-heading" className="m-0 text-title">
+        <section aria-labelledby="recent-runs-heading" className="flex flex-col">
+          <div className="flex items-center justify-between pl-3.5">
+            <h2 id="recent-runs-heading" className="m-0 text-label font-semibold">
               {activeRuns.length > 0 ? "Running now" : "Recent runs"}
             </h2>
-            <Link href="/m/history" className="inline-flex min-h-11 items-center text-body font-semibold">
+            <Link href="/m/history" className="inline-flex min-h-11 items-center px-3.5 text-body text-accent active:opacity-50">
               See all
             </Link>
           </div>
@@ -292,11 +291,11 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
         <div className="mx-auto flex max-w-xl flex-col gap-1.5">
           {error ? <Notice tone="danger">{error}</Notice> : null}
           {startedNote ? <Notice tone="info">{startedNote}</Notice> : null}
-          <div className="grid grid-cols-[1fr_2fr] gap-2">
+          <div className="grid grid-cols-[1fr_2fr] gap-2.5">
             <Button
               type="button"
               variant="secondary"
-              className="min-h-12 w-full"
+              className="min-h-12 w-full rounded-lg text-body font-semibold"
               loading={pending === "preview"}
               disabled={reason !== null || pending !== null || !loaded}
               onClick={() => void submit(true)}
@@ -307,7 +306,7 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
               type="submit"
               form="phone-download"
               variant="primary"
-              className="min-h-12 w-full"
+              className="min-h-12 w-full rounded-lg text-body font-semibold"
               loading={pending === "download"}
               disabled={reason !== null || pending !== null || !loaded}
             >

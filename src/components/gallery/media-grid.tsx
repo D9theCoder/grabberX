@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
@@ -15,7 +15,7 @@ import {
 } from "@/components/gallery/file-actions";
 import { ExpandIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import type { PostRef } from "@/components/gallery/gallery-state";
-import { centreOf, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@/components/gallery/layout";
+import { centreOf, heldShift, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@/components/gallery/layout";
 import type { Row } from "@/components/gallery/layout";
 import { Lightbox } from "@/components/gallery/lightbox";
 import type { LightboxHero } from "@/components/gallery/lightbox";
@@ -87,6 +87,8 @@ export interface MediaGridProps {
   /** Keep `?file=` in step with the viewer, so a reload keeps the place. */
   urlParam?: boolean;
   initialFileId?: string;
+  /** Names the filter and order on screen. While it stays the same, a change of files keeps the scroll position. */
+  viewKey?: string;
   maxZipFiles?: number;
   maxZipBytes?: number;
 }
@@ -135,6 +137,7 @@ export function MediaGrid({
   monthRail = false,
   urlParam = false,
   initialFileId,
+  viewKey = "",
   maxZipFiles = DEFAULT_MAX_ZIP_FILES,
   maxZipBytes = DEFAULT_MAX_ZIP_BYTES,
 }: MediaGridProps) {
@@ -254,6 +257,25 @@ export function MediaGrid({
       window.removeEventListener("resize", onScroll);
     };
   }, [updateRange]);
+
+  // Files that arrive or leave above what is on screen, and sizes that load late, must not move what is being looked
+  // at. At the top of the grid they are meant to be seen, so nothing is held there. Runs before useFlip.
+  const held = useRef<{ key: string; rows: typeof rows; ids: string[] } | null>(null);
+  useLayoutEffect(() => {
+    const before = held.current;
+    const key = `${viewKey}|${width}|${targetHeight}`;
+    const next = { key, rows, ids: tiles.map((tile) => fileIdOf(tile.account, tile.post.items[0]!.path)) };
+    held.current = next;
+    const element = container.current;
+    if (!element || !before || before.key !== key || before.rows === rows) return;
+    const viewTop = -element.getBoundingClientRect().top + (bar.current?.offsetHeight ?? 0);
+    if (viewTop <= 0) return;
+    const shift = heldShift(before, next, viewTop);
+    if (!shift) return;
+    window.scrollBy(0, shift);
+    const top = element.getBoundingClientRect().top;
+    setRange({ from: -top - OVERSCAN, to: -top + window.innerHeight + OVERSCAN });
+  }, [rows, tiles, viewKey, width, targetHeight]);
 
   const shown = useMemo(() => shownRowStarts(rows, range.from, range.to), [rows, range]);
   const drawn = useMemo(() => {

@@ -30,7 +30,7 @@ export function PhoneConfirm({
           <p className="m-0 text-body text-ink-2">{body}</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={dismiss} className="min-h-12 rounded-md border border-line-strong text-body font-semibold">
+          <button type="button" onClick={dismiss} className="min-h-12 rounded-lg text-body font-semibold transition-[scale,opacity] duration-120 ease-out active:scale-[0.97] bg-fill">
             Cancel
           </button>
           <button
@@ -39,7 +39,7 @@ export function PhoneConfirm({
               onConfirm();
               dismiss();
             }}
-            className="min-h-12 rounded-md bg-sunken text-body font-semibold text-danger"
+            className="min-h-12 rounded-lg text-body font-semibold transition-[scale,opacity] duration-120 ease-out active:scale-[0.97] bg-fill text-danger"
           >
             {action}
           </button>
@@ -93,15 +93,15 @@ export function PhonePrompt({
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            className="min-h-12 rounded-md border border-line-strong bg-surface px-3 font-mono text-body outline-none focus:border-ink"
+            className="min-h-12 rounded-lg bg-sunken px-3.5 text-body outline-none focus:shadow-[0_0_0_3px_var(--color-focus)]"
           />
           {hint ? <span className="text-small text-ink-2">{hint}</span> : null}
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={dismiss} className="min-h-12 rounded-md border border-line-strong text-body font-semibold">
+          <button type="button" onClick={dismiss} className="min-h-12 rounded-lg text-body font-semibold transition-[scale,opacity] duration-120 ease-out active:scale-[0.97] bg-fill">
             Cancel
           </button>
-          <button type="submit" disabled={!ready} className="min-h-12 rounded-md bg-ink text-body font-semibold text-on-ink disabled:opacity-40">
+          <button type="submit" disabled={!ready} className="min-h-12 rounded-lg text-body font-semibold transition-[scale,opacity] duration-120 ease-out active:scale-[0.97] bg-primary text-on-primary disabled:opacity-40 disabled:active:scale-100">
             {action}
           </button>
         </div>

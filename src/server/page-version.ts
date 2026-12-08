@@ -1,0 +1,52 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { SyncScope } from "@/lib/refresh";
+import { accountStamp } from "@/server/gallery-media";
+import { peekAccountMarks } from "@/server/gallery-state";
+import { listAccounts } from "@/server/library";
+import { mapLimit } from "@/server/pool";
+import { runQueue } from "@/server/run-queue";
+import { gatherHome, getSettings } from "@/server/store";
+
+/**
+ * A short fingerprint of what a page shows. The page renders with it and the browser asks again every few seconds,
+ * so a page reloads its data only when the data changed. Reading it costs folder checks, never a file's content.
+ */
+export async function pageVersion(scope: SyncScope): Promise<string> {
+  const parts =
+    scope === "history" ? await historyParts() : scope === "library" ? await libraryParts() : await accountParts(scope.slice("account:".length));
+  return createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+}
+
+/** Which run records exist. A record only changes while its run is in the queue, which the callers add. */
+async function runFiles(): Promise<string[]> {
+  return readdir(join(gatherHome(), "runs")).catch(() => []);
+}
+
+async function historyParts(): Promise<unknown> {
+  const queue = runQueue.list().map((run) => [run.id, run.status, run.stepIndex, run.counts]);
+  return [await runFiles(), queue];
+}
+
+async function accountFingerprint(folder: string): Promise<unknown> {
+  const [stamp, marks] = await Promise.all([
+    accountStamp(folder).catch(() => "unreadable"),
+    peekAccountMarks(folder),
+  ]);
+  // Resume points change while a video plays and must not reload the page under it.
+  return [folder, stamp, marks.seenAt, marks.favorites];
+}
+
+async function libraryParts(): Promise<unknown> {
+  const [accounts, runs, settings] = await Promise.all([listAccounts(), runFiles(), getSettings()]);
+  const folders = await mapLimit(accounts, 8, (account) => accountFingerprint(account.folder));
+  const queue = runQueue.list().map((run) => [run.id, run.status]);
+  return [folders, queue, runs.length, settings.pausedAccounts];
+}
+
+async function accountParts(folder: string): Promise<unknown> {
+  const active = runQueue.findActive(folder);
+  return [await accountFingerprint(folder), active ? [active.id, active.status] : null];
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 
@@ -51,6 +51,39 @@ export function Segmented({
   const [inner, setInner] = useState(defaultValue ?? normalized[0]?.value);
   const current = value ?? inner;
   const group = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const keyboard = useRef(false);
+  const [ready, setReady] = useState(false);
+  const shape = normalized.map((option) => `${option.value}:${option.label}`).join("|");
+
+  // The thumb is measured from the checked button, so options of any width, wrapped rows included, work.
+  useLayoutEffect(() => {
+    const root = group.current;
+    const knob = thumb.current;
+    if (!root || !knob) return;
+    const place = (slide: boolean) => {
+      const checked = root.querySelector<HTMLElement>('[aria-checked="true"]');
+      knob.style.opacity = checked ? "1" : "0";
+      if (!checked) return;
+      knob.style.transitionDuration = slide ? "" : "0ms";
+      knob.style.translate = `${checked.offsetLeft}px ${checked.offsetTop}px`;
+      knob.style.width = `${checked.offsetWidth}px`;
+      knob.style.height = `${checked.offsetHeight}px`;
+    };
+    // Arrow keys move at once; a pointer choice slides, so the eye can follow it.
+    place(ready && !keyboard.current);
+    keyboard.current = false;
+    // The first call of a new observer reports the current size; only later ones are resizes.
+    let first = true;
+    const resized = new ResizeObserver(() => {
+      if (first) first = false;
+      else place(false);
+    });
+    resized.observe(root);
+    return () => resized.disconnect();
+  }, [current, shape, ready]);
+
+  useEffect(() => setReady(true), []);
 
   function select(next: string) {
     if (value === undefined) setInner(next);
@@ -66,6 +99,7 @@ export function Segmented({
           : 0;
     if (!step) return;
     event.preventDefault();
+    keyboard.current = true;
 
     let next = index;
     for (let tries = 0; tries < normalized.length; tries++) {
@@ -73,7 +107,7 @@ export function Segmented({
       if (!normalized[next]!.disabled) break;
     }
     select(normalized[next]!.value);
-    (group.current?.children[next] as HTMLElement | undefined)?.focus();
+    group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
   }
 
   return (
@@ -83,13 +117,18 @@ export function Segmented({
       aria-label={label}
       className={cn(
         // One height for every segmented control (A8), and a taller touch target on phones.
-        // From 640 px up the options must fit one row (the Run page e2e test checks the longest set);
+        // From 640 px up the options must fit one row (an e2e test checks every set);
         // the wrap is only a guard so nothing is ever clipped. On phones a long set becomes an even grid.
-        "flex min-h-control w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line-strong bg-surface p-0.5 max-sm:min-h-touch",
+        "relative isolate flex min-h-control w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md bg-fill p-0.5 max-sm:min-h-touch",
         columns && `max-sm:grid max-sm:w-full ${GRID_COLUMNS[columns]}`,
         className,
       )}
     >
+      <span
+        ref={thumb}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 -z-10 rounded-sm bg-thumb opacity-0 shadow-lift transition-[translate,width] duration-250 ease-slide"
+      />
       {normalized.map((option, index) => {
         const on = option.value === current;
         return (
@@ -109,9 +148,11 @@ export function Segmented({
               columns && "max-sm:min-h-10 max-sm:justify-center",
               // Stretch the hit area to a 44px touch target without changing the visual height.
               "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
-              "transition-colors duration-120 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3",
-              size === "sm" ? "px-2.5 text-small" : "px-3.5 text-label",
-              on ? "bg-ink text-on-ink hover:bg-ink-hover" : "text-ink-2 hover:bg-sunken hover:text-ink",
+              "justify-center transition-colors duration-120 disabled:cursor-not-allowed disabled:text-ink-3",
+              size === "sm" ? "px-3 text-small" : "px-4 text-label",
+              on ? "text-ink" : "text-ink hover:bg-fill",
+              // Until the thumb is measured, the checked option carries its own fill.
+              on && !ready && "bg-thumb shadow-lift",
             )}
           >
             {option.label}

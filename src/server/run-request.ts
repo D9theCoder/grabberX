@@ -18,7 +18,7 @@ export function folderProblem(folder: string): string | null {
     return "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
   }
   if (isReserved(folder)) {
-    return `"${folder}" is used by the app itself. Choose a different folder name in Advanced → Folder name.`;
+    return `"${folder}" is used by the app itself. Choose a different folder name in Options → Folder name.`;
   }
   return null;
 }
@@ -41,7 +41,7 @@ export function prepareRunSpec(input: unknown): PreparedRun {
   } catch {
     return {
       ok: false,
-      error: "That account can't be used as a folder name. Pick one in Advanced → Folder name.",
+      error: "That account can't be used as a folder name. Pick one in Options → Folder name.",
     };
   }
   const problem = folderProblem(folder);

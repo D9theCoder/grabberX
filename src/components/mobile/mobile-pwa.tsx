@@ -148,7 +148,7 @@ export function MobilePwa() {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md border border-line-strong bg-sunken px-3 py-2 text-small text-ink-2"
+          className="rounded-lg bg-sunken px-3.5 py-2.5 text-small text-ink-2"
         >
           Offline · waiting for your connection to the PC.
         </div>
@@ -156,7 +156,7 @@ export function MobilePwa() {
       {showInstall ? (
         <section
           aria-label="Install app"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-3 py-2.5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-sunken px-3.5 py-3"
         >
           <span className="text-small text-ink">Add grabberX gallery to your home screen.</span>
           <div className="flex items-center gap-2">
@@ -172,14 +172,14 @@ export function MobilePwa() {
       {showHttpsSetup ? (
         <section
           aria-label="Enable PWA install"
-          className="flex flex-col gap-2 rounded-md border border-line-strong bg-surface px-3 py-2.5 text-small"
+          className="flex flex-col gap-2 rounded-lg bg-sunken px-3.5 py-3 text-small"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-ink">Install as an app (requires HTTPS on Android)</span>
             <button
               type="button"
               onClick={dismissHttpsHint}
-              className="text-small text-ink-2 underline decoration-line-strong underline-offset-4"
+              className="text-small text-accent active:opacity-50"
             >
               Hide
             </button>
@@ -189,7 +189,7 @@ export function MobilePwa() {
             <a
               href="/m/ca.crt"
               download="grabberX-root-ca.crt"
-              className="font-medium text-ink underline decoration-line-strong underline-offset-4"
+              className="text-accent"
             >
               grabberX-root-ca.crt
             </a>{" "}
@@ -197,7 +197,7 @@ export function MobilePwa() {
             <strong className="font-medium text-ink">Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate</strong>.
           </p>
           <p className="m-0 text-ink-2">
-            2. Then open <a href={httpsHref} className="font-mono font-medium text-ink underline decoration-line-strong underline-offset-4">{httpsHref}</a>{" "}
+            2. Then open <a href={httpsHref} className="font-mono break-all text-accent">{httpsHref}</a>{" "}
             (if HTTPS asks you to pair, refresh once or re-pair in HTTPS mode from PC Settings).
           </p>
         </section>

@@ -3,64 +3,84 @@
 @import "tailwindcss" source("../");
 
 @theme {
-  --color-paper: #fcfcfc;
+  --color-paper: #ffffff;
   --color-surface: #ffffff;
-  --color-sunken: #f3f3f3;
-  --color-line: #e5e5e5;
-  --color-line-strong: #c9c9c9;
-  --color-control: #8f8f8f;
-  --color-ink: #141414;
-  --color-ink-hover: #2e2e2e;
-  --color-ink-2: #5c5c5c;
-  --color-ink-3: #8f8f8f;
-  --color-on-ink: #fcfcfc;
-  --color-danger: #b3261e;
-  --color-warn: #8a5a00;
-  --color-focus: var(--color-ink);
+  --color-sunken: #f5f5f7;
+  --color-line: rgb(0 0 0 / 0.09);
+  --color-line-strong: rgb(0 0 0 / 0.15);
+  --color-control: #8e8e93;
+  --color-ink: #1d1d1f;
+  --color-ink-hover: #333336;
+  --color-ink-2: #6e6e73;
+  --color-ink-3: #aeaeb2;
+  --color-on-ink: #ffffff;
+  --color-danger: #d70015;
+  --color-warn: #9a5b00;
+
+  --color-accent: #0071e3;
+  /* The one filled action of a view, and anything switched on. */
+  --color-primary: #0071e3;
+  --color-on-primary: #ffffff;
+  --color-side: #f5f5f7;
+  /* Quiet fills for controls that sit on the page or inside a group. */
+  --color-fill: rgb(118 118 128 / 0.1);
+  --color-fill-2: rgb(118 118 128 / 0.17);
+  --color-thumb: #ffffff;
+  --color-switch-off: rgb(118 118 128 / 0.24);
+  --color-knob: #ffffff;
+  --color-knob-on: #ffffff;
+  --color-focus: color-mix(in srgb, var(--color-accent) 55%, transparent);
 
   /* Only behind the lightbox, with on-stage for its text and controls. Both stay dark-on-light in either theme. */
   --color-stage: #0e0e0e;
   --color-on-stage: #fcfcfc;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
 
   --text-display: 28px;
   --text-display--line-height: 34px;
-  --text-display--letter-spacing: -0.02em;
+  --text-display--letter-spacing: -0.022em;
   --text-display--font-weight: 700;
   --text-title: 17px;
-  --text-title--line-height: 24px;
+  --text-title--line-height: 22px;
+  --text-title--letter-spacing: -0.012em;
   --text-title--font-weight: 600;
-  --text-body: 15px;
-  --text-body--line-height: 22px;
-  --text-label: 14px;
-  --text-label--line-height: 20px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
   --text-label--font-weight: 500;
-  --text-small: 13px;
-  --text-small--line-height: 18px;
-  --text-stat: 24px;
-  --text-stat--line-height: 28px;
+  --text-small: 12px;
+  --text-small--line-height: 16px;
+  --text-stat: 22px;
+  --text-stat--line-height: 26px;
   --text-stat--font-weight: 600;
-  --text-code: 13px;
-  --text-code--line-height: 20px;
-  --text-log: 12px;
+  --text-code: 12px;
+  --text-code--line-height: 18px;
+  --text-log: 11.5px;
   --text-log--line-height: 18px;
 
   /* The height of one control: fields, buttons and the segmented track all sit on it. */
-  --spacing-control: 40px;
+  --spacing-control: 30px;
+  --spacing-control-sm: 28px;
   /* A phone touch target. */
   --spacing-touch: 44px;
   /* The title row every page starts with, whatever sits beside it. */
-  --spacing-page-header: 40px;
+  --spacing-page-header: 34px;
+  --spacing-sidebar: 212px;
 
   --shadow-*: initial;
+  --shadow-lift: 0 1px 3px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.1);
+  --shadow-float: 0 10px 30px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(0 0 0 / 0.14);
 
   --duration-fast: 120ms;
   --duration-base: 250ms;
   --duration-slow: 400ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Thumbs, knobs and chevrons that travel inside a control. */
+  --ease-slide: cubic-bezier(0.32, 0.72, 0, 1);
   /* Springs as linear() curves; src/lib/motion.ts samples the same ones for the animations it runs. */
   --ease-spring-pop: linear(0, 0.068, 0.229, 0.428, 0.625, 0.796, 0.93, 1.023, 1.078, 1.103, 1.106, 1.094, 1.075, 1.053, 1.033, 1.016, 1.003, 0.995, 0.99, 0.989, 0.989, 0.991, 0.993, 0.995, 1);
   /* SPRINGS.menu: a menu, popover or dialog settles with a hint of overshoot, as on iOS and macOS. 312 ms. */
@@ -71,6 +91,13 @@
 @keyframes gx-fade-in {
   from {
     opacity: 0;
+  }
+}
+
+@keyframes gx-land {
+  from {
+    opacity: 0;
+    scale: 0.9;
   }
 }
 
@@ -131,6 +158,10 @@
   animation: gx-fade-in var(--duration-fast) linear backwards;
 }
 
+@utility motion-land {
+  animation: gx-land 260ms var(--ease-out) backwards;
+}
+
 @utility motion-pop-in {
   animation: gx-pop-in var(--duration-slow) var(--ease-spring-pop) backwards;
 }
@@ -139,33 +170,88 @@
   animation: gx-slide-up var(--duration-base) var(--ease-out) backwards;
 }
 
+@custom-variant phone (&:where(:root:has([data-surface="phone"]) *));
+
 @theme inline {
-  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-fragment), ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
 }
 
 :root {
   color-scheme: light;
-  --focus: var(--color-ink);
+  --focus: var(--color-focus);
+  --font-ui: -apple-system, BlinkMacSystemFont, var(--font-inter), "Segoe UI", sans-serif;
+  --font-code: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 }
 
-/* The same monochrome system, inverted. Set on <html> by THEME_INIT_SCRIPT before the first paint. */
+/* Set on <html> by THEME_INIT_SCRIPT before the first paint. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-paper: #121212;
-  --color-surface: #181818;
-  --color-sunken: #1f1f1f;
-  --color-line: #2a2a2a;
-  --color-line-strong: #3d3d3d;
-  --color-control: #7a7a7a;
-  --color-ink: #ededed;
-  --color-ink-hover: #d4d4d4;
-  --color-ink-2: #a3a3a3;
-  --color-ink-3: #6b6b6b;
-  --color-on-ink: #121212;
-  --color-danger: #f28b82;
-  --color-warn: #e0b04a;
+  --color-paper: #1c1c1e;
+  --color-surface: #323234;
+  --color-sunken: #262628;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-line-strong: rgb(255 255 255 / 0.18);
+  --color-control: #7c7c80;
+  --color-ink: #f5f5f7;
+  --color-ink-hover: #dcdce0;
+  --color-ink-2: #a1a1a6;
+  --color-ink-3: #6e6e73;
+  --color-on-ink: #1c1c1e;
+  --color-danger: #ff453a;
+  --color-warn: #ff9f0a;
+  --color-accent: #0a84ff;
+  --color-primary: #0a84ff;
+  --color-side: #242426;
+  --color-fill: rgb(118 118 128 / 0.24);
+  --color-fill-2: rgb(118 118 128 / 0.36);
+  --color-thumb: #636366;
+  --color-switch-off: rgb(118 118 128 / 0.36);
   --color-stage: #0a0a0a;
+  --shadow-lift: 0 1px 3px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  --shadow-float: 0 14px 40px rgb(0 0 0 / 0.55), 0 0 0 0.5px rgb(255 255 255 / 0.18);
+}
+
+/*
+ * The phone screens share the desktop's colors and type family, at touch sizes. Their layout marks itself with
+ * data-surface; the selectors start at :root so menus portalled to <body> follow too.
+ */
+:root:has([data-surface="phone"]) {
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --text-display: 32px;
+  --text-display--line-height: 38px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-body: 16px;
+  --text-body--line-height: 22px;
+  --text-label: 15px;
+  --text-label--line-height: 20px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-code: 13px;
+  --text-code--line-height: 20px;
+  --text-log: 12px;
+  --spacing-control: 40px;
+  --spacing-control-sm: 34px;
+  --spacing-page-header: 40px;
+}
+
+/* A field under 16px makes iOS zoom the page on focus and stay zoomed. */
+:root:has([data-surface="phone"]) :is(input, select, textarea) {
+  font-size: 16px;
+}
+
+:root:has([data-surface="phone"]) :is(button, a, label, summary) {
+  touch-action: manipulation;
+}
+
+/* Holding a control must not select its words or open the link callout; text that is content stays selectable. */
+:root:has([data-surface="phone"]) :is(button, summary, nav a) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* The theme switch cross-fades the whole page once instead of animating every element. */
@@ -177,20 +263,26 @@
 
 html {
   background: var(--color-paper);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
   -webkit-font-smoothing: antialiased;
 }
 
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+/* In the base layer so `outline-none` works on a field whose box draws the ring. */
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
 }
 
 /*

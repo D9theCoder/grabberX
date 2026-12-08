@@ -3,90 +3,98 @@
 import Link from "next/link";
 import { useRef } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
+import { useContextMenu } from "@/components/context-menu";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
+import { HeartIcon, MoreIcon } from "@/components/icons";
+import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
-import { cn } from "@/lib/cn";
-import { mosaicOf } from "@/lib/cover-mosaic";
-import { formatBytes, formatCount } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import type { AccountCard } from "@/lib/gallery";
-import { siteDef } from "@/lib/sites";
+
+const CARD = "group flex flex-col";
+const COVER =
+  "relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken transition-[scale] duration-220 ease-out group-active:scale-[0.98] motion-reduce:group-active:scale-100";
 
 export function LibraryCovers({
   rows,
   cards,
   stale,
+  actions,
+  favorites,
 }: {
   rows: readonly LibraryRow[];
   cards: Record<string, AccountCard | null>;
-  /** Folders the last update check found new files for, with the label to show. */
-  stale: ReadonlyMap<string, string>;
+  /** Folders the last update check found new files for, with how many. */
+  stale: ReadonlyMap<string, { newFiles: number; more: boolean }>;
+  actions: AccountActions;
+  /** Favorite posts across the library; undefined leaves the Favorites tile out. */
+  favorites?: number | null;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
+  const menu = useContextMenu();
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
 
   return (
     <LibraryEnter>
-      <ul ref={listRef} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(232px,100%),1fr))] gap-x-5 gap-y-6 p-0">
+      <ul ref={listRef} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(168px,calc(50%-9px)),1fr))] gap-x-4.5 gap-y-6 p-0">
+        {favorites === undefined ? null : (
+          <li className="min-w-0">
+            <Link href="/library?view=favorites" className={CARD}>
+              <span aria-hidden="true" className={COVER}>
+                <HeartIcon className="absolute inset-0 m-auto size-9 text-accent" />
+              </span>
+              <span className="mt-2 truncate font-medium">Favorites</span>
+              <span className="text-small text-ink-2 tabular-nums">
+                {favorites === null ? "…" : `${formatCount(favorites)} ${favorites === 1 ? "post" : "posts"}`}
+              </span>
+            </Link>
+          </li>
+        )}
         {rows.map(({ entry }) => {
           const card = cards[entry.folder];
           const files = card ? card.images + card.videos : 0;
-          const mosaic = mosaicOf(card?.covers.length);
+          const cover = card?.covers[0];
+          const found = stale.get(entry.folder);
+          const openMenu = (event: React.MouseEvent) => {
+            event.preventDefault();
+            menu.open(event, `Actions for ${entry.folder}`, actions.menuFor(entry.folder));
+          };
           return (
-            <li key={entry.folder} data-album-id={entry.folder} className="min-w-0">
+            <li key={entry.folder} data-album-id={entry.folder} className="group/item relative min-w-0" onContextMenu={openMenu}>
               <Link
                 href={`/library/${encodeURIComponent(entry.folder)}`}
                 onClick={(event) => rememberAlbumOrigin(entry.folder, event.currentTarget)}
-                className="group flex flex-col transition-transform duration-120 ease-out active:scale-[0.985] motion-reduce:active:scale-100"
+                className={CARD}
               >
+                <span aria-hidden="true" data-album-cover data-cover-path={cover?.path} className={COVER}>
+                  {cover ? <CoverPicture account={entry.folder} item={cover} size={480} /> : null}
+                </span>
+                <span className="mt-2 truncate pr-8 font-medium">{entry.folder}</span>
+                <span className="truncate pr-8 text-small text-ink-2 tabular-nums">
+                  {card ? `${formatCount(files)} ${files === 1 ? "file" : "files"}` : card === null ? "Couldn't be read" : "…"}
+                  {card && card.newCount > 0 ? <span className="text-accent">, {formatCount(card.newCount)} new</span> : null}
+                </span>
+                {found ? <span className="sr-only">{formatCount(found.newFiles)} to download</span> : null}
+              </Link>
+              {found ? (
                 <span
                   aria-hidden="true"
-                  data-album-cover
-                  className={cn(
-                    "grid aspect-4/3 gap-0.5 overflow-hidden rounded-md border border-line bg-paper transition-colors duration-120 group-hover:border-ink",
-                    mosaic.grid,
-                  )}
+                  title={`${formatCount(found.newFiles)}${found.more ? "+" : ""} to download`}
+                  className="motion-pop-in pointer-events-none absolute -top-2 -right-2 flex h-5.5 min-w-5.5 items-center justify-center rounded-full bg-primary px-1.5 text-small font-semibold text-on-primary tabular-nums shadow-[0_0_0_2px_var(--color-paper)]"
                 >
-                  {mosaic.cells.map((cell) => {
-                    const item = card?.covers[cell];
-                    return (
-                      <span
-                        key={cell}
-                        data-cover-path={item?.path}
-                        className={cn(
-                          "relative min-h-0 min-w-0 overflow-hidden bg-sunken",
-                          cell === 0 && mosaic.first,
-                        )}
-                      >
-                        {item ? (
-                          <span className="block size-full transition-transform duration-250 ease-out group-hover:scale-[1.03] motion-reduce:group-hover:scale-100">
-                            <CoverPicture account={entry.folder} item={item} size={480} />
-                          </span>
-                        ) : null}
-                      </span>
-                    );
-                  })}
+                  {formatCount(found.newFiles)}
+                  {found.more ? "+" : ""}
                 </span>
-                <span className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="truncate font-mono text-label font-normal">{entry.folder}</span>
-                  {card && card.newCount > 0 ? (
-                    <span className="flex-none text-small font-semibold tabular-nums">{formatCount(card.newCount)} new</span>
-                  ) : null}
-                </span>
-                <span className="flex flex-wrap gap-x-3 text-small text-ink-2 tabular-nums">
-                  {entry.site ? <span>{siteDef(entry.site).label}</span> : null}
-                  {stale.has(entry.folder) ? <span className="font-semibold text-ink">{stale.get(entry.folder)}</span> : null}
-                  {card ? (
-                    <>
-                      <span>
-                        {formatCount(files)} {files === 1 ? "file" : "files"}
-                      </span>
-                      <span>{formatBytes(card.bytes)}</span>
-                    </>
-                  ) : (
-                    <span>{card === null ? "Couldn't be read" : "…"}</span>
-                  )}
-                </span>
-              </Link>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`Actions for ${entry.folder}`}
+                aria-haspopup="menu"
+                onClick={openMenu}
+                className="absolute right-0 bottom-1 flex size-7 items-center justify-center rounded-full bg-fill text-ink opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+              >
+                <MoreIcon strokeWidth={2.5} className="size-3.5" />
+              </button>
             </li>
           );
         })}

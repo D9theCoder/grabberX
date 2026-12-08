@@ -205,7 +205,7 @@ describe("the running gateway", () => {
   });
 
   it("answers 404 for desktop routes, even with a valid session", async () => {
-    for (const path of ["/", "/settings", "/library", "/api/runs", "/api/open-folder", "/m/../settings"]) {
+    for (const path of ["/", "/settings", "/library", "/api/runs", "/api/sync?scope=library", "/api/open-folder", "/m/../settings"]) {
       const res = await get(path, { headers: { cookie: "gather_m=good" } });
       expect(res.status, path).toBe(404);
     }

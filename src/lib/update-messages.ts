@@ -25,7 +25,7 @@ export function updateAccountMessage(folder: string, data: UpdateAccountData): U
   const assumed = data.assumedSite ? `Assumed X for ${folder}. ` : "";
   return {
     tone: "info",
-    text: `${assumed}Update for ${folder} is queued. Follow it on the Run page.`,
+    text: `${assumed}Update for ${folder} is queued. Follow it on the Download page.`,
   };
 }
 

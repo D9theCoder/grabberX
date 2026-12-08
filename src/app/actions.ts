@@ -10,7 +10,8 @@ import { classifyCookieCheck } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { siteDef, validateAccount } from "@/lib/sites";
 import { lastLine, runGalleryDl } from "@/server/gallery-dl";
-import { getAccountHint } from "@/server/library";
+import { forgetWalks } from "@/server/gallery-media";
+import { forgetAccountStats, getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
@@ -38,6 +39,13 @@ const PROBE_ACCOUNT = "example_user";
 function settingsError(error: unknown): string {
   if (error instanceof Error && !("code" in error)) return error.message;
   return "Those settings couldn't be saved.";
+}
+
+/** Reads the library from disk again and redraws the open page, for the Refresh button and F5. */
+export async function refreshLibrary(): Promise<void> {
+  forgetWalks();
+  forgetAccountStats();
+  revalidatePath("/", "layout");
 }
 
 export async function startRun(

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
 
-/** The switches in Settings → Mobile gallery that a phone's write needs; mirrors `DevicePermission` on the server. */
+/** The switches in Settings → Phones that a phone's write needs; mirrors `DevicePermission` on the server. */
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
 export type PhoneAccess = Record<PhonePermission, boolean>;
 
-/** The switches in the order Settings → Mobile gallery lists them. */
+/** The switches in the order Settings → Phones lists them. */
 export const DEVICE_PERMISSION_ORDER: readonly PhonePermission[] = [
   "canDownload",
   "canFavorite",
@@ -99,7 +99,7 @@ export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
 };
 
 export function phoneForbiddenMessage(permission: PhonePermission): string {
-  return `This phone can't do that yet. Turn on "${PHONE_PERMISSION_LABEL[permission]}" for it in grabberX on the PC (Settings → Mobile gallery).`;
+  return `This phone can't do that yet. Turn on "${PHONE_PERMISSION_LABEL[permission]}" for it in grabberX on the PC (Settings → Phones).`;
 }
 
 /** What `POST /m/api/act` answers with. */

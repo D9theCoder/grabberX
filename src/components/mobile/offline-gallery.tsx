@@ -151,11 +151,11 @@ export function OfflineGallery() {
   if (!meta?.enabled || accounts.length === 0) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-3 px-6 py-8">
-        <h1 className="m-0 text-title">{isOffline ? "Can’t reach your PC" : "Offline library"}</h1>
+        <h1 className="m-0 text-display">{isOffline ? "Can’t reach your PC" : "Offline library"}</h1>
         <p className="m-0 text-body text-ink-2">
           {isOffline
-            ? "Check that grabberX is open on your PC with Mobile gallery turned on, and that this phone is on the same network."
-            : "Nothing is saved on this phone yet. Turn on Offline on phone in PC Settings, then open the Library with your PC on. This phone saves it by itself."}
+            ? "Check that grabberX is open on your PC with sharing turned on (Settings → Phones), and that this phone is on the same network."
+            : "Nothing is saved on this phone yet. Turn on offline sync in PC Settings → Offline, then open the Library with your PC on. This phone saves it by itself."}
         </p>
         <div className="pt-1">
           <Button variant="primary" className="min-h-11" onClick={reconnect}>
@@ -171,12 +171,12 @@ export function OfflineGallery() {
     <div
       role="status"
       aria-live="polite"
-      className="mx-2 mb-1 flex items-center justify-between gap-2 rounded-md border border-line-strong bg-sunken pl-3 text-small text-ink-2"
+      className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-sunken pl-3.5 text-small text-ink-2"
     >
       <span>
         {isOffline ? "Offline" : "Offline copy"}, last synced {syncedAgo || "recently"}
       </span>
-      <button type="button" onClick={reconnect} className="min-h-11 px-3 font-semibold text-ink">
+      <button type="button" onClick={reconnect} className="min-h-11 px-3.5 text-accent active:opacity-50">
         {isOffline ? "Try again" : "Live library"}
       </button>
     </div>

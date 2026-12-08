@@ -61,6 +61,28 @@ export function rowOfIndex(rows: readonly Row[], index: number): Row | undefined
   return rows.find((row) => index >= row.start && index < row.end);
 }
 
+/**
+ * How far to scroll so the first post at or below `viewTop` stays where it was after the grid changed. `ids` names the
+ * post of every tile. A post that is gone is passed over for the next one that stayed; 0 when none did.
+ */
+export function heldShift(
+  before: { rows: readonly Row[]; ids: readonly string[] },
+  after: { rows: readonly Row[]; ids: readonly string[] },
+  viewTop: number,
+): number {
+  const first = before.rows.findIndex((row) => row.top + row.height > viewTop);
+  if (first === -1) return 0;
+  const now = new Map(after.ids.map((id, index) => [id, index]));
+  for (const row of before.rows.slice(first)) {
+    for (let index = row.start; index < row.end; index++) {
+      const next = now.get(before.ids[index]!);
+      const moved = next === undefined ? undefined : rowOfIndex(after.rows, next);
+      if (moved) return moved.top - row.top;
+    }
+  }
+  return 0;
+}
+
 /** The tile in `row` whose horizontal centre is closest to `x`, for the up and down arrow keys. */
 export function nearestInRow(row: Row, x: number, gap: number): number {
   let left = 0;

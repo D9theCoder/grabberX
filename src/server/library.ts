@@ -163,6 +163,10 @@ export async function getAccountStats(folder: string): Promise<AccountStats> {
   return accountStats(folder, dir);
 }
 
+export function forgetAccountStats(): void {
+  statsCache.clear();
+}
+
 /** Drops an account's cached totals, e.g. after the gallery deletes a file. */
 export function invalidateAccountStats(folder: string): void {
   statsCache.delete(folder);

@@ -38,7 +38,7 @@ function useTasks(): TaskSummary[] {
         if (response.ok) {
           const body = (await response.json()) as { tasks: TaskSummary[] };
           const text = JSON.stringify(body.tasks);
-          // Same list, same object: the top bar does not re-render every two seconds for nothing.
+          // Same list, same object: the sidebar does not re-render every two seconds for nothing.
           if (alive && text !== last) {
             last = text;
             setTasks(body.tasks);
@@ -85,7 +85,7 @@ function TaskRow({ task, onNavigate }: { task: TaskSummary; onNavigate: () => vo
       <Link
         href={`/history/${encodeURIComponent(task.id)}`}
         onClick={onNavigate}
-        className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm px-2 py-2 transition-colors duration-120 hover:bg-sunken focus-visible:bg-sunken"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm px-2 py-2 transition-colors duration-120 hover:bg-fill focus-visible:bg-fill"
       >
         <span className="truncate font-mono text-code text-ink">
           {task.folder}
@@ -105,7 +105,7 @@ function TaskRow({ task, onNavigate }: { task: TaskSummary; onNavigate: () => vo
               notifyRunsChanged();
             })
           }
-          className="mr-1 flex-none rounded-sm px-2 py-1.5 text-small font-medium text-danger transition-colors duration-120 hover:bg-sunken disabled:text-ink-3"
+          className="mr-1 flex-none rounded-sm px-2 py-1.5 text-small font-medium text-danger transition-colors duration-120 hover:bg-fill disabled:text-ink-3"
         >
           {task.status === "queued" ? "Cancel" : "Stop"}
         </button>
@@ -152,7 +152,7 @@ export function TaskBubble() {
   const summary = taskCountLabel(tasks);
 
   return (
-    <div ref={root} className="relative flex items-center">
+    <div ref={root} className="relative flex">
       <button
         ref={button}
         type="button"
@@ -162,12 +162,15 @@ export function TaskBubble() {
         title={summary || undefined}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-small font-medium tabular-nums transition-colors duration-120",
-          open ? "border-ink bg-sunken text-ink" : "border-line-strong text-ink hover:border-ink-2",
+          "flex h-7 flex-1 items-center gap-2.25 rounded-sm px-2.25 text-small font-medium tabular-nums",
+          open ? "bg-fill-2" : "hover:bg-fill",
         )}
       >
-        {running ? <Spinner /> : <ClockIcon strokeWidth={2.25} className="size-3 flex-none" />}
-        {tasks.length}
+        <span className="flex size-4 flex-none items-center justify-center text-accent">
+          {running ? <Spinner /> : <ClockIcon strokeWidth={2.25} className="size-3.5" />}
+        </span>
+        <span className="max-md:hidden">{summary || "All finished"}</span>
+        <span className="md:hidden">{tasks.length}</span>
       </button>
       {showPanel ? (
         <div
@@ -175,7 +178,7 @@ export function TaskBubble() {
           id={panelId}
           role="region"
           aria-label="Tasks"
-          className="motion-menu-in absolute top-[calc(100%+12px)] right-0 z-50 flex origin-top-right w-[min(22rem,calc(100vw-32px))] flex-col rounded-md border border-line-strong bg-surface p-1 text-ink"
+          className="motion-menu-in absolute top-[calc(100%+8px)] right-0 z-50 flex w-[min(22rem,calc(100vw-16px))] origin-top-right flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float md:top-auto md:right-auto md:bottom-0 md:left-[calc(100%+14px)] md:origin-bottom-left"
         >
           <div className="flex items-baseline justify-between gap-3 px-2 pt-1.5 pb-1">
             <h2 className="m-0 text-label font-semibold">Tasks</h2>
@@ -194,7 +197,7 @@ export function TaskBubble() {
             <Link
               href="/history"
               onClick={() => setOpen(false)}
-              className="rounded-sm px-1.5 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-sunken hover:text-ink"
+              className="rounded-sm px-1.5 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-fill hover:text-ink"
             >
               Open History
             </Link>
@@ -210,7 +213,7 @@ export function TaskBubble() {
                         notifyRunsChanged();
                       })
                     }
-                    className="rounded-sm px-2 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-sunken hover:text-ink disabled:text-ink-3"
+                    className="rounded-sm px-2 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-fill hover:text-ink disabled:text-ink-3"
                   >
                     Clear queue
                   </button>
@@ -225,7 +228,7 @@ export function TaskBubble() {
                         notifyRunsChanged();
                       })
                     }
-                    className="rounded-sm px-2 py-1.5 text-small font-medium text-danger transition-colors duration-120 hover:bg-sunken disabled:text-ink-3"
+                    className="rounded-sm px-2 py-1.5 text-small font-medium text-danger transition-colors duration-120 hover:bg-fill disabled:text-ink-3"
                   >
                     Stop all
                   </button>

@@ -16,8 +16,12 @@ import { gatherHome, getSettings, listRuns, writeAtomic } from "@/server/store";
 
 const STAT_BATCH = 64;
 const CACHE_MAX = 512;
-/** While a run writes into an account its folders change every second; recount at most this often. */
-const ACTIVE_RECOUNT_MS = 15_000;
+/**
+ * While a run writes into an account its folders change every second. A small account is recounted often, so new files
+ * show as they arrive; a big one at most this often, because reading it takes most of a second.
+ */
+const ACTIVE_RECOUNT_MAX_MS = 15_000;
+const ACTIVE_RECOUNT_MIN_MS = 3_000;
 const COVERS = 3;
 
 interface Walk {
@@ -27,18 +31,21 @@ interface Walk {
   at: number;
   /** Grouping 20k files again for every render of every account adds up. */
   posts: Map<SiteId | undefined, GalleryPost[]>;
+  stamp?: string;
 }
 
 interface WalkState {
   cache: Map<string, Walk>;
   pending: Map<string, Promise<Walk>>;
+  /** A walk older than this is read again, even if no folder changed: the user asked for a refresh. */
+  since: number;
 }
 
 const WALK_STATE = Symbol.for("gather.gallery-media");
 
 function walkState(): WalkState {
   const holder = globalThis as unknown as Record<symbol, WalkState | undefined>;
-  return (holder[WALK_STATE] ??= { cache: new Map(), pending: new Map() });
+  return (holder[WALK_STATE] ??= { cache: new Map(), pending: new Map(), since: 0 });
 }
 
 async function mtimeMsOrZero(path: string): Promise<number> {
@@ -100,11 +107,37 @@ async function accountDirOf(account: string): Promise<string> {
   return accountDir;
 }
 
+function recountAfter(walk: Walk): number {
+  return Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + walk.items.length);
+}
+
+/** Drops every remembered folder listing. */
+export function forgetWalks(): void {
+  const state = walkState();
+  state.cache.clear();
+  state.since = Date.now();
+}
+
+/** Changes when a file of the account is added, removed or replaced, as the account's pages would show it. */
+export async function accountStamp(account: string): Promise<string> {
+  const walk = await walkOf(account, true);
+  if (walk.stamp === undefined) {
+    let bytes = 0;
+    let latest = 0;
+    for (const item of walk.items) {
+      bytes += item.size;
+      if (item.mtimeMs > latest) latest = item.mtimeMs;
+    }
+    walk.stamp = `${walk.items.length}:${bytes}:${latest}`;
+  }
+  return walk.stamp;
+}
+
 /** `allowStale` lets counts lag a running download instead of re-reading a big account every two seconds. */
 async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const dir = await accountDirOf(account);
   const key = folderKey(dir);
-  const { cache, pending } = walkState();
+  const { cache, pending, since } = walkState();
   // A caller that needs the current files must not join a load that is allowed to hand back an old one.
   const pendingKey = `${allowStale}:${key}`;
   const running = pending.get(pendingKey);
@@ -122,9 +155,10 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
 
   const load = (async () => {
     const memory = cache.get(key);
-    if (memory && allowStale && Date.now() - memory.at < ACTIVE_RECOUNT_MS && runQueue.findActive(account)) return memory;
+    if (memory && allowStale && Date.now() - memory.at < recountAfter(memory) && runQueue.findActive(account)) return memory;
     const cached = memory ?? (await savedWalk(dir));
-    if (cached && (await isCurrent(cached))) return memory ?? remember(cached);
+    // A saved walk carries no time of its own (`at` is 0), so after a refresh it is read from disk once more.
+    if (cached && (since === 0 || cached.at >= since) && (await isCurrent(cached))) return memory ?? remember(cached);
     const walk = await walkAccount(dir);
     saveWalk(dir, walk);
     return remember(walk);

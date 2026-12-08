@@ -3,10 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { saveScheduleAction } from "@/app/actions";
 import { CheckIcon } from "@/components/icons";
+import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { TextField } from "@/components/ui/text-field";
 import { DEFAULT_SCHEDULE } from "@/lib/schedule";
 import type { ScheduleFrequency, ScheduleSettings } from "@/lib/schedule";
 import type { Settings } from "@/lib/spec";
@@ -74,71 +74,58 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
   }
 
   return (
-    <section className="flex flex-col gap-4 border-t border-line pt-8">
-      <h2 className="m-0 text-title">Automatic updates</h2>
-
-      <Switch
-        label="Automatic updates"
-        checked={schedule.enabled}
-        disabled={saving}
-        onChange={(enabled) => save({ enabled })}
-        hint={
-          saving && !saved
-            ? "Saving…"
-            : saved
-              ? <Saved />
-              : "grabberX must be running (in the tray) for updates to happen."
-        }
-      />
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-label">Frequency</span>
-        <Segmented
-          label="Frequency"
-          size="sm"
-          value={kind}
-          onChange={(value) => save({ kind: value as ScheduleFrequency["kind"] })}
-          options={[
-            { value: "daily", label: "Every day" },
-            { value: "everyHours", label: "Every N hours" },
-          ]}
-        />
-      </div>
-
-      {kind === "daily" ? (
-        <TextField
-          label="Time"
-          type="time"
-          mono
-          className="w-40"
-          value={draft.time}
+    <div className="flex flex-col gap-2">
+      <Group
+        title="Automatic updates"
+        foot="Pause an account in the Library to leave it out. Each pass only downloads what is new, and a run that needs you to sign in shows up in History."
+      >
+        <Switch
+          className="min-h-11.5 px-3.5 py-2"
+          label="Update on a schedule"
+          checked={schedule.enabled}
           disabled={saving}
-          hint={saved ? <Saved /> : "24-hour local time, in this PC's clock."}
-          onChange={(event) => setDraft((current) => ({ ...current, time: event.target.value }))}
-          onBlur={() => draft.time !== savedTime && save({ time: draft.time })}
+          onChange={(enabled) => save({ enabled })}
+          hint={
+            saving && !saved ? "Saving…" : saved ? <Saved /> : "grabberX must be running (in the tray) for updates to happen."
+          }
         />
-      ) : (
-        <TextField
-          label="Hours between updates"
-          type="number"
-          min={1}
-          max={168}
-          mono
-          className="w-40"
-          value={draft.hours}
-          disabled={saving}
-          hint={saved ? <Saved /> : "1 to 168 hours, counted from the last pass."}
-          onChange={(event) => setDraft((current) => ({ ...current, hours: event.target.value }))}
-          onBlur={() => Number(draft.hours) !== savedHours && save({ hours: draft.hours })}
-        />
-      )}
-
+        <Row label="Frequency">
+          <Segmented
+            label="Frequency"
+            size="sm"
+            value={kind}
+            onChange={(value) => save({ kind: value as ScheduleFrequency["kind"] })}
+            options={[
+              { value: "daily", label: "Every day" },
+              { value: "everyHours", label: "Every N hours" },
+            ]}
+          />
+        </Row>
+        {kind === "daily" ? (
+          <InputRow
+            label="Time"
+            type="time"
+            value={draft.time}
+            disabled={saving}
+            hint={saved ? <Saved /> : "On this PC's clock."}
+            onChange={(event) => setDraft((current) => ({ ...current, time: event.target.value }))}
+            onBlur={() => draft.time !== savedTime && save({ time: draft.time })}
+          />
+        ) : (
+          <InputRow
+            label="Hours between updates"
+            type="number"
+            min={1}
+            max={168}
+            value={draft.hours}
+            disabled={saving}
+            hint={saved ? <Saved /> : "1 to 168 hours, counted from the last pass."}
+            onChange={(event) => setDraft((current) => ({ ...current, hours: event.target.value }))}
+            onBlur={() => Number(draft.hours) !== savedHours && save({ hours: draft.hours })}
+          />
+        )}
+      </Group>
       {error ? <Notice tone="danger">{error}</Notice> : null}
-
-      <p className="m-0 text-small text-ink-2">
-        Pause an account in the Library to leave it out of these passes. Each pass only downloads what
-        is new, and a run that ends because of a sign-in problem shows up in History.
-      </p>
-    </section>
+    </div>
   );
 }

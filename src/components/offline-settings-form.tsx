@@ -3,16 +3,17 @@
 import { useEffect, useState, useTransition } from "react";
 import { offlineStatusAction, saveOfflineCacheDirAction, saveOfflineSettingsAction } from "@/app/settings/mobile-actions";
 import { CheckIcon } from "@/components/icons";
+import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { TextField } from "@/components/ui/text-field";
 import { formatBytes } from "@/lib/format";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
 import { describeOfflineStatus } from "@/lib/offline-status";
 import type { OfflineEngineStatus, OfflineQuality, OfflineSettings, OfflineSettingsPatch } from "@/lib/offline";
 
 const STATUS_POLL_MS = 4000;
+const SWITCH_ROW = "min-h-11.5 px-3.5 py-2";
 
 function Saved() {
   return (
@@ -158,9 +159,9 @@ export function OfflineSettingsForm({
   const spec = OFFLINE_QUALITY_SPECS[settings.quality];
 
   return (
-    <section className="flex flex-col gap-6 border-t border-line pt-8" aria-labelledby="offline-title">
+    <section className="flex flex-col gap-5" aria-labelledby="offline-title">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="offline-title" className="m-0 text-title">
+        <h2 id="offline-title" className="m-0 px-3.5 text-title">
           Offline on phone
         </h2>
         {saved ? (
@@ -170,31 +171,31 @@ export function OfflineSettingsForm({
         ) : null}
       </div>
 
-      <Switch
-        label="Allow offline sync on paired phones"
-        checked={settings.enabled}
-        disabled={busy}
-        onChange={(enabled) => save({ enabled })}
-        hint="This PC prepares a high-quality, smaller copy of your library in the background, newest first. A paired phone downloads the copies by itself whenever it is online, so it keeps working while this PC is off. Saved files are visible to anyone who can unlock the phone."
-      />
-
-      {settings.enabled ? (
-        <div className="flex flex-col gap-1 rounded-md border border-line bg-sunken px-3.5 py-2.5 text-small text-ink-2" aria-live="polite">
-          <span className="tabular-nums text-ink">{summary.headline}</span>
-          {summary.detail ? <span>{summary.detail}</span> : null}
-          {working ? (
-            <span className="truncate font-mono">
-              {working.kind === "video" ? "Converting" : "Preparing"} {working.name}
-              {working.percent !== null ? ` · ${Math.round(working.percent * 100)}%` : ""}
-            </span>
-          ) : null}
-          {status ? (
-            <span>
-              {status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      <Group foot="Saved files are visible to anyone who can unlock the phone.">
+        <Switch
+          className={SWITCH_ROW}
+          label="Allow offline sync on paired phones"
+          checked={settings.enabled}
+          disabled={busy}
+          onChange={(enabled) => save({ enabled })}
+          hint="This PC prepares smaller copies, newest first, and a paired phone collects them by itself."
+        />
+        {settings.enabled ? (
+          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 text-small text-ink-2" aria-live="polite">
+            <span className="text-ink tabular-nums">{summary.headline}</span>
+            {summary.detail ? <span>{summary.detail}</span> : null}
+            {working ? (
+              <span className="truncate">
+                {working.kind === "video" ? "Converting" : "Preparing"} {working.name}
+                {working.percent !== null ? `, ${Math.round(working.percent * 100)}%` : ""}
+              </span>
+            ) : null}
+            {status ? (
+              <span>{status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}</span>
+            ) : null}
+          </div>
+        ) : null}
+      </Group>
 
       {converterMissing ? (
         <Notice tone="warning" title="Videos can't be prepared">
@@ -202,26 +203,17 @@ export function OfflineSettingsForm({
         </Notice>
       ) : null}
 
-      <div className="flex flex-col gap-4 border-t border-line pt-4">
-        <h3 className="m-0 text-label font-semibold text-ink">Quality</h3>
-        <Segmented
-          label="Offline copy quality"
-          size="sm"
-          columns={3}
-          value={settings.quality}
-          onChange={(value) => save({ quality: value as OfflineQuality })}
-          options={OFFLINE_QUALITIES.map((quality) => ({ value: quality, label: OFFLINE_QUALITY_SPECS[quality].label }))}
-        />
-        <span className="text-small text-ink-2">
-          {spec.blurb} Pictures and videos that are already small are kept exactly as they are.
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-4 border-t border-line pt-4">
-        <h3 className="m-0 text-label font-semibold text-ink">What to save</h3>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Accounts to include</span>
+      <Group title="What to save">
+        <Row label="Quality" hint={`${spec.blurb} Files that are already small are kept as they are.`}>
+          <Segmented
+            label="Offline copy quality"
+            size="sm"
+            value={settings.quality}
+            onChange={(value) => save({ quality: value as OfflineQuality })}
+            options={OFFLINE_QUALITIES.map((quality) => ({ value: quality, label: OFFLINE_QUALITY_SPECS[quality].label }))}
+          />
+        </Row>
+        <Row label="Accounts to include">
           <Segmented
             label="Accounts to include"
             size="sm"
@@ -232,64 +224,53 @@ export function OfflineSettingsForm({
               { value: "selected", label: "Selected" },
             ]}
           />
-        </div>
-
+        </Row>
         {accountMode === "selected" ? (
-          <div className="flex flex-col gap-1.5">
+          <div className="px-3.5 py-2">
             {availableAccounts.length === 0 ? (
               <span className="text-small text-ink-2">No accounts in the library yet.</span>
             ) : (
-              <ul className="m-0 flex max-h-52 list-none flex-col divide-y divide-line overflow-y-auto rounded-md border border-line bg-surface p-0">
-                {availableAccounts.map((folder) => {
-                  const checked = selectedSet.has(folder.toLowerCase());
-                  return (
-                    <li key={folder}>
-                      <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 px-3 py-2 font-mono text-label text-ink">
-                        <span className="min-w-0 truncate">{folder}</span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={busy}
-                          onChange={(event) => toggleAccount(folder, event.target.checked)}
-                          className="size-4 accent-ink"
-                        />
-                      </label>
-                    </li>
-                  );
-                })}
+              <ul className="m-0 flex max-h-52 list-none flex-col divide-y divide-line overflow-y-auto rounded-md bg-surface p-0">
+                {availableAccounts.map((folder) => (
+                  <li key={folder}>
+                    <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 px-3 py-1.5">
+                      <span className="min-w-0 truncate">{folder}</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedSet.has(folder.toLowerCase())}
+                        disabled={busy}
+                        onChange={(event) => toggleAccount(folder, event.target.checked)}
+                        className="size-3.5 accent-primary"
+                      />
+                    </label>
+                  </li>
+                ))}
               </ul>
             )}
           </div>
         ) : null}
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Files per account</span>
+        <Row label="Files per account" hint="The newest posts of each account.">
           <Segmented
             label="Files per account"
             size="sm"
-            columns={4}
             value={selectionPreset === "custom" ? "200" : selectionPreset}
             onChange={changeSelectionPreset}
             options={[
               { value: "all", label: "All" },
-              { value: "50", label: "50 newest" },
-              { value: "200", label: "200 newest" },
-              { value: "500", label: "500 newest" },
+              { value: "50", label: "50" },
+              { value: "200", label: "200" },
+              { value: "500", label: "500" },
             ]}
           />
-          <span className="text-small text-ink-2">
-            Limit each account to its newest posts to keep phone storage predictable.
-          </span>
-        </div>
-
+        </Row>
         {settings.selection === "newest" ? (
-          <TextField
+          <InputRow
             label="Newest files per account"
             type="number"
             min={1}
             max={10000}
             value={draft.newestCount}
-            hint="Enter any count from 1 to 10,000."
+            hint="Any count from 1 to 10,000."
             onChange={(event) => setDraft({ ...draft, newestCount: event.target.value })}
             onBlur={() => {
               const value = Number(draft.newestCount);
@@ -299,77 +280,70 @@ export function OfflineSettingsForm({
             }}
           />
         ) : null}
+        <Switch
+          className={SWITCH_ROW}
+          label="Include images"
+          checked={settings.includeImages}
+          disabled={busy}
+          onChange={(includeImages) => save({ includeImages })}
+        />
+        <Switch
+          className={SWITCH_ROW}
+          label="Include videos"
+          checked={settings.includeVideos}
+          disabled={busy}
+          onChange={(includeVideos) => save({ includeVideos })}
+        />
+      </Group>
 
-        <div className="flex flex-col divide-y divide-line border-y border-line">
-          <Switch
-            label="Include images"
-            checked={settings.includeImages}
-            disabled={busy}
-            onChange={(includeImages) => save({ includeImages })}
-          />
-          <Switch
-            label="Include videos"
-            checked={settings.includeVideos}
-            disabled={busy}
-            onChange={(includeVideos) => save({ includeVideos })}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-4 border-t border-line pt-4">
-        <h3 className="m-0 text-label font-semibold text-ink">Limits and behaviour</h3>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <TextField
-            label="Phone storage limit (MB)"
-            type="number"
-            min={500}
-            max={50000}
-            value={draft.phoneBudgetMB}
-            hint="500–50,000 MB. The phone keeps the newest files that fit."
-            onChange={(event) => setDraft({ ...draft, phoneBudgetMB: event.target.value })}
-            onBlur={() => {
-              const value = Number(draft.phoneBudgetMB);
-              if (Number.isInteger(value) && value !== settings.phoneBudgetMB) save({ phoneBudgetMB: value });
-            }}
-          />
-          <TextField
-            label="PC cache limit (MB)"
-            type="number"
-            min={256}
-            max={100000}
-            value={draft.pcCacheMB}
-            hint={`${status ? `Prepared copies take ${formatBytes(status.cacheBytes)} on this PC now. ` : ""}Files kept as they are take nothing.`}
-            onChange={(event) => setDraft({ ...draft, pcCacheMB: event.target.value })}
-            onBlur={() => {
-              const value = Number(draft.pcCacheMB);
-              if (Number.isInteger(value) && value !== settings.pcCacheMB) save({ pcCacheMB: value });
-            }}
-          />
-        </div>
-
-        <TextField
+      <Group title="Limits">
+        <InputRow
+          label="Phone storage limit (MB)"
+          type="number"
+          min={500}
+          max={50000}
+          value={draft.phoneBudgetMB}
+          hint="500 to 50,000. The phone keeps the newest files that fit."
+          onChange={(event) => setDraft({ ...draft, phoneBudgetMB: event.target.value })}
+          onBlur={() => {
+            const value = Number(draft.phoneBudgetMB);
+            if (Number.isInteger(value) && value !== settings.phoneBudgetMB) save({ phoneBudgetMB: value });
+          }}
+        />
+        <InputRow
+          label="PC cache limit (MB)"
+          type="number"
+          min={256}
+          max={100000}
+          value={draft.pcCacheMB}
+          hint={status ? `Prepared copies take ${formatBytes(status.cacheBytes)} now.` : "Files kept as they are take nothing."}
+          onChange={(event) => setDraft({ ...draft, pcCacheMB: event.target.value })}
+          onBlur={() => {
+            const value = Number(draft.pcCacheMB);
+            if (Number.isInteger(value) && value !== settings.pcCacheMB) save({ pcCacheMB: value });
+          }}
+        />
+        <InputRow
+          wide
           label="Cache folder"
           value={draft.cacheDir}
-          placeholder="Default (inside the grabberX data folder)"
+          placeholder="Default"
           disabled={busy}
-          hint="Where the prepared copies are kept, for example D:\grabberX-offline. Changing it moves the copies already made. Leave it empty for the default folder."
+          hint="Changing it moves the copies already made."
           onChange={(event) => setDraft({ ...draft, cacheDir: event.target.value })}
           onBlur={() => {
             if (draft.cacheDir.trim() !== settings.cacheDir) saveCacheDir(draft.cacheDir);
           }}
         />
-
-        <div className="flex flex-col divide-y divide-line border-y border-line">
-          <Switch
-            label="Only prepare while plugged in"
-            checked={settings.onlyWhenPluggedIn}
-            disabled={busy}
-            onChange={(onlyWhenPluggedIn) => save({ onlyWhenPluggedIn })}
-            hint="Pauses preparing while a laptop is on battery. Desktop PCs always count as plugged in."
-          />
-        </div>
-      </div>
+        <Switch
+          className={SWITCH_ROW}
+          label="Only prepare while plugged in"
+          checked={settings.onlyWhenPluggedIn}
+          disabled={busy}
+          onChange={(onlyWhenPluggedIn) => save({ onlyWhenPluggedIn })}
+          hint="Pauses on battery. Desktop PCs always count as plugged in."
+        />
+      </Group>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
     </section>

@@ -1,21 +1,15 @@
 import type { Metadata } from "next";
-import { Fragment_Mono, Schibsted_Grotesk } from "next/font/google";
+import { Inter } from "next/font/google";
 import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
 import { PageFrame } from "@/components/page-frame";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const sans = Schibsted_Grotesk({
-  variable: "--font-schibsted",
+const ui = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-  display: "swap",
-});
-
-const mono = Fragment_Mono({
-  variable: "--font-fragment",
-  subsets: ["latin"],
-  weight: "400",
+  axes: ["opsz"],
   display: "swap",
 });
 
@@ -27,14 +21,17 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The theme script sets data-theme and color-scheme on <html> before React hydrates.
-    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={ui.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh bg-paper text-ink">
         <ContextMenuRoot>
-          <DesktopChrome />
-          <PageFrame>{children}</PageFrame>
+          {/* The window stays the scroller, so the sidebar and the gallery's toolbars can stick to it. */}
+          <div className="md:flex md:items-start">
+            <DesktopChrome />
+            <PageFrame>{children}</PageFrame>
+          </div>
         </ContextMenuRoot>
       </body>
     </html>

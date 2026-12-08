@@ -36,6 +36,24 @@ function crashesOf(page: Page): Error[] {
   return errors;
 }
 
+test("the phone Download form takes a site, an account and its options", async ({ page }) => {
+  const errors = crashesOf(page);
+  await page.goto("/m/download");
+  await page.waitForLoadState("networkidle");
+
+  await page.getByRole("combobox", { name: "Site" }).click();
+  await page.getByRole("option", { name: "Bluesky" }).click();
+  await page.getByRole("textbox", { name: "Account" }).fill("someone.bsky.social");
+  await page.getByRole("button", { name: /^Options/ }).click();
+  await expect(page.getByRole("radiogroup", { name: "Parallel downloads" })).toBeVisible();
+
+  // iOS zooms the page into a field under 16px and does not zoom back.
+  const small = await page.$$eval("input", (inputs) => inputs.filter((input) => Number.parseFloat(getComputedStyle(input).fontSize) < 16).length);
+  expect(small).toBe(0);
+  await expectNoCrashScreen(page);
+  expect(errors).toEqual([]);
+});
+
 async function expectNoCrashScreen(page: Page) {
   await expect(page.getByText("This page hit a problem")).toHaveCount(0);
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

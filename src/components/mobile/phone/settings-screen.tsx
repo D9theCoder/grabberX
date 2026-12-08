@@ -8,10 +8,12 @@ import { BackIcon } from "@/components/icons";
 import { PHONE_HEADER, TEXT_BUTTON } from "@/components/mobile/phone/account-screen";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import { phoneAct, usePhoneAccess } from "@/components/mobile/phone/use-phone-access";
+import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { TextField } from "@/components/ui/text-field";
+import { cn } from "@/lib/cn";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
@@ -37,27 +39,39 @@ export interface PhoneOfflineValues {
 
 type SectionId = "downloads" | "runs" | "schedule" | "offline";
 
-function Section({ title, status, children }: { title: string; status?: { tone: "info" | "danger"; text: string }; children: ReactNode }) {
+const SWITCH_ROW = "px-3.5";
+const FULL_WIDTH = "w-full [&>button]:flex-1 [&>button]:px-2";
+
+function Section({
+  title,
+  status,
+  foot,
+  children,
+}: {
+  title: string;
+  status?: { tone: "info" | "danger"; text: string };
+  foot?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-4 border-t border-line pt-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="m-0 text-title">{title}</h2>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 px-3.5">
+        <h2 className="m-0 text-label font-semibold">{title}</h2>
         {status?.tone === "info" ? <span className="motion-fade-in text-small text-ink-2">{status.text}</span> : null}
       </div>
       {status?.tone === "danger" ? <Notice tone="danger">{status.text}</Notice> : null}
-      {children}
-    </section>
+      <Group foot={foot}>{children}</Group>
+    </div>
   );
 }
 
-/** A segmented control carries its name only for screen readers; here it needs one on screen too. */
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
+/** A segmented control too wide to share a row with its name. */
+function Stacked({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <span aria-hidden="true" className="text-label text-ink">
-        {label}
-      </span>
+    <div className="flex flex-col gap-2 px-3.5 py-3">
+      <span aria-hidden="true">{label}</span>
       {children}
+      {hint ? <span className="text-small text-ink-2">{hint}</span> : null}
     </div>
   );
 }
@@ -110,7 +124,7 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
         {loaded && !editable ? <Notice tone="info">{phoneForbiddenMessage("canChangeSettings")}</Notice> : null}
 
         <Section title="Downloads" status={status.downloads}>
-          <Labelled label="Default media">
+          <Stacked label="Default media">
             <Segmented
               label="Default media"
               options={[
@@ -120,13 +134,13 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
               ]}
               value={settings.defaultMedia}
               onChange={(value) => editable && saveSettings("downloads", { defaultMedia: value as Media })}
-              className={editable ? undefined : "pointer-events-none opacity-60"}
+              className={cn(FULL_WIDTH, !editable && "pointer-events-none opacity-60")}
             />
-          </Labelled>
-          <Labelled label="Cookies from">
-            <Segmented
+          </Stacked>
+          <Row label="Cookies from">
+            <Select<CookieBrowser>
               label="Cookies from"
-              columns={4}
+              disabled={!editable}
               options={[
                 { value: "firefox", label: "Firefox" },
                 { value: "chrome", label: "Chrome" },
@@ -134,14 +148,14 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
                 { value: "none", label: "None" },
               ]}
               value={settings.cookies.browser}
-              onChange={(value) => editable && saveSettings("downloads", { cookies: { ...settings.cookies, browser: value as CookieBrowser } })}
-              className={editable ? undefined : "pointer-events-none opacity-60"}
+              onChange={(browser) => saveSettings("downloads", { cookies: { ...settings.cookies, browser } })}
             />
-          </Labelled>
-          <TextField
+          </Row>
+          <InputRow
+            wide
             label="Browser profile"
             hint="Optional. Leave empty for the default profile."
-            mono
+            autoCapitalize="off"
             value={profile}
             disabled={!editable}
             onChange={(event) => setProfile(event.target.value)}
@@ -155,7 +169,7 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
         </Section>
 
         <Section title="Runs" status={status.runs}>
-          <Labelled label="Runs at the same time">
+          <Row label="Runs at the same time">
             <Segmented
               label="Runs at the same time"
               options={["1", "2", "3"]}
@@ -163,8 +177,8 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
               onChange={(value) => editable && saveSettings("runs", { concurrency: Number(value) })}
               className={editable ? undefined : "pointer-events-none opacity-60"}
             />
-          </Labelled>
-          <TextField
+          </Row>
+          <InputRow
             label="History retention (runs)"
             hint="Older run records and logs are deleted. Downloaded files are never touched."
             inputMode="numeric"
@@ -178,36 +192,43 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
           />
         </Section>
 
-        <Section title="Automatic updates" status={status.schedule}>
+        <Section
+          title="Automatic updates"
+          status={status.schedule}
+          foot="To pause one account, open it and choose Pause automatic updates in its ⋯ menu."
+        >
           <Switch
-            label="Automatic updates"
-            hint="Checks every account that isn't paused for new files on a schedule, while grabberX runs on the PC."
+            className={SWITCH_ROW}
+            label="Update on a schedule"
+            hint="Checks every account that isn't paused for new files, while grabberX runs on the PC."
             checked={schedule.enabled}
             disabled={!editable}
             onChange={(enabled) => saveSettings("schedule", { schedule: { ...schedule, enabled } })}
           />
           {schedule.enabled ? (
             <>
-              <Segmented
-                label="Frequency"
-                options={[
-                  { value: "daily", label: "Every day" },
-                  { value: "everyHours", label: "Every few hours" },
-                ]}
-                value={schedule.frequency.kind}
-                onChange={(kind) =>
-                  editable &&
-                  saveSettings("schedule", {
-                    schedule: {
-                      ...schedule,
-                      frequency: kind === "daily" ? { kind: "daily", time } : { kind: "everyHours", hours: numberOf(hours) ?? 24 },
-                    },
-                  })
-                }
-                className={editable ? undefined : "pointer-events-none opacity-60"}
-              />
+              <Stacked label="Frequency">
+                <Segmented
+                  label="Frequency"
+                  options={[
+                    { value: "daily", label: "Every day" },
+                    { value: "everyHours", label: "Every few hours" },
+                  ]}
+                  value={schedule.frequency.kind}
+                  onChange={(kind) =>
+                    editable &&
+                    saveSettings("schedule", {
+                      schedule: {
+                        ...schedule,
+                        frequency: kind === "daily" ? { kind: "daily", time } : { kind: "everyHours", hours: numberOf(hours) ?? 24 },
+                      },
+                    })
+                  }
+                  className={cn(FULL_WIDTH, !editable && "pointer-events-none opacity-60")}
+                />
+              </Stacked>
               {schedule.frequency.kind === "daily" ? (
-                <TextField
+                <InputRow
                   label="Time"
                   type="time"
                   value={time}
@@ -220,7 +241,7 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
                   }}
                 />
               ) : (
-                <TextField
+                <InputRow
                   label="Hours between updates"
                   hint="1 to 168."
                   inputMode="numeric"
@@ -237,30 +258,29 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
               )}
             </>
           ) : null}
-          <p className="m-0 text-small text-ink-2">To pause one account, open it and choose Pause automatic updates in its ⋯ menu.</p>
         </Section>
 
         <Section title="Offline on phones" status={status.offline}>
           <Switch
+            className={SWITCH_ROW}
             label="Allow offline sync on paired phones"
             hint="The PC prepares smaller copies of your library, newest first, and paired phones collect them when online."
             checked={offline.enabled}
             disabled={!editable}
             onChange={(enabled) => saveOffline({ enabled })}
           />
-          <Labelled label="Offline copy quality">
+          <Stacked label="Offline copy quality" hint={OFFLINE_QUALITY_SPECS[offline.quality].blurb}>
             <Segmented
               label="Offline copy quality"
               options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }))}
               value={offline.quality}
               onChange={(value) => editable && saveOffline({ quality: value as OfflineQuality })}
-              className={editable ? undefined : "pointer-events-none opacity-60"}
+              className={cn(FULL_WIDTH, !editable && "pointer-events-none opacity-60")}
             />
-          </Labelled>
-          <p className="-mt-2 mb-0 text-small text-ink-2">{OFFLINE_QUALITY_SPECS[offline.quality].blurb}</p>
-          <TextField
+          </Stacked>
+          <InputRow
             label="Phone storage limit (MB)"
-            hint="500–50,000 MB. The phone keeps the newest files that fit, so this decides how many copies it gets."
+            hint="500–50,000 MB. The phone keeps the newest files that fit."
             inputMode="numeric"
             value={phoneBudget}
             disabled={!editable}
@@ -270,7 +290,7 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
               if (value !== null && value !== offline.phoneBudgetMB) saveOffline({ phoneBudgetMB: value });
             }}
           />
-          <TextField
+          <InputRow
             label="PC cache limit (MB)"
             hint="256–100,000 MB. Copies stop at the smaller of this and the phone limit."
             inputMode="numeric"
@@ -283,6 +303,7 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
             }}
           />
           <Switch
+            className={SWITCH_ROW}
             label="Only prepare while plugged in"
             hint="Pauses preparing while a laptop is on battery. Desktop PCs always count as plugged in."
             checked={offline.onlyWhenPluggedIn}
@@ -291,21 +312,16 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
           />
         </Section>
 
-        <section className="flex flex-col gap-2 border-t border-line pt-4">
-          <h2 className="m-0 text-title">This phone</h2>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {DEVICE_PERMISSION_ORDER.map((permission) => (
-              <li key={permission} className="flex items-center justify-between gap-3 text-body">
-                <span>{PHONE_PERMISSION_LABEL[permission]}</span>
-                <span className={access[permission] ? "font-semibold" : "text-ink-2"}>{access[permission] ? "On" : "Off"}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="m-0 text-small text-ink-2">
-            Turn these on or off on the PC in Settings → Mobile gallery. The gallery-dl path, the media folder and pairing are
-            changed there too.
-          </p>
-        </section>
+        <Group
+          title="This phone"
+          foot="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
+        >
+          {DEVICE_PERMISSION_ORDER.map((permission) => (
+            <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
+              <span className={access[permission] ? undefined : "text-ink-2"}>{access[permission] ? "On" : "Off"}</span>
+            </Row>
+          ))}
+        </Group>
       </div>
       <PhoneTabs current="library" />
     </main>

@@ -171,7 +171,7 @@ export function PhoneSheet({
       ) : null}
       <div
         ref={panel}
-        className={cn(position, "flex max-h-[70dvh] flex-col rounded-t-lg border-t border-line-strong bg-surface text-ink [--focus:var(--color-ink)]", className)}
+        className={cn(position, "flex max-h-[70dvh] flex-col rounded-t-lg border-t border-line bg-paper text-ink shadow-float [--focus:var(--color-focus)]", className)}
         {...aria}
       >
         <div
@@ -181,9 +181,9 @@ export function PhoneSheet({
           onPointerCancel={onPointerUp}
           className="flex flex-none touch-none justify-center py-2.5"
         >
-          <span aria-hidden="true" className="h-1 w-9 rounded-full bg-line-strong" />
+          <span aria-hidden="true" className="h-1.25 w-9 rounded-full bg-fill-2" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </>
   );

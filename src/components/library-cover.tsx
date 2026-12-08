@@ -57,7 +57,28 @@ function Picture({ account, item, size }: { account: string; item: GalleryItem; 
   );
 }
 
-/** Fills its positioned parent. Keyed by file version, so a changed file starts over after an earlier failure. */
+/**
+ * Fills its positioned parent. Keyed by file version, so a changed file starts over after an earlier failure. When
+ * the cover changes, the old picture stays until the new one is ready, so a refresh never blinks.
+ */
 export function CoverPicture({ account, item, size }: { account: string; item: GalleryItem; size: 240 | 480 }) {
-  return <Picture key={`${item.path}:${versionOf(item)}`} account={account} item={item} size={size} />;
+  const [shown, setShown] = useState({ account, item });
+  const wanted = `${account}/${item.path}:${versionOf(item)}`;
+  const current = `${shown.account}/${shown.item.path}:${versionOf(shown.item)}`;
+
+  useEffect(() => {
+    if (wanted === current) return;
+    let cancelled = false;
+    const next = new Image();
+    next.src = mediaUrl(account, "", item.path, size, versionOf(item));
+    const swap = () => {
+      if (!cancelled) setShown({ account, item });
+    };
+    next.decode().then(swap, swap);
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, current, account, item, size]);
+
+  return <Picture key={current} account={shown.account} item={shown.item} size={size} />;
 }

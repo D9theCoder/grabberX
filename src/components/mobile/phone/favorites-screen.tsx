@@ -63,7 +63,7 @@ export function FavoritesScreen({ groups, media = PC_MEDIA, offline }: Favorites
   );
   const onAccount = offline?.onAccount;
   const header = useCallback((section: GridSection) => {
-    const name = <span className="min-w-0 truncate font-mono text-body">{section.title}</span>;
+    const name = <span className="min-w-0 truncate text-title">{section.title}</span>;
     return (
       <>
         {onAccount ? (

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { MoreIcon } from "@/components/icons";
 import { LiveRefresh } from "@/components/live-refresh";
-import { PHONE_HEADER } from "@/components/mobile/phone/account-screen";
+import { HEADER_BUTTON, PHONE_HEADER } from "@/components/mobile/phone/account-screen";
 import { PhoneConfirm } from "@/components/mobile/phone/confirm";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneRunList } from "@/components/mobile/phone/run-rows";
@@ -13,6 +13,7 @@ import { phoneAct, usePhoneAccess } from "@/components/mobile/phone/use-phone-ac
 import { useStored } from "@/components/mobile/phone/use-stored";
 import { Notice } from "@/components/ui/notice";
 import { formatCount } from "@/lib/format";
+import { dayGroupOf } from "@/lib/history-groups";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { PhoneAction } from "@/lib/mobile-actions";
 import type { MobileRunSummary } from "@/lib/mobile-downloads";
@@ -34,7 +35,18 @@ const MATCHES: Record<HistoryFilter, (run: MobileRunSummary) => boolean> = {
   finished: (run) => !isActiveStatus(run.status),
 };
 
-const HEADER_BUTTON = "inline-flex size-11 items-center justify-center rounded-md";
+/** Runs arrive newest first, so a heading starts wherever the day changes. */
+function byDay(runs: MobileRunSummary[], now: number): { title: string; runs: MobileRunSummary[] }[] {
+  const groups: { title: string; runs: MobileRunSummary[] }[] = [];
+  for (const run of runs) {
+    const at = run.endedAt ?? run.startedAt;
+    const title = dayGroupOf(new Date(at ?? now), new Date(now));
+    const last = groups.at(-1);
+    if (last?.title === title) last.runs.push(run);
+    else groups.push({ title, runs: [run] });
+  }
+  return groups;
+}
 
 /** Every run on the PC, newest first, as on the desktop History page, with its actions in the ⋯ menu. */
 export function HistoryScreen({ runs, now, total }: { runs: MobileRunSummary[]; now: number; total: number }) {
@@ -84,7 +96,7 @@ export function HistoryScreen({ runs, now, total }: { runs: MobileRunSummary[]; 
       <LiveRefresh active={active.length > 0} />
       <div className={`${PHONE_HEADER} justify-end`}>
         <button type="button" aria-label="History options" onClick={() => setMenu(true)} className={HEADER_BUTTON}>
-          <MoreIcon className="size-6" strokeWidth={3} />
+          <MoreIcon className="size-6" strokeWidth={2.5} />
         </button>
       </div>
       <div className="px-4 pb-5">
@@ -98,11 +110,20 @@ export function HistoryScreen({ runs, now, total }: { runs: MobileRunSummary[]; 
             <Notice tone={message.tone}>{message.text}</Notice>
           </div>
         ) : null}
-        <PhoneRunList
-          runs={visible}
-          now={nowMs}
-          empty={runs.length === 0 ? "No runs yet. Start one from Download." : "No runs match. Choose All runs in the menu."}
-        />
+        {visible.length === 0 ? (
+          <p className="m-0 py-6 text-body text-ink-2">
+            {runs.length === 0 ? "No runs yet. Start one from Download." : "No runs match. Choose All runs in the menu."}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-5">
+            {byDay(visible, nowMs).map((group) => (
+              <section key={group.title} aria-label={group.title}>
+                <h2 className="m-0 px-3.5 pb-1.5 text-label font-semibold">{group.title}</h2>
+                <PhoneRunList runs={group.runs} now={nowMs} empty="" />
+              </section>
+            ))}
+          </div>
+        )}
       </div>
       <PhoneTabs current="history" />
 

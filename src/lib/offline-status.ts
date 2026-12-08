@@ -40,7 +40,7 @@ export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string
     case "revoked":
       return { headline: "This phone was removed from grabberX. Offline data was cleared.", detail: null };
     case "disabled":
-      return { headline: "Turned off in PC Settings → Offline on phone.", detail: null };
+      return { headline: "Turned off in PC Settings → Offline.", detail: null };
     case "paused":
       return { headline: "Sync is paused.", detail: "Nothing is downloaded until you resume." };
     case "waiting":

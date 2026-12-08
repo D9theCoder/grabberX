@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import {
   checkCookies,
   checkGalleryDl,
@@ -11,12 +11,15 @@ import {
 } from "@/app/actions";
 import { AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
-import { CheckIcon } from "@/components/icons";
+import { CheckIcon, CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { TextField } from "@/components/ui/text-field";
+import { cn } from "@/lib/cn";
+import type { SettingsTab } from "@/lib/settings-tabs";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { useShell } from "@/lib/shell";
@@ -43,12 +46,19 @@ function Saved() {
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+const TABS = [
+  { id: "general", label: "General", Icon: SlidersIcon },
+  { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
+  { id: "phones", label: "Phones", Icon: PhoneIcon },
+  { id: "offline", label: "Offline", Icon: CloudDownIcon },
+] as const satisfies ReadonlyArray<{ id: SettingsTab; label: string; Icon: unknown }>;
+
+function Panel({ id, current, children }: { id: SettingsTab; current: SettingsTab; children: ReactNode }) {
+  // Kept mounted: each form holds its own saved state, and switching tabs must not throw it away.
   return (
-    <section className="flex flex-col gap-4 border-t border-line pt-8">
-      <h2 className="m-0 text-title">{title}</h2>
+    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== current} className="flex flex-col gap-5">
       {children}
-    </section>
+    </div>
   );
 }
 
@@ -56,6 +66,7 @@ export function SettingsForm({
   initial,
   appVersion,
   versionPromise,
+  initialTab = "general",
   mobileSlot,
   offlineSlot,
 }: {
@@ -63,6 +74,7 @@ export function SettingsForm({
   appVersion: string;
   /** The installed gallery-dl version, shown once the page's server render has found it. */
   versionPromise?: Promise<string | null>;
+  initialTab?: SettingsTab;
   mobileSlot?: ReactNode;
   offlineSlot?: ReactNode;
 }) {
@@ -83,6 +95,8 @@ export function SettingsForm({
   const [check, setCheck] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   const [checking, startCheck] = useTransition();
   const [installed, setInstalled] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [cookieCheck, setCookieCheck] = useState<CookieCheckKind | null>(null);
   const [checkingCookies, startCookieCheck] = useTransition();
 
@@ -97,7 +111,9 @@ export function SettingsForm({
   useEffect(() => {
     let cancelled = false;
     void Promise.resolve(versionPromise).then((version) => {
-      if (!cancelled && version) setInstalled(version);
+      if (cancelled) return;
+      if (version) setInstalled(version);
+      else if (version === null) setMissing(true);
     });
     return () => {
       cancelled = true;
@@ -124,6 +140,7 @@ export function SettingsForm({
         return;
       }
       setInstalled(result.data.version);
+      setMissing(false);
       setCheck({ tone: "info", text: `Found gallery-dl ${result.data.version}.` });
     });
   }
@@ -175,215 +192,257 @@ export function SettingsForm({
       })
     : null;
 
+  const attention: Partial<Record<SettingsTab, boolean>> = { general: cookieMessage !== null, downloads: missing };
+
+  function showTab(next: SettingsTab) {
+    setTab(next);
+    window.history.replaceState(null, "", next === "general" ? "/settings" : `/settings?tab=${next}`);
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const next = TABS[(TABS.findIndex((entry) => entry.id === tab) + step + TABS.length) % TABS.length]!;
+    showTab(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  }
+
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <h1 className="m-0 text-display">Settings</h1>
+    <>
+      <h1 className="sr-only">Settings</h1>
+      <div
+        role="tablist"
+        aria-label="Settings"
+        onKeyDown={onTabKey}
+        className="sticky top-0 z-10 flex justify-center gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5"
+      >
+        {TABS.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            id={`tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => showTab(id)}
+            className={cn(
+              "relative flex w-21 flex-col items-center gap-1 rounded-md py-1.5 text-small",
+              tab === id ? "bg-fill text-accent" : "text-ink-2 hover:bg-fill",
+            )}
+          >
+            <Icon className="size-5" />
+            {label}
+            {attention[id] ? (
+              <span className="absolute top-1.5 right-6 size-2 rounded-full bg-danger">
+                <span className="sr-only">needs attention</span>
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
 
-      <Group title="gallery-dl">
-        <div className="flex items-start gap-2">
-          <TextField
-            label="gallery-dl path"
-            mono
-            className="flex-1"
-            value={draft.galleryDlPath}
-            error={errors.galleryDlPath}
-            hint={saved === "galleryDlPath" ? <Saved /> : "The standalone gallery-dl.exe."}
-            onChange={(event) => setDraft({ ...draft, galleryDlPath: event.target.value })}
-            onBlur={() => draft.galleryDlPath !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: draft.galleryDlPath })}
-          />
-          <Button variant="secondary" className="mt-[26px]" loading={checking} onClick={onCheck}>
-            Check
-          </Button>
-        </div>
-        {check ? <Notice tone={check.tone}>{check.text}</Notice> : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" loading={checkingUpdate} onClick={onCheckUpdate}>
-            Look for updates
-          </Button>
-          {update?.canUpdate ? (
-            <Button variant="primary" loading={updating} onClick={onUpdate}>
-              Update now
-            </Button>
-          ) : null}
-          {installed ? <span className="text-small text-ink-2">gallery-dl {installed}</span> : null}
-        </div>
-        {update ? <Notice tone={update.tone}>{update.text}</Notice> : null}
-        <div className="flex items-start gap-2">
-          <TextField
-            label="Media root"
-            mono
-            className="flex-1"
-            value={draft.mediaRoot}
-            error={errors.mediaRoot}
-            hint={saved === "mediaRoot" ? <Saved /> : "Account folders live here. Defaults to the app folder."}
-            onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
-            onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
-          />
-          {shell ? (
-            <Button variant="secondary" className="mt-[26px]" onClick={browseMediaRoot}>
-              Browse…
-            </Button>
-          ) : null}
-        </div>
-      </Group>
+      <div className="mx-auto w-full max-w-150 px-5 py-6 sm:px-6">
+        <Panel id="general" current={tab}>
+          <Group>
+            <Row label="Appearance" hint="System follows Windows.">
+              <Segmented
+                label="Theme"
+                size="sm"
+                value={preference}
+                onChange={(value) => choose(value as ThemePreference)}
+                options={[
+                  { value: "system", label: "System" },
+                  { value: "light", label: "Light" },
+                  { value: "dark", label: "Dark" },
+                ]}
+              />
+            </Row>
+            <InputRow
+              wide
+              label="Library folder"
+              value={draft.mediaRoot}
+              error={errors.mediaRoot}
+              hint={saved === "mediaRoot" ? <Saved /> : "Account folders live here."}
+              onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
+              onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
+            />
+            {shell ? (
+              <Row label="Pick the folder">
+                <Button onClick={browseMediaRoot}>Browse…</Button>
+              </Row>
+            ) : null}
+          </Group>
 
-      <Group title="Session">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Cookies from</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <Segmented
-              label="Cookies from"
-              size="sm"
-              value={settings.cookies.browser}
-              onChange={(browser) =>
-                save("cookies", { cookies: { ...settings.cookies, browser: browser as CookieBrowser } })
+          <Group title="Sign-in" foot="Sign in to a site in this browser first. gallery-dl reads its cookies on every run.">
+            <Row label="Cookies from" hint={saved === "cookies" ? <Saved /> : undefined}>
+              <Select<CookieBrowser>
+                label="Cookies from"
+                value={settings.cookies.browser}
+                onChange={(browser) => {
+                  setCookieCheck(null);
+                  void save("cookies", { cookies: { ...settings.cookies, browser } });
+                }}
+                options={[
+                  { value: "firefox", label: "Firefox" },
+                  { value: "chrome", label: "Chrome" },
+                  { value: "edge", label: "Edge" },
+                  { value: "none", label: "None" },
+                ]}
+              />
+            </Row>
+            <InputRow
+              wide
+              label="Browser profile"
+              placeholder="default"
+              value={draft.profile}
+              error={errors.cookies}
+              hint={saved === "profile" ? <Saved /> : "Leave empty for the default profile."}
+              onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
+              onBlur={() =>
+                draft.profile !== (settings.cookies.profile ?? "") &&
+                save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } })
               }
-              options={[
-                { value: "firefox", label: "Firefox" },
-                { value: "chrome", label: "Chrome" },
-                { value: "edge", label: "Edge" },
-                { value: "none", label: "None" },
-              ]}
             />
             {settings.cookies.browser === "none" ? null : (
-              <Button variant="secondary" loading={checkingCookies} onClick={onCheckCookies}>
-                Check cookies
-              </Button>
+              <Row label="x.com sign-in" hint={cookieMessage ?? undefined} hintTone="danger">
+                <Button loading={checkingCookies} onClick={onCheckCookies}>
+                  Check cookies
+                </Button>
+              </Row>
             )}
-          </div>
-          <span className="text-small text-ink-2">
-            {saved === "cookies" ? <Saved /> : "Sign in to the site in this browser first. gallery-dl reads its cookies on every run."}
-          </span>
-          {cookieMessage ? <Notice tone="warning">{cookieMessage}</Notice> : null}
-        </div>
-        <TextField
-          label="Browser profile"
-          mono
-          placeholder="default"
-          value={draft.profile}
-          error={errors.cookies}
-          hint={saved === "profile" ? <Saved /> : "Optional. Leave empty for the default profile."}
-          onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
-          onBlur={() =>
-            draft.profile !== (settings.cookies.profile ?? "") &&
-            save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } })
-          }
-        />
-      </Group>
+          </Group>
 
-      <Group title="Defaults for new runs">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Media</span>
-          <Segmented
-            label="Default media"
-            size="sm"
-            value={settings.defaultMedia}
-            onChange={(value) => save("defaultMedia", { defaultMedia: value as Media })}
-            options={[
-              { value: "images", label: "Images" },
-              { value: "videos", label: "Videos" },
-              { value: "all", label: "All" },
-            ]}
-          />
-          {saved === "defaultMedia" ? <span className="text-small"><Saved /></span> : null}
-        </div>
-      </Group>
+          {shell ? (
+            <Group title="Window">
+              <Switch
+                className="min-h-11.5 px-3.5 py-2"
+                label="Keep grabberX in the tray when the window closes"
+                checked={settings.closeToTray}
+                onChange={(next) => void save("closeToTray", { closeToTray: next })}
+                hint={
+                  saved === "closeToTray" ? (
+                    <Saved />
+                  ) : (
+                    errors.closeToTray ??
+                    (settings.closeToTray
+                      ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
+                      : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
+                  )
+                }
+              />
+            </Group>
+          ) : null}
 
-      <Group title="Runs">
-        <TextField
-          label="History retention (runs)"
-          type="number"
-          min={10}
-          max={2000}
-          value={draft.historyRetention}
-          error={errors.historyRetention}
-          hint={saved === "historyRetention" ? <Saved /> : "Older run records and logs are deleted. Downloaded files are never touched."}
-          onChange={(event) => setDraft({ ...draft, historyRetention: event.target.value })}
-          onBlur={() =>
-            Number(draft.historyRetention) !== settings.historyRetention &&
-            save("historyRetention", { historyRetention: Number(draft.historyRetention) })
-          }
-        />
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Runs at the same time</span>
-          <Segmented
-            label="Runs at the same time"
-            size="sm"
-            value={String(settings.concurrency)}
-            onChange={(value) => save("concurrency", { concurrency: Number(value) })}
-            options={["1", "2", "3"]}
-          />
-          <span className="text-small text-ink-2">
-            {saved === "concurrency" ? (
-              <Saved />
+          <Group
+            title="About"
+            foot="gallery-dl is a separate program by Mike Fährmann, licensed GPL-2.0 (github.com/mikf/gallery-dl). grabberX runs it for you and does not change it."
+          >
+            {shell ? (
+              <AppUpdate shell={shell} version={appVersion} />
             ) : (
-              "Runs share one X session and one rate limit, so more at once mostly means more waiting. Never two runs on the same account."
+              <Row label="grabberX">
+                <span className="text-ink-2">Version {appVersion}</span>
+              </Row>
             )}
-          </span>
-        </div>
-      </Group>
+            {shell ? (
+              <Row label="Logs">
+                <Button onClick={() => void shell.openLogs()}>Open the logs folder</Button>
+              </Row>
+            ) : null}
+          </Group>
+        </Panel>
 
-      <AutomaticUpdatesForm initial={settings} />
+        <Panel id="downloads" current={tab}>
+          <Group title="New downloads">
+            <Row label="Media" hint={saved === "defaultMedia" ? <Saved /> : undefined}>
+              <Segmented
+                label="Default media"
+                size="sm"
+                value={settings.defaultMedia}
+                onChange={(value) => save("defaultMedia", { defaultMedia: value as Media })}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "images", label: "Photos" },
+                  { value: "videos", label: "Videos" },
+                ]}
+              />
+            </Row>
+            <Row
+              label="Runs at the same time"
+              hint={
+                saved === "concurrency" ? (
+                  <Saved />
+                ) : (
+                  "Runs share one X session and one rate limit, so more at once mostly means more waiting."
+                )
+              }
+            >
+              <Segmented
+                label="Runs at the same time"
+                size="sm"
+                value={String(settings.concurrency)}
+                onChange={(value) => save("concurrency", { concurrency: Number(value) })}
+                options={["1", "2", "3"]}
+              />
+            </Row>
+            <InputRow
+              label="History retention (runs)"
+              type="number"
+              min={10}
+              max={2000}
+              value={draft.historyRetention}
+              error={errors.historyRetention}
+              hint={saved === "historyRetention" ? <Saved /> : "Older records and logs are deleted. Files are never touched."}
+              onChange={(event) => setDraft({ ...draft, historyRetention: event.target.value })}
+              onBlur={() =>
+                Number(draft.historyRetention) !== settings.historyRetention &&
+                save("historyRetention", { historyRetention: Number(draft.historyRetention) })
+              }
+            />
+          </Group>
 
-      {mobileSlot}
+          <AutomaticUpdatesForm initial={settings} />
 
-      {offlineSlot}
-
-      <Group title="Appearance">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-label">Theme</span>
-          <Segmented
-            label="Theme"
-            size="sm"
-            value={preference}
-            onChange={(value) => choose(value as ThemePreference)}
-            options={[
-              { value: "system", label: "System" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-          />
-          <span className="text-small text-ink-2">
-            System follows Windows. The moon or sun in the top bar switches between light and dark.
-          </span>
-        </div>
-      </Group>
-
-      {shell ? (
-        <Group title="Desktop app">
-          <Switch
-            label="Keep grabberX in the tray when the window closes"
-            checked={settings.closeToTray}
-            onChange={(next) => void save("closeToTray", { closeToTray: next })}
-            hint={
-              saved === "closeToTray" ? (
-                <Saved />
-              ) : (
-                errors.closeToTray ??
-                (settings.closeToTray
-                  ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
-                  : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
-              )
-            }
-          />
-        </Group>
-      ) : null}
-
-      <Group title="About">
-        <p className="m-0 text-label">grabberX {appVersion}</p>
-        {shell ? <AppUpdate shell={shell} /> : null}
-        {shell ? (
-          <div>
-            <Button variant="secondary" onClick={() => void shell.openLogs()}>
-              Open the logs folder
-            </Button>
+          <div className="flex flex-col gap-2">
+            <Group title="gallery-dl">
+              <InputRow
+                wide
+                label="gallery-dl path"
+                value={draft.galleryDlPath}
+                error={errors.galleryDlPath}
+                hint={saved === "galleryDlPath" ? <Saved /> : "The standalone gallery-dl.exe."}
+                onChange={(event) => setDraft({ ...draft, galleryDlPath: event.target.value })}
+                onBlur={() => draft.galleryDlPath !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: draft.galleryDlPath })}
+              />
+              <Row label="Version" hint={installed ? `gallery-dl ${installed}` : missing ? "Not found at this path." : undefined}>
+                <Button loading={checking} onClick={onCheck}>
+                  Check
+                </Button>
+                <Button loading={checkingUpdate} onClick={onCheckUpdate}>
+                  Look for updates
+                </Button>
+                {update?.canUpdate ? (
+                  <Button variant="primary" loading={updating} onClick={onUpdate}>
+                    Update now
+                  </Button>
+                ) : null}
+              </Row>
+            </Group>
+            {check ? <Notice tone={check.tone}>{check.text}</Notice> : null}
+            {update ? <Notice tone={update.tone}>{update.text}</Notice> : null}
           </div>
-        ) : null}
-        <span className="text-small text-ink-2">
-          gallery-dl is a separate program by Mike Fährmann, licensed GPL-2.0 (github.com/mikf/gallery-dl).
-          grabberX runs it for you and does not change it.
-        </span>
-      </Group>
-    </div>
+        </Panel>
+
+        <Panel id="phones" current={tab}>
+          {mobileSlot}
+        </Panel>
+
+        <Panel id="offline" current={tab}>
+          {offlineSlot}
+        </Panel>
+      </div>
+    </>
   );
 }

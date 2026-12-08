@@ -4,35 +4,72 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import type { KeyboardEvent } from "react";
 import { accountHint, checkCookies, runAgain, startRun } from "@/app/actions";
-import { CommandPanel } from "@/components/command-panel";
-import { RunForm } from "@/components/run-form";
-import { RunPanel } from "@/components/run-panel";
+import type { LibraryRow } from "@/app/library/library-data";
+import { AccountField } from "@/components/download/account-field";
+import { DisclosureRow } from "@/components/download/disclosure-row";
+import { DownloadOptions } from "@/components/download/download-options";
+import { RecentAccounts } from "@/components/download/recent-accounts";
+import { RunView } from "@/components/download/run-view";
+import { useLibraryAccounts } from "@/components/download/use-library-accounts";
+import type { LibraryAccount } from "@/components/download/use-library-accounts";
+import { Button } from "@/components/ui/button";
+import { CommandBlock } from "@/components/ui/command-block";
+import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
-import { Status } from "@/components/ui/status";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { useRunStream } from "@/components/use-run-stream";
 import { isTerminalStatus } from "@/components/run-stream-reducer";
 import { buildCommand, formatCommand, parallelBlock, workerCount } from "@/lib/command";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
-import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
+import { changedAdvancedKeys, DATE_OPTIONS, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
-import { formatCount } from "@/lib/format";
+import { formatBytes, formatCount, formatRelative } from "@/lib/format";
 import { isActiveStatus } from "@/lib/run-copy";
 import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@/lib/sites";
 import { createDefaultSpec } from "@/lib/spec";
-import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
+import type { AccountHint, Advanced, JobSpec, Layout, Media, Settings, SiteId } from "@/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
 import type { TaskSummary } from "@/lib/task-list";
 
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
 
+const MEDIA_OPTIONS: Array<{ value: Media; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "images", label: "Photos" },
+  { value: "videos", label: "Videos" },
+];
+
+function ordinal(count: number): string {
+  return count === 2 ? "second" : count === 3 ? "third" : `${count}th`;
+}
+
+function hintText(hint: AccountHint, now: number): string | null {
+  switch (hint.kind) {
+    case "exists": {
+      const size = hint.bytes === undefined ? "" : `, ${formatBytes(hint.bytes)}`;
+      const lastRun = hint.lastRunAt ? `, last run ${formatRelative(hint.lastRunAt, new Date(now))}` : "";
+      return `✓ On disk · ${formatCount(hint.files)} ${hint.files === 1 ? "file" : "files"}${size}${lastRun}`;
+    }
+    case "new":
+      return `New account · will create ${hint.folder}/`;
+    case "active":
+      return "A run for this account is in progress.";
+    default:
+      return null;
+  }
+}
+
 interface RunScreenProps {
   settings: Settings;
   galleryDlFound: boolean;
   initialRunId: string | null;
-  /** Prefills the account field, e.g. from the Library's "Use as new run". */
+  /** Prefills the account field, e.g. from the Library's "Download with options". */
   initialAccount: string;
+  rows: LibraryRow[];
+  now: number;
 }
 
 export function RunScreen({
@@ -40,6 +77,8 @@ export function RunScreen({
   galleryDlFound,
   initialRunId,
   initialAccount,
+  rows,
+  now,
 }: RunScreenProps) {
   const [spec, setSpec] = useState<JobSpec>(() => createDefaultSpec(settings));
   const [accountInput, setAccountInput] = useState(initialAccount);
@@ -49,6 +88,10 @@ export function RunScreen({
   const [remote, setRemote] = useState<{ key: string; hint: AccountHint } | null>(null);
   const [hintNonce, setHintNonce] = useState(0);
   const [runId, setRunId] = useState<string | null>(initialRunId);
+  // A link that prefills the form wants the form, even while something else is downloading.
+  const [showRun, setShowRun] = useState(initialRunId !== null && !initialAccount);
+  const [moved, setMoved] = useState(false);
+  const accounts = useLibraryAccounts(rows);
   const [queuedAhead, setQueuedAhead] = useState<number | null>(null);
   const [pending, setPending] = useState<"preview" | "download" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +161,7 @@ export function RunScreen({
   if (!galleryDlFound) reason = "gallery-dl not found, check Settings";
   else if (!accountInput.trim()) reason = "Enter an account first";
   else if (accountError) reason = "Fix the account first";
-  else if (hint?.kind === "reserved") reason = "Choose a different folder name in Advanced → Folder name";
+  else if (hint?.kind === "reserved") reason = "Choose a different folder name in Options → Folder name";
   else if (folderError) reason = "Fix the folder name first";
   else if (dateError) reason = dateError;
 
@@ -213,6 +256,7 @@ export function RunScreen({
       if (result.ok) {
         setRunId(result.data.runId);
         setQueuedAhead(result.data.position);
+        show(true);
         notifyRunsChanged();
       } else {
         setError(result.error);
@@ -228,6 +272,7 @@ export function RunScreen({
       if (result.ok) {
         setRunId(result.data.runId);
         setQueuedAhead(result.data.position);
+        show(true);
         notifyRunsChanged();
       } else {
         setError(result.error);
@@ -235,23 +280,33 @@ export function RunScreen({
     });
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !showRun) {
       event.preventDefault();
       submit(false);
     }
   }
 
-  const barSummary =
-    run && isActiveStatus(run.status) ? (
-      <>
-        <Status state={run.status}>
-          {" · "}
-          {folderNameFor(run.spec)}
-        </Status>
-        <span className="text-small text-ink-2">{formatCount(stream.counts.saved)} saved</span>
-      </>
-    ) : null;
+  function show(next: boolean) {
+    setShowRun(next);
+    setMoved(true);
+    window.scrollTo({ top: 0 });
+  }
+
+  function onNew() {
+    setAccountInput("");
+    setFolderOverride("");
+    setCaughtUpChoice(null);
+    setError(null);
+    setCookieCheck(null);
+    show(false);
+  }
+
+  function onPick(picked: LibraryAccount) {
+    patchSpec({ site: picked.site ?? spec.site });
+    setAccountInput(picked.folder);
+    setFolderOverride("");
+  }
 
   const cookieMessage = cookieCheck
     ? cookieNotice(cookieCheck, {
@@ -259,15 +314,35 @@ export function RunScreen({
         site: cookieSiteLabel(spec.site),
       })
     : null;
+  const cookieWarning = cookieMessage ? (
+    <Notice
+      tone="warning"
+      action={
+        cookieCheck === "unreadable" ? (
+          <Link href="/settings" className="font-medium text-accent hover:underline">
+            Open Settings
+          </Link>
+        ) : undefined
+      }
+    >
+      {cookieMessage}
+    </Notice>
+  ) : undefined;
+
+  const workers = workerCount(previewSpec);
+  const hintLine = hint ? hintText(hint, now) : null;
+  const background = run && run.id === runId && isActiveStatus(run.status) ? run : null;
+  // An empty form needs no explanation: the field itself says what is missing.
+  const blockedBy = reason && accountInput.trim() ? reason : !galleryDlFound ? reason : null;
 
   return (
-    <main onKeyDown={onKeyDown} className="pt-6 pb-40 lg:pb-10">
+    <main onKeyDown={onKeyDown} className="px-5 pt-14 pb-12 sm:px-8">
       {!galleryDlFound ? (
         <Notice
           tone="danger"
-          className="mb-6"
+          className="mx-auto mb-8 w-full max-w-150"
           action={
-            <Link href="/settings" className="font-medium underline underline-offset-2">
+            <Link href="/settings?tab=downloads" className="font-medium text-accent hover:underline">
               Set the path
             </Link>
           }
@@ -276,75 +351,146 @@ export function RunScreen({
         </Notice>
       ) : null}
 
-      <h1 className="m-0 text-display">New run</h1>
-
-      <div className="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <RunForm
-          spec={spec}
-          accountInput={accountInput}
-          accountError={accountError}
-          hint={hint}
-          onSite={(next: SiteId) => patchSpec({ site: next })}
-          onAccountInput={onAccountInput}
-          onMedia={(media) => patchSpec({ media })}
-          datePreset={datePreset}
-          dateError={dateError}
-          onDatePreset={onDatePreset}
-          onDates={(dates) => patchSpec(dates)}
-          onAdvanced={(patch: Partial<Advanced>) =>
-            patchSpec({ advanced: { ...spec.advanced, ...patch } })
-          }
-          cookiesDefault={settings.cookies}
-          folderOverride={folderOverride}
-          folderError={folderError}
-          onFolderChange={setFolderOverride}
-          caughtUp={caughtUp}
-          caughtUpChanged={caughtUp !== defaultCaughtUp}
-          onCaughtUpChange={setCaughtUpChoice}
-          onCaughtUpReset={() => setCaughtUpChoice(null)}
-          advancedChanged={advancedChanged}
-          parallelBlock={parallelReason}
-        />
-
-        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6 lg:self-start">
-          <CommandPanel
-            steps={steps}
-            workers={workerCount(previewSpec)}
-            reason={reason}
-            downloadLabel={accountHasActiveRun ? "Queue" : "Download"}
-            pending={pending}
-            error={error}
+      {showRun && runId ? (
+        <div key={runId} className={moved ? "motion-fade-in" : undefined}>
+          <RunView
+            runId={runId}
+            stream={stream}
+            accounts={accounts}
+            galleryDlPath={settings.galleryDlPath}
             queuedNote={queuedNote}
-            notice={
-              cookieMessage ? (
-                <Notice
-                  tone="warning"
-                  action={
-                    cookieCheck === "unreadable" ? (
-                      <Link href="/settings" className="font-medium underline underline-offset-2">
-                        Open Settings
-                      </Link>
-                    ) : undefined
-                  }
-                >
-                  {cookieMessage}
-                </Notice>
-              ) : undefined
-            }
-            barSummary={barSummary}
-            onPreview={() => submit(true)}
-            onDownload={() => submit(false)}
+            error={error}
+            notice={cookieWarning}
+            runAgainPending={runAgainPending}
+            onRunAgain={onRunAgain}
+            onNew={onNew}
           />
-          <div id="run-panel" className="scroll-mt-6 rounded-lg border border-line-strong p-4">
-            <RunPanel
-              stream={stream}
-              galleryDlPath={settings.galleryDlPath}
-              onRunAgain={onRunAgain}
-              runAgainPending={runAgainPending}
+        </div>
+      ) : (
+        <div className={moved ? "motion-fade-in" : undefined}>
+          <div className="mx-auto flex w-full max-w-150 flex-col">
+            <h1 className="m-0 mb-6 text-center text-display text-balance">Download from an account</h1>
+
+            <AccountField
+              site={spec.site}
+              value={accountInput}
+              accounts={accounts}
+              error={accountError ?? (hint?.kind === "reserved" ? `"${hint.folder}" is a folder the app uses. Set another name under Options.` : undefined)}
+              hint={
+                hintLine ? (
+                  <>
+                    {hintLine}
+                    {accountHasActiveRun ? (
+                      <>
+                        {" "}
+                        <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
+                          View run
+                        </button>
+                      </>
+                    ) : null}
+                  </>
+                ) : undefined
+              }
+              onSite={(next: SiteId) => patchSpec({ site: next })}
+              onInput={onAccountInput}
+              onPick={onPick}
             />
+
+            <Group className="mt-4">
+              <Row label="Media">
+                <Segmented
+                  label="Media"
+                  value={spec.media}
+                  onChange={(media) => patchSpec({ media: media as Media })}
+                  options={MEDIA_OPTIONS}
+                />
+              </Row>
+              <Row label="Posted" hint={dateError} hintTone="danger">
+                <Select label="Posted" value={datePreset} onChange={onDatePreset} options={DATE_OPTIONS} />
+              </Row>
+              {datePreset === "custom" ? (
+                <Row label="Between">
+                  {(["dateFrom", "dateTo"] as const).map((key) => (
+                    <input
+                      key={key}
+                      type="date"
+                      aria-label={key === "dateFrom" ? "From" : "To"}
+                      value={spec[key] ?? ""}
+                      onChange={(event) => patchSpec({ [key]: event.target.value || undefined })}
+                      className="h-control-sm min-w-0 rounded-sm border border-line-strong bg-surface px-2 text-ink"
+                    />
+                  ))}
+                </Row>
+              ) : null}
+              <DisclosureRow label="Options" summary={advancedChanged > 0 ? `${advancedChanged} changed` : "Defaults"}>
+                <DownloadOptions
+                  advanced={spec.advanced}
+                  onChange={(patch: Partial<Advanced>) => patchSpec({ advanced: { ...spec.advanced, ...patch } })}
+                  cookiesDefault={settings.cookies}
+                  supportsSize={site.supportsSize}
+                  isX={spec.site === "x"}
+                  parallelBlock={parallelReason}
+                  folder={folderOverride}
+                  folderError={folderError}
+                  onFolderChange={setFolderOverride}
+                  caughtUp={caughtUp}
+                  caughtUpChanged={caughtUp !== defaultCaughtUp}
+                  onCaughtUpChange={setCaughtUpChoice}
+                  onCaughtUpReset={() => setCaughtUpChoice(null)}
+                />
+              </DisclosureRow>
+              <DisclosureRow label="Terminal command" summary="">
+                <div className="p-3">
+                  {steps.length === 1 ? (
+                    <CommandBlock label="gallery-dl command" command={steps[0]!.command} />
+                  ) : (
+                    <CommandBlock steps={steps} />
+                  )}
+                  {workers > 1 ? (
+                    <p className="mt-2 mb-0 text-small text-ink-2">
+                      Runs as {workers} processes at once. Each adds <code className="font-mono text-code">--range i::{workers}</code>{" "}
+                      to take every {ordinal(workers)} file, and keeps its unfinished files in its own folder.
+                    </p>
+                  ) : null}
+                </div>
+              </DisclosureRow>
+            </Group>
+
+            <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+              <Button size="lg" disabled={reason !== null || pending !== null} loading={pending === "preview"} onClick={() => submit(true)}>
+                Preview files
+              </Button>
+              <Button
+                size="lg"
+                variant="primary"
+                title="Ctrl+Enter"
+                disabled={reason !== null || pending !== null}
+                loading={pending === "download"}
+                onClick={() => submit(false)}
+              >
+                {accountHasActiveRun ? "Queue" : "Download"}
+              </Button>
+            </div>
+            {blockedBy ? <p className="mt-2.5 mb-0 text-center text-small text-ink-2">{blockedBy}</p> : null}
+            {error ? (
+              <Notice tone="danger" className="mx-auto mt-3">
+                {error}
+              </Notice>
+            ) : null}
+            {cookieWarning ? <div className="mx-auto mt-3">{cookieWarning}</div> : null}
+            {background ? (
+              <p className="mt-4 mb-0 text-center text-small text-ink-2">
+                {background.status === "queued" ? "Queued: " : "Downloading "}
+                {folderNameFor(background.spec)}, {formatCount(stream.counts.saved)} saved.{" "}
+                <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
+                  Show progress
+                </button>
+              </p>
+            ) : null}
           </div>
-        </aside>
-      </div>
+          <RecentAccounts accounts={accounts} now={now} onPick={onPick} />
+        </div>
+      )}
     </main>
   );
 }

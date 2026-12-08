@@ -2,15 +2,16 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import Link from "next/link";
 import { AlbumEnter } from "@/components/gallery/album-transition";
-import { Breadcrumb } from "@/components/gallery/breadcrumb";
 import { Gallery } from "@/components/gallery/gallery";
-import { LiveRefresh } from "@/components/live-refresh";
+import { BackIcon } from "@/components/icons";
+import { AutoSync } from "@/components/auto-sync";
 import { formatBytes, formatCount, formatRelative } from "@/lib/format";
 import { siteDef } from "@/lib/sites";
 import { enrichLibraryEntry } from "@/lib/update-spec";
 import { knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { MediaPathError, resolveMediaPath } from "@/server/media";
+import { pageVersion } from "@/server/page-version";
 import { runQueue } from "@/server/run-queue";
 import { requireSetup } from "@/server/setup";
 import { getSettings, listRuns } from "@/server/store";
@@ -29,7 +30,7 @@ async function loadAccount(account: string) {
   const settings = await getSettings();
   const { full } = await resolveMediaPath(settings.mediaRoot, account, "");
   const [items, marks, runs, archive] = await Promise.all([
-    // The page refreshes every two seconds during a run; re-reading a big account that often is too much.
+    // The page refreshes as a run adds files; the walk decides how often a big account is read again.
     listAccountMedia(account, true),
     getAccountMarks(account),
     listRuns(Number.MAX_SAFE_INTEGER),
@@ -52,6 +53,8 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
   const account = decodeURIComponent(rawAccount);
   const file = first(query.file);
 
+  // Taken before the files are read: anything that changes while they load shows up as a newer version.
+  const version = await pageVersion(`account:${account}`);
   let data: Awaited<ReturnType<typeof loadAccount>> | null = null;
   let problem = "";
   try {
@@ -68,29 +71,30 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
 
   return (
     <main>
-      <LiveRefresh active={activeRun !== undefined} />
+      <AutoSync scope={`account:${account}`} version={version} />
       <AlbumEnter account={account}>
-        <div className="flex flex-col gap-2 px-4 pt-5 pb-4 sm:px-6">
-          <Breadcrumb
-            items={[
-              { label: "Library", href: "/library" },
-              { label: account, href: `/library/${encodeURIComponent(account)}` },
-            ]}
-          />
+        <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="m-0 min-w-0 font-mono text-display font-normal break-all">{account}</h1>
+            <nav aria-label="Breadcrumb">
+              <Link href="/library" className="flex h-control items-center gap-0.5 text-accent hover:underline">
+                <BackIcon strokeWidth={2.25} className="size-3.5" />
+                Library
+              </Link>
+            </nav>
             {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}
           </div>
-          {data ? (
-            <p className="m-0 flex flex-wrap gap-x-4 text-small text-ink-2 tabular-nums">
-              {data.site ? <span>{siteDef(data.site).label}</span> : null}
-              <span>
-                {formatCount(data.items.length)} {data.items.length === 1 ? "file" : "files"}
-              </span>
-              <span>{formatBytes(bytes)}</span>
-              {updated ? <span>Updated {updated}</span> : null}
-            </p>
-          ) : null}
+          <div>
+            <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
+            {data ? (
+              <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-ink-2 tabular-nums">
+                <span>
+                  {formatCount(data.items.length)} {data.items.length === 1 ? "file" : "files"}, {formatBytes(bytes)}
+                </span>
+                {data.site ? <span>{siteDef(data.site).label}</span> : null}
+                {updated ? <span>Updated {updated}</span> : null}
+              </p>
+            ) : null}
+          </div>
         </div>
         {data ? (
           <Gallery
@@ -105,9 +109,9 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
             maxZipBytes={ZIP_MAX_BYTES}
           />
         ) : (
-          <p className="px-4 text-body text-ink-2 sm:px-6">
+          <p className="px-5 text-body text-ink-2 sm:px-7">
             {problem}{" "}
-            <Link href="/library" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
+            <Link href="/library" className="text-accent hover:underline">
               Back to the library
             </Link>
           </p>

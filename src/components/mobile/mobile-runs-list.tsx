@@ -143,7 +143,7 @@ export function MobilePermissionNotice({ loaded, canDownload }: { loaded: boolea
   if (!loaded || canDownload) return null;
   return (
     <Notice tone="info" title="Downloads are off for this phone">
-      Open grabberX on the PC, go to Settings → Mobile gallery, and turn on &ldquo;Can start downloads&rdquo; for this
+      Open grabberX on the PC, go to Settings → Phones, and turn on &ldquo;Can start downloads&rdquo; for this
       phone.
     </Notice>
   );
@@ -172,15 +172,15 @@ export function MobileRunsList({
   }
 
   return (
-    <section className="flex flex-col gap-3 border-t border-line pt-6" aria-labelledby="mobile-runs-heading">
-      <h2 id="mobile-runs-heading" className="m-0 text-title">
+    <section className="flex flex-col gap-1.5" aria-labelledby="mobile-runs-heading">
+      <h2 id="mobile-runs-heading" className="m-0 px-3.5 text-label font-semibold">
         Runs
       </h2>
       {stopError ? <Notice tone="danger">{stopError}</Notice> : null}
       {runs.length === 0 ? (
         <p className="m-0 text-body text-ink-2">{emptyText}</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col divide-y divide-line border-y border-line p-0">
+        <ul className="m-0 list-none rounded-lg bg-sunken px-3.5 py-0 [&>*+*]:border-t [&>*+*]:border-line">
           {runs.map((run) => {
             const active = isActiveStatus(run.status);
             const canStopRun = run.remote && canDownload && active && run.status !== "stopping";
@@ -195,7 +195,7 @@ export function MobileRunsList({
               <li key={run.id} className="flex flex-col gap-3 py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="font-mono text-code text-ink">@{run.account}</span>
+                    <span className="font-medium break-all">@{run.account}</span>
                     <span className="text-small text-ink-2">{detailParts.join(" · ")}</span>
                   </div>
                   <Status state={run.status} />
@@ -233,7 +233,7 @@ export function MobileRunsList({
                     {run.status === "done" ? (
                       <Link
                         href={albumHref(run.account)}
-                        className="inline-flex min-h-11 items-center text-label text-ink underline decoration-line-strong underline-offset-4 hover:text-ink-2"
+                        className="inline-flex min-h-11 items-center text-label text-accent active:opacity-50"
                       >
                         Open in library
                       </Link>

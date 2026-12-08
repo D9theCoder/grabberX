@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LibraryEnter } from "@/components/gallery/album-transition";
-import { GearIcon, MoreIcon, OfflineIcon } from "@/components/icons";
+import { CloudDownIcon, MoreIcon, SlidersIcon } from "@/components/icons";
 import { phoneAct, usePhoneAccess } from "@/components/mobile/phone/use-phone-access";
 import { Notice } from "@/components/ui/notice";
 import { formatCount } from "@/lib/format";
@@ -18,12 +18,10 @@ import {
   useLibrarySort,
 } from "@/components/mobile/phone/account-cards";
 import type { PhoneAccountCard } from "@/components/mobile/phone/account-cards";
-import { PHONE_HEADER } from "@/components/mobile/phone/account-screen";
+import { HEADER_BUTTON, PHONE_HEADER } from "@/components/mobile/phone/account-screen";
 import { PC_MEDIA } from "@/components/mobile/phone/media";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
-
-const HEADER_BUTTON = "inline-flex size-11 items-center justify-center rounded-md";
 
 export function LibraryScreen({ cards, failed, now }: { cards: PhoneAccountCard[]; failed: boolean; now: number }) {
   const [sort, setSort] = useLibrarySort();
@@ -60,13 +58,13 @@ export function LibraryScreen({ cards, failed, now }: { cards: PhoneAccountCard[
     <main className={TAB_BAR_SPACE}>
       <div className={`${PHONE_HEADER} justify-end`}>
         <Link href="/m/settings" aria-label="Settings" className={HEADER_BUTTON}>
-          <GearIcon className="size-6" />
+          <SlidersIcon className="size-6" />
         </Link>
         <button type="button" aria-label="Offline on this phone" onClick={() => setSheet(true)} className={HEADER_BUTTON}>
-          <OfflineIcon className="size-6" />
+          <CloudDownIcon className="size-6" />
         </button>
         <button type="button" aria-label="Library options" onClick={() => setMenu(true)} className={HEADER_BUTTON}>
-          <MoreIcon className="size-6" strokeWidth={3} />
+          <MoreIcon className="size-6" strokeWidth={2.5} />
         </button>
       </div>
       <LibraryEnter className="px-4 pb-5">

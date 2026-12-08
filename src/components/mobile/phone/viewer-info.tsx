@@ -29,7 +29,7 @@ export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width:
       </p>
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-small">
         <dt className="text-ink-2">Account</dt>
-        <dd className="m-0 font-mono break-all">{file.account}</dd>
+        <dd className="m-0 break-all">{file.account}</dd>
         <dt className="text-ink-2">Post</dt>
         <dd className="m-0 tabular-nums">
           {file.part + 1} of {file.parts} {file.parts === 1 ? "file" : "files"}
@@ -52,7 +52,7 @@ export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width:
           href={url}
           target="_blank"
           rel="noreferrer noopener"
-          className="inline-flex min-h-11 items-center gap-1 self-start text-body font-semibold underline underline-offset-4"
+          className="inline-flex min-h-11 items-center gap-1 self-start text-body text-accent transition-opacity duration-120 active:opacity-50"
         >
           Open the post
           <ExternalIcon className="size-4" />

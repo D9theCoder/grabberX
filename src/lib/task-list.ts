@@ -2,7 +2,7 @@ import { folderNameFor } from "@/lib/sites";
 import { formatSpeed, progressFraction } from "@/lib/progress";
 import type { Run, RunStatus, SiteId, Step } from "@/lib/spec";
 
-/** One active run as the top-bar task list shows it. */
+/** One active run as the sidebar's task list shows it. */
 export interface TaskSummary {
   id: string;
   folder: string;

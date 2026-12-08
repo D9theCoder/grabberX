@@ -97,6 +97,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
 
   return (
     <MediaGrid
+      viewKey={`${filter}:${sort}`}
       sections={sections}
       dimensions={dimensions}
       durations={durations}
@@ -185,7 +186,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             <button
               type="button"
               onClick={markSeen}
-              className="ml-auto flex-none rounded-sm text-small underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+              className="ml-auto flex-none rounded-sm text-small text-accent hover:underline"
             >
               Mark all seen
             </button>

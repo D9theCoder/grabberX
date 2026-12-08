@@ -2,21 +2,37 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** primary: once per view (Download). secondary: the alternative. ghost: low weight. danger: Stop / Cancel. */
-  variant?: "primary" | "secondary" | "ghost" | "danger";
-  size?: "md" | "sm";
+  /** primary: once per view. secondary: the alternative. plain: a link-like action. ghost: low weight. danger: Stop / Remove. */
+  variant?: "primary" | "secondary" | "plain" | "ghost" | "danger";
+  /** lg is the main action of a page that has little else on it. */
+  size?: "lg" | "md" | "sm";
   /** Shows a spinner before the label and disables the button; width stays the same. */
   loading?: boolean;
 }
 
-// Each variant owns its border color: mixing `border-transparent` into the base let it win over
-// `border-line-strong` at runtime, leaving secondary buttons with no visible edge.
 const VARIANTS = {
-  primary: "border-transparent bg-ink text-on-ink hover:bg-ink-hover",
-  secondary: "border-line-strong bg-surface text-ink hover:border-ink-2",
-  ghost: "border-transparent bg-transparent text-ink hover:bg-sunken",
-  danger: "border-transparent bg-transparent text-danger hover:bg-sunken",
+  primary: "bg-primary text-on-primary hover:brightness-108",
+  secondary: "bg-fill text-ink hover:bg-fill-2",
+  plain: "bg-transparent text-accent hover:bg-fill",
+  ghost: "bg-transparent text-ink hover:bg-fill",
+  danger: "bg-transparent text-danger hover:bg-fill",
 } as const;
+
+const SIZES = {
+  lg: "h-10 min-w-37.5 rounded-[10px] px-6 text-[15px]",
+  md: "h-control rounded-md px-3.5 text-label",
+  sm: "h-control-sm rounded-sm px-2.5 text-small",
+} as const;
+
+export function buttonClass(variant: keyof typeof VARIANTS = "secondary", size: keyof typeof SIZES = "md"): string {
+  return cn(
+    "inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap select-none",
+    "transition-[scale,background-color,filter,opacity] duration-140 ease-out active:scale-[0.97]",
+    "[&_svg]:size-3.5 [&_svg]:flex-none",
+    SIZES[size],
+    VARIANTS[variant],
+  );
+}
 
 export function Button({
   variant = "secondary",
@@ -35,23 +51,10 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex items-center justify-center gap-2 border font-medium whitespace-nowrap",
-        "transition-colors duration-120 active:translate-y-px",
-        size === "sm"
-          ? "h-8 rounded-sm px-3 text-small"
-          : "h-10 rounded-md px-4 text-label",
-        VARIANTS[variant],
+        buttonClass(variant, size),
         loading
-          ? cn("disabled:cursor-progress", variant === "primary" && "disabled:bg-ink-hover disabled:text-on-ink")
-          : cn(
-              "disabled:cursor-not-allowed disabled:border-transparent disabled:active:translate-y-0",
-              // A disabled primary keeps its ink fill, just washed out: grey on grey made Download
-              // look like it had vanished, and its label must stay readable (A6).
-              variant === "primary"
-                ? "disabled:bg-ink/15 disabled:text-ink"
-                : "disabled:bg-sunken disabled:text-ink-3",
-            ),
-        "[&_svg]:size-3.5 [&_svg]:flex-none",
+          ? "disabled:cursor-progress"
+          : "disabled:cursor-not-allowed disabled:opacity-40 disabled:brightness-100 disabled:active:scale-100",
         className,
       )}
     >

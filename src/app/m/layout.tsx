@@ -22,15 +22,16 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1c1e" },
   ],
 };
 
 export default function MobileLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-dvh pb-[env(safe-area-inset-bottom)]">
+    <div data-surface="phone" className="min-h-dvh pb-[env(safe-area-inset-bottom)]">
       <MobilePwa />
       {children}
     </div>

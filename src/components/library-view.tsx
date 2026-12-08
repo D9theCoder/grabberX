@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
+import { SearchIcon } from "@/components/icons";
+import { RenameDialog } from "@/components/library/rename-dialog";
+import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { newFilesLabel, staleResults } from "@/lib/update-check";
@@ -13,7 +17,8 @@ import type { LibraryMessage } from "@/components/library-table";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { formatCount } from "@/lib/format";
+import { Select } from "@/components/ui/select";
+import { formatBytes, formatCount } from "@/lib/format";
 import type { AccountCard } from "@/lib/gallery";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAllMessage } from "@/lib/update-messages";
@@ -67,14 +72,36 @@ function compare(sort: SortKey, cards: Record<string, AccountCard | null>) {
   };
 }
 
+/** "/" focuses the search field from anywhere that isn't already taking text. */
+function useSlashToSearch() {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as Element | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) return;
+      event.preventDefault();
+      ref.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  return ref;
+}
+
 export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) {
   const cards = useAccountCards(rows);
-  // Null until the saved choice is read after mount, so a remembered table never flashes covers first.
+  const router = useRouter();
+  // Null until the saved choice is read after mount, so a remembered list never flashes covers first.
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
+  const [query, setQuery] = useState("");
+  const [dismissed, setDismissed] = useState(false);
   const [, startTransition] = useTransition();
   const check = useUpdateCheck(rows);
+  const actions = useAccountActions({ busy, onBusy: setBusy, onMessage: setMessage });
+  const search = useSlashToSearch();
 
   useEffect(() => setPrefs(readPrefs()), []);
 
@@ -105,88 +132,120 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
     });
   }
 
+  function startCheck() {
+    setDismissed(false);
+    setMessage(null);
+    void check.start().catch(() => setMessage({ tone: "danger", text: "The check couldn't be started." }));
+  }
+
   const view = prefs?.view ?? DEFAULT_PREFS.view;
   const options = view === "table" ? TABLE_SORTS : SORTS;
   const sort = options.find((option) => option.value === prefs?.sort)?.value ?? DEFAULT_PREFS.sort;
-  const sorted = [...rows].sort(compare(sort, cards));
+  const needle = query.trim().toLowerCase();
+  const shown = [...rows].sort(compare(sort, cards)).filter((row) => row.entry.folder.toLowerCase().includes(needle));
 
-  const stale = new Map(staleResults(check.state).map((result) => [result.folder, newFilesLabel(result)]));
+  const found = staleResults(check.state);
+  const staleCounts = new Map(found.map((result) => [result.folder, result]));
+  const staleLabels = new Map(found.map((result) => [result.folder, newFilesLabel(result)]));
   const complete = rows.every((row) => cards[row.entry.folder] !== undefined);
-  const files = rows.reduce((total, row) => {
+  let files = 0;
+  let bytes = 0;
+  let favorites = 0;
+  for (const row of rows) {
     const card = cards[row.entry.folder];
-    return card ? total + card.images + card.videos : total;
-  }, 0);
+    if (!card) continue;
+    files += card.images + card.videos;
+    bytes += card.bytes;
+    favorites += card.favoriteCount;
+  }
+  const checking = check.state.status === "checking";
+  const panelShown = check.state.status !== "idle" && !dismissed;
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="m-0 text-display">Library</h1>
-          <p className="m-0 text-small text-ink-2 tabular-nums">
-            {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
-            {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}` : "…"}
-          </p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="mr-auto flex h-control w-full items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)] sm:w-52">
+          <SearchIcon className="size-3.5 flex-none text-ink-2" />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Find an account"
+            aria-keyshortcuts="/"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setQuery("");
+                event.currentTarget.blur();
+              }
+              const first = needle ? shown[0] : undefined;
+              if (event.key === "Enter" && first) router.push(`/library/${encodeURIComponent(first.entry.folder)}`);
+            }}
+            className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            loading={check.state.status === "checking"}
-            disabled={busy !== null}
-            title="Looks for new files without downloading them"
-            onClick={() => void check.start().catch(() => setMessage({ tone: "danger", text: "The check couldn't be started." }))}
-          >
-            Check for updates
-          </Button>
-          <Button variant="secondary" loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
-            Update all
-          </Button>
-        </div>
-      </div>
-
-      <UpdateCheckPanel
-        state={check.state}
-        busy={busy !== null}
-        updating={busy === "checked"}
-        onCancel={() => void check.cancel().catch(() => undefined)}
-        onUpdateStale={() => queueUpdates("checked", updateStale)}
-      />
-
-      <div className="-mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 pb-3 sm:-mx-6 sm:px-6">
-        <Segmented
-          label="Sort accounts"
-          size="sm"
-          columns={2}
-          value={sort}
-          onChange={(value) => choose({ sort: value as SortKey })}
-          options={[...options]}
-        />
+        <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
         <Segmented
           label="View as"
           size="sm"
           value={view}
           onChange={(value) => choose({ view: value as View })}
           options={[
-            { value: "covers", label: "Covers" },
-            { value: "table", label: "Table" },
+            { value: "covers", label: "Grid" },
+            { value: "table", label: "List" },
           ]}
         />
+        <Button loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
+          Update all
+        </Button>
+        <Button
+          variant={panelShown && found.length > 0 ? "secondary" : "primary"}
+          loading={checking}
+          disabled={busy !== null}
+          title="Looks for new files without downloading them"
+          onClick={startCheck}
+        >
+          Check for updates
+        </Button>
       </div>
+
+      <div>
+        <h1 className="m-0 text-display">Library</h1>
+        <p className="m-0 mt-0.5 text-ink-2 tabular-nums">
+          {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
+          {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
+        </p>
+      </div>
+
+      {panelShown ? (
+        <UpdateCheckPanel
+          state={check.state}
+          busy={busy !== null}
+          updating={busy === "checked"}
+          onCancel={() => void check.cancel().catch(() => undefined)}
+          onUpdateStale={() => queueUpdates("checked", updateStale)}
+          onDismiss={() => setDismissed(true)}
+        />
+      ) : null}
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
-      {prefs === null ? null : view === "table" ? (
-        <LibraryTable
-          rows={sorted}
-          cards={cards}
-          now={now}
-          busy={busy}
-          onBusy={setBusy}
-          onMessage={setMessage}
-          stale={stale}
-        />
+      {prefs === null ? null : needle && shown.length === 0 ? (
+        <p className="m-0 text-ink-2">No account has that name.</p>
+      ) : view === "table" ? (
+        <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} />
       ) : (
-        <LibraryCovers rows={sorted} cards={cards} stale={stale} />
+        <LibraryCovers
+          rows={shown}
+          cards={cards}
+          stale={staleCounts}
+          actions={actions}
+          favorites={needle ? undefined : complete ? favorites : null}
+        />
       )}
+
+      <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} onMessage={setMessage} />
     </>
   );
 }

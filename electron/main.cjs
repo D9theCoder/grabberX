@@ -51,7 +51,7 @@ let scheduledNotice = null;
 
 function pageHtml(title, body) {
   const background = windowBackground();
-  const ink = background === "#121212" ? "#ececec" : "#161616";
+  const ink = background === "#1c1c1e" ? "#f5f5f7" : "#1d1d1f";
   const html = `<!doctype html><meta charset="utf-8"><title>grabberX</title>
 <body style="font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh;background:${background};color:${ink}">
 <main style="max-width:34rem;padding:2rem"><h1 style="font-size:1.25rem;margin:0 0 .75rem">${title}</h1>${body}</main></body>`;
@@ -103,7 +103,7 @@ function windowBackground() {
     /* first run */
   }
   const dark = theme === "dark" || (theme !== "light" && nativeTheme.shouldUseDarkColors);
-  return dark ? "#121212" : "#fcfcfc";
+  return dark ? "#1c1c1e" : "#ffffff";
 }
 
 /** Only a media file inside the library folder, whatever the page asks for. Checks realpath against symlinks. */
@@ -557,7 +557,7 @@ function registerIpc() {
 
   ipcMain.handle("gather:set-theme", (event, theme) => {
     if (!fromApp(event) || (theme !== "light" && theme !== "dark")) return;
-    if (win) win.setBackgroundColor(theme === "dark" ? "#121212" : "#fcfcfc");
+    if (win) win.setBackgroundColor(theme === "dark" ? "#1c1c1e" : "#ffffff");
     try {
       fs.writeFileSync(themeFile(), theme);
     } catch {

@@ -20,17 +20,17 @@ const OFFLINE_HTML = `<!doctype html>
   <style>
     :root {
       color-scheme: light dark;
-      --paper: #fcfcfc;
-      --ink: #141414;
-      --ink-2: #5c5c5c;
-      --on-ink: #fcfcfc;
+      --paper: #ffffff;
+      --ink: #1d1d1f;
+      --ink-2: #6e6e73;
+      --primary: #0071e3;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --paper: #121212;
-        --ink: #ededed;
-        --ink-2: #a3a3a3;
-        --on-ink: #121212;
+        --paper: #1c1c1e;
+        --ink: #f5f5f7;
+        --ink-2: #a1a1a6;
+        --primary: #0a84ff;
       }
     }
     * { box-sizing: border-box; }
@@ -43,7 +43,8 @@ const OFFLINE_HTML = `<!doctype html>
       padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
       background: var(--paper);
       color: var(--ink);
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
     }
     main {
       width: 100%;
@@ -69,10 +70,10 @@ const OFFLINE_HTML = `<!doctype html>
       align-self: flex-start;
       min-height: 2.75rem;
       padding: 0 1rem;
-      border: 1px solid var(--ink);
-      border-radius: 0.375rem;
-      background: var(--ink);
-      color: var(--on-ink);
+      border: 0;
+      border-radius: 0.625rem;
+      background: var(--primary);
+      color: #fff;
       font: inherit;
       font-size: 0.875rem;
       font-weight: 500;
@@ -83,7 +84,7 @@ const OFFLINE_HTML = `<!doctype html>
 <body>
   <main>
     <h1>Can&#x2019;t reach your PC</h1>
-    <p>Check that grabberX is open on your PC with Mobile gallery turned on, and that this phone is on the same network.</p>
+    <p>Check that grabberX is open on your PC with sharing turned on (Settings, Phones), and that this phone is on the same network.</p>
     <button type="button" id="retry">Try again</button>
   </main>
   <script>

@@ -42,9 +42,9 @@ export function Switch({
   }
 
   return (
-    <div className={cn("flex min-h-10 items-start justify-between gap-4 py-2", className)}>
+    <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2", className)}>
       <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-label text-ink">
+        <label htmlFor={id} className="text-body text-ink">
           {label}
         </label>
         {hint || changed ? (
@@ -72,10 +72,14 @@ export function Switch({
         disabled={disabled}
         onClick={toggle}
         className={cn(
-          "relative mt-px h-5 w-9 flex-none cursor-pointer rounded-[10px] border border-control bg-surface p-0",
-          "transition-colors duration-120 disabled:cursor-not-allowed disabled:opacity-60",
-          "after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-ink-2 after:transition-transform after:duration-120 after:content-['']",
-          "aria-checked:border-ink aria-checked:bg-ink aria-checked:after:translate-x-4 aria-checked:after:bg-on-ink",
+          "relative h-5.5 w-9.5 flex-none cursor-pointer rounded-full bg-switch-off p-0",
+          "transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40",
+          "after:absolute after:top-0.5 after:left-0.5 after:size-4.5 after:rounded-full after:bg-knob after:shadow-lift after:content-['']",
+          "after:transition-transform after:duration-240 after:ease-slide",
+          "aria-checked:bg-primary aria-checked:after:translate-x-4 aria-checked:after:bg-knob-on",
+          // iOS proportions on the phone, with a taller area to hit.
+          "phone:h-7.75 phone:w-12.75 phone:after:size-6.75 phone:aria-checked:after:translate-x-5",
+          "phone:before:absolute phone:before:-inset-2 phone:before:content-['']",
         )}
       />
     </div>

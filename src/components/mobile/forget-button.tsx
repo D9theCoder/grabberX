@@ -21,7 +21,7 @@ export function ForgetButton() {
         await fetch("/m/api/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
         window.location.replace("/m");
       }}
-      className="min-h-11 text-label font-medium text-danger"
+      className="min-h-11 text-label text-danger active:opacity-50"
     >
       Forget this phone
     </button>

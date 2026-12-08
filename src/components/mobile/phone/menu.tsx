@@ -30,12 +30,13 @@ export function PhoneMenu({ label, groups, onClose }: { label: string; groups: P
   useBackLayer(true, dismiss);
   return (
     <PhoneSheet open role="menu" aria-label={label} onClose={onClose} dismissRef={dismissRef}>
-      <div className="px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div className="flex flex-col gap-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {groups
           .filter((group) => group.items.length > 0)
           .map((group) => (
-            <div key={group.title} role="group" aria-label={group.title} className="border-t border-line first:border-t-0">
-              <p className="m-0 px-2.5 pt-2 pb-0.5 text-small text-ink-2">{group.title}</p>
+            <div key={group.title} role="group" aria-label={group.title}>
+              <p className="m-0 px-3.5 pb-1.5 text-small text-ink-2">{group.title}</p>
+              <div className="overflow-hidden rounded-lg bg-sunken [&>*+*]:border-t [&>*+*]:border-line">
               {group.items.map((item) => (
                 <button
                   key={item.label}
@@ -48,18 +49,18 @@ export function PhoneMenu({ label, groups, onClose }: { label: string; groups: P
                     dismiss();
                   }}
                   className={cn(
-                    "flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-2.5 text-left text-body hover:bg-sunken disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-transparent",
-                    item.on && "font-semibold",
+                    "flex min-h-11.5 w-full items-center justify-between gap-3 px-3.5 text-left text-body active:bg-fill disabled:cursor-not-allowed disabled:text-ink-3 disabled:active:bg-transparent",
                     item.danger && "text-danger",
                   )}
                 >
-                  <span className="flex min-w-0 flex-col py-1.5">
+                  <span className="flex min-w-0 flex-col py-2">
                     {item.label}
-                    {item.hint ? <span className="text-small font-normal text-ink-2">{item.hint}</span> : null}
+                    {item.hint ? <span className="text-small text-ink-2">{item.hint}</span> : null}
                   </span>
-                  {item.on ? <CheckIcon className="size-4 flex-none" strokeWidth={2.4} /> : null}
+                  {item.on ? <CheckIcon className="size-4.5 flex-none text-accent" strokeWidth={2.4} /> : null}
                 </button>
               ))}
+              </div>
             </div>
           ))}
       </div>

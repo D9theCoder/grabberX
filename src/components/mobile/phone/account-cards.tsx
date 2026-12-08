@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
 import { useStored } from "@/components/mobile/phone/use-stored";
-import { mosaicOf } from "@/lib/cover-mosaic";
 import type { GalleryItem } from "@/lib/gallery";
 import { formatCount } from "@/lib/format";
 import { albumHref } from "@/lib/phone-routes";
@@ -52,17 +51,10 @@ export function librarySummary(cards: readonly PhoneAccountCard[]): string {
 }
 
 function Cover({ card, media }: { card: PhoneAccountCard; media: PhoneMedia }) {
-  const mosaic = mosaicOf(card.covers.length);
+  const item = card.covers[0];
   return (
-    <span data-album-cover className={`grid aspect-square w-full gap-0.5 overflow-hidden rounded-lg border border-line bg-paper ${mosaic.grid}`}>
-      {mosaic.cells.map((slot) => {
-        const item = card.covers[slot];
-        return (
-          <span key={slot} data-cover-path={item?.path} className={`relative min-h-0 min-w-0 overflow-hidden bg-sunken ${slot === 0 ? mosaic.first : ""}`}>
-            {item ? <media.Thumb account={card.folder} item={item} /> : null}
-          </span>
-        );
-      })}
+    <span data-album-cover data-cover-path={item?.path} className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken">
+      {item ? <media.Thumb account={card.folder} item={item} /> : null}
     </span>
   );
 }
@@ -81,17 +73,15 @@ export function AccountCards({
   useCardFlip(listRef, cards.map((card) => card.folder).join("\0"));
 
   return (
-    <ul ref={listRef} className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-4.5 p-0 sm:grid-cols-3">
+    <ul ref={listRef} className="m-0 grid list-none grid-cols-2 gap-x-3.5 gap-y-5 p-0 sm:grid-cols-3">
       {cards.map((card) => {
         const content: ReactNode = (
           <>
             <Cover card={card} media={media} />
-            <span className="mt-1.5 max-w-full truncate font-mono text-small">{card.folder}</span>
-            <span className="flex gap-2 text-small text-ink-2 tabular-nums">
-              <span>
-                {formatCount(card.files)} {card.files === 1 ? "file" : "files"}
-              </span>
-              {card.newCount > 0 ? <span className="font-semibold text-ink">{formatCount(card.newCount)} new</span> : null}
+            <span className="mt-2 max-w-full truncate text-label">{card.folder}</span>
+            <span className="max-w-full truncate text-small text-ink-2 tabular-nums">
+              {formatCount(card.files)} {card.files === 1 ? "file" : "files"}
+              {card.newCount > 0 ? <span className="text-accent">, {formatCount(card.newCount)} new</span> : null}
             </span>
           </>
         );

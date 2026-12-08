@@ -1,0 +1,88 @@
+import { useId } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
+import { cn } from "@/lib/cn";
+
+const SEPARATORS =
+  "[&>*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-3.5 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-line [&>*+*]:before:content-['']";
+
+export interface GroupProps {
+  /** Section name above the box; also its accessible name. */
+  title?: string;
+  /** One quiet line below the box. */
+  foot?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}
+
+/** A rounded box of rows divided by hairlines. */
+export function Group({ title, foot, children, className }: GroupProps) {
+  return (
+    <section className={cn("flex min-w-0 flex-col", className)}>
+      {title ? <h2 className="m-0 px-3.5 pb-1.5 text-label font-semibold">{title}</h2> : null}
+      <div className={cn("rounded-lg bg-sunken", SEPARATORS)}>{children}</div>
+      {foot ? <div className="px-3.5 pt-1.5 text-small text-ink-2">{foot}</div> : null}
+    </section>
+  );
+}
+
+export interface RowProps {
+  label: ReactNode;
+  hint?: ReactNode;
+  hintTone?: "default" | "danger";
+  /** Names the control the label belongs to. */
+  htmlFor?: string;
+  /** The control or value on the right. */
+  children?: ReactNode;
+  className?: string;
+}
+
+export function Row({ label, hint, hintTone = "default", htmlFor, children, className }: RowProps) {
+  const Label = htmlFor ? "label" : "div";
+  return (
+    <div className={cn("flex min-h-11.5 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3.5 py-2", className)}>
+      <div className="min-w-0">
+        <Label htmlFor={htmlFor} className="block break-words">
+          {label}
+        </Label>
+        {hint ? <div className={cn("text-small", hintTone === "danger" ? "text-danger" : "text-ink-2")}>{hint}</div> : null}
+      </div>
+      {children ? <div className="ml-auto flex min-w-0 max-w-full items-center gap-2.5">{children}</div> : null}
+    </div>
+  );
+}
+
+export interface InputRowProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "id"> {
+  label: string;
+  hint?: ReactNode;
+  error?: string;
+  /** For paths and addresses, which need the room. */
+  wide?: boolean;
+}
+
+/** A row whose control is one text or number field. */
+export function InputRow({ label, hint, error, wide, type = "text", ...rest }: InputRowProps) {
+  const id = useId();
+  return (
+    <Row
+      label={label}
+      htmlFor={id}
+      hint={error ?? hint}
+      hintTone={error ? "danger" : "default"}
+      className={wide ? "phone:[&>div:last-child]:w-full" : undefined}
+    >
+      <input
+        id={id}
+        type={type}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={error ? true : undefined}
+        {...rest}
+        className={cn(
+          "h-control-sm rounded-sm border border-line-strong bg-surface px-2 text-ink placeholder:text-ink-3 disabled:opacity-40",
+          wide ? "w-72 max-w-full phone:w-full" : "w-28 text-right",
+          error && "border-danger",
+        )}
+      />
+    </Row>
+  );
+}

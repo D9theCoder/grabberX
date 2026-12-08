@@ -114,14 +114,14 @@ function Tile({
         <media.Thumb account={tile.account} item={lead} />
       </span>
       {selected ? (
-        <span className="motion-fade-in pointer-events-none absolute inset-0 shadow-[inset_0_0_0_2px_var(--color-ink),inset_0_0_0_4px_var(--color-paper)]" />
+        <span className="motion-fade-in pointer-events-none absolute inset-0 bg-on-stage/25" />
       ) : null}
       {selecting ? (
         <span
           aria-hidden="true"
           className={cn(
-            "motion-fade-in pointer-events-none absolute top-1 left-1 flex size-5.5 items-center justify-center rounded-md border-[1.5px] transition-colors duration-120",
-            selected ? "border-ink bg-ink text-on-ink" : "border-on-stage bg-stage/40 text-transparent",
+            "motion-fade-in pointer-events-none absolute right-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-full border-[1.5px] border-on-stage transition-colors duration-120",
+            selected ? "bg-primary text-on-primary" : "bg-stage/25 text-transparent",
           )}
         >
           <CheckIcon key={String(selected)} className={cn("size-4", selected && "motion-pop-in")} strokeWidth={2.6} />

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
-import { FolderIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@/lib/spec";
@@ -44,10 +43,7 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-2">
-        <Button onClick={openFolder}>
-          <FolderIcon />
-          Open folder
-        </Button>
+        <Button onClick={openFolder}>Open folder</Button>
         <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
           {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
         </Button>

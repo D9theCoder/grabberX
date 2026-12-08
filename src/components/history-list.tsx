@@ -1,59 +1,97 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { clearHistoryAction, deleteRunAction, retryFailedRunsAction } from "@/app/actions";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { clearHistoryAction, retryFailedRunsAction } from "@/app/actions";
+import type { LibraryRow } from "@/app/library/library-data";
+import { useLibraryAccounts } from "@/components/download/use-library-accounts";
+import type { LibraryAccount } from "@/components/download/use-library-accounts";
+import { SearchIcon } from "@/components/icons";
+import { CoverPicture } from "@/components/library-cover";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { Status } from "@/components/ui/status";
-import { TextField } from "@/components/ui/text-field";
-import { formatCount, formatElapsed, formatRelative } from "@/lib/format";
-import { MEDIA_LABELS } from "@/lib/form-helpers";
+import { cn } from "@/lib/cn";
+import { formatCount } from "@/lib/format";
+import { dayGroupOf, runSummary, timeLabel } from "@/lib/history-groups";
 import { isActiveStatus } from "@/lib/run-copy";
 import { folderNameFor } from "@/lib/sites";
 import type { Run } from "@/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 
-/** What a row shows. The steps' command lines stay on the server: History is re-sent every 2 s during a run. */
+/** What a row shows. The steps' command lines stay on the server: History is re-sent while a run goes. */
 export type HistoryRun = Omit<Run, "steps" | "progress">;
 
 const PAGE_SIZE = 50;
 
 type StatusFilter = "all" | "done" | "failed" | "auth" | "stopped";
 
-function duration(run: HistoryRun): string {
-  if (!run.startedAt || !run.endedAt) return "—";
-  return formatElapsed(Date.parse(run.endedAt) - Date.parse(run.startedAt));
+function RunRow({
+  run,
+  account,
+  now,
+  current,
+}: {
+  run: HistoryRun;
+  account?: LibraryAccount;
+  now: number;
+  current: boolean;
+}) {
+  const summary = runSummary(run);
+  const at = run.startedAt ? new Date(run.startedAt) : null;
+  return (
+    <Link
+      href={`/history/${run.id}`}
+      aria-current={current ? "true" : undefined}
+      className={cn(
+        "flex items-center gap-2.5 rounded-md px-2.5 py-2",
+        current ? "md:bg-primary md:text-on-primary" : "hover:bg-fill",
+      )}
+    >
+      <span aria-hidden="true" className="relative size-9.5 flex-none overflow-hidden rounded-sm bg-sunken">
+        {account?.cover ? <CoverPicture account={account.folder} item={account.cover} size={240} /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{folderNameFor(run.spec)}</span>
+        <span
+          className={cn(
+            "block truncate text-small",
+            summary.tone === "danger" ? "text-danger" : "text-ink-2",
+            current && "md:text-on-primary",
+          )}
+        >
+          {summary.text}
+        </span>
+      </span>
+      {at ? (
+        <time
+          dateTime={run.startedAt}
+          title={at.toLocaleString("en-US")}
+          className={cn("flex-none self-start text-small text-ink-2 tabular-nums", current && "md:text-on-primary")}
+          suppressHydrationWarning
+        >
+          {timeLabel(at, new Date(now))}
+        </time>
+      ) : null}
+    </Link>
+  );
 }
 
-function mediaLabel(run: HistoryRun): string {
-  return `${MEDIA_LABELS[run.spec.media]}${run.spec.postId ? " · post" : ""}${run.spec.simulate ? " · preview" : ""}`;
-}
-
-export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) {
+export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: LibraryRow[]; now: number }) {
   const router = useRouter();
-  const [account, setAccount] = useState("");
+  const pathname = usePathname();
+  const accounts = useLibraryAccounts(rows);
+  const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [nowMs, setNowMs] = useState(now);
-  const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(new Set());
   const [confirmClear, setConfirmClear] = useState(false);
   const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   const [busy, startTransition] = useTransition();
-  // Every row is drawn twice (list and table), so a long history is shown a page at a time.
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  // The server's clock is the first frame's clock, so hydration matches; after mount, catch up.
-  useEffect(() => {
-    setNowMs(Date.now());
-  }, [now]);
-
-  const relative = (iso: string) => formatRelative(iso, new Date(nowMs));
-
-  const remainingRuns = runs.filter((run) => !removedIds.has(run.id));
-  const needle = account.trim().toLowerCase();
-  const visible = remainingRuns.filter((run) => {
+  const needle = query.trim().toLowerCase();
+  const visible = runs.filter((run) => {
     const matchesStatus =
       status === "all" ||
       (status === "auth" ? run.status === "failed" && run.errorKind === "auth" : run.status === status);
@@ -63,8 +101,20 @@ export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) 
   const shown = visible.slice(0, limit);
   const failedVisible = visible.filter((run) => run.status === "failed");
   const failedUniqueAccounts = new Set(failedVisible.map((run) => folderNameFor(run.spec).toLowerCase())).size;
-  const hasFinished = remainingRuns.some((run) => !isActiveStatus(run.status));
-  const hasAuthFailures = remainingRuns.some((run) => run.status === "failed" && run.errorKind === "auth");
+  const hasFinished = runs.some((run) => !isActiveStatus(run.status));
+  const hasAuthFailures = runs.some((run) => run.status === "failed" && run.errorKind === "auth");
+  // Without an id in the address the newest run is the one on the right.
+  const detail = pathname.startsWith("/history/") ? decodeURIComponent(pathname.slice("/history/".length)) : null;
+  const selected = detail ?? runs[0]?.id;
+  const accountOf = new Map(accounts.map((account) => [account.folder.toLowerCase(), account]));
+
+  const groups: Array<{ title: string; runs: HistoryRun[] }> = [];
+  for (const run of shown) {
+    const title = run.startedAt ? dayGroupOf(new Date(run.startedAt), new Date(now)) : "Waiting";
+    const last = groups[groups.length - 1];
+    if (last?.title === title) last.runs.push(run);
+    else groups.push({ title, runs: [run] });
+  }
 
   function retryFailed() {
     setMessage(null);
@@ -87,25 +137,12 @@ export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) 
     });
   }
 
-  function removeOne(id: string) {
-    setMessage(null);
-    startTransition(async () => {
-      const result = await deleteRunAction(id);
-      if (result.ok) {
-        setRemovedIds((current) => new Set(current).add(id));
-      } else {
-        setMessage({ tone: "danger", text: result.error });
-      }
-    });
-  }
-
   function clearHistory() {
     setMessage(null);
     startTransition(async () => {
       const result = await clearHistoryAction();
       setConfirmClear(false);
       if (result.ok) {
-        setRemovedIds(new Set(runs.filter((run) => !isActiveStatus(run.status)).map((run) => run.id)));
         setMessage({
           tone: "info",
           text:
@@ -113,6 +150,7 @@ export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) 
               ? "No finished runs to clear."
               : `Cleared ${formatCount(result.data.removed)} ${result.data.removed === 1 ? "run" : "runs"} from history. Downloaded files were untouched.`,
         });
+        router.push("/history");
         router.refresh();
       } else {
         setMessage({ tone: "danger", text: result.error });
@@ -121,54 +159,31 @@ export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) 
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div
+      className={cn(
+        "flex flex-col border-line md:sticky md:top-0 md:h-dvh md:w-80 md:flex-none md:border-r",
+        detail !== null && "max-md:hidden",
+      )}
+    >
+      <div className="flex flex-col gap-2.5 px-4 pt-6 pb-2.5">
         <h1 className="m-0 text-display">History</h1>
-        {remainingRuns.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {failedUniqueAccounts > 0 ? (
-              <Button variant="secondary" size="sm" loading={busy} onClick={retryFailed}>
-                Retry failed ({formatCount(failedUniqueAccounts)})
-              </Button>
-            ) : null}
-            {hasFinished ? (
-              confirmClear ? (
-                <>
-                  <Button variant="danger" size="sm" loading={busy} onClick={clearHistory}>
-                    Confirm clear
-                  </Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmClear(false)}>
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmClear(true)}>
-                  Clear history
-                </Button>
-              )
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-
-      {remainingRuns.length === 0 ? (
-        <p className="text-body text-ink-2">No runs yet. Finished runs and their logs show up here.</p>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-end gap-4">
-            <TextField
-              label="Account"
-              mono
-              className="w-full sm:w-72"
-              placeholder="username"
-              value={account}
-              onChange={(event) => setAccount(event.target.value)}
-            />
+        {runs.length > 0 ? (
+          <>
+            <div className="flex h-control items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)]">
+              <SearchIcon className="size-3.5 flex-none text-ink-2" />
+              <input
+                type="search"
+                aria-label="Find an account"
+                placeholder="Search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+              />
+            </div>
             <Segmented
               label="Status"
               size="sm"
+              className="w-full [&>[role=radio]]:flex-1 [&>[role=radio]]:px-1.5"
               value={status}
               onChange={(value) => setStatus(value as StatusFilter)}
               options={[
@@ -179,138 +194,64 @@ export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) 
                 { value: "stopped", label: "Stopped" },
               ]}
             />
-          </div>
+          </>
+        ) : null}
+        {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+      </div>
 
-          {visible.length === 0 ? (
-            <p className="text-body text-ink-2">No runs match these filters.</p>
-          ) : (
-            <>
-              {/* Below md the table cannot keep every column readable, so each run becomes one line of facts. */}
-              <div className="md:hidden">
-                {shown.map((run) => (
-                  <div key={run.id} className="flex flex-col gap-1.5 border-b border-line py-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-baseline gap-2">
-                        <Status state={run.status} />
-                        {run.scheduled ? <span className="text-small text-ink-2">Scheduled</span> : null}
-                      </div>
-                      <span className="text-small text-ink-2">
-                        {run.startedAt ? relative(run.startedAt) : "—"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <Link
-                        href={`/history/${run.id}`}
-                        className="font-mono text-code underline-offset-2 hover:underline"
-                      >
-                        {folderNameFor(run.spec)}
-                      </Link>
-                      {!isActiveStatus(run.status) ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => removeOne(run.id)}
-                          className="text-small text-ink-2 hover:text-danger disabled:text-ink-3"
-                        >
-                          Delete
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-small text-ink-2">
-                      <span>
-                        {run.spec.media === "all" ? "All media" : MEDIA_LABELS[run.spec.media]}
-                        {run.spec.simulate ? " · preview" : ""}
-                      </span>
-                      <span>{duration(run)}</span>
-                      <span>{formatCount(run.counts.saved)} saved</span>
-                      <span>{formatCount(run.counts.skipped)} skipped</span>
-                      <span className={run.counts.failed > 0 ? "text-danger" : undefined}>
-                        {formatCount(run.counts.failed)} failed
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+      <div className="min-h-0 flex-1 px-2 pb-3 md:overflow-y-auto">
+        {runs.length === 0 ? (
+          <p className="m-0 px-2 text-ink-2">No runs yet. Finished runs and their logs show up here.</p>
+        ) : visible.length === 0 ? (
+          <p className="m-0 px-2 text-ink-2">No runs match these filters.</p>
+        ) : (
+          groups.map((group) => (
+            <section key={group.title} aria-label={group.title}>
+              <h2 className="m-0 px-2.5 pt-3 pb-1 text-small font-semibold text-ink-2">{group.title}</h2>
+              {group.runs.map((run) => (
+                <RunRow
+                  key={run.id}
+                  run={run}
+                  account={accountOf.get(folderNameFor(run.spec).toLowerCase())}
+                  now={now}
+                  current={run.id === selected}
+                />
+              ))}
+            </section>
+          ))
+        )}
+        {visible.length > shown.length ? (
+          <Button size="sm" className="mx-auto mt-3 flex" onClick={() => setLimit(limit + PAGE_SIZE)}>
+            Show more ({formatCount(visible.length - shown.length)} older)
+          </Button>
+        ) : null}
+      </div>
 
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[680px] border-collapse text-left">
-                  <thead>
-                    <tr className="border-b border-line-strong text-small text-ink-2">
-                      <th className="py-2 pr-4 font-medium">Status</th>
-                      <th className="py-2 pr-4 font-medium">Account</th>
-                      <th className="py-2 pr-4 font-medium">Media</th>
-                      <th className="py-2 pr-4 font-medium">Started</th>
-                      <th className="py-2 pr-4 text-right font-medium">Duration</th>
-                      <th className="py-2 pr-4 text-right font-medium">Saved</th>
-                      <th className="py-2 pr-4 text-right font-medium">Skipped</th>
-                      <th className="py-2 pr-3 text-right font-medium">Failed</th>
-                      <th className="py-2 font-medium">
-                        <span className="sr-only">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((run) => (
-                      <tr key={run.id} className="border-b border-line hover:bg-sunken">
-                        <td className="py-3 pr-4">
-                          <span className="flex items-baseline gap-2">
-                            <Status state={run.status} />
-                            {run.scheduled ? <span className="text-small text-ink-2">Scheduled</span> : null}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-code">
-                          <Link href={`/history/${run.id}`} className="underline-offset-2 hover:underline">
-                            {folderNameFor(run.spec)}
-                          </Link>
-                        </td>
-                        <td className="py-3 pr-4 text-small text-ink-2">{mediaLabel(run)}</td>
-                        <td
-                          className="py-3 pr-4 text-small text-ink-2"
-                          title={run.startedAt ? new Date(run.startedAt).toLocaleString("en-US") : undefined}
-                        >
-                          {run.startedAt ? relative(run.startedAt) : "—"}
-                        </td>
-                        <td className="py-3 pr-4 text-right text-label tabular-nums">{duration(run)}</td>
-                        <td className="py-3 pr-4 text-right text-label tabular-nums">{formatCount(run.counts.saved)}</td>
-                        <td className="py-3 pr-4 text-right text-label text-ink-2 tabular-nums">
-                          {formatCount(run.counts.skipped)}
-                        </td>
-                        <td
-                          className={
-                            run.counts.failed > 0
-                              ? "py-3 pr-3 text-right text-label text-danger tabular-nums"
-                              : "py-3 pr-3 text-right text-label tabular-nums"
-                          }
-                        >
-                          {formatCount(run.counts.failed)}
-                        </td>
-                        <td className="py-3 text-right">
-                          {!isActiveStatus(run.status) ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-label={`Delete run for ${folderNameFor(run.spec)}`}
-                              onClick={() => removeOne(run.id)}
-                              className="rounded-sm px-2 py-1 text-small text-ink-2 transition-colors duration-120 hover:bg-surface hover:text-danger disabled:text-ink-3"
-                            >
-                              Delete
-                            </button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {visible.length > shown.length ? (
-                <Button variant="secondary" size="sm" className="self-center" onClick={() => setLimit(limit + PAGE_SIZE)}>
-                  Show more ({formatCount(visible.length - shown.length)} older)
-                </Button>
-              ) : null}
-            </>
-          )}
-        </>
-      )}
+      {failedUniqueAccounts > 0 || hasFinished ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+          {failedUniqueAccounts > 0 ? (
+            <Button size="sm" loading={busy && !confirmClear} disabled={busy} onClick={retryFailed}>
+              Retry failed ({formatCount(failedUniqueAccounts)})
+            </Button>
+          ) : null}
+          {hasFinished ? (
+            <Button size="sm" variant="plain" className="ml-auto" disabled={busy} onClick={() => setConfirmClear(true)}>
+              Clear history
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Alert
+        open={confirmClear}
+        title="Clear history?"
+        confirmLabel="Clear"
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={clearHistory}
+      >
+        Finished runs and their logs are removed. Downloaded files stay.
+      </Alert>
     </div>
   );
 }

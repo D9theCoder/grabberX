@@ -33,6 +33,8 @@ interface Picture {
   src: string;
   /** Width over height of the whole picture. */
   aspect: number;
+  /** Corner radius where it was read, so the corners change shape along the way instead of snapping. */
+  radius: number;
 }
 
 interface Handoff {
@@ -49,6 +51,10 @@ function rectOf(element: Element): Rect {
   return { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
+function radiusOf(element: Element): number {
+  return parseFloat(getComputedStyle(element).borderTopLeftRadius) || RADIUS;
+}
+
 function onScreen(rect: Rect): boolean {
   return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.top + rect.height > 0;
 }
@@ -58,7 +64,13 @@ function pictureOf(element: Element | null, path: string): Picture | null {
   if (!element || !image || !image.complete || image.naturalWidth === 0) return null;
   const rect = rectOf(element);
   if (!onScreen(rect)) return null;
-  return { path, rect, src: image.currentSrc, aspect: image.naturalWidth / image.naturalHeight };
+  return {
+    path,
+    rect,
+    src: image.currentSrc,
+    aspect: image.naturalWidth / image.naturalHeight,
+    radius: radiusOf(element),
+  };
 }
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
@@ -81,7 +93,7 @@ function flightLayer(picture: Picture): HTMLElement {
   Object.assign(layer.style, { position: "fixed", transformOrigin: "0 0", pointerEvents: "none", zIndex: FLIGHT_Z, willChange: "transform, clip-path" });
   const base = coverRect(picture.rect, picture.aspect);
   place(layer, base);
-  Object.assign(layer.style, cropFrame(base, picture.rect, picture.aspect, RADIUS));
+  Object.assign(layer.style, cropFrame(base, picture.rect, picture.aspect, picture.radius));
   const image = document.createElement("img");
   image.src = picture.src;
   image.alt = "";
@@ -130,8 +142,8 @@ function flyPictures(pictures: readonly Picture[], find: (path: string) => HTMLE
         const from = coverRect(picture.rect, picture.aspect);
         const to = coverRect(rect, picture.aspect);
         const base = from.width >= to.width ? from : to;
-        const start = cropFrame(base, picture.rect, picture.aspect, RADIUS);
-        const end = cropFrame(base, rect, picture.aspect, RADIUS);
+        const start = cropFrame(base, picture.rect, picture.aspect, picture.radius);
+        const end = cropFrame(base, rect, picture.aspect, radiusOf(target));
         place(layer, base);
         Object.assign(layer.style, end);
         await finishedOf(

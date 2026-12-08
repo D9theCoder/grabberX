@@ -41,7 +41,7 @@ export function PairClient() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-3 p-6">
-      <h1 className="m-0 text-title">{state.kind === "working" ? "Pairing…" : "Couldn't pair"}</h1>
+      <h1 className="m-0 text-display">{state.kind === "working" ? "Pairing…" : "Couldn't pair"}</h1>
       <p className="m-0 text-body text-ink-2" role={state.kind === "failed" ? "alert" : "status"}>
         {state.kind === "working" ? "Connecting this phone to your PC." : state.message}
       </p>

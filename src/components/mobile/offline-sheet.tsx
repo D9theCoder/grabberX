@@ -75,7 +75,7 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
       <div className="flex flex-col gap-3.5 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between">
           <h2 className="m-0 text-title">Offline on this phone</h2>
-          <button type="button" onClick={dismiss} className="min-h-11 pl-3 text-body font-semibold">
+          <button type="button" onClick={dismiss} className="min-h-11 pl-3 text-body font-semibold text-accent active:opacity-50">
             Done
           </button>
         </div>
@@ -89,9 +89,9 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent}
-              className="block h-1.5 overflow-hidden rounded-sm bg-sunken"
+              className="block h-1.5 overflow-hidden rounded-full bg-line"
             >
-              <span className="block h-full bg-ink" style={{ width: `${percent}%` }} />
+              <span className="block h-full rounded-full bg-primary transition-transform duration-400 ease-linear" style={{ transform: `translateX(${percent - 100}%)` }} />
             </span>
           ) : null}
           {detail ? <span className="text-small text-ink-2">{detail}</span> : null}
@@ -106,7 +106,7 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
         </div>
 
         {enabled && hasData ? (
-          <div className="flex flex-col text-small text-ink-2 tabular-nums">
+          <div className="flex flex-col rounded-lg bg-sunken px-3.5 py-3 text-small text-ink-2 tabular-nums">
             <span>
               {formatCount(sync.thumbs.done)} of {formatCount(sync.thumbs.total)} thumbnails
               {sync.lastSyncedAt ? `, checked ${formatRelative(new Date(sync.lastSyncedAt).toISOString(), new Date(now))}` : ""}
@@ -146,7 +146,7 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
         {hasData ? (
           <Link
             href="/m/offline"
-            className="inline-flex min-h-11 flex-none items-center justify-center rounded-md border border-line-strong bg-surface text-label font-medium"
+            className="inline-flex min-h-11 flex-none items-center justify-center rounded-md bg-fill text-label text-accent transition-[scale] duration-120 ease-out active:scale-[0.97]"
           >
             Open offline view
           </Link>
@@ -158,7 +158,7 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
               type="button"
               disabled={clearing}
               onClick={() => void clear()}
-              className="min-h-11 text-label font-medium text-ink-2 disabled:text-ink-3"
+              className="min-h-11 text-label text-accent active:opacity-50 disabled:text-ink-3"
             >
               Clear offline data
             </button>

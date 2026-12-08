@@ -26,7 +26,7 @@ async function expectHealthy(page: Page, path: string, heading: string) {
 }
 
 for (const { path, heading } of [
-  { path: "/", heading: "Run" },
+  { path: "/", heading: "Download from an account" },
   { path: "/library", heading: "Library" },
   { path: "/library?view=favorites", heading: "Favorites" },
   { path: "/history", heading: "History" },
@@ -56,14 +56,14 @@ test("the automatic updates group saves its switch without a client error", asyn
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
 
-  await page.goto("/settings");
+  await page.goto("/settings?tab=downloads");
   await expect(page.getByRole("heading", { level: 2, name: "Automatic updates" })).toBeVisible();
   await expect(
     page.getByText("grabberX must be running (in the tray) for updates to happen."),
   ).toBeVisible();
 
   // Flipping it saves through a server action; the page must survive the round trip.
-  const toggle = page.getByRole("switch", { name: "Automatic updates" });
+  const toggle = page.getByRole("switch", { name: "Update on a schedule" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   // Back off, so the shared settings file keeps automatic updates off for every other test.
@@ -77,7 +77,7 @@ test("the Offline on phone section in Settings saves without a client error", as
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
 
-  await page.goto("/settings");
+  await page.goto("/settings?tab=offline");
   await expect(page.getByRole("heading", { level: 2, name: "Offline on phone" })).toBeVisible();
 
   const toggle = page.getByRole("switch", { name: "Allow offline sync on paired phones" });
@@ -93,7 +93,7 @@ test("the Offline on phone section in Settings saves without a client error", as
 
   // Exercise the selection, quality and media-kind controls and restore the defaults.
   const filesGroup = page.getByRole("radiogroup", { name: "Files per account" });
-  await filesGroup.getByRole("radio", { name: "200 newest" }).click();
+  await filesGroup.getByRole("radio", { name: "200" }).click();
   await expect(page.getByLabel("Newest files per account")).toBeVisible();
   await filesGroup.getByRole("radio", { name: "All" }).click();
 
@@ -132,6 +132,31 @@ test("library rows fill in their stats instead of staying on the spinner", async
     await expect(row).toBeVisible();
     await expect(row.getByRole("cell", { name: /^[\d.,]+ (B|KB|MB|GB)$/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("cell", { name: "…" })).toHaveCount(0, { timeout: 30_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("the Download page lists the library's accounts and fills the form from one", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  // Short enough to be an X handle: a folder with no recorded site keeps the site already chosen.
+  const account = "e2e_recent";
+  const dir = join(process.env.GATHER_MEDIA_ROOT!, account);
+  await mkdir(join(dir, "Image"), { recursive: true });
+  await writeFile(join(dir, "archive.sqlite3"), "");
+  await writeFile(join(dir, "Image", "1800000000000000001_1.png"), solidPng(160, 160, [90, 140, 90]));
+
+  try {
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    // Other specs add accounts of their own, so look this one up by typing rather than by its place in Recent.
+    const field = page.getByRole("combobox", { name: "Account" });
+    await field.fill("e2e_rec");
+    await page.getByRole("option", { name: new RegExp(account) }).click();
+    await expect(field).toHaveValue(account);
+    await expect(page.getByText(/On disk · 1 file/)).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -228,7 +253,7 @@ test.describe("media gallery", () => {
 
 });
 
-test("the theme switch in the top bar flips the page and remembers the choice", async ({ page }) => {
+test("the theme switch in the sidebar flips the page and remembers the choice", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/history");
   const html = page.locator("html");
@@ -236,7 +261,7 @@ test("the theme switch in the top bar flips the page and remembers the choice", 
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
   await expect(html).toHaveAttribute("data-theme", "dark");
   // The switch cross-fades; the new colors are in place once the transition settles.
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(18, 18, 18)");
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(28, 28, 30)");
   await page.reload();
   await expect(html).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Switch to light mode" }).click();
@@ -247,12 +272,12 @@ test("the app menu replaces the browser menu, except in text fields", async ({ p
   await page.goto("/history");
   await page.getByRole("heading", { level: 1 }).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Page" });
-  await expect(menu.getByRole("menuitem", { name: "Reload" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 });
 
-test("the Run page fits a 1280 x 820 window without scrolling", async ({ page }) => {
+test("the Download page fits a 1280 x 820 window without scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -286,7 +311,7 @@ test("the task bubble counts running and queued runs and lists them", async ({ p
 
   await page.goto("/");
   const bubble = page.getByRole("button", { name: "Tasks: 2 running, 1 queued" });
-  await expect(bubble).toHaveText("3");
+  await expect(bubble).toHaveText("2 running, 1 queued", { useInnerText: true });
   await bubble.click();
   const panel = page.getByRole("region", { name: "Tasks" });
   await expect(panel.getByRole("link", { name: /alpha/ })).toHaveAttribute("href", "/history/2026-11-12T10-00-01_alpha");
@@ -303,7 +328,7 @@ test("the task bubble counts running and queued runs and lists them", async ({ p
   await expect(page.getByRole("button", { name: /^Tasks/ })).toHaveCount(0);
 });
 
-test("the Run panel shows a live progress event: bar, speed, size and time left", async ({ page }) => {
+test("the Download page shows a live progress event: bar, speed, size and time left", async ({ page }) => {
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
   const account = "e2e_progress";
@@ -357,11 +382,10 @@ test("the Run panel shows a live progress event: bar, speed, size and time left"
   );
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "New run" })).toBeVisible();
-  // Without the exe the Run form disables Download, as on the CI runner; the task bubble test still covers progress there.
+  await expect(page.getByRole("heading", { level: 1, name: "Download from an account" })).toBeVisible();
+  // Without the exe the form disables Download, as on the CI runner; the task bubble test still covers progress there.
   test.skip(await page.getByText(/gallery-dl wasn.t found at/).isVisible(), "gallery-dl is not installed on this machine");
-  await page.getByRole("radiogroup", { name: "Site" }).getByRole("radio", { name: "X", exact: true }).click();
-  await page.getByRole("textbox", { name: "Account" }).fill(account);
+  await page.getByRole("combobox", { name: "Account" }).fill(account);
   await page.getByRole("button", { name: "Download", exact: true }).click();
 
   const panel = page.getByRole("region", { name: "Current run" });
@@ -374,32 +398,27 @@ test("the Run panel shows a live progress event: bar, speed, size and time left"
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("every segmented control fits one row from 640 px and is an even grid on phones", async ({ page }) => {
+test("every segmented control fits one row from 640 px", async ({ page }) => {
   const rowsOf = () =>
     page.$$eval('[role="radiogroup"]', (groups) =>
       groups
         .filter((group) => (group as HTMLElement).offsetParent !== null)
         .map((group) => {
-          const boxes = [...group.children].map((child) => child.getBoundingClientRect());
+          const boxes = [...group.querySelectorAll('[role="radio"]')].map((child) => child.getBoundingClientRect());
           return {
             name: group.getAttribute("aria-label"),
             rows: new Set(boxes.map((box) => Math.round(box.top))).size,
-            widths: new Set(boxes.map((box) => Math.round(box.width))).size,
           };
         }),
     );
-  for (const path of ["/", "/settings"]) {
+  for (const path of ["/", "/settings", "/settings?tab=downloads", "/settings?tab=offline"]) {
     for (const width of [640, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
-      await page.locator('[role="radiogroup"]').first().waitFor();
+      await page.locator('[role="radiogroup"]:visible').first().waitFor();
       for (const group of await rowsOf()) expect(group.rows, `${group.name} at ${width} px on ${path}`).toBe(1);
     }
   }
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  const site = (await rowsOf()).find((group) => group.name === "Site");
-  expect(site).toMatchObject({ rows: 2, widths: 1 });
 });
 
 test("parallel downloads are offered only where the site and the account's folders allow them", async ({ page }) => {
@@ -412,16 +431,18 @@ test("parallel downloads are offered only where the site and the account's folde
 
   try {
     await page.goto("/");
-    await page.getByText("Advanced", { exact: true }).click();
+    await page.getByRole("button", { name: /^Options/ }).click();
+    await page.getByRole("button", { name: "Terminal command" }).click();
     const parallel = page.getByRole("radiogroup", { name: "Parallel downloads" });
     await expect(parallel.getByRole("radio", { name: "4" })).toBeDisabled();
     await expect(page.getByText("X limits requests, so it downloads one file at a time.")).toBeVisible();
 
-    await page.getByRole("radiogroup", { name: "Site" }).getByRole("radio", { name: "Bluesky" }).click();
+    await page.getByRole("combobox", { name: "Site" }).click();
+    await page.getByRole("option", { name: "Bluesky" }).click();
     await parallel.getByRole("radio", { name: "4" }).click();
     await expect(page.getByText(/Runs as 4 processes at once/)).toBeVisible();
 
-    await page.getByRole("textbox", { name: "Account" }).fill(account);
+    await page.getByRole("combobox", { name: "Account" }).fill(account);
     await expect(page.getByText(/On disk · 1 files?/)).toBeVisible();
     for (const choice of ["2", "3", "4"]) await expect(parallel.getByRole("radio", { name: choice })).toBeDisabled();
     await expect(page.getByText("Parallel downloads aren't available for this account's folders.")).toBeVisible();

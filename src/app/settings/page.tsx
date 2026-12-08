@@ -1,6 +1,7 @@
 import { MobileAccessForm } from "@/components/mobile-access-form";
 import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
+import { settingsTabOf } from "@/lib/settings-tabs";
 import { appVersion } from "@/server/env";
 import { installedVersion } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
@@ -11,7 +12,8 @@ import { getSettings } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  const { tab } = await searchParams;
   const [settings, mobile, offline, accounts] = await Promise.all([
     getSettings(),
     getMobileStatus(),
@@ -28,8 +30,9 @@ export default async function SettingsPage() {
   const galleryDlVersion = installedVersion(settings.galleryDlPath).catch(() => null);
 
   return (
-    <main className="pt-6 pb-16">
+    <main className="pb-12">
       <SettingsForm
+        initialTab={settingsTabOf(tab)}
         initial={settings}
         appVersion={appVersion()}
         versionPromise={galleryDlVersion}

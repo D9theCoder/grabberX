@@ -11,7 +11,7 @@ export default async function WelcomePage() {
   const check = await checkGalleryDl(settings.galleryDlPath);
 
   return (
-    <main className="pt-6 pb-16">
+    <main className="flex min-h-screen items-center justify-center px-5 py-12">
       <WelcomeForm
         defaultMediaRoot={settings.mediaRoot}
         defaultBrowser={settings.cookies.browser}

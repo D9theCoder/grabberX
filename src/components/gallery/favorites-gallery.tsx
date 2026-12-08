@@ -64,7 +64,7 @@ export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
       sectionTitle={(section) => (
         <Link
           href={`/library/${encodeURIComponent(section.id)}`}
-          className="rounded-sm font-mono font-normal underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+          className="rounded-sm hover:underline"
         >
           {section.title}
         </Link>

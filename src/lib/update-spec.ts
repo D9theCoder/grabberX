@@ -153,7 +153,7 @@ export function buildUpdateSpec(
     if (!guessed.ok) {
       return {
         ok: false,
-        error: `grabberX doesn't know which site ${folder} came from. Run it once from the Run page first.`,
+        error: `grabberX doesn't know which site ${folder} came from. Download it once from the Download page first.`,
       };
     }
     const base: JobSpec = {

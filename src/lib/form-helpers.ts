@@ -52,3 +52,10 @@ export function changedAdvancedKeys(advanced: Advanced, cookiesDefault: Advanced
     return JSON.stringify(advanced[key] ?? null) !== JSON.stringify(baseline ?? null);
   });
 }
+
+export const DATE_OPTIONS: ReadonlyArray<{ value: DatePreset; label: string }> = [
+  { value: "all", label: "Any time" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "year", label: "This year" },
+  { value: "custom", label: "Custom range" },
+];

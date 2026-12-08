@@ -34,10 +34,14 @@ import type { SiteId } from "@/lib/spec";
 import { albumHref } from "@/lib/phone-routes";
 
 export const TEXT_BUTTON =
-  "inline-flex min-h-11 items-center gap-0.5 px-3 text-body font-semibold disabled:cursor-not-allowed disabled:text-ink-3";
+  "inline-flex min-h-11 items-center gap-0.5 px-3 text-body text-accent transition-opacity duration-120 active:opacity-50 disabled:cursor-not-allowed disabled:text-ink-3";
+export const HEADER_BUTTON =
+  "inline-flex size-11 items-center justify-center rounded-full text-accent transition-opacity duration-120 active:opacity-50";
 export const PHONE_HEADER =
   "sticky top-0 z-20 flex min-h-[calc(env(safe-area-inset-top)+3.25rem)] items-center gap-1 bg-paper px-1 pt-[env(safe-area-inset-top)]";
 export const BELOW_HEADER = "calc(env(safe-area-inset-top) + 3.25rem)";
+const TOOL_BUTTON =
+  "flex min-h-13 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-opacity duration-120 active:opacity-50 disabled:cursor-not-allowed disabled:text-ink-3";
 
 const FILTERS: { value: GalleryFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -213,11 +217,18 @@ export function AccountScreen({
     <main className={selecting ? "pb-[calc(env(safe-area-inset-bottom)+5rem)]" : TAB_BAR_SPACE}>
       <div className={`${PHONE_HEADER} justify-between`}>
         {selecting ? (
-          <div key="selecting" className="motion-fade-in flex w-full items-center justify-between">
-            <button type="button" className={TEXT_BUTTON} onClick={stopSelecting}>
+          <div key="selecting" className="motion-fade-in grid w-full grid-cols-[1fr_auto_1fr] items-center">
+            <button type="button" className={`${TEXT_BUTTON} justify-self-start`} onClick={stopSelecting}>
               Cancel
             </button>
-            <button type="button" className={TEXT_BUTTON} onClick={() => setSelected(new Set(files.map((file) => file.id)))}>
+            <span aria-live="polite" className="text-body font-semibold tabular-nums">
+              {chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
+            </span>
+            <button
+              type="button"
+              className={`${TEXT_BUTTON} justify-self-end`}
+              onClick={() => setSelected(new Set(files.map((file) => file.id)))}
+            >
               Select all
             </button>
           </div>
@@ -240,7 +251,7 @@ export function AccountScreen({
                 type="button"
                 aria-label="Filter and sort"
                 onClick={() => setMenu(true)}
-                className="inline-flex size-11 items-center justify-center rounded-md"
+                className={HEADER_BUTTON}
               >
                 <MoreIcon className="size-6" strokeWidth={3} />
               </button>
@@ -251,7 +262,7 @@ export function AccountScreen({
 
       <AlbumEnter account={account}>
         <div className="px-4 pb-1.5">
-          <h1 className="m-0 font-mono text-[24px] leading-8 font-normal">
+          <h1 className="m-0 text-display">
             <span className="min-w-0 truncate">{account}</span>
           </h1>
           <p className="m-0 flex flex-wrap gap-x-3 text-small text-ink-2 tabular-nums">
@@ -310,35 +321,19 @@ export function AccountScreen({
             {tooBig}
           </p>
         ) : null}
-        <div className="grid min-h-14 grid-cols-[1fr_auto_1fr] items-center">
-          <span className="flex justify-self-start">
-            <button
-              type="button"
-              className={`${TEXT_BUTTON} gap-1.5`}
-              disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
-              onClick={() => startPhoneDownload(chosenFiles)}
-            >
-              <DownloadIcon className="size-6" />
-              Download
-            </button>
-            {offline ? null : (
-              <button
-                type="button"
-                aria-label="Delete"
-                className="inline-flex size-11 items-center justify-center rounded-md text-danger disabled:cursor-not-allowed disabled:text-ink-3"
-                disabled={!access.canManageFiles || chosenFiles.length === 0 || busy}
-                onClick={() => setSheet("delete")}
-              >
-                <TrashIcon className="size-6" />
-              </button>
-            )}
-          </span>
-          <span aria-live="polite" className="text-small font-semibold tabular-nums">
-            {chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
-          </span>
+        <div className="grid auto-cols-fr grid-flow-col">
           <button
             type="button"
-            className={`${TEXT_BUTTON} gap-1.5 justify-self-end`}
+            className={`${TOOL_BUTTON} text-accent`}
+            disabled={Boolean(offline) || chosenFiles.length === 0 || tooBig !== ""}
+            onClick={() => startPhoneDownload(chosenFiles)}
+          >
+            <DownloadIcon className="size-6" />
+            Download
+          </button>
+          <button
+            type="button"
+            className={`${TOOL_BUTTON} text-accent`}
             disabled={!change || chosenTiles.length === 0}
             onClick={() => {
               void change?.(
@@ -352,6 +347,17 @@ export function AccountScreen({
             <StarIcon className="size-6" />
             Favorite
           </button>
+          {offline ? null : (
+            <button
+              type="button"
+              className={`${TOOL_BUTTON} text-danger`}
+              disabled={!access.canManageFiles || chosenFiles.length === 0 || busy}
+              onClick={() => setSheet("delete")}
+            >
+              <TrashIcon className="size-6" />
+              Delete
+            </button>
+          )}
         </div>
       </div>
       <PhoneTabs current="library" onSelect={offline?.onTab} hidden={selecting} />
