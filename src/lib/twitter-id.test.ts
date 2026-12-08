@@ -9,7 +9,6 @@ import {
   postFilterFlagsFor,
   snowflakeIdFromIso,
   tipForSpec,
-  twitterArchiveTip,
 } from "@/lib/twitter-id";
 
 describe("parseTwitterArchiveEntry", () => {
@@ -33,7 +32,7 @@ describe("parseTwitterArchiveEntry", () => {
 
 describe("archiveTipFromEntries", () => {
   it("compares 64-bit snowflake IDs numerically rather than lexicographically", () => {
-    const tip = twitterArchiveTip([
+    const tip = archiveTipFromEntries([
       "twitter999_0_1",
       "twitter2120165612320411776_0_1",
       "twitter2120165612320411775_0_4",
@@ -89,8 +88,6 @@ describe("cutoffSiteOf and tipForSpec", () => {
     expect(cutoffSiteOf({ site: "url", account: "https://www.instagram.com/alice/" })).toBe("instagram");
     expect(cutoffSiteOf({ site: "url", account: "https://x.com/alice/media" })).toBe("x");
     expect(cutoffSiteOf({ site: "url", account: "https://bunkr.cr/a/AhgsJLvT" })).toBeNull();
-    expect(cutoffSiteOf({ site: "bluesky", account: "a.bsky.social" })).toBeNull();
-    expect(cutoffSiteOf({ site: "reddit", account: "alice" })).toBeNull();
   });
 
   it("selects the right site id from a mixed archive tip", () => {

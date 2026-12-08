@@ -42,10 +42,6 @@ function failure(error: unknown, fallback: string): { ok: false; error: string }
   return { ok: false, error: fallback };
 }
 
-export async function mobileStatusAction(): Promise<MobileStatus> {
-  return getMobileStatus();
-}
-
 export async function setMobileAccessAction(input: unknown): Promise<ActionResult<MobileStatus>> {
   const parsed = z.object({ enabled: z.boolean(), autoOffHours: hoursInput.optional(), forget: z.boolean().optional() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "That choice isn't valid." };

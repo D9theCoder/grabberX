@@ -14,7 +14,7 @@ import { maskSecrets } from "@/lib/mask";
 import { endMessage, isActiveStatus } from "@/lib/run-copy";
 import { settingsRows } from "@/lib/run-settings";
 import { folderNameFor } from "@/lib/sites";
-import { cutoffSiteOf } from "@/lib/twitter-id";
+import { cutoffSiteOf, isDateCutoff } from "@/lib/twitter-id";
 import { getRunLive } from "@/server/history";
 import { getSettings, isValidRunId, readLogTail } from "@/server/store";
 
@@ -46,7 +46,7 @@ export default async function HistoryDetailPage({ params }: PageProps<"/history/
     run.startedAt && run.endedAt ? formatElapsed(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : null;
 
   return (
-    <main className="flex flex-col gap-8 pt-12 pb-16">
+    <main className="flex flex-col gap-8 pt-6 pb-16">
       <LiveRefresh active={isActiveStatus(run.status)} />
       <div className="flex flex-col gap-3">
         <Link href="/history" className="inline-flex min-h-10 items-center self-start text-small text-ink-2 underline underline-offset-2 hover:text-ink">
@@ -112,6 +112,7 @@ export default async function HistoryDetailPage({ params }: PageProps<"/history/
             !run.spec.simulate &&
             !run.spec.postId &&
             cutoffSiteOf(run.spec) !== null &&
+            !isDateCutoff(cutoffSiteOf(run.spec)) &&
             run.spec.advanced.sincePostId === undefined
           }
         />

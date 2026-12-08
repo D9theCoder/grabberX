@@ -6,6 +6,7 @@ import {
   animate,
   containRect,
   DURATION,
+  EASE_OUT,
   finishedOf,
   HERO_FULL,
   heroFrame,
@@ -62,8 +63,8 @@ interface HeroState {
 
 export interface ViewerBar {
   ref: RefObject<HTMLElement | null>;
-  /** Which way the bar slides in from: -1 above, 1 below. */
-  from: -1 | 1;
+  /** Which way the bar slides in from: -1 above, 1 below, 0 only fades. */
+  from: -1 | 0 | 1;
 }
 
 export interface ViewerTransitionOptions {
@@ -75,17 +76,37 @@ export interface ViewerTransitionOptions {
   getCloseTarget: () => Promise<HeroTarget | null>;
   /** The real picture is decoded and can take over from the flying copy. */
   ready: boolean;
+  /** Pixel size of the file on show, where the viewer knows it: one smaller than the stage is not scaled up. */
+  getNaturalSize?: () => readonly [number, number] | null | undefined;
+}
+
+function fitOf(stage: Element, aspect: number, natural: readonly [number, number] | null | undefined): Rect {
+  const fit = containRect(stage.getBoundingClientRect(), aspect);
+  if (!natural || natural[0] >= fit.width || natural[1] >= fit.height) return fit;
+  const [width, height] = natural;
+  return { left: fit.left + (fit.width - width) / 2, top: fit.top + (fit.height - height) / 2, width, height };
+}
+
+/** The viewer's own picture of the file on show (`data-viewer-media`), once it can be drawn. */
+function viewerImage(stage: Element | null): HTMLImageElement | null {
+  return stage?.querySelector<HTMLImageElement>("img[data-viewer-media]") ?? null;
+}
+
+function drawable(image: HTMLImageElement | null): string | null {
+  return image && image.complete && image.naturalWidth > 0 ? image.currentSrc || image.src : null;
 }
 
 /**
  * The tile-to-viewer flight, shared by the phone and the desktop viewer: the picture's crop unfolds into the full
- * frame while the backdrop fades in, and `exit` flies it back to wherever its tile is now. Without a tile it
+ * frame while the backdrop fades in, and `exit` flies it back to wherever its tile is now. The copy starts as the
+ * tile's thumbnail and takes the file itself the moment it is decoded, so it never lands blurry. Without a tile it
  * fades, and under reduced motion it only crossfades.
  */
-export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget, getCloseTarget, ready }: ViewerTransitionOptions) {
+export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget, getCloseTarget, ready, getNaturalSize }: ViewerTransitionOptions) {
   const [hero, setHero] = useState<HeroState | null>(null);
   const [mediaHidden, setMediaHidden] = useState(false);
   const [opened, setOpened] = useState(false);
+  const [sharpSrc, setSharpSrc] = useState<string | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const alive = useRef(false);
   const started = useRef(false);
@@ -93,8 +114,8 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
   const hiddenTile = useRef<HTMLElement | null>(null);
   const played = useRef<HeroState | null>(null);
   const closeDone = useRef<(() => void) | null>(null);
-  const latest = useRef({ getOpenTarget, getCloseTarget, bars });
-  latest.current = { getOpenTarget, getCloseTarget, bars };
+  const latest = useRef({ getOpenTarget, getCloseTarget, bars, getNaturalSize });
+  latest.current = { getOpenTarget, getCloseTarget, bars, getNaturalSize };
 
   const hideTile = useCallback((element: HTMLElement) => {
     if (hiddenTile.current && hiddenTile.current !== element) hiddenTile.current.style.visibility = "";
@@ -117,8 +138,10 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
       if (target && stageElement) {
         hideTile(target.element);
         setMediaHidden(true);
-        setHero({ src: target.src, fit: containRect(stageElement.getBoundingClientRect(), target.aspect), tile: target.rect, phase: "open" });
-        if (backdrop.current) animate(backdrop.current, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: "linear" });
+        setSharpSrc(drawable(viewerImage(stageElement)));
+        setHero({ src: target.src, fit: fitOf(stageElement, target.aspect, latest.current.getNaturalSize?.()), tile: target.rect, phase: "open" });
+        // Eased out so the page behind is covered early, before the bars arrive over its own controls.
+        if (backdrop.current) animate(backdrop.current, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
         for (const { ref, from } of latest.current.bars) {
           if (!ref.current) continue;
           animate(
@@ -127,7 +150,7 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
               { opacity: 0, transform: `translate3d(0, ${from * BAR_SHIFT}px, 0)` },
               { opacity: 1, transform: "none" },
             ],
-            { duration: DURATION.base, delay: 180, fill: "backwards" },
+            { duration: DURATION.base, delay: 120, fill: "backwards" },
           );
         }
       } else if (root.current) {
@@ -176,6 +199,25 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
   }, [hero]);
 
   useEffect(() => {
+    const image = hero ? viewerImage(stage.current) : null;
+    if (!image) return;
+    let cancelled = false;
+    const take = () =>
+      void Promise.resolve(image.decode?.())
+        .catch(() => {})
+        .then(() => {
+          const source = drawable(image);
+          if (!cancelled && source) setSharpSrc(source);
+        });
+    if (image.complete) take();
+    else image.addEventListener("load", take, { once: true });
+    return () => {
+      cancelled = true;
+      image.removeEventListener("load", take);
+    };
+  }, [hero, stage]);
+
+  useEffect(() => {
     if (hero?.phase !== "open" || !opened) return;
     const element = layer.current;
     const hand = () => {
@@ -213,9 +255,10 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
         hideTile(target.element);
         setMediaHidden(true);
         setOpened(false);
+        setSharpSrc(drawable(viewerImage(stageElement)));
         setHero({
           src: target.src,
-          fit: containRect(stageElement.getBoundingClientRect(), target.aspect),
+          fit: fitOf(stageElement, target.aspect, latest.current.getNaturalSize?.()),
           tile: target.rect,
           phase: "close",
           startTransform,
@@ -226,11 +269,13 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
         }
         for (const { ref, from: side } of latest.current.bars) {
           if (!ref.current) continue;
+          // A bar already hidden (a drag to dismiss) must not flash back on its way out.
+          const shown = Number.parseFloat(getComputedStyle(ref.current).opacity);
           ref.current.style.opacity = "0";
           animate(
             ref.current,
             [
-              { opacity: 1, transform: "none" },
+              { opacity: shown, transform: "none" },
               { opacity: 0, transform: `translate3d(0, ${side * BAR_SHIFT}px, 0)` },
             ],
             { duration: DURATION.fast, easing: "linear" },
@@ -266,7 +311,11 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
       style={{ left: hero.fit.left, top: hero.fit.top, width: hero.fit.width, height: hero.fit.height, willChange: "transform, clip-path" }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- the tile's own cached thumbnail */}
-      <img src={hero.src} alt="" draggable={false} className="size-full object-contain" />
+      <img src={hero.src} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
+      {sharpSrc ? (
+        // eslint-disable-next-line @next/next/no-img-element -- the file itself, already decoded for the viewer
+        <img src={sharpSrc} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />
+      ) : null}
     </div>
   ) : null;
 

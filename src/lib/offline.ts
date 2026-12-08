@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { DetectedLayout, SiteId } from "@/lib/spec";
-import type { MediaKind } from "@/components/gallery/types";
+import type { MediaKind } from "@/lib/media-types";
 
 export const OFFLINE_SHELL_CACHE = "gather-m-shell-v3";
 export const OFFLINE_THUMBS_CACHE = "gather-m-offline-thumbs-v1";
@@ -120,8 +120,6 @@ export const offlineSettingsPatchSchema = z
     onlyWhenPluggedIn: z.boolean().optional(),
   })
   .strict();
-
-export type OfflineSelection = z.infer<typeof offlineSelectionSchema>;
 export type OfflineSettings = z.infer<typeof offlineSettingsSchema>;
 export type OfflineSettingsPatch = z.infer<typeof offlineSettingsPatchSchema>;
 

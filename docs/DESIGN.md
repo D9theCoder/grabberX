@@ -122,12 +122,13 @@ The current page shows an ink underline 2 px thick. No sidebar except in the Lib
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Container: `max-width: 1120px`, centered, side gutter `--space-8` (desktop) / `--space-4` (mobile).
+- Container: content `max-width: 1120px`, starting at the left like the Library, side gutter `--space-6` (desktop) /
+  `--space-4` (mobile). The top bar spans the window with the same gutter, so nothing moves sideways between pages.
 - Grid: `grid-template-columns: minmax(0,1fr) 400px; gap: --space-8`.
 - Right column is `position: sticky; top: --space-6`, so the command and the Download button never
   scroll away.
 - **Compact.** The page fits a 1280 × 820 window without scrolling while Advanced is folded (an e2e
-  test checks it). The title starts `--space-8` below the top bar. Each section is one row: its heading
+  test checks it). The title starts `--space-6` below the top bar. Each section is one row: its heading
   (`label`, 600) in an 88 px column, its controls beside it, `--space-4` above and below, a `line` rule
   between rows. Media and Dates carry their hint on the same line. Below 640 px, and between 1024 and
   1279 px (where the 400 px command panel leaves the form too narrow for the column), the heading sits
@@ -147,7 +148,7 @@ The current page shows an ink underline 2 px thick. No sidebar except in the Lib
 | # | Section | Control | Default | Notes |
 |---|---|---|---|---|
 | 1 | **Site** | `Segmented`: X, Instagram, Bluesky, Pixiv, Reddit, Other URL | X | Sites other than X are in beta until they pass a smoke test (see ARCHITECTURE §9). The `beta` tag sits on the Account field's label while such a site is picked, never inside the options (six tagged options do not fit one row). Each beta option's tooltip says "(beta)". Picking **Other URL** swaps the Account field for a full-URL field. |
-| 2 | **Account** | `TextField` with a fixed `prefix` (`@` for X, `bsky.app/profile/` for Bluesky, and so on) | empty | Accepts a handle or a pasted profile URL. On paste, the URL is parsed and only the handle is kept. Below it, an **account hint** line (see 5.3). |
+| 2 | **Account** | `TextField` with a fixed `prefix` (`@` for X, `bsky.app/profile/` for Bluesky, and so on) | empty | Accepts a handle or a pasted profile URL. On paste, the URL is parsed and only the handle is kept; a link from another site switches the site (or to Other URL). Below it, an **account hint** line (see 5.3). |
 | 3 | **Media** | `Segmented`: Images · Videos · All | All | "All" runs images first, then videos, in one job. Each option has a tooltip listing the extensions it covers. |
 | 4 | **Dates** | `Segmented` (sm): All time · Last 30 days · This year · Custom. "Custom" shows two native date inputs: *From* → *To* | All time | Both ends are optional. Hint text: "Uses the post date, not the download date." |
 | 5 | **Advanced** | `Disclosure`, closed by default, `meta` reads "n changed" when n > 0 | closed | See 5.5. |
@@ -200,7 +201,7 @@ A changed value shows "Changed · Reset" in `small` `ink-2` after its label; the
 | Wait after rate limit (429) | gallery-dl default | `--sleep-429` | |
 | Retries | 4 | `-R` | |
 | Bandwidth cap | none | `--limit-rate` | "e.g. 2M" |
-| Stop when caught up | **on** for accounts already on disk, off for new | `-A 20` | "Stops after 20 files in a row are already saved. Makes updates fast." |
+| Stop when caught up | **on** for accounts already on disk, off for new | `-T 20` | "Stops after 20 files in a row are already saved. Makes updates fast." |
 | Only the newest N files | empty | `--range 1-N` | Useful for a quick test |
 | Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` (sm) 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason ("X limits requests, so it downloads one file at a time." / "Parallel downloads aren't available for this account's folders."). When active, a line under the command says "Runs as N processes at once…". History shows "Parallel downloads: N at once". |
 
@@ -302,8 +303,8 @@ grabberX's job (§5.4); sorting and filtering are done here.
 
 ### 6.0 Frame
 
-- Library pages use the whole window, and the top bar does too while there. Run, History and Settings keep
-  their widths.
+- Library pages use the whole window. Run, History and Settings keep a narrower column that starts at the same left
+  gutter.
 - From 1024 px a 248 px **sidebar** sits on the left, sticky and full height, with a `line` edge. Below that it
   is hidden and the Library page is the account list.
 - The window itself scrolls. The grid has no inner scroller, so virtualization, edge scrolling and sticky bars
@@ -312,7 +313,8 @@ grabberX's job (§5.4); sorting and filtering are done here.
 Sidebar, top to bottom:
 
 - **All accounts** (count) and **Favorites** (post count). The current entry is an ink fill with `on-ink` text.
-- **Find an account** (mono), filtering the list as you type. No match: "No account has that name."
+- **Find an account** (mono), filtering the list as you type. `/` focuses it from anywhere on the page, Enter opens the
+  first match, Escape clears it. No match: "No account has that name."
 - Accounts: 28 px cover (radius 4), mono handle, a 6 px dot when it has new files (title "n new"), file count.
 - Footer: "31.1 GB on this PC", a two-part bar (videos `ink`, photos `line-strong`), and both sizes as words.
 
@@ -320,17 +322,24 @@ The sidebar draws at once; counts, covers and sizes stream in.
 
 ### 6.1 All accounts
 
-- Header: `Library`, "38 accounts, 21,661 files", and `Update all` top right (every account, queued).
+- Header: `Library`, "38 accounts, 21,661 files", with `Check for updates` and `Update all` (every account, queued)
+  top right.
+- `Check for updates` looks at every account without downloading, one at a time. A panel under the header shows
+  progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
+  100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Covers and
+  table rows carry the same "n to download". An account leaves the list once a download is queued for it. While the
+  panel lists stale accounts, the table's own history-based `Update stale` is hidden.
 - **Sort accounts**: Last opened (default) · Last updated · Name · Size. **View as**: Covers · Table. Both are
   remembered (`localStorage`, key `grabberx.library`).
 - **Covers** (default): columns of at least 232 px. A card is a 4:3 mosaic (one large file left, two stacked
   right, 2 px gaps, `line` edge that turns `ink` on hover, radius 6), the mono handle with "n new" (600) beside
-  it, then site, files and size in `small` `ink-2`. Missing cells stay `sunken`. The whole card is one link.
+  it, then site, files and size in `small` `ink-2`. Two files split the mosaic and one fills it; cells are `sunken` while
+  loading or when there is nothing to show. The whole card is one link.
 - **Table**: Account · Images · Videos · Size · Last run · actions, with its search, status and site filters,
   `Update selected`, `Update stale` and `Update all`. There is no Layout column. Row actions: `Update` (starts a
   run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level cutoff at the
-  newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello and Pixiv so both passes stop as soon
-  as they reach already-stored posts; after a failed or stopped update it still bounds the retry by the last
+  newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at the last full run's
+  date for Bluesky and Reddit user pages, so both passes stop as soon as they reach already-stored posts; after a failed or stopped update it still bounds the retry by the last
   completed run's checkpoint, and only walks the full account when no complete run exists yet),
   `Pause`/`Resume`, `Open folder`, and an overflow menu with `Move` (inline rename; refuses while a run is
   queued or running for either name, and when the target exists; favorites and history follow the folder) and
@@ -404,8 +413,9 @@ points live in `gallery.json` in the state folder, never in media folders or the
   Loop and Autoplay (videos), Slideshow, Details (`I`), Show in folder, Copy path, Delete, Fullscreen (`F`).
 - Fit to screen; scroll or pinch to zoom, double-click a photo for 100 percent, drag to pan. Arrows move, `R` jumps to a
   random file, `F` fullscreen, Space plays a video, Esc closes.
-- **Filmstrip** under the stage: nearby files 56 px high, 2 px apart inside a post and 12 px between posts, the
-  current one ringed. A click jumps.
+- **Filmstrip** under the stage: files 56 px high, 2 px apart inside a post and 12 px between posts, the current one
+  ringed and centred. A click jumps. It scrubs: swipe on a touch screen or trackpad, or drag with the mouse (it keeps
+  its momentum); one mouse-wheel notch is one file. While it moves the stage shows thumbnails.
 - **Video player.** No native controls: zoom transforms only the picture, so the control bar (play, ±5 s, seek,
   time, mute, volume, speed, fullscreen) never scales. Fullscreen takes the viewer, never the `<video>`. Speed is
   a snapping slider (0.1×, 0.25×, then every 0.25× to 3×; double-click resets to 1×), held across files of one
@@ -445,15 +455,15 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib
 
 | Motion | Behaviour |
 |---|---|
-| Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in and the bars fade and slide 8 px in after the flight. It flies from the tile's cached 480 px thumbnail and hands over to the real file once that is decoded, so nothing flashes. The real tile is hidden for the flight. Videos use their poster. |
+| Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in (ease-out) and the bars fade and slide 8 px in 120 ms later. It flies from the tile's cached 480 px thumbnail and draws the real file over it as soon as that is decoded, mid-flight, so it lands sharp. Pressing a tile starts that decode. The real tile is hidden for the flight. Videos use their poster. |
 | Close | Esc, Close, Back (Android gesture or button) and swipe down all take one exit, and every bar (the video bar included) fades out with it: the picture flies to wherever its tile is now, scrolling the tile into view first (its position comes from the layout, so a virtualized tile works). With no tile (reload on `?file=`, a favorite that left the list) it fades with a slight scale. |
-| Drag to dismiss (phone) | The photo follows the finger and shrinks toward 0.8 while the backdrop fades. Past 110 px, or 60 px with a fast flick, the close flight starts from that pose; otherwise it springs back. |
+| Drag to dismiss (phone) | The photo follows the finger and shrinks toward 0.8 while the backdrop fades; the bars and the neighbouring files are hidden for the drag. Past 110 px, or 60 px with a fast flick, the close flight starts from that pose; otherwise it springs back. |
 | Swipe between files (phone) | The settle starts at the release speed (180 to 380 ms), measured from the touch events' own times so a busy frame does not drop it. A touch during the settle catches it where it is and commits the file it was heading to. Both ends resist progressively (rubber band). The next file crossfades from its thumbnail to the full image only once the full image is decoded off the main thread; the thumbnail stays under it until the fade ends. A video keeps one source, so landing on it never reloads it. The filmstrip glides. |
 | Zoom | Pinch and drag may pull past 1x, the maximum and the edges, and are eased back on release. A released pan glides. A mouse wheel eases toward its target (120 ms time constant) around the cursor; a trackpad pinch is not smoothed. Double tap or double click is a 250 to 400 ms spring. |
-| Open and leave an album | Tapping a Library card grows a copy of its cover from the card to the whole window on the hero spring (one uniform scale, no squish) and crossfades into the album. Coming back, the cover shrinks from the window into its card on the zoom spring while the Library fades in. Only opacity touches the page, so the viewer inside it stays fixed. Without a tapped card (reload, deep link) or with the card off screen, the page only fades. Card order changes (sort) FLIP. |
+| Open and leave an album | The pictures on a Library card fly from the card into their own tiles in the album (zoom spring, transform and `clip-path`), while the rest of the page fades in. Coming back, the tiles on screen fly into the card's cells; a cover with no matching tile only eases from 1.06. Nothing grows to the window. Without a tapped card (reload, deep link) the page only fades. Card order changes (sort) FLIP. |
 | Grid reflow | Column or size change, filter, sort, delete, and unfavoriting in Favorites move the tiles from where they were (one FLIP mechanism for both grids). Only drawn tiles move; tiles entering the window fade in. A window resize does not animate. A size or column change keeps the tile in the middle of the window where it was. |
 | Pinch the phone grid | The grid scales live around the fingers; the column count steps at 1.3x or on release past 1.12x, with a haptic tick where supported. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large. |
-| Desktop prev/next | A 200 ms slide with a fade in the direction of travel. Skipped while a key is held or when files go by faster than 220 ms. A slideshow dissolves over 500 ms. |
+| Desktop prev/next | No slide. The picture on screen is held until the next one is decoded (at most 700 ms), then dissolves over 120 ms; a neighbour already decoded, or a held key, swaps at once. Two files on each side are decoded ahead. A two-finger sideways swipe steps once. A slideshow dissolves over 500 ms. |
 | Menus and dialogs | Every desktop menu (right-click and app menu, a library row's ⋯, the task bubble) grows out of the corner it hangs from: scale 0.9 to 1 and a fade on the menu spring (`--ease-spring-menu`, 312 ms, a hint of overshoot). Delete dialogs scale in from 0.94 over a fading scrim. Closing is quicker than opening: 140 ms, a fade and a shrink to 0.96 (`usePresence`), so nothing vanishes in one frame. On the phone every menu, confirmation, prompt and the Offline sheet is a bottom sheet on the sheet spring, and slides back down to close. Inline confirmations (History) fade in. |
 | Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
 
@@ -496,8 +506,8 @@ once when this page starts a run.
 updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or "Couldn't
 check for updates: …". Once an update is downloaded the button becomes "Restart and update" (asks first while
 downloads run). The tray menu has the same item. Settings is deliberately
-narrow (max 672 px): it is read one field at a time, while Run and History use the full 1120 px container
-and the Library uses the whole window.
+narrow (max 672 px): it is read one field at a time, while Run and History use up to 1120 px
+and the Library uses the whole window. All of them start at the same left gutter.
 
 `Check cookies` probes x.com with the selected browser, since Settings has no account to check. It
 shows the same two warnings as the Run screen, and reads nothing when the browser is **None**.
@@ -539,7 +549,7 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   `share`) or a file the gateway serves (`api`, `sw.js`, `ca.crt`) opens at `/m?account=<name>` instead of `/m/<name>` (`albumHref`), so no account is hidden.
 - **Back.** The Android Back gesture closes the top layer first (menu, sheet, viewer details, viewer, select mode,
   and in the offline view the open account) and only then leaves the page.
-- **Library (`/m`).** Two columns of account cards (a cover mosaic of the three newest posts, the mono folder name,
+- **Library (`/m`).** Two columns of account cards (a cover mosaic of up to three of the newest posts, the mono folder name,
   file count and "n new"). Header buttons: **Settings**, **Offline on this phone** and **Library options** (Sort
   accounts by Last opened, Name or Size, remembered on the phone; **Check all accounts for new files**; Settings).
 - **Account (`/m/<account>`).** One flat stream, as on the desktop; links to a folder inside it land on the account.
@@ -555,7 +565,7 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
 - **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down
   puts them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a
   photo; double-tap on the left or right third of a video skips 5 s. Header: Close, date and time, "2 of 4" inside a
-  stack, and for a video a **⋯** menu with Loop and Autoplay. A filmstrip sits above the bar **Download**,
+  stack, and for a video a **⋯** menu with Loop and Autoplay. A filmstrip that can be swiped to scrub sits above the bar **Download**,
   **Favorite**, **Details**, and **Delete** when the phone may delete. Details show the date, account, post position, dimensions, size, file name and
   **Open the post**.
 - **Favorites.** One section per account (name, post count), the same list as on the PC. Empty: "No favorites yet.

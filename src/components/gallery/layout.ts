@@ -57,11 +57,6 @@ export function visibleRows(rows: readonly Row[], from: number, to: number): Row
   return out;
 }
 
-export function totalHeight(rows: readonly Row[]): number {
-  const last = rows.at(-1);
-  return last ? last.top + last.height : 0;
-}
-
 export function rowOfIndex(rows: readonly Row[], index: number): Row | undefined {
   return rows.find((row) => index >= row.start && index < row.end);
 }

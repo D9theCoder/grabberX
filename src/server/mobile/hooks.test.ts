@@ -180,7 +180,7 @@ describe("pairing over HTTP", () => {
     expect(cookie).not.toContain("Secure");
     expect(listDevices()).toHaveLength(1);
 
-    const page = await fetch(url("/m"), { headers: { cookie: cookie.split(";")[0] } });
+    const page = await fetch(url("/m"), { headers: { cookie: cookie.split(";")[0]! } });
     expect(page.status).toBe(200);
     expect(await page.text()).toBe("<p>gallery</p>");
   });
@@ -237,7 +237,7 @@ describe("pairing over HTTP", () => {
   it("logs a phone out and clears the cookie", async () => {
     const { token } = createPairingToken();
     const paired = await pair(token);
-    const cookie = (paired.headers.get("set-cookie") ?? "").split(";")[0];
+    const cookie = (paired.headers.get("set-cookie") ?? "").split(";")[0]!;
     const out = await fetch(url("/m/api/logout"), { method: "POST", headers: { ...JSON_HEADERS, cookie }, body: "{}" });
     expect(out.status).toBe(200);
     expect(out.headers.get("set-cookie")).toContain("Max-Age=0");

@@ -13,7 +13,7 @@ import { isActiveStatus } from "@/lib/run-copy";
 import { compareRunIds } from "@/lib/run-order";
 import { parseJobSpec } from "@/lib/spec-schema";
 import { folderNameFor, validateAccount } from "@/lib/sites";
-import { checkpointFromIso, cutoffSiteOf, minPostId, tipForSpec } from "@/lib/twitter-id";
+import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@/lib/twitter-id";
 import type { ArchiveTip } from "@/lib/twitter-id";
 
 /** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
@@ -161,7 +161,7 @@ export function buildUpdateSpec(
       account: guessed.account,
       layout: layoutFromDisk(entry.layout),
     };
-    return carriedOver(base, { caughtUp: true, sincePostId: tipForSpec(base, options.archiveTip) }, "x");
+    return carriedOver(base, { caughtUp: true, cutoff: tipForSpec(base, options.archiveTip) }, "x");
   }
 
   if (previous.spec.simulate) {
@@ -174,7 +174,11 @@ export function buildUpdateSpec(
 
   if (completeIndex === 0) {
     // Latest real run finished cleanly across all steps: the archive tip is consistent for every media type.
-    return carriedOver(previous.spec, { caughtUp: true, sincePostId: archiveId });
+    // Sites without ids in the archive stop at the time that run started instead.
+    const startedAt = realRuns[0]!.startedAt;
+    const sinceDate =
+      cutoffSite && isDateCutoff(cutoffSite) && startedAt ? checkpointFromIso(cutoffSite, startedAt) : undefined;
+    return carriedOver(previous.spec, { caughtUp: true, cutoff: archiveId ?? sinceDate });
   }
 
   if (completeIndex > 0) {
@@ -182,7 +186,7 @@ export function buildUpdateSpec(
     const newerSaved = realRuns.slice(0, completeIndex).some((run) => run.counts.saved > 0);
     if (!newerSaved) {
       // Nothing new was written since the last completed run, so the archive tip is still consistent.
-      return carriedOver(previous.spec, { caughtUp: true, sincePostId: archiveId });
+      return carriedOver(previous.spec, { caughtUp: true, cutoff: archiveId });
     }
     // A failed run saved some files (e.g. Step 1 images before Step 2 videos failed), so the archive tip
     // may be ahead of videos. Bound the retry by the last completed run's checkpoint instead of walking all
@@ -195,7 +199,7 @@ export function buildUpdateSpec(
         : undefined);
     const safeSinceId =
       cutoffSite !== null && checkpoint ? minPostId(archiveId, checkpoint) : undefined;
-    return carriedOver(previous.spec, { caughtUp: false, sincePostId: safeSinceId });
+    return carriedOver(previous.spec, { caughtUp: false, cutoff: safeSinceId });
   }
 
   // No completed run is in history. If every grabberX run on this folder saved nothing and only skipped
@@ -206,7 +210,7 @@ export function buildUpdateSpec(
     realRuns.every((run) => run.counts.saved === 0) &&
     realRuns.some((run) => run.counts.skipped > 0);
   if (onlySkippedExisting) {
-    return carriedOver(previous.spec, { caughtUp: true, sincePostId: archiveId });
+    return carriedOver(previous.spec, { caughtUp: true, cutoff: archiveId });
   }
 
   return carriedOver(previous.spec, { caughtUp: false });
@@ -214,15 +218,16 @@ export function buildUpdateSpec(
 
 function carriedOver(
   base: JobSpec,
-  stop: { caughtUp: boolean; sincePostId?: string },
+  stop: { caughtUp: boolean; cutoff?: string },
   assumedSite?: "x",
 ): ActionResult<UpdatePlan> {
   const advanced: Advanced = { ...base.advanced, noSkip: false };
   delete advanced.range;
   if (stop.caughtUp) advanced.abortAfterSkipped = CAUGHT_UP_AFTER;
   else delete advanced.abortAfterSkipped;
-  if (cutoffSiteOf(base) !== null && stop.sincePostId) advanced.sincePostId = stop.sincePostId;
-  else delete advanced.sincePostId;
+  delete advanced.sincePostId;
+  delete advanced.sinceTime;
+  if (cutoffSiteOf(base) !== null && stop.cutoff) Object.assign(advanced, cutoffSetting(base, stop.cutoff));
 
   const spec: JobSpec = { ...base, simulate: false, advanced };
   delete spec.postId;

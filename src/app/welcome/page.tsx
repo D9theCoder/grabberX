@@ -11,7 +11,7 @@ export default async function WelcomePage() {
   const check = await checkGalleryDl(settings.galleryDlPath);
 
   return (
-    <main className="pt-12 pb-16">
+    <main className="pt-6 pb-16">
       <WelcomeForm
         defaultMediaRoot={settings.mediaRoot}
         defaultBrowser={settings.cookies.browser}

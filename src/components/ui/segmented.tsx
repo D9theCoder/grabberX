@@ -70,9 +70,9 @@ export function Segmented({
     let next = index;
     for (let tries = 0; tries < normalized.length; tries++) {
       next = (next + step + normalized.length) % normalized.length;
-      if (!normalized[next].disabled) break;
+      if (!normalized[next]!.disabled) break;
     }
-    select(normalized[next].value);
+    select(normalized[next]!.value);
     (group.current?.children[next] as HTMLElement | undefined)?.focus();
   }
 
@@ -105,7 +105,8 @@ export function Segmented({
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
               "relative inline-flex self-stretch flex-none items-center gap-1.5 rounded-sm font-medium whitespace-nowrap",
-              columns && "max-sm:justify-center",
+              // Each row of a wrapped grid needs its own height; the group's minimum would be shared between them.
+              columns && "max-sm:min-h-10 max-sm:justify-center",
               // Stretch the hit area to a 44px touch target without changing the visual height.
               "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
               "transition-colors duration-120 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3",

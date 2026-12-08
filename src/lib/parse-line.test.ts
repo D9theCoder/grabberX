@@ -79,7 +79,7 @@ describe("fixtures", () => {
   it("reads a video step", () => {
     const events = eventsOf("x-video.stdout.txt");
     expect(events).toHaveLength(1);
-    expect(events[0].t === "file" && events[0].path.endsWith("_1.mp4")).toBe(true);
+    expect(events[0]!.t === "file" && events[0]!.path.endsWith("_1.mp4")).toBe(true);
   });
 
   it("parses the info lines gallery-dl writes to stderr", () => {
@@ -96,8 +96,8 @@ describe("fixtures", () => {
   it("parses a real NotFound error", () => {
     const events = eventsOf("x-error-notfound.stderr.txt");
     expect(events).toHaveLength(2);
-    expect(events[1].t === "log" && events[1].level).toBe("error");
-    const line = events[1].t === "log" ? events[1].line : "";
+    expect(events[1]!.t === "log" && events[1]!.level).toBe("error");
+    const line = events[1]!.t === "log" ? events[1]!.line : "";
     expect(line).toContain("NotFoundError: Requested user could not be found");
     expect(classifyError(line)).toBe("notFound");
   });
@@ -111,22 +111,22 @@ describe("fixtures", () => {
       attempt: 0,
       of: 0,
     });
-    expect(events[1].t === "log" && events[1].level).toBe("warning");
-    const line = events[1].t === "log" ? events[1].line : "";
+    expect(events[1]!.t === "log" && events[1]!.level).toBe("warning");
+    const line = events[1]!.t === "log" ? events[1]!.line : "";
     expect(classifyError(line)).toBe("rateLimit");
   });
 
   it("classifies an auth error (unverified fixture)", () => {
     const events = eventsOf("x-auth-error-unverified.stderr.txt");
-    expect(events[1].t === "log" && events[1].level).toBe("error");
-    const line = events[1].t === "log" ? events[1].line : "";
+    expect(events[1]!.t === "log" && events[1]!.level).toBe("error");
+    const line = events[1]!.t === "log" ? events[1]!.line : "";
     expect(line).toContain("AuthRequired");
     expect(classifyError(line)).toBe("auth");
   });
 
   it("classifies a full disk (unverified fixture)", () => {
     const events = eventsOf("x-disk-full-unverified.stderr.txt");
-    const line = events[0].t === "log" ? events[0].line : "";
+    const line = events[0]!.t === "log" ? events[0]!.line : "";
     expect(classifyError(line)).toBe("diskFull");
   });
 });
@@ -275,9 +275,9 @@ describe("classifyError specificity", () => {
   });
 
   it("keeps the unverified fixtures apart", () => {
-    expect(classifyError(linesOf("x-auth-error-unverified.stderr.txt")[1])).toBe("auth");
-    expect(classifyError(linesOf("x-error-notfound.stderr.txt")[1])).toBe("notFound");
-    expect(classifyError(linesOf("x-rate-limit-unverified.stderr.txt")[1])).toBe("rateLimit");
-    expect(classifyError(linesOf("x-disk-full-unverified.stderr.txt")[0])).toBe("diskFull");
+    expect(classifyError(linesOf("x-auth-error-unverified.stderr.txt")[1]!)).toBe("auth");
+    expect(classifyError(linesOf("x-error-notfound.stderr.txt")[1]!)).toBe("notFound");
+    expect(classifyError(linesOf("x-rate-limit-unverified.stderr.txt")[1]!)).toBe("rateLimit");
+    expect(classifyError(linesOf("x-disk-full-unverified.stderr.txt")[0]!)).toBe("diskFull");
   });
 });

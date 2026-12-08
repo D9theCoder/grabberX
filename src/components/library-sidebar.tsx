@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
@@ -70,6 +70,20 @@ export function LibrarySidebar({ data }: { data: Promise<LibraryRow[]> }) {
   const pathname = usePathname();
   const favoritesView = useSearchParams().get("view") === "favorites";
   const openAccount = pathname.split("/")[2]?.toLowerCase();
+  const router = useRouter();
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as Element | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) return;
+      event.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,10 +134,23 @@ export function LibrarySidebar({ data }: { data: Promise<LibraryRow[]> }) {
       <div className="border-t border-line px-3 pt-3 pb-2">
         <TextField
           label="Find an account"
-          placeholder="username"
+          ref={search}
+          placeholder="username  ( / )"
           mono
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setQuery("");
+              event.currentTarget.blur();
+            }
+            const first = needle ? shown[0] : undefined;
+            if (event.key === "Enter" && first) {
+              setQuery("");
+              event.currentTarget.blur();
+              router.push(`/library/${encodeURIComponent(first.entry.folder)}`);
+            }
+          }}
         />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3 [scrollbar-width:thin]">

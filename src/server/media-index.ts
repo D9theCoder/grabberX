@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { MediaFile } from "@/components/gallery/types";
+import type { MediaFile } from "@/lib/media-types";
 import { readImageSize } from "@/server/image-size";
 import { gatherHome } from "@/server/store";
 import { readDimensions } from "@/server/thumbs";

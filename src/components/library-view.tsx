@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { updateAll } from "@/app/library/actions";
+import { updateAll, updateStale } from "@/app/library/actions";
+import { UpdateCheckPanel } from "@/components/update-check-panel";
+import { useUpdateCheck } from "@/components/use-update-check";
+import { newFilesLabel, staleResults } from "@/lib/update-check";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
 import { LibraryCovers } from "@/components/library-covers";
@@ -71,6 +74,7 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
   const [, startTransition] = useTransition();
+  const check = useUpdateCheck(rows);
 
   useEffect(() => setPrefs(readPrefs()), []);
 
@@ -84,13 +88,14 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
     }
   }
 
-  function updateEverything() {
-    setBusy("*");
+  function queueUpdates(key: "*" | "checked", action: typeof updateAll) {
+    setBusy(key);
     setMessage(null);
     startTransition(async () => {
       try {
-        const result = await updateAll();
+        const result = await action();
         if (result.ok && result.data.started > 0) notifyRunsChanged();
+        await check.reload();
         setMessage(result.ok ? updateAllMessage(result.data) : { tone: "danger", text: result.error });
       } catch {
         setMessage({ tone: "danger", text: "The updates couldn't be started." });
@@ -105,6 +110,7 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
   const sort = options.find((option) => option.value === prefs?.sort)?.value ?? DEFAULT_PREFS.sort;
   const sorted = [...rows].sort(compare(sort, cards));
 
+  const stale = new Map(staleResults(check.state).map((result) => [result.folder, newFilesLabel(result)]));
   const complete = rows.every((row) => cards[row.entry.folder] !== undefined);
   const files = rows.reduce((total, row) => {
     const card = cards[row.entry.folder];
@@ -121,10 +127,29 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
             {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}` : "…"}
           </p>
         </div>
-        <Button variant="secondary" loading={busy === "*"} disabled={busy !== null} onClick={updateEverything}>
-          Update all
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            loading={check.state.status === "checking"}
+            disabled={busy !== null}
+            title="Looks for new files without downloading them"
+            onClick={() => void check.start().catch(() => setMessage({ tone: "danger", text: "The check couldn't be started." }))}
+          >
+            Check for updates
+          </Button>
+          <Button variant="secondary" loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
+            Update all
+          </Button>
+        </div>
       </div>
+
+      <UpdateCheckPanel
+        state={check.state}
+        busy={busy !== null}
+        updating={busy === "checked"}
+        onCancel={() => void check.cancel().catch(() => undefined)}
+        onUpdateStale={() => queueUpdates("checked", updateStale)}
+      />
 
       <div className="-mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 pb-3 sm:-mx-6 sm:px-6">
         <Segmented
@@ -150,9 +175,17 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
       {prefs === null ? null : view === "table" ? (
-        <LibraryTable rows={sorted} cards={cards} now={now} busy={busy} onBusy={setBusy} onMessage={setMessage} />
+        <LibraryTable
+          rows={sorted}
+          cards={cards}
+          now={now}
+          busy={busy}
+          onBusy={setBusy}
+          onMessage={setMessage}
+          stale={stale}
+        />
       ) : (
-        <LibraryCovers rows={sorted} cards={cards} />
+        <LibraryCovers rows={sorted} cards={cards} stale={stale} />
       )}
     </>
   );

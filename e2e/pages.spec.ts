@@ -1,15 +1,15 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { crc32, deflateSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { solidPng } from "./png";
 
 /**
- * Every page must render without the client-side error boundary. Next's built-in fallback says
- * "This page couldn't load" and replaces <html> with id="__next_error__", so checking both catches
- * crashes that never show up in the server-rendered HTML.
+ * Every page must render without the client-side error boundary: the app's own crash screen (`src/app/error.tsx`), or
+ * Next's fallback, which replaces <html> with id="__next_error__". Checking both catches crashes that never show up in
+ * the server-rendered HTML.
  */
-const ERROR_TEXT = "This page couldn’t load";
+const ERROR_TEXT = "This page hit a problem";
 
 /** Waits past hydration so a crash thrown from a client effect has actually happened. */
 async function expectHealthy(page: Page, path: string, heading: string) {
@@ -117,7 +117,7 @@ test("library rows fill in their stats instead of staying on the spinner", async
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
   const account = "example_rows_e2e";
-  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  const dir = join(process.env.GATHER_MEDIA_ROOT!, account);
   await mkdir(join(dir, "Image"), { recursive: true });
   await writeFile(join(dir, "archive.sqlite3"), "");
   await writeFile(join(dir, "Image", "1800000000000000001_1.png"), solidPng(160, 120, [90, 90, 140]));
@@ -165,35 +165,10 @@ test("the cookie warning renders without a client error", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-/** A solid-colour PNG built by hand, so the test needs no image library. */
-function solidPng(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, "ascii");
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
-    return Buffer.concat([head, data, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.alloc(1 + width * 3);
-  for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3);
-  const raw = Buffer.concat(Array.from({ length: height }, () => row));
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
 test.describe("media gallery", () => {
   // Generated files only. The account lives in the app's default media root (the repo folder when run from source).
   const account = "example_gallery_e2e";
-  const mediaRoot = process.env.GATHER_MEDIA_ROOT ?? process.cwd();
+  const mediaRoot = process.env.GATHER_MEDIA_ROOT!;
   const imageCount = 12;
 
   // One worker creates and removes the fixture; parallel workers would delete it under each other.
@@ -429,7 +404,7 @@ test("every segmented control fits one row from 640 px and is an even grid on ph
 
 test("parallel downloads are offered only where the site and the account's folders allow them", async ({ page }) => {
   const account = "example-parallel-e2e.bsky.social";
-  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  const dir = join(process.env.GATHER_MEDIA_ROOT!, account);
   // Year / month folders on disk: the layout the run resolves to, which cannot be split between processes.
   await mkdir(join(dir, "2025-03"), { recursive: true });
   await writeFile(join(dir, "archive.sqlite3"), "");
@@ -459,7 +434,7 @@ test("parallel downloads are offered only where the site and the account's folde
 test.describe("video player", () => {
   // Two real, tiny clips: the lightbox's own controls need a video the browser can play.
   const account = "example_player_e2e";
-  const mediaRoot = process.env.GATHER_MEDIA_ROOT ?? process.cwd();
+  const mediaRoot = process.env.GATHER_MEDIA_ROOT!;
   const first = "1800000000000009001_1.webm";
   const second = "1800000000000009002_1.webm";
 
@@ -609,7 +584,7 @@ test("the account page and the favorites view load with a favorite, partly watch
   page.on("pageerror", (error) => errors.push(error));
   const account = "example_marks_e2e";
   const name = "1800000000000009101_1.webm";
-  const dir = join(process.env.GATHER_MEDIA_ROOT ?? process.cwd(), account);
+  const dir = join(process.env.GATHER_MEDIA_ROOT!, account);
   await mkdir(join(dir, "Video"), { recursive: true });
   await writeFile(join(dir, "archive.sqlite3"), "");
   await writeFile(join(dir, "Video", name), await readFile(join(process.cwd(), "e2e", "fixtures", "clip.webm")));

@@ -2,8 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@/components/gallery/types";
-import type { MediaFile } from "@/components/gallery/types";
+import { mediaKindOf } from "@/lib/media-types";
+import type { MediaFile } from "@/lib/media-types";
 import { compareOfflineNewestFirst, isAccountIncluded, isKindIncluded, offlineFileId } from "@/lib/offline";
 import type {
   OfflineIndexAccount,
@@ -83,34 +83,6 @@ function cacheState(): OfflineIndexCacheState {
     });
   }
   return state;
-}
-
-/** Drops the cached index snapshot and raw account listings (called on disk changes or in tests). */
-export function invalidateOfflineIndex(): void {
-  const state = cacheState();
-  state.generation += 1;
-  state.current = null;
-  state.rawAccounts.clear();
-}
-
-/**
- * Drops only the filtered index snapshot when offline settings change.
- * Keeps `rawAccounts` (which is already keyed by directory mtime signatures) so toggling
- * settings recomputes estimates in milliseconds without re-walking gigabytes of media on disk.
- */
-export function invalidateOfflineSettingsView(): void {
-  const state = cacheState();
-  state.generation += 1;
-  state.current = null;
-}
-
-/** Clears current cache, raw account file cache, and incremental snapshot history (tests). */
-export function resetOfflineIndexCache(): void {
-  const state = cacheState();
-  state.generation += 1;
-  state.current = null;
-  state.rawAccounts.clear();
-  state.history.clear();
 }
 
 function isValidSegment(segment: string): boolean {

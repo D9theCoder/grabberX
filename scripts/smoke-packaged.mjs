@@ -1,0 +1,88 @@
+// Starts the packaged app against throwaway folders and asks it for what a release has broken before: its server,
+// its pages and a thumbnail (which needs sharp's native libraries to have been packaged).
+//   node scripts/smoke-packaged.mjs [release/win-unpacked]
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+
+const exe = join(resolve(process.argv[2] ?? "release/win-unpacked"), "grabberX.exe");
+if (!existsSync(exe)) throw new Error(`No packaged app at ${exe}. Run "npm run pack" first.`);
+
+const scratch = await mkdtemp(join(tmpdir(), "grabberx-smoke-"));
+const home = join(scratch, "home");
+const media = join(scratch, "media");
+await mkdir(join(media, "sample", "Image"), { recursive: true });
+await mkdir(home, { recursive: true });
+await writeFile(join(media, "sample", "archive.sqlite3"), "");
+await writeFile(join(media, "sample", "Image", "1800000000000000001_1.png"), picture(1200, 900));
+await writeFile(join(home, "settings.json"), JSON.stringify({ mediaRoot: media }));
+
+const app = spawn(exe, [], {
+  env: { ...process.env, GATHER_HOME: home, GATHER_MEDIA_ROOT: media, GATHER_NO_UPDATE: "1", GATHER_SMOKE: "1" },
+  stdio: "ignore",
+});
+
+let failed = false;
+try {
+  const port = await readyPort();
+  const get = async (path) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`);
+    if (!response.ok) throw new Error(`${path} answered ${response.status}.`);
+    return response;
+  };
+  await get("/api/health");
+  for (const page of ["/", "/library", "/library/sample", "/history", "/settings"]) {
+    const html = await (await get(page)).text();
+    if (html.includes('id="__next_error__"')) throw new Error(`${page} rendered the error page.`);
+  }
+  const thumb = await get("/api/media?account=sample&path=Image%2F1800000000000000001_1.png&thumb=480");
+  const type = thumb.headers.get("content-type");
+  if (type !== "image/webp") throw new Error(`The thumbnail came back as ${type}: sharp did not load.`);
+  console.log("Packaged app: server, pages and thumbnail all answered.");
+} catch (error) {
+  failed = true;
+  console.error(String(error));
+  console.error(await readFile(join(home, "logs", "gather.log"), "utf8").catch(() => "(no log)"));
+} finally {
+  if (app.pid !== undefined) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+  await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {});
+}
+process.exit(failed ? 1 : 0);
+
+async function readyPort() {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    const log = await readFile(join(home, "logs", "gather.log"), "utf8").catch(() => "");
+    const port = [...log.matchAll(/starting the server on port (\d+)/g)].at(-1)?.[1];
+    if (port && log.includes("server ready in")) return Number(port);
+    if (app.exitCode !== null) throw new Error(`The app quit with code ${app.exitCode} before its server was ready.`);
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error("The app's server was not ready within 90 s.");
+}
+
+function picture(width, height) {
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, "ascii");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc(height * (1 + width * 3), 90);
+  for (let y = 0; y < height; y++) rows[y * (1 + width * 3)] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}

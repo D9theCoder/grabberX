@@ -10,23 +10,24 @@ npm ci; npm ci --prefix electron     # app dependencies, then the shell's own (e
 npm run dist                          # next build + standalone prep + gallery-dl and ffmpeg seed + NSIS installer
 npm run pack                          # same, unpacked into release\win-unpacked (faster, for testing)
 npm run electron                      # run the shell from source against .next/standalone
-npm run test:e2e:packaged             # drives the real Electron app; set GATHER_EXE to test a built grabberX.exe
 ```
 
 Output: `release\grabberX-Setup-<version>.exe` (about 175 MB, ffmpeg included). Verified end to end: silent install into a temp
-folder, the packaged suite against the installed app (welcome screen, setup, every page, Host check, a real
+folder, a pass over the installed app (welcome screen, setup, every page, Host check, a real
 download through the bundled gallery-dl, clean quit), then uninstall, which removed the app and kept
 `%APPDATA%\gather`.
 
 Differences from the plan below:
 
 - **Two `package.json` files.** `electron/package.json` is the installed app (shell plus `electron-updater`),
-  so the installer does not also carry Next's dependencies. Keep its `version` equal to the root one;
-  `electron/lib.test.ts` checks this.
+  so the installer does not also carry Next's dependencies. Keep its `version` equal to the root one.
 - **Server files are plain files in `resources/server`**, not inside the asar. `electron-builder` never copies
   `node_modules` through `extraResources`, so `scripts/after-pack.cjs` does it. `scripts/prepare-standalone.mjs`
   deletes `.gather`, `src` and other folders the tracer can pull into the standalone output; `.gather` holds
   run history and must never be shipped.
+- **The server starts through `boot.cjs`.** `prepare-standalone.mjs` copies `scripts/server-boot.cjs` there, starts
+  the standalone server once to record which files a boot reads (`boot-files.json`), and checks that `sharp` loads.
+  A side thread reads those files many at once, so Windows' first-read virus scans overlap instead of queueing.
 - **Logging lives in the shell**, not the server: `main.cjs` pipes the server's stdout and stderr into
   `%APPDATA%\gather\logs\gather.log` (one rotated copy). Settings has an "Open the logs folder" button.
 - **Versions:** the shell sets `GATHER_APP_VERSION`; Settings shows it under About. gallery-dl's version is
@@ -50,8 +51,9 @@ Differences from the plan below:
   gallery-dl, and `npm run pack` and `npm run dist` run it. The shell passes the path as `GATHER_FFMPEG`. From source the
   order is `GATHER_FFMPEG`, the fetched copy, then PATH; the packaged app uses only `GATHER_FFMPEG` and never searches PATH.
   The build is **GPL** (it includes libx264 and libx265): its `LICENSE.txt` is installed next to it, and the source offer
-  is the gyan.dev release page it comes from. Verified: the packaged suite launches the real app with every folder
-  that holds an ffmpeg removed from PATH and converts an HEVC 10-bit video to H.264 yuv420p.
+  is the gyan.dev release page it comes from. Verified once: the real app, with every folder that holds an ffmpeg removed
+  from PATH, converted an HEVC 10-bit video to H.264 yuv420p. The release workflow no longer starts the packaged app, so
+  try a new installer by hand.
 - **Auto-update of the app** is on for CI builds and off for local ones. The workflow passes this repository as
   the publish target (`-c.publish.*`), so the build writes `app-update.yml` and `latest.yml`, and a `v*` tag
   uploads the installer, its blockmap and `latest.yml` to the GitHub release. The installed app checks on
@@ -75,9 +77,12 @@ Differences from the plan below:
   unsigned and SmartScreen warns on first run. Verified: empty values build fine and skip signing. Not
   verified: an actual signed build, because it needs a purchased code-signing certificate. A new
   certificate also starts with little SmartScreen reputation, so a warning can persist for a while.
-- **CI:** `.github/workflows/build.yml` runs typecheck, unit tests, the page tests, builds the installer,
-  smoke-tests the unpacked app, uploads the installer and, for a `v*` tag, creates a GitHub release. It has
-  not run yet.
+- **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
+  builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
+  push to `main` or a `v*` tag, creates a GitHub **pre-release**.
+- **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. Install the
+  pre-release's `.exe` yourself, use it, then promote it: `gh release edit v<version> --prerelease=false --latest`.
+  Until then no installed app updates.
 - **Not done:** a real signed build and a real release-to-release update (both need accounts outside this
   repo), and an automated test of the tray flow.
 

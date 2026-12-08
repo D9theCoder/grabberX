@@ -1,6 +1,6 @@
 import type { Advanced, JobSpec, Layout, Settings, Step } from "@/lib/spec";
 import { folderNameFor, siteDef, siteForUrl } from "@/lib/sites";
-import { cutoffSiteOf, postFilterFlagsFor } from "@/lib/twitter-id";
+import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "@/lib/twitter-id";
 
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
 const TWITTER_RETWEETS_DEFAULT = false;
@@ -45,6 +45,28 @@ export function buildCommand(
     steps.push(withWorkers(spec, settings, { label: "videos", argv: argvFor(spec, settings, "videos") }));
   }
   return steps;
+}
+
+/**
+ * An update's own commands, asked only what they would fetch. `--no-download` prints a new file as saved and a held
+ * one with `# `, but it also records every new file in the archive. `archiveCopy` must therefore be a throwaway copy:
+ * on the real archive the next update would skip all of them.
+ */
+export function checkSteps(
+  spec: JobSpec,
+  settings: Pick<Settings, "mediaRoot" | "cookies">,
+  archiveCopy: string,
+): Step[] {
+  const advanced: Advanced = { ...spec.advanced, writeMetadata: false, noSkip: false };
+  delete advanced.parallel;
+  return buildCommand({ ...spec, simulate: false, advanced }, settings).map((step) => {
+    const argv = [...step.argv];
+    const archive = argv.indexOf("--download-archive");
+    if (archive === -1) throw new Error("A check needs its own copy of the archive.");
+    argv[archive + 1] = archiveCopy;
+    argv.splice(argv.length - 1, 0, "--no-download");
+    return { label: step.label, argv };
+  });
 }
 
 function withWorkers(spec: JobSpec, settings: Pick<Settings, "mediaRoot">, step: Step): Step {
@@ -190,7 +212,7 @@ function dateFlags(spec: JobSpec): string[] {
 }
 
 function nextDay(isoDate: string): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
+  const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
 }
 
@@ -215,11 +237,12 @@ function selectionFlags(spec: JobSpec): string[] {
   if (advanced.filesizeMax) flags.push("--filesize-max", advanced.filesizeMax);
   if (!spec.postId) {
     const cutoffSite = cutoffSiteOf(spec);
-    if (cutoffSite && advanced.sincePostId) {
+    const cutoff = cutoffOf(spec);
+    if (cutoffSite && cutoff) {
       // Stop extraction at the post level as soon as we reach the newest stored post, before --filter
       // discards non-matching extensions (e.g. images during the video pass, which would otherwise
       // never trigger the consecutive-skip counter).
-      flags.push(...postFilterFlagsFor(cutoffSite, advanced.sincePostId));
+      flags.push(...postFilterFlagsFor(cutoffSite, cutoff));
     }
     if (advanced.abortAfterSkipped !== undefined) {
       // -T (--terminate) stops both child and parent extractors (needed for sites like Fapello,
@@ -273,12 +296,12 @@ export function formatCommand(argv: string[], exe = "gallery-dl"): string {
 }
 
 /** Flags that take no value; the token after one is the next argument, never its value. */
-const SWITCHES = new Set(["--no-colors", "--simulate", "--no-skip", "--write-metadata"]);
+const SWITCHES = new Set(["--no-colors", "--simulate", "--no-skip", "--write-metadata", "--no-download"]);
 
 function flagLines(argv: string[]): string[] {
   const lines: string[] = [];
   for (let index = 0; index < argv.length; index++) {
-    const token = argv[index];
+    const token = argv[index]!;
     if (!token.startsWith("-")) {
       lines.push(quoteArg(token));
       continue;

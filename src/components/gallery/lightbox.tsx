@@ -11,10 +11,12 @@ import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
-import { postInfoOf } from "@/components/gallery/format";
+import { postInfoOf } from "@/lib/post-info";
+import { lockPageScroll } from "@/components/gallery/scroll-lock";
 import { resumePointFor } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
-import { mediaUrl } from "@/components/gallery/thumbnail";
+import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
+import { isWarm, warmImage } from "@/components/gallery/warm";
 import { useJustOn } from "@/components/gallery/use-just-on";
 import { useZoom } from "@/components/gallery/use-zoom";
 import type { ZoomPinch } from "@/components/gallery/use-zoom";
@@ -50,7 +52,7 @@ import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
-import { animate, finishedOf } from "@/lib/motion";
+import { animate, DURATION, finishedOf } from "@/lib/motion";
 import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
 
 /** Where the viewer's flight starts and ends. Without a tile it fades. */
@@ -85,10 +87,44 @@ const SLIDESHOW_INTERVAL_MS = 4000;
 // A single click on a video plays or pauses it, but only once it is clear the click is not half of a double click.
 const SINGLE_CLICK_MS = 250;
 const RESUME_SAVE_MS = 5000;
-const SLIDE_MS = 200;
-const SLIDE_SHIFT = 48;
 const RAPID_NAV_MS = 220;
 const DISSOLVE_MS = 500;
+/** The longest the previous picture is held while the next one loads. */
+const HOLD_LIMIT_MS = 700;
+const WHEEL_SWIPE = 50;
+const FRAME_HEIGHT = 56;
+
+/** The picture left on top while the file under it loads. */
+interface Cover {
+  src: string;
+  /** A thumbnail, stretched to the stage; a full file keeps its own size. */
+  fill: boolean;
+  /** How long it takes to leave once the file is ready. */
+  fade: number;
+  /** Where it sat in the stage, which is shorter for a video than for a picture. */
+  box?: { left: number; top: number; width: number; height: number; stageWidth: number };
+}
+
+const boxOf = (media: HTMLElement): NonNullable<Cover["box"]> => ({
+  left: media.offsetLeft,
+  top: media.offsetTop,
+  width: media.offsetWidth,
+  height: media.offsetHeight,
+  stageWidth: media.parentElement?.clientWidth ?? 0,
+});
+
+const thumbOf = (file: ViewerFile) => mediaUrl(file.account, "", file.item.path, 480, versionOf(file.item));
+
+const frameGap = (before: ViewerFile, file: ViewerFile) => (before.account === file.account && before.postKey === file.postKey ? 2 : 12);
+
+function FilmFrame({ file }: { file: ViewerFile }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <PlayIcon className="m-auto size-4" />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- the cached thumbnail from our own route
+    <img src={thumbOf(file)} alt="" decoding="async" draggable={false} onError={() => setMissing(true)} className="size-full object-cover" />
+  );
+}
 
 export function Lightbox({
   files,
@@ -120,12 +156,20 @@ export function Lightbox({
   const header = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
-  const previousOverflow = useRef("");
+  const previousArrow = useRef<HTMLSpanElement>(null);
+  const nextArrow = useRef<HTMLSpanElement>(null);
+  const statusBar = useRef<HTMLDivElement>(null);
   const exiting = useRef(false);
-  const navigation = useRef({ at: 0, held: false, slideshow: false, index, source: "" });
+  const navigation = useRef({ at: 0, held: false, slideshow: false, scrubbing: false, index });
+  /** The picture last painted, which can cover the next one until that is ready. */
+  const painted = useRef<Omit<Cover, "fade"> | null>(null);
+  const stepRef = useRef<(step: number) => void>(() => {});
+  const swipeWheel = useRef({ sum: 0, at: 0, stepped: false });
 
   const [scale, setScale] = useState(1);
-  const [ghost, setGhost] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<Cover | null>(null);
+  const [shownId, setShownId] = useState("");
+  const [scrubbing, setScrubbing] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [details, setDetails] = useState<FileDetails | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
@@ -166,6 +210,12 @@ export function Lightbox({
   }, []);
 
   const zoom = useZoom({ stage, media: activeMedia, onScale: setScale });
+  const unlockScroll = useRef<(() => void) | null>(null);
+  // Before the transition below: it measures where the picture lands, which must be with the scrollbar already gone.
+  useLayoutEffect(() => {
+    unlockScroll.current = lockPageScroll();
+    return () => unlockScroll.current?.();
+  }, []);
   const heroRef = useRef(hero);
   heroRef.current = hero;
   const transition = useViewerTransition({
@@ -176,11 +226,24 @@ export function Lightbox({
       { ref: header, from: -1 },
       { ref: strip, from: 1 },
       { ref: controls, from: 1 },
+      { ref: previousArrow, from: 0 },
+      { ref: nextArrow, from: 0 },
+      { ref: statusBar, from: 1 },
     ],
     getOpenTarget: () => (latest.current.current ? (heroRef.current?.open(latest.current.current) ?? null) : null),
     getCloseTarget: async () => (latest.current.current ? ((await heroRef.current?.close(latest.current.current)) ?? null) : null),
     ready: size !== null,
+    getNaturalSize: () => dimensions[id],
   });
+
+  const frameWidth = useCallback(
+    (entry: ViewerFile) => {
+      const known = dimensions[entry.id];
+      const aspect = known ? known[0] / known[1] : entry.item.kind === "video" ? 16 / 9 : 3 / 2;
+      return Math.round(Math.min(120, Math.max(32, FRAME_HEIGHT * aspect)));
+    },
+    [dimensions],
+  );
 
   useVideoSettings(videoEl, { speed, volume: prefs.volume, muted: prefs.muted });
   useAutoplay(videoEl, prefs.autoplay);
@@ -197,11 +260,7 @@ export function Lightbox({
   useEffect(() => {
     opener.current = document.activeElement;
     dialog.current?.focus();
-    const previous = document.body.style.overflow;
-    previousOverflow.current = previous;
-    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = previous;
       const target = opener.current;
       // The grid focuses the tile of the file last shown itself; refocusing the one that opened the viewer would undo that.
       if (target instanceof HTMLElement && target.isConnected && !target.matches("[data-index]")) {
@@ -296,16 +355,31 @@ export function Lightbox({
   }, [account, relative, showDetails, confirming]);
 
   useEffect(() => {
-    for (const neighbour of [files[index + 1], files[index - 1]]) {
-      if (neighbour?.item.kind === "image") new Image().src = mediaUrl(neighbour.account, "", neighbour.item.path);
+    if (scrubbing) return;
+    for (const step of [1, -1, 2, -2]) {
+      const neighbour = files[index + step];
+      if (neighbour?.item.kind === "image") warmImage(viewUrl(neighbour.account, neighbour.item));
     }
-  }, [files, index]);
+  }, [files, index, scrubbing]);
 
   useEffect(() => {
     const element = stage.current;
     if (!element || !file) return;
     function onWheel(event: WheelEvent) {
       event.preventDefault();
+      // A two-finger swipe sideways turns the page, once per swipe; its momentum is part of the same one.
+      if (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY) && zoom.view().scale <= 1.01) {
+        const swipe = swipeWheel.current;
+        const now = performance.now();
+        if (now - swipe.at > 200) Object.assign(swipe, { sum: 0, stepped: false });
+        swipe.at = now;
+        swipe.sum += event.deltaX;
+        if (!swipe.stepped && Math.abs(swipe.sum) > WHEEL_SWIPE) {
+          swipe.stepped = true;
+          stepRef.current(Math.sign(swipe.sum));
+        }
+        return;
+      }
       const rect = element!.getBoundingClientRect();
       zoom.wheel(event, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
     }
@@ -446,6 +520,15 @@ export function Lightbox({
     },
     [index, files.length, onIndexChange],
   );
+  stepRef.current = go;
+
+  function onScrub(on: boolean) {
+    navigation.current.scrubbing = on;
+    setScrubbing(on);
+    // The thumbnail the scrub was showing stays until the file itself is ready.
+    const shown = latest.current.current;
+    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, fade: DURATION.fast } : null);
+  }
 
   const jumpRandom = useCallback(() => {
     if (files.length <= 1) return;
@@ -464,56 +547,50 @@ export function Lightbox({
     return () => clearTimeout(timer);
   }, [slideshow, confirming, scale, file?.kind, files.length, index]);
 
-  // A slide between files, skipped while a key is held or when files go by quickly, so browsing stays instant.
+  // The picture that was on show stays on top until the next one is decoded, so no step ever shows an empty stage.
+  // It then dissolves: slowly in a slideshow, quickly on a single step, at once when files are going by fast.
   useLayoutEffect(() => {
     const state = navigation.current;
     const previousIndex = state.index;
     const now = performance.now();
     const rapid = state.held || now - state.at < RAPID_NAV_MS;
-    const previousSource = state.source;
     state.index = index;
     state.at = now;
-    state.source = file && file.kind === "image" ? mediaUrl(account, "", file.path) : "";
-    const element = activeMedia();
-    if (previousIndex === index || !element || exiting.current) return;
-    if (state.slideshow) {
-      if (previousSource) setGhost(previousSource);
-      animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DISSOLVE_MS, easing: "linear" });
-      return;
-    }
-    if (rapid) return;
-    const direction = Math.sign(index - previousIndex) || 1;
-    animate(
-      element,
-      [
-        { opacity: 0, transform: `translate3d(${direction * SLIDE_SHIFT}px, 0, 0)` },
-        { opacity: 1, transform: "translate3d(0, 0, 0)" },
-      ],
-      { duration: SLIDE_MS },
-    );
+    if (previousIndex === index || exiting.current || state.scrubbing || !painted.current) return;
+    const ready = current?.item.kind === "image" && isWarm(viewUrl(current.account, current.item));
+    const fade = state.slideshow ? DISSOLVE_MS : rapid || ready ? 0 : DURATION.fast;
+    const { box } = painted.current;
+    setGhost({ ...painted.current, box: box?.stageWidth === stage.current?.clientWidth ? box : undefined, fade });
     // Only a change of file replays it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
   useEffect(() => {
     if (!ghost) return;
+    if (shownId !== id) {
+      const timer = setTimeout(() => setGhost(null), HOLD_LIMIT_MS);
+      return () => clearTimeout(timer);
+    }
     const element = ghostElement.current;
-    if (!element) return;
+    if (!element || ghost.fade === 0) {
+      setGhost(null);
+      return;
+    }
     let cancelled = false;
-    void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: DISSOLVE_MS, easing: "linear" })).then(() => {
+    void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: ghost.fade, easing: "linear" })).then(() => {
       if (!cancelled) setGhost(null);
     });
     return () => {
       cancelled = true;
     };
-  }, [ghost]);
+  }, [ghost, shownId, id]);
 
   const requestClose = useCallback(async () => {
     if (exiting.current) return;
     exiting.current = true;
     zoom.reset(false);
     // The page's scrollbar comes back now, so the tile the viewer flies to is where it will stay.
-    document.body.style.overflow = previousOverflow.current;
+    unlockScroll.current?.();
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     await transition.exit();
     onClose();
@@ -660,10 +737,11 @@ export function Lightbox({
   const favorite = isFavorite(current);
   const post = postInfoOf(file.name, current.site);
   const postDate = post?.date ?? null;
-  const source = mediaUrl(account, "", file.path);
+  const source = viewUrl(account, file);
   const recycle = details?.ok ? details.recycle : false;
   const zoomed = scale > 1.01;
   const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
+  const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true } : ghost;
 
   return (
     <div
@@ -780,29 +858,46 @@ export function Lightbox({
             ]);
           }}
           style={{ touchAction: "none" }}
-          className={`relative flex min-w-0 flex-1 items-center justify-center overflow-hidden ${
+          className={`relative flex min-w-0 flex-1 items-center justify-center ${cover?.box && !zoomed ? "" : "overflow-hidden"} ${
             zoomed ? "cursor-grab active:cursor-grabbing" : file.kind === "image" ? "cursor-zoom-in" : ""
           }`}
         >
-          {ghost ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the file that was just on show, fading out
+          {cover ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a cached picture standing in until the file is ready
             <img
               ref={ghostElement}
-              src={ghost}
+              src={cover.src}
               alt=""
               draggable={false}
-              className="pointer-events-none absolute max-h-full max-w-full select-none object-contain"
+              style={cover.box ? { ...mediaStyle, left: cover.box.left, top: cover.box.top, width: cover.box.width, height: cover.box.height } : mediaStyle}
+              className={cn(
+                "pointer-events-none absolute z-10 select-none object-contain",
+                cover.box ? "" : cover.fill ? "inset-0 size-full" : "max-h-full max-w-full",
+              )}
             />
           ) : null}
-          {file.kind === "image" ? (
+          {scrubbing ? null : file.kind === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element -- the original file from our own route, shown at full size
             <img
               key={id}
               ref={image}
+              data-viewer-media=""
               src={source}
               alt={file.name}
               draggable={false}
-              onLoad={(event) => setSize([event.currentTarget.naturalWidth, event.currentTarget.naturalHeight])}
+              decoding="async"
+              onLoad={(event) => {
+                const element = event.currentTarget;
+                // Decoded off the main thread first, so the cover leaves only when this can be drawn in the same frame.
+                void Promise.resolve(element.decode?.())
+                  .catch(() => {})
+                  .then(() => {
+                    if (image.current !== element) return;
+                    painted.current = { src: source, fill: false, box: boxOf(element) };
+                    setSize([element.naturalWidth, element.naturalHeight]);
+                    setShownId(id);
+                  });
+              }}
               style={mediaStyle}
               className="max-h-full max-w-full select-none object-contain"
             />
@@ -811,11 +906,17 @@ export function Lightbox({
               key={id}
               ref={setVideo}
               src={source}
+              poster={thumbOf(current)}
               playsInline
               loop={loop}
-              onLoadedMetadata={(event) => setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight])}
+              onLoadedMetadata={(event) => {
+                painted.current = { src: thumbOf(current), fill: true, box: boxOf(event.currentTarget) };
+                setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight]);
+                setShownId(id);
+              }}
               style={mediaStyle}
-              className="max-h-full max-w-full"
+              // Fills the stage, so the poster, the first frame and the flight into them are all one size.
+              className="size-full object-contain"
             >
               <track kind="captions" />
             </video>
@@ -858,23 +959,28 @@ export function Lightbox({
         ) : null}
 
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
-        <span className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
+        <span ref={previousArrow} className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
           <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
             <PrevIcon />
           </ToolbarButton>
         </span>
-        <span className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
+        <span ref={nextArrow} className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
           <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
             <NextIcon />
           </ToolbarButton>
         </span>
         </div>
         {files.length > 1 && !immersive ? (
-          <div ref={strip} className="flex-none">
+          <div ref={strip} className="min-w-0 flex-none">
             <Filmstrip
               files={files}
               index={index}
-              dimensions={dimensions}
+              height={FRAME_HEIGHT}
+              widthOf={frameWidth}
+              gapOf={frameGap}
+              labelOf={(entry, position) => `File ${position + 1}: ${entry.item.name}`}
+              renderThumb={(entry) => <FilmFrame file={entry} />}
+              onScrub={onScrub}
               onPick={(position) => {
                 navigation.current.held = false;
                 navigation.current.slideshow = false;
@@ -954,7 +1060,7 @@ export function Lightbox({
 
       {/* A failed action still has to be readable in fullscreen. */}
       {immersive && !status ? null : (
-        <div role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
+        <div ref={statusBar} role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
           {status}
         </div>
       )}

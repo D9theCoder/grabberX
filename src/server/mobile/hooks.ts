@@ -29,7 +29,7 @@ import { saveAndApplySettings, setAccountPaused } from "@/server/settings-comman
 import type { Settings } from "@/lib/spec";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import { classifyPeer } from "@/server/mobile/network";
-import { mediaKindOf } from "@/components/gallery/types";
+import { mediaKindOf } from "@/lib/media-types";
 import { isAccountIncluded, isKindIncluded, offlinePresetId } from "@/lib/offline";
 import {
   KIND_TO_MEDIA,

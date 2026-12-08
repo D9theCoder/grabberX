@@ -26,15 +26,16 @@ function Saved() {
 /** The "Offline on phone" group on the Settings page. */
 export function OfflineSettingsForm({
   initial,
-  initialStatus,
+  statusPromise,
   availableAccounts,
 }: {
   initial: OfflineSettings;
-  initialStatus: OfflineEngineStatus;
+  /** Not awaited by the page: counting the library and testing the encoder take seconds. */
+  statusPromise: Promise<OfflineEngineStatus | null>;
   availableAccounts: string[];
 }) {
   const [settings, setSettings] = useState<OfflineSettings>(initial);
-  const [status, setStatus] = useState<OfflineEngineStatus>(initialStatus);
+  const [status, setStatus] = useState<OfflineEngineStatus | null>(null);
   const [draft, setDraft] = useState({
     newestCount: String(initial.newestCount),
     phoneBudgetMB: String(initial.phoneBudgetMB),
@@ -44,6 +45,17 @@ export function OfflineSettingsForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
+
+  useEffect(() => {
+    let cancelled = false;
+    // A promise from the server component is a thenable without .catch(), so wrap it before chaining.
+    void Promise.resolve(statusPromise).then((next) => {
+      if (!cancelled && next) setStatus(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [statusPromise]);
 
   useEffect(() => {
     if (!saved) return;
@@ -140,9 +152,9 @@ export function OfflineSettingsForm({
     }
   }
 
-  const summary = describeOfflineStatus(status);
-  const converterMissing = settings.enabled && settings.includeVideos && !status.encoder.ffmpegAvailable;
-  const working = status.working[0];
+  const summary = status ? describeOfflineStatus(status) : { headline: "Checking what is ready…", detail: null };
+  const converterMissing = settings.enabled && settings.includeVideos && status?.encoder.ffmpegAvailable === false;
+  const working = status?.working[0];
   const spec = OFFLINE_QUALITY_SPECS[settings.quality];
 
   return (
@@ -176,9 +188,11 @@ export function OfflineSettingsForm({
               {working.percent !== null ? ` · ${Math.round(working.percent * 100)}%` : ""}
             </span>
           ) : null}
-          <span>
-            {status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}
-          </span>
+          {status ? (
+            <span>
+              {status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -325,7 +339,7 @@ export function OfflineSettingsForm({
             min={256}
             max={100000}
             value={draft.pcCacheMB}
-            hint={`Prepared copies take ${formatBytes(status.cacheBytes)} on this PC now. Files kept as they are take nothing.`}
+            hint={`${status ? `Prepared copies take ${formatBytes(status.cacheBytes)} on this PC now. ` : ""}Files kept as they are take nothing.`}
             onChange={(event) => setDraft({ ...draft, pcCacheMB: event.target.value })}
             onBlur={() => {
               const value = Number(draft.pcCacheMB);

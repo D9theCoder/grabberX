@@ -5,7 +5,7 @@ import {
   OFFLINE_LEGACY_FILES_CACHES,
   OFFLINE_THUMBS_CACHE,
 } from "@/lib/offline";
-import type { MediaKind } from "@/components/gallery/types";
+import type { MediaKind } from "@/lib/media-types";
 import { stopBackgroundDownload } from "@/lib/offline-background";
 import type {
   OfflineIndexAccount,
@@ -57,21 +57,6 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed."));
     tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted."));
   });
-}
-
-/** Pure reconciliation of an offline file list against a full or incremental server index response. */
-export function reconcileOfflineFiles(
-  existing: readonly OfflineIndexFile[],
-  response: Pick<OfflineIndexResponse, "incremental" | "files" | "removed">,
-): OfflineIndexFile[] {
-  if (!response.incremental) {
-    return [...response.files];
-  }
-  const map = new Map<string, OfflineIndexFile>();
-  for (const file of existing) map.set(file.id, file);
-  for (const id of response.removed ?? []) map.delete(id);
-  for (const file of response.files) map.set(file.id, file);
-  return [...map.values()];
 }
 
 export class OfflineDb {

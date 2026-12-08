@@ -1,4 +1,4 @@
-import { postInfoOf } from "@/components/gallery/format";
+import { postInfoOf } from "@/lib/post-info";
 import { MONTH_NAMES } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { ExternalIcon } from "@/components/icons";

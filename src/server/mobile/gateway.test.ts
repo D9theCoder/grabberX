@@ -235,9 +235,9 @@ describe("the running gateway", () => {
     expect(ok.status).toBe(200);
     await ok.arrayBuffer();
     expect(seen).toHaveLength(1);
-    expect(seen[0].method).toBe("POST");
-    expect(seen[0].headers.origin).toBeUndefined();
-    expect(seen[0].headers.cookie).toBeUndefined();
+    expect(seen[0]!.method).toBe("POST");
+    expect(seen[0]!.headers.origin).toBeUndefined();
+    expect(seen[0]!.headers.cookie).toBeUndefined();
   });
 
   it("refuses an oversized zip request", async () => {
@@ -440,7 +440,7 @@ describe("the running gateway", () => {
     expect(res.headers.get("content-range")).toBe("bytes 10-19/100");
     expect(Buffer.from(await res.arrayBuffer()).toString()).toBe("0123456789");
     expect(seen).toHaveLength(1);
-    const headers = seen[0].headers;
+    const headers = seen[0]!.headers;
     expect(headers.cookie).toBeUndefined();
     expect(headers["x-forwarded-for"]).toBeUndefined();
     expect(headers["x-gather-admin"]).toBeUndefined();

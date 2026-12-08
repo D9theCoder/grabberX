@@ -15,19 +15,19 @@ Local front end that builds the `gallery-dl` commands below from a form and runs
 ```powershell
 npm run dev        # next dev -H 127.0.0.1 -p 3210
 npm run build; npm start   # production, same host and port
-npm test           # vitest: pure logic, runner (fake exe), queue, routes
+npm test           # vitest: command shape, update cutoffs, run queue, path/host/gateway guards
 npm run test:e2e   # playwright: real pages in Chromium against a dev server
 npm run lint       # eslint (flat config, eslint-config-next); names its folders, never the media root
 npm run typecheck  # next typegen && tsc --noEmit
 ```
 
 - Packaging (Windows installer): `npm run dist` builds `release\grabberX-Setup-<version>.exe`; `npm run pack` makes the
-  unpacked app; `npm run test:e2e:packaged` drives the real Electron app (`GATHER_EXE` points it at a built
-  `grabberX.exe`). Read `docs/PACKAGING.md` first. The shell is in `electron/` (own `package.json`, `npm ci
+  unpacked app. Read `docs/PACKAGING.md` first. The shell is in `electron/` (own `package.json`, `npm ci
   --prefix electron`). In the packaged app every path comes from `GATHER_*` variables (`src/server/env.ts`) and a
   missing one is an error, never a `process.cwd()` fallback.
 - E2E tests live in `e2e/` and drive the running app with Playwright (dev dependency). The config
-  starts `npm run dev` itself and reuses an already-running server on `127.0.0.1:3210`. First run on a
+  starts its own dev server on `127.0.0.1:3290` with empty temporary `GATHER_*` folders (Next allows one dev
+  server per folder, so stop `npm run dev` first). First run on a
   new machine needs `npx playwright install chromium` (browsers live outside the repo, in
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
 - Playwright exists because a page can render correct HTML on the server and still crash in the
@@ -37,6 +37,20 @@ npm run typecheck  # next typegen && tsc --noEmit
 
 - It binds to `127.0.0.1:3210` only. `src/proxy.ts` rejects any other `Host`. With a `src/` folder,
   Next ignores a `proxy.ts` at the repo root, so keep it inside `src/`.
+- An Update stops at the newest saved post (`cutoffSiteOf` in `src/lib/twitter-id.ts`): by post id from
+  `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, by the last full run's date for Bluesky and Reddit
+  user pages. Add a site only if its listing runs newest first; likes, reposts, albums and feeds sorted any other way
+  must stay out, or an update misses files.
+- **Check for updates** (`src/server/update-check.ts`) runs each account's update command with `--no-download`,
+  which also records every new file in the archive. It must only ever see a throwaway copy of `archive.sqlite3`
+  (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
+- A push to `main` publishes a **pre-release**; installed apps update only after it is promoted
+  (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
+- Import boundaries are lint errors (`eslint.config.mjs`): `src/lib` reaches no layer above it, components load no
+  server code, phone screens import nothing that writes. CI caps lint warnings at 50.
+- The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
+  `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
+  virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list.
 - `src/lib/` is pure and shared with the browser (`command.ts` builds argv, `parse-line.ts` reads
   output). `src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
   `.gather/` (git-ignored); the app never opens an `archive.sqlite3` for writing.
@@ -76,8 +90,8 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   keeps the recorded layout.
 - Press and hold to select is one hook, `src/components/gallery/use-hold-select.ts`, for the PC and phone
   galleries; the rules and numbers are in `docs/DESIGN.md` §6.5. No timer while select mode is on.
-- Run Playwright with `GATHER_HOME` and `GATHER_MEDIA_ROOT` set to empty temporary folders: the repo's `.gather`
-  holds the real settings and library path, and the specs create accounts, delete files and save favorites.
+- The specs create accounts, delete files and save favorites. `playwright.config.ts` gives them temporary folders;
+  keep it that way, because the repo's `.gather` holds the real settings and library path.
 
 ## Mobile gallery (opt-in)
 
@@ -120,15 +134,14 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
     store) and Cache Storage, not from progress. Thumbnails `gather-m-offline-thumbs-v1`, copies
     `gather-m-offline-files-v2`, shell `gather-m-shell-v3` (`public/m/sw.js` must keep the same names; `offline-sw.test.ts`
     checks it). Change a cache name together with its contents. Pause is in `localStorage` (`gather-m-offline-paused`).
-  - Test the pure pieces and the engines with fakes (`engine.test.ts`, `offline-sync.test.ts`); the real ffmpeg is used by
-    `videos.test.ts` when `build/ffmpeg/ffmpeg.exe` exists. On a real phone, Background Fetch and the worker's chaining
-    are not covered by any test.
+  - The offline engines have no tests. On a real phone, Background Fetch and the worker's chaining cannot be checked
+    from the PC.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Mobile gallery. Call the server functions
   (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone History is `/m/history`, phone Settings `/m/settings`. Link
   an account with `albumHref` (`src/lib/phone-routes.ts`): a folder named like a phone page opens at `/m?account=`. Phone
-  deletes go to the Recycle Bin through `src/server/recycle.ts`; unit tests mock it, and the mobile e2e sets
-  `GATHER_TEST_RECYCLE_DIR` so its deletes land in a temp folder instead of the real bin.
+  deletes go to the Recycle Bin through `src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
+  they land in a temp folder instead of the real bin.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Mobile gallery). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Run form's full `JobSpec` for any site, a site account, a link, or a single X
@@ -139,9 +152,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.
 - The gateway does not proxy the dev server's hot-reload socket, so the phone pages only hydrate against a
-  production build. `npm run build`, then `npm run test:e2e:mobile` (`playwright.mobile.config.ts`): it starts its own
-  server on ports 3410/3411 with state and media folders under the temp directory, so it never touches the real
-  `.gather` or library. The main Playwright config ignores `e2e/mobile.spec.ts`.
+  production build (`npm run build:standalone`). Try them with `GATHER_HOME` and `GATHER_MEDIA_ROOT` in temp folders
+  and spare ports, so nothing touches the real `.gather` or library.
 - Windows Firewall may block the port; Settings shows the `netsh` command that opens it on private networks.
 
 ## Environment (verified)

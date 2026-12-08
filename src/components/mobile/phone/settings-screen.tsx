@@ -50,6 +50,18 @@ function Section({ title, status, children }: { title: string; status?: { tone: 
   );
 }
 
+/** A segmented control carries its name only for screen readers; here it needs one on screen too. */
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span aria-hidden="true" className="text-label text-ink">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 /** Reads a number field on blur; an empty or unchanged field saves nothing. */
 function numberOf(raw: string): number | null {
   const value = Number(raw.trim());
@@ -98,30 +110,34 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
         {loaded && !editable ? <Notice tone="info">{phoneForbiddenMessage("canChangeSettings")}</Notice> : null}
 
         <Section title="Downloads" status={status.downloads}>
-          <Segmented
-            label="Default media"
-            options={[
-              { value: "images", label: "Images" },
-              { value: "videos", label: "Videos" },
-              { value: "all", label: "All" },
-            ]}
-            value={settings.defaultMedia}
-            onChange={(value) => editable && saveSettings("downloads", { defaultMedia: value as Media })}
-            className={editable ? undefined : "pointer-events-none opacity-60"}
-          />
-          <Segmented
-            label="Cookies from"
-            columns={4}
-            options={[
-              { value: "firefox", label: "Firefox" },
-              { value: "chrome", label: "Chrome" },
-              { value: "edge", label: "Edge" },
-              { value: "none", label: "None" },
-            ]}
-            value={settings.cookies.browser}
-            onChange={(value) => editable && saveSettings("downloads", { cookies: { ...settings.cookies, browser: value as CookieBrowser } })}
-            className={editable ? undefined : "pointer-events-none opacity-60"}
-          />
+          <Labelled label="Default media">
+            <Segmented
+              label="Default media"
+              options={[
+                { value: "images", label: "Images" },
+                { value: "videos", label: "Videos" },
+                { value: "all", label: "All" },
+              ]}
+              value={settings.defaultMedia}
+              onChange={(value) => editable && saveSettings("downloads", { defaultMedia: value as Media })}
+              className={editable ? undefined : "pointer-events-none opacity-60"}
+            />
+          </Labelled>
+          <Labelled label="Cookies from">
+            <Segmented
+              label="Cookies from"
+              columns={4}
+              options={[
+                { value: "firefox", label: "Firefox" },
+                { value: "chrome", label: "Chrome" },
+                { value: "edge", label: "Edge" },
+                { value: "none", label: "None" },
+              ]}
+              value={settings.cookies.browser}
+              onChange={(value) => editable && saveSettings("downloads", { cookies: { ...settings.cookies, browser: value as CookieBrowser } })}
+              className={editable ? undefined : "pointer-events-none opacity-60"}
+            />
+          </Labelled>
           <TextField
             label="Browser profile"
             hint="Optional. Leave empty for the default profile."
@@ -139,13 +155,15 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
         </Section>
 
         <Section title="Runs" status={status.runs}>
-          <Segmented
-            label="Runs at the same time"
-            options={["1", "2", "3"]}
-            value={String(settings.concurrency)}
-            onChange={(value) => editable && saveSettings("runs", { concurrency: Number(value) })}
-            className={editable ? undefined : "pointer-events-none opacity-60"}
-          />
+          <Labelled label="Runs at the same time">
+            <Segmented
+              label="Runs at the same time"
+              options={["1", "2", "3"]}
+              value={String(settings.concurrency)}
+              onChange={(value) => editable && saveSettings("runs", { concurrency: Number(value) })}
+              className={editable ? undefined : "pointer-events-none opacity-60"}
+            />
+          </Labelled>
           <TextField
             label="History retention (runs)"
             hint="Older run records and logs are deleted. Downloaded files are never touched."
@@ -230,13 +248,15 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
             disabled={!editable}
             onChange={(enabled) => saveOffline({ enabled })}
           />
-          <Segmented
-            label="Offline copy quality"
-            options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }))}
-            value={offline.quality}
-            onChange={(value) => editable && saveOffline({ quality: value as OfflineQuality })}
-            className={editable ? undefined : "pointer-events-none opacity-60"}
-          />
+          <Labelled label="Offline copy quality">
+            <Segmented
+              label="Offline copy quality"
+              options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }))}
+              value={offline.quality}
+              onChange={(value) => editable && saveOffline({ quality: value as OfflineQuality })}
+              className={editable ? undefined : "pointer-events-none opacity-60"}
+            />
+          </Labelled>
           <p className="-mt-2 mb-0 text-small text-ink-2">{OFFLINE_QUALITY_SPECS[offline.quality].blurb}</p>
           <TextField
             label="Phone storage limit (MB)"

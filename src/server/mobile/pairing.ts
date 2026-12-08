@@ -69,10 +69,6 @@ export function createPairingToken(now: number = Date.now()): { token: string; e
   return { token, expiresAt };
 }
 
-export function cancelPairingTokens(): void {
-  state().pending.clear();
-}
-
 /** Forgets open codes and every failure count. The settings page uses it when mobile access is turned off. */
 export function resetPairingState(): void {
   const current = state();

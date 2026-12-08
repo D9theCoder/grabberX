@@ -2,8 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/spec";
+import { staleResults } from "@/lib/update-check";
+import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { updateChecker } from "@/server/update-check";
 
 // The logic lives in src/server/library-commands.ts, which the phone's gateway shares; these only refresh the pages.
 
@@ -32,6 +35,26 @@ export async function updateSelected(folders: string[]): Promise<ActionResult<Up
   if (!Array.isArray(folders) || folders.length === 0) {
     return { ok: false, error: "Choose at least one account to update." };
   }
+  return updateFolders(folders);
+}
+
+export async function startUpdateCheck(): Promise<UpdateCheckState> {
+  return updateChecker.start();
+}
+
+export async function updateCheckState(): Promise<UpdateCheckState> {
+  return updateChecker.snapshot();
+}
+
+export async function cancelUpdateCheck(): Promise<UpdateCheckState> {
+  await updateChecker.cancel();
+  return updateChecker.snapshot();
+}
+
+/** Updates only the accounts the last check found new files for. */
+export async function updateStale(): Promise<ActionResult<UpdateAllResult>> {
+  const folders = staleResults(updateChecker.snapshot()).map((result) => result.folder);
+  if (folders.length === 0) return { ok: false, error: "No account is waiting for an update. Check again." };
   return updateFolders(folders);
 }
 

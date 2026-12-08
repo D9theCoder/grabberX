@@ -1,8 +1,8 @@
 import "server-only";
 import { readdir, realpath, stat, unlink } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { mediaKindOf } from "@/components/gallery/types";
-import type { FolderListing, MediaFile, MediaFolder } from "@/components/gallery/types";
+import { mediaKindOf } from "@/lib/media-types";
+import type { FolderListing, MediaFile, MediaFolder } from "@/lib/media-types";
 import { isDeviceName, isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { getSettings } from "@/server/store";
 

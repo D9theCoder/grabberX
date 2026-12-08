@@ -122,7 +122,7 @@ function assertRunId(id: string): void {
 
 export function gatherHome(): string {
   // The app only runs locally via `next start`; there is no deployment bundle for the tracer to size.
-  return resolve(/*turbopackIgnore: true*/ envHome() ?? join(process.cwd(), ".gather"));
+  return resolve(/*turbopackIgnore: true*/ envHome() ?? join(/*turbopackIgnore: true*/ process.cwd(), ".gather"));
 }
 
 /** False until the first settings save, so the UI can send a new user to the setup screen. */

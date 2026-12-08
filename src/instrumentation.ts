@@ -1,26 +1,27 @@
+// The first screen comes first. Sharing and offline copies walk the library, read thousands of files and spawn
+// ffmpeg, whose first launch alone can hold the event loop for over a second.
+const MOBILE_DELAY_MS = 1500;
+const OFFLINE_DELAY_MS = 8000;
+
 export async function register(): Promise<void> {
   // Node-only code lives in its own module so the Edge build of this file never sees process.exit.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const [
-    { listenForShutdown },
-    { startScheduler },
-    { startThumbWarmer },
-    { startMobileIfEnabled },
-    { startOfflineEngine },
-  ] = await Promise.all([
+  const [{ listenForShutdown }, { startScheduler }, { startThumbWarmer }] = await Promise.all([
     import("@/server/shutdown-hook"),
     import("@/server/scheduler"),
     import("@/server/thumb-warmer"),
-    import("@/server/mobile/service"),
-    import("@/server/offline/engine"),
   ]);
   listenForShutdown();
   // The same Node-only hook starts the automatic updates timer. It does nothing while they are off.
   startScheduler();
-  // Builds thumbnails in the background so a gallery opens with them cached.
+  // Builds thumbnails in the background so a gallery opens with them cached. It waits before its first pass.
   startThumbWarmer();
-  // Makes the offline copies for paired phones whenever "offline sync" is on; idle otherwise.
-  startOfflineEngine();
-  // Off unless the user turned on sharing in Settings; then it listens again after a restart.
-  void startMobileIfEnabled();
+  setTimeout(() => {
+    // Off unless the user turned on sharing in Settings; then it listens again after a restart.
+    void import("@/server/mobile/service").then(({ startMobileIfEnabled }) => startMobileIfEnabled());
+  }, MOBILE_DELAY_MS).unref();
+  setTimeout(() => {
+    // Makes the offline copies for paired phones whenever "offline sync" is on; idle otherwise.
+    void import("@/server/offline/engine").then(({ startOfflineEngine }) => startOfflineEngine());
+  }, OFFLINE_DELAY_MS).unref();
 }

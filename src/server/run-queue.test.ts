@@ -525,12 +525,12 @@ describe("RunQueue", () => {
     const [first, second] = await Promise.all(pending);
     storeHooks.beforeSave = undefined;
 
-    expect([...saving].sort()).toEqual([first.id, second.id].sort());
-    expect(first.id).not.toBe(second.id);
+    expect([...saving].sort()).toEqual([first!.id, second!.id].sort());
+    expect(first!.id).not.toBe(second!.id);
     expect(await storeModule.listRuns()).toHaveLength(2);
 
-    await queue.stop(second.id);
-    await queue.stop(first.id);
+    await queue.stop(second!.id);
+    await queue.stop(first!.id);
   });
 
   it("starts no second step when Stop lands while the step-2 status is being saved", async () => {

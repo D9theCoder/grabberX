@@ -51,7 +51,7 @@ export function classifyCookieCheck(result: CookieCheckOutput): CookieCheckKind 
 }
 
 export function browserLabel(browser: CookieBrowser): string {
-  return browser === "none" ? "no browser" : browser[0].toUpperCase() + browser.slice(1);
+  return browser === "none" ? "no browser" : browser.charAt(0).toUpperCase() + browser.slice(1);
 }
 
 /** The site as the copy names it: "x.com", or the site's own label. */

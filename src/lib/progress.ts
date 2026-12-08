@@ -280,7 +280,7 @@ export function totalEligible(spec: JobSpec): boolean {
   if (spec.media !== "all") return false;
   const { dateFrom, dateTo, advanced } = spec;
   if (dateFrom || dateTo) return false;
-  if (advanced.range || advanced.abortAfterSkipped || advanced.sincePostId) return false;
+  if (advanced.range || advanced.abortAfterSkipped || advanced.sincePostId || advanced.sinceTime) return false;
   if (!advanced.replies || advanced.filesizeMin || advanced.filesizeMax) return false;
   return true;
 }

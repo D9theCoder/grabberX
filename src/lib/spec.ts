@@ -1,4 +1,6 @@
+import type { z } from "zod";
 import type { ScheduleSettings } from "@/lib/schedule";
+import type { advancedSchema } from "@/lib/spec-schema";
 
 export type SiteId = "x" | "instagram" | "bluesky" | "pixiv" | "reddit" | "url";
 export type Media = "images" | "videos" | "all";
@@ -11,28 +13,8 @@ export type Layout =
   | { kind: "flat" }
   | { kind: "custom"; template: string[] };
 
-export interface Advanced {
-  imageSize: "orig" | "large" | "medium";
-  sleepRequest?: number;
-  sleep?: number;
-  sleep429?: number;
-  retries?: number;
-  limitRate?: string;
-  filesizeMin?: string;
-  filesizeMax?: string;
-  abortAfterSkipped?: number;
-  /** Stop once posts reach or pass this numeric post id (newest already stored). */
-  sincePostId?: string;
-  range?: number;
-  /** gallery-dl processes per step, 1 to 4; absent means one. Only honoured where `parallelBlock` allows it. */
-  parallel?: number;
-  retweets: boolean;
-  replies: boolean;
-  writeMetadata: boolean;
-  noSkip: boolean;
-  cookies: { browser: CookieBrowser; profile?: string };
-  proxy?: string;
-}
+/** The schema is the definition, so a setting cannot exist in the type and be refused at the door. */
+export type Advanced = z.output<typeof advancedSchema>;
 
 export interface JobSpec {
   site: SiteId;
@@ -189,11 +171,15 @@ export type AccountHint =
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/**
+ * Apart from `DEFAULT_ADVANCED`, whose type comes from the schema that needs these. gallery-dl's own default for
+ * replies is on; keeping it means a default run matches the commands in AGENTS.md.
+ */
+export const X_DEFAULTS = { retweets: false, replies: true };
+
 export const DEFAULT_ADVANCED: Advanced = {
   imageSize: "orig",
-  retweets: false,
-  // gallery-dl's own default is on. Keeping it means a default run matches the commands in AGENTS.md.
-  replies: true,
+  ...X_DEFAULTS,
   writeMetadata: false,
   noSkip: false,
   cookies: { browser: "firefox" },

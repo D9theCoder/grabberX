@@ -1,7 +1,7 @@
 import "server-only";
 import { folderNameFor } from "@/lib/sites";
 import type { JobSpec, Run } from "@/lib/spec";
-import { cutoffSiteOf, tipForSpec } from "@/lib/twitter-id";
+import { cutoffOf, cutoffSiteOf, tipForSpec } from "@/lib/twitter-id";
 import { readArchiveTip } from "@/server/archive";
 import { runQueue } from "@/server/run-queue";
 import { prepareRunSpec } from "@/server/run-request";
@@ -27,7 +27,7 @@ export async function prepareRunAgain(
     !spec.simulate &&
     !spec.postId &&
     cutoffSiteOf(spec) !== null &&
-    (options?.freshCutoff === true || (options?.freshCutoff !== false && Boolean(spec.advanced.sincePostId)));
+    (options?.freshCutoff === true || (options?.freshCutoff !== false && Boolean(cutoffOf(spec))));
   if (shouldRefreshCutoff) {
     const settings = await getSettings().catch(() => undefined);
     if (settings) {

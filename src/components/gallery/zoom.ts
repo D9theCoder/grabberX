@@ -53,35 +53,6 @@ export function zoomAt(view: ZoomView, nextScale: number, px: number, py: number
   );
 }
 
-/** Scales and pans continuously around a moving two-finger pinch midpoint. */
-export function pinchZoomAt(
-  startView: ZoomView,
-  startDistance: number,
-  startPx: number,
-  startPy: number,
-  currentDistance: number,
-  currentPx: number,
-  currentPy: number,
-  bounds?: ZoomBounds | null,
-): ZoomView {
-  const scale = clampZoomScale(startView.scale * (currentDistance / Math.max(1, startDistance)));
-  if (scale <= 1.001) return FIT_VIEW;
-  const ratio = scale / Math.max(1, startView.scale);
-  return clampZoomView(
-    {
-      scale,
-      x: currentPx - (startPx - startView.x) * ratio,
-      y: currentPy - (startPy - startView.y) * ratio,
-    },
-    bounds,
-  );
-}
-
-export function panZoomView(view: ZoomView, dx: number, dy: number, bounds?: ZoomBounds | null): ZoomView {
-  if (view.scale <= 1.001) return FIT_VIEW;
-  return clampZoomView({ scale: view.scale, x: view.x + dx, y: view.y + dy }, bounds);
-}
-
 export function doubleTapScale(intrinsicWidth: number, renderedWidth: number, fallbackScale = 2.5): number {
   if (intrinsicWidth > 0 && renderedWidth > 0) {
     const actual = intrinsicWidth / renderedWidth;

@@ -40,7 +40,7 @@ const SESSION_PREFIXES = ["/m/"];
  */
 export function safePathname(rawUrl: string | undefined): string | null {
   if (!rawUrl || !rawUrl.startsWith("/") || rawUrl.startsWith("//")) return null;
-  const path = rawUrl.split(/[?#]/, 1)[0];
+  const path = rawUrl.split(/[?#]/, 1)[0]!;
   for (const segment of path.split("/")) {
     let decoded: string;
     try {

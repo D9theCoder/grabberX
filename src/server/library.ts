@@ -14,6 +14,7 @@ import { resolveLayout } from "@/lib/update-spec";
 import { renameAccountState } from "@/server/gallery-state";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { getSettings, listRuns, renameFolderInRuns, saveSettings } from "@/server/store";
 
@@ -144,18 +145,14 @@ async function accountStats(folder: string, dir: string): Promise<AccountStats> 
 export async function listAccounts(): Promise<LibraryEntry[]> {
   const settings = await getSettings();
   const entries = await readdir(settings.mediaRoot, { withFileTypes: true }).catch(() => []);
-  const accounts: LibraryEntry[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || isReserved(entry.name)) continue;
+  const folders = entries.filter((entry) => entry.isDirectory() && !isReserved(entry.name));
+  const found = await mapLimit(folders, 8, async (entry): Promise<LibraryEntry | null> => {
     const dir = join(settings.mediaRoot, entry.name);
     const archive = await stat(join(dir, "archive.sqlite3")).catch(() => null);
-    if (!archive?.isFile()) continue;
-    accounts.push({
-      folder: entry.name,
-      lastRunAt: archive.mtime.toISOString(),
-      layout: await detectLayout(dir),
-    });
-  }
+    if (!archive?.isFile()) return null;
+    return { folder: entry.name, lastRunAt: archive.mtime.toISOString(), layout: await detectLayout(dir) };
+  });
+  const accounts = found.filter((account): account is LibraryEntry => account !== null);
   accounts.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
   return accounts;
 }

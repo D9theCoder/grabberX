@@ -37,7 +37,7 @@ export function parseXPostUrl(raw: string): ParsedXPost | null {
 
   const segments = parsed.pathname.split("/").filter(Boolean);
   if (segments.length < 3) return null;
-  const [handle, segment, postId] = segments;
+  const [handle, segment, postId] = segments as [string, string, string];
   if (segment.toLowerCase() !== "status") return null;
   if (!X_HANDLE_PATTERN.test(handle) || handle.toLowerCase() === "i") return null;
   if (!X_POST_ID_PATTERN.test(postId)) return null;

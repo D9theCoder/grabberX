@@ -128,10 +128,12 @@ export class PlanTracker {
     if (seq === null || epoch !== this.epoch || seq < this.floor) {
       return { full: true, entries: [...this.entries], removed: [] };
     }
+    // A file that left and came back is only an entry: the phone applies removals last and would drop it again.
+    const present = new Set(this.entries.map((entry) => entry.id));
     return {
       full: false,
       entries: this.entries.filter((entry) => (this.changedAt.get(entry.id) ?? 0) > seq),
-      removed: this.removedLog.filter((item) => item.seq > seq).map((item) => item.id),
+      removed: this.removedLog.filter((item) => item.seq > seq && !present.has(item.id)).map((item) => item.id),
     };
   }
 }

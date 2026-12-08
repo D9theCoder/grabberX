@@ -50,11 +50,18 @@ let updateNoticeVersion = "";
 let scheduledNotice = null;
 
 function pageHtml(title, body) {
+  const background = windowBackground();
+  const ink = background === "#121212" ? "#ececec" : "#161616";
   const html = `<!doctype html><meta charset="utf-8"><title>grabberX</title>
-<body style="font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh;background:#fafafa;color:#161616">
+<body style="font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh;background:${background};color:${ink}">
 <main style="max-width:34rem;padding:2rem"><h1 style="font-size:1.25rem;margin:0 0 .75rem">${title}</h1>${body}</main></body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
+
+const SPLASH_BAR = `<style>.bar{width:12rem;height:2px;overflow:hidden;background:rgb(128 128 128/.25)}
+.bar::after{content:"";display:block;width:40%;height:100%;background:currentColor;animation:go 1s ease-in-out infinite}
+@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.bar::after{animation:none}}</style><div class="bar"></div>`;
 
 function readSettings() {
   try {
@@ -168,7 +175,8 @@ function createWindow() {
   const startHidden = consumeStartHidden();
   if (startHidden) log.line("updated while in the tray; starting hidden");
   win.once("ready-to-show", () => {
-    if (!startHidden) win.show();
+    // The packaged smoke test only asks the server, so it opens no window on the machine that runs it.
+    if (!startHidden && process.env.GATHER_SMOKE !== "1") win.show();
   });
   win.on("close", async (event) => {
     if (quitting) return;
@@ -223,11 +231,13 @@ function startServerProcess(port) {
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,
     // Thumbnails, image headers and file reads all share libuv's pool; the default 4 lets a big folder starve page loads.
     UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || "16",
+    // V8 keeps the compiled server here, so later starts skip compiling it. Node drops stale entries itself.
+    NODE_COMPILE_CACHE: path.join(app.getPath("userData"), "compile-cache"),
   };
   delete env.ELECTRON_RUN_AS_NODE;
 
   serverExited = false;
-  const child = utilityProcess.fork(path.join(serverDir, "server.js"), [], {
+  const child = utilityProcess.fork(path.join(serverDir, "boot.cjs"), [], {
     env,
     cwd: serverDir,
     stdio: "pipe",
@@ -251,10 +261,12 @@ async function startServer() {
   for (let attempt = 1; attempt <= SERVER_START_ATTEMPTS; attempt += 1) {
     const port = await lib.findFreePort();
     log.line(`starting the server on port ${port} (attempt ${attempt})`);
+    const forkedAt = Date.now();
     server = startServerProcess(port);
     try {
       await lib.waitForHealth(`http://127.0.0.1:${port}`, { shouldGiveUp: () => serverExited });
       origin = `http://127.0.0.1:${port}`;
+      log.line(`server ready in ${Date.now() - forkedAt} ms`);
       return;
     } catch (error) {
       lastError = error;
@@ -554,9 +566,33 @@ function registerIpc() {
   });
 }
 
+/** Writes what would otherwise vanish with a closed window into gather.log, without changing what happens next. */
+function recordCrashes() {
+  process.on("uncaughtExceptionMonitor", (error) => log.line(`main process error: ${error.stack ?? error}`));
+  process.on("unhandledRejection", (reason) => log.line(`main process unhandled rejection: ${reason?.stack ?? reason}`));
+  app.on("child-process-gone", (_event, details) => {
+    if (details.reason !== "clean-exit") log.line(`${details.type} process gone: ${details.reason} (${details.exitCode})`);
+  });
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("console-message", (event) => {
+      if (event.level === "error") log.line(`page error: ${event.message.slice(0, 500)}`);
+    });
+  });
+  let reloadedAt = 0;
+  app.on("render-process-gone", (_event, contents, details) => {
+    if (details.reason === "clean-exit") return;
+    log.line(`window process gone: ${details.reason} (${details.exitCode})`);
+    // One reload brings the window back; a page that crashes straight away again must not loop.
+    if (quitting || !origin || Date.now() - reloadedAt < 60_000) return;
+    reloadedAt = Date.now();
+    void contents.loadURL(origin).catch(() => {});
+  });
+}
+
 async function boot() {
   Menu.setApplicationMenu(null);
   log = lib.createLog(path.join(home, "logs"));
+  recordCrashes();
   log.line(`grabberX ${app.getVersion()} starting (packaged=${app.isPackaged}, home=${home})`);
 
   const seeded = lib.seedGalleryDl(seedGalleryDlPath, galleryDlPath);
@@ -564,7 +600,7 @@ async function boot() {
 
   registerIpc();
   createWindow();
-  win.loadURL(pageHtml("Starting grabberX…", "<p>Just a moment.</p>"));
+  win.loadURL(pageHtml("Starting grabberX…", SPLASH_BAR));
 
   try {
     await startServer();

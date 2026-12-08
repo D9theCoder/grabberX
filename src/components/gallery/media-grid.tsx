@@ -32,7 +32,8 @@ import {
   viewerFiles,
 } from "@/components/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
-import { Thumbnail } from "@/components/gallery/thumbnail";
+import { Thumbnail, viewUrl } from "@/components/gallery/thumbnail";
+import { warmImage } from "@/components/gallery/warm";
 import { useFlip } from "@/components/gallery/use-flip";
 import { heroTargetOf, waitForElement } from "@/components/gallery/viewer-transition";
 import { useHoldSelect } from "@/components/gallery/use-hold-select";
@@ -847,6 +848,14 @@ export function MediaGrid({
             aria-label={`${files.length} files`}
             onKeyDown={onGridKeyDown}
             onContextMenu={onGridMenu}
+            // The press comes well before the click lands, which is time enough to decode the photo it will open.
+            onPointerDown={(event) => {
+              if (selecting || event.button !== 0) return;
+              const pressed = (event.target as Element).closest<HTMLElement>("button[data-index]");
+              const tile = pressed ? tiles[Number(pressed.dataset.index)] : undefined;
+              const item = tile?.post.items[0];
+              if (tile && item?.kind === "image") warmImage(viewUrl(tile.account, item));
+            }}
             className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none] [overflow-anchor:none]"
             style={{ height: layout.height }}
           >

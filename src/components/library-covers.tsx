@@ -6,18 +6,20 @@ import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import { CoverPicture } from "@/components/library-cover";
 import { cn } from "@/lib/cn";
+import { mosaicOf } from "@/lib/cover-mosaic";
 import { formatBytes, formatCount } from "@/lib/format";
 import type { AccountCard } from "@/lib/gallery";
 import { siteDef } from "@/lib/sites";
 
-const CELLS = [0, 1, 2];
-
 export function LibraryCovers({
   rows,
   cards,
+  stale,
 }: {
   rows: readonly LibraryRow[];
   cards: Record<string, AccountCard | null>;
+  /** Folders the last update check found new files for, with the label to show. */
+  stale: ReadonlyMap<string, string>;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
@@ -28,6 +30,7 @@ export function LibraryCovers({
         {rows.map(({ entry }) => {
           const card = cards[entry.folder];
           const files = card ? card.images + card.videos : 0;
+          const mosaic = mosaicOf(card?.covers.length);
           return (
             <li key={entry.folder} data-album-id={entry.folder} className="min-w-0">
               <Link
@@ -38,16 +41,20 @@ export function LibraryCovers({
                 <span
                   aria-hidden="true"
                   data-album-cover
-                  className="grid aspect-4/3 grid-cols-[2fr_1fr] grid-rows-2 gap-0.5 overflow-hidden rounded-md border border-line bg-paper transition-colors duration-120 group-hover:border-ink"
+                  className={cn(
+                    "grid aspect-4/3 gap-0.5 overflow-hidden rounded-md border border-line bg-paper transition-colors duration-120 group-hover:border-ink",
+                    mosaic.grid,
+                  )}
                 >
-                  {CELLS.map((cell) => {
+                  {mosaic.cells.map((cell) => {
                     const item = card?.covers[cell];
                     return (
                       <span
                         key={cell}
+                        data-cover-path={item?.path}
                         className={cn(
                           "relative min-h-0 min-w-0 overflow-hidden bg-sunken",
-                          cell === 0 && "row-span-2",
+                          cell === 0 && mosaic.first,
                         )}
                       >
                         {item ? (
@@ -67,6 +74,7 @@ export function LibraryCovers({
                 </span>
                 <span className="flex flex-wrap gap-x-3 text-small text-ink-2 tabular-nums">
                   {entry.site ? <span>{siteDef(entry.site).label}</span> : null}
+                  {stale.has(entry.folder) ? <span className="font-semibold text-ink">{stale.get(entry.folder)}</span> : null}
                   {card ? (
                     <>
                       <span>

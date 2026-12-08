@@ -5,7 +5,7 @@ import type { RunStreamState } from "@/components/run-stream-reducer";
 import { EMPTY, isTerminalStatus, reduceEvents } from "@/components/run-stream-reducer";
 import type { StreamEvent } from "@/lib/spec";
 
-export type { RunStreamState, RunWait } from "@/components/run-stream-reducer";
+export type { RunStreamState } from "@/components/run-stream-reducer";
 
 type Action = { type: "reset" } | { type: "batch"; events: StreamEvent[] };
 

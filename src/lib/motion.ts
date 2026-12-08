@@ -188,10 +188,6 @@ export function scaledAround(rect: Rect, scale: number, origin: { x: number; y: 
   };
 }
 
-export function pointInRect(rect: Rect, x: number, y: number): boolean {
-  return x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height;
-}
-
 /** The id of the rect holding the point, or else the nearest one. */
 export function nearestRectId(rects: ReadonlyMap<string, Rect>, x: number, y: number): string | null {
   let best: string | null = null;
@@ -246,6 +242,33 @@ export const HERO_FULL: HeroFrame = {
   transform: "translate3d(0px, 0px, 0) scale(1)",
   clipPath: "inset(0px 0px 0px 0px)",
 };
+
+/** Where the whole of a picture lies when it is cropped to cover `box`, as `object-fit: cover` draws it. */
+export function coverRect(box: Rect, aspect: number): Rect {
+  if (!(aspect > 0) || box.width <= 0 || box.height <= 0) return box;
+  const width = Math.max(box.width, box.height * aspect);
+  const height = width / aspect;
+  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
+}
+
+/**
+ * The frame (top-left origin) that shows an element laid out at `base` as the picture would look cropped to `crop`.
+ * Moving between two of these frames carries a picture from one crop to another without squishing it.
+ */
+export function cropFrame(base: Rect, crop: Rect, aspect: number, radius = 0): HeroFrame {
+  const picture = coverRect(crop, aspect);
+  const scale = picture.width / base.width;
+  const inset = [
+    crop.top - picture.top,
+    picture.left + picture.width - (crop.left + crop.width),
+    picture.top + picture.height - (crop.top + crop.height),
+    crop.left - picture.left,
+  ].map((edge) => `${Math.max(0, edge) / scale}px`);
+  return {
+    transform: `translate3d(${picture.left - base.left}px, ${picture.top - base.top}px, 0) scale(${scale})`,
+    clipPath: `inset(${inset.join(" ")} round ${radius / scale}px)`,
+  };
+}
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

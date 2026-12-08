@@ -3,8 +3,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import type { ViewerFile } from "@/components/gallery/sections";
-import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
-import type { MediaKind } from "@/components/gallery/types";
+import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
+import type { MediaKind } from "@/lib/media-types";
 import type { GalleryItem } from "@/lib/gallery";
 import { cn } from "@/lib/cn";
 
@@ -88,7 +88,7 @@ function PcThumb({ account, item }: { account: string; item: GalleryItem }) {
 
 export const PC_MEDIA: PhoneMedia = {
   Thumb: PcThumb,
-  useSource: (file) => ({ src: originalUrl(file.account, file.item), kind: file.item.kind }),
+  useSource: (file) => ({ src: viewUrl(file.account, file.item), kind: file.item.kind }),
 };
 
 /** The cached 480 px copy of a file on the PC, for the viewer to show while the file itself loads. */

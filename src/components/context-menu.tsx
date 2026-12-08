@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
@@ -56,20 +56,6 @@ export function useContextMenu(): ContextMenuApi {
   const api = useContext(MenuContext);
   if (!api) throw new Error("useContextMenu needs ContextMenuRoot.");
   return api;
-}
-
-/** Wraps a handler so it replaces the browser menu with `entries` (computed lazily, at the moment of the click). */
-export function useMenuHandler(label: string, entries: () => MenuEntry[]) {
-  const menu = useContextMenu();
-  return useCallback(
-    (event: ReactMouseEvent) => {
-      if (keepsNativeMenu(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      menu.open(event, label, entries());
-    },
-    [menu, label, entries],
-  );
 }
 
 function pageEntries(): MenuEntry[] {

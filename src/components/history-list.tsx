@@ -16,18 +16,23 @@ import { folderNameFor } from "@/lib/sites";
 import type { Run } from "@/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 
+/** What a row shows. The steps' command lines stay on the server: History is re-sent every 2 s during a run. */
+export type HistoryRun = Omit<Run, "steps" | "progress">;
+
+const PAGE_SIZE = 50;
+
 type StatusFilter = "all" | "done" | "failed" | "auth" | "stopped";
 
-function duration(run: Run): string {
+function duration(run: HistoryRun): string {
   if (!run.startedAt || !run.endedAt) return "—";
   return formatElapsed(Date.parse(run.endedAt) - Date.parse(run.startedAt));
 }
 
-function mediaLabel(run: Run): string {
+function mediaLabel(run: HistoryRun): string {
   return `${MEDIA_LABELS[run.spec.media]}${run.spec.postId ? " · post" : ""}${run.spec.simulate ? " · preview" : ""}`;
 }
 
-export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
+export function HistoryList({ runs, now }: { runs: HistoryRun[]; now: number }) {
   const router = useRouter();
   const [account, setAccount] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -36,6 +41,8 @@ export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   const [busy, startTransition] = useTransition();
+  // Every row is drawn twice (list and table), so a long history is shown a page at a time.
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   // The server's clock is the first frame's clock, so hydration matches; after mount, catch up.
   useEffect(() => {
@@ -53,6 +60,7 @@ export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
     return matchesStatus && folderNameFor(run.spec).toLowerCase().includes(needle);
   });
 
+  const shown = visible.slice(0, limit);
   const failedVisible = visible.filter((run) => run.status === "failed");
   const failedUniqueAccounts = new Set(failedVisible.map((run) => folderNameFor(run.spec).toLowerCase())).size;
   const hasFinished = remainingRuns.some((run) => !isActiveStatus(run.status));
@@ -179,7 +187,7 @@ export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
             <>
               {/* Below md the table cannot keep every column readable, so each run becomes one line of facts. */}
               <div className="md:hidden">
-                {visible.map((run) => (
+                {shown.map((run) => (
                   <div key={run.id} className="flex flex-col gap-1.5 border-b border-line py-4">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-baseline gap-2">
@@ -242,7 +250,7 @@ export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.map((run) => (
+                    {shown.map((run) => (
                       <tr key={run.id} className="border-b border-line hover:bg-sunken">
                         <td className="py-3 pr-4">
                           <span className="flex items-baseline gap-2">
@@ -294,6 +302,11 @@ export function HistoryList({ runs, now }: { runs: Run[]; now: number }) {
                   </tbody>
                 </table>
               </div>
+              {visible.length > shown.length ? (
+                <Button variant="secondary" size="sm" className="self-center" onClick={() => setLimit(limit + PAGE_SIZE)}>
+                  Show more ({formatCount(visible.length - shown.length)} older)
+                </Button>
+              ) : null}
             </>
           )}
         </>

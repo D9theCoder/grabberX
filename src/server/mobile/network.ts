@@ -22,7 +22,7 @@ export function classifyPeer(raw: string | undefined | null): PeerKind {
   const address = normalizeAddress(raw);
   const v4 = ipv4Octets(address);
   if (v4) {
-    const [a, b] = v4;
+    const [a, b] = v4 as [number, number, number, number];
     if (a === 127) return "loopback";
     if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return "private";
     // 100.64.0.0/10 is shared by Tailscale and other carrier-grade NAT users; either way it is not the public internet.
@@ -71,8 +71,4 @@ export function lanAddresses(): LanAddress[] {
   // Prefer Tailscale addresses first so pairing defaults to a single origin that works both at home and away.
   found.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "tailnet" ? -1 : 1));
   return found;
-}
-
-export function advertisedUrls(port: number): string[] {
-  return lanAddresses().map(({ address }) => `http://${address}:${port}`);
 }

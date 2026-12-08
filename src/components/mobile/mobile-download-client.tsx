@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { parallelBlock } from "@/lib/command";
 import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
-import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@/lib/sites";
+import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@/lib/sites";
 import { isActiveStatus } from "@/lib/run-copy";
 import { createDefaultSpec } from "@/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
@@ -159,7 +159,15 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
 
   function onAccountInput(raw: string) {
     resetNotes();
-    setPostId(spec.site === "x" ? (xPostOf(raw)?.postId ?? null) : null);
+    // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
+    const followed = raw.length - accountInput.length > 1 ? followLink(spec.site, raw) : null;
+    const target = followed?.site ?? spec.site;
+    setPostId(target === "x" ? (xPostOf(raw)?.postId ?? null) : null);
+    if (followed) {
+      patchSpec({ site: followed.site });
+      setAccountInput(followed.account);
+      return;
+    }
     const parsed = spec.site !== "url" && /[/.]/.test(raw) ? validateAccount(spec.site, raw) : null;
     setAccountInput(parsed?.ok ? parsed.account : raw);
   }

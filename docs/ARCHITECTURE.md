@@ -181,7 +181,7 @@ them for writing**.
 | Retries | `-R N` | |
 | Bandwidth | `--limit-rate` | |
 | File size | `--filesize-min`, `--filesize-max` | |
-| Stop when caught up | `-A N` | Default on for accounts already on disk |
+| Stop when caught up | `-T N` | Default on for accounts already on disk |
 | Only newest N | `--range 1-N` | |
 | Metadata | `--write-metadata` | |
 | Overwrite | `--no-skip` | |
@@ -598,7 +598,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        moves the copies (`moveOfflineCopies`, copy and delete across drives) and restarts it. The cache reads it synchronously through
        `applyOfflineCacheDir`, mirrored on `globalThis` each time settings are read: keyed by `sha1(account/path | v | presetId)` with preset ids
        `img-v2-<quality>` and `vid-v2-<quality>`, written through a temporary name so a half-written copy is never
-       listed. The `<hash>.jpg` copies of the first version are deleted when the folder is first read. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` records that
+       listed. The `<hash>.jpg` copies of the first version are deleted when the folder is first read. A file that is already efficient is not copied at all: a marker file `<key>.<size>.<ext>.pass` (video) or `.asis` (picture) records that
        the original is the copy. For a picture the engine encodes AVIF with `sharp` and compares it with the original by
        block SSIM; a result below the quality's floor is retried once at +8 quality, and WebP is the fallback. The copy is
        kept only if it is under 85% of the original. Animated pictures and pictures under 48 KB pass unchanged. For a
@@ -755,3 +755,13 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   never set them, even with the switch on; `defaultLayout` and `closeToTray` belong to the desktop window.
 - **Folder names:** an account folder named like a phone page opens at `/m?account=<name>` (`albumHref` in
   `src/lib/phone-routes.ts`), so `/m/history` and the other phone pages no longer hide an account.
+
+### ADR-17: Checking for updates runs gallery-dl against a copy of the archive
+
+- **Context:** the app could only learn whether an account had new posts by downloading them.
+- **Decision:** run the exact update command with `--no-download`, which prints held files with `# ` and new ones
+  without. Because it also writes new files into the download archive, it gets a temporary copy that is deleted
+  afterwards. One account at a time; a rate-limited site is not asked again in that pass; a failed check is
+  "not checked", never "up to date". Results live in memory only.
+- **Rejected:** `--simulate` (prints every file the same way) and reading post ids with `-j` (the archive key format
+  differs per site, so the comparison would be a second implementation of gallery-dl's own).

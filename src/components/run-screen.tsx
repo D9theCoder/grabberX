@@ -18,7 +18,7 @@ import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
 import { formatCount } from "@/lib/format";
 import { isActiveStatus } from "@/lib/run-copy";
-import { FOLDER_PATTERN, folderNameFor, siteDef, validateAccount } from "@/lib/sites";
+import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@/lib/sites";
 import { createDefaultSpec } from "@/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
@@ -175,6 +175,13 @@ export function RunScreen({
   }
 
   function onAccountInput(raw: string) {
+    // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
+    const followed = raw.length - accountInput.length > 1 ? followLink(spec.site, raw) : null;
+    if (followed) {
+      patchSpec({ site: followed.site });
+      setAccountInput(followed.account);
+      return;
+    }
     const parsed = spec.site !== "url" && /[/.]/.test(raw) ? validateAccount(spec.site, raw) : null;
     setAccountInput(parsed?.ok ? parsed.account : raw);
   }
@@ -254,7 +261,7 @@ export function RunScreen({
     : null;
 
   return (
-    <main onKeyDown={onKeyDown} className="pt-8 pb-40 lg:pb-10">
+    <main onKeyDown={onKeyDown} className="pt-6 pb-40 lg:pb-10">
       {!galleryDlFound ? (
         <Notice
           tone="danger"

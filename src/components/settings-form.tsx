@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import {
   checkCookies,
@@ -55,11 +55,14 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function SettingsForm({
   initial,
   appVersion,
+  versionPromise,
   mobileSlot,
   offlineSlot,
 }: {
   initial: Settings;
   appVersion: string;
+  /** The installed gallery-dl version, shown once the page's server render has found it. */
+  versionPromise?: Promise<string | null>;
   mobileSlot?: ReactNode;
   offlineSlot?: ReactNode;
 }) {
@@ -82,7 +85,6 @@ export function SettingsForm({
   const [installed, setInstalled] = useState<string | null>(null);
   const [cookieCheck, setCookieCheck] = useState<CookieCheckKind | null>(null);
   const [checkingCookies, startCookieCheck] = useTransition();
-  const versionAsked = useRef(false);
 
   useEffect(() => {
     if (!saved) return;
@@ -93,14 +95,14 @@ export function SettingsForm({
   // The installed version sits beside the update button, so show it without asking for a click.
   // A missing or broken path stays quiet here; pressing Check is what reports it.
   useEffect(() => {
-    if (versionAsked.current) return;
-    versionAsked.current = true;
-    void checkGalleryDl()
-      .then((result) => {
-        if (result.ok) setInstalled(result.data.version);
-      })
-      .catch(() => undefined);
-  }, []);
+    let cancelled = false;
+    void Promise.resolve(versionPromise).then((version) => {
+      if (!cancelled && version) setInstalled(version);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [versionPromise]);
 
   async function save(key: FieldKey, patch: Partial<Settings>) {
     const result = await saveSettingsAction(patch);

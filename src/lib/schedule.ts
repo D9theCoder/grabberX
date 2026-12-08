@@ -66,15 +66,6 @@ export function parseTimeOfDay(value: string): { hours: number; minutes: number 
   return { hours: Number(match[1]), minutes: Number(match[2]) };
 }
 
-export function isFrequencyValid(frequency: ScheduleFrequency): boolean {
-  if (frequency.kind === "daily") return parseTimeOfDay(frequency.time) !== null;
-  return (
-    Number.isInteger(frequency.hours) &&
-    frequency.hours >= MIN_INTERVAL_HOURS &&
-    frequency.hours <= MAX_INTERVAL_HOURS
-  );
-}
-
 /** Stable identity of a frequency, so a changed setting replans and an unchanged one does not. */
 export function frequencyKey(frequency: ScheduleFrequency): string {
   return frequency.kind === "daily" ? `daily:${frequency.time}` : `every:${frequency.hours}`;

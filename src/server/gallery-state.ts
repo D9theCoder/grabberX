@@ -106,6 +106,17 @@ async function writeState(state: State): Promise<void> {
     ]),
   );
   await writeAtomic(stateFile(), `${JSON.stringify({ baseline: state.baseline, accounts }, null, 2)}\n`);
+  reading = null;
+}
+
+// The Library asks about every account at once; they share one read of the file.
+let reading: Promise<ReadResult> | null = null;
+
+function readShared(): Promise<ReadResult> {
+  reading ??= readState().finally(() => {
+    reading = null;
+  });
+  return reading;
 }
 
 function chained<T>(task: () => Promise<T>): Promise<T> {
@@ -141,7 +152,7 @@ function accountOf(state: State, account: string): Account {
 /** Never throws: an unreadable file reads as no marks, so a page still renders. */
 async function load({ save = true } = {}): Promise<State> {
   try {
-    let read = await readState();
+    let read = await readShared();
     if (read.kind === "missing" && save) {
       // The baseline has to be on disk at once, or it would move on every render and nothing would ever be new.
       await update(() => false);

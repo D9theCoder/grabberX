@@ -11,9 +11,9 @@ export default async function HistoryPage() {
   const runs = await listRunsLive();
 
   return (
-    <main className="pt-12 pb-16">
+    <main className="pt-6 pb-16">
       <LiveRefresh active={runs.some((run) => isActiveStatus(run.status))} />
-      <HistoryList runs={runs} now={Date.now()} />
+      <HistoryList runs={runs.map(({ steps: _steps, progress: _progress, ...row }) => row)} now={Date.now()} />
     </main>
   );
 }

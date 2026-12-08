@@ -17,10 +17,23 @@ const TWITTER_ARCHIVE_ENTRY = /^twitter(\d+)_(\d+)_\d+$/;
 const INSTAGRAM_ARCHIVE_ENTRY = /^instagram(\d+)$/;
 const FAPELLO_ARCHIVE_ENTRY = /^fapello(?:photo|video)_.+_(\d+)$/;
 const PIXIV_ARCHIVE_ENTRY = /^pixiv(\d+)(?:_|\.)/;
+// The avatar is stored under the user's id, which is older than any of their posts, so it never wins.
+const TIKTOK_ARCHIVE_ENTRY = /^tiktok(\d+)_\d+_/;
+/** A TikTok id carries its creation time in Unix seconds above this many bits. */
+const TIKTOK_TIMESTAMP_SHIFT = BigInt(32);
+/** Slack for date cutoffs: posts that show up late, and a PC clock that runs ahead. */
+const DATE_CUTOFF_BUFFER_MS = 2 * 24 * 60 * 60_000;
 const DIGITS = /^\d+$/;
 
-/** Sites whose archive keys carry monotonically increasing numeric post IDs usable as a post-level cutoff. */
-export type CutoffSite = "x" | "instagram" | "fapello" | "pixiv";
+/**
+ * Sites whose listing runs newest first, so an update can stop at the first post it already has. The cutoff is a
+ * post id read from the archive; Bluesky and Reddit keys hold no id, so theirs is a Unix time in seconds.
+ */
+export type CutoffSite = "x" | "instagram" | "fapello" | "pixiv" | "tiktok" | "bluesky" | "reddit";
+
+export function isDateCutoff(site: CutoffSite | null): boolean {
+  return site === "bluesky" || site === "reddit";
+}
 
 /** Highest post IDs already stored in a folder's gallery-dl archive, kept separate per site. */
 export interface ArchiveTip {
@@ -34,6 +47,8 @@ export interface ArchiveTip {
   fapelloId?: string;
   /** Pixiv: highest numeric artwork id stored in archive.sqlite3. */
   pixivId?: string;
+  /** TikTok: highest numeric post id stored in archive.sqlite3. */
+  tiktokId?: string;
 }
 
 export interface ParsedTwitterEntry {
@@ -51,9 +66,10 @@ export function parseTwitterArchiveEntry(entry: string): ParsedTwitterEntry | nu
   };
 }
 
-function hostOf(raw: string): string | null {
+function linkOf(raw: string): { host: string; path: string; sort: string | null } | null {
   try {
-    return new URL(raw.trim()).hostname.toLowerCase();
+    const url = new URL(raw.trim());
+    return { host: url.hostname.toLowerCase(), path: url.pathname, sort: url.searchParams.get("sort") };
   } catch {
     return null;
   }
@@ -65,16 +81,25 @@ function matchesHost(host: string, domain: string): boolean {
 
 /** Which post-level numeric cutoff applies to a spec, including pasted profile URLs under site "url". */
 export function cutoffSiteOf(spec: Pick<JobSpec, "site" | "account">): CutoffSite | null {
-  if (spec.site === "x" || spec.site === "instagram" || spec.site === "pixiv") {
-    return spec.site;
+  if (spec.site !== "url") return spec.site;
+  const link = linkOf(spec.account);
+  if (!link) return null;
+  const { host, path, sort } = link;
+  // Likes, bookmarks and reposts are ordered by when they were saved, not posted: an old post there can be new.
+  if (matchesHost(host, "x.com") || matchesHost(host, "twitter.com")) {
+    return /\/(likes|bookmarks)\/?$/.test(path) ? null : "x";
   }
-  if (spec.site !== "url") return null;
-  const host = hostOf(spec.account);
-  if (!host) return null;
-  if (matchesHost(host, "x.com") || matchesHost(host, "twitter.com")) return "x";
   if (matchesHost(host, "instagram.com")) return "instagram";
   if (matchesHost(host, "fapello.com")) return "fapello";
   if (matchesHost(host, "pixiv.net")) return "pixiv";
+  if (matchesHost(host, "tiktok.com")) return /^\/@[^/]+(\/posts)?\/?$/.test(path) ? "tiktok" : null;
+  if (matchesHost(host, "bsky.app")) {
+    return /^\/profile\/[^/]+(\/(media|posts|video|images|replies))?\/?$/.test(path) ? "bluesky" : null;
+  }
+  if (matchesHost(host, "reddit.com")) {
+    const newestFirst = sort === null || sort === "new";
+    return newestFirst && /^\/(u|user)\/[^/]+(\/submitted)?\/?$/.test(path) ? "reddit" : null;
+  }
   return null;
 }
 
@@ -89,6 +114,7 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
   let maxInstagram: bigint | undefined;
   let maxFapello: bigint | undefined;
   let maxPixiv: bigint | undefined;
+  let maxTiktok: bigint | undefined;
 
   for (const entry of entries) {
     const tw = parseTwitterArchiveEntry(entry);
@@ -121,6 +147,13 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
     if (px) {
       const id = BigInt(px[1]!);
       if (maxPixiv === undefined || id > maxPixiv) maxPixiv = id;
+      continue;
+    }
+
+    const tt = TIKTOK_ARCHIVE_ENTRY.exec(entry);
+    if (tt) {
+      const id = BigInt(tt[1]!);
+      if (maxTiktok === undefined || id > maxTiktok) maxTiktok = id;
     }
   }
 
@@ -129,7 +162,8 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
     maxTimeline === undefined &&
     maxInstagram === undefined &&
     maxFapello === undefined &&
-    maxPixiv === undefined
+    maxPixiv === undefined &&
+    maxTiktok === undefined
   ) {
     return undefined;
   }
@@ -139,11 +173,23 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
     ...(maxInstagram !== undefined ? { instagramId: maxInstagram.toString() } : {}),
     ...(maxFapello !== undefined ? { fapelloId: maxFapello.toString() } : {}),
     ...(maxPixiv !== undefined ? { pixivId: maxPixiv.toString() } : {}),
+    ...(maxTiktok !== undefined ? { tiktokId: maxTiktok.toString() } : {}),
   };
 }
 
-/** Backwards-compatible alias for tests that only exercise Twitter entries. */
-export const twitterArchiveTip = archiveTipFromEntries;
+/** The cutoff a spec stops at: a post id, or for a date site a Unix time (older records keep it in `sincePostId`). */
+export function cutoffOf(spec: Pick<JobSpec, "site" | "account" | "advanced">): string | undefined {
+  const { sincePostId, sinceTime } = spec.advanced;
+  return isDateCutoff(cutoffSiteOf(spec)) ? (sinceTime ?? sincePostId) : sincePostId;
+}
+
+/** The setting that carries `cutoff` for this spec's site. */
+export function cutoffSetting(
+  spec: Pick<JobSpec, "site" | "account">,
+  cutoff: string,
+): { sincePostId: string } | { sinceTime: string } {
+  return isDateCutoff(cutoffSiteOf(spec)) ? { sinceTime: cutoff } : { sincePostId: cutoff };
+}
 
 /** Picks the relevant stored post ID from `tip` for `spec`. */
 export function tipForSpec(
@@ -160,6 +206,8 @@ export function tipForSpec(
       return tip.fapelloId;
     case "pixiv":
       return tip.pixivId;
+    case "tiktok":
+      return tip.tiktokId;
     default:
       return undefined;
   }
@@ -170,6 +218,8 @@ export function tipForSpec(
  * `sincePostId`, before `--filter` discards non-matching media types (such as images during a video pass).
  */
 export function postFilterFlagsFor(site: CutoffSite, sincePostId: string): string[] {
+  // It goes into a Python expression that gallery-dl evaluates.
+  if (!DIGITS.test(sincePostId)) throw new Error("A download cutoff must be digits.");
   switch (site) {
     case "x":
       return [
@@ -190,6 +240,19 @@ export function postFilterFlagsFor(site: CutoffSite, sincePostId: string): strin
       return ["--post-filter", `int(id) > ${sincePostId} or terminate()`];
     case "pixiv":
       return ["--post-filter", `int(id) > ${sincePostId} or abort()`];
+    case "tiktok":
+      // gallery-dl opens each post's page before it can check the archive, so stopping here is what saves the time.
+      return [
+        "--post-filter",
+        `locals().get('type') == 'avatar' or locals().get('isPinnedItem') or int(id) > ${sincePostId} or abort()`,
+      ];
+    case "bluesky":
+      return ["--post-filter", `date > datetime(1970, 1, 1) + timedelta(seconds=${sincePostId}) or abort()`];
+    case "reddit":
+      return [
+        "--post-filter",
+        `locals().get('pinned') or locals().get('stickied') or date > datetime(1970, 1, 1) + timedelta(seconds=${sincePostId}) or abort()`,
+      ];
   }
 }
 
@@ -211,7 +274,7 @@ export function snowflakeIdFromIso(
   return (elapsed << shift).toString();
 }
 
-/** Fallback timestamp-derived cutoff for sites with time-ordered snowflakes (X and Instagram). */
+/** The cutoff that matches a run's start time, for the sites whose ids or posts carry their creation time. */
 export function checkpointFromIso(
   site: CutoffSite,
   isoDate: string,
@@ -220,7 +283,13 @@ export function checkpointFromIso(
   if (site === "x" || site === "instagram") {
     return snowflakeIdFromIso(isoDate, bufferMs, site);
   }
-  return undefined;
+  if (site !== "tiktok" && !isDateCutoff(site)) return undefined;
+  const parsed = Date.parse(isoDate);
+  if (Number.isNaN(parsed)) return undefined;
+  const slack = isDateCutoff(site) ? Math.max(bufferMs, DATE_CUTOFF_BUFFER_MS) : bufferMs;
+  const seconds = BigInt(Math.floor((parsed - slack) / 1000));
+  if (seconds <= ZERO) return undefined;
+  return (site === "tiktok" ? seconds << TIKTOK_TIMESTAMP_SHIFT : seconds).toString();
 }
 
 /** Returns the smaller (older) of two numeric post ID strings, or whichever one is valid. */

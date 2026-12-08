@@ -2,6 +2,7 @@ import { workerCount } from "@/lib/command";
 import { LAYOUT_LABELS, MEDIA_LABELS } from "@/lib/form-helpers";
 import { folderNameFor, siteDef } from "@/lib/sites";
 import type { Run } from "@/lib/spec";
+import { cutoffOf, cutoffSiteOf, isDateCutoff } from "@/lib/twitter-id";
 
 const IMAGE_SIZE_LABELS = { orig: "Original", large: "Large", medium: "Medium" } as const;
 const BROWSER_LABELS = { firefox: "Firefox", chrome: "Chrome", edge: "Edge", none: "None" } as const;
@@ -32,7 +33,13 @@ export function settingsRows(run: Run): Array<[string, string]> {
       advanced.abortAfterSkipped !== undefined ? `On · after ${advanced.abortAfterSkipped} skipped` : "Off",
     ],
   );
-  if (advanced.sincePostId) rows.push(["Only posts after", advanced.sincePostId]);
+  const cutoff = cutoffOf(spec);
+  if (cutoff) {
+    const after = isDateCutoff(cutoffSiteOf(spec))
+      ? new Date(Number(cutoff) * 1000).toISOString().slice(0, 10)
+      : cutoff;
+    rows.push(["Only posts after", after]);
+  }
   if (advanced.range !== undefined) rows.push(["Only the newest files", String(advanced.range)]);
   const workers = workerCount(spec);
   if (workers > 1) rows.push(["Parallel downloads", `${workers} at once`]);

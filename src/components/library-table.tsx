@@ -151,6 +151,7 @@ export function LibraryTable({
   busy,
   onBusy: setBusy,
   onMessage: setMessage,
+  stale,
 }: {
   rows: LibraryRow[];
   cards: Record<string, AccountCard | null>;
@@ -158,6 +159,8 @@ export function LibraryTable({
   busy: string | null;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
+  /** Folders the last update check found new files for, with the label to show. */
+  stale: ReadonlyMap<string, string>;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -395,7 +398,8 @@ export function LibraryTable({
   }
 
   const selectedCount = selected.size;
-  const someStale = staleFolders.length > 0 && staleFolders.length < rows.length;
+  // After a check, its own "Update stale" button knows more than the run history does.
+  const someStale = stale.size === 0 && staleFolders.length > 0 && staleFolders.length < rows.length;
   /** "…" while the folder is being read, a dash if it couldn't be. */
   const stat = (folder: string, read: (card: AccountCard) => string) => {
     const card = cards[folder];
@@ -534,7 +538,9 @@ export function LibraryTable({
               </dl>
               {moveFor === entry.folder ? moveEditor(entry.folder) : null}
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-small text-ink-2">
-                {entry.upToDate ? (
+                {stale.has(entry.folder) ? (
+                  <span className="font-semibold text-ink">{stale.get(entry.folder)}</span>
+                ) : entry.upToDate ? (
                   <span className="inline-flex items-center gap-1 text-ink">
                     <span aria-hidden="true">✓</span> Up to date
                   </span>
@@ -609,7 +615,9 @@ export function LibraryTable({
                       {stat(entry.folder, (card) => formatBytes(card.bytes))}
                     </td>
                     <td className="py-3 pr-4 text-small text-ink-2">
-                      {entry.upToDate ? (
+                      {stale.has(entry.folder) ? (
+                        <span className="font-semibold text-ink">{stale.get(entry.folder)}</span>
+                      ) : entry.upToDate ? (
                         <>
                           <span className="inline-flex items-center gap-1 text-ink">
                             <span aria-hidden="true">✓</span> Up to date

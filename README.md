@@ -54,7 +54,6 @@ To build the installer:
 ```powershell
 npm ci --prefix electron
 npm run dist           # release\grabberX-Setup-<version>.exe
-npm run test:e2e:packaged
 ```
 
 How it is packaged is written up in [docs/PACKAGING.md](docs/PACKAGING.md), and the design decisions are in

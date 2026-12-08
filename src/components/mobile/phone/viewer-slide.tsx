@@ -57,7 +57,7 @@ function VideoSlide({
       onLoadedMetadata={(event) => {
         if (active) onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight });
       }}
-      className={`max-h-full max-w-full touch-none ${active ? "" : "pointer-events-none"}`}
+      className={`size-full touch-none object-contain ${active ? "" : "pointer-events-none"}`}
     >
       <track kind="captions" />
     </video>
@@ -120,6 +120,7 @@ function ImageSlide({
       {/* eslint-disable-next-line @next/next/no-img-element -- the file itself, from the media route or from storage */}
       <img
         ref={imageRef}
+        data-viewer-media={active ? "" : undefined}
         src={src}
         alt={active ? alt : ""}
         draggable={false}
@@ -151,6 +152,7 @@ export function ViewerSlide({
   autoplay,
   loop,
   muted,
+  preview = false,
   onMediaNode,
   onSize,
 }: {
@@ -161,10 +163,18 @@ export function ViewerSlide({
   autoplay: boolean;
   loop: boolean;
   muted: boolean;
+  /** The filmstrip is being scrubbed: the thumbnail stands for the file, which is not loaded for a passing glance. */
+  preview?: boolean;
   onMediaNode?: (node: HTMLImageElement | HTMLVideoElement | null) => void;
   onSize: (size: Size) => void;
 }) {
   const { src, kind, note } = media.useSource(file);
+  if (preview && thumb) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- the cached thumbnail, shown while scrubbing
+      <img src={thumb} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain select-none" />
+    );
+  }
   return (
     <>
       {src === null ? (

@@ -286,13 +286,6 @@ export async function generateWithFfmpeg(
   return res.bytes;
 }
 
-export async function cachedOfflineThumbnail(
-  fullPath: string,
-  file: { size: number; mtimeMs: number },
-): Promise<Buffer | null> {
-  return readFile(cachePath(fullPath, file)).catch(() => null);
-}
-
 /** A stat, not a read: the engine asks this for every file in the library. */
 export async function hasOfflineThumbnail(fullPath: string, file: { size: number; mtimeMs: number }): Promise<boolean> {
   const info = await stat(cachePath(fullPath, file)).catch(() => null);

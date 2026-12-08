@@ -36,7 +36,7 @@ function referenceSpec(overrides: Partial<JobSpec> = {}): JobSpec {
 
 function imagesArgv(spec: JobSpec): string[] {
   const [step] = buildCommand(spec, settings);
-  return step.argv;
+  return step!.argv;
 }
 
 function directoryOf(argv: string[]): string[] {
@@ -111,8 +111,8 @@ describe("buildCommand: media", () => {
   it("runs images then videos for media all", () => {
     const steps = buildCommand(referenceSpec({ media: "all" }), settings);
     expect(steps.map((step) => step.label)).toEqual(["images", "videos"]);
-    expect(steps[0].argv).toContain("twitter.videos=false");
-    expect(steps[1].argv).toContain("twitter.videos=true");
+    expect(steps[0]!.argv).toContain("twitter.videos=false");
+    expect(steps[1]!.argv).toContain("twitter.videos=true");
   });
 
   it("puts the URL last for every step", () => {
@@ -165,18 +165,18 @@ describe("buildCommand: layout", () => {
       mediaRoot: "D:\\Photos\\p\\scrapper\\",
       cookies: { browser: "firefox" },
     });
-    expect(step.argv[1]).toBe("D:\\Photos\\p\\scrapper");
-    expect(step.argv).toContain("D:\\Photos\\p\\scrapper/username/archive.sqlite3");
+    expect(step!.argv[1]).toBe("D:\\Photos\\p\\scrapper");
+    expect(step!.argv).toContain("D:\\Photos\\p\\scrapper/username/archive.sqlite3");
   });
 
   it("keeps the slash of a drive root or a POSIX root", () => {
     const drive = buildCommand(makeSpec(), { mediaRoot: "D:\\", cookies: { browser: "firefox" } })[0];
-    expect(drive.argv[1]).toBe("D:/");
-    expect(drive.argv).toContain("D:/username/archive.sqlite3");
+    expect(drive!.argv[1]).toBe("D:/");
+    expect(drive!.argv).toContain("D:/username/archive.sqlite3");
 
     const posix = buildCommand(makeSpec(), { mediaRoot: "/", cookies: { browser: "firefox" } })[0];
-    expect(posix.argv[1]).toBe("/");
-    expect(posix.argv).toContain("/username/archive.sqlite3");
+    expect(posix!.argv[1]).toBe("/");
+    expect(posix!.argv).toContain("/username/archive.sqlite3");
   });
 });
 
@@ -343,8 +343,8 @@ describe("buildCommand: options", () => {
       }),
       { mediaRoot: ROOT, cookies: { browser: "edge" } },
     );
-    expect(step.argv).toContain("firefox:work");
-    expect(step.argv).not.toContain("edge");
+    expect(step!.argv).toContain("firefox:work");
+    expect(step!.argv).not.toContain("edge");
   });
 
   it("emits a post-level abort cutoff for X when sincePostId is set", () => {
@@ -418,15 +418,6 @@ describe("buildCommand: options", () => {
       }),
     );
     expect(pxArgv[pxArgv.indexOf("--post-filter") + 1]).toBe("int(id) > 987654 or abort()");
-
-    const redditArgv = imagesArgv(
-      makeSpec({
-        site: "reddit",
-        account: "someone",
-        advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "firefox" }, sincePostId: "12345" },
-      }),
-    );
-    expect(redditArgv).not.toContain("--post-filter");
   });
 });
 
@@ -469,7 +460,7 @@ describe("buildCommand: other sites", () => {
 describe("formatCommand", () => {
   it("prints one flag per line with backtick continuations", () => {
     expect(
-      formatCommand(buildCommand(referenceSpec(), settings)[0].argv),
+      formatCommand(buildCommand(referenceSpec(), settings)[0]!.argv),
     ).toBe(
       [
         "gallery-dl `",

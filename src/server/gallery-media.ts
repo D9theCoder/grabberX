@@ -1,7 +1,8 @@
 import "server-only";
-import { readdir, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@/components/gallery/types";
+import { mediaKindOf } from "@/lib/media-types";
 import { sortPosts, toPosts } from "@/lib/gallery";
 import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@/lib/gallery";
 import type { SiteId } from "@/lib/spec";
@@ -11,7 +12,7 @@ import { listAccounts } from "@/server/library";
 import { MediaPathError, parseRelativePath, resolveMediaPath } from "@/server/media";
 import { completeMeta, knownMeta } from "@/server/media-index";
 import { runQueue } from "@/server/run-queue";
-import { getSettings, listRuns } from "@/server/store";
+import { gatherHome, getSettings, listRuns, writeAtomic } from "@/server/store";
 
 const STAT_BATCH = 64;
 const CACHE_MAX = 512;
@@ -109,13 +110,7 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const running = pending.get(pendingKey);
   if (running) return running;
 
-  const load = (async () => {
-    const cached = cache.get(key);
-    if (cached) {
-      if (allowStale && Date.now() - cached.at < ACTIVE_RECOUNT_MS && runQueue.findActive(account)) return cached;
-      if (await isCurrent(cached)) return cached;
-    }
-    const walk = await walkAccount(dir);
+  const remember = (walk: Walk) => {
     cache.delete(key);
     if (cache.size >= CACHE_MAX) {
       const oldest = cache.keys().next().value;
@@ -123,9 +118,41 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
     }
     cache.set(key, walk);
     return walk;
+  };
+
+  const load = (async () => {
+    const memory = cache.get(key);
+    if (memory && allowStale && Date.now() - memory.at < ACTIVE_RECOUNT_MS && runQueue.findActive(account)) return memory;
+    const cached = memory ?? (await savedWalk(dir));
+    if (cached && (await isCurrent(cached))) return memory ?? remember(cached);
+    const walk = await walkAccount(dir);
+    saveWalk(dir, walk);
+    return remember(walk);
   })().finally(() => pending.delete(pendingKey));
   pending.set(pendingKey, load);
   return load;
+}
+
+// Reading 20,000 files' sizes and times takes most of a second after every restart, so finished walks are kept on
+// disk. One holds while every folder it read still has the mtime it had, which any added or removed file changes.
+function walkFile(dir: string): string {
+  return join(gatherHome(), "walks", `${createHash("sha1").update(folderKey(dir)).digest("hex")}.json`);
+}
+
+async function savedWalk(dir: string): Promise<Walk | null> {
+  try {
+    const saved = JSON.parse(await readFile(walkFile(dir), "utf8")) as Pick<Walk, "items" | "folders"> & { v: number };
+    if (saved.v !== 1 || saved.folders[0]?.[0] !== dir) return null;
+    return { items: saved.items, folders: saved.folders, at: 0, posts: new Map() };
+  } catch {
+    return null;
+  }
+}
+
+function saveWalk(dir: string, { items, folders }: Walk): void {
+  void writeAtomic(walkFile(dir), JSON.stringify({ v: 1, folders, items })).catch((error: unknown) => {
+    console.warn("grabberX: could not save a folder listing.", error);
+  });
 }
 
 /** Every media file of one account as one flat list. Throws MediaPathError. `allowStale` as in `walkOf`. */
@@ -258,10 +285,4 @@ export async function listFavorites({ readOnly = false } = {}): Promise<Favorite
     }),
   );
   return groups.filter((group) => group !== null);
-}
-
-/** For tests: forget every cached walk. */
-export function resetGalleryMediaCache(): void {
-  walkState().cache.clear();
-  walkState().pending.clear();
 }

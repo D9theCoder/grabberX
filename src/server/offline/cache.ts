@@ -2,8 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { mapLimit } from "@/server/pool";
 import { gatherHome } from "@/server/store";
 
+const SCAN_CONCURRENCY = 8;
 const CONTENT_TYPES: Record<string, string> = {
   avif: "image/avif",
   webp: "image/webp",
@@ -87,14 +89,22 @@ export interface CachedCopy {
   mtimeMs: number;
 }
 
-/** `<key>.<size>.<ext>.pass`: an empty file whose name says everything, so thousands of them load without reading any. */
+/** `<key>.<size>.<ext>.<suffix>`: an empty file whose name says everything, so thousands of them load without reading any. */
+function passName(key: string, size: number, ext: string): string {
+  return `${key}.${size}.${ext}.${ext === "mp4" ? "pass" : "asis"}`;
+}
+
 function parsePassName(name: string): { key: string; size: number; ext: string } | null {
   const parts = name.split(".");
-  if (parts.length !== 4 || parts[3] !== "pass") return null;
-  const size = Number(parts[1]);
-  if (!Number.isInteger(size) || size < 0 || offlineContentType(parts[2]!) === null) return null;
-  return { key: parts[0]!, size, ext: parts[2]! };
+  const [key, rawSize, ext, suffix] = parts;
+  if (parts.length !== 4 || suffix !== (ext === "mp4" ? "pass" : "asis")) return null;
+  const size = Number(rawSize);
+  if (!Number.isInteger(size) || size < 0 || offlineContentType(ext!) === null) return null;
+  return { key: key!, size, ext: ext! };
 }
+
+// Releases up to 0.2.1 shipped without sharp's DLLs and marked every picture "send the original" as `.pass`.
+const STALE_PICTURE_PASS = /\.(jpeg|png|webp)\.pass$/;
 
 function parseFileName(name: string): { key: string; ext: string } | null {
   if (name.includes(".tmp")) return null;
@@ -148,33 +158,32 @@ export class DerivativeCache {
     const names = await readdir(/*turbopackIgnore: true*/ dir).catch(() => []);
     const map = new Map<string, CachedCopy>();
     let bytes = 0;
-    await Promise.all(
-      names.map(async (name) => {
-        const full = join(/*turbopackIgnore: true*/ dir, name);
-        if (name.includes(".tmp")) {
-          // Nothing is running yet, so a temporary file is the leftover of an interrupted copy.
-          await rm(full, { force: true }).catch(() => {});
-          return;
-        }
-        const pass = parsePassName(name);
-        if (pass) {
-          map.set(pass.key, { key: pass.key, kind: "pass", path: null, ext: pass.ext, contentType: offlineContentType(pass.ext)!, size: pass.size, mtimeMs: 0 });
-          return;
-        }
-        if (name.endsWith(".jpg")) {
-          // The first version of offline sync made `<hash>.jpg` copies. No plan asks for them now and, with no
-          // content type for "jpg", nothing would ever count or prune them, so they would stay on the disk for good.
-          await rm(full, { force: true }).catch(() => {});
-          return;
-        }
-        const file = parseFileName(name);
-        if (!file) return;
-        const info = await stat(full).catch(() => null);
-        if (!info?.isFile() || info.size === 0) return;
-        map.set(file.key, { key: file.key, kind: "file", path: full, ext: file.ext, contentType: offlineContentType(file.ext)!, size: info.size, mtimeMs: info.mtimeMs });
-        bytes += info.size;
-      }),
-    );
+    // A few at a time: thousands of stats at once fill libuv's pool and every page request waits behind them.
+    await mapLimit(names, SCAN_CONCURRENCY, async (name) => {
+      const full = join(/*turbopackIgnore: true*/ dir, name);
+      if (name.includes(".tmp")) {
+        // Nothing is running yet, so a temporary file is the leftover of an interrupted copy.
+        await rm(full, { force: true }).catch(() => {});
+        return;
+      }
+      const pass = parsePassName(name);
+      if (pass) {
+        map.set(pass.key, { key: pass.key, kind: "pass", path: null, ext: pass.ext, contentType: offlineContentType(pass.ext)!, size: pass.size, mtimeMs: 0 });
+        return;
+      }
+      if (name.endsWith(".jpg") || STALE_PICTURE_PASS.test(name)) {
+        // The first version of offline sync made `<hash>.jpg` copies. No plan asks for them now and, with no
+        // content type for "jpg", nothing would ever count or prune them, so they would stay on the disk for good.
+        await rm(full, { force: true }).catch(() => {});
+        return;
+      }
+      const file = parseFileName(name);
+      if (!file) return;
+      const info = await stat(full).catch(() => null);
+      if (!info?.isFile() || info.size === 0) return;
+      map.set(file.key, { key: file.key, kind: "file", path: full, ext: file.ext, contentType: offlineContentType(file.ext)!, size: info.size, mtimeMs: info.mtimeMs });
+      bytes += info.size;
+    });
     this.map = map;
     this.diskBytes = bytes;
     this.changed();
@@ -223,9 +232,12 @@ export class DerivativeCache {
     return entry;
   }
 
-  async recordPass(key: string, size: number, ext: string): Promise<CachedCopy> {
-    await this.ensureDir();
-    await writeFile(join(/*turbopackIgnore: true*/ this.dir(), `${key}.${size}.${ext}.pass`), "");
+  /** `persist: false` for an original sent only because no copy could be made now; a restart tries again. */
+  async recordPass(key: string, size: number, ext: string, persist = true): Promise<CachedCopy> {
+    if (persist) {
+      await this.ensureDir();
+      await writeFile(join(/*turbopackIgnore: true*/ this.dir(), passName(key, size, ext)), "");
+    }
     this.drop(key);
     const entry: CachedCopy = { key, kind: "pass", path: null, ext, contentType: offlineContentType(ext)!, size, mtimeMs: Date.now() };
     this.map.set(key, entry);
@@ -247,7 +259,7 @@ export class DerivativeCache {
     const entry = this.map.get(key);
     if (!entry) return;
     this.drop(key);
-    const target = entry.kind === "file" ? entry.path! : join(/*turbopackIgnore: true*/ this.dir(), `${key}.${entry.size}.${entry.ext}.pass`);
+    const target = entry.kind === "file" ? entry.path! : join(/*turbopackIgnore: true*/ this.dir(), passName(key, entry.size, entry.ext));
     await rm(target, { force: true }).catch(() => {});
     this.changed();
   }

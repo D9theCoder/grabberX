@@ -115,10 +115,3 @@ export async function isPluggedIn(options?: { now?: number; forceRefresh?: boole
   state.inFlight = probe;
   return probe;
 }
-
-export function resetPowerCache(): void {
-  const state = powerState();
-  state.checkedAt = 0;
-  state.pluggedIn = true;
-  state.inFlight = null;
-}

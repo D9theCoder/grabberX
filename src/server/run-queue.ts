@@ -25,6 +25,8 @@ import { resolveAccountDir } from "@/server/paths";
 import { folderChanged } from "@/server/warm-signal";
 import { startProcess, sweepPartFiles } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
+import { globalSingleton } from "@/server/singleton";
+import { dropCheckResult } from "@/server/update-check-store";
 import { probeTotal as defaultProbeTotal, totalCacheKey } from "@/server/total-probe";
 import type { ProbeOptions, ProbeTotal } from "@/server/total-probe";
 import { startWorkers } from "@/server/workers";
@@ -191,6 +193,7 @@ export class RunQueue {
     this.runs.set(run.id, run);
     this.buffers.set(run.id, []);
     this.latestStatus.set(run.id, { t: "status", status: "queued", stepIndex: 0 });
+    if (!spec.simulate) dropCheckResult(folderNameFor(spec));
     await this.pump();
     return cloneRun(run);
   }
@@ -454,7 +457,7 @@ export class RunQueue {
       // Stop can land while that status write is in flight. Recheck right before spawning, so no
       // process starts once a stop was requested.
       if (active.stopRequested) break;
-      const step = run.steps[index];
+      const step = run.steps[index]!;
       const handle = await this.startStep(active, settings, step);
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
@@ -868,6 +871,4 @@ export class RunQueue {
   }
 }
 
-const globals = globalThis as unknown as { __gatherQueue?: RunQueue };
-
-export const runQueue: RunQueue = (globals.__gatherQueue ??= new RunQueue());
+export const runQueue = globalSingleton("queue", () => new RunQueue());

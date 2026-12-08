@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { Filmstrip } from "@/components/gallery/filmstrip";
 import { fileIdOf } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { useJustOn } from "@/components/gallery/use-just-on";
@@ -52,8 +53,9 @@ const DISMISS_MIN_SCALE = 0.8;
 const DOUBLE_TAP_MS = 280;
 // A lone tap acts a little after the double-tap window closes.
 const TAP_MS = DOUBLE_TAP_MS + 5;
-const FILMSTRIP_REACH = 8;
 const FILMSTRIP_HEIGHT = 60;
+const frameWidth = () => 26;
+const frameGap = () => 2;
 const ICON_BUTTON =
   "inline-flex size-11 flex-none items-center justify-center rounded-md disabled:cursor-not-allowed disabled:text-on-stage/35";
 
@@ -121,7 +123,6 @@ export function PhoneViewer({
   const groupRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
-  const filmInnerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const activeMediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
@@ -156,8 +157,8 @@ export function PhoneViewer({
   const pendingCommit = useRef<{ targetIndex: number; shift: number } | null>(null);
   const closeStart = useRef<string | undefined>(undefined);
   const mounted = useRef(false);
-  const filmLefts = useRef(new Map<string, number>());
 
+  const [scrubbing, setScrubbing] = useState(false);
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const [activeVideo, setActiveVideo] = useState<HTMLVideoElement | null>(null);
@@ -630,6 +631,7 @@ export function PhoneViewer({
     current.tracker.push(dx, dy, event.timeStamp);
     const height = stageRef.current?.clientHeight || window.innerHeight;
     if (current.axis === "y") {
+      setDismissing(dy > 0);
       if (dy > 0) {
         const progress = clamp(dy / (height * 0.5), 0, 1);
         group.current = { x: dx, y: dy, scale: 1 - (1 - DISMISS_MIN_SCALE) * progress };
@@ -644,7 +646,13 @@ export function PhoneViewer({
     applyHorizontalDrag(current.baseX, dx, width);
   }
 
+  /** While a photo is dragged down, the bars and its neighbours get out of the way. Set on the node: no re-render mid-drag. */
+  function setDismissing(on: boolean) {
+    dialogRef.current?.toggleAttribute("data-dismissing", on);
+  }
+
   function restGroup() {
+    setDismissing(false);
     const element = groupRef.current;
     const { x, y, scale: s } = group.current;
     group.current = { x: 0, y: 0, scale: 1 };
@@ -727,6 +735,7 @@ export function PhoneViewer({
         return;
       }
       if (dy <= -VERTICAL_SWIPE) {
+        setDismissing(false);
         group.current = { x: 0, y: 0, scale: 1 };
         paintGroup();
         // Details would take the control bar, the only way out of fullscreen on a phone.
@@ -770,35 +779,13 @@ export function PhoneViewer({
 
   const favorite = file ? favorites.has(fileIdOf(file.account, file.postKey)) : false;
   const starPop = useJustOn(favorite);
-  const filmIndex = Math.max(0, index - FILMSTRIP_REACH);
-
-  useLayoutEffect(() => {
-    const inner = filmInnerRef.current;
-    if (!inner) return;
-    const lefts = new Map<string, number>();
-    for (const node of inner.querySelectorAll<HTMLElement>("[data-film-id]")) {
-      lefts.set(node.dataset.filmId!, node.getBoundingClientRect().left);
-    }
-    const before = filmLefts.current;
-    filmLefts.current = lefts;
-    for (const [id, left] of lefts) {
-      const was = before.get(id);
-      if (was === undefined || Math.abs(was - left) < 0.5) continue;
-      const spring = springCurve(SPRINGS.release);
-      animate(inner, [{ transform: `translate3d(${was - left}px, 0, 0)` }, { transform: "translate3d(0, 0, 0)" }], {
-        duration: spring.duration,
-        easing: spring.easing,
-      });
-      break;
-    }
-  }, [index, details]);
 
   if (!file) return null;
   const title = viewerTitle(file);
   const video = file.item.kind === "video";
   const chrome = (shift: "up" | "down") =>
     cn(
-      "transition-[opacity,translate] duration-200 ease-out",
+      "transition-[opacity,translate] duration-200 ease-out group-data-dismissing/viewer:opacity-0",
       !bars && "pointer-events-none opacity-0",
       !bars && (shift === "up" ? "-translate-y-2" : "translate-y-2"),
     );
@@ -806,8 +793,7 @@ export function PhoneViewer({
     const slide = files[index + offset];
     return slide ? [{ offset, slide }] : [];
   });
-  const film = files.slice(filmIndex, index + FILMSTRIP_REACH + 1);
-  const shift = Math.round(Math.max(0, sheetHeight - FILMSTRIP_HEIGHT) / 2);
+  const shift =Math.round(Math.max(0, sheetHeight - FILMSTRIP_HEIGHT) / 2);
 
   return (
     <div
@@ -817,7 +803,7 @@ export function PhoneViewer({
       aria-label={`${file.item.name}, ${index + 1} of ${files.length}`}
       onPointerMoveCapture={immersive ? idle.reveal : undefined}
       onPointerDownCapture={immersive ? idle.reveal : undefined}
-      className="fixed inset-0 z-40 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)]"
+      className="group/viewer fixed inset-0 z-40 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)]"
     >
       <div ref={backdropRef} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
       {immersive ? null : (
@@ -845,7 +831,7 @@ export function PhoneViewer({
         <div
           ref={stageRef}
           data-testid="viewer-stage"
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden group-data-dismissing/viewer:overflow-visible"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -873,12 +859,16 @@ export function PhoneViewer({
                       transform: `translate3d(calc(${offset * 100}% + ${offset * SWIPE_GAP}px), 0, 0)`,
                       visibility: transition.mediaHidden && active ? "hidden" : undefined,
                     }}
-                    className="absolute inset-0 flex touch-none items-center justify-center"
+                    className={cn(
+                      "absolute inset-0 flex touch-none items-center justify-center",
+                      !active && "group-data-dismissing/viewer:invisible",
+                    )}
                   >
                     <ViewerSlide
                       file={slide}
                       media={media}
                       thumb={thumbUrl?.(slide)}
+                      preview={scrubbing}
                       active={active}
                       autoplay={prefs.autoplay}
                       loop={loop}
@@ -924,29 +914,20 @@ export function PhoneViewer({
 
       {immersive ? null : (
         <>
-          <div ref={filmRef} className={cn("overflow-hidden py-2", chrome("down"))}>
-            <div ref={filmInnerRef} className="flex justify-center gap-0.5">
-              {film.map((entry, offset) => {
-                const at = filmIndex + offset;
-                const current = at === index;
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    data-film-id={entry.id}
-                    aria-label={`File ${at + 1}`}
-                    aria-current={current ? "true" : undefined}
-                    onClick={() => show(at)}
-                    className={cn(
-                      "relative h-11 flex-none overflow-hidden rounded-sm p-0 transition-opacity duration-200",
-                      current ? "mx-1.5 w-10 outline-2 outline-on-stage" : "w-6.5 opacity-55",
-                    )}
-                  >
-                    <media.Thumb account={entry.account} item={entry.item} />
-                  </button>
-                );
-              })}
-            </div>
+          <div ref={filmRef} className={chrome("down")}>
+            <Filmstrip
+              files={files}
+              index={index}
+              height={44}
+              widthOf={frameWidth}
+              gapOf={frameGap}
+              grow={14}
+              aside={6}
+              labelOf={(_, position) => `File ${position + 1}`}
+              renderThumb={(entry) => <media.Thumb account={entry.account} item={entry.item} />}
+              onPick={show}
+              onScrub={setScrubbing}
+            />
           </div>
           <div className="relative h-0 flex-none">
             <PhoneSheet

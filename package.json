@@ -16,9 +16,7 @@
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "electron": "electron electron/main.cjs",
     "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && electron-builder --win --dir",
-    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && electron-builder --win",
-    "test:e2e:mobile": "playwright test -c playwright.mobile.config.ts",
-    "test:e2e:packaged": "playwright test -c playwright.packaged.config.ts"
+    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && electron-builder --win"
   },
   "dependencies": {
     "next": "16.4.6",

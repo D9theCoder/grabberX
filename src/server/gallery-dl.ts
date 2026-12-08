@@ -1,5 +1,6 @@
 import "server-only";
 import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
 import { killTreeWindows } from "@/server/runner";
 
 export interface ExeResult {
@@ -46,6 +47,22 @@ export function runGalleryDl(exe: string, args: string[], timeoutMs: number): Pr
     }, timeoutMs);
     timer.unref?.();
   });
+}
+
+const VERSION_TIMEOUT_MS = 15_000;
+const versions = new Map<string, string>();
+
+/** The installed version, remembered until the exe changes: starting its bundled Python takes about a second. */
+export async function installedVersion(exe: string): Promise<string | null> {
+  const info = await stat(/*turbopackIgnore: true*/ exe).catch(() => null);
+  const key = `${exe}|${info?.mtimeMs ?? ""}`;
+  const known = versions.get(key);
+  if (known) return known;
+  const result = await runGalleryDl(exe, ["--version"], VERSION_TIMEOUT_MS);
+  const version = result.code === 0 ? lastLine(result.output) : "";
+  if (version === "") return null;
+  versions.set(key, version);
+  return version;
 }
 
 /** The last non-empty line, which is where gallery-dl prints the verdict of --update-check and -U. */

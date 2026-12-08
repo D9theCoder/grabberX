@@ -312,12 +312,6 @@ describe("buildUpdateSpec", () => {
       );
       expect(fpPlan.spec.advanced.sincePostId).toBe("2466");
       expect(fpPlan.spec.advanced.abortAfterSkipped).toBe(CAUGHT_UP_AFTER);
-
-      // Unsupported sites (e.g. Reddit) still use -T 20 without setting sincePostId.
-      const redditDone = run("2026-11-10T09-00-00_username", spec({ site: "reddit" }), { status: "done" });
-      const redditPlan = expectOk(buildUpdateSpec("username", entry, [redditDone], SETTINGS, { archiveTip: tip }));
-      expect(redditPlan.spec.advanced.sincePostId).toBeUndefined();
-      expect(redditPlan.spec.advanced.abortAfterSkipped).toBe(CAUGHT_UP_AFTER);
     });
   });
 

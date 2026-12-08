@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { mapLimit } from "@/server/pool";
 import { gatherHome } from "@/server/store";
 
 export const THUMB_SIZES = [240, 480] as const;
@@ -54,12 +55,10 @@ export async function pruneThumbCache(limit: number = CACHE_LIMIT_BYTES): Promis
   const dir = thumbCacheDir();
   const names = await readdir(dir).catch(() => []);
   const files = (
-    await Promise.all(
-      names.map(async (name) => {
-        const info = await stat(join(dir, name)).catch(() => null);
-        return info ? { path: join(dir, name), size: info.size, atimeMs: info.mtimeMs } : null;
-      }),
-    )
+    await mapLimit(names, 8, async (name) => {
+      const info = await stat(join(dir, name)).catch(() => null);
+      return info ? { path: join(dir, name), size: info.size, atimeMs: info.mtimeMs } : null;
+    })
   ).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   let total = files.reduce((sum, entry) => sum + entry.size, 0);
   files.sort((a, b) => a.atimeMs - b.atimeMs);

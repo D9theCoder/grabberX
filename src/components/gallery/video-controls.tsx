@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
-import { formatDuration } from "@/components/gallery/format";
+import { formatDuration } from "@/lib/post-info";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { updateVideoPrefs, useCanFullscreen, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";

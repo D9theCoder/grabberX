@@ -1,5 +1,5 @@
-import { compareNames, postInfoOf } from "@/components/gallery/format";
-import type { MediaKind } from "@/components/gallery/types";
+import { compareNames, postInfoOf } from "@/lib/post-info";
+import type { MediaKind } from "@/lib/media-types";
 import type { SiteId } from "@/lib/spec";
 
 export interface GalleryItem {

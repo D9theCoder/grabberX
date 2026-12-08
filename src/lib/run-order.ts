@@ -22,8 +22,8 @@ function naturalCompare(a: string, b: string): number {
   const right = b.match(CHUNK) ?? [];
   const shared = Math.min(left.length, right.length);
   for (let index = 0; index < shared; index += 1) {
-    const x = left[index];
-    const y = right[index];
+    const x = left[index]!;
+    const y = right[index]!;
     if (x === y) continue;
     const xDigits = isDigits(x);
     const yDigits = isDigits(y);

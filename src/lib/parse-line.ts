@@ -29,7 +29,7 @@ function parseStderr(line: string): RunEvent | null {
   // A wait is a progress hint. An error line has to stay an error: the queue counts failed files and
   // picks the run's errorKind from log/error events, so hiding one behind a countdown loses the cause.
   if (level !== "error") {
-    const wait = parseWait(match[2]);
+    const wait = parseWait(match[2]!);
     if (wait) return wait;
   }
   if (level === "error") return { t: "log", level: "error", line };
@@ -41,8 +41,8 @@ function parseStderr(line: string): RunEvent | null {
 function parseWait(message: string): RunEvent | null {
   const match = WAIT_LINE.exec(message);
   if (!match) return null;
-  if (!RATE_LIMIT_REASON.test(match[2])) return null;
-  const seconds = durationSeconds(match[1]);
+  if (!RATE_LIMIT_REASON.test(match[2]!)) return null;
+  const seconds = durationSeconds(match[1]!);
   if (seconds === null) return null;
   return { t: "wait", reason: "rateLimit", seconds, attempt: 0, of: 0 };
 }
@@ -55,7 +55,7 @@ function durationSeconds(text: string): number | null {
   let parts = 0;
   for (const match of text.matchAll(DURATION_PART)) {
     const value = Number(match[1]);
-    const unit = match[2].toLowerCase();
+    const unit = match[2]!.toLowerCase();
     const scale = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
     total += value * scale;
     parts += 1;

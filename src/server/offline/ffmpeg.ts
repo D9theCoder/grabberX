@@ -252,10 +252,6 @@ export function detectGpuEncoder(exe: string): Promise<GpuCodec | null> {
   return found;
 }
 
-export function resetFfmpegStatusCache(): void {
-  gpuCache().byExe.clear();
-}
-
 export function gpuName(codec: GpuCodec): string {
   return GPU_NAMES[codec];
 }

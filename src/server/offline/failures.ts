@@ -110,11 +110,3 @@ export async function clearOfflineFailure(key: string): Promise<void> {
   const state = failureState();
   if (state.failures.delete(key)) await persist(state, failuresFile());
 }
-
-/** For tests. */
-export function resetOfflineFailures(): void {
-  const state = failureState();
-  state.file = null;
-  state.failures = new Map();
-  state.loading = null;
-}

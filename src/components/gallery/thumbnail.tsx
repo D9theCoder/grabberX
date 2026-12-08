@@ -4,9 +4,9 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@/components/gallery/sections";
-import { formatDuration } from "@/components/gallery/format";
+import { formatDuration } from "@/lib/post-info";
 import { useJustOn } from "@/components/gallery/use-just-on";
-import type { MediaFile } from "@/components/gallery/types";
+import type { MediaFile } from "@/lib/media-types";
 import { cn } from "@/lib/cn";
 import type { GalleryItem } from "@/lib/gallery";
 
@@ -47,6 +47,11 @@ export function mediaUrl(account: string, path: string, name: string, thumb?: 24
   if (thumb) params.set("thumb", String(thumb));
   if (version) params.set("v", version);
   return `/api/media?${params.toString()}`;
+}
+
+/** The file itself under a URL the browser may keep, so a preloaded picture is shown without asking again. */
+export function viewUrl(account: string, item: Pick<GalleryItem, "path" | "size" | "mtimeMs">): string {
+  return mediaUrl(account, "", item.path, undefined, versionOf(item));
 }
 
 const POSTER_WIDTH = 480;

@@ -37,10 +37,6 @@ export function serverOfflineSyncState(): OfflineSyncState {
   return IDLE;
 }
 
-export function setOfflineSyncNote(note: string | null): void {
-  publish({ note });
-}
-
 function readPaused(): boolean {
   try {
     return window.localStorage.getItem(PAUSED_KEY) === "1";

@@ -36,7 +36,7 @@ export function CommandBlock({ command = "", label = "Command", steps, onCopy, c
   const list = steps ?? [{ label, command }];
   const [tab, setTab] = useState(0);
   const [copied, setCopied] = useState(false);
-  const current = list[Math.min(tab, list.length - 1)];
+  const current = list[Math.min(tab, list.length - 1)]!;
 
   useEffect(() => {
     if (!copied) return;

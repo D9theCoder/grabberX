@@ -245,6 +245,19 @@ export function siteForUrl(url: string): SiteDef | null {
   return SITES.find((def) => def.hosts.some((known) => host === known || host.endsWith(`.${known}`))) ?? null;
 }
 
+/** What a pasted link means on a named site's form: the site it belongs to and the account, or the link itself. */
+export function followLink(site: SiteId, raw: string): { site: SiteId; account: string } | null {
+  const text = raw.trim();
+  const link = splitLink(text);
+  if (!link || site === "url") return null;
+  const named = siteForUrl(text);
+  if (named) {
+    const parsed = validateAccount(named.id, text);
+    return parsed.ok ? { site: named.id, account: parsed.account } : null;
+  }
+  return /^https?:\/\//i.test(text) && link.segments.length > 0 ? { site: "url", account: text } : null;
+}
+
 /** The <acct> folder name for a spec: spec.folder when set, else derived from the account. */
 export function folderNameFor(
   spec: Pick<JobSpec, "site" | "account" | "folder">,
@@ -274,7 +287,7 @@ function splitLink(
 /** "x.com/foo/media" → "https://x.com/foo/media"; a bare handle stays null. */
 function maybeHost(input: string): string | null {
   if (!input.includes("/")) return null;
-  const first = input.split("/")[0];
+  const first = input.split("/")[0]!;
   return /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(first)
     ? `https://${input}`
     : null;

@@ -38,7 +38,7 @@ function getJson(url, timeoutMs) {
 }
 
 /** Polls /api/health until it answers. `shouldGiveUp` lets the caller stop early when the server process died. */
-async function waitForHealth(baseUrl, { timeoutMs = 60000, intervalMs = 250, shouldGiveUp = () => false } = {}) {
+async function waitForHealth(baseUrl, { timeoutMs = 60000, intervalMs = 40, shouldGiveUp = () => false } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastError = new Error("not started");
   while (Date.now() < deadline) {

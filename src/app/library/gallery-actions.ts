@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { mediaKindOf } from "@/components/gallery/types";
+import { mediaKindOf } from "@/lib/media-types";
 import { FAVORITE_BATCH } from "@/lib/gallery";
 import type { ActionResult } from "@/lib/spec";
 import { markSeen, recordOpened, saveResume, setFavorites } from "@/server/gallery-state";

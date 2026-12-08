@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import type { PhoneMedia } from "@/components/mobile/phone/media";
 import { useStored } from "@/components/mobile/phone/use-stored";
+import { mosaicOf } from "@/lib/cover-mosaic";
 import type { GalleryItem } from "@/lib/gallery";
 import { formatCount } from "@/lib/format";
 import { albumHref } from "@/lib/phone-routes";
@@ -51,12 +52,13 @@ export function librarySummary(cards: readonly PhoneAccountCard[]): string {
 }
 
 function Cover({ card, media }: { card: PhoneAccountCard; media: PhoneMedia }) {
+  const mosaic = mosaicOf(card.covers.length);
   return (
-    <span data-album-cover className="grid aspect-square w-full grid-cols-[2fr_1fr] grid-rows-2 gap-0.5 overflow-hidden rounded-lg border border-line bg-paper">
-      {[0, 1, 2].map((slot) => {
+    <span data-album-cover className={`grid aspect-square w-full gap-0.5 overflow-hidden rounded-lg border border-line bg-paper ${mosaic.grid}`}>
+      {mosaic.cells.map((slot) => {
         const item = card.covers[slot];
         return (
-          <span key={slot} className={`relative min-h-0 min-w-0 overflow-hidden bg-sunken ${slot === 0 ? "row-span-2" : ""}`}>
+          <span key={slot} data-cover-path={item?.path} className={`relative min-h-0 min-w-0 overflow-hidden bg-sunken ${slot === 0 ? mosaic.first : ""}`}>
             {item ? <media.Thumb account={card.folder} item={item} /> : null}
           </span>
         );

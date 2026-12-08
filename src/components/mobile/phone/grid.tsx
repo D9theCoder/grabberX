@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import { formatDuration } from "@/components/gallery/format";
+import { formatDuration } from "@/lib/post-info";
 import { fileIdOf, tileIds } from "@/components/gallery/sections";
 import type { GridSection, GridTile } from "@/components/gallery/sections";
 import { useFlip } from "@/components/gallery/use-flip";

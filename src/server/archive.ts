@@ -31,6 +31,7 @@ export async function readArchiveTip(
        WHERE (entry >= 'fapello' AND entry < 'fapellp')
           OR (entry >= 'instagram0' AND entry < 'instagram:')
           OR (entry >= 'pixiv0' AND entry < 'pixiv:')
+          OR (entry >= 'tiktok0' AND entry < 'tiktok:')
           OR (entry >= 'twitter0' AND entry < 'twitter:')`,
     );
     const entries = function* (): Generator<string> {

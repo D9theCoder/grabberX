@@ -94,7 +94,7 @@ describe("devices", () => {
   it("renames a phone and rejects an empty name", async () => {
     const { device } = await createDevice({ userAgent: ANDROID, ip: "192.168.1.20" });
     expect(await renameDevice(device.id, "  My phone  ")).toBe(true);
-    expect(listDevices()[0].label).toBe("My phone");
+    expect(listDevices()[0]!.label).toBe("My phone");
     expect(await renameDevice(device.id, "   ")).toBe(false);
   });
 

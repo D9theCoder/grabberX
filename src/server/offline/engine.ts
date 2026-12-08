@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { cpus } from "node:os";
 import { join } from "node:path";
-import type { MediaKind } from "@/components/gallery/types";
+import type { MediaKind } from "@/lib/media-types";
 import { OFFLINE_QUALITY_SPECS, offlinePresetId } from "@/lib/offline";
 import type {
   OfflineEncoderStatus,
@@ -416,7 +416,8 @@ export class OfflineEngine {
           return;
         }
         if (result === null || result.kind === "pass") {
-          await this.deps.cache.recordPass(key, file.size, passExt("image", file.filename, result?.contentType));
+          // null: sharp did not load, so the original goes out for now without remembering that choice.
+          await this.deps.cache.recordPass(key, file.size, passExt("image", file.filename, result?.contentType), result !== null);
         } else {
           await this.deps.cache.writeBytes(key, result.ext, result.bytes);
         }

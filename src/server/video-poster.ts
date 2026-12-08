@@ -2,7 +2,8 @@ import "server-only";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { access } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { envFfmpeg, isPackaged } from "@/server/env";
 import { savePoster } from "@/server/thumbs";
 
@@ -48,6 +49,15 @@ export function findFfmpeg(): Promise<string | null> {
     return detected;
   }
   const binary = override ?? fetchedFfmpeg() ?? "ffmpeg";
+  // A full path that exists is trusted without running it: the first launch of a 100 MB exe stalls the whole
+  // server for over a second while Windows scans it. Only a PATH lookup has to be tried.
+  if (isAbsolute(binary)) {
+    detected = access(/*turbopackIgnore: true*/ binary).then(
+      () => binary,
+      () => null,
+    );
+    return detected;
+  }
   detected = new Promise((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,11 +82,6 @@ export function findFfmpeg(): Promise<string | null> {
     child.on("close", (code) => finish(code === 0 ? binary : null));
   });
   return detected;
-}
-
-/** For tests: forget the cached ffmpeg lookup. */
-export function resetFfmpegCache(): void {
-  detected = null;
 }
 
 /** One frame at most 480 px on its longer side, as PNG, so `savePoster` can validate and re-encode it. */

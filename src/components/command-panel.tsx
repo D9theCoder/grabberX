@@ -53,7 +53,7 @@ export function CommandPanel(props: CommandPanelProps) {
       </button>
       <div className={cn(!showCommand && "max-sm:hidden")}>
         {single ? (
-          <CommandBlock label="gallery-dl command" command={props.steps[0].command} />
+          <CommandBlock label="gallery-dl command" command={props.steps[0]!.command} />
         ) : (
           <CommandBlock steps={props.steps} />
         )}

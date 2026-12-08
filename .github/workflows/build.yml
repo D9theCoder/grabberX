@@ -16,12 +16,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - run: npm ci
       - run: npm ci --prefix electron
       - run: npm run typecheck
+      # The cap is today's count of React Compiler warnings: it may go down, never up.
+      - run: npm run lint -- --max-warnings 50
       - run: npm test
 
       - name: Page tests against the dev server
@@ -29,7 +31,7 @@ jobs:
           npx playwright install chromium
           npm run test:e2e
 
-      # Every push to main is a release: bump the patch version in all four files, commit it back, then build with it.
+      # Every push to main makes a pre-release: bump the patch version in all four files, commit it back, then build with it.
       # The bump commit is pushed with GITHUB_TOKEN, which GitHub never re-triggers a workflow for, so there is no loop.
       # A version that has no release tag yet (a minor or major set by hand) is released as it is, without a bump.
       - name: Bump the version
@@ -73,10 +75,7 @@ jobs:
             -c.publish.repo=${{ github.event.repository.name }}
 
       - name: Smoke test the packaged app
-        shell: pwsh
-        run: |
-          $env:GATHER_EXE = "$PWD\release\win-unpacked\grabberX.exe"
-          npm run test:e2e:packaged
+        run: node scripts/smoke-packaged.mjs release/win-unpacked
 
       - uses: actions/upload-artifact@v4
         with:
@@ -93,11 +92,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # latest.yml and the blockmap are what the installed app reads to find and download an update.
         # On main the tag is created here, pointing at the bump commit; a pushed v* tag is released as it is.
+        # Always a pre-release: installed apps read GitHub's "latest release", which skips those, so nothing updates
+        # until someone has tried the installer and promoted it (docs/PACKAGING.md).
         run: |
           $version = node -p "require('./package.json').version"
           $files = Get-ChildItem release\grabberX-Setup-*.exe, release\grabberX-Setup-*.exe.blockmap, release\latest.yml
           if ("${{ github.ref }}" -like 'refs/tags/v*') {
-            gh release create "${{ github.ref_name }}" $files --generate-notes
+            gh release create "${{ github.ref_name }}" $files --generate-notes --prerelease
           } else {
-            gh release create "v$version" $files --generate-notes --target (git rev-parse HEAD)
+            gh release create "v$version" $files --generate-notes --prerelease --target (git rev-parse HEAD)
           }

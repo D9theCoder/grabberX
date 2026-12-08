@@ -2,26 +2,47 @@
 
 import { useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
-import { animate, DURATION, EASE_OUT, finishedOf, flipDelta, flipTransform, isFlipNoop, prefersReducedMotion, SPRINGS, springCurve } from "@/lib/motion";
+import {
+  animate,
+  coverRect,
+  cropFrame,
+  DURATION,
+  EASE_OUT,
+  finishedOf,
+  flipDelta,
+  flipTransform,
+  isFlipNoop,
+  prefersReducedMotion,
+  SPRINGS,
+  springCurve,
+} from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
 
 const ORIGIN_TTL_MS = 2000;
 /** Above the sticky headers and tab bar (z-20), below the viewer (z-40). */
 const FLIGHT_Z = "30";
+const RADIUS = 3;
+const FIND_FRAMES = 12;
+const DECODE_LIMIT_MS = 600;
 
-interface AlbumOrigin {
-  folder: string;
-  /** The tapped card's cover on screen. */
+/** One picture of an album as it is on screen: an album cover's cell, or a tile of the album itself. */
+interface Picture {
+  /** Account-relative path, the same on both screens. */
+  path: string;
   rect: Rect;
-  /** A copy of the cover, made before the Library left the page, to fly with. */
-  cover: HTMLElement;
+  src: string;
+  /** Width over height of the whole picture. */
+  aspect: number;
+}
+
+interface Handoff {
+  folder: string;
+  pictures: Picture[];
   at: number;
 }
 
-let pendingOrigin: AlbumOrigin | null = null;
-/** The last tapped cover, kept for the flight back: a card the Library has just drawn may not show its pictures yet. */
-let lastCover: { folder: string; cover: HTMLElement } | null = null;
-let pendingReturn: { folder: string; at: number } | null = null;
+let pendingOrigin: Handoff | null = null;
+let pendingReturn: Handoff | null = null;
 
 function rectOf(element: Element): Rect {
   const box = element.getBoundingClientRect();
@@ -32,130 +53,147 @@ function onScreen(rect: Rect): boolean {
   return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.top + rect.height > 0;
 }
 
-/** The transform (top-left origin) that grows a box at `card` until it covers the window, centred. */
-function coverTransform(card: Rect): string {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const scale = Math.max(width / card.width, height / card.height);
-  const x = width / 2 - (card.width * scale) / 2 - card.left;
-  const y = height / 2 - (card.height * scale) / 2 - card.top;
-  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+function pictureOf(element: Element | null, path: string): Picture | null {
+  const image = element?.querySelector("img");
+  if (!element || !image || !image.complete || image.naturalWidth === 0) return null;
+  const rect = rectOf(element);
+  if (!onScreen(rect)) return null;
+  return { path, rect, src: image.currentSrc, aspect: image.naturalWidth / image.naturalHeight };
 }
 
-/**
- * Flies a copy of an album cover between its card and the whole window, the way a tile unfolds into the viewer: one
- * uniform scale on the hero spring, so the mosaic never squishes. Resolves when the layer is gone.
- */
-function flyCover(cover: HTMLElement, card: Rect, direction: "open" | "close"): { done: Promise<void>; stop: () => void } {
+const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+
+function decoded(element: Element): Promise<void> {
+  const image = element.querySelector("img");
+  if (!image) return Promise.resolve();
+  const limit = new Promise<void>((done) => setTimeout(done, DECODE_LIMIT_MS));
+  return Promise.race([image.decode().catch(() => {}), limit]);
+}
+
+function place(layer: HTMLElement, base: Rect): void {
+  Object.assign(layer.style, { left: `${base.left}px`, top: `${base.top}px`, width: `${base.width}px`, height: `${base.height}px` });
+}
+
+function flightLayer(picture: Picture): HTMLElement {
   const layer = document.createElement("div");
   layer.setAttribute("aria-hidden", "true");
   layer.dataset.testid = "album-flight";
-  Object.assign(layer.style, {
-    position: "fixed",
-    left: `${card.left}px`,
-    top: `${card.top}px`,
-    width: `${card.width}px`,
-    height: `${card.height}px`,
-    transformOrigin: "0 0",
-    pointerEvents: "none",
-    zIndex: FLIGHT_Z,
-    willChange: "transform, opacity",
-  });
-  Object.assign(cover.style, { width: "100%", height: "100%", aspectRatio: "auto", margin: "0", visibility: "visible" });
-  // A card tapped the moment it appeared still has its pictures fading in; the copy shows them as they will be.
-  for (const media of cover.querySelectorAll<HTMLElement>("img, video")) Object.assign(media.style, { opacity: "1", transition: "none" });
-  layer.append(cover);
+  Object.assign(layer.style, { position: "fixed", transformOrigin: "0 0", pointerEvents: "none", zIndex: FLIGHT_Z, willChange: "transform, clip-path" });
+  const base = coverRect(picture.rect, picture.aspect);
+  place(layer, base);
+  Object.assign(layer.style, cropFrame(base, picture.rect, picture.aspect, RADIUS));
+  const image = document.createElement("img");
+  image.src = picture.src;
+  image.alt = "";
+  Object.assign(image.style, { width: "100%", height: "100%", maxWidth: "none", objectFit: "cover" });
+  layer.append(image);
   document.body.append(layer);
-
-  const spring = springCurve(direction === "open" ? SPRINGS.hero : SPRINGS.zoom);
-  const card0 = "translate3d(0px, 0px, 0) scale(1)";
-  const full = coverTransform(card);
-  const flight = animate(layer, [{ transform: direction === "open" ? card0 : full }, { transform: direction === "open" ? full : card0 }], {
-    duration: spring.duration,
-    easing: spring.easing,
-  });
-  // Opening, the cover gives way to the album once it is most of the way up; closing, it shows up as it shrinks.
-  const fade =
-    direction === "open"
-      ? animate(layer, [{ opacity: 1 }, { opacity: 0 }], {
-          duration: Math.round(spring.duration * 0.45),
-          delay: Math.round(spring.duration * 0.25),
-          easing: "linear",
-          fill: "both",
-        })
-      : animate(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(spring.duration * 0.3), easing: "linear", fill: "backwards" });
-  if (direction === "open") layer.style.opacity = "0";
-
-  const stop = () => {
-    flight?.cancel();
-    fade?.cancel();
-    layer.remove();
-  };
-  const done = Promise.all([finishedOf(flight, spring.duration + 1500), finishedOf(fade, spring.duration + 1500)]).then(stop);
-  return { done, stop };
-}
-
-/** Records the tapped album card's cover so the album screen can grow out of it. */
-export function rememberAlbumOrigin(folder: string, element: Element | null): void {
-  if (typeof window === "undefined" || !element) return;
-  const cover = element.querySelector<HTMLElement>("[data-album-cover]") ?? (element as HTMLElement);
-  const rect = rectOf(cover);
-  if (!onScreen(rect)) return;
-  const copy = cover.cloneNode(true) as HTMLElement;
-  pendingOrigin = { folder, rect, cover: copy, at: Date.now() };
-  lastCover = { folder, cover: copy };
-}
-
-function takeAlbumOrigin(folder: string): AlbumOrigin | null {
-  const found = pendingOrigin;
-  pendingOrigin = null;
-  if (!found || found.folder !== folder || Date.now() - found.at > ORIGIN_TTL_MS) return null;
-  return found;
-}
-
-function takeLibraryReturn(): string | null {
-  const found = pendingReturn;
-  pendingReturn = null;
-  if (!found || Date.now() - found.at > ORIGIN_TTL_MS) return null;
-  return found.folder;
+  return layer;
 }
 
 /**
- * The album screen growing out of the tapped card: the cover flies up to fill the window on the hero spring and
- * crossfades into the album. Only opacity touches the wrapper, so fixed layers inside it (the viewer) stay put.
+ * Carries each picture from where it was to where `find` says it is now, as one object moving: the copy stays put
+ * until its destination is laid out, which then stays hidden until the copy lands on it.
+ */
+function flyPictures(pictures: readonly Picture[], find: (path: string) => HTMLElement | null): () => void {
+  const layers = pictures.map(flightLayer);
+  const hidden = new Set<HTMLElement>();
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    for (const layer of layers) layer.remove();
+    for (const element of hidden) element.style.visibility = "";
+    hidden.clear();
+  };
+
+  void (async () => {
+    for (let frame = 0; frame < FIND_FRAMES && !stopped; frame++) {
+      await nextFrame();
+      if (pictures.every((picture) => find(picture.path))) break;
+    }
+    if (stopped) return;
+    const spring = springCurve(SPRINGS.zoom);
+    await Promise.all(
+      pictures.map(async (picture, index) => {
+        const layer = layers[index]!;
+        const target = find(picture.path);
+        const rect = target ? rectOf(target) : null;
+        if (!target || !rect || !onScreen(rect)) {
+          layer.style.opacity = "0";
+          await finishedOf(animate(layer, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.fast, easing: "linear" }));
+          layer.remove();
+          return;
+        }
+        target.style.visibility = "hidden";
+        hidden.add(target);
+        // Laid out at the larger of the two ends, so the picture is only ever scaled down and stays sharp.
+        const from = coverRect(picture.rect, picture.aspect);
+        const to = coverRect(rect, picture.aspect);
+        const base = from.width >= to.width ? from : to;
+        const start = cropFrame(base, picture.rect, picture.aspect, RADIUS);
+        const end = cropFrame(base, rect, picture.aspect, RADIUS);
+        place(layer, base);
+        Object.assign(layer.style, end);
+        await finishedOf(
+          animate(layer, [{ ...start }, { ...end }], { duration: spring.duration, easing: spring.easing }),
+          spring.duration + 600,
+        );
+        if (stopped) return;
+        await decoded(target);
+        target.style.visibility = "";
+        hidden.delete(target);
+        layer.remove();
+      }),
+    );
+  })();
+
+  return stop;
+}
+
+/** Records the tapped album card's cover pictures so the album screen can carry them into its grid. */
+export function rememberAlbumOrigin(folder: string, element: Element | null): void {
+  if (typeof window === "undefined" || !element) return;
+  const pictures = [...element.querySelectorAll<HTMLElement>("[data-cover-path]")].flatMap((cell) => {
+    const picture = pictureOf(cell, cell.dataset.coverPath!);
+    return picture ? [picture] : [];
+  });
+  pendingOrigin = pictures.length > 0 ? { folder, pictures, at: Date.now() } : null;
+}
+
+function fresh(handoff: Handoff | null): Handoff | null {
+  return handoff && Date.now() - handoff.at <= ORIGIN_TTL_MS ? handoff : null;
+}
+
+/**
+ * The album screen unfolding from the tapped card: the cover's pictures travel into their own tiles while the rest of
+ * the album fades up around them. Only opacity touches the wrapper, so fixed layers inside it (the viewer) stay put.
  * Without a tapped card (a reload, a deep link) the album only fades up.
  */
 export function AlbumEnter({ account, children, className }: { account: string; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   // Strict Mode runs the effect twice; the origin has to survive the first, cancelled run.
-  const origin = useRef<AlbumOrigin | null | undefined>(undefined);
+  const origin = useRef<Handoff | null | undefined>(undefined);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (origin.current === undefined) origin.current = takeAlbumOrigin(account);
-    const from = origin.current;
-    let flight: ReturnType<typeof flyCover> | null = null;
-    let content: Animation | null;
-    if (from && !prefersReducedMotion()) {
-      flight = flyCover(from.cover.cloneNode(true) as HTMLElement, from.rect, "open");
-      const spring = springCurve(SPRINGS.hero);
-      content = animate(element, [{ opacity: 0 }, { opacity: 1 }], {
-        duration: Math.round(spring.duration * 0.45),
-        delay: Math.round(spring.duration * 0.25),
-        easing: "linear",
-        fill: "backwards",
-      });
-    } else {
-      content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
+    if (origin.current === undefined) {
+      origin.current = pendingOrigin?.folder === account ? fresh(pendingOrigin) : null;
+      pendingOrigin = null;
     }
-    void flight?.done.then(() => {
-      origin.current = null;
-    });
+    const pictures = origin.current?.pictures ?? [];
+    const tileOf = (path: string) => element.querySelector<HTMLElement>(`[data-tile-id="${CSS.escape(`${account}/${path}`)}"]`);
+    const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
+    const stop = pictures.length > 0 && !prefersReducedMotion() ? flyPictures(pictures, tileOf) : null;
     return () => {
-      flight?.stop();
+      stop?.();
       content?.cancel();
-      pendingReturn = { folder: account, at: Date.now() };
+      // Read before the album leaves the page: the tiles still on screen are what flies back to the card.
+      pendingReturn = {
+        folder: account,
+        pictures: pictures.flatMap((picture) => pictureOf(tileOf(picture.path), picture.path) ?? []),
+        at: Date.now(),
+      };
     };
   }, [account]);
 
@@ -167,30 +205,29 @@ export function AlbumEnter({ account, children, className }: { account: string; 
 }
 
 /**
- * Coming back from an album, its cover shrinks from the whole window into its card while the Library fades in, the
- * reverse of opening it. When that card is off screen, or was not opened by a tap, the Library only fades in.
+ * Coming back from an album, the pictures still on screen travel back into the card's cover while the Library fades
+ * in, the reverse of opening it. A card that was left with none of them on screen settles into place instead.
  */
 export function LibraryEnter({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = ref.current;
-    const folder = takeLibraryReturn();
-    if (!element || folder === null) return;
+    const back = fresh(pendingReturn);
+    pendingReturn = null;
+    if (!element || !back) return;
     const content = animate(element, [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE_OUT });
-    const card = element.querySelector<HTMLElement>(`[data-album-id="${CSS.escape(folder)}"] [data-album-cover]`);
-    const rect = card ? rectOf(card) : null;
-    const copy = lastCover?.folder === folder ? lastCover.cover : null;
-    if (!card || !rect || !copy || !onScreen(rect) || prefersReducedMotion()) return () => content?.cancel();
-    const flight = flyCover(copy.cloneNode(true) as HTMLElement, rect, "close");
-    card.style.visibility = "hidden";
-    void flight.done.then(() => {
-      card.style.visibility = "";
-    });
+    const card = () => element.querySelector<HTMLElement>(`[data-album-id="${CSS.escape(back.folder)}"]`);
+    let stop: (() => void) | null = null;
+    if (back.pictures.length > 0 && !prefersReducedMotion()) {
+      stop = flyPictures(back.pictures, (path) => card()?.querySelector<HTMLElement>(`[data-cover-path="${CSS.escape(path)}"]`) ?? null);
+    } else {
+      const cover = card()?.querySelector<HTMLElement>("[data-album-cover]");
+      if (cover) animate(cover, [{ transform: "scale(1.06)" }, { transform: "none" }], { duration: DURATION.slow });
+    }
     return () => {
       content?.cancel();
-      flight.stop();
-      card.style.visibility = "";
+      stop?.();
     };
   }, []);
 

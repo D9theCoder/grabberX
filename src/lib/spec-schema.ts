@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { DEFAULT_ADVANCED } from "@/lib/spec";
+import { X_DEFAULTS } from "@/lib/spec";
 import type { ActionResult, JobSpec } from "@/lib/spec";
 import { FOLDER_PATTERN, validateAccount } from "@/lib/sites";
+import { cutoffSiteOf, isDateCutoff } from "@/lib/twitter-id";
 
 const SITE_IDS = ["x", "instagram", "bluesky", "pixiv", "reddit", "url"] as const;
 
@@ -89,12 +90,28 @@ const sizeValue = z
     "Use a size like 200k or 5M.",
   );
 
+/**
+ * A proxy address has no path, query or fragment. A password holding an unescaped / ? or # reads as one of those,
+ * and the part after it would then escape the masking of secrets in History.
+ */
+function isProxyUrl(value: string): boolean {
+  if (!/^(https?|socks5h?|socks4a?):\/\/\S+$/i.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.hostname !== "" && (url.pathname === "" || url.pathname === "/") && url.search === "" && url.hash === "";
+}
+
 const proxy = z
   .string()
-  .refine(
-    (value) => /^(https?|socks5h?|socks4a?):\/\/\S+$/i.test(value),
-    "Use a proxy URL like http://127.0.0.1:8080.",
-  );
+  .refine(isProxyUrl, "Use a proxy URL like http://127.0.0.1:8080. In a password, write / ? # as %2F %3F %23.");
+
+const digits = (message: string) => z.string().regex(/^\d{1,30}$/, message).optional();
+
+const SIZE_UNITS: Record<string, number> = { "": 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
+
+function bytesOf(size: string): number {
+  const unit = /[kmg]$/i.exec(size)?.[0].toLowerCase() ?? "";
+  return parseFloat(size) * SIZE_UNITS[unit]!;
+}
 
 const segment = z.string().superRefine((value, ctx) => {
   if (value.length === 0) {
@@ -121,7 +138,7 @@ const segment = z.string().superRefine((value, ctx) => {
     return;
   }
   for (const match of value.matchAll(TOKEN)) {
-    if (!ALLOWED_TOKENS.has(match[1])) {
+    if (!ALLOWED_TOKENS.has(match[1]!)) {
       ctx.addIssue({
         code: "custom",
         message: `{${match[1]}} can't be used in a folder segment.`,
@@ -147,7 +164,7 @@ const layout = z.discriminatedUnion("kind", [
   }),
 ], "Pick a folder layout.");
 
-const advanced = z.strictObject({
+export const advancedSchema = z.strictObject({
   imageSize: z.enum(["orig", "large", "medium"], "Pick an image size.").default("orig"),
   sleepRequest: seconds.optional(),
   sleep: seconds.optional(),
@@ -157,14 +174,15 @@ const advanced = z.strictObject({
   filesizeMin: sizeValue.optional(),
   filesizeMax: sizeValue.optional(),
   abortAfterSkipped: whole(1, 1000, "Use 1 to 1000 files.").optional(),
-  sincePostId: z
-    .string()
-    .regex(/^\d{1,30}$/, "Post id must be digits.")
-    .optional(),
+  /** Stop once posts reach or pass this post id (the newest already stored). */
+  sincePostId: digits("Post id must be digits."),
+  /** The same cutoff as a Unix time in seconds, for the sites whose archive holds no post id. */
+  sinceTime: digits("The cutoff time must be digits."),
   range: whole(1, 100_000, "Use 1 to 100000 files.").optional(),
+  /** gallery-dl processes per step; absent means one. Only honoured where `parallelBlock` allows it. */
   parallel: whole(1, 4, "Use 1 to 4 downloads at once.").optional(),
-  retweets: z.boolean().default(DEFAULT_ADVANCED.retweets),
-  replies: z.boolean().default(DEFAULT_ADVANCED.replies),
+  retweets: z.boolean().default(X_DEFAULTS.retweets),
+  replies: z.boolean().default(X_DEFAULTS.replies),
   writeMetadata: z.boolean().default(false),
   noSkip: z.boolean().default(false),
   cookies: z
@@ -198,7 +216,7 @@ const jobSpecInput = z.strictObject({
   dateTo: isoDate.optional(),
   layout,
   simulate: z.boolean(),
-  advanced,
+  advanced: advancedSchema,
 });
 
 /** Validates untrusted input (a Server Action argument) into a JobSpec. */
@@ -219,11 +237,22 @@ export function parseJobSpec(input: unknown): ActionResult<JobSpec> {
     return { ok: false, error: "Start date is after end date." };
   }
 
-  return { ok: true, data: { ...parsed.data, account: normalized.account } };
+  const advanced = { ...parsed.data.advanced };
+  const { filesizeMin, filesizeMax } = advanced;
+  if (filesizeMin && filesizeMax && bytesOf(filesizeMin) > bytesOf(filesizeMax)) {
+    return { ok: false, error: "The smallest file size is above the largest." };
+  }
+  // Records written before `sinceTime` existed keep a date site's time in `sincePostId`.
+  if (advanced.sincePostId && isDateCutoff(cutoffSiteOf({ site, account: normalized.account }))) {
+    advanced.sinceTime ??= advanced.sincePostId;
+    delete advanced.sincePostId;
+  }
+
+  return { ok: true, data: { ...parsed.data, account: normalized.account, advanced } };
 }
 
 function isRealDate(value: string): boolean {
-  const [year, month, day] = value.split("-").map(Number);
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
   const date = new Date(Date.UTC(year, month - 1, day));
   return (
     date.getUTCFullYear() === year &&
