@@ -107,11 +107,10 @@ export function PhoneDownloadForm(props: PhoneDownloadFormProps) {
             options={SITES.map((entry) => ({ value: entry.id, label: entry.label }))}
           />
         </div>
-        {message ? (
-          <p id={hintId} className={cn("m-0 px-3.5 text-small", error ? "text-danger" : found.warn ? "text-warn" : "text-ink-2")}>
-            {message}
-          </p>
-        ) : null}
+        {/* Always one line: the PC's answer arrives after typing stops, and must not push the form down. */}
+        <p id={hintId} className={cn("m-0 min-h-4.5 px-3.5 text-small", error ? "text-danger" : found.warn ? "text-warn" : "text-ink-2")}>
+          {message}
+        </p>
       </div>
 
       <Group>

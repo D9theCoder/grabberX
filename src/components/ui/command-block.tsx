@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckIcon, CopyIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 
 export interface CommandStep {
@@ -68,7 +68,9 @@ export function CommandBlock({ command = "", label = "Command", steps, onCopy, c
                 onClick={() => setTab(index)}
                 className={cn("h-8 cursor-pointer", index === tab && "font-semibold text-ink")}
               >
-                {index + 1} · {step.label}
+                <span className="reserve-bold" data-text={`${index + 1} · ${step.label}`}>
+                  {index + 1} · {step.label}
+                </span>
               </button>
             ) : (
               <span key={step.label} className="h-8 leading-8">
@@ -79,7 +81,7 @@ export function CommandBlock({ command = "", label = "Command", steps, onCopy, c
         </div>
         <Button variant="ghost" size="sm" onClick={copy} aria-label="Copy command">
           {copied ? <CheckIcon /> : <CopyIcon />}
-          {copied ? "Copied" : "Copy"}
+          <SwapLabel others={["Copy", "Copied"]}>{copied ? "Copied" : "Copy"}</SwapLabel>
         </Button>
         <span aria-live="polite" className="sr-only">
           {copied ? "Copied" : ""}

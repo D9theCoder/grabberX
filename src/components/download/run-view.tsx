@@ -79,6 +79,9 @@ export function RunView(props: RunViewProps) {
   const active = run ? isActiveStatus(run.status) : false;
   const now = useNow(active || Boolean(wait));
   const [logChoice, setLogChoice] = useState<boolean | null>(null);
+  // A run watched while active keeps the room its live lines took, so the buttons do not jump up as it ends.
+  const [watched, setWatched] = useState(false);
+  if (active && !watched) setWatched(true);
   const [stopping, startStop] = useTransition();
   const [folderError, setFolderError] = useState<string | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
@@ -171,52 +174,36 @@ export function RunView(props: RunViewProps) {
           {detail}
         </p>
 
-        {progress ? (
-          <div className="mt-6 w-full text-left">
-            <RunProgressView progress={progress} active={active} completed={run.status === "done"} />
-          </div>
-        ) : null}
-
         <p className="m-0 mt-4 flex flex-wrap justify-center gap-x-5 text-small text-ink-2 tabular-nums">
           <Count value={counts.saved} label="saved" />
           <Count value={counts.skipped} label="skipped" />
           <Count value={counts.failed} label="failed" danger={counts.failed > 0} />
         </p>
 
-        {active && (multiStep || currentFile) ? (
-          <div className="mt-3 w-full min-w-0 text-small text-ink-2">
-            {multiStep && stepLabel ? (
-              <p className="m-0">
-                Step {run.stepIndex + 1} of {run.steps.length}: {stepLabel}
-              </p>
-            ) : null}
-            {currentFile ? (
-              <p title={currentFile} className="m-0 truncate font-mono text-code">
-                {truncateMiddle(currentFile, 56)}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+        {/* Progress, the step and the file name each arrive on their own, so their room is kept from the start. */}
+        <div className={cn("w-full min-w-0", watched && "min-h-28")}>
+          {progress ? (
+            <div className="mt-4 w-full text-left">
+              <RunProgressView progress={progress} active={active} completed={run.status === "done"} />
+            </div>
+          ) : null}
+          {active && (multiStep || currentFile) ? (
+            <div className="mt-3 w-full min-w-0 text-small text-ink-2">
+              {multiStep && stepLabel ? (
+                <p className="m-0">
+                  Step {run.stepIndex + 1} of {run.steps.length}: {stepLabel}
+                </p>
+              ) : null}
+              {currentFile ? (
+                <p title={currentFile} className="m-0 truncate font-mono text-code">
+                  {truncateMiddle(currentFile, 56)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
-        {wait && active ? (
-          <Notice tone="warning" className="mt-4 text-left">
-            Rate limited · retrying in {formatCountdown(waitSeconds)}
-            {wait.of > 0 ? ` (${wait.attempt} of ${wait.of})` : ""}
-          </Notice>
-        ) : null}
-        {props.notice ? <div className="mt-4 text-left">{props.notice}</div> : null}
-        {props.error ? (
-          <Notice tone="danger" className="mt-4 text-left">
-            {props.error}
-          </Notice>
-        ) : null}
-        {folderError ? (
-          <Notice tone="danger" className="mt-4 text-left">
-            {folderError}
-          </Notice>
-        ) : null}
-
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           {active ? (
             <>
               <Button
@@ -251,6 +238,24 @@ export function RunView(props: RunViewProps) {
             </>
           )}
         </div>
+
+        {wait && active ? (
+          <Notice tone="warning" className="mt-4 text-left tabular-nums">
+            Rate limited · retrying in {formatCountdown(waitSeconds)}
+            {wait.of > 0 ? ` (${wait.attempt} of ${wait.of})` : ""}
+          </Notice>
+        ) : null}
+        {props.notice ? <div className="mt-4 text-left">{props.notice}</div> : null}
+        {props.error ? (
+          <Notice tone="danger" className="mt-4 text-left">
+            {props.error}
+          </Notice>
+        ) : null}
+        {folderError ? (
+          <Notice tone="danger" className="mt-4 text-left">
+            {folderError}
+          </Notice>
+        ) : null}
 
         {lines.length > 0 ? (
           <div className="mt-4 flex w-full flex-col items-center gap-2">

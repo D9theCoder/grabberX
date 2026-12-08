@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { deleteRunAction } from "@/app/actions";
 import { CopyIcon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 
 /** Extracts unique http(s) URLs from error/warning log lines so failed items can be copied or retried. */
@@ -45,14 +45,16 @@ export function LogActions({ lines }: { lines: string[] }) {
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="secondary" onClick={() => void copy("log", lines.join("\n"))}>
         <CopyIcon className="size-3.5" />
-        {copied === "log" ? "Copied log" : "Copy log"}
+        <SwapLabel others={["Copy log", "Copied log"]}>{copied === "log" ? "Copied log" : "Copy log"}</SwapLabel>
       </Button>
       {failedUrls.length > 0 ? (
         <Button size="sm" variant="secondary" onClick={() => void copy("urls", failedUrls.join("\n"))}>
           <CopyIcon className="size-3.5" />
-          {copied === "urls"
-            ? `Copied ${failedUrls.length} URL${failedUrls.length === 1 ? "" : "s"}`
-            : `Copy failed URLs (${failedUrls.length})`}
+          <SwapLabel others={[`Copy failed URLs (${failedUrls.length})`]}>
+            {copied === "urls"
+              ? `Copied ${failedUrls.length} URL${failedUrls.length === 1 ? "" : "s"}`
+              : `Copy failed URLs (${failedUrls.length})`}
+          </SwapLabel>
         </Button>
       ) : null}
     </div>

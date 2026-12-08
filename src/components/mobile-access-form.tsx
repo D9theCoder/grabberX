@@ -13,7 +13,7 @@ import {
 } from "@/app/settings/mobile-actions";
 import { BackIcon, ChevronIcon, PhoneIcon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -252,7 +252,8 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
               <PhoneIcon className="size-5 flex-none" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{entry.label}</span>
-                <span className="block text-small text-ink-2">
+                {/* One line: the date is filled in after mount and must not wrap into a second. */}
+                <span className="block truncate text-small text-ink-2">
                   Last seen <LocalTime iso={entry.lastSeenAt} />
                 </span>
               </span>
@@ -316,59 +317,69 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           </Group>
         ) : null}
 
-        {offer ? (
-          <div className="motion-fade-in flex flex-col items-center gap-3 text-center">
-            <Segmented
-              label="Connection mode"
-              size="sm"
-              value={protocol}
-              onChange={(value) => setProtocol(value as "http" | "https")}
-              options={[
-                { value: "http", label: "HTTP (instant)" },
-                { value: "https", label: "HTTPS (installable)" },
-              ]}
-            />
-            {protocol === "https" ? (
-              <div className="flex flex-col gap-2 rounded-lg bg-sunken p-3 text-left text-small text-ink-2">
-                <span className="font-medium text-ink">First time on this phone: trust this PC&apos;s certificate</span>
-                <p className="m-0">
-                  Android needs trusted HTTPS to add the app to the home screen. Open <code className="break-all text-ink">{offer.caCertUrl}</code>{" "}
-                  on the phone to download <code className="text-ink">grabberX-root-ca.crt</code>, then install it in{" "}
-                  <strong className="font-medium text-ink">Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate</strong>.
-                </p>
-                <details>
-                  <summary className="cursor-pointer text-accent">Show a QR code for the certificate</summary>
-                  <div
-                    role="img"
-                    aria-label="QR code for the Root CA certificate"
-                    className="mt-2 size-40 rounded-md bg-white p-2 [&>svg]:size-full"
-                    dangerouslySetInnerHTML={{ __html: offer.caCertSvg }}
-                  />
-                </details>
-              </div>
-            ) : null}
+        {/* The code's place is kept before there is one: showing it, or it expiring, must not move the button. */}
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Segmented
+            label="Connection mode"
+            size="sm"
+            value={protocol}
+            onChange={(value) => setProtocol(value as "http" | "https")}
+            options={[
+              { value: "http", label: "HTTP (instant)" },
+              { value: "https", label: "HTTPS (installable)" },
+            ]}
+          />
+          {offer && protocol === "https" ? (
+            <div className="flex flex-col gap-2 rounded-lg bg-sunken p-3 text-left text-small text-ink-2">
+              <span className="font-medium text-ink">First time on this phone: trust this PC&apos;s certificate</span>
+              <p className="m-0">
+                Android needs trusted HTTPS to add the app to the home screen. Open <code className="break-all text-ink">{offer.caCertUrl}</code>{" "}
+                on the phone to download <code className="text-ink">grabberX-root-ca.crt</code>, then install it in{" "}
+                <strong className="font-medium text-ink">Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate</strong>.
+              </p>
+              <details>
+                <summary className="cursor-pointer text-accent">Show a QR code for the certificate</summary>
+                <div
+                  role="img"
+                  aria-label="QR code for the Root CA certificate"
+                  className="mt-2 size-40 rounded-md bg-white p-2 [&>svg]:size-full"
+                  dangerouslySetInnerHTML={{ __html: offer.caCertSvg }}
+                />
+              </details>
+            </div>
+          ) : null}
+          {offer ? (
             <div
               role="img"
               aria-label="QR code for pairing a phone"
-              className="size-52 rounded-lg bg-white p-2 [&>svg]:size-full"
+              className="motion-fade-in size-52 flex-none rounded-lg bg-white p-2 [&>svg]:size-full"
               dangerouslySetInnerHTML={{ __html: protocol === "https" ? offer.httpsSvg : offer.svg }}
             />
-            <p className="m-0 text-small text-ink-2">
-              Scan this with the phone&apos;s camera. It works once and stops working at{" "}
-              {new Date(offer.expiresAt).toLocaleTimeString([], { timeStyle: "short" })}.
-            </p>
-            <details className="w-full text-left text-small text-ink-2">
-              <summary className="cursor-pointer text-center text-accent">Use a link instead</summary>
-              <p className="mt-2 mb-1">Open it on the phone. Anyone who has it before it expires can pair, so don&apos;t share it.</p>
-              <code data-testid="pairing-link" className="block rounded-md bg-sunken p-2 break-all text-ink">
-                {protocol === "https" ? offer.httpsUrl : offer.url}
-              </code>
-            </details>
+          ) : (
+            <div aria-hidden="true" className="flex size-52 flex-none items-center justify-center rounded-lg bg-sunken">
+              <PhoneIcon className="size-10 text-ink-3" />
+            </div>
+          )}
+          <p className="m-0 min-h-8 text-small text-ink-2">
+            {offer
+              ? `Scan this with the phone's camera. It works once and stops working at ${new Date(offer.expiresAt).toLocaleTimeString([], { timeStyle: "short" })}.`
+              : null}
+          </p>
+          <div className="min-h-4 w-full">
+            {offer ? (
+              <details className="w-full text-left text-small text-ink-2">
+                <summary className="cursor-pointer text-center text-accent">Use a link instead</summary>
+                <p className="mt-2 mb-1">Open it on the phone. Anyone who has it before it expires can pair, so don&apos;t share it.</p>
+                <code data-testid="pairing-link" className="block rounded-md bg-sunken p-2 break-all text-ink">
+                  {protocol === "https" ? offer.httpsUrl : offer.url}
+                </code>
+              </details>
+            ) : null}
           </div>
-        ) : null}
+        </div>
 
         <Button variant={offer ? "secondary" : "primary"} size="lg" className="self-center" onClick={showCode} loading={busy}>
-          {offer ? "Make a new code" : "Show code"}
+          <SwapLabel others={["Show code", "Make a new code"]}>{offer ? "Make a new code" : "Show code"}</SwapLabel>
         </Button>
         {error ? <Notice tone="danger">{error}</Notice> : null}
 

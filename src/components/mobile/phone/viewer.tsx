@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Filmstrip } from "@/components/gallery/filmstrip";
+import { lockPageScroll } from "@/components/gallery/scroll-lock";
 import { fileIdOf } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { useJustOn } from "@/components/gallery/use-just-on";
@@ -370,11 +371,10 @@ export function PhoneViewer({
 
   useEffect(() => {
     mounted.current = true;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlockScroll = lockPageScroll();
     return () => {
       mounted.current = false;
-      document.body.style.overflow = previous;
+      unlockScroll();
       if (tapTimer.current) clearTimeout(tapTimer.current);
       settle.current?.animation?.cancel();
       settle.current = null;

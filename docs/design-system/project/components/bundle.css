@@ -21,6 +21,9 @@
 .g-btn:active { scale: 0.97; }
 .g-btn:disabled { opacity: 0.4; cursor: not-allowed; filter: none; scale: 1; }
 .g-btn.is-loading:disabled { opacity: 1; cursor: progress; }
+.g-btn.is-loading { position: relative; }
+.g-btn.is-loading .g-btn__label { display: inline-flex; align-items: center; gap: 6px; opacity: 0; }
+.g-btn.is-loading .g-spin { position: absolute; inset: 0; margin: auto; }
 
 .g-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: g-spin 800ms linear infinite; flex: none; }
 @keyframes g-spin { to { transform: rotate(360deg); } }

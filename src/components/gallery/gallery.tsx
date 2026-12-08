@@ -7,7 +7,7 @@ import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "
 import { MediaGrid } from "@/components/gallery/media-grid";
 import { accountSections, fileIdOf } from "@/components/gallery/sections";
 import { SelectIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { formatCount } from "@/lib/format";
 import { ROW_HEIGHT } from "@/lib/gallery";
@@ -171,7 +171,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
               className="h-10"
             >
               <SelectIcon />
-              {selecting ? "Done" : "Select"}
+              <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
             </Button>
           </div>
         </>

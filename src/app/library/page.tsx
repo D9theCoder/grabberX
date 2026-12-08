@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { updateCheckState } from "@/app/library/actions";
 import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
@@ -53,7 +54,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
   return (
     <main className={PAGE}>
       <AutoSync scope="library" version={version} />
-      <LibraryView rows={rows} now={Date.now()} />
+      <LibraryView rows={rows} now={Date.now()} initialCheck={await updateCheckState()} />
     </main>
   );
 }

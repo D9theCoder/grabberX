@@ -43,6 +43,11 @@ npm run typecheck  # next typegen && tsc --noEmit
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go
   through `requestRefresh` (`src/lib/refresh.ts`).
+- Nothing may move except as the direct result of an input (`docs/DESIGN.md` §4.2). Never swap a hint for "Saved"
+  (pass `saved` to `Row`/`InputRow`/`Switch`), wrap a changing button label in `SwapLabel`, and give anything that
+  arrives late its place first. `html` keeps `scrollbar-gutter: stable`; a full-screen layer locks scrolling with
+  `lockPageScroll`, a dimming backdrop carries `data-scrim`. Headless Chromium hides scrollbars, so a check for
+  sideways movement must launch with `ignoreDefaultArgs: ["--hide-scrollbars"]` (`e2e/shift.spec.ts`).
 - It binds to `127.0.0.1:3210` only. `src/proxy.ts` rejects any other `Host`. With a `src/` folder,
   Next ignores a `proxy.ts` at the repo root, so keep it inside `src/`.
 - An Update stops at the newest saved post (`cutoffSiteOf` in `src/lib/twitter-id.ts`): by post id from

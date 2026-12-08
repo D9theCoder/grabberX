@@ -71,7 +71,7 @@
       className: cx("g-btn", "g-btn--" + variant, size === "sm" && "g-btn--sm", p.loading && "is-loading", p.className),
       disabled: p.disabled || p.loading,
       "aria-busy": p.loading || undefined
-    }), p.loading ? h(Spinner) : null, p.children);
+    }), p.loading ? h("span", { className: "g-btn__label" }, p.children) : p.children, p.loading ? h(Spinner) : null);
   }
 
   function TextField(p) {

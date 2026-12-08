@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { saveScheduleAction } from "@/app/actions";
-import { CheckIcon } from "@/components/icons";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -13,15 +12,6 @@ import type { Settings } from "@/lib/spec";
 
 const DEFAULT_TIME = DEFAULT_SCHEDULE.frequency.kind === "daily" ? DEFAULT_SCHEDULE.frequency.time : "03:00";
 const DEFAULT_HOURS = 6;
-
-function Saved() {
-  return (
-    <span className="inline-flex items-center gap-1 text-ink-2">
-      <CheckIcon className="size-3" strokeWidth={2.25} />
-      Saved
-    </span>
-  );
-}
 
 /** The "Automatic updates" group on the Settings page. */
 export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
@@ -85,9 +75,8 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
           checked={schedule.enabled}
           disabled={saving}
           onChange={(enabled) => save({ enabled })}
-          hint={
-            saving && !saved ? "Saving…" : saved ? <Saved /> : "grabberX must be running (in the tray) for updates to happen."
-          }
+          saved={saved}
+          hint="grabberX must be running (in the tray) for updates to happen."
         />
         <Row label="Frequency">
           <Segmented
@@ -107,7 +96,8 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
             type="time"
             value={draft.time}
             disabled={saving}
-            hint={saved ? <Saved /> : "On this PC's clock."}
+            saved={saved}
+            hint="On this PC's clock."
             onChange={(event) => setDraft((current) => ({ ...current, time: event.target.value }))}
             onBlur={() => draft.time !== savedTime && save({ time: draft.time })}
           />
@@ -119,7 +109,8 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
             max={168}
             value={draft.hours}
             disabled={saving}
-            hint={saved ? <Saved /> : "1 to 168 hours, counted from the last pass."}
+            saved={saved}
+            hint="1 to 168 hours, counted from the last pass."
             onChange={(event) => setDraft((current) => ({ ...current, hours: event.target.value }))}
             onBlur={() => Number(draft.hours) !== savedHours && save({ hours: draft.hours })}
           />

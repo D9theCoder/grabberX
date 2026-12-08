@@ -103,6 +103,27 @@ top of the window; below 480 px the names are hidden and the icons remain.
   the fingerprint differs, so an unchanged page never re-renders. A hidden window does not ask. Files that arrive
   above what you are looking at do not move it, and covers that did not change do not blink.
 
+### 4.2 Nothing moves by itself
+
+Content moves only as the direct, immediate result of what the user did. An answer that arrives later (from the
+server, the disk, the shell or the phone's PC) must not push anything.
+
+- The window keeps the scrollbar's space on every page (`scrollbar-gutter: stable`), so a page growing past the
+  window does not move it sideways. A full-screen viewer takes that space back through `lockPageScroll`; a dimming
+  backdrop carries `data-scrim` so the space dims with it. Lists that scroll inside themselves keep it too.
+- A late line has its place from the start: the account hint, the line under Download's buttons, the offline status,
+  a run's progress and file name.
+- Where a place would stay empty, the answer replaces text of the same size instead: "Saved" sits beside a setting's
+  name, a cookie check answers on its row and puts its advice in the group's foot, a phone's permissions change the line
+  under the title.
+- A button the user presses to check something always answers, a pass included.
+- A label that changes keeps one width (`SwapLabel`), and a sentence that follows a choice keeps the height of the
+  longest (`StackedText`).
+- A warning or result that can arrive at any time goes below the buttons it concerns, never above them.
+- Rows that exist only in the desktop app are rendered on the server (`inDesktopShell`), not added after load.
+
+`e2e/shift.spec.ts` checks the main cases.
+
 ---
 
 ## 5. Screen spec: Download (`/`)
@@ -218,7 +239,7 @@ The form is replaced by the run, centered:
 | Progress | `RunProgress` (src/lib/progress.ts): a thin accent bar and "about N min left" only when the total is known; speed over a 15 s window |
 | Counters | saved, skipped, failed (red when above 0) |
 | Current file | Step "1 of 2: images" and one mono line, truncated in the middle |
-| Rate-limit wait | `Notice` (warning): "Rate limited · retrying in 0:42 (2 of 4)" |
+| Rate-limit wait | `Notice` (warning) under the actions: "Rate limited · retrying in 0:42 (2 of 4)" |
 | Actions | Running: **Stop**, **New download**. Ended: **New download**, **Show in Library**, **Open folder**, **Run again** |
 | Log | **Show log** opens `LogView` (280 px); open by itself after a failure |
 | Arrivals | Saved pictures fill a grid underneath as they land; only new ones animate |
@@ -231,7 +252,7 @@ Hover, focus, selected, disabled and loading states for every component are defi
 
 - Focus is a 3 px translucent accent ring (`--focus`). A field inside its own box draws the ring on the box, so
   there is only ever one.
-- Disabled controls are 40% opacity. A button never loses its place while loading: a spinner joins the label.
+- Disabled controls are 40% opacity. A button never changes size while loading: a spinner covers the label.
 
 ### 5.9 Responsive
 
@@ -445,7 +466,7 @@ change (at most 120 ms) and otherwise finishes at once. Opening and closing then
 ## 8. Settings (`/settings`)
 
 Four tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
-needs attention (unreadable cookies, gallery-dl not found). Each setting saves as it changes, with a quiet "Saved".
+needs attention (unreadable cookies, gallery-dl not found). Each setting saves as it changes, with a quiet "Saved" beside its name.
 Content is one narrow column of groups.
 
 | Tab | Groups |
@@ -478,8 +499,12 @@ updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grab
 check for updates: …". Once an update is downloaded the button becomes "Restart and update" (asks first while
 downloads run). The tray menu has the same item.
 
-`Check cookies` probes x.com with the selected browser, since Settings has no account to check. It
-shows the same two warnings as the Download page, and reads nothing when the browser is **None**.
+`Check cookies` probes x.com with the selected browser, since Settings has no account to check; the row is hidden when
+the browser is **None**. A pressed check always answers, in a line kept under the row's name: "Not checked yet." ·
+"Asking x.com…" · "Signed in. x.com accepts these cookies." · "Signed out of x.com." · "The cookies can't be read." ·
+"Couldn't tell. Try again." A failed check also replaces the group's foot with one of the same two warnings as the
+Download page; one that couldn't tell replaces it with what to try. The Download page's own probe, which nobody asked
+for, still speaks only when the cookies are bad.
 
 **Phones.** One switch, **Share the gallery on my network**, with **Turn off automatically after**. Paired phones
 are rows; a row opens that phone's page: its name, when it was paired and last seen, five switches (all off by
@@ -553,7 +578,7 @@ styles a shared component for it.
   412 of 840.`, `All 840 offline copies are saved (1.1 GB).`, `Waiting for the PC to prepare 30 more copies.`, `Can't reach
   your PC.`, `Waiting for a connection.`, `This phone is out of storage.`, `Sync is paused.`) with a second line for the
   reason or the time left, a progress bar, thumbnail and copy counts (`Offline copies: 412 of 840, 1.1 GB, 30 not made yet,
-  2 can't be converted`), storage used, **Check now**, **Pause sync** (**Resume sync** while paused), **Open offline
+  2 can't be converted`), storage used, **Check now** (it spins, then reads "Checked" once the PC has answered), **Pause sync** (**Resume sync** while paused), **Open offline
   view**, **Clear offline data** and **Forget this phone**. There is no sync button: the phone syncs by itself.
 - **What a sync does.** It runs from the moment any phone page opens and keeps running. It saves the index and the
   thumbnails, then the copies the PC has finished, newest first, and looks again soon after, so copies finished later are
@@ -571,10 +596,12 @@ styles a shared component for it.
   and the same hint (read from `GET /m/api/downloads/hint`; the hint does not link to the run), then Media, Posted
   and **Options** (the same rows as §5.5). The header's ⋯ menu has **Clear the form**. Pasting an X post link adds
   an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run)
-  sit side by side in a bar fixed above the tabs, with the reason under them when they are disabled. Below the
+  sit side by side in a bar above the tabs. One two-line place is kept under them for the reason they are disabled,
+  the PC's error, or what was queued, so the buttons never move. Below the
   form, **Running now** (or **Recent runs**) lists the active runs and the latest finished ones with status, counters and
   progress; each row opens the run, and **See all** opens History. There is no terminal command: the phone never sees
-  PC paths. When **Can start downloads** is off for this phone, a notice explains how to turn it on in PC Settings.
+  PC paths. When **Can start downloads** is off for this phone, the line under the title says so and the bar's reason
+  names the switch to turn on in PC Settings.
   `?site=&account=` prefill the form (used by the share page's **More options**).
 - **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, grouped by day as on the desktop, as
   rows with the account, status and counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A
@@ -582,7 +609,8 @@ styles a shared component for it.
   settings it used (secrets masked) and the last 400 log lines. Delete from History is in its ⋯ menu.
 - **Settings (`/m/settings`).** The PC settings a phone may change, as grouped rows, saved as they change: Downloads
   (default media, cookies browser and profile), Runs (runs at the same time, history retention), Automatic updates and
-  Offline on phones. Each section says "Saved" or shows the PC's error. A last group lists this phone's switches. The
+  Offline on phones. Each section says "Saved" or shows the PC's error. Without **Can change settings** the line
+  under the title says the phone can only view them. A last group lists this phone's switches. The
   gallery-dl path, the media folder, the folder layout, closing to the tray, pairing and the switches stay on the PC.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.

@@ -15,7 +15,7 @@ import {
 } from "@/components/mobile/offline-sync-store";
 import { PhoneSheet } from "@/components/mobile/phone/sheet";
 import { useBackLayer } from "@/components/mobile/phone/use-back-layer";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { useNow } from "@/components/use-now";
 import { formatBytes, formatCount, formatRelative } from "@/lib/format";
 import { describePhoneSync } from "@/lib/offline-status";
@@ -38,6 +38,20 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
   const sync = useSyncState();
   const [storage, setStorage] = useState<StorageUsage | null>(null);
   const [clearing, setClearing] = useState(false);
+  // "Check now" often finds nothing new, and then nothing else here changes: the button says that it looked.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const answered = askedAt !== null && sync.lastSyncedAt !== null && sync.lastSyncedAt >= askedAt;
+  useEffect(() => {
+    if (askedAt === null) return;
+    // No answer comes from a PC that is gone, or from a sync busy copying, so the spinner also ends by itself.
+    const timer = setTimeout(() => setAskedAt(null), answered ? 2000 : 4000);
+    return () => clearTimeout(timer);
+  }, [askedAt, answered]);
+
+  function checkNow() {
+    setAskedAt(Date.now());
+    nudgeOfflineSync();
+  }
   // Done, Back, the scrim and a drag down all slide the sheet out before it closes, like every phone sheet.
   const dismissRef = useRef<(() => void) | null>(null);
   const dismiss = () => dismissRef.current?.();
@@ -134,8 +148,13 @@ export function OfflineSheet({ now: initialNow, onClose }: { now: number; onClos
             </Button>
           ) : (
             <div className="flex gap-2">
-              <Button variant="secondary" className="min-h-11 flex-1" onClick={nudgeOfflineSync}>
-                Check now
+              <Button
+                variant="secondary"
+                className="min-h-11 flex-1"
+                loading={askedAt !== null && !answered}
+                onClick={checkNow}
+              >
+                <SwapLabel others={["Check now", "Checked"]}>{answered ? "Checked" : "Check now"}</SwapLabel>
               </Button>
               <Button variant="secondary" className="min-h-11 flex-1" onClick={pauseOfflineSync}>
                 Pause sync

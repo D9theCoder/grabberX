@@ -196,10 +196,9 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
             />
           </>
         ) : null}
-        {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       </div>
 
-      <div className="min-h-0 flex-1 px-2 pb-3 md:overflow-y-auto">
+      <div className="min-h-0 flex-1 px-2 pb-3 md:overflow-y-auto md:[scrollbar-gutter:stable]">
         {runs.length === 0 ? (
           <p className="m-0 px-2 text-ink-2">No runs yet. Finished runs and their logs show up here.</p>
         ) : visible.length === 0 ? (
@@ -227,8 +226,14 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
         ) : null}
       </div>
 
-      {failedUniqueAccounts > 0 || hasFinished ? (
+      {failedUniqueAccounts > 0 || hasFinished || message ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+          {/* Down here the answer takes room from the end of the list; above it, it pushed every run down. */}
+          {message ? (
+            <Notice tone={message.tone} className="w-full">
+              {message.text}
+            </Notice>
+          ) : null}
           {failedUniqueAccounts > 0 ? (
             <Button size="sm" loading={busy && !confirmClear} disabled={busy} onClick={retryFailed}>
               Retry failed ({formatCount(failedUniqueAccounts)})
