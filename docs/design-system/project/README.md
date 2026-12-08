@@ -83,15 +83,14 @@ Use the components in this system (`window.grabberX` in previews; in the app, Re
 
 ## Proposed redesign (not built)
 
-A new visual direction under review. It deliberately breaks the rules above, which still describe the app as it is.
+A quiet look under review, modelled on Apple's Mac apps, without glass. It differs from the rules above, which still describe the app as it is.
 
-- **Color**: film yellow `#ffcb05`, black, white. `#ff4b2b` only for failures and removal. Yellow ground where you ask for something, black where you look.
-- **Type**: Archivo with its width axis (wide heavy headings, narrow huge numbers). Fragment Mono only for commands and logs.
-- **Shape**: round controls, square pictures. Page names are the largest thing in the navigation.
-- **Sentence form**: Run and First run are one sentence; underlined words open menus.
-- **Screen as progress**: while downloading, yellow fills the black screen from the left.
-- **Account wall**: tile size is space used, file count or new posts.
-- **Day timeline**: History is 30 bars, then the chosen day by hour.
-- **Route**: Settings is four stations in the order files travel; a broken sign-in breaks the line.
-- **Motion**: press 0.97 (160ms), menus (180ms), drawer (280ms), wall resize (320ms), hold 1.2s to remove. Off under reduced motion.
-- Not designed yet: a light theme, the gallery, the viewer and the phone screens.
+- **Color**: white and `#f5f5f7`, text `#1d1d1f` and `#6e6e73`. Blue `#0071e3` for actions and selection, red `#d70015` only for failures and removal. Dark: `#1c1c1e`, `#262628`, blue `#0a84ff`, red `#ff453a`.
+- **Surfaces**: solid. No translucency, backdrop blur or gradients on controls.
+- **Type**: the system font on Apple devices, Inter on Windows. 13px body, 28px titles. Monospace only for commands and logs.
+- **Shape**: 7-8px controls, 12px groups and album tiles.
+- **Navigation**: a solid 212px sidebar: Download, Library, History; Settings at the bottom.
+- **Controls**: grouped rows with hairline separators, segmented controls, switches, pop-up menus, centered alerts.
+- **Screens**: Download is one centered column; Library is square albums or a list; History is a list beside the chosen run; Settings is four tabs.
+- **Motion**: press 0.97, menus from their control (180ms), segments and switches (about 250ms), alerts (240ms). Off under reduced motion.
+- Not designed yet: the viewer, selection mode and the phone screens.

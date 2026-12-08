@@ -633,44 +633,46 @@ When a screen here ships, move its rules into the matching section above and del
 
 Clickable mockup (private to its owner): https://claude.ai/artifact/BixBMDKpsSjVoZcLUdMtCL
 
-This is a new visual direction, not a restyle. It deliberately ignores §1 to §3 and the design system.
-`docs/DESIGN-RULES.md` still applies. It uses made-up data and drawn stand-ins for photos, and does not cover the
-gallery, the viewer or the phone screens.
+A quiet desktop look modelled on Apple's Mac apps, without glass: every surface is solid, with no translucency or
+backdrop blur. It replaces §1 to §3 and the design system's look. `docs/DESIGN-RULES.md` still applies. The mockup
+uses made-up data and drawn stand-ins for photos.
 
 **Look**
 
 | Part | Proposal | Replaces |
 |---|---|---|
-| Color | Film yellow `#ffcb05`, black `#000`, white; `#ff4b2b` only for failures and removal | Monochrome tokens |
-| Ground | Yellow where you ask for something (Run, First run); black where you look (Library, History, Settings) | Paper, with a dark theme |
-| Type | Archivo, using its width axis: wide and heavy for headings, narrow for huge numbers. Fragment Mono only for commands and logs | Schibsted Grotesk |
-| Shape | Round controls, square pictures | 4 / 6 / 8 px radius |
-| Navigation | Page names as the largest thing on top | 56 px top bar |
+| Color | White and `#f5f5f7`, text `#1d1d1f`, secondary `#6e6e73`. One accent, blue `#0071e3`, for actions and selection; red `#d70015` only for failures and removal | Monochrome tokens |
+| Dark theme | `#1c1c1e` and `#262628`, accent `#0a84ff`, red `#ff453a` | Current dark tokens |
+| Type | The system font on Apple devices, Inter on Windows. 13 px body, 28 px page titles, tighter tracking as size grows. Monospace only for commands and logs | Schibsted Grotesk |
+| Shape | 7-8 px controls, 12 px groups and tiles, square pictures inside an account | 4 / 6 / 8 px radius |
+| Navigation | A solid 212 px sidebar: Download, Library, History, with Settings at the bottom | 56 px top bar |
+| Controls | Grouped rows with hairline separators, segmented controls, switches, pop-up menus, small centered alerts | Form cards |
 
 **Screens**
 
 | Screen | Idea |
 |---|---|
-| Run | The form is one sentence: "Save everything from sample_studio on X, posted at any time." Underlined words open menus. More options slides in from the right |
-| Run | Library accounts stand below as picture strips; clicking one fills in its name |
-| Run | While downloading, the screen is the progress bar: yellow fills from the left behind a huge file count, and saved pictures arrive in a reel |
-| Run | The command is a strip along the bottom, with Show all and Copy |
-| Library | A wall of accounts where tile size is space used (or file count, or new posts). Check for updates greys accounts with nothing new and stamps the rest with their count |
-| Library | Clicking a tile raises one bar of actions. A list view with a large preview stays |
-| History | 30 days as bars, with failed days capped in red; the chosen day is a 24-hour timeline; the chosen run shows what to do, its log and its actions |
-| Settings | Four stations in the order files travel: Sign-in, Downloads, Library, Phones. A broken sign-in breaks the line. Phones are drawn as phones |
-| First run | One sentence with the library folder and the browser |
+| Download (today's Run) | One centered column: a large account field with the site menu and suggestions from the library, then rows for Media, Posted, Options and Terminal command. Recent accounts sit below as covers |
+| Download | While running: the account's cover, a thin progress bar, the file count and Stop, with saved pictures filling a grid underneath |
+| Library | Accounts as square albums, Favorites first, or a list. Check for updates adds a count badge to accounts with new posts and one button that updates only those |
+| Library | Right-click or the "..." button on an album: Open, Update, Show in Folder, Pause Updates, Rename |
+| Account | Month sections and an All / Photos / Videos switch |
+| History | A list grouped by day beside the chosen run: what went wrong and what to do, the counts, the log and the actions |
+| Settings | Tabs: General, Downloads, Phones, Offline. A red dot marks a tab that needs attention. Each paired phone opens its own page of permission switches |
+| First run | The library folder, the sign-in browser and Continue |
 
 **Behavior and motion**
 
-- Press scale 0.97 over 160 ms; menus open from their word in 180 ms; drawers 280 ms; tiles move to their new size in
-  320 ms; removing a phone or a history entry is press and hold for 1.2 s. All motion is off under reduced motion.
-- Every setting and action of today is meant to stay. The mockup draws some choices as buttons that cycle.
+- Buttons respond on press (scale 0.97); menus grow from their control in 180 ms; the segmented thumb and switches
+  slide on `cubic-bezier(.32, .72, 0, 1)` in about 250 ms; alerts settle in 240 ms. Nothing moves on its own. All motion
+  is off under reduced motion.
+- Only removal asks for confirmation.
+- The mockup does not draw every setting and action of today. Anything missing is meant to stay.
 
 **Open before building**
 
-- A light theme is not designed; the theme switch in the mockup does nothing yet.
-- The gallery and the phone screens would look foreign next to this until they follow.
-- The wall needs a rule for a library with dozens of accounts (for example a minimum tile size and scrolling).
-- Components: menus, drawer and toast would come from shadcn/ui on Base UI, replacing the "No shadcn/ui" rule in §3.
-  ObsidianUI contributes only the idea of folding away a removed device. Nothing is installed.
+- The viewer, selection mode and the phone screens are not designed.
+- Apple's own font cannot ship with a Windows app, so Inter would be bundled.
+- Components: menus, switches, segmented controls and alerts would come from shadcn/ui on Base UI, restyled to these
+  values, replacing the "No shadcn/ui" rule in §3. ObsidianUI's animated components do not fit this direction.
+  Nothing is installed.
