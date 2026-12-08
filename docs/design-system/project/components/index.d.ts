@@ -1,8 +1,8 @@
 import type * as React from 'react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  /** primary: once per view (Download). secondary: the alternative. ghost: low weight. danger: Stop / Cancel. */
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  /** primary: once per view. secondary: the alternative. plain: a link-like action. ghost: low weight. danger: removal. */
+  variant?: 'primary' | 'secondary' | 'plain' | 'ghost' | 'danger';
   size?: 'md' | 'sm';
   /** Shows a spinner before the label and disables the button; width stays the same. */
   loading?: boolean;
@@ -36,16 +36,6 @@ export interface SegmentedProps {
   columns?: 2 | 3 | 4;
 }
 export declare function Segmented(props: SegmentedProps): React.ReactElement;
-
-export interface ChoiceOption { value: string; label: string; detail?: string }
-export interface ChoiceListProps {
-  legend?: string;
-  options: ChoiceOption[];
-  value?: string;
-  defaultValue?: string;
-  onChange?: (value: string) => void;
-}
-export declare function ChoiceList(props: ChoiceListProps): React.ReactElement;
 
 export interface SwitchProps {
   label: string;
@@ -109,11 +99,28 @@ export interface NoticeProps {
 }
 export declare function Notice(props: NoticeProps): React.ReactElement;
 
-export interface BreadcrumbProps { items: Array<{ label: string; href?: string }>; }
-export declare function Breadcrumb(props: BreadcrumbProps): React.ReactElement;
+export interface GroupProps { title?: string; foot?: React.ReactNode; children?: React.ReactNode }
+export declare function Group(props: GroupProps): React.ReactElement;
 
-export interface FolderCardProps { name: string; href?: string; }
-export declare function FolderCard(props: FolderCardProps): React.ReactElement;
+export interface RowProps { label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }
+export declare function Row(props: RowProps): React.ReactElement;
+
+export interface SelectProps {
+  /** Accessible name. */
+  label: string;
+  options: Array<{ value: string; label: string } | string>;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+}
+export declare function Select(props: SelectProps): React.ReactElement;
+
+export interface AlertProps { title: string; confirmLabel: string; children?: React.ReactNode; onCancel?: () => void; onConfirm?: () => void }
+export declare function Alert(props: AlertProps): React.ReactElement;
+
+export type TabId = 'library' | 'favorites' | 'download' | 'history';
+export interface TabBarProps { current?: TabId; defaultCurrent?: TabId; onChange?: (tab: TabId) => void }
+export declare function TabBar(props: TabBarProps): React.ReactElement;
 
 export interface ThumbnailProps {
   /** The file name; it is the button's accessible name. */
@@ -169,12 +176,27 @@ export declare function SelectionBar(props: SelectionBarProps): React.ReactEleme
 declare global {
   interface Window {
     grabberX: {
-      Button: typeof Button; TextField: typeof TextField; Segmented: typeof Segmented; ChoiceList: typeof ChoiceList;
-      Switch: typeof Switch; Disclosure: typeof Disclosure; CommandBlock: typeof CommandBlock; Status: typeof Status;
-      Stat: typeof Stat; LogView: typeof LogView; Notice: typeof Notice;
-      Breadcrumb: typeof Breadcrumb; FolderCard: typeof FolderCard; Thumbnail: typeof Thumbnail;
-      Toolbar: typeof Toolbar; Lightbox: typeof Lightbox;
-      ThemeToggle: typeof ThemeToggle; ContextMenu: typeof ContextMenu; SelectionBar: typeof SelectionBar;
+      Button: typeof Button;
+      Group: typeof Group;
+      Row: typeof Row;
+      TextField: typeof TextField;
+      Segmented: typeof Segmented;
+      Select: typeof Select;
+      Switch: typeof Switch;
+      Disclosure: typeof Disclosure;
+      CommandBlock: typeof CommandBlock;
+      Status: typeof Status;
+      Stat: typeof Stat;
+      LogView: typeof LogView;
+      Notice: typeof Notice;
+      Alert: typeof Alert;
+      ContextMenu: typeof ContextMenu;
+      TabBar: typeof TabBar;
+      ThemeToggle: typeof ThemeToggle;
+      Thumbnail: typeof Thumbnail;
+      SelectionBar: typeof SelectionBar;
+      Toolbar: typeof Toolbar;
+      Lightbox: typeof Lightbox;
     };
   }
 }

@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"grabberX","components":[{"name":"Button"},{"name":"TextField"},{"name":"Segmented"},{"name":"ChoiceList"},{"name":"Switch"},{"name":"Disclosure"},{"name":"CommandBlock"},{"name":"Status"},{"name":"Stat"},{"name":"LogView"},{"name":"Notice"},{"name":"Breadcrumb"},{"name":"FolderCard"},{"name":"Thumbnail"},{"name":"Toolbar"},{"name":"Lightbox"},{"name":"ThemeToggle"},{"name":"ContextMenu"},{"name":"SelectionBar"}]} */
+/* @ds-bundle: {"format":4,"namespace":"grabberX","components":[{"name":"Button"},{"name":"Group"},{"name":"TextField"},{"name":"Segmented"},{"name":"Select"},{"name":"Switch"},{"name":"Disclosure"},{"name":"CommandBlock"},{"name":"Status"},{"name":"Stat"},{"name":"LogView"},{"name":"Notice"},{"name":"Alert"},{"name":"ContextMenu"},{"name":"TabBar"},{"name":"ThemeToggle"},{"name":"Thumbnail"},{"name":"SelectionBar"},{"name":"Toolbar"},{"name":"Lightbox"}]} */
 (function () {
   var React = window.React;
   var h = React.createElement;
@@ -44,6 +44,9 @@
     next: "M9 6l6 6-6 6",
     loop: "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4",
     ring: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    photos: "M4 6h16v13H4zM4 16l5-5 4 4 3-3 4 4M8.5 9.5h.01",
+    star: "M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.7-4.8 2.7 1-5.4-4-3.8 5.4-.7z",
+    arrowDown: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5v8M8.5 12l3.5 3.5 3.5-3.5",
     sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
     moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
     select: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17l2 2 4-4",
@@ -116,21 +119,6 @@
       }));
   }
 
-  function ChoiceList(p) {
-    var name = useId();
-    var st = useControlled(p.value, p.defaultValue, p.onChange);
-    return h("fieldset", { className: cx("g-choices", p.className) },
-      p.legend ? h("legend", { className: "g-label" }, p.legend) : null,
-      normalize(p.options).map(function (o) {
-        var on = o.value === st[0];
-        return h("label", { key: o.value, className: cx("g-choice", on && "is-on") },
-          h("input", { type: "radio", name: name, value: o.value, checked: on, onChange: function () { st[1](o.value); } }),
-          h("span", { className: "g-choice__body" },
-            h("span", { className: "g-choice__label" }, o.label),
-            o.detail ? h("span", { className: "g-choice__detail", title: o.detail }, o.detail) : null));
-      }));
-  }
-
   function Switch(p) {
     var id = useId();
     var st = useControlled(p.checked, !!p.defaultChecked, p.onChange);
@@ -145,10 +133,48 @@
   function Disclosure(p) {
     return h("details", { className: cx("g-disc", p.className), open: p.defaultOpen },
       h("summary", null,
-        h(Icon, { name: "chevron", className: "g-disc__chev", strokeWidth: 2 }),
         p.title,
-        p.meta ? h("span", { className: "g-disc__meta" }, p.meta) : null),
+        h("span", { className: "g-disc__end" }, p.meta || null, h(Icon, { name: "chevron", className: "g-disc__chev", strokeWidth: 2 }))),
       h("div", { className: "g-disc__body" }, p.children));
+  }
+
+  function Group(p) {
+    return h("section", { className: cx("g-group", p.className) },
+      p.title ? h("h2", { className: "g-group__title" }, p.title) : null,
+      h("div", { className: "g-group__box" }, p.children),
+      p.foot ? h("div", { className: "g-group__foot" }, p.foot) : null);
+  }
+
+  function Row(p) {
+    return h("div", { className: cx("g-row", p.className) },
+      h("div", null, h("div", null, p.label), p.hint ? h("div", { className: "g-hint" }, p.hint) : null),
+      p.children ? h("div", { className: "g-row__end" }, p.children) : null);
+  }
+
+  function Select(p) {
+    var opts = normalize(p.options);
+    var st = useControlled(p.value, p.defaultValue !== undefined ? p.defaultValue : (opts[0] && opts[0].value), p.onChange);
+    return h("select", { className: cx("g-select", p.className), "aria-label": p.label, value: st[0], onChange: function (e) { st[1](e.target.value); } },
+      opts.map(function (o) { return h("option", { key: o.value, value: o.value }, o.label); }));
+  }
+
+  function Alert(p) {
+    return h("div", { role: "alertdialog", "aria-label": p.title, className: cx("g-alert", p.className) },
+      h("h2", { className: "g-alert__title" }, p.title),
+      h("p", { className: "g-alert__body" }, p.children),
+      h("div", { className: "g-alert__actions" },
+        h(Button, { onClick: p.onCancel }, "Cancel"),
+        h(Button, { variant: "danger", onClick: p.onConfirm }, p.confirmLabel)));
+  }
+
+  var TABS = [["library", "Library", "photos"], ["favorites", "Favorites", "star"], ["download", "Download", "arrowDown"], ["history", "History", "clock"]];
+
+  function TabBar(p) {
+    var st = useControlled(p.current, p.defaultCurrent || "library", p.onChange);
+    return h("nav", { className: cx("g-tabs", p.className), "aria-label": "Tabs" }, TABS.map(function (t) {
+      return h("button", { key: t[0], type: "button", className: "g-tabs__tab", "aria-current": st[0] === t[0] ? "page" : undefined,
+        onClick: function () { st[1](t[0]); } }, h(Icon, { name: t[2] }), t[1]);
+    }));
   }
 
   // Values in ink, flags in ink-2: the values are what change between runs.
@@ -239,22 +265,6 @@
         p.action ? h("div", { className: "g-notice__action" }, p.action) : null));
   }
 
-  function Breadcrumb(p) {
-    var items = p.items || [];
-    return h("nav", { className: "g-crumbs", "aria-label": "Breadcrumb" },
-      h("ol", null, items.map(function (item, i) {
-        var last = i === items.length - 1;
-        return h(React.Fragment, { key: i },
-          i > 0 ? h("li", { "aria-hidden": "true", className: "g-crumbs__sep" }, "/") : null,
-          h("li", { className: last ? "is-current" : undefined },
-            last ? h("span", { "aria-current": "page" }, item.label) : h("a", { href: item.href || "#" }, item.label)));
-      })));
-  }
-
-  function FolderCard(p) {
-    return h("a", { className: cx("g-folder", p.className), href: p.href || "#" }, h(Icon, { name: "folder" }), h("span", null, p.name));
-  }
-
   function Thumbnail(p) {
     return h("button", { type: "button", className: cx("g-thumb", p.active && "is-active", p.selected && "is-selected", p.className), "aria-label": p.name,
       "aria-pressed": p.selectable ? !!p.selected : undefined, style: { width: p.width || 160, height: p.height || 120 } },
@@ -317,8 +327,26 @@
   }
 
   window.grabberX = Object.assign(window.grabberX || {}, {
-    Breadcrumb: Breadcrumb, FolderCard: FolderCard, Thumbnail: Thumbnail, Toolbar: Toolbar, Lightbox: Lightbox, ThemeToggle: ThemeToggle, ContextMenu: ContextMenu, SelectionBar: SelectionBar,
-    Button: Button, TextField: TextField, Segmented: Segmented, ChoiceList: ChoiceList, Switch: Switch,
-    Disclosure: Disclosure, CommandBlock: CommandBlock, Status: Status, Stat: Stat, LogView: LogView, Notice: Notice
+    Button: Button,
+    Group: Group,
+    Row: Row,
+    TextField: TextField,
+    Segmented: Segmented,
+    Select: Select,
+    Switch: Switch,
+    Disclosure: Disclosure,
+    CommandBlock: CommandBlock,
+    Status: Status,
+    Stat: Stat,
+    LogView: LogView,
+    Notice: Notice,
+    Alert: Alert,
+    ContextMenu: ContextMenu,
+    TabBar: TabBar,
+    ThemeToggle: ThemeToggle,
+    Thumbnail: Thumbnail,
+    SelectionBar: SelectionBar,
+    Toolbar: Toolbar,
+    Lightbox: Lightbox
   });
 })();

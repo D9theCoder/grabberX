@@ -1,0 +1,16 @@
+<!-- @dsCard group="Layout" height=240 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Group — preview</title>
+<style>body{margin:0;background:var(--paper)}</style></head>
+<body>
+<div id="root" class="g g-demo"></div>
+<script>
+  var G = window.grabberX, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(G.Group, { title: 'New downloads', foot: 'Applies the next time you start a download.' },
+  h(G.Row, { label: 'Media' }, h(G.Segmented, { label: 'Media', options: ['All', 'Photos', 'Videos'] })),
+  h(G.Row, { label: 'Posted' }, h(G.Select, { label: 'Posted', options: ['Any time', 'Last 30 days', 'This year', 'Custom range'] })),
+  h(G.Switch, { label: 'Stop when caught up', hint: 'Stops after 20 files in a row are already saved.', defaultChecked: true })));
+</script>
+</body>
+</html>
