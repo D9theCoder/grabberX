@@ -21,16 +21,19 @@ async function makeArchive(folder: string, entries: string[]): Promise<string> {
   const file = join(dir, "archive.sqlite3");
   const db = new DatabaseSync(file);
   try {
+    // One transaction: every autocommit waits for the disk, and on the Windows CI runner ten of them once took 8 s.
+    db.exec("BEGIN");
     db.exec("CREATE TABLE archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
     const insert = db.prepare("INSERT INTO archive (entry) VALUES (?)");
     for (const entry of entries) insert.run(entry);
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
   return file;
 }
 
-describe("readArchiveTip", () => {
+describe("readArchiveTip", { timeout: 30_000 }, () => {
   it("reads Twitter, Instagram, Fapello, and Pixiv tips numerically without modifying the archive", async () => {
     const file = await makeArchive("mixed", [
       "twitter999_0_1",
