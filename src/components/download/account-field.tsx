@@ -108,11 +108,10 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
           </Autocomplete.Portal>
         ) : null}
       </Autocomplete.Root>
-      {message ? (
-        <p id="account-hint" className={cn("m-0 px-4 text-small", error ? "text-danger" : "text-ink-2")}>
-          {message}
-        </p>
-      ) : null}
+      {/* Always one line: the library's answer arrives after typing stops, and must not push the form down. */}
+      <p id="account-hint" className={cn("m-0 min-h-4 px-4 text-small", error ? "text-danger" : "text-ink-2")}>
+        {message}
+      </p>
     </div>
   );
 }

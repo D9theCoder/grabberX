@@ -61,7 +61,7 @@ export function AppSidebar() {
         <Link href="/" className="text-[15px] font-semibold tracking-[-0.01em] max-md:hidden">
           grabberX
         </Link>
-        <RefreshButton className="max-md:order-2 max-md:ml-auto" />
+        <RefreshButton className="max-md:order-3" />
       </div>
       {LINKS.map(({ href, label, Icon }) => {
         const active = isActive(pathname, href);
@@ -78,11 +78,13 @@ export function AppSidebar() {
           >
             <Icon className="size-4.25 flex-none text-accent" />
             {/* The names are dropped in a very narrow window, where four icons are all that fit. */}
-            <span className="max-[480px]:sr-only">{label}</span>
+            <span data-text={label} className="reserve-bold max-[480px]:sr-only">
+              {label}
+            </span>
           </Link>
         );
       })}
-      <div className="flex items-center gap-1 max-md:order-3 md:mt-auto md:mb-1 md:flex-col md:items-stretch">
+      <div className="flex items-center gap-1 max-md:order-2 max-md:ml-auto md:mt-auto md:mb-1 md:flex-col md:items-stretch">
         <TaskBubble />
         {inBrowser ? (
           <a

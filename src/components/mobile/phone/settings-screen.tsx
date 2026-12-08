@@ -12,9 +12,10 @@ import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { StackedText } from "@/components/ui/stacked-text";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
-import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL, phoneForbiddenMessage } from "@/lib/mobile-actions";
+import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { PhoneAction } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
 import type { OfflineQuality } from "@/lib/offline";
@@ -66,7 +67,7 @@ function Section({
 }
 
 /** A segmented control too wide to share a row with its name. */
-function Stacked({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Stacked({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 px-3.5 py-3">
       <span aria-hidden="true">{label}</span>
@@ -119,9 +120,17 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
       <div className="mx-auto flex max-w-xl flex-col gap-6 px-4 pb-8">
         <div className="flex flex-col">
           <h1 className="m-0 text-display">Settings</h1>
-          <p className="mt-0.5 mb-0 text-small text-ink-2">The PC&apos;s settings. A change applies on the PC at once.</p>
+          {/* The PC says what this phone may do after the page is drawn, so the answer replaces a line of the same size. */}
+          <p className="mt-0.5 mb-0 text-small text-ink-2">
+            <StackedText
+              current={loaded && !editable ? "view" : "edit"}
+              options={[
+                { value: "edit", text: "The PC's settings. A change applies on the PC at once." },
+                { value: "view", text: "The PC's settings. This phone can only view them." },
+              ]}
+            />
+          </p>
         </div>
-        {loaded && !editable ? <Notice tone="info">{phoneForbiddenMessage("canChangeSettings")}</Notice> : null}
 
         <Section title="Downloads" status={status.downloads}>
           <Stacked label="Default media">
@@ -269,7 +278,15 @@ export function PhoneSettingsScreen({ settings, offline }: { settings: PhoneSett
             disabled={!editable}
             onChange={(enabled) => saveOffline({ enabled })}
           />
-          <Stacked label="Offline copy quality" hint={OFFLINE_QUALITY_SPECS[offline.quality].blurb}>
+          <Stacked
+            label="Offline copy quality"
+            hint={
+              <StackedText
+                current={offline.quality}
+                options={OFFLINE_QUALITIES.map((value) => ({ value, text: OFFLINE_QUALITY_SPECS[value].blurb }))}
+              />
+            }
+          >
             <Segmented
               label="Offline copy quality"
               options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }))}

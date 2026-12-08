@@ -3,14 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { BackIcon } from "@/components/icons";
-import {
-  MobilePermissionNotice,
-  MobileRunsList,
-  useMobileDownloads,
-} from "@/components/mobile/mobile-runs-list";
+import { MobileRunsList, useMobileDownloads } from "@/components/mobile/mobile-runs-list";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
+import { cn } from "@/lib/cn";
 import type { DownloadKind, RemoteDownloadRequest } from "@/lib/mobile-downloads";
 import type { SharedLink } from "@/lib/share-link";
 import { siteDef } from "@/lib/sites";
@@ -40,6 +37,8 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
   const [startedNote, setStartedNote] = useState<string | null>(null);
 
   const actionsDisabled = !loaded || !canDownload || pending !== null;
+  // A PC that didn't answer has not refused anything.
+  const refused = loaded && !loadError && !canDownload;
 
   async function run(action: Action, payload: RemoteDownloadRequest, note: string) {
     if (actionsDisabled) return;
@@ -89,9 +88,6 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
         </div>
         <h1 className="m-0 text-display">Shared link</h1>
       </div>
-
-      {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
-      <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
 
       {link ? (
         <div className="flex flex-col gap-4 rounded-lg bg-sunken p-4">
@@ -152,11 +148,20 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
             ) : null}
           </div>
 
-          {loaded && !canDownload ? (
-            <p className="m-0 text-small text-ink-2">
+          {/* Every sentence shares one cell, so the PC's answer, or its silence, does not move anything. */}
+          <p className="m-0 grid text-small text-ink-2">
+            <span className={cn("col-start-1 row-start-1", (refused || loadError) && "invisible")}>
+              It runs on the PC and saves into your library.
+            </span>
+            <span className={cn("col-start-1 row-start-1", !refused && "invisible")}>
               Enable &ldquo;Can start downloads&rdquo; for this phone in Settings on the PC first.
-            </p>
-          ) : null}
+            </span>
+            {loadError ? (
+              <span role="alert" className="col-start-1 row-start-1 text-danger">
+                {loadError}
+              </span>
+            ) : null}
+          </p>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -176,6 +181,8 @@ export function MobileShareClient({ link }: { link: SharedLink | null }) {
       {startedNote ? <Notice tone="info">{startedNote}</Notice> : null}
 
       <MobileRunsList runs={runs} canDownload={canDownload} onStop={stopDownload} />
+      {/* With no link there is no card to say it in. Last on the page, it pushes nothing, Stop buttons included. */}
+      {!link && loadError ? <Notice tone="danger">{loadError}</Notice> : null}
     </main>
   );
 }

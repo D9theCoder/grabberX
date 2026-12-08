@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { MoreIcon } from "@/components/icons";
-import { MobilePermissionNotice, useMobileDownloads } from "@/components/mobile/mobile-runs-list";
+import { useMobileDownloads } from "@/components/mobile/mobile-runs-list";
 import { HEADER_BUTTON, PHONE_HEADER } from "@/components/mobile/phone/account-screen";
 import { PhoneDownloadForm } from "@/components/mobile/phone/download-form";
 import { PhoneMenu } from "@/components/mobile/phone/menu";
 import { PhoneRunList } from "@/components/mobile/phone/run-rows";
 import { PhoneTabs, TAB_BAR_SPACE } from "@/components/mobile/phone/tab-bar";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
+import { StackedText } from "@/components/ui/stacked-text";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/cn";
 import { parallelBlock } from "@/lib/command";
 import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
@@ -129,7 +130,9 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
       : undefined;
 
   let reason: string | null = null;
-  if (loaded && !canDownload) reason = 'Turn on "Can start downloads" for this phone in Settings on the PC.';
+  // A PC that didn't answer has not refused anything.
+  const refused = loaded && !loadError && !canDownload;
+  if (loaded && !canDownload) reason = loadError ?? 'Turn on "Can start downloads" for this phone in Settings on the PC.';
   else if (!accountInput.trim()) reason = "Enter an account first";
   else if (accountError) reason = "Fix the account first";
   else if (hint?.kind === "reserved") reason = "Choose a different folder name in Options → Folder name";
@@ -224,11 +227,17 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
       <div className="mx-auto flex max-w-xl flex-col gap-4 px-4">
         <div className="flex flex-col">
           <h1 className="m-0 text-display">Download</h1>
-          <p className="mt-0.5 mb-0 text-small text-ink-2">Runs on the PC and saves straight into your library.</p>
+          {/* The PC says what this phone may do after the page is drawn, so the answer replaces a line of the same size. */}
+          <p className="mt-0.5 mb-0 text-small text-ink-2">
+            <StackedText
+              current={refused ? "off" : "on"}
+              options={[
+                { value: "on", text: "Runs on the PC and saves straight into your library." },
+                { value: "off", text: "Downloads are off for this phone." },
+              ]}
+            />
+          </p>
         </div>
-
-        {loadError ? <Notice tone="danger">{loadError}</Notice> : null}
-        <MobilePermissionNotice loaded={loaded} canDownload={canDownload} />
 
         <form id="phone-download" onSubmit={onSubmit} className="flex flex-col gap-4">
           <PhoneDownloadForm
@@ -289,8 +298,6 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
       {/* Pinned above the tab bar, so the form's long Advanced section never hides the button. */}
       <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-20 mt-4 border-t border-line bg-paper px-4 py-2">
         <div className="mx-auto flex max-w-xl flex-col gap-1.5">
-          {error ? <Notice tone="danger">{error}</Notice> : null}
-          {startedNote ? <Notice tone="info">{startedNote}</Notice> : null}
           <div className="grid grid-cols-[1fr_2fr] gap-2.5">
             <Button
               type="button"
@@ -313,7 +320,14 @@ export function MobileDownloadClient({ defaults, initialSite, initialAccount = "
               {hint?.kind === "active" ? "Queue" : "Download"}
             </Button>
           </div>
-          {reason ? <p className="m-0 text-small text-ink-2">{reason}</p> : null}
+          {/* One kept place, two lines high, for whatever there is to say. On a short page this bar is not pinned, so
+              anything added above the buttons, or a line that appears, would move them. */}
+          <p
+            role={error || loadError ? "alert" : "status"}
+            className={cn("m-0 min-h-9 text-small", error || loadError ? "text-danger" : "text-ink-2")}
+          >
+            {error ?? loadError ?? startedNote ?? reason}
+          </p>
         </div>
       </div>
 

@@ -11,12 +11,13 @@ import {
 } from "@/app/actions";
 import { AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
-import { CheckIcon, CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
+import { CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { StackedText } from "@/components/ui/stacked-text";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import type { SettingsTab } from "@/lib/settings-tabs";
@@ -37,14 +38,15 @@ type FieldKey =
   | "concurrency"
   | "closeToTray";
 
-function Saved() {
-  return (
-    <span className="inline-flex items-center gap-1 text-ink-2">
-      <CheckIcon className="size-3" strokeWidth={2.25} />
-      Saved
-    </span>
-  );
-}
+/** The verdict beside Check cookies. A pressed button always answers, a pass included. */
+const COOKIE_STATUS = [
+  { value: "idle", text: "Not checked yet.", tone: "text-ink-2" },
+  { value: "checking", text: "Asking x.com…", tone: "text-ink-2" },
+  { value: "ok", text: "Signed in. x.com accepts these cookies.", tone: "text-ink" },
+  { value: "signedOut", text: "Signed out of x.com.", tone: "text-danger" },
+  { value: "unreadable", text: "The cookies can't be read.", tone: "text-danger" },
+  { value: "unknown", text: "Couldn't tell. Try again.", tone: "text-warn" },
+] as const;
 
 const TABS = [
   { id: "general", label: "General", Icon: SlidersIcon },
@@ -63,6 +65,7 @@ function Panel({ id, current, children }: { id: SettingsTab; current: SettingsTa
 }
 
 export function SettingsForm({
+  desktop = false,
   initial,
   appVersion,
   versionPromise,
@@ -70,6 +73,8 @@ export function SettingsForm({
   mobileSlot,
   offlineSlot,
 }: {
+  /** The desktop app is asking, so its rows are there from the first paint. */
+  desktop?: boolean;
   initial: Settings;
   appVersion: string;
   /** The installed gallery-dl version, shown once the page's server render has found it. */
@@ -79,6 +84,7 @@ export function SettingsForm({
   offlineSlot?: ReactNode;
 }) {
   const shell = useShell();
+  const inShell = desktop || shell !== undefined;
   const { preference, choose } = useTheme();
   const [update, setUpdate] = useState<{ tone: "info" | "danger"; text: string; canUpdate?: boolean } | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
@@ -184,13 +190,11 @@ export function SettingsForm({
     });
   }
 
-  const cookieMessage = cookieCheck
-    ? cookieNotice(cookieCheck, {
-        browser: browserLabel(settings.cookies.browser),
-        // Settings has no account to check, so the probe uses X, the primary site.
-        site: cookieSiteLabel("x"),
-      })
-    : null;
+  // Settings has no account to check, so the probe uses X, the primary site.
+  const cookieLabels = { browser: browserLabel(settings.cookies.browser), site: cookieSiteLabel("x") };
+  const cookieMessage = cookieCheck ? cookieNotice(cookieCheck, cookieLabels) : null;
+
+  const cookieStatus = checkingCookies ? "checking" : cookieCheck === null || cookieCheck === "skipped" ? "idle" : cookieCheck;
 
   const attention: Partial<Record<SettingsTab, boolean>> = { general: cookieMessage !== null, downloads: missing };
 
@@ -264,19 +268,36 @@ export function SettingsForm({
               label="Library folder"
               value={draft.mediaRoot}
               error={errors.mediaRoot}
-              hint={saved === "mediaRoot" ? <Saved /> : "Account folders live here."}
+              hint="Account folders live here."
+              saved={saved === "mediaRoot"}
               onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
               onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
             />
-            {shell ? (
+            {inShell ? (
               <Row label="Pick the folder">
                 <Button onClick={browseMediaRoot}>Browse…</Button>
               </Row>
             ) : null}
           </Group>
 
-          <Group title="Sign-in" foot="Sign in to a site in this browser first. gallery-dl reads its cookies on every run.">
-            <Row label="Cookies from" hint={saved === "cookies" ? <Saved /> : undefined}>
+          <Group
+            title="Sign-in"
+            foot={
+              // A check's advice takes the foot's place, which is as tall as the longest of them: nothing below moves.
+              <span role={cookieMessage ? "alert" : undefined} className={cn("block", cookieMessage && "text-danger")}>
+                <StackedText
+                  current={cookieMessage || cookieStatus === "unknown" ? cookieStatus : "idle"}
+                  options={[
+                    { value: "idle", text: "Sign in to a site in this browser first. gallery-dl reads its cookies on every run." },
+                    { value: "unreadable", text: cookieNotice("unreadable", cookieLabels) ?? "" },
+                    { value: "signedOut", text: cookieNotice("signedOut", cookieLabels) ?? "" },
+                    { value: "unknown", text: "Check that you're online and gallery-dl is found, then try again." },
+                  ]}
+                />
+              </span>
+            }
+          >
+            <Row label="Cookies from" saved={saved === "cookies"}>
               <Select<CookieBrowser>
                 label="Cookies from"
                 value={settings.cookies.browser}
@@ -298,15 +319,25 @@ export function SettingsForm({
               placeholder="default"
               value={draft.profile}
               error={errors.cookies}
-              hint={saved === "profile" ? <Saved /> : "Leave empty for the default profile."}
+              hint="Leave empty for the default profile."
+              saved={saved === "profile"}
               onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
-              onBlur={() =>
-                draft.profile !== (settings.cookies.profile ?? "") &&
-                save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } })
-              }
+              onBlur={() => {
+                if (draft.profile === (settings.cookies.profile ?? "")) return;
+                // The last verdict was about the other profile.
+                setCookieCheck(null);
+                void save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } });
+              }}
             />
             {settings.cookies.browser === "none" ? null : (
-              <Row label="x.com sign-in" hint={cookieMessage ?? undefined} hintTone="danger">
+              <Row
+                label="x.com sign-in"
+                hint={
+                  <span role="status" className={cn("block", COOKIE_STATUS.find((s) => s.value === cookieStatus)?.tone)}>
+                    <StackedText current={cookieStatus} options={COOKIE_STATUS} />
+                  </span>
+                }
+              >
                 <Button loading={checkingCookies} onClick={onCheckCookies}>
                   Check cookies
                 </Button>
@@ -314,22 +345,19 @@ export function SettingsForm({
             )}
           </Group>
 
-          {shell ? (
+          {inShell ? (
             <Group title="Window">
               <Switch
                 className="min-h-11.5 px-3.5 py-2"
                 label="Keep grabberX in the tray when the window closes"
                 checked={settings.closeToTray}
                 onChange={(next) => void save("closeToTray", { closeToTray: next })}
+                saved={saved === "closeToTray"}
                 hint={
-                  saved === "closeToTray" ? (
-                    <Saved />
-                  ) : (
-                    errors.closeToTray ??
-                    (settings.closeToTray
-                      ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
-                      : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
-                  )
+                  errors.closeToTray ??
+                  (settings.closeToTray
+                    ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
+                    : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
                 }
               />
             </Group>
@@ -339,16 +367,16 @@ export function SettingsForm({
             title="About"
             foot="gallery-dl is a separate program by Mike Fährmann, licensed GPL-2.0 (github.com/mikf/gallery-dl). grabberX runs it for you and does not change it."
           >
-            {shell ? (
+            {inShell ? (
               <AppUpdate shell={shell} version={appVersion} />
             ) : (
               <Row label="grabberX">
                 <span className="text-ink-2">Version {appVersion}</span>
               </Row>
             )}
-            {shell ? (
+            {inShell ? (
               <Row label="Logs">
-                <Button onClick={() => void shell.openLogs()}>Open the logs folder</Button>
+                <Button onClick={() => void shell?.openLogs()}>Open the logs folder</Button>
               </Row>
             ) : null}
           </Group>
@@ -356,7 +384,7 @@ export function SettingsForm({
 
         <Panel id="downloads" current={tab}>
           <Group title="New downloads">
-            <Row label="Media" hint={saved === "defaultMedia" ? <Saved /> : undefined}>
+            <Row label="Media" saved={saved === "defaultMedia"}>
               <Segmented
                 label="Default media"
                 size="sm"
@@ -371,13 +399,8 @@ export function SettingsForm({
             </Row>
             <Row
               label="Runs at the same time"
-              hint={
-                saved === "concurrency" ? (
-                  <Saved />
-                ) : (
-                  "Runs share one X session and one rate limit, so more at once mostly means more waiting."
-                )
-              }
+              hint="Runs share one X session and one rate limit, so more at once mostly means more waiting."
+              saved={saved === "concurrency"}
             >
               <Segmented
                 label="Runs at the same time"
@@ -394,7 +417,8 @@ export function SettingsForm({
               max={2000}
               value={draft.historyRetention}
               error={errors.historyRetention}
-              hint={saved === "historyRetention" ? <Saved /> : "Older records and logs are deleted. Files are never touched."}
+              hint="Older records and logs are deleted. Files are never touched."
+              saved={saved === "historyRetention"}
               onChange={(event) => setDraft({ ...draft, historyRetention: event.target.value })}
               onBlur={() =>
                 Number(draft.historyRetention) !== settings.historyRetention &&
@@ -412,26 +436,39 @@ export function SettingsForm({
                 label="gallery-dl path"
                 value={draft.galleryDlPath}
                 error={errors.galleryDlPath}
-                hint={saved === "galleryDlPath" ? <Saved /> : "The standalone gallery-dl.exe."}
+                hint="The standalone gallery-dl.exe."
+                saved={saved === "galleryDlPath"}
                 onChange={(event) => setDraft({ ...draft, galleryDlPath: event.target.value })}
                 onBlur={() => draft.galleryDlPath !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: draft.galleryDlPath })}
               />
-              <Row label="Version" hint={installed ? `gallery-dl ${installed}` : missing ? "Not found at this path." : undefined}>
+              <Row
+                label="Version"
+                hint={installed ? `gallery-dl ${installed}` : missing ? "Not found at this path." : "Reading the version…"}
+              >
                 <Button loading={checking} onClick={onCheck}>
                   Check
                 </Button>
                 <Button loading={checkingUpdate} onClick={onCheckUpdate}>
                   Look for updates
                 </Button>
-                {update?.canUpdate ? (
-                  <Button variant="primary" loading={updating} onClick={onUpdate}>
-                    Update now
-                  </Button>
-                ) : null}
               </Row>
             </Group>
             {check ? <Notice tone={check.tone}>{check.text}</Notice> : null}
-            {update ? <Notice tone={update.tone}>{update.text}</Notice> : null}
+            {update ? (
+              // Under the result, not beside "Look for updates": a button arriving in that row moved the two already there.
+              <Notice
+                tone={update.tone}
+                action={
+                  update.canUpdate ? (
+                    <Button variant="primary" loading={updating} onClick={onUpdate}>
+                      Update now
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {update.text}
+              </Notice>
+            ) : null}
           </div>
         </Panel>
 

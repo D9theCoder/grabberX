@@ -14,16 +14,19 @@ import { useShell } from "@/lib/shell";
 type GalleryDlStatus = { ok: true; version: string } | { ok: false; error: string };
 
 export function WelcomeForm({
+  desktop = false,
   defaultMediaRoot,
   defaultBrowser,
   galleryDl,
 }: {
+  desktop?: boolean;
   defaultMediaRoot: string;
   defaultBrowser: CookieBrowser;
   galleryDl: GalleryDlStatus;
 }) {
   const router = useRouter();
   const shell = useShell();
+  const inShell = desktop || shell !== undefined;
   const [mediaRoot, setMediaRoot] = useState(defaultMediaRoot);
   const [browser, setBrowser] = useState<CookieBrowser>(defaultBrowser);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +57,8 @@ export function WelcomeForm({
       </p>
 
       <Group className="mt-8 w-full text-left" foot="Sign in to a site in that browser first. grabberX reads its cookies on every run.">
-        <Row label="Library folder" htmlFor={shell ? undefined : "media-root"} hint={shell ? <span className="break-all">{mediaRoot}</span> : undefined}>
-          {shell ? (
+        <Row label="Library folder" htmlFor={inShell ? undefined : "media-root"} hint={inShell ? <span className="break-all">{mediaRoot}</span> : undefined}>
+          {inShell ? (
             <Button onClick={browse}>Change</Button>
           ) : (
             <input

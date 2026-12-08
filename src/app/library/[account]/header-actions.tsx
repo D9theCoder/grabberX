@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
-import { Button } from "@/components/ui/button";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
@@ -41,14 +41,23 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="relative flex flex-col items-end">
       <div className="flex gap-2">
         <Button onClick={openFolder}>Open folder</Button>
         <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
-          {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
+          <SwapLabel others={["Update", "Queued", "Running"]}>
+            {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
+          </SwapLabel>
         </Button>
       </div>
-      <p role="status" className={cn("m-0 text-small empty:hidden", message?.tone === "danger" ? "text-danger" : "text-ink-2")}>
+      {/* Hangs under the buttons: in the flow it pushed the title and every picture down. */}
+      <p
+        role="status"
+        className={cn(
+          "absolute top-full right-0 m-0 mt-1 w-max max-w-[70vw] text-right text-small",
+          message?.tone === "danger" ? "text-danger" : "text-ink-2",
+        )}
+      >
         {message?.text}
       </p>
     </div>

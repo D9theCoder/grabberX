@@ -6,7 +6,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "plain" | "ghost" | "danger";
   /** lg is the main action of a page that has little else on it. */
   size?: "lg" | "md" | "sm";
-  /** Shows a spinner before the label and disables the button; width stays the same. */
+  /** Covers the label with a spinner and disables the button; width stays the same. */
   loading?: boolean;
 }
 
@@ -53,22 +53,51 @@ export function Button({
       className={cn(
         buttonClass(variant, size),
         loading
-          ? "disabled:cursor-progress"
+          ? "relative disabled:cursor-progress"
           : "disabled:cursor-not-allowed disabled:opacity-40 disabled:brightness-100 disabled:active:scale-100",
         className,
       )}
     >
-      {loading ? <Spinner /> : null}
-      {children}
+      {loading ? (
+        <>
+          {/* Transparent, not hidden: it still names the button and still sizes it. */}
+          <span className="inline-flex items-center gap-1.5 opacity-0">{children}</span>
+          <Spinner className="absolute inset-0 m-auto" />
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }
 
-export function Spinner() {
+/**
+ * A label that changes ("Copy" to "Copied"). Every wording sits in one grid cell and only the current one shows, so the
+ * control is always as wide as the longest and nothing beside it moves.
+ */
+export function SwapLabel({ children, others }: { children: string; others: readonly string[] }) {
+  return (
+    <span className="inline-grid justify-items-center">
+      <span className="col-start-1 row-start-1">{children}</span>
+      {others
+        .filter((label) => label !== children)
+        .map((label) => (
+          <span key={label} aria-hidden="true" className="invisible col-start-1 row-start-1">
+            {label}
+          </span>
+        ))}
+    </span>
+  );
+}
+
+export function Spinner({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className="size-3 flex-none animate-[spin_800ms_linear_infinite] rounded-full border-[1.5px] border-current border-r-transparent"
+      className={cn(
+        "size-3 flex-none animate-[spin_800ms_linear_infinite] rounded-full border-[1.5px] border-current border-r-transparent",
+        className,
+      )}
     />
   );
 }

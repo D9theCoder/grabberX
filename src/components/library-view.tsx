@@ -9,6 +9,7 @@ import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { newFilesLabel, staleResults } from "@/lib/update-check";
+import type { UpdateCheckState } from "@/lib/update-check";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
 import { LibraryCovers } from "@/components/library-covers";
@@ -89,7 +90,7 @@ function useSlashToSearch() {
   return ref;
 }
 
-export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) {
+export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; now: number; initialCheck?: UpdateCheckState }) {
   const cards = useAccountCards(rows);
   const router = useRouter();
   // Null until the saved choice is read after mount, so a remembered list never flashes covers first.
@@ -99,7 +100,7 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
   const [query, setQuery] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [, startTransition] = useTransition();
-  const check = useUpdateCheck(rows);
+  const check = useUpdateCheck(rows, initialCheck);
   const actions = useAccountActions({ busy, onBusy: setBusy, onMessage: setMessage });
   const search = useSlashToSearch();
 
@@ -212,10 +213,14 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
 
       <div>
         <h1 className="m-0 text-display">Library</h1>
-        <p className="m-0 mt-0.5 text-ink-2 tabular-nums">
-          {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
-          {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
-        </p>
+        {/* A result of an update joins the totals' line: on its own line it pushed every album down. */}
+        <div className="mt-0.5 flex flex-wrap items-start gap-x-4">
+          <p className="m-0 text-ink-2 tabular-nums">
+            {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
+            {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
+          </p>
+          {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+        </div>
       </div>
 
       {panelShown ? (
@@ -228,8 +233,6 @@ export function LibraryView({ rows, now }: { rows: LibraryRow[]; now: number }) 
           onDismiss={() => setDismissed(true)}
         />
       ) : null}
-
-      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
       {prefs === null ? null : needle && shown.length === 0 ? (
         <p className="m-0 text-ink-2">No account has that name.</p>

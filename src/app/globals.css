@@ -263,9 +263,33 @@
 
 html {
   background: var(--color-paper);
+  /* The scrollbar's space is kept on pages too short to scroll, so nothing moves sideways when it comes and goes. */
+  scrollbar-gutter: stable;
+  transition: background-color 180ms ease-out;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+/*
+ * A dimming layer stops where the scrollbar's space begins, and that space shows the page's own ground: dim it to match.
+ * Dialogs mark their backdrop with data-scrim, at the same strength (bg-black/25).
+ */
+html:has([data-scrim]:not([data-ending-style])) {
+  background: color-mix(in srgb, black 25%, var(--color-paper));
+}
+
+/* Reserves the width of the bold label, so choosing it does not push its neighbours. Pass the text as data-text. */
+@utility reserve-bold {
+  display: inline-flex;
+  flex-direction: column;
+  &::after {
+    content: attr(data-text);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
 }
 
 body {

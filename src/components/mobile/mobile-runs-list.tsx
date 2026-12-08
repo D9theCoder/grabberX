@@ -139,16 +139,6 @@ export function useMobileDownloads(): MobileDownloadsState {
   return { loaded, canDownload, runs, loadError, refresh: load, startDownload, stopDownload };
 }
 
-export function MobilePermissionNotice({ loaded, canDownload }: { loaded: boolean; canDownload: boolean }) {
-  if (!loaded || canDownload) return null;
-  return (
-    <Notice tone="info" title="Downloads are off for this phone">
-      Open grabberX on the PC, go to Settings → Phones, and turn on &ldquo;Can start downloads&rdquo; for this
-      phone.
-    </Notice>
-  );
-}
-
 export function MobileRunsList({
   runs,
   canDownload,

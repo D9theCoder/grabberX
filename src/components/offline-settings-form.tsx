@@ -6,6 +6,7 @@ import { CheckIcon } from "@/components/icons";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
+import { StackedText } from "@/components/ui/stacked-text";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes } from "@/lib/format";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
@@ -156,7 +157,6 @@ export function OfflineSettingsForm({
   const summary = status ? describeOfflineStatus(status) : { headline: "Checking what is ready…", detail: null };
   const converterMissing = settings.enabled && settings.includeVideos && status?.encoder.ffmpegAvailable === false;
   const working = status?.working[0];
-  const spec = OFFLINE_QUALITY_SPECS[settings.quality];
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="offline-title">
@@ -181,17 +181,23 @@ export function OfflineSettingsForm({
           hint="This PC prepares smaller copies, newest first, and a paired phone collects them by itself."
         />
         {settings.enabled ? (
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5 text-small text-ink-2" aria-live="polite">
+          // Four lines are kept from the start: the status arrives late, and its lines come and go with every poll.
+          <div
+            className="flex min-h-22.5 flex-col gap-0.5 px-3.5 py-2.5 text-small text-ink-2 max-sm:min-h-26.5"
+            aria-live="polite"
+          >
             <span className="text-ink tabular-nums">{summary.headline}</span>
             {summary.detail ? <span>{summary.detail}</span> : null}
             {working ? (
-              <span className="truncate">
+              <span className="truncate tabular-nums">
                 {working.kind === "video" ? "Converting" : "Preparing"} {working.name}
                 {working.percent !== null ? `, ${Math.round(working.percent * 100)}%` : ""}
               </span>
             ) : null}
             {status ? (
-              <span>{status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}</span>
+              <span className="mt-auto">
+                {status.encoder.ffmpegAvailable ? `Video converter: ${status.encoder.label}` : status.encoder.label}
+              </span>
             ) : null}
           </div>
         ) : null}
@@ -204,7 +210,18 @@ export function OfflineSettingsForm({
       ) : null}
 
       <Group title="What to save">
-        <Row label="Quality" hint={`${spec.blurb} Files that are already small are kept as they are.`}>
+        <Row
+          label="Quality"
+          hint={
+            <StackedText
+              current={settings.quality}
+              options={OFFLINE_QUALITIES.map((quality) => ({
+                value: quality,
+                text: `${OFFLINE_QUALITY_SPECS[quality].blurb} Files that are already small are kept as they are.`,
+              }))}
+            />
+          }
+        >
           <Segmented
             label="Offline copy quality"
             size="sm"

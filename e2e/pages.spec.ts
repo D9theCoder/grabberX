@@ -180,8 +180,12 @@ test("the cookie warning renders without a client error", async ({ page }) => {
   await replied;
   await expect(check).not.toHaveAttribute("aria-busy", "true");
 
+  // A pressed check always answers, whatever it found. The other wordings are in the same cell, hidden.
+  const verdict = page.getByText(/^(Signed in\.|Signed out of|The cookies can't|Couldn't tell)/);
+  await expect(verdict.filter({ visible: true })).toHaveCount(1);
+
   // A readable browser with a signed-in site shows no warning at all; either outcome is healthy.
-  const warning = page.getByText(/can't read .*cookies|look signed out/);
+  const warning = page.getByText(/can't read .*cookies|look signed out/).filter({ visible: true });
   if ((await warning.count()) === 0) {
     test.skip(true, "this browser's cookies are readable and signed in");
   }

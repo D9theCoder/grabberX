@@ -122,11 +122,14 @@ export function RunScreen({
             </Link>
           ) : null}
         </div>
-        {active && !canStop && run.status !== "stopping" ? (
-          <p className="-mt-3 mb-0 text-small text-ink-2">{phoneForbiddenMessage("canManageRuns")}</p>
-        ) : finished && !access.canDownload ? (
-          <p className="-mt-3 mb-0 text-small text-ink-2">{phoneForbiddenMessage("canDownload")}</p>
-        ) : null}
+        {/* Two lines are kept: the PC says what this phone may do after the page is drawn. */}
+        <p className="-mt-3 mb-0 min-h-9 text-small text-ink-2">
+          {active && !canStop && run.status !== "stopping"
+            ? phoneForbiddenMessage("canManageRuns")
+            : finished && !access.canDownload
+              ? phoneForbiddenMessage("canDownload")
+              : null}
+        </p>
 
         <details className="group rounded-lg bg-sunken">
           <summary className="flex min-h-11.5 cursor-pointer list-none items-center justify-between px-3.5 text-body [&::-webkit-details-marker]:hidden">

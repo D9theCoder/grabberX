@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
+import { SavedMark } from "@/components/ui/saved-mark";
 import { cn } from "@/lib/cn";
 
 const SEPARATORS =
@@ -34,16 +35,21 @@ export interface RowProps {
   /** The control or value on the right. */
   children?: ReactNode;
   className?: string;
+  /** For a setting that saves as it changes: true shows "Saved" beside the name. The place is kept while false. */
+  saved?: boolean;
 }
 
-export function Row({ label, hint, hintTone = "default", htmlFor, children, className }: RowProps) {
+export function Row({ label, hint, hintTone = "default", htmlFor, children, className, saved }: RowProps) {
   const Label = htmlFor ? "label" : "div";
   return (
     <div className={cn("flex min-h-11.5 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3.5 py-2", className)}>
       <div className="min-w-0">
-        <Label htmlFor={htmlFor} className="block break-words">
-          {label}
-        </Label>
+        <div className="flex items-start">
+          <Label htmlFor={htmlFor} className="block min-w-0 break-words">
+            {label}
+          </Label>
+          {saved === undefined ? null : <SavedMark on={saved} />}
+        </div>
         {hint ? <div className={cn("text-small", hintTone === "danger" ? "text-danger" : "text-ink-2")}>{hint}</div> : null}
       </div>
       {children ? <div className="ml-auto flex min-w-0 max-w-full items-center gap-2.5">{children}</div> : null}
@@ -57,15 +63,17 @@ export interface InputRowProps extends Omit<InputHTMLAttributes<HTMLInputElement
   error?: string;
   /** For paths and addresses, which need the room. */
   wide?: boolean;
+  saved?: boolean;
 }
 
 /** A row whose control is one text or number field. */
-export function InputRow({ label, hint, error, wide, type = "text", ...rest }: InputRowProps) {
+export function InputRow({ label, hint, error, wide, saved, type = "text", ...rest }: InputRowProps) {
   const id = useId();
   return (
     <Row
       label={label}
       htmlFor={id}
+      saved={saved}
       hint={error ?? hint}
       hintTone={error ? "danger" : "default"}
       className={wide ? "phone:[&>div:last-child]:w-full" : undefined}

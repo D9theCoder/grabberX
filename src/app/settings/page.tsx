@@ -2,6 +2,7 @@ import { MobileAccessForm } from "@/components/mobile-access-form";
 import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
 import { settingsTabOf } from "@/lib/settings-tabs";
+import { inDesktopShell } from "@/server/desktop-shell";
 import { appVersion } from "@/server/env";
 import { installedVersion } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
@@ -14,7 +15,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { tab } = await searchParams;
-  const [settings, mobile, offline, accounts] = await Promise.all([
+  const [desktop, settings, mobile, offline, accounts] = await Promise.all([
+    inDesktopShell(),
     getSettings(),
     getMobileStatus(),
     getOfflineSettings(),
@@ -32,6 +34,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   return (
     <main className="pb-12">
       <SettingsForm
+        desktop={desktop}
         initialTab={settingsTabOf(tab)}
         initial={settings}
         appVersion={appVersion()}

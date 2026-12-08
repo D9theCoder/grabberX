@@ -185,7 +185,7 @@ export function TaskBubble() {
             <span className="text-small text-ink-2">{summary || "All finished"}</span>
           </div>
           {tasks.length > 0 ? (
-            <ul className="m-0 max-h-[min(24rem,60vh)] list-none overflow-y-auto p-0">
+            <ul className="m-0 max-h-[min(24rem,60vh)] list-none overflow-y-auto p-0 [scrollbar-gutter:stable]">
               {tasks.map((task) => (
                 <TaskRow key={task.id} task={task} onNavigate={() => setOpen(false)} />
               ))}

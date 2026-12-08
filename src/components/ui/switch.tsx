@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
+import { SavedMark } from "@/components/ui/saved-mark";
 import { cn } from "@/lib/cn";
 
 export interface SwitchProps {
@@ -17,6 +18,8 @@ export interface SwitchProps {
   onChange?: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
+  /** True shows "Saved" beside the name. The place is kept while false. */
+  saved?: boolean;
 }
 
 export function Switch({
@@ -30,6 +33,7 @@ export function Switch({
   onChange,
   disabled,
   className,
+  saved,
 }: SwitchProps) {
   const id = useId();
   const [inner, setInner] = useState(defaultChecked);
@@ -44,9 +48,12 @@ export function Switch({
   return (
     <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2", className)}>
       <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-body text-ink">
-          {label}
-        </label>
+        <div className="flex items-start">
+          <label htmlFor={id} className="text-body text-ink">
+            {label}
+          </label>
+          {saved === undefined ? null : <SavedMark on={saved} />}
+        </div>
         {hint || changed ? (
           <span className={cn("text-small", hintTone === "danger" ? "text-danger" : "text-ink-2")}>
             {hint}

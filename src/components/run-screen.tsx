@@ -396,7 +396,7 @@ export function RunScreen({
               onPick={onPick}
             />
 
-            <Group className="mt-4">
+            <Group className="mt-1">
               <Row label="Media">
                 <Segmented
                   label="Media"
@@ -471,22 +471,25 @@ export function RunScreen({
                 {accountHasActiveRun ? "Queue" : "Download"}
               </Button>
             </div>
-            {blockedBy ? <p className="mt-2.5 mb-0 text-center text-small text-ink-2">{blockedBy}</p> : null}
+            {/* One kept line for why the buttons are off and what is downloading, so the covers below stay put. */}
+            <div className="mt-2.5 min-h-4 text-center text-small text-ink-2">
+              {blockedBy ? <p className="m-0">{blockedBy}</p> : null}
+              {background ? (
+                <p className="m-0 tabular-nums">
+                  {background.status === "queued" ? "Queued: " : "Downloading "}
+                  {folderNameFor(background.spec)}, {formatCount(stream.counts.saved)} saved.{" "}
+                  <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
+                    Show progress
+                  </button>
+                </p>
+              ) : null}
+            </div>
             {error ? (
               <Notice tone="danger" className="mx-auto mt-3">
                 {error}
               </Notice>
             ) : null}
             {cookieWarning ? <div className="mx-auto mt-3">{cookieWarning}</div> : null}
-            {background ? (
-              <p className="mt-4 mb-0 text-center text-small text-ink-2">
-                {background.status === "queued" ? "Queued: " : "Downloading "}
-                {folderNameFor(background.spec)}, {formatCount(stream.counts.saved)} saved.{" "}
-                <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
-                  Show progress
-                </button>
-              </p>
-            ) : null}
           </div>
           <RecentAccounts accounts={accounts} now={now} onPick={onPick} />
         </div>
