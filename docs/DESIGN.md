@@ -15,155 +15,147 @@
 
 ## 1. Design principles
 
-1. **One screen does the job.** Pick a source, say what to keep, press Download. Everything else
-   is folded away under *Advanced*, with defaults that are already right.
-2. **Show the command.** The exact `gallery-dl` command is always visible and copyable, so every
-   run can be reproduced in a terminal.
+1. **One screen does the job.** Name an account, say what to keep, press Download. Everything else
+   is folded under *Options*, with defaults that are already right.
+2. **The command is one click away.** The exact `gallery-dl` command sits under *Terminal command*,
+   copyable, so every run can be reproduced in a terminal.
 3. **Honest progress.** gallery-dl does not know the total file count up front, so there is no bar by default.
    Counters (saved, skipped, failed), the current file, elapsed time, speed and data downloaded are always shown. Where the site reports a count (X, whole-account runs: the profile's `media_count`), an estimated bar and ETA appear, worded "About 12% · ~N files", and never reach 100% until the run ends.
-4. **Monochrome, words for status.** Ink and greys on `paper` (#FCFCFC). Selection is an ink fill
-   or an ink radio, never a tinted fill with a colored border. Status is a word with a glyph, never a
-   pill or an uppercase label. Color only means *failed* (`danger`) or *wait* (`warn`).
+4. **Quiet, with one accent.** Modelled on Apple's Mac and iOS apps, without glass: solid surfaces, no
+   translucency or backdrop blur. Blue marks actions and what is selected; red marks failures and removal.
+   Status is a word, never a color alone.
 5. **Safe by default.** grabberX decides where files go (§5.4), keeping each account the way it already is
    (new accounts: `<account>/Image`, `<account>/Video`, shared `archive.sqlite3`), so a run never re-downloads
    or scatters files. Sorting and filtering happen in the gallery, on what is already on disk.
 
 ## 2. Tokens (summary)
 
-Full list with usage notes: the design system's `tokens.json`. All values are exposed as CSS custom
-properties (`--paper`, `--ink`, `--space-4`, …) and mapped into Tailwind v4 with `@theme`.
-Components reference tokens only, never raw hex or px.
+Full list with usage notes: the design system's `tokens.json`. The values live in `src/app/globals.css` as
+Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Components reference tokens, not raw hex.
 
-| Group | Tokens |
-|---|---|
-| Grounds | `paper` #FCFCFC · `surface` #FFFFFF · `sunken` #F3F3F3 |
-| Edges | `line` #E5E5E5 (dividers) · `line-strong` #C9C9C9 (containers) · `control` #8F8F8F (inputs, 3.2:1) |
-| Text | `ink` #141414 (18:1) · `ink-2` #5C5C5C (6.5:1) · `ink-3` #8F8F8F (disabled only) · `on-ink` #FCFCFC |
-| Meaning | `danger` #B3261E (6.4:1) · `warn` #8A5A00 (5.8:1) · `focus` = ink |
-| Type | Schibsted Grotesk (`display` 28/34, `title` 17/24, `body` 15/22, `label` 14/20, `small` 13/18, `stat` 24/28) · Fragment Mono (`code` 13/20, `log` 12/18) |
-| Space | 4 · 8 · 12 · 16 · 24 · 32 · 48 px |
-| Radius | 4 · 6 · 8 px. Nothing pill-shaped. |
-| Elevation | None. Borders only. |
-| Motion | 120 ms hover/press, 200 ms disclosure and theme cross-fade, spinner only loops; all off under reduced motion |
+| Group | Light | Dark |
+|---|---|---|
+| Grounds | `paper` #FFFFFF · `sunken` and `side` #F5F5F7 · `surface` #FFFFFF | `paper` #1C1C1E · `sunken` #262628 · `side` #242426 · `surface` #323234 |
+| Edges | `line` 9% black · `line-strong` 15% black · `control` #8E8E93 | 10% and 18% white · #7C7C80 |
+| Text | `ink` #1D1D1F · `ink-2` #6E6E73 · `ink-3` #AEAEB2 (disabled only) | #F5F5F7 · #A1A1A6 · #6E6E73 |
+| Accent | `accent` and `primary` #0071E3 · `on-primary` white | #0A84FF |
+| Meaning | `danger` #D70015 · `warn` #9A5B00 | #FF453A · #FF9F0A |
+| Fills | `fill` and `fill-2`, a grey at 10% and 17%, for quiet buttons, tracks and hover | 24% and 36% |
 
-**Dark theme.** Every color token has a dark value (design system `tokens.json`, theme `dark`): `paper` #121212 ·
-`surface` #181818 · `sunken` #1F1F1F · `line` #2A2A2A · `line-strong` #3D3D3D · `control` #7A7A7A · `ink` #EDEDED ·
-`ink-2` #A3A3A3 · `ink-3` #6B6B6B · `on-ink` #121212 · `danger` #F28B82 · `warn` #E0B04A. Components never name a
-theme; `globals.css` swaps the variables under `:root[data-theme="dark"]`. An inline script in `<head>` sets
-`data-theme` before the first paint from the saved choice (`localStorage` `gather-theme`) or the system setting.
+| Group | Desktop | Phone |
+|---|---|---|
+| Type | The system font on Apple devices, Inter elsewhere. `display` 28/34, `title` 17/22, `body` and `label` 13/18, `small` 12/16. Monospace (system) only for commands, logs and paths | `display` 32/38, `title` 18/24, `body` 16/22, `label` 15/20, `small` 13/18 |
+| Radius | 6 · 8 · 12 px | 8 · 10 · 14 px |
+| Control height | 30 px (28 small) | 40 px (34 small), and at least 44 px to hit |
+
+Elevation is two shadows only: `shadow-lift` (a segmented thumb, a switch knob) and `shadow-float` (menus,
+dialogs, sheets). Motion: press scales to 0.97 in 140 ms, segmented thumbs and switch knobs slide in about 250 ms,
+menus grow from their control, dialogs and sheets settle on the springs in §6.7. All of it is off under reduced
+motion.
 
 `stage` (#0E0E0E light, #0A0A0A dark) is the ground behind the lightbox, always with `on-stage` (#FCFCFC) for its
-text and controls. `on-ink` cannot serve there, because it turns dark in the dark theme.
+text and controls.
+
+The theme starts from the system setting. An inline script in `<head>` sets `data-theme` before the first paint
+from the saved choice (`localStorage` `gather-theme`); `globals.css` swaps the variables under
+`:root[data-theme="dark"]`. Components never name a theme.
 
 ## 3. Components
 
-The design system ships 16 components with live previews: `Button`, `TextField`, `Segmented`,
-`ChoiceList`, `Switch`, `Disclosure`, `CommandBlock`, `Status`, `Stat`, `LogView`, `Notice`, and the
-gallery set `Breadcrumb`, `FolderCard`, `Thumbnail`, `Toolbar`, `Lightbox`.
+The design system ships live previews of: `Button`, `TextField`, `Segmented`, `Switch`, `Select`, `Group`,
+`Disclosure`, `CommandBlock`, `Status`, `Stat`, `LogView`, `Notice`, `Alert`, `TabBar`, `ThemeToggle`,
+`ContextMenu`, and the gallery set `Thumbnail`, `SelectionBar`, `Toolbar`, `Lightbox`.
 
-In the Next.js app, build them as React components with the **same props** (`components/index.d.ts`
-in the design system is the contract), styled with Tailwind from the tokens:
-
-- Accessibility-heavy behavior comes from native elements first: `details/summary` for
-  `Disclosure`, native radios for `ChoiceList`, `<input type="date">` for dates. `Segmented` is a
-  `radiogroup` with arrow-key movement (a dozen lines). No date-picker or icon library.
-- **No shadcn/ui.** Its default look (soft tints, pills, rings, shadows) is what this system avoids,
-  and every component here is small enough to own outright.
-- About ten inline SVG icons (24px grid, 1.75px stroke, round caps) live in
-  `src/components/icons.tsx` with direct named exports.
+- The app's building block is `Group` (`src/components/ui/group.tsx`): a rounded `sunken` box of rows divided by
+  hairlines. `Row` puts a label (and one hint line) on the left and its control on the right; `InputRow` is a row
+  with one field.
+- Menus, dialogs, the account suggestions and the pop-up buttons come from **Base UI** (`@base-ui/react`) for
+  focus and keyboard behavior, styled from the tokens. Everything else is native elements and small components of
+  our own. No date-picker or icon library; shadcn/ui is not installed.
+- Icons are inline SVG (24px grid, 1.75px stroke, round caps) in `src/components/icons.tsx` with direct named
+  exports.
 
 ---
 
 ## 4. Information architecture
 
 ```
-/            Run          the form + live run panel (90% of use)
-/library     Library      every account on disk, as covers or a table; `?view=favorites` for favorites
+/            Download     the form, then the run it started (90% of use)
+/library     Library      every account on disk, as albums or a list; `?view=favorites` for favorites
 /library/[account]        one account's media as a gallery
-/history     History      past runs, filterable by account and status
-/history/[id]             one run: settings used, command, full log
-/settings    Settings     gallery-dl path, media root, cookie browser + profile, defaults
+/history     History      past runs beside the chosen one
+/history/[id]             one run: counts, settings used, command, log
+/settings    Settings     tabs General · Downloads · Phones · Offline (`?tab=`)
+/welcome     First run    library folder and sign-in browser
 ```
 
-Top bar: wordmark on the left, then `Run · Library · History`, with `Settings` as a gear on the right.
-The current page shows an ink underline 2 px thick. No sidebar except in the Library (§6.0). In a browser, a quiet
-`Get the desktop app` text link sits just before the gear and is hidden below 640 px.
+**Sidebar** (212 px, `side`, full height): the wordmark with **Refresh** beside it, then Download, Library and
+History, each with an accent icon; the current one has a `fill-2` background. At the bottom: the task bubble,
+`Get the desktop app` (in a browser only), the theme switch and Settings. Below 768 px it is one row across the
+top of the window; below 480 px the names are hidden and the icons remain.
+
+### 4.1 Refresh and auto sync
+
+- **Refresh**: the sidebar button, `F5`, or the page menu. It reads the library and history from disk again in
+  place, so scroll position, filters and selection stay. The icon turns for at least 500 ms.
+- **Auto sync** (Library, an account, History): the page asks `/api/sync` for a short fingerprint every 4 s (2 s
+  while a run is active), and at once when the window gets focus or a run changes. It reloads its data only when
+  the fingerprint differs, so an unchanged page never re-renders. A hidden window does not ask. Files that arrive
+  above what you are looking at do not move it, and covers that did not change do not blink.
 
 ---
 
-## 5. Screen spec: Run (`/`)
+## 5. Screen spec: Download (`/`)
 
 ### 5.1 Layout
 
+One centered column, 600 px wide: the title "Download from an account", the account field, one `Group` of rows,
+two buttons, then **Recent**.
+
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ grabberX          Run  Library  History                   (◌ 2)  ☾   ⚙       │  top bar 56px
-├──────────────────────────────────────────────────────────────────────────────┤
-│ New run                                                                      │  display
-│ ┌─────────────────────────────────────────┐  ┌──────────────────────────────┐│
-│ │ SOURCE                                  │  │ COMMAND                  copy ││
-│ │ Site   [X ▾] [Instagram] [Bluesky] ...  │  │ gallery-dl -o 'directory=…'  ││
-│ │ Account [@ username              ]      │  │   --filter "extension in …"  ││
-│ │         ✓ On disk · 1,204 files · 3.1GB │  │   --download-archive …        ││
-│ │                                         │  ├──────────────────────────────┤│
-│ │ MEDIA   [ Images | Videos | All ]       │  │ [ Preview files ] [Download] ││
-│ │                                         │  ├──────────────────────────────┤│
-│ │ DATES   (All time)(30 days)(This year)  │  │ ● Running  username  02:14   ││
-│ │         (Custom) [from] → [to]          │  │ 312 saved  1,090 skipped  0 ✕ ││
-│ │                                         │  │ Video/1834…_1.mp4             ││
-│ │                                         │  │ ┌ log ──────────────────────┐ ││
-│ │                                         │  │ │ …                         │ ││
-│ │                                         │  │ └───────────────────────────┘ ││
-│ │                                         │  │ [ Stop ]                     ││
-│ │                                         │  └──────────────────────────────┘│
-│ │                                         │        (sticky, top: 24px)       │
-│ │ ▸ Advanced  (3 changed)                 │                                  │
-│ └─────────────────────────────────────────┘                                  │
-└──────────────────────────────────────────────────────────────────────────────┘
+              Download from an account
+   ┌ ⌕ @username                          [X ⌄] ┐
+   ✓ On disk · 1,204 files, 3.1 GB
+   ┌────────────────────────────────────────────┐
+   │ Media                [All | Photos | Videos]│
+   │ Posted                          [Any time ⌄]│
+   │ Options                          Defaults › │
+   │ Terminal command                          › │
+   └────────────────────────────────────────────┘
+              [Preview files]  [Download]
+   Recent                              Show Library
+   ▢        ▢        ▢        ▢        ▢
 ```
 
-- Container: content `max-width: 1120px`, starting at the left like the Library, side gutter `--space-6` (desktop) /
-  `--space-4` (mobile). The top bar spans the window with the same gutter, so nothing moves sideways between pages.
-- Grid: `grid-template-columns: minmax(0,1fr) 400px; gap: --space-8`.
-- Right column is `position: sticky; top: --space-6`, so the command and the Download button never
-  scroll away.
-- **Compact.** The page fits a 1280 × 820 window without scrolling while Advanced is folded (an e2e
-  test checks it). The title starts `--space-6` below the top bar. Each section is one row: its heading
-  (`label`, 600) in an 88 px column, its controls beside it, `--space-4` above and below, a `line` rule
-  between rows. Media and Dates carry their hint on the same line. Below 640 px, and between 1024 and
-  1279 px (where the 400 px command panel leaves the form too narrow for the column), the heading sits
-  above its controls.
-- **Every segmented control is one row from 640 px up.** A ragged wrap, with one option alone on a second
-  row, is a defect, not a fallback. If a set does not fit, shorten the labels, move qualifiers out of the
-  options, or give the section more width; never let it wrap. Below 640 px a long set becomes an even grid
-  (`columns`: Site 3, Dates 2), so every row has equal cells. `e2e/pages.spec.ts` checks every
-  `Segmented` on Run and Settings at 640, 1024, 1280 and 1440 px.
-- The command block scrolls inside itself past 176 px, so a long two-step command never pushes the run
-  panel down.
-- The page-title row is one fixed height on every page, so Library (with *Update all* beside its
-  title) lands on the same baseline as Run, History and Settings.
+- The form fits a 1280 × 820 window without scrolling while the two rows at the bottom are closed (an e2e test
+  checks it).
+- **Every segmented control is one row from 640 px up.** A ragged wrap is a defect. `e2e/pages.spec.ts` checks
+  Download and Settings at 640, 1024, 1280 and 1440 px.
 
 ### 5.2 Sections and fields
 
-| # | Section | Control | Default | Notes |
+| # | Part | Control | Default | Notes |
 |---|---|---|---|---|
-| 1 | **Site** | `Segmented`: X, Instagram, Bluesky, Pixiv, Reddit, Other URL | X | Sites other than X are in beta until they pass a smoke test (see ARCHITECTURE §9). The `beta` tag sits on the Account field's label while such a site is picked, never inside the options (six tagged options do not fit one row). Each beta option's tooltip says "(beta)". Picking **Other URL** swaps the Account field for a full-URL field. |
-| 2 | **Account** | `TextField` with a fixed `prefix` (`@` for X, `bsky.app/profile/` for Bluesky, and so on) | empty | Accepts a handle or a pasted profile URL. On paste, the URL is parsed and only the handle is kept; a link from another site switches the site (or to Other URL). Below it, an **account hint** line (see 5.3). |
-| 3 | **Media** | `Segmented`: Images · Videos · All | All | "All" runs images first, then videos, in one job. Each option has a tooltip listing the extensions it covers. |
-| 4 | **Dates** | `Segmented` (sm): All time · Last 30 days · This year · Custom. "Custom" shows two native date inputs: *From* → *To* | All time | Both ends are optional. Hint text: "Uses the post date, not the download date." |
-| 5 | **Advanced** | `Disclosure`, closed by default, `meta` reads "n changed" when n > 0 | closed | See 5.5. |
+| 1 | **Account** | A large field (52 px) with the site's prefix (`@`, `bsky.app/profile/`, …) | empty | Accepts a handle or a pasted profile URL; a link from another site switches the site. Typing lists matching library accounts with cover and file count; picking one fills the site too. |
+| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field. |
+| 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" runs images first, then videos, in one job. |
+| 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two native date inputs. Both ends are optional. |
+| 5 | **Options** | A row that opens in place; its value reads "Defaults" or "n changed" | closed | See 5.5. |
+| 6 | **Terminal command** | A row that opens in place | closed | See 5.6. |
+
+**Recent** shows the five accounts updated last as square covers with "n new" or "Updated 3 days ago". Choosing
+one fills the form; an account that came from a plain link opens in the Library instead.
 
 ### 5.3 Account hint states
 
-| State | Text (`small`) | Color |
+| State | Text under the field (`small`) | Color |
 |---|---|---|
-| Empty | — (nothing shown) | — |
-| Typing (debounced 300 ms) | — | — |
-| Folder exists | `✓ On disk · 1,204 files · 3.1 GB · last run 3 days ago` | ink-2, with ✓ |
+| Empty or typing (debounced 300 ms) | — | — |
+| Folder exists | `✓ On disk · 1,204 files, 3.1 GB, last run 3 days ago` | ink-2 |
 | New | `New account · will create new_account/` | ink-2 |
 | Invalid | `X handles are 1–15 letters, numbers or _` | danger |
-| Reserved name | `"src" is used by the app itself. Choose a different folder name in Advanced → Folder name.` | danger |
-| Run already active | `A run for this account is in progress` (links to it) | warn |
+| Reserved name | `"src" is a folder the app uses. Set another name under Options.` | danger |
+| Run already active | `A run for this account is in progress.` with **View run** | ink-2 |
 
 ### 5.4 Where files go (decided automatically)
 
@@ -178,121 +170,103 @@ Existing files are never moved. `Run again` and `Update` repeat the run's record
 shows the resolved `directory`, so what will be written is still visible. The gallery shows every file of an
 account as one stream whatever the layout, so the choice has no effect on browsing.
 
-### 5.5 Advanced (folded)
+### 5.5 Options
 
-Grouped into three blocks, each with a `title` heading in sentence case. Each control has a one-line hint.
-A changed value shows "Changed · Reset" in `small` `ink-2` after its label; the `Disclosure` meta counts them.
-
-**Quality**
+One row per setting, in this order. A changed value shows "Changed · Reset" after its hint, and the Options row
+counts them.
 
 | Control | Default | Maps to | Hint |
 |---|---|---|---|
-| Image size | **Original** | X: `-o twitter.size=["orig"]` (default already) | "Original is the full file the artist uploaded (X caps at 4096 px)." Options: Original, Large, Medium. Hidden for sites without size variants. |
-| Min file size / Max file size | empty | `--filesize-min`, `--filesize-max` | "e.g. 200k, 5M" |
+| Image size | **Original** | X: `-o twitter.size=["orig"]` (default already) | "Original is the full file that was uploaded." Hidden for sites without size variants |
 | Include retweets | off | `-o twitter.retweets=false` | X only |
 | Include replies | **on** (gallery-dl default, matches AGENTS.md) | `-o twitter.replies=false` only when turned off | X only |
-
-**Pace and limits**
-
-| Control | Default | Maps to | Hint |
-|---|---|---|---|
-| Wait between pages | 0 s | `--sleep-request` | "Slows page loading. The only setting that helps against rate limits." |
+| Stop when caught up | **on** for accounts already on disk, off for new | `-T 20` | "Stops after 20 files in a row are already saved." |
+| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason. History shows "Parallel downloads: N at once" |
+| Save metadata | off | `--write-metadata` | "Writes a .json file beside each file." |
+| Overwrite existing files | off | `--no-skip` | Danger hint |
+| Cookies from | from Settings | `--cookies-from-browser firefox[:profile]` | |
+| Min file size / Max file size | empty | `--filesize-min`, `--filesize-max` | "For example 200k or 5M." |
+| Wait between pages | 0 s | `--sleep-request` | "The only setting that helps against rate limits." |
 | Wait between files | 0 s | `--sleep` | "Slows downloads, not page loading." |
 | Wait after rate limit (429) | gallery-dl default | `--sleep-429` | |
 | Retries | 4 | `-R` | |
-| Bandwidth cap | none | `--limit-rate` | "e.g. 2M" |
-| Stop when caught up | **on** for accounts already on disk, off for new | `-T 20` | "Stops after 20 files in a row are already saved. Makes updates fast." |
-| Only the newest N files | empty | `--range 1-N` | Useful for a quick test |
-| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` (sm) 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason ("X limits requests, so it downloads one file at a time." / "Parallel downloads aren't available for this account's folders."). When active, a line under the command says "Runs as N processes at once…". History shows "Parallel downloads: N at once". |
+| Bandwidth cap | none | `--limit-rate` | "For example 2M." |
+| Only the newest files | all | `--range 1-N` | Useful for a quick test |
+| Folder name | account handle | overrides `<acct>`, needed for reserved names | |
+| Proxy | empty | `--proxy` | |
 
-**Output and session**
+### 5.6 Terminal command and actions
 
-| Control | Default | Maps to |
-|---|---|---|
-| Save metadata (.json beside each file) | off | `--write-metadata` |
-| Overwrite existing files | off | `--no-skip` (shows a danger hint) |
-| Cookies from | Firefox (from Settings) | `--cookies-from-browser firefox[:profile]` |
-| Folder name | account handle | overrides `<acct>`, needed for reserved names |
-| Proxy | empty | `--proxy` |
+- **`CommandBlock`:** `code` text, one flag per line, each ending in a backtick (PowerShell's line continuation).
+  Copy reads "Copied" for 1.5 s, announced politely. When Media is All it shows two tabs, one per step. With
+  parallel downloads a line below says how many processes run.
+- **Actions:** `Preview files` (runs `--simulate`, lists what would download without writing anything) and
+  `Download` (the page's one filled button). `Download` reads `Queue` while the account has a run.
+- **Disabled reasons** show under the buttons once an account is typed: "Fix the account first", "gallery-dl not
+  found, check Settings". With an empty field the field itself is the reason.
+- While another run is going, a line under the buttons says what it is, with **Show progress**.
 
-### 5.6 Command panel (right column)
+### 5.7 While a run is on screen
 
-- **`CommandBlock`:** `sunken` body, `line-strong` edge, `radius-lg`, `code` text. One flag per line, each
-  ending in a backtick (PowerShell's line continuation). Values in `ink`, flags in `ink-2`. Copy sits
-  top-right and reads "Copied" with a check for 1.5 s, announced politely.
-- When Media is **All**, the block shows two tabs, `1 · images` and `2 · videos`.
-- Long values wrap inside the block, so no flag is ever cut off; each flag still starts its own line and
-  keeps its trailing backtick. Copy always copies the unwrapped command.
-- **Actions:** `Preview files` (`secondary`: runs `--simulate`, lists what would download without
-  writing anything) and `Download` (`primary`, ink fill). Both are full-width in a 2-column row.
-- **Disabled reasons** show as a hint under the buttons, never as a silent disabled button:
-  "Enter an account first", "gallery-dl not found, check Settings".
-
-### 5.7 Run panel (replaces the empty state under the actions)
+The form is replaced by the run, centered:
 
 | Part | Spec |
 |---|---|
-| Header | `Status` with account and elapsed `mm:ss` as its detail: "Running · username · 02:14" |
-| Counters | Three `Stat`s: **saved** (default), **skipped** (`muted`), **failed** (`danger` when > 0). |
-| Current file | One mono line, truncated in the middle (`Video/18342…_1.mp4`), full path in `title`. |
-| Speed and ETA | `RunProgress` (src/lib/progress.ts): speed over a 15 s window, bytes from the saved files, all workers and the whole run combined. Bar and "about N min left" only when `total` is known (X, media "All", no date or range limits; one `gallery-dl -j --range 1` probe reads `media_count`). After the run: "avg speed · size downloaded". The task bubble shows `~%` and speed per run. |
-| Phase | For "All": `Step 1 of 2 · images`. |
-| Rate-limit wait | `Notice` (warning): "Rate limited · retrying in 0:42 (2 of 4)", counting down. |
-| Log | `LogView`, collapsed to the last 6 lines and expandable to 320 px max height, scrolling. `#` skipped lines are `ink-2`, warnings `warn`, errors `danger`. Auto-scrolls only while the user is at the bottom. |
-| Actions | `Stop` (`danger` button). After the run ends: `Open folder` and `Run again`. |
+| Cover | The account's newest picture, 104 px, rounded |
+| Headline | "Downloading username", "username is queued", "18 files saved", "username is up to date", "Download failed" |
+| Detail | "You can leave this page. The download carries on.", the queue position, or what went wrong and what to do |
+| Progress | `RunProgress` (src/lib/progress.ts): a thin accent bar and "about N min left" only when the total is known; speed over a 15 s window |
+| Counters | saved, skipped, failed (red when above 0) |
+| Current file | Step "1 of 2: images" and one mono line, truncated in the middle |
+| Rate-limit wait | `Notice` (warning): "Rate limited · retrying in 0:42 (2 of 4)" |
+| Actions | Running: **Stop**, **New download**. Ended: **New download**, **Show in Library**, **Open folder**, **Run again** |
+| Log | **Show log** opens `LogView` (280 px); open by itself after a failure |
+| Arrivals | Saved pictures fill a grid underneath as they land; only new ones animate |
 
-Empty state (no run yet): one line in `ink-2`, "Runs appear here. Nothing is downloaded until you
-press Download."
+When a run ends and another is queued, the page moves on to it.
 
 ### 5.8 Component states
 
-Hover, focus, selected, disabled and loading states for every component are defined in the design
-system (brand book → States, and each component's guideline). Screen-specific rules:
+Hover, focus, selected, disabled and loading states for every component are defined in the design system.
 
-- Download is never silently disabled: the reason sits under it in `small`. A disabled Download keeps a
-  15% ink fill and an ink label (about 13:1), so it still reads as the primary action instead of
-  disappearing into the page.
-- While a run is active for the chosen account, Download reads `Queue`.
-- Focus is always the 2px `focus` outline with a 2px offset.
+- Focus is a 3 px translucent accent ring (`--focus`). A field inside its own box draws the ring on the box, so
+  there is only ever one.
+- Disabled controls are 40% opacity. A button never loses its place while loading: a spinner joins the label.
 
 ### 5.9 Responsive
 
-| Breakpoint | Changes |
+| Width | Changes |
 |---|---|
-| ≥ 1024 px | Two columns, as above |
-| 640–1023 px | One column. The command panel moves under the form. A **sticky bottom bar** (`paper`, `line` top border) holds `Preview files` + `Download`, plus the run status when one is active. Tapping it scrolls to the run panel. |
-| < 640 px | Long `Segmented` sets become even grids (Site in 3 columns, Dates in 2). Date inputs stack. Command preview is folded behind a "Show command" link. 16 px gutter. No horizontal page scroll. |
+| ≥ 768 px | Sidebar beside the page |
+| < 768 px | The sidebar is a row across the top (§4) |
+| < 640 px | Long `Segmented` sets become even grids; Recent shows three covers per row |
 
-Touch targets are at least 40 × 40 px everywhere, and the segmented controls reach 44 px tall on phones.
-One control height (`--spacing-control`) applies to every control, whatever its size.
+Touch targets are at least 40 × 40 px where the pointer is coarse; phones use their own screens (§8.1).
 
 ### 5.10 Edge cases and copy
 
 | Situation | What the user sees |
 |---|---|
-| gallery-dl missing / wrong path | `Notice` (danger) under the top bar: "gallery-dl wasn't found at C:\tools\gallery-dl.exe. **Set the path**". Download is disabled. |
-| Browser cookies cannot be read | `Notice` (warning) above the run buttons: "grabberX can't read Firefox's cookies. Close Firefox, or pick another browser in Settings." with **Open Settings**. The run still starts. |
+| gallery-dl missing / wrong path | `Notice` (danger) above the title: "gallery-dl wasn't found at C:\tools\gallery-dl.exe." with **Set the path**. Download is disabled. |
+| Browser cookies cannot be read | `Notice` (warning): "grabberX can't read Firefox's cookies. Close Firefox, or pick another browser in Settings." with **Open Settings**. The run still starts. |
 | Cookies look signed out | `Notice` (warning): "Firefox cookies for x.com look signed out. Sign in to x.com in Firefox, then try again." The run still starts, since public accounts need no login. |
 | Firefox not logged in to the site / cookies expired | Run fails with: "X asked for a login. Open x.com in Firefox, sign in, then run again." |
 | Account doesn't exist or is protected | "This account doesn't exist or its posts are protected." |
 | Rate limited, retries exhausted | "X is limiting requests. Wait about 15 minutes, or set *Wait between pages* to 2 s." |
-| Date *From* is after *To* | Inline error under the dates: "Start date is after end date." |
+| Date *From* is after *To* | Under **Posted**: "Start date is after end date." |
 | Disk full | "The drive is full. 312 files were saved before it stopped." |
-| Stop pressed | Status reads "Stopping", then "Stopped". Partial `.part` files are cleaned up and the copy says so: "Stopped. Unfinished files were removed." |
-| Second run for the same account | Download label changes to `Queue`. Status reads "Queued · 1 ahead" in `warn` text below the buttons. |
-| 0 new files | Done state reads "Up to date · nothing new since last run." |
-| Very long handle / custom template | Inputs never grow. Preview line truncates in the middle with an ellipsis. |
+| Stop pressed | "Stopping", then "Download stopped". Partial `.part` files are cleaned up and the copy says so: "Stopped. Unfinished files were removed." |
+| Second run for the same account | Download label changes to `Queue`. The run view says "Queued · 1 ahead". |
+| 0 new files | "username is up to date" |
+| Very long handle | Inputs never grow; the current file truncates in the middle. |
 
 ### 5.11 Accessibility
 
-- Focus order: Site → Account → Media → Dates → Advanced toggle → (Advanced fields) →
-  Copy → Preview files → Download → Stop.
-- Every control has a visible `<label>`. `Segmented` is a `radiogroup` with arrow keys.
-- `Ctrl+Enter` anywhere in the form = Download (shown as a hint in the button tooltip).
-- Run status is announced through one `aria-live="polite"` region, **throttled**: start, every
-  phase change, rate-limit waits, and the end. Never per file.
-- Each `Stat` is one labelled group: "312 saved".
-- Color is never the only signal: failed shows ✕ and the word; a selected segment is an ink fill, not a hue.
+- Every control has a name. `Segmented` is a `radiogroup` with arrow keys; the account suggestions are a combobox.
+- `Ctrl+Enter` in the form = Download (shown in the button tooltip).
+- Run status is announced through one `aria-live="polite"` region: status, step changes and rate-limit waits.
+  Never per file.
+- Color is never the only signal: failed has a word, a selected segment has a raised thumb.
 
 ---
 
@@ -303,48 +277,33 @@ grabberX's job (§5.4); sorting and filtering are done here.
 
 ### 6.0 Frame
 
-- Library pages use the whole window. Run, History and Settings keep a narrower column that starts at the same left
-  gutter.
-- From 1024 px a 248 px **sidebar** sits on the left, sticky and full height, with a `line` edge. Below that it
-  is hidden and the Library page is the account list.
+- Library pages use the whole width beside the sidebar. There is no second sidebar and no breadcrumb.
 - The window itself scrolls. The grid has no inner scroller, so virtualization, edge scrolling and sticky bars
   work.
 
-Sidebar, top to bottom:
-
-- **All accounts** (count) and **Favorites** (post count). The current entry is an ink fill with `on-ink` text.
-- **Find an account** (mono), filtering the list as you type. `/` focuses it from anywhere on the page, Enter opens the
-  first match, Escape clears it. No match: "No account has that name."
-- Accounts: 28 px cover (radius 4), mono handle, a 6 px dot when it has new files (title "n new"), file count.
-- Footer: "31.1 GB on this PC", a two-part bar (videos `ink`, photos `line-strong`), and both sizes as words.
-
-The sidebar draws at once; counts, covers and sizes stream in.
-
 ### 6.1 All accounts
 
-- Header: `Library`, "38 accounts, 21,661 files", with `Check for updates` and `Update all` (every account, queued)
-  top right.
-- `Check for updates` looks at every account without downloading, one at a time. A panel under the header shows
+- Top row: **Search** (`/` focuses it from anywhere, Enter opens the first match, Escape clears it), **Sort
+  accounts** (Last opened, Last updated, Name, Size), **View as** Grid or List, `Update all` and `Check for
+  updates` (the filled button until a check finds something). Sort and view are remembered (`localStorage`, key
+  `grabberx.library`).
+- Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
+- `Check for updates` looks at every account without downloading, one at a time. A panel under the title shows
   progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
-  100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Covers and
-  table rows carry the same "n to download". An account leaves the list once a download is queued for it. While the
-  panel lists stale accounts, the table's own history-based `Update stale` is hidden.
-- **Sort accounts**: Last opened (default) · Last updated · Name · Size. **View as**: Covers · Table. Both are
-  remembered (`localStorage`, key `grabberx.library`).
-- **Covers** (default): columns of at least 232 px. A card is a 4:3 mosaic (one large file left, two stacked
-  right, 2 px gaps, `line` edge that turns `ink` on hover, radius 6), the mono handle with "n new" (600) beside
-  it, then site, files and size in `small` `ink-2`. Two files split the mosaic and one fills it; cells are `sunken` while
-  loading or when there is nothing to show. The whole card is one link.
-- **Table**: Account · Images · Videos · Size · Last run · actions, with its search, status and site filters,
-  `Update selected`, `Update stale` and `Update all`. There is no Layout column. Row actions: `Update` (starts a
-  run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level cutoff at the
-  newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at the last full run's
-  date for Bluesky and Reddit user pages, so both passes stop as soon as they reach already-stored posts; after a failed or stopped update it still bounds the retry by the last
-  completed run's checkpoint, and only walks the full account when no complete run exists yet),
-  `Pause`/`Resume`, `Open folder`, and an overflow menu with `Move` (inline rename; refuses while a run is
-  queued or running for either name, and when the target exists; favorites and history follow the folder) and
-  "Use as new run". Rows whose latest unbounded run finished `done` with 0 failures show `✓ Up to date`. Below
-  768 px the rows stack.
+  100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
+  carry the same count as a blue badge on the corner. An account leaves the list once a download is queued for it.
+- **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
+  with "n new" in accent. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
+  that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
+- **List**: checkbox · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
+  `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
+- `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
+  cutoff at the newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at
+  the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
+  already-stored posts; after a failed or stopped update it still bounds the retry by the last completed run's
+  checkpoint, and only walks the full account when no complete run exists yet.
+- `Rename…` opens a small dialog. It refuses while a run is queued or running for either name, and when the target
+  exists; favorites and history follow the folder.
 - Accounts are top-level folders that contain `archive.sqlite3`, so app folders never appear.
 - Empty: "No accounts yet. Your first download will show up here." with **Start a download**.
 
@@ -354,9 +313,9 @@ One flat stream of every file in the account, whatever folders hold them (dot fo
 No folder browsing.
 `?file=<path inside the account>` opens the viewer on that file, so a reload keeps the place.
 
-- **Header.** Breadcrumb `Library / account`, the handle as title (mono), `Open folder` and `Update` (primary;
-  the same run as the table's Update; reads `Queued` or `Running` while the account has a run), and a meta line:
-  site, files, size, "Updated 3 days ago".
+- **Header.** `‹ Library`, the folder name as title, `Open folder` and `Update` (filled; the same run as the
+  Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
+  "Updated 3 days ago".
 - **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Show** All · Photos · Videos ·
   Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
@@ -450,7 +409,7 @@ symlinks that leave the folder and non-media extensions are refused.
 ### 6.7 Motion (desktop and phone)
 
 Apple Photos is the reference: motion follows the finger, carries its velocity, and settles with a small overshoot.
-It stays monochrome. Only `transform`, `opacity` and `clip-path` move; `will-change` is set for the length of a
+Only `transform`, `opacity` and `clip-path` move; `will-change` is set for the length of a
 flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib/motion.ts`.
 
 | Motion | Behaviour |
@@ -473,28 +432,40 @@ change (at most 120 ms) and otherwise finishes at once. Opening and closing then
 
 ## 7. History (`/history`, `/history/[id]`)
 
-- List: `Status`, account, media, started, duration, saved/skipped/failed.
-- Below 768 px each run becomes a stacked line with the same fields, since the eight columns cannot fit.
-- Detail: the settings used (read-only summary), the exact commands, full log (with
-  `content-visibility: auto` for long logs), and `Run again`.
+- **List** (320 px column, its own scroll): title, **Search** by account, a status filter (All, Done, Failed,
+  Sign-in when any run needs one, Stopped), then runs grouped under Today, Yesterday, Earlier this week and by
+  month. A row is the account's cover, its name, one line of outcome ("18 saved", "Nothing new", "Failed after 3
+  saved" in red) and the time. At the bottom: `Retry failed (n)` and `Clear history`, which asks first.
+- **Chosen run** (the newest when the address names none): cover, account, start and duration; a red box with what
+  went wrong and what to do; a group with Saved, Already in library, Failed, Media and Started by; folds for
+  **Settings used**, **Command** and **Log** (open after a failure); then **Run again**, **Open folder** and
+  **Remove**.
+- Below 768 px the list fills the page, and a chosen run replaces it.
 
 ## 8. Settings (`/settings`)
 
-Plain form, saved on blur with a quiet "Saved" tick, in this order:
-gallery-dl path (with a `Check` button that runs `--version`, `Look for updates` and the installed
-version beside it) · Media root (default: the app folder) · Session (Cookie browser, profile, and a
-`Check cookies` button) · Defaults for new runs · Runs · Automatic updates · Appearance (Theme: System,
-Light, Dark) · Desktop app (desktop only) · About (last). "Defaults for new runs" has no folder layout (§5.4).
+Four tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
+needs attention (unreadable cookies, gallery-dl not found). Each setting saves as it changes, with a quiet "Saved".
+Content is one narrow column of groups.
 
-**Desktop app → "Keep grabberX in the tray when the window closes"** (`closeToTray`, on by default). On: closing
+| Tab | Groups |
+|---|---|
+| General | Appearance (Theme: System, Light, Dark) and Library folder · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
+| Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
+| Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
+| Offline | Offline copies (below) |
+
+**First run (`/welcome`).** One group, the library folder and the browser to sign in with, then **Continue**.
+
+**Window → "Keep grabberX in the tray when the window closes"** (`closeToTray`, on by default). On: closing
 hides the window, a one-time balloon says grabberX is still in the tray, and scheduled runs and app updates keep
 working; Quit lives in the tray menu. Off: closing quits, after the usual "downloads are still running"
 question when a run is active.
 
-**Top bar.** A `ThemeToggle` sits just left of the Settings gear: the moon in light, the sun in dark, labelled
-"Switch to dark mode" / "Switch to light mode". The switch cross-fades the page in 200 ms.
+**Theme switch.** In the sidebar: the moon in light, the sun in dark, labelled "Switch to dark mode" / "Switch to
+light mode". The switch cross-fades the page in 200 ms.
 
-**Task bubble.** While any run is running or queued, a pill left of the theme switch shows how many (a spinner
+**Task bubble.** While any run is running or queued, a row at the bottom of the sidebar shows how many (a spinner
 while one runs, a clock while all wait), labelled "Tasks: 1 running, 2 queued". It disappears when the queue is
 empty. Clicking it opens a panel listing running runs first, then the queue in start order: the folder, its
 status and detail ("Videos 2/2 · 1,284 saved" or "#1 in line"), and Stop (running) or Cancel (queued). A row
@@ -505,19 +476,19 @@ once when this page starts a run.
 **About → Check for updates** (desktop only). Shows the updater's state under the button: "Checking for
 updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or "Couldn't
 check for updates: …". Once an update is downloaded the button becomes "Restart and update" (asks first while
-downloads run). The tray menu has the same item. Settings is deliberately
-narrow (max 672 px): it is read one field at a time, while Run and History use up to 1120 px
-and the Library uses the whole window. All of them start at the same left gutter.
+downloads run). The tray menu has the same item.
 
 `Check cookies` probes x.com with the selected browser, since Settings has no account to check. It
-shows the same two warnings as the Run screen, and reads nothing when the browser is **None**.
+shows the same two warnings as the Download page, and reads nothing when the browser is **None**.
 
-**Mobile gallery.** Lists paired phones with inline rename, `Remove`, and a per-device **Can start downloads**
-switch (off by default). Turning it on lets that phone queue downloads onto the PC from `/m/download` and `/m/share`.
-A second switch, **Can change favorites** (off by default), lets that phone add and remove favorites (§8.1). Three more,
-also off by default, follow ADR-16: **Can manage runs and history** (stop any run, clear the queue, delete runs, clear
-History), **Can delete and rename** (send files to the Recycle Bin, rename an account folder) and **Can change
-settings** (the phone's Settings page and pausing an account).
+**Phones.** One switch, **Share the gallery on my network**, with **Turn off automatically after**. Paired phones
+are rows; a row opens that phone's page: its name, when it was paired and last seen, five switches (all off by
+default) and **Remove**. With every switch off a phone can only browse and save files.
+**Can start downloads** lets it queue downloads onto the PC from `/m/download` and `/m/share`. **Can change
+favorites** lets it add and remove favorites (§8.1). The other three follow ADR-16: **Can manage runs and
+history** (stop any run, clear the queue, delete runs, clear History), **Can delete and rename** (send files to the
+Recycle Bin, rename an account folder) and **Can change settings** (the phone's Settings page and pausing an
+account). **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
 
@@ -540,17 +511,22 @@ The hint notes that anything saved on the phone is visible to anyone who can unl
 
 ### 8.1 Mobile screens (`/m`, `/m/download`, `/m/history`, `/m/settings`, `/m/share`, `/m/offline`)
 
-Apple Photos is the reference for layout and gestures, without its translucent "glass": bars are opaque `paper`
-with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
+The same look as the desktop at touch sizes (§2), with iOS conventions: large titles, accent text buttons in the
+header, grouped rows, bottom sheets. Apple Photos is the reference for the gallery's layout and gestures. Surfaces
+are solid, with no translucency. Targets are at least 44 px and fields use 16 px text so the browser never zooms
+into them. Pull to refresh is left on, since the installed app has no reload button.
 
-- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`), **Download** and **History**.
-  The viewer covers it; select mode replaces it.
+The phone layout marks itself with `data-surface="phone"`, which changes sizes only; the `phone:` Tailwind variant
+styles a shared component for it.
+
+- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`), **Download** and **History**,
+  the current one in accent. The viewer covers it; select mode replaces it.
 - **Folder names.** An account folder named like a phone page (`download`, `history`, `settings`, `offline`, `pair`,
   `share`) or a file the gateway serves (`api`, `sw.js`, `ca.crt`) opens at `/m?account=<name>` instead of `/m/<name>` (`albumHref`), so no account is hidden.
 - **Back.** The Android Back gesture closes the top layer first (menu, sheet, viewer details, viewer, select mode,
   and in the offline view the open account) and only then leaves the page.
-- **Library (`/m`).** Two columns of account cards (a cover mosaic of up to three of the newest posts, the mono folder name,
-  file count and "n new"). Header buttons: **Settings**, **Offline on this phone** and **Library options** (Sort
+- **Library (`/m`).** Two columns of albums (a square cover of the newest post, the folder name, file count and
+  "n new" in accent). Header buttons: **Settings**, **Offline on this phone** and **Library options** (Sort
   accounts by Last opened, Name or Size, remembered on the phone; **Check all accounts for new files**; Settings).
 - **Account (`/m/<account>`).** One flat stream, as on the desktop; links to a folder inside it land on the account.
   Square tiles in month sections with sticky headers, 2, 3 or 5 across (menu, or pinch; remembered). Badges: file
@@ -559,8 +535,9 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   **Resume automatic updates** and **Rename folder**) sit in the header. Rename asks for the new name in a bottom-sheet
   prompt and moves the phone to the new address. There is no "New since your last visit" section, and the phone never
   marks anything as seen.
-- **Select mode.** **Cancel** and **Select all** in the header; the bottom bar has **Download**, "n selected",
-  **Favorite** and **Delete**. Delete asks first ("Delete 3 files?", "They go to the Recycle Bin on the PC, so you can restore them there.") and
+- **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
+  **Favorite** and **Delete** in equal columns, icon over word. A chosen tile has a filled accent check at its
+  bottom right. Delete asks first ("Delete 3 files?", "They go to the Recycle Bin on the PC, so you can restore them there.") and
   removes the tiles once the PC answers; files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5. Several files come back as one zip (at most 5,000 files, 4 GB).
 - **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down
   puts them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a
@@ -570,7 +547,7 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   **Open the post**.
 - **Favorites.** One section per account (name, post count), the same list as on the PC. Empty: "No favorites yet.
   Press the star on a photo or video to keep it here."
-- **Who may change favorites.** Settings → Mobile gallery has **Can change favorites** per phone, off by default.
+- **Who may change favorites.** Settings → Phones has **Can change favorites** per phone, off by default.
   While it is off the star and the select bar's Favorite are disabled and the list is read-only.
 - **Offline on this phone** (a bottom sheet over the Library). One plain sentence about the sync (`Saving offline copies,
   412 of 840.`, `All 840 offline copies are saved (1.1 GB).`, `Waiting for the PC to prepare 30 more copies.`, `Can't reach
@@ -590,25 +567,25 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
   without the Download tab. A banner says "Offline, last synced <time>" with **Try again** (or "Offline copy" with
   **Live library**). The viewer shows the saved copy ("Saved offline copy"), else the thumbnail with a note.
   Download and Favorite are disabled. With nothing synced: "Can’t reach your PC" and **Try again**.
-- **Download (`/m/download`).** The desktop Run form itself (`RunForm`), stacked one column: every site (X, Instagram,
-  Bluesky, Pixiv, Reddit, Other URL), Media, Dates, and Advanced, with the same account hint (read from
-  `GET /m/api/downloads/hint`; the hint does not link to the run). The header's ⋯ menu has **Clear the form**. Pasting an X
-  post link adds an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account
-  has a run) sit side by side in a bar fixed above the tabs, with the reason under them when they are disabled. Below the
+- **Download (`/m/download`).** The desktop Download page's parts at touch size: the account field with its site menu
+  and the same hint (read from `GET /m/api/downloads/hint`; the hint does not link to the run), then Media, Posted
+  and **Options** (the same rows as §5.5). The header's ⋯ menu has **Clear the form**. Pasting an X post link adds
+  an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run)
+  sit side by side in a bar fixed above the tabs, with the reason under them when they are disabled. Below the
   form, **Running now** (or **Recent runs**) lists the active runs and the latest finished ones with status, counters and
-  progress; each row opens the run, and **See all** opens History. There is no command panel: the phone never sees PC
-  paths. When **Can start downloads** is off for this phone, a notice explains how to turn it on in PC Settings.
+  progress; each row opens the run, and **See all** opens History. There is no terminal command: the phone never sees
+  PC paths. When **Can start downloads** is off for this phone, a notice explains how to turn it on in PC Settings.
   `?site=&account=` prefill the form (used by the share page's **More options**).
-- **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, as rows with the account, status and
-  counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A run's page shows its outcome, counters,
-  progress, **Stop**/**Cancel** or **Run again**, **Open album**, the settings it used (secrets masked) and the last 400
-  log lines. Delete from History is in its ⋯ menu.
-- **Settings (`/m/settings`).** The PC settings a phone may change, saved as they change, as on the desktop: Downloads
+- **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, grouped by day as on the desktop, as
+  rows with the account, status and counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A
+  run's page shows its outcome, counters, progress, **Stop**/**Cancel** or **Run again**, **Open album**, the
+  settings it used (secrets masked) and the last 400 log lines. Delete from History is in its ⋯ menu.
+- **Settings (`/m/settings`).** The PC settings a phone may change, as grouped rows, saved as they change: Downloads
   (default media, cookies browser and profile), Runs (runs at the same time, history retention), Automatic updates and
-  Offline on phones. Each section says "Saved" or shows the PC's error. A last section lists this phone's switches. The
+  Offline on phones. Each section says "Saved" or shows the PC's error. A last group lists this phone's switches. The
   gallery-dl path, the media folder, the folder layout, closing to the tray, pairing and the switches stay on the PC.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
-  Settings → Mobile gallery on the PC; it is never hidden.
+  Settings → Phones on the PC; it is never hidden.
 - **Share target (`/m/share`).** Installed PWA share target (`share_target` in `manifest.ts`, GET `title`/`text`/`url`).
   Takes the best link in `url`, `text` or `title` (an X post first, then any supported site, then any web link). An X post
   offers **Download this post** and **Download all media from @handle**; another site's link with a readable profile offers
@@ -620,59 +597,8 @@ with a `line` edge, and colour stays monochrome. Targets are at least 44 px.
 
 ## 9. Copy voice
 
+`docs/DESIGN-RULES.md` applies to every screen and every string.
+
 Short, plain, second person, no exclamation marks. Verbs on buttons: **Download**, **Preview files**,
 **Stop**, **Update**, **Run again**, **Open folder**. Don't say "scrape", "job", or "extractor"
 in the UI. Say **run**, **account**, **files**.
-
----
-
-## 10. Proposed redesign (not built)
-
-Everything above describes the app as it is. This section describes a proposal that has not been approved or built.
-When a screen here ships, move its rules into the matching section above and delete them from here.
-
-Clickable mockup (private to its owner): https://claude.ai/artifact/BixBMDKpsSjVoZcLUdMtCL
-
-A quiet desktop look modelled on Apple's Mac apps, without glass: every surface is solid, with no translucency or
-backdrop blur. It replaces §1 to §3 and the design system's look. `docs/DESIGN-RULES.md` still applies. The mockup
-uses made-up data and drawn stand-ins for photos.
-
-**Look**
-
-| Part | Proposal | Replaces |
-|---|---|---|
-| Color | White and `#f5f5f7`, text `#1d1d1f`, secondary `#6e6e73`. One accent, blue `#0071e3`, for actions and selection; red `#d70015` only for failures and removal | Monochrome tokens |
-| Dark theme | `#1c1c1e` and `#262628`, accent `#0a84ff`, red `#ff453a` | Current dark tokens |
-| Type | The system font on Apple devices, Inter on Windows. 13 px body, 28 px page titles, tighter tracking as size grows. Monospace only for commands and logs | Schibsted Grotesk |
-| Shape | 7-8 px controls, 12 px groups and tiles, square pictures inside an account | 4 / 6 / 8 px radius |
-| Navigation | A solid 212 px sidebar: Download, Library, History, with Settings at the bottom | 56 px top bar |
-| Controls | Grouped rows with hairline separators, segmented controls, switches, pop-up menus, small centered alerts | Form cards |
-
-**Screens**
-
-| Screen | Idea |
-|---|---|
-| Download (today's Run) | One centered column: a large account field with the site menu and suggestions from the library, then rows for Media, Posted, Options and Terminal command. Recent accounts sit below as covers |
-| Download | While running: the account's cover, a thin progress bar, the file count and Stop, with saved pictures filling a grid underneath |
-| Library | Accounts as square albums, Favorites first, or a list. Check for updates adds a count badge to accounts with new posts and one button that updates only those |
-| Library | Right-click or the "..." button on an album: Open, Update, Show in Folder, Pause Updates, Rename |
-| Account | Month sections and an All / Photos / Videos switch |
-| History | A list grouped by day beside the chosen run: what went wrong and what to do, the counts, the log and the actions |
-| Settings | Tabs: General, Downloads, Phones, Offline. A red dot marks a tab that needs attention. Each paired phone opens its own page of permission switches |
-| First run | The library folder, the sign-in browser and Continue |
-
-**Behavior and motion**
-
-- Buttons respond on press (scale 0.97); menus grow from their control in 180 ms; the segmented thumb and switches
-  slide on `cubic-bezier(.32, .72, 0, 1)` in about 250 ms; alerts settle in 240 ms. Nothing moves on its own. All motion
-  is off under reduced motion.
-- Only removal asks for confirmation.
-- The mockup does not draw every setting and action of today. Anything missing is meant to stay.
-
-**Open before building**
-
-- The viewer, selection mode and the phone screens are not designed.
-- Apple's own font cannot ship with a Windows app, so Inter would be bundled.
-- Components: menus, switches, segmented controls and alerts would come from shadcn/ui on Base UI, restyled to these
-  values, replacing the "No shadcn/ui" rule in §3. ObsidianUI's animated components do not fit this direction.
-  Nothing is installed.

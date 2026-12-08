@@ -537,7 +537,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 ### ADR-12: Opt-in remote downloads from paired phones
 
 - **Decision:** A paired phone can be granted a per-device `canDownload` flag (off by default, stored in `.gather/devices.json`,
-  toggled per phone in desktop Settings → Mobile gallery). When enabled for that phone's session cookie, the gateway allows
+  toggled per phone in desktop Settings → Phones). When enabled for that phone's session cookie, the gateway allows
   `POST /m/api/downloads` and `POST /m/api/downloads/stop` (for phone-started runs only,
   reusing `RunQueue.stop` with `taskkill /T /F` and `.part` cleanup), alongside session-only `GET /m/api/downloads`, `/m/download`,
   `/m/share`, and the PWA `share_target` in `src/app/manifest.ts`.

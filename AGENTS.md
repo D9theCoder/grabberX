@@ -33,9 +33,16 @@ npm run typecheck  # next typegen && tsc --noEmit
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
 - Playwright exists because a page can render correct HTML on the server and still crash in the
   browser: `e2e/pages.spec.ts` asserts no `pageerror` and no Next `global-error` fallback ("This page
-  couldn't load") on Run, Library, History and Settings. Add a case there whenever a component starts
+  couldn't load") on Download, Library, History and Settings. Add a case there whenever a component starts
   or stops receiving a new prop shape, and use it to reproduce any report that `curl` cannot.
 
+- The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`components/ui/group.tsx`), Base UI for
+  menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
+  draws the ring.
+- Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
+  when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
+  never something that changes while the user watches (resume points are left out). F5 and the sidebar button go
+  through `requestRefresh` (`src/lib/refresh.ts`).
 - It binds to `127.0.0.1:3210` only. `src/proxy.ts` rejects any other `Host`. With a `src/` folder,
   Next ignores a `proxy.ts` at the repo root, so keep it inside `src/`.
 - An Update stops at the newest saved post (`cutoffSiteOf` in `src/lib/twitter-id.ts`): by post id from
@@ -96,7 +103,7 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 
 ## Mobile gallery (opt-in)
 
-Settings → Mobile gallery shares the library with an Android phone on the same network (or Tailscale). Read
+Settings → Phones shares the library with an Android phone on the same network (or Tailscale). Read
 ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
@@ -111,6 +118,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   for offline index/thumbnail caches) because `instrumentation.ts` and Server Actions can load separate module copies.
 - Phones are read-only by default: browse, sort and filter, multi-select, single-file download (`download=1`),
   zip download (`POST /api/media/zip`, same-origin + session cookie, 1 MB cap), and run status (`GET /m/api/downloads`).
+- The phone shares the desktop's colors and type; `data-surface="phone"` on its layout changes sizes only, and the
+  `phone:` Tailwind variant styles a shared component for it. Keep fields at 16 px. Pull to refresh stays on.
 - The phone screens are in `src/components/mobile/phone/`; the offline view renders the same screens from storage
   (`offline-media.tsx`). An account is one flat stream, with no folder browsing. Anything that closes with the
   Android Back gesture registers through `useBackLayer`.
@@ -138,17 +147,17 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   - The offline engines have no tests. On a real phone, Background Fetch and the worker's chaining cannot be checked
     from the PC.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
-  `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Mobile gallery. Call the server functions
+  `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
   (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone History is `/m/history`, phone Settings `/m/settings`. Link
   an account with `albumHref` (`src/lib/phone-routes.ts`): a folder named like a phone page opens at `/m?account=`. Phone
   deletes go to the Recycle Bin through `src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
   they land in a temp folder instead of the real bin.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
-  "Can start downloads" in Settings → Mobile gallery). Only when enabled for that session cookie may a phone call
-  `POST /m/api/downloads` (the desktop Run form's full `JobSpec` for any site, a site account, a link, or a single X
+  "Can start downloads" in Settings → Phones). Only when enabled for that session cookie may a phone call
+  `POST /m/api/downloads` (the desktop Download form's full `JobSpec` for any site, a site account, a link, or a single X
   post) or `POST /m/api/downloads/stop` (stops phone-started runs only via `RunQueue.stop`). Every start goes through
   `prepareRunSpec` (`src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
-  never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Run form's account
+  never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
   hint. Desktop Server Actions and all other write routes stay blocked, and proxying still strips cookies/origin.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.
