@@ -1,17 +1,17 @@
 # AGENTS.md
 
-Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is downloaded
-X/Twitter media organized per account, using `gallery-dl` (directly in a terminal, or through grabberX).
-Git versions the app (`src/`, `public/`, `docs/`, config files), `AGENTS.md`, `.agents/`, and
-`skills-lock.json`. All media folders are git-ignored via `/*/` in `.gitignore` (the app folders are
-re-included one by one), so never `git add -A` blindly and never assume account folders are tracked.
+Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is media downloaded
+from X/Twitter and other sites (`src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
+Git versions the app (`src/`, `public/`, `docs/`, config files) and `AGENTS.md`. All media folders are
+git-ignored via `/*/` in `.gitignore` (the app folders are re-included one by one), so never `git add -A`
+blindly and never assume account folders are tracked.
 
 ## The grabberX app
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read
 `docs/DESIGN.md` (screens, copy, states), `docs/ARCHITECTURE.md` (data model, ADRs) and
 `docs/design-system/` (tokens and component specs) before changing it. Read `docs/DESIGN-RULES.md` before designing or
-changing any screen or user-facing copy.
+changing any screen or user-facing copy; where it disagrees with `docs/DESIGN.md`, `DESIGN-RULES.md` wins.
 
 ```powershell
 npm run dev        # next dev -H 127.0.0.1 -p 3210
@@ -36,7 +36,7 @@ npm run typecheck  # next typegen && tsc --noEmit
   couldn't load") on Download, Library, History and Settings. Add a case there whenever a component starts
   or stops receiving a new prop shape, and use it to reproduce any report that `curl` cannot.
 
-- The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`components/ui/group.tsx`), Base UI for
+- The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`src/components/ui/group.tsx`), Base UI for
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
@@ -71,20 +71,21 @@ npm run typecheck  # next typegen && tsc --noEmit
   `dynamic = "force-dynamic"`, otherwise Next prerenders it at build time.
 - A promise passed from a Server Component to a Client Component arrives as a Flight thenable whose
   `then()` returns `undefined` and which has no `.catch()`. Read it with `use()` or wrap it in
-  `Promise.resolve()` before chaining; chaining directly crashes the page on hydration (the Library
-  stats did exactly that).
+  `Promise.resolve()` before chaining; chaining directly crashes the page on hydration.
 - Relative timestamps must come from a `now` value the page passes down, not from `new Date()` inside
   a client component: server render and hydration land on different minutes and React reports a
   hydration mismatch. Library and History take `now={Date.now()}` and refresh it after mount.
-- `buildCommand` output for the default settings must equal the commands under "Command shape"
-  (`src/lib/command.test.ts` checks this). Change one, change the other.
+- `buildCommand` output for the default settings must equal the commands under "Command shape", except that it
+  adds `-d <media root>` and `--no-colors` and makes the archive path absolute (`src/lib/command.test.ts` checks
+  this). Change one, change the other.
 - Stop runs `taskkill /T /F` on the gallery-dl process tree, then deletes `*.part` files; do not
   replace it with `child.kill()` (the PyInstaller bootloader would survive).
 - `globals.css` limits Tailwind's class scan to `src/` (`source("../")`). Without it Tailwind scans the whole
   root, media folders included, and the first page of `npm run dev` takes 30-40 s to compile. Classes used outside
   `src/` are not generated.
-- Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, and every
-  dot-folder are reserved names (`src/server/paths.ts`).
+- Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
+  `electron`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
+  (`RESERVED` in `src/server/paths.ts`).
 
 ## Library gallery
 
@@ -96,8 +97,9 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 - Post keys and dates come from file names (`postInfoOf`, per site). Changing what it returns for a site changes
   stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
 - Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
-  `src/server/gallery-state.ts` through the desktop Server Actions in `src/app/library/gallery-actions.ts`.
-  Renaming an account folder must call `renameAccountState`, deleting a file `forgetFile`.
+  `src/server/gallery-state.ts`. The desktop reaches it through Server Actions in `src/app/library/`; a phone
+  reaches it through the gateway (see Mobile gallery). Renaming an account folder must call `renameAccountState`,
+  deleting a file `forgetFile`.
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.
@@ -112,7 +114,7 @@ Settings → Phones shares the library with an Android phone on the same network
 ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
-  default 3211). The app on `127.0.0.1:3210` is unchanged. Do not add a route a phone should reach without adding
+  default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding
   it to the allowlist in `classifyRoute` and its test; do not import anything that writes files into `src/app/m/`
   or `src/components/mobile/`.
 - Pairing is a single-use 5-minute token carried in the URL fragment; each phone then holds a hashed, revocable
@@ -129,8 +131,9 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   (`offline-media.tsx`). An account is one flat stream, with no folder browsing. Anything that closes with the
   Android Back gesture registers through `useBackLayer`.
 - Favorites from a phone are opt-in per device (`canFavorite`, "Can change favorites"): `GET`/`POST
-  /m/api/favorites` is the only way a phone writes gallery state. Phone pages read it with `peekAccountMarks` and
-  `readOnly: true`, which never write.
+  /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
+  (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state. Phone pages read it with
+  `peekAccountMarks` and `readOnly: true`, which never write.
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
@@ -163,7 +166,9 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   post) or `POST /m/api/downloads/stop` (stops phone-started runs only via `RunQueue.stop`). Every start goes through
   `prepareRunSpec` (`src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
   never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
-  hint. Desktop Server Actions and all other write routes stay blocked, and proxying still strips cookies/origin.
+  hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
+  favorites, `/m/api/act`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
+  proxying strips cookies/origin.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.
 - The gateway does not proxy the dev server's hot-reload socket, so the phone pages only hydrate against a
@@ -179,8 +184,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - `ffmpeg` ships with the app (`build/ffmpeg/ffmpeg.exe`, fetched by `npm run fetch:ffmpeg`, gyan.dev 9.1 essentials, GPL,
   SHA-256 pinned; `resources\ffmpeg` when packaged, passed as `GATHER_FFMPEG`). Offline video copies need it. From source
   the order is `GATHER_FFMPEG`, `build/ffmpeg`, then PATH (the chocolatey 8.1.1 on this machine); the packaged app uses only
-  `GATHER_FFMPEG`, never PATH. Thumbnail posters still work without it, as before.
-- Auth is always `--cookies-from-browser firefox` (129 cookies, profile `a1b2c3d4.default-release-*`).
+  `GATHER_FFMPEG`, never PATH. Thumbnail posters work without it.
+- Auth is always `--cookies-from-browser firefox` (profile `a1b2c3d4.default-release-*`).
   Requires the user to be logged into x.com in Firefox; cookies are read fresh each run.
 - Global config `%APPDATA%\gallery-dl\config.json` sets `base-directory: D:/Photos/p/scrapper/` and
   `extractor.twitter.directory: ["{user[name]}"]`. That default writes straight into `<name>/`, ignoring
@@ -256,13 +261,6 @@ Resolution sanity check for images (proof of `name=orig`, X caps at 4096 px):
 Add-Type -AssemblyName System.Drawing
 Get-ChildItem "<acct>\Image" -File | ForEach-Object { $i=[System.Drawing.Image]::FromFile($_.FullName); "{0} {1}x{2}" -f $_.Name,$i.Width,$i.Height; $i.Dispose() }
 ```
-
-## Skills
-
-`gallery-dl` skill lives at `.agents/skills/gallery-dl/SKILL.md` and is symlinked into
-`.claude/skills/gallery-dl`. `skills-lock.json` pins its upstream hash — edit the real file under
-`.agents/`, not the link. Load it before adopting any gallery-dl workflow; its generic advice is a starting
-point, the per-account conventions above override it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

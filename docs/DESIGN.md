@@ -625,7 +625,7 @@ styles a shared component for it.
 
 ## 9. Copy voice
 
-`docs/DESIGN-RULES.md` applies to every screen and every string.
+`docs/DESIGN-RULES.md` applies to every screen and every string, and wins where this file disagrees with it.
 
 Short, plain, second person, no exclamation marks. Verbs on buttons: **Download**, **Preview files**,
 **Stop**, **Update**, **Run again**, **Open folder**. Don't say "scrape", "job", or "extractor"

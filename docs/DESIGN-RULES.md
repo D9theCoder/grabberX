@@ -6,6 +6,8 @@ The exact same sickness has infected AI-generated software. LLMs constantly inje
 
 This guide outlines why models generate UI slop, catalogues the loudest smells, and provides practical rules for building restrained, human-grade interfaces.
 
+Where this file and `docs/DESIGN.md` disagree, this file wins.
+
 ---
 
 ## 1. The Core Philosophy: The Motivated Move
@@ -75,7 +77,7 @@ Understanding the root cause helps you diagnose and prevent it:
   * `✨ Smart Workflows`
   * `💡 Pro Tip`
 * **Why it happens:** LLMs reach for emojis as a zero-dependency shorthand for iconography.
-* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use a consistent, single-weight icon set (e.g., Lucide, Phosphor, Heroicons) and ensure the icon adds clarity, not just color.
+* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use the inline SVG set in `src/components/icons.tsx` (no icon library) and ensure the icon adds clarity, not just color.
 
 ### Smell 7: Performative Marketing Copy ("Study-Group Slop")
 * **The Smell:** Every screen reads like an insecure startup landing page:
