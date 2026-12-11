@@ -20,6 +20,19 @@
       "expo-video",
       "expo-secure-store",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 240,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#1c1c1e"
+          }
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "grabberX uses the camera to scan the pairing code on your PC.",

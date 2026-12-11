@@ -128,8 +128,9 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   private fun followBackdrop() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0 || height == 0 || !isShown) return
-    if (stale && alpha != 0f) {
+    // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0 || height == 0 || alpha == 0f || !isShown) return
+    if (stale) {
       stale = false
       invalidate()
     }
@@ -155,13 +156,14 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   override fun onDraw(canvas: Canvas) {
-    if (width == 0 || height == 0) return
+    if (width == 0 || height == 0 || alpha == 0f || !isShown) return
     val current = lens ?: resolve().also { lens = it }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
-      val picture = backdrop?.picture()
-      if (picture != null) {
+      val behind = backdrop
+      val picture = behind?.picture()
+      if (behind != null && picture != null) {
         val into = layers ?: LensLayers().also { layers = it }
-        into.draw(canvas, picture, current, width, height, offsetX, offsetY)
+        into.draw(canvas, picture, current, width, height, offsetX, offsetY, behind.backdropVersion)
         return
       }
     }

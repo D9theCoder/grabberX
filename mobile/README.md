@@ -100,15 +100,17 @@ Unit tests are only for what is hard to reach from the screen. Everything else i
 ### `npm run bench`
 
 Fails if something that runs on every frame, scroll event or tap takes longer than its budget: which tiles wake when a
-picture leaves the grid, the transforms of a flying picture, the scroll and pinch handlers, and grouping a 2,000-file
-album. It needs Node 22.15 or later and nothing else.
+picture leaves the grid, the transforms of a flying picture, the scroll and pinch handlers, grouping a 2,000-file
+album, and opening one account or the Library tab in a 10,000-file, 40-account library (it must cost what that account
+does, not what the library does). It needs Node 22.15 or later and nothing else.
 
 ### `npm run test:e2e`
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
-drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the month label and
-tab bar while scrolling, ten quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and
-gestures. Screenshots, the phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
+drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
+in both looks and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
+quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
+phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
 
 It needs, once:
 
@@ -142,6 +144,11 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
   thread.
 - `src/state/`: what is kept on the phone (session in secure storage, the last listing, preferences, offline files),
   saving to the gallery, and the hooks that read from and act on the PC.
+
+The launch screen is the app's "g" on the paper colour of each theme (`expo-splash-screen` in `app.json`, drawn from
+`assets/splash-icon.png` and `splash-icon-dark.png`, the foreground of the launcher icon recoloured). `src/app/_layout.tsx`
+keeps it up until the first screen has been laid out and two frames have followed, so Android never shows its own
+unstyled window between the launch screen and the app.
 
 Grouping, sorting, file name parsing, the API types, the icons' drawings (`@/lib/icon-paths`) and the springs and
 durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@/components/gallery/...`), not copied.

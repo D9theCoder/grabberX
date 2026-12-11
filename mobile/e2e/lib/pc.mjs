@@ -259,6 +259,27 @@ export class ThrowawayPc {
     }
   }
 
+  /** Turns "Can start downloads" on or off for the paired phone, in the desktop's own Settings → Phones. */
+  async allowDownloads(on) {
+    const { chromium } = require("@playwright/test");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(120_000);
+      await page.goto(`http://127.0.0.1:${this.port}/settings?tab=phones`);
+      await page.waitForLoadState("networkidle");
+      await page.getByRole("button", { name: /Last seen/ }).first().click();
+      const download = page.getByRole("switch", { name: /Can start downloads/ });
+      await download.waitFor();
+      if ((await download.getAttribute("aria-checked")) !== String(on)) await download.click();
+      // The answer comes back once the PC has written it down.
+      for (let i = 0; i < 100 && (await download.getAttribute("aria-checked")) !== String(on); i++) await sleep(200);
+      if ((await download.getAttribute("aria-checked")) !== String(on)) throw new Error(`"Can start downloads" didn't turn ${on ? "on" : "off"}.`);
+    } finally {
+      await browser.close();
+    }
+  }
+
   /** Waits for the PC to finish making thumbnails and offline copies, so they don't compete with what is measured. */
   async quiet(timeout = 240_000) {
     const count = async () => (await readdir(this.home, { recursive: true }).catch(() => [])).length;

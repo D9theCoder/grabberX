@@ -49,7 +49,8 @@ const decode = (text) =>
 
 function parseNodes(xml) {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attributes]) => {
-    const at = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
+    // A value holding a double quote is written between single quotes.
+    const at = Object.fromEntries([...attributes.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(([, key, double, single]) => [key, decode(double ?? single)]));
     const [left, top, right, bottom] = at.bounds.match(/-?\d+/g).map(Number);
     return {
       text: at.text,
@@ -106,6 +107,13 @@ export class Device {
     const [width, height] = (await this.shell("wm size")).match(/(\d+)x(\d+)/).slice(1).map(Number);
     this.width = width;
     this.height = height;
+    // A size set by hand wins over the screen's own; both are lines of the answer.
+    this.density = Number((await this.shell("wm density")).match(/density: (\d+)/g).at(-1).match(/\d+/)[0]) / 160;
+  }
+
+  /** Dark or light for the whole phone, as its settings would: "yes", "no", or "auto" to go back to what it was. */
+  nightMode(mode) {
+    return this.shell(`cmd uimode night ${mode}`);
   }
 
   async until(what, check, timeout = 20_000, every = 500) {

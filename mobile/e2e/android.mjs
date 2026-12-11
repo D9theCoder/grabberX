@@ -268,6 +268,173 @@ async function liquidGlass() {
   return `3 styles, tint, ${changed.length} sliders, 3 bend shapes, 2 switches, tab color and Reset; no crash`;
 }
 
+const OFF_TITLE = "Downloads are off for this phone";
+const FINISHED_RUN = /^aurora, Done$/;
+const pageTitle = (nodes) => nodes.find((node) => node.text === "Download" && node.y < device.height * 0.3);
+/** The top of the tab bar's labels, which is where nothing of the page may reach at rest. */
+const tabsTop = (nodes) => Math.min(...TABS.flatMap((label) => matching(nodes, label).filter((node) => node.y > device.height * 0.85).map((node) => node.top)));
+
+/** Text drawn over other text, or past the screen's edge. The keyboard's keys are off the screen's own tree, so it must be closed. */
+function textProblems(nodes) {
+  const texts = nodes.filter((node) => node.text && node.width > 0 && node.height > 0 && node.bottom > 0 && node.top < device.height);
+  const problems = [];
+  for (const [i, a] of texts.entries()) {
+    if (a.left < 0 || a.right > device.width) problems.push(`"${a.text}" runs past the screen's edge (${a.left}..${a.right} of ${device.width})`);
+    for (const b of texts.slice(i + 1)) if (overlap(a, b)) problems.push(`"${a.text}" is drawn over "${b.text}"`);
+  }
+  return problems;
+}
+
+/** The difference between the lightest and the darkest pixel in a node: a title in full ink has all of it, a faded one little. */
+async function contrastOf(png, node) {
+  const grey = await sharp(png)
+    .extract({ left: Math.max(0, node.left), top: Math.max(0, node.top), width: Math.min(node.width, device.width - node.left), height: node.height })
+    .greyscale()
+    .raw()
+    .toBuffer();
+  let [low, high] = [255, 0];
+  for (const value of grey) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return high - low;
+}
+
+async function openDownload() {
+  await openApp();
+  await device.tapOn("Download");
+  await device.waitFor("Download options");
+}
+
+/** The title sits clear of the header's button and is drawn in full ink. */
+async function assertTitle(png, nodes, what) {
+  const title = pageTitle(nodes);
+  const button = matching(nodes, "Download options")[0];
+  assert(title && button, `${what}: the title or the header's button isn't on screen.`);
+  assert(title.top >= button.bottom - 2, `${what}: the title starts at ${title.top}, above where the header's button ends (${button.bottom}).`);
+  const contrast = await contrastOf(png, title);
+  assert(contrast > 150, `${what}: the title is washed out (${contrast} of 255 between its lightest and darkest pixel).`);
+}
+
+async function downloadOff(look, dark) {
+  const what = `${look}, ${dark ? "dark" : "light"}, downloads off`;
+  await openDownload();
+  await device.waitFor(OFF_TITLE);
+  await device.waitFor(FINISHED_RUN);
+  await sleep(600);
+  const png = await shot(`download-${look}-${dark ? "dark" : "light"}-off`);
+  const nodes = await device.nodes();
+  await assertTitle(png, nodes, what);
+
+  assert(matching(nodes, OFF_TITLE).length === 1, `${what}: the notice's title is on screen ${matching(nodes, OFF_TITLE).length} times.`);
+  const how = matching(nodes, /Can start downloads/);
+  const shown = [...new Set(nodes.map((node) => node.text || node.desc).filter(Boolean))].join(" | ");
+  assert(how.length === 1, `${what}: the switch to turn on is named ${how.length} times, not once. On screen: ${shown}`);
+  assert(
+    !nodes.some((node) => node.desc && ["Download", "Preview files", "Queue"].includes(node.desc) && node.y < device.height * 0.85),
+    `${what}: a button for something that can't be done is on screen.`,
+  );
+  assert(tabsShown(nodes).length === 4, `${what}: the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+  const run = matching(nodes, FINISHED_RUN)[0];
+  assert(run && run.bottom < tabsTop(nodes), `${what}: the recent runs aren't clear of the tab bar.`);
+  const problems = textProblems(nodes);
+  assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
+}
+
+/** Scrolls until the page's title is under the status bar, and says what is drawn where the clock is. */
+async function assertStatusBarClear(look, name) {
+  const x = device.width / 2;
+  let nodes = await device.nodes();
+  const button = matching(nodes, "Download options")[0];
+  const statusBar = Math.round(button.top - 4 * device.density);
+  for (let i = 0; i < 8 && !(pageTitle(nodes)?.top < statusBar - 4 * device.density); i++) {
+    await device.swipe(x, device.height * 0.58, x, device.height * 0.48, 800);
+    await sleep(500);
+    nodes = await device.nodes();
+  }
+  const title = pageTitle(nodes);
+  assert(title && title.top < statusBar - 4 * device.density, `${name}: the page didn't scroll its title up to the status bar.`);
+  const png = await shot(`download-${look}-${name}`);
+  // Away from the clock and the icons: whatever is drawn there must be the paper alone.
+  const strip = { left: Math.round(device.width * 0.28), top: 2, width: Math.round(device.width * 0.17), height: Math.max(4, statusBar - 6) };
+  const grey = await sharp(png).extract(strip).greyscale().raw().toBuffer();
+  const mean = grey.reduce((sum, value) => sum + value, 0) / grey.length;
+  const off = grey.reduce((most, value) => Math.max(most, Math.abs(value - mean)), 0);
+  assert(off <= 4, `${name}: the title shows through behind the status bar (${off.toFixed(0)} of 255 away from the paper).`);
+}
+
+async function downloadOn(look, dark, deep) {
+  const what = `${look}, ${dark ? "dark" : "light"}, downloads on`;
+  const tag = `download-${look}-${dark ? "dark" : "light"}`;
+  await openDownload();
+  await device.waitFor(FINISHED_RUN);
+  await sleep(600);
+  const png = await shot(`${tag}-on`);
+  let nodes = await device.nodes();
+  await assertTitle(png, nodes, what);
+  assert(matching(nodes, OFF_TITLE).length === 0, `${what}: the notice says downloads are off.`);
+
+  const buttons = () => {
+    const preview = matching(nodes, "Preview files")[0];
+    const download = nodes.find((node) => (node.desc === "Download" || node.desc === "Queue") && node.y < device.height * 0.85);
+    assert(preview && download, `${what}: the Preview files and Download buttons aren't both on screen.`);
+    return { preview, download };
+  };
+  const { preview, download } = buttons();
+  const dp = device.density;
+  assert(Math.abs(preview.y - download.y) <= 4, `${what}: the buttons aren't in one row (${preview.y} and ${download.y}).`);
+  assert(preview.right <= download.left, `${what}: the buttons touch or overlap.`);
+  assert(download.width > preview.width, `${what}: Download isn't the wider button.`);
+  assert(preview.height >= 44 * dp && download.height >= 44 * dp, `${what}: a button is shorter than a thumb (${preview.height}, ${download.height} px).`);
+  assert(preview.left >= 15 * dp && download.right <= device.width - 15 * dp, `${what}: the buttons go past the page's margins.`);
+  assert(download.bottom < tabsTop(nodes) - 8 * dp, `${what}: the buttons are too close to the tab bar (${download.bottom} against ${tabsTop(nodes)}).`);
+  assert(!preview.enabled && !download.enabled, `${what}: the buttons are on with nothing entered.`);
+  const problems = textProblems(nodes);
+  assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
+
+  if (deep) {
+    await device.tapOn("Account");
+    await device.type("kitaro_cos");
+    await device.waitFor(/^New account · will create kitaro_cos\/$/, 20_000);
+    await sleep(500);
+    await shot(`${tag}-typed`);
+    nodes = await device.nodes();
+    const typed = buttons();
+    assert(typed.preview.enabled && typed.download.enabled, `${what}: the buttons stayed off with an account entered.`);
+    // Classic keeps the content below its header; only Liquid Glass lets the title scroll up to the status bar. With the keyboard up the page is taller than the screen.
+    if (look === "glass") await assertStatusBarClear(look, `${dark ? "dark" : "light"}-scrolled`);
+    if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
+    await sleep(600);
+    nodes = await device.nodes();
+    const closed = textProblems(nodes);
+    assert(closed.length === 0, `${what}, with the keyboard closed: ${closed.slice(0, 3).join("; ")}`);
+  }
+}
+
+async function downloadScreen(look) {
+  const steps = [];
+  try {
+    for (const dark of [false, true]) {
+      await device.nightMode(dark ? "yes" : "no");
+      await sleep(1000);
+      await downloadOff(look, dark);
+    }
+    steps.push("off: title clear and in full ink, one notice, no buttons, runs above the tabs");
+    await pc.allowDownloads(true);
+    for (const dark of [false, true]) {
+      await device.nightMode(dark ? "yes" : "no");
+      await sleep(1000);
+      await downloadOn(look, dark, !dark);
+    }
+    steps.push(`on: buttons in one row clear of the tab bar, typing enables them${look === "glass" ? ", the status bar stays clear when scrolled" : ""}`);
+  } finally {
+    await pc.allowDownloads(false).catch(() => {});
+    await device.nightMode("auto");
+    await openApp().catch(() => {});
+  }
+  return `${look}, light and dark; ${steps.join("; ")}`;
+}
+
 /** The month names on screen: the pill in the toolbar, and the titles in the grid. */
 function months(nodes) {
   const back = matching(nodes, "Back to Library")[0];
@@ -632,7 +799,9 @@ try {
   assert(results[0].result === "PASS", "Nothing else can run without pairing.");
   await test("Online thumbnails are the PC's 480 px ones", onlineThumbnails);
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
+  await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("Liquid Glass and all of its settings", liquidGlass);
+  await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
   await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);

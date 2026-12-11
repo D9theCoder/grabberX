@@ -9,7 +9,7 @@ const { flightFrame, flightLayout, holdAway, isAway, watchAway } = await app("ui
 const { monthAt, rowTops } = await app("core/selection");
 const { tabScroll } = await app("core/look");
 const { clampPan, pinchStep } = await app("gallery/zoom");
-const { accountView, COLUMN_CHOICES, gridRows } = await app("core/library");
+const { accountView, albumCards, COLUMN_CHOICES, gridRows } = await app("core/library");
 const { between, levelAt, morphScene, pinnedOffset, shapeOf, tileSize } = await app("core/grid-geometry");
 
 const FRAME_BUDGET_MS = 0.01;
@@ -192,6 +192,66 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
   timed(`starting a pinch: ${COLUMN_CHOICES.length} grids and the tiles on screen`, 30, () => (sink += startPinch().tiles.length));
   const moving = startPinch().tiles.length;
   check("a pinch moves only what is on screen", `${moving} of ${grid.rowOfTile.length} tiles`, "< 100", moving > 0 && moving < 100);
+}
+
+// 6. A big library: opening one account or the Library tab costs what that account does, not what the library does.
+{
+  const ACCOUNTS = 40;
+  const PER_ACCOUNT = 250;
+  const make = (accounts) => {
+    const all = [];
+    const list = [];
+    for (let a = 0; a < accounts; a++) {
+      const folder = `acct${a}`;
+      list.push({ site: "x", folder, layout: "byType", imageCount: PER_ACCOUNT, videoCount: 0, totalBytes: PER_ACCOUNT * 400_000 });
+      for (let i = 0; i < PER_ACCOUNT; i++) {
+        const filename = `${snowflake(Date.UTC(2024, i % MONTHS, 1 + (i % 27), 12, 0, i % 60, a))}_1.jpg`;
+        all.push({ id: `${folder}/Image/${filename}`, account: folder, folder: "Image", filename, kind: "image", size: 400_000, mtime: 0, v: "1" });
+      }
+    }
+    return { version: "bench", fetchedAt: 0, accounts: list, files: all };
+  };
+  const library = make(ACCOUNTS);
+  const one = make(1);
+  // A listing that has not been seen yet, which is what the first screen after a refresh gets.
+  const fresh = () => ({ ...library, files: [...library.files] });
+  const median = (run, count = 30) => {
+    for (let i = 0; i < 5; i++) run();
+    const times = [];
+    for (let i = 0; i < count; i++) {
+      const start = performance.now();
+      run();
+      times.push(performance.now() - start);
+    }
+    times.sort((a, b) => a - b);
+    return at(times, 0.5);
+  };
+
+  accountView(library, "acct7");
+  const ofLibrary = median(() => (sink += accountView(library, "acct7").files.length));
+  const alone = median(() => (sink += accountView(one, "acct0").files.length));
+  const ratio = ofLibrary / alone;
+  check(
+    `accountView of 1 account in ${library.files.length} files over ${ACCOUNTS} accounts`,
+    `${ofLibrary.toFixed(2)} ms vs ${alone.toFixed(2)} ms for ${PER_ACCOUNT} files alone (${ratio.toFixed(1)}×)`,
+    "< 3× the lone account",
+    ratio < 3,
+  );
+  const first = median(() => (sink += accountView(fresh(), "acct7").files.length), 15);
+  console.log(`\nA new file list is grouped once: accountView on a new list takes ${first.toFixed(2)} ms, afterwards ${ofLibrary.toFixed(2)} ms.`);
+
+  albumCards(library);
+  const warm = median(() => (sink += albumCards(library).length));
+  const cold = median(() => (sink += albumCards(fresh()).length), 10);
+  check(
+    `albumCards, ${ACCOUNTS} accounts, the same files again`,
+    `${warm.toFixed(3)} ms vs ${cold.toFixed(2)} ms the first time (${(cold / warm).toFixed(0)}× less)`,
+    "< 1 ms, 10× less than the first",
+    warm < 1 && cold / warm > 10,
+  );
+  const favored = { ...library, accounts: library.accounts.map((account) => ({ ...account, favorites: ["1"] })) };
+  const afterFavorite = median(() => (sink += albumCards(favored).length));
+  check("a favorite doesn't make the covers be found again", `${afterFavorite.toFixed(3)} ms`, "< 1 ms", afterFavorite < 1);
 }
 
 console.log("\nHot paths");

@@ -56,8 +56,11 @@ internal const val BEND_RIM = 0
 internal const val BEND_BEZEL = 1
 internal const val BEND_RADIAL = 2
 
-/** One piece of glass worked out for its size: what the shader takes. Lengths are in design units unless named. */
-internal class GlassLens(
+/**
+ * One piece of glass worked out for its size: what the shader takes. Lengths are in design units unless named. Two
+ * lenses with the same numbers are equal, so a change of props that changes nothing costs no new effect.
+ */
+internal data class GlassLens(
   val unit: Float,
   val halfX: Float,
   val halfY: Float,
