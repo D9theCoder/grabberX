@@ -4,11 +4,10 @@
  * and flies back into it.
  */
 import { Image } from "expo-image";
-import type { ImageSource } from "expo-image";
+import type { ImageLoadEventData, ImageSource } from "expo-image";
 import { setStatusBarStyle } from "expo-status-bar";
-import { useVideoPlayer } from "expo-video";
 import type { VideoPlayer, VideoView } from "expo-video";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
@@ -24,8 +23,10 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
+import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import type { VideoClip } from "../state/media-ready";
 import { rememberAnchor } from "../ui/anchor";
-import { fly, holdAway } from "../ui/flight";
+import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../ui/icons";
@@ -60,9 +61,10 @@ export interface HeroSpot {
 export interface ViewerHero {
   /**
    * Where the file's tile is on screen, at once, from what the grid already knows. Null when no tile of it is in
-   * sight, undefined while the grid hasn't been measured and only `find` can tell.
+   * sight, or only part of one when `whole` is asked for; undefined while the grid hasn't been measured and only
+   * `find` can tell.
    */
-  findSync: (fileId: string) => HeroSpot | null | undefined;
+  findSync: (fileId: string, whole?: boolean) => HeroSpot | null | undefined;
   /** The same after measuring, scrolling the tile into view first when `reveal`. */
   find: (fileId: string, reveal: boolean) => Promise<HeroSpot | null>;
 }
@@ -173,18 +175,34 @@ export function Viewer({
 
   const away = problem?.kind === "unreachable";
   const copy = sync?.copyUri(data) ?? null;
-  // The saved copy stands in only while the PC can't be reached.
-  const localVideo = away ? copy : null;
-  const videoSource = useMemo(() => {
-    if (!session || data.kind !== "video") return null;
-    if (localVideo) return { uri: localVideo };
-    if (away) return null;
-    const { uri, headers } = originalSource(session, data);
-    return { uri, headers };
+  // A saved copy that wouldn't play, so the PC's file is used instead.
+  const [badCopy, setBadCopy] = useState<string | null>(null);
+  const videoCopy = copy === badCopy ? null : copy;
+  const videoSource = useMemo(
+    () => (session && data.kind === "video" ? videoClipOf(session, data, videoCopy, away) : null),
     // `connection` is here to retry a video that failed while the PC was away.
-  }, [session, data, connection, away, localVideo]);
+    [session, data, connection, away, videoCopy],
+  );
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && clip.uri === videoSource?.uri ? clip.player : null;
+
+  // Before the first render of the page, so it finds its photo on the way instead of asking for it a second time.
+  useState(() => {
+    if (session) prepare(session, data, copy, away);
+  });
+  const opening = phase === "opening";
+  // The files either side are got ready while this one is looked at: two each way for photos, one for videos, which
+  // each need a player. Not during the flight in, which should have the phone to itself.
+  useEffect(() => {
+    if (!session || scrubbing || opening) return;
+    // Furthest first, so the nearest are the last to be pushed out.
+    for (const step of [2, -2, -1, 1]) {
+      const entry = view.files[index + step];
+      const next = entry && view.source.get(entry.id);
+      if (!next || (next.kind === "video" && Math.abs(step) > 1)) continue;
+      prepare(session, next, sync?.copyUri(next) ?? null, away);
+    }
+  }, [index, scrubbing, opening, away, session]);
 
   function skip(direction: -1 | 1) {
     if (!player) return;
@@ -231,6 +249,13 @@ export function Viewer({
     };
   }, []);
 
+  // The copy that flew in goes only once the page under it is showing, so no frame has neither.
+  useLayoutEffect(() => {
+    if (phase !== "open") return;
+    enterFlight.current?.end(false);
+    enterFlight.current = null;
+  }, [phase]);
+
   // The tile of the file on screen stays empty, as if the picture had come out of it.
   useEffect(() => {
     if (phase !== "open") return;
@@ -252,28 +277,33 @@ export function Viewer({
   }, [phase]);
   useEffect(() => () => setStatusBarStyle("auto"), []);
 
+  /** What flies: the photo itself if it is decoded already, over the thumbnail the tile is showing. */
+  function flyer(session: Session) {
+    const thumb = thumbOf(data, session, sync, away);
+    const picture = isVideo ? null : readyPicture(session, data);
+    // A file of unknown size flies as a square; waiting to learn its shape would hold up the opening.
+    return { source: picture ?? thumb, placeholder: thumb, shape: known ?? (picture ? picture.width / picture.height : 1) };
+  }
+
   /** The picture grows out of its tile while the black fades in behind it; the bars follow a moment later. */
   function enter(box: Rect) {
     const start = (found: HeroSpot | null) => {
       if (!mounted.current || leaving.current) return;
       shown.value = withTiming(1, BASE);
-      arrived.value = withDelay(120, withTiming(1, BARS));
+      arrived.value = withDelay(60, withTiming(1, BARS));
       if (!found || !session) {
         opened.current = true;
         setPhase("open");
         return;
       }
       claimAway(found.key);
-      // A file of unknown size flies as a square; waiting to learn its shape would hold up the opening.
-      const to = containRect(box, known ?? 1);
-      const flight = fly({ source: thumbOf(data, session, sync, away), from: found.rect, to, spring: "hero" });
+      const { source, placeholder, shape } = flyer(session);
+      const flight = fly({ source, placeholder, from: found.rect, to: containRect(box, shape), spring: "open" });
       enterFlight.current = flight;
       void flight.landed.then(() => {
         if (!mounted.current || leaving.current) return;
-        enterFlight.current = null;
         opened.current = true;
         setPhase("open");
-        flight.end();
       });
     };
     const found = hero?.findSync(file.id);
@@ -305,13 +335,15 @@ export function Viewer({
       return;
     }
     const box = stageBox.current;
-    const found = box ? ((await hero?.find(file.id, true)) ?? null) : null;
+    // A tile in full view is flown to in this same tick. Only one that has to be scrolled to is waited for.
+    const found = box ? (hero?.findSync(file.id, true) ?? (await hero?.find(file.id, true)) ?? null) : null;
     if (!mounted.current) return;
     if (!box || !found || !session) {
       fadeOut(BASE);
       return;
     }
-    const picture = containRect(box, known ?? 1);
+    const { source, placeholder, shape } = flyer(session);
+    const picture = containRect(box, shape);
     const scale = motion.scale.value * (1 - motion.pulled.value * DISMISS_SHRINK);
     const from = {
       left: picture.left + (picture.width * (1 - scale)) / 2 + motion.x.value + motion.dragX.value,
@@ -323,20 +355,26 @@ export function Viewer({
     shown.value = shown.value * (1 - motion.pulled.value * 0.9);
     motion.pulled.value = 0;
     claimAway(found.key);
-    const flight = fly({ source: thumbOf(data, session, sync, away), from, to: found.rect, spring: "hero" });
+    const flight = fly({ source, placeholder, from, to: found.rect, spring: "close" });
     closeFlight.current = flight;
+    // The grid takes touches from here on. If one moves it, the tile gets its picture back there and then.
+    const stop = whileLanding(() => {
+      flight.cancel();
+      claimAway(null);
+    });
     setPhase("closing");
     shown.value = withTiming(0, BASE);
     await flight.landed;
+    stop();
     if (!mounted.current) return;
-    // Let go of it first: it fades over the tile by itself, after the viewer is gone.
     closeFlight.current = null;
+    // The tile shows again in the frame the copy goes, so neither a double nor a gap is ever seen.
     claimAway(null);
+    flight.end(false);
     onClose();
-    flight.end();
   }
 
-  useBackLayer(true, () => void close());
+  useBackLayer(phase !== "closing", () => void close());
 
   const backdrop = useAnimatedStyle(() => ({ opacity: shown.value * (1 - pulled.value * 0.9) }));
   const fromTop = useAnimatedStyle(() => {
@@ -471,11 +509,13 @@ export function Viewer({
                         // The PC may be gone before anything else has noticed.
                         onFailed={() => void refresh()}
                       />
-                      {page === index && videoSource && opened.current ? (
+                      {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
+                      {page === index && videoSource ? (
                         <ViewerVideo
                           key={videoSource.uri}
                           ref={video}
                           source={videoSource}
+                          onBroken={videoCopy ? () => setBadCopy(videoCopy) : undefined}
                           autoplay={prefs.videoAutoplay}
                           muted={prefs.videoMuted}
                           loop={loop}
@@ -595,7 +635,10 @@ export function Viewer({
   );
 }
 
-/** The player lives only as long as a video's page is on screen, so a photo never makes one. */
+/**
+ * Holds a player only as long as a video's page is on screen. It comes from the pool, so a video the finger has just
+ * gone down on is already loading. Until its first frame the surface is clear and the thumbnail under it shows.
+ */
 function ViewerVideo({
   source,
   autoplay,
@@ -603,33 +646,47 @@ function ViewerVideo({
   loop,
   speed,
   onPlayer,
+  onBroken,
   ref,
 }: {
-  source: { uri: string; headers?: Record<string, string> };
+  source: VideoClip;
   autoplay: boolean;
   muted: boolean;
   loop: boolean;
   speed: number;
   onPlayer: (clip: { uri: string; player: VideoPlayer } | null) => void;
+  /** Given when there is something else to try if this source won't play. */
+  onBroken?: () => void;
   ref: Ref<VideoView>;
 }) {
-  const player = useVideoPlayer(source, (created) => {
-    created.timeUpdateEventInterval = 0.25;
-    created.muted = muted;
-    created.loop = loop;
-    created.playbackRate = speed;
-    if (autoplay) created.play();
-  });
+  const [player, setPlayer] = useState<VideoPlayer | null>(null);
+  useLayoutEffect(() => {
+    const taken = videoPlayers.take(source);
+    // Loaded ahead of time and failed then: worth one more go now that someone wants it.
+    if (taken.status === "error") void taken.replaceAsync(source).catch(() => {});
+    taken.timeUpdateEventInterval = 0.25;
+    taken.muted = muted;
+    taken.loop = loop;
+    taken.playbackRate = speed;
+    if (autoplay) taken.play();
+    const watching = taken.addListener("statusChange", ({ status }) => {
+      if (status === "error") onBroken?.();
+    });
+    setPlayer(taken);
+    onPlayer({ uri: source.uri, player: taken });
+    return () => {
+      watching.remove();
+      onPlayer(null);
+      videoPlayers.give(taken);
+    };
+  }, []);
   useEffect(() => {
+    if (!player) return;
     player.muted = muted;
     player.loop = loop;
     player.playbackRate = speed;
   }, [player, muted, loop, speed]);
-  useEffect(() => {
-    onPlayer({ uri: source.uri, player });
-    return () => onPlayer(null);
-  }, [player]);
-  return <VideoSurface ref={ref} player={player} />;
+  return player ? <VideoSurface ref={ref} player={player} /> : null;
 }
 
 /** A button in the header: plain in Classic, on a circle of glass in Liquid Glass. */
@@ -738,37 +795,59 @@ const PageContent = memo(
     onFailed: () => void;
   }) {
     const [failed, setFailed] = useState(-1);
+    const original = originalSource(session, data);
+    const prepared = usePreparedPicture(original.uri);
     if (data.kind === "video" || preview) {
       return <Image source={thumb} cachePolicy="memory-disk" contentFit="contain" transition={0} style={StyleSheet.absoluteFill} />;
     }
+    // Only the copy: the PC is away, or its file wouldn't load.
     const local = copy !== null && (away || failed === connection);
-    const source = local ? { uri: copy } : originalSource(session, data);
+    // Null while the decoded photo is on its way: asking for it here too would fetch it twice.
+    const full = prepared === "coming" ? null : (prepared ?? original);
+    const arrived = (event: ImageLoadEventData) =>
+      onLoaded(event.source.width && event.source.height ? event.source.width / event.source.height : null);
     return (
       <>
-        <Image
-          key={`${connection}|${local}`}
-          accessibilityLabel={file.item.name}
-          source={source}
-          // The thumbnail shows at once, and stays if there is nothing better.
-          placeholder={thumb}
-          placeholderContentFit="contain"
-          contentFit="contain"
-          cachePolicy={local ? "memory" : "disk"}
-          transition={0}
-          onLoad={(event) => onLoaded(event.source.width && event.source.height ? event.source.width / event.source.height : null)}
-          onError={() => {
-            if (local) return;
-            setFailed(connection);
-            if (!away) onFailed();
-          }}
-          style={StyleSheet.absoluteFill}
-        />
+        {/* The copy on the phone shows at once, and the PC's own file comes in over it. */}
+        {copy ? (
+          <Image
+            accessibilityLabel={local ? file.item.name : undefined}
+            source={{ uri: copy }}
+            placeholder={thumb}
+            placeholderContentFit="contain"
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
+            onLoad={arrived}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {!local && (full || !copy) ? (
+          <Image
+            key={connection}
+            accessibilityLabel={file.item.name}
+            source={full ?? thumb}
+            // The thumbnail shows at once, and stays if there is nothing better.
+            placeholder={copy ? null : thumb}
+            placeholderContentFit="contain"
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
+            onLoad={full ? arrived : undefined}
+            onError={() => {
+              if (!full) return;
+              setFailed(connection);
+              if (!away) onFailed();
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         {/* Decoding at full size is slow, so it waits until a zoom asks for the detail. */}
         {sharp ? (
           <Image
-            source={source}
+            source={local ? { uri: copy } : original}
             contentFit="contain"
-            cachePolicy={local ? "memory" : "disk"}
+            cachePolicy="memory-disk"
             allowDownscaling={false}
             transition={0}
             style={StyleSheet.absoluteFill}

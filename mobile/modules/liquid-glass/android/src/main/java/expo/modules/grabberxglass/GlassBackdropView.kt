@@ -19,13 +19,24 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
   private val watchers: MutableSet<GlassSurfaceView> = Collections.newSetFromMap(WeakHashMap())
   private var node: RenderNode? = null
 
+  /**
+   * Goes up whenever what the backdrop shows may have changed: a child drew, it was switched on or resized, or its
+   * picture was recorded again. Glass compares it with the one its layers were made for, so a frame in which nothing
+   * behind it changed draws the layers it already has.
+   */
+  var backdropVersion = 0L
+    private set
+
+  /** The watchers have heard of a change since the picture was last recorded, so recording it needs no second word. */
+  private var told = false
+
   var active = false
     set(value) {
       if (field == value) return
       field = value
       if (value && isAttachedToWindow) GlassRegistry.add(this) else GlassRegistry.remove(this)
       if (!value) node = null
-      redrawWatchers()
+      behindChanged()
       invalidate()
     }
 
@@ -39,6 +50,11 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
   }
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (active) behindChanged()
+  }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
@@ -65,6 +81,8 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
   fun picture(): RenderNode? = node?.takeIf { active && it.hasDisplayList() }
 
   override fun draw(canvas: Canvas) {
+    val heard = told
+    told = false
     if (!active || watchers.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
       !canvas.isHardwareAccelerated || width == 0 || height == 0
     ) {
@@ -79,14 +97,24 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
     } finally {
       into.endRecording()
     }
+    backdropVersion++
     canvas.drawRenderNode(into)
-    redrawWatchers()
+    // A scroll has told the glass before this frame; telling it again from inside the draw only asks for one more.
+    if (!heard) redrawWatchers()
   }
 
   // A child that redraws updates its own display list, not ours, so this is how a scroll under the glass is heard of.
   override fun onDescendantInvalidated(child: View, target: View) {
     super.onDescendantInvalidated(child, target)
-    if (active) redrawWatchers()
+    if (active) behindChanged()
+  }
+
+  /** Something behind the glass changed: tell it, once for however many children drew before the next frame. */
+  private fun behindChanged() {
+    backdropVersion++
+    if (told) return
+    told = true
+    redrawWatchers()
   }
 
   private fun redrawWatchers() {

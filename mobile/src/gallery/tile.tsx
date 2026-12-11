@@ -5,6 +5,7 @@ import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, wi
 import type { GridTile } from "@/components/gallery/sections";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { formatDuration } from "@/lib/post-info";
+import { GAP } from "../core/grid-geometry";
 import { useAway } from "../ui/flight";
 import { CheckIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
@@ -13,10 +14,7 @@ import { Text } from "../ui/text";
 import { ON_STAGE, useColors, useShape } from "../ui/theme";
 import { Thumb } from "./thumb";
 
-export const GAP = 2;
-export const MONTH_HEIGHT = 44;
-
-export const tileSize = (width: number, columns: number) => (width - GAP * (columns - 1)) / columns;
+export { MONTH_HEIGHT } from "../core/grid-geometry";
 
 /** One line of the grid. */
 export function TileRow({ children }: { children: ReactNode }) {
@@ -54,6 +52,7 @@ export const Tile = memo(function Tile({
   selected = false,
   holding = false,
   onPress,
+  onPressIn,
 }: {
   tile: GridTile;
   file: OfflineIndexFile;
@@ -65,11 +64,13 @@ export const Tile = memo(function Tile({
   selected?: boolean;
   holding?: boolean;
   onPress: (index: number) => void;
+  onPressIn?: (index: number) => void;
 }) {
   const parts = tile.post.items.length;
   const video = file.kind === "video";
   const away = useAway(file.id);
   const press = useCallback(() => onPress(index), [onPress, index]);
+  const pressIn = useCallback(() => onPressIn?.(index), [onPressIn, index]);
   const starred = useJustStarred(file.id, favorite);
   const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
 
@@ -79,6 +80,7 @@ export const Tile = memo(function Tile({
       accessibilityState={selecting ? { checked: selected } : undefined}
       accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}`}
       onPress={press}
+      onPressIn={pressIn}
       style={{ width: size, height: size }}
     >
       <View style={[styles.picture, { backgroundColor: skin.sunken }, away && styles.away]}>

@@ -32,7 +32,15 @@ const results = [];
 const frameResults = [];
 let latency = null;
 
+/** E2E_ONLY="swipe,glass" runs just the tests whose names have one of these in them, after pairing and before the log check. */
+const only = (process.env.E2E_ONLY ?? "")
+  .split(",")
+  .map((part) => part.trim().toLowerCase())
+  .filter(Boolean);
+const wanted = (name) => only.length === 0 || /^(Pairs with|No crashes)/.test(name) || only.some((part) => name.toLowerCase().includes(part));
+
 async function test(name, body) {
+  if (!wanted(name)) return;
   console.log(`\n▶ ${name}`);
   const started = Date.now();
   try {
@@ -87,6 +95,20 @@ async function assertPictures(png, tiles) {
   const blank = [];
   for (const tile of tiles) if (spread(await patch(png, tile)) < BLANK) blank.push(tile.desc);
   assert(blank.length === 0, `${blank.length} of ${tiles.length} tiles are blank: ${blank.slice(0, 3).join(", ")}`);
+}
+
+/** The right picture is about 1 level of 255 from its file once both are shrunk; any other is 20 or more. */
+const ANOTHER = 10;
+
+/** Each tile shows the file its label names: a recycled one can be left with the picture it had before. */
+async function assertOwnPictures(png, tiles) {
+  const wrong = [];
+  for (const tile of tiles) {
+    const file = tile.desc.split(" ")[1].replace(",", "");
+    const original = await sharp(join(pc.media, "aurora", "Image", file)).resize(32, 32).greyscale().raw().toBuffer();
+    if (difference(await patch(png, tile), original) > ANOTHER) wrong.push(file);
+  }
+  assert(wrong.length === 0, `${wrong.length} of ${tiles.length} tiles show another file's picture: ${wrong.slice(0, 3).join(", ")}`);
 }
 
 async function pairs() {
@@ -254,6 +276,173 @@ async function liquidGlass() {
   return `3 styles, tint, ${changed.length} sliders, 3 bend shapes, 2 switches, tab color and Reset; no crash`;
 }
 
+const OFF_TITLE = "Downloads are off for this phone";
+const FINISHED_RUN = /^aurora, Done$/;
+const pageTitle = (nodes) => nodes.find((node) => node.text === "Download" && node.y < device.height * 0.3);
+/** The top of the tab bar's labels, which is where nothing of the page may reach at rest. */
+const tabsTop = (nodes) => Math.min(...TABS.flatMap((label) => matching(nodes, label).filter((node) => node.y > device.height * 0.85).map((node) => node.top)));
+
+/** Text drawn over other text, or past the screen's edge. The keyboard's keys are off the screen's own tree, so it must be closed. */
+function textProblems(nodes) {
+  const texts = nodes.filter((node) => node.text && node.width > 0 && node.height > 0 && node.bottom > 0 && node.top < device.height);
+  const problems = [];
+  for (const [i, a] of texts.entries()) {
+    if (a.left < 0 || a.right > device.width) problems.push(`"${a.text}" runs past the screen's edge (${a.left}..${a.right} of ${device.width})`);
+    for (const b of texts.slice(i + 1)) if (overlap(a, b)) problems.push(`"${a.text}" is drawn over "${b.text}"`);
+  }
+  return problems;
+}
+
+/** The difference between the lightest and the darkest pixel in a node: a title in full ink has all of it, a faded one little. */
+async function contrastOf(png, node) {
+  const grey = await sharp(png)
+    .extract({ left: Math.max(0, node.left), top: Math.max(0, node.top), width: Math.min(node.width, device.width - node.left), height: node.height })
+    .greyscale()
+    .raw()
+    .toBuffer();
+  let [low, high] = [255, 0];
+  for (const value of grey) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return high - low;
+}
+
+async function openDownload() {
+  await openApp();
+  await device.tapOn("Download");
+  await device.waitFor("Download options");
+}
+
+/** The title sits clear of the header's button and is drawn in full ink. */
+async function assertTitle(png, nodes, what) {
+  const title = pageTitle(nodes);
+  const button = matching(nodes, "Download options")[0];
+  assert(title && button, `${what}: the title or the header's button isn't on screen.`);
+  assert(title.top >= button.bottom - 2, `${what}: the title starts at ${title.top}, above where the header's button ends (${button.bottom}).`);
+  const contrast = await contrastOf(png, title);
+  assert(contrast > 150, `${what}: the title is washed out (${contrast} of 255 between its lightest and darkest pixel).`);
+}
+
+async function downloadOff(look, dark) {
+  const what = `${look}, ${dark ? "dark" : "light"}, downloads off`;
+  await openDownload();
+  await device.waitFor(OFF_TITLE);
+  await device.waitFor(FINISHED_RUN);
+  await sleep(600);
+  const png = await shot(`download-${look}-${dark ? "dark" : "light"}-off`);
+  const nodes = await device.nodes();
+  await assertTitle(png, nodes, what);
+
+  assert(matching(nodes, OFF_TITLE).length === 1, `${what}: the notice's title is on screen ${matching(nodes, OFF_TITLE).length} times.`);
+  const how = matching(nodes, /Can start downloads/);
+  const shown = [...new Set(nodes.map((node) => node.text || node.desc).filter(Boolean))].join(" | ");
+  assert(how.length === 1, `${what}: the switch to turn on is named ${how.length} times, not once. On screen: ${shown}`);
+  assert(
+    !nodes.some((node) => node.desc && ["Download", "Preview files", "Queue"].includes(node.desc) && node.y < device.height * 0.85),
+    `${what}: a button for something that can't be done is on screen.`,
+  );
+  assert(tabsShown(nodes).length === 4, `${what}: the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+  const run = matching(nodes, FINISHED_RUN)[0];
+  assert(run && run.bottom < tabsTop(nodes), `${what}: the recent runs aren't clear of the tab bar.`);
+  const problems = textProblems(nodes);
+  assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
+}
+
+/** Scrolls until the page's title is under the status bar, and says what is drawn where the clock is. */
+async function assertStatusBarClear(look, name) {
+  const x = device.width / 2;
+  let nodes = await device.nodes();
+  const button = matching(nodes, "Download options")[0];
+  const statusBar = Math.round(button.top - 4 * device.density);
+  for (let i = 0; i < 8 && !(pageTitle(nodes)?.top < statusBar - 4 * device.density); i++) {
+    await device.swipe(x, device.height * 0.58, x, device.height * 0.48, 800);
+    await sleep(500);
+    nodes = await device.nodes();
+  }
+  const title = pageTitle(nodes);
+  assert(title && title.top < statusBar - 4 * device.density, `${name}: the page didn't scroll its title up to the status bar.`);
+  const png = await shot(`download-${look}-${name}`);
+  // Away from the clock and the icons: whatever is drawn there must be the paper alone.
+  const strip = { left: Math.round(device.width * 0.28), top: 2, width: Math.round(device.width * 0.17), height: Math.max(4, statusBar - 6) };
+  const grey = await sharp(png).extract(strip).greyscale().raw().toBuffer();
+  const mean = grey.reduce((sum, value) => sum + value, 0) / grey.length;
+  const off = grey.reduce((most, value) => Math.max(most, Math.abs(value - mean)), 0);
+  assert(off <= 4, `${name}: the title shows through behind the status bar (${off.toFixed(0)} of 255 away from the paper).`);
+}
+
+async function downloadOn(look, dark, deep) {
+  const what = `${look}, ${dark ? "dark" : "light"}, downloads on`;
+  const tag = `download-${look}-${dark ? "dark" : "light"}`;
+  await openDownload();
+  await device.waitFor(FINISHED_RUN);
+  await sleep(600);
+  const png = await shot(`${tag}-on`);
+  let nodes = await device.nodes();
+  await assertTitle(png, nodes, what);
+  assert(matching(nodes, OFF_TITLE).length === 0, `${what}: the notice says downloads are off.`);
+
+  const buttons = () => {
+    const preview = matching(nodes, "Preview files")[0];
+    const download = nodes.find((node) => (node.desc === "Download" || node.desc === "Queue") && node.y < device.height * 0.85);
+    assert(preview && download, `${what}: the Preview files and Download buttons aren't both on screen.`);
+    return { preview, download };
+  };
+  const { preview, download } = buttons();
+  const dp = device.density;
+  assert(Math.abs(preview.y - download.y) <= 4, `${what}: the buttons aren't in one row (${preview.y} and ${download.y}).`);
+  assert(preview.right <= download.left, `${what}: the buttons touch or overlap.`);
+  assert(download.width > preview.width, `${what}: Download isn't the wider button.`);
+  assert(preview.height >= 44 * dp && download.height >= 44 * dp, `${what}: a button is shorter than a thumb (${preview.height}, ${download.height} px).`);
+  assert(preview.left >= 15 * dp && download.right <= device.width - 15 * dp, `${what}: the buttons go past the page's margins.`);
+  assert(download.bottom < tabsTop(nodes) - 8 * dp, `${what}: the buttons are too close to the tab bar (${download.bottom} against ${tabsTop(nodes)}).`);
+  assert(!preview.enabled && !download.enabled, `${what}: the buttons are on with nothing entered.`);
+  const problems = textProblems(nodes);
+  assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
+
+  if (deep) {
+    await device.tapOn("Account");
+    await device.type("kitaro_cos");
+    await device.waitFor(/^New account · will create kitaro_cos\/$/, 20_000);
+    await sleep(500);
+    await shot(`${tag}-typed`);
+    nodes = await device.nodes();
+    const typed = buttons();
+    assert(typed.preview.enabled && typed.download.enabled, `${what}: the buttons stayed off with an account entered.`);
+    // Classic keeps the content below its header; only Liquid Glass lets the title scroll up to the status bar. With the keyboard up the page is taller than the screen.
+    if (look === "glass") await assertStatusBarClear(look, `${dark ? "dark" : "light"}-scrolled`);
+    if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
+    await sleep(600);
+    nodes = await device.nodes();
+    const closed = textProblems(nodes);
+    assert(closed.length === 0, `${what}, with the keyboard closed: ${closed.slice(0, 3).join("; ")}`);
+  }
+}
+
+async function downloadScreen(look) {
+  const steps = [];
+  try {
+    for (const dark of [false, true]) {
+      await device.nightMode(dark ? "yes" : "no");
+      await sleep(1000);
+      await downloadOff(look, dark);
+    }
+    steps.push("off: title clear and in full ink, one notice, no buttons, runs above the tabs");
+    await pc.allowDownloads(true);
+    for (const dark of [false, true]) {
+      await device.nightMode(dark ? "yes" : "no");
+      await sleep(1000);
+      await downloadOn(look, dark, !dark);
+    }
+    steps.push(`on: buttons in one row clear of the tab bar, typing enables them${look === "glass" ? ", the status bar stays clear when scrolled" : ""}`);
+  } finally {
+    await pc.allowDownloads(false).catch(() => {});
+    await device.nightMode("auto");
+    await openApp().catch(() => {});
+  }
+  return `${look}, light and dark; ${steps.join("; ")}`;
+}
+
 /** The month names on screen: the pill in the toolbar, and the titles in the grid. */
 function months(nodes) {
   const back = matching(nodes, "Back to Library")[0];
@@ -338,6 +527,223 @@ async function monthsAndTabBar() {
   }
   assert(months(nodes).pills.length === 0, "The month pill didn't leave at the top.");
   return `Pill went ${seen.join(" → ")}; one label, nothing pinned; tab bar shrank, held at the end and came back`;
+}
+
+/** The header's Back button: an icon called "Back to Library" in Liquid Glass, and the previous screen's name in Classic. */
+const backOf = (nodes) =>
+  nodes.find((node) => node.desc && (/^Back to (Library|History)$/.test(node.desc) || (/^(Library|History)$/.test(node.desc) && node.y < device.height * 0.2)));
+
+/** Where the stack is. A screen with a Back button is told apart by what is on it, and one without by its own contents. */
+function stackAt(nodes) {
+  const back = backOf(nodes);
+  if (!back) return matching(nodes, card("aurora")).length > 0 ? "library" : matching(nodes, /^aurora, Done$/).length > 0 ? "history" : "unknown";
+  if (back.desc.endsWith("History")) return "run";
+  return tilesOf(nodes).length > 0 ? "account" : "settings";
+}
+
+/** From inside the stack's own swipe zone but clear of the system's Back gesture at the edge. */
+const SWIPE_FROM_DP = 64;
+
+const waitForBack = () => device.until("the header's Back button", async () => backOf(await device.nodes()), 20_000, 300);
+
+async function swipeBack(look) {
+  const { width, height } = device;
+  const from = Math.round(SWIPE_FROM_DP * device.density);
+  const y = Math.round(height * 0.55);
+  const held = Boolean(await device.touchScreen());
+  const doing = [];
+  let flung = "";
+
+  const screens = [
+    {
+      name: "settings",
+      expected: "settings",
+      under: "library",
+      push: async () => {
+        await openApp();
+        await device.tapOn("Settings");
+        await waitForBack();
+      },
+    },
+    {
+      name: "run",
+      expected: "run",
+      under: "history",
+      push: async () => {
+        await openApp();
+        await device.tapOn("History");
+        await device.tapOn(/^aurora, Done$/);
+        await device.waitFor("Run options");
+      },
+    },
+    {
+      name: "album",
+      expected: "account",
+      under: "library",
+      push: async () => {
+        await openApp();
+        await device.tapOn(card("aurora"));
+        // The album is still fading in around the cover on its way to its tile.
+        await sleep(60);
+        await shot(`28-album-opening-${look}`);
+        await device.waitFor(TILE);
+      },
+    },
+  ];
+
+  for (const { name, expected, under, push } of screens) {
+    await push();
+    await sleep(1500);
+    let nodes = await device.nodes();
+    assert(stackAt(nodes) === expected, `${name}: the screen reads as ${stackAt(nodes)}, not ${expected}.`);
+    const rest = backOf(nodes).left;
+    const at = async (settle = 1300) => {
+      await sleep(settle);
+      return device.nodes();
+    };
+
+    if (held) {
+      // Short of the middle, the screen is where the finger is, and goes back to where it was when the finger lets go.
+      for (const share of [0.25, 0.45]) {
+        await device.down(from, y);
+        await device.slide(from + width * share, y);
+        await sleep(300);
+        const png = await shot(`24-swipe-${look}-${name}-${Math.round(share * 100)}`);
+        nodes = await device.nodes();
+        const moved = backOf(nodes)?.left - rest;
+        assert(Math.abs(moved - width * share) < width * 0.06, `${name}: with the finger ${Math.round(width * share)} px along, the screen was ${moved} px along.`);
+        if (share === 0.45) {
+          // The screen below shows from under it, which the paper-coloured page alone would not.
+          const strip = await sharp(png).extract({ left: 2, top: Math.round(height * 0.3), width: Math.round(width * 0.2), height: Math.round(height * 0.3) }).greyscale().raw().toBuffer();
+          assert(spread(strip) > 4 || under === "history", `${name}: nothing shows from under the screen at ${Math.round(share * 100)} %.`);
+        }
+        await device.up();
+        nodes = await at();
+        assert(stackAt(nodes) === expected, `${name}: letting go at ${Math.round(share * 100)} % left the stack on ${stackAt(nodes)}.`);
+        assert(Math.abs(backOf(nodes).left - rest) <= 3, `${name}: after letting go at ${Math.round(share * 100)} % the screen is ${backOf(nodes).left - rest} px off its place.`);
+      }
+    }
+
+    // Past the middle, or flung, it goes the rest of the way.
+    if (name === "run") {
+      // Short of the middle, but fast. adb's flick lets go with the finger still for a moment about half the time,
+      // which carries no speed, and nothing short of the middle leaves then. Any one that leaves proves the speed counts.
+      let tries = 0;
+      do {
+        await device.swipe(from, y, from + width * 0.3, y, 70);
+        nodes = await at(1000);
+      } while (stackAt(nodes) !== under && ++tries < 8);
+      flung = `; a short fast swipe leaves too (${tries + 1} ${tries === 0 ? "try" : "tries"})`;
+    } else {
+      await device.swipe(from, y, width * 0.85, y, 450);
+      nodes = await at();
+    }
+    assert(stackAt(nodes) === under, `${name}: a swipe back left the stack on ${stackAt(nodes)}, not ${under}.`);
+    assert(tabsShown(nodes).length === 4, `${name}: after the swipe the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+    if (under === "library") {
+      const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
+      assert(covers.every(Boolean), `${name}: not every album's card is back.`);
+      await assertPictures(
+        await shot(`25-after-swipe-${look}-${name}`),
+        covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })),
+      );
+    }
+    doing.push(name);
+  }
+
+  // The system's Back and the header's button take the same slide, one with no finger on it.
+  await openApp();
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1200);
+  await device.back();
+  await sleep(110);
+  await shot(`26-settings-leaving-by-back-${look}`);
+  let nodes = await device.nodes();
+  await sleep(1000);
+  nodes = await device.nodes();
+  assert(stackAt(nodes) === "library", `Back left the stack on ${stackAt(nodes)}.`);
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1200);
+  const button = backOf(await device.nodes());
+  await device.tap(button.x, button.y);
+  await sleep(1300);
+  assert(stackAt(await device.nodes()) === "library", "The header's Back button didn't leave Settings.");
+
+  const { faults } = await device.faults();
+  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+  return `${doing.join(", ")} follow the finger${held ? "" : " (no root: held drags skipped)"}, snap back short of the middle, leave past it${flung}; Back and the header's button leave too`;
+}
+
+async function swipeBackAndTouches() {
+  const { width, height } = device;
+  const from = Math.round(SWIPE_FROM_DP * device.density);
+  await openAlbum("aurora");
+  await device.drag(0.3);
+  await sleep(2000);
+  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  assert(tiles.length >= 6, "Not enough tiles to tap.");
+  const pid = await device.pid();
+
+  // The viewer's own paging, whichever way it goes, never takes the album away.
+  const file = /^\d+_\d+\.\w+$/;
+  // A video in the middle has no name in the tree, so the next file only has to be another one.
+  const current = (nodes) => nodes.filter((node) => node.desc && file.test(node.desc) && node.left < width / 2 && node.right > width / 2).map((node) => node.desc)[0];
+  await device.tap(tiles[3].x, tiles[3].y);
+  await device.waitFor("Close");
+  await sleep(1800);
+  const first = current(await device.nodes());
+  await device.swipe(width * 0.85, height / 2, width * 0.15, height / 2, 250);
+  await sleep(1200);
+  let nodes = await device.nodes();
+  const second = current(nodes);
+  assert(matching(nodes, "Close").length > 0 && stackAt(nodes) !== "library", "A swipe in the viewer left it.");
+  await shot("27-viewer-after-swipe-left");
+  assert(first && second !== first, `A swipe left in the viewer didn't move on from ${first}.`);
+  await device.swipe(from, height / 2, width * 0.85, height / 2, 250);
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(matching(nodes, "Close").length > 0, "A swipe right from the left side closed the viewer.");
+  assert(current(nodes) === first, `A swipe right from the left side didn't go back to ${first} (it shows ${current(nodes)}).`);
+  await device.tapOn("Close");
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(stackAt(nodes) === "account", `After the viewer, the stack is on ${stackAt(nodes)}.`);
+
+  // Drag to select takes sideways touches too, and also leaves the album where it is.
+  await device.tapOn("Select");
+  await device.waitFor("Select items");
+  const row = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"))[0];
+  await device.swipe(from, row.y, width * 0.9, row.y, 700);
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(matching(nodes, /selected$/).length > 0 || matching(nodes, "Select items").length > 0, "Selecting left the album.");
+  assert(tilesOf(nodes).length > 0 && matching(nodes, "Cancel").length > 0, "A drag to select from the left side took the album away.");
+  await device.tapOn("Cancel");
+  await sleep(1000);
+  assert(stackAt(await device.nodes()) === "account", "Cancel didn't come back to the album.");
+  assert((await device.pid()) === pid, "The app crashed or restarted.");
+
+  // A slider's own drag, begun inside the swipe zone, moves the slider and not the screen.
+  await openApp();
+  const again = await device.pid();
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1500);
+  const before = await slider("Blur");
+  const begin = Math.round(before.track.left + 16 * device.density);
+  assert(begin < 120 * device.density, `The slider starts at ${begin} px, outside the swipe zone, so it can't test the two together.`);
+  await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
+  await sleep(1000);
+  const after = await slider("Blur");
+  assert(stackAt(await device.nodes()) === "settings", "Dragging a slider from the left side took Settings away.");
+  assert(after.value && after.value !== before.value, `Dragging the slider from the left side left it at ${before.value}.`);
+  const reset = await device.scrollTo("Reset the glass");
+  await device.tap(reset.x, reset.y);
+  await sleep(700);
+  assert((await device.pid()) === again, "The app crashed or restarted.");
+  return "paging the viewer both ways, a drag to select and a slider's drag, from the left side, keep their screens open";
 }
 
 async function rapidOpenClose() {
@@ -517,7 +923,47 @@ async function frameTiming() {
     const fewer = await across();
     assert(fewer < more, `A spread didn't remove columns (${more} → ${fewer}).`);
     await shot("19-grid-spread");
-    columns = `; grid ${was} → ${more} → ${fewer} columns`;
+
+    // Fingers one above the other move the way a scroll does, and must still resize the grid.
+    await device.pinch(x, height / 2, 900, 300, { vertical: true });
+    await sleep(1500);
+    const upright = await across();
+    assert(upright > fewer, `A vertical pinch scrolled instead of adding columns (${fewer} → ${upright}).`);
+
+    const drawn = async (name) => {
+      await sleep(1500);
+      const shown = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+      assert(shown.length > 0, `The grid is blank ${name.replaceAll("-", " ")}.`);
+      const png = await shot(name);
+      await assertPictures(png, shown);
+      await assertOwnPictures(png, shown);
+    };
+    await device.pinch(x, height / 2, 300, 900, { vertical: true });
+    await drawn("20-after-spreading");
+    // One after another, none given time to settle.
+    for (const [from, to] of [
+      [900, 300],
+      [300, 900],
+      [900, 300],
+      [300, 900],
+    ]) {
+      await device.pinch(x, height / 2, from, to, { vertical: true, steps: 8 });
+    }
+    await drawn("21-after-quick-pinches");
+    // At the end of the list, where there is least room to put the new layout.
+    await device.pinch(x, height / 2, 900, 300);
+    await sleep(800);
+    for (let i = 0; i < 8; i++) await device.swipe(x, height * 0.8, x, height * 0.2, 80);
+    await sleep(1200);
+    await device.pinch(x, height * 0.7, 300, 900, { vertical: true });
+    await drawn("22-spread-at-the-end");
+    // The menu moves the grid the way a pinch does.
+    await device.tapOn("Filter and sort");
+    await device.tapOn("5 across");
+    await drawn("23-chosen-from-the-menu");
+    const chosen = await across();
+    assert(chosen === 5, `Choosing 5 across in the menu left ${chosen}.`);
+    columns = `; grid ${was} → ${more} → ${fewer} → ${upright} (vertical) columns, never blank or showing the wrong picture`;
   }
 
   assert((await device.pid()) === pid, "The app crashed or restarted.");
@@ -578,8 +1024,13 @@ try {
   assert(results[0].result === "PASS", "Nothing else can run without pairing.");
   await test("Online thumbnails are the PC's 480 px ones", onlineThumbnails);
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
+  await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
+  await test("Swipe back follows the finger and leaves no cover behind (Classic)", () => swipeBack("classic"));
   await test("Liquid Glass and all of its settings", liquidGlass);
+  await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
   await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
+  await test("Swipe back follows the finger and leaves no cover behind (Liquid Glass)", () => swipeBack("glass"));
+  await test("Swipe back keeps out of the viewer and drag to select (Liquid Glass)", swipeBackAndTouches);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
   await test("No crashes or ANRs", noCrashes);

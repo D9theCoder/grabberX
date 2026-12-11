@@ -12,6 +12,7 @@ import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
+import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
 import { phoneStore, wipeOfflineFiles } from "./storage";
 import {
@@ -29,6 +30,8 @@ import type { Prefs } from "./storage";
 const RETRY_MS = 15_000;
 /** The sync notices changes on the PC while the app sits open; the list is read again at most this often for it. */
 const PLAN_REFRESH_MS = 30_000;
+/** Writing the list is a stringify of megabytes on the thread that draws the app, so it waits for a quiet moment, up to this long. */
+const SAVE_LISTING_WITHIN_MS = 4000;
 
 export type Problem = { kind: "unreachable" } | { kind: "disabled" } | { kind: "error"; message: string };
 
@@ -109,8 +112,37 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const wasUnreachable = useRef(false);
   const syncRef = useRef<SyncEngine | null>(null);
   const refreshedAt = useRef(0);
+  /** The newest list still to be written, and the idle callback that will write it. */
+  const unsaved = useRef<{ listing: Listing; idle: number | null } | null>(null);
+
+  const flushListing = useCallback(() => {
+    const waiting = unsaved.current;
+    unsaved.current = null;
+    if (!waiting) return;
+    if (waiting.idle !== null) cancelIdleCallback(waiting.idle);
+    void saveListing(waiting.listing).catch((error) => console.warn("Couldn't keep the listing.", error));
+  }, []);
+
+  /** Several changes in a row are written once, with the last of them. */
+  const keepListing = useCallback(
+    (next: Listing) => {
+      const waiting = unsaved.current;
+      if (waiting) {
+        waiting.listing = next;
+        return;
+      }
+      const entry: { listing: Listing; idle: number | null } = { listing: next, idle: null };
+      entry.idle = requestIdleCallback(flushListing, { timeout: SAVE_LISTING_WITHIN_MS });
+      unsaved.current = entry;
+    },
+    [flushListing],
+  );
 
   const forget = useCallback(async (reason: string | null) => {
+    // A write still waiting would put the list back after it was deleted.
+    const waiting = unsaved.current;
+    unsaved.current = null;
+    if (waiting?.idle != null) cancelIdleCallback(waiting.idle);
     const engine = syncRef.current;
     syncRef.current = null;
     setSync(null);
@@ -128,6 +160,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       forgetEverything(),
       Image.clearDiskCache(),
       Image.clearMemoryCache(),
+      forgetPreparedMedia(),
       (async () => {
         wipeOfflineFiles();
         clearExports();
@@ -144,15 +177,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     refreshedAt.current = Date.now();
     const job = (async () => {
       try {
-        const allowed = await fetchAccess(current);
+        // Asked together, answered in the old order: a refused or unreachable access wins over whatever the list did.
+        const accessJob = fetchAccess(current);
+        const listingJob = fetchListing(current, listingRef.current);
+        // The one not being waited for yet must not end up an unhandled rejection.
+        accessJob.catch(() => {});
+        listingJob.catch(() => {});
+        const allowed = await accessJob;
         if (sessionRef.current !== current) return;
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
-        const result = await fetchListing(current, listingRef.current);
+        const result = await listingJob;
         if (sessionRef.current !== current) return;
         if (result.kind === "listing") {
           listingRef.current = result.listing;
           setListing(result.listing);
-          void saveListing(result.listing).catch((error) => console.warn("Couldn't keep the listing.", error));
+          keepListing(result.listing);
         }
         setProblem(result.kind === "disabled" ? { kind: "disabled" } : null);
         if (wasUnreachable.current) {
@@ -178,7 +217,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [forget]);
+  }, [forget, keepListing]);
 
   const startSync = useCallback(
     (current: Session, paused: boolean) => {
@@ -225,7 +264,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPrefs(savedPrefs);
       if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
       // Left over if the app was closed while unpairing.
-      else wipeOfflineFiles();
+      else {
+        wipeOfflineFiles();
+        void forgetPreparedMedia();
+      }
       setBooting(false);
       void refresh();
     })();
@@ -238,13 +280,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       syncRef.current?.setForeground(state === "active");
+      // Android may end the app once it is out of sight, so what waits to be written is written now.
+      if (state === "background") flushListing();
       if (state === "active") {
         void refresh();
         syncRef.current?.nudge();
       }
     });
     return () => subscription.remove();
-  }, [refresh]);
+  }, [refresh, flushListing]);
 
   const unreachable = problem?.kind === "unreachable";
   useEffect(() => {
@@ -323,8 +367,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const next = change(listingRef.current);
     listingRef.current = next;
     setListing(next);
-    void saveListing(next).catch(() => {});
-  }, []);
+    keepListing(next);
+  }, [keepListing]);
 
   /** Reads the list again after a change. A read already under way may have started before it. */
   const refreshAfterChange = useCallback(async () => {

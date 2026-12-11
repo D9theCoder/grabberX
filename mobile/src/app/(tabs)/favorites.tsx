@@ -9,7 +9,8 @@ import { favoritesView } from "../../core/library";
 import type { AccountView, GridRow } from "../../core/library";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../gallery/tile";
 import { useFileActions } from "../../gallery/use-file-actions";
-import { useGrid } from "../../gallery/use-grid";
+import { KEEPS_NO_PLACE, useGrid } from "../../gallery/use-grid";
+import { usePrepareTile } from "../../gallery/use-prepare-tile";
 import { Viewer } from "../../gallery/viewer";
 import { useLibrary } from "../../state/library-context";
 import { Header, LargeTitle } from "../../ui/header";
@@ -58,6 +59,7 @@ export default function FavoritesScreen() {
     if (view && file >= 0) setOpen({ view, index: file, visit: ++visits.current });
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
+  const prepareTile = usePrepareTile(view);
 
   const renderRow = useCallback(
     ({ item: row }: { item: GridRow }) =>
@@ -91,11 +93,12 @@ export default function FavoritesScreen() {
               skin={skin}
               favorite
               onPress={onPressTile}
+              onPressIn={prepareTile}
             />
           ))}
         </TileRow>
       ),
-    [view, size, skin, colors, onPressTile],
+    [view, size, skin, colors, onPressTile, prepareTile],
   );
 
   return (
@@ -110,6 +113,7 @@ export default function FavoritesScreen() {
           keyExtractor={rowKey}
           getItemType={rowType}
           drawDistance={size * 3}
+          maintainVisibleContentPosition={KEEPS_NO_PLACE}
           contentContainerStyle={{ paddingBottom: tabSpace + NOTICE_SPACE }}
           refreshControl={pullToRefresh}
           ListHeaderComponent={

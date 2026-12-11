@@ -65,6 +65,7 @@ export async function pruneThumbCache(limit: number = CACHE_LIMIT_BYTES): Promis
   for (const entry of files) {
     if (total <= limit) break;
     await rm(entry.path, { force: true });
+    forgetHot(entry.path);
     total -= entry.size;
   }
 }
@@ -122,13 +123,72 @@ interface ThumbState {
   gate: Gate;
   inFlight: Map<string, Promise<Buffer | null>>;
   writesSincePrune: number;
+  /** The thumbnails used last, by cache path, oldest first. */
+  hot: Map<string, Buffer>;
+  hotBytes: number;
+  /** Cache folders already made, so a write doesn't ask for them again. */
+  madeDirs: Set<string>;
 }
 
 const THUMB_STATE = Symbol.for("gather.thumbs");
 
 function thumbState(): ThumbState {
   const holder = globalThis as unknown as Record<symbol, ThumbState | undefined>;
-  return (holder[THUMB_STATE] ??= { gate: new Gate(3), inFlight: new Map(), writesSincePrune: 0 });
+  const state = (holder[THUMB_STATE] ??= {
+    gate: new Gate(3),
+    inFlight: new Map(),
+    writesSincePrune: 0,
+    hot: new Map(),
+    hotBytes: 0,
+    madeDirs: new Set(),
+  });
+  // A dev reload can hand back a state made before these fields existed.
+  state.hot ??= new Map();
+  state.hotBytes ??= 0;
+  state.madeDirs ??= new Set();
+  return state;
+}
+
+/** About 1,500 thumbnails of 480 px: several screens of scrolling, served without touching the disk. */
+const HOT_LIMIT_BYTES = 48 * 1024 * 1024;
+
+function forgetHot(cached: string): void {
+  const state = thumbState();
+  const bytes = state.hot.get(cached);
+  if (!bytes) return;
+  state.hot.delete(cached);
+  state.hotBytes -= bytes.length;
+}
+
+function keepHot(cached: string, bytes: Buffer): void {
+  forgetHot(cached);
+  const state = thumbState();
+  state.hot.set(cached, bytes);
+  state.hotBytes += bytes.length;
+  for (const oldest of state.hot.keys()) {
+    if (state.hotBytes <= HOT_LIMIT_BYTES) break;
+    forgetHot(oldest);
+  }
+}
+
+/**
+ * A thumbnail from memory or the disk cache, or null. The path carries the media file's size and modified time,
+ * so what is held under it can't belong to an older version of the file.
+ */
+async function readThumb(cached: string): Promise<Buffer | null> {
+  const { hot } = thumbState();
+  const held = hot.get(cached);
+  if (held) {
+    hot.delete(cached);
+    hot.set(cached, held);
+    return held;
+  }
+  const bytes = await readFile(cached).catch(() => null);
+  // A write that finished while the file was being read holds the newer bytes.
+  const written = hot.get(cached);
+  if (written) return written;
+  if (bytes) keepHot(cached, bytes);
+  return bytes;
 }
 
 /** True while the grid is asking for thumbnails; the warmer waits. */
@@ -137,11 +197,23 @@ export function thumbnailsBusy(): boolean {
 }
 
 async function store(cached: string, output: Buffer) {
-  await mkdir(thumbCacheDir(), { recursive: true });
-  const temp = `${cached}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  await writeFile(temp, output);
-  await rename(temp, cached).catch(() => rm(temp, { force: true }));
+  const dir = thumbCacheDir();
   const state = thumbState();
+  if (!state.madeDirs.has(dir)) {
+    await mkdir(dir, { recursive: true });
+    state.madeDirs.add(dir);
+  }
+  const temp = `${cached}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    await writeFile(temp, output);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    // The cache folder was deleted while the app ran.
+    await mkdir(dir, { recursive: true });
+    await writeFile(temp, output);
+  }
+  await rename(temp, cached).catch(() => rm(temp, { force: true }));
+  keepHot(cached, output);
   state.writesSincePrune += 1;
   if (state.writesSincePrune >= PRUNE_EVERY) {
     state.writesSincePrune = 0;
@@ -154,7 +226,9 @@ function cachePath(fullPath: string, size: ThumbSize, file: { size: number; mtim
 }
 
 export async function hasThumbnail(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }) {
-  return access(cachePath(fullPath, size, file)).then(
+  const cached = cachePath(fullPath, size, file);
+  if (thumbState().hot.has(cached)) return true;
+  return access(cached).then(
     () => true,
     () => false,
   );
@@ -162,7 +236,7 @@ export async function hasThumbnail(fullPath: string, size: ThumbSize, file: { si
 
 /** A cached thumbnail only, never a new one. Video posters come from a browser capture or the ffmpeg warmer. */
 export async function cachedThumbnail(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }) {
-  return readFile(cachePath(fullPath, size, file)).catch(() => null);
+  return readThumb(cachePath(fullPath, size, file));
 }
 
 /** True when sharp loaded; the warmer skips work that would be thrown away. */
@@ -178,7 +252,7 @@ export async function getThumbnail(
   priority: Priority = "now",
 ): Promise<Buffer | null> {
   const cached = cachePath(fullPath, size, file);
-  const hit = await readFile(cached).catch(() => null);
+  const hit = await readThumb(cached);
   if (hit) return hit;
 
   // Two tiles (or the grid and the warmer) asking for the same thumbnail share one decode.
@@ -187,7 +261,7 @@ export async function getThumbnail(
   if (running) return running;
   const job = state.gate
     .run(priority, async () => {
-      const again = await readFile(cached).catch(() => null);
+      const again = await readThumb(cached);
       if (again) return again;
       const sharp = await loadSharp();
       if (sharp === null) return null;

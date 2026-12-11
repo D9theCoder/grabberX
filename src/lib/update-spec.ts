@@ -58,6 +58,18 @@ export function runsForFolder(folder: string, runs: readonly Run[]): Run[] {
     .sort((a, b) => compareRunIds(a.id, b.id));
 }
 
+/** Every folder's runs, keyed by `folderKey`, so a page with many accounts goes through the history only once. */
+export function groupRunsByFolder(runs: readonly Run[]): Map<string, Run[]> {
+  const groups = new Map<string, Run[]>();
+  for (const run of runs) {
+    const key = folderKey(folderNameFor(run.spec));
+    const group = groups.get(key);
+    if (group) group.push(run);
+    else groups.set(key, [run]);
+  }
+  return groups;
+}
+
 /**
  * The layout a new run into this folder uses: the latest real run's, else what the folder on disk already
  * looks like, else by type. `Run again` and `Update` repeat a recorded spec and do not come through here.

@@ -2,10 +2,12 @@
 // timing and the log.
 import { execFile, spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+const sharp = createRequire(new URL("../../../package.json", import.meta.url))("sharp");
 export const PACKAGE = "com.grabberx.mobile";
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,7 +51,8 @@ const decode = (text) =>
 
 function parseNodes(xml) {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attributes]) => {
-    const at = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
+    // A value holding a double quote is written between single quotes.
+    const at = Object.fromEntries([...attributes.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map(([, key, double, single]) => [key, decode(double ?? single)]));
     const [left, top, right, bottom] = at.bounds.match(/-?\d+/g).map(Number);
     return {
       text: at.text,
@@ -98,17 +101,27 @@ export class Device {
       await this.adb("root").catch(() => {});
       await this.adb("wait-for-device");
     }
-    await this.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true");
-    // Animations are what is being tested, whatever the device was left at.
-    for (const scale of ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]) {
-      await this.shell(`settings put global ${scale} 1`);
-    }
-    const [width, height] = (await this.shell("wm size")).match(/(\d+)x(\d+)/).slice(1).map(Number);
+    // Wake, enable animations, and read screen geometry in one adb shell round-trip.
+    const info = await this.shell(
+      "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; " +
+        "settings put global window_animation_scale 1; " +
+        "settings put global transition_animation_scale 1; " +
+        "settings put global animator_duration_scale 1; " +
+        "wm size; wm density",
+    );
+    const [width, height] = info.match(/(\d+)x(\d+)/).slice(1).map(Number);
     this.width = width;
     this.height = height;
+    // A size set by hand wins over the screen's own; both are lines of the answer.
+    this.density = Number(info.match(/density: (\d+)/g).at(-1).match(/\d+/)[0]) / 160;
   }
 
-  async until(what, check, timeout = 20_000, every = 500) {
+  /** Dark or light for the whole phone, as its settings would: "yes", "no", or "auto" to go back to what it was. */
+  nightMode(mode) {
+    return this.shell(`cmd uimode night ${mode}`);
+  }
+
+  async until(what, check, timeout = 20_000, every = 250) {
     const end = Date.now() + timeout;
     for (;;) {
       const result = await check().catch(() => false);
@@ -121,26 +134,30 @@ export class Device {
   /** Everything on screen. uiautomator gives up while something keeps moving, so it is asked again. */
   async nodes() {
     let last = "";
-    for (let attempt = 0; attempt < 6; attempt++) {
-      last = await this.shell("uiautomator dump /sdcard/gx-ui.xml 2>&1").catch((error) => error.message);
-      if (last.includes("dumped to")) return parseNodes(await this.adb("exec-out", "cat", "/sdcard/gx-ui.xml"));
-      await sleep(700);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      // Dump and read back in a single adb invocation (half the process spawns vs dump + cat).
+      last = await this.adb("exec-out", "sh -c 'rm -f /sdcard/gx-ui.xml && uiautomator dump /sdcard/gx-ui.xml >/dev/null 2>&1 && cat /sdcard/gx-ui.xml'").catch(
+        (error) => error.message,
+      );
+      const xmlStart = last.indexOf("<hierarchy");
+      if (xmlStart !== -1 && last.includes("</hierarchy>")) return parseNodes(last.slice(xmlStart));
+      await sleep(250);
     }
-    throw new Error(`The screen couldn't be read: ${last.trim()}`);
+    throw new Error(`The screen couldn't be read: ${last.trim().slice(0, 200)}`);
   }
 
-  /** The first node matching `wanted`, once there is one. */
-  async waitFor(wanted, timeout = 20_000) {
+  async #waitForNodes(wanted, timeout = 20_000) {
     let seen = [];
     try {
       return await this.until(
         String(wanted),
         async () => {
           seen = await this.nodes();
-          return matching(seen, wanted)[0];
+          const hit = matching(seen, wanted)[0];
+          return hit ? { hit, nodes: seen } : false;
         },
         timeout,
-        300,
+        150,
       );
     } catch (error) {
       const on = [...new Set(seen.map((node) => node.desc || node.text).filter(Boolean))].slice(0, 25).join(" | ");
@@ -148,10 +165,16 @@ export class Device {
     }
   }
 
+  /** The first node matching `wanted`, once there is one. */
+  async waitFor(wanted, timeout = 20_000) {
+    return (await this.#waitForNodes(wanted, timeout)).hit;
+  }
+
   /** Taps the node matching `wanted`; of several, the lowest, which for a tab's name is the tab. */
   async tapOn(wanted, timeout) {
-    await this.waitFor(wanted, timeout);
-    const node = matching(await this.nodes(), wanted).sort((a, b) => b.y - a.y)[0];
+    // Reuse the nodes waitFor already fetched instead of running uiautomator a second time.
+    const { nodes } = await this.#waitForNodes(wanted, timeout);
+    const node = matching(nodes, wanted).sort((a, b) => b.y - a.y)[0];
     await this.tap(node.x, node.y);
     return node;
   }
@@ -172,7 +195,7 @@ export class Device {
     const to = Math.round(this.height * (0.5 - share / 2));
     const x = Math.round(this.width * 0.5);
     await this.swipe(x, from, x, to, ms);
-    await sleep(500);
+    await sleep(250);
   }
 
   tap(x, y) {
@@ -192,7 +215,28 @@ export class Device {
   }
 
   async screenshot(file) {
-    const png = (await run(ADB, ["-s", this.serial, "exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 })).stdout;
+    // Raw screencap + host-side libvips PNG encoding is ~10-40x faster than emulator CPU zlib compression.
+    let png = null;
+    try {
+      const raw = (await run(ADB, ["-s", this.serial, "exec-out", "screencap"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 })).stdout;
+      if (raw.length >= 16) {
+        const w = raw.readUInt32LE(0);
+        const h = raw.readUInt32LE(4);
+        const fmt = raw.readUInt32LE(8);
+        const bodyBytes = w * h * 4;
+        const header = raw.length - bodyBytes;
+        if ((fmt === 1 || fmt === 2) && (header === 12 || header === 16) && w > 0 && h > 0) {
+          png = await sharp(raw.subarray(header), { raw: { width: w, height: h, channels: 4 } })
+            .png({ compressionLevel: 1 })
+            .toBuffer();
+        }
+      }
+    } catch {
+      png = null;
+    }
+    if (!png) {
+      png = (await run(ADB, ["-s", this.serial, "exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 })).stdout;
+    }
     if (file) await writeFile(file, png);
     return png;
   }
@@ -202,8 +246,7 @@ export class Device {
   }
 
   async relaunch() {
-    await this.shell(`am force-stop ${PACKAGE}`);
-    await this.launch();
+    await this.shell(`am force-stop ${PACKAGE} && am start -W -n ${PACKAGE}/.MainActivity`);
   }
 
   async pid() {
@@ -275,26 +318,76 @@ export class Device {
     return this.touch;
   }
 
-  /** Two fingers side by side around (x, y), moving from `from` pixels apart to `to`. False without root. */
-  async pinch(x, y, from, to, steps = 16) {
+  /**
+   * Two fingers around (x, y), side by side or one above the other, moving from `from` pixels apart to `to`. False
+   * without root.
+   */
+  async pinch(x, y, from, to, { vertical = false, steps = 16 } = {}) {
     const screen = await this.touchScreen();
     if (!screen) return false;
     const send = (type, code, value) => `sendevent ${screen.path} ${type} ${code} ${value}`;
     const [EV_SYN, EV_KEY, EV_ABS, BTN_TOUCH, SLOT, ID, POSITION_X, POSITION_Y, PRESSURE] = [0, 1, 3, 330, 47, 57, 53, 54, 58];
-    const finger = (slot, atX) => [
+    const finger = (slot, from) => [
       send(EV_ABS, SLOT, slot),
-      send(EV_ABS, POSITION_X, Math.round((atX / this.width) * screen.maxX)),
-      send(EV_ABS, POSITION_Y, Math.round((y / this.height) * screen.maxY)),
+      send(EV_ABS, POSITION_X, Math.round(((vertical ? x : x + from) / this.width) * screen.maxX)),
+      send(EV_ABS, POSITION_Y, Math.round(((vertical ? y + from : y) / this.height) * screen.maxY)),
       send(EV_ABS, PRESSURE, 50),
     ];
     const lines = [send(EV_ABS, SLOT, 0), send(EV_ABS, ID, 101), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, 102), send(EV_KEY, BTN_TOUCH, 1)];
     for (let step = 0; step <= steps; step++) {
       const apart = from + ((to - from) * step) / steps;
-      lines.push(...finger(0, x - apart / 2), ...finger(1, x + apart / 2), send(EV_SYN, 0, 0), "sleep 0.016");
+      lines.push(...finger(0, -apart / 2), ...finger(1, apart / 2), send(EV_SYN, 0, 0), "sleep 0.016");
     }
     lines.push(send(EV_ABS, SLOT, 0), send(EV_ABS, ID, -1), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, -1), send(EV_KEY, BTN_TOUCH, 0), send(EV_SYN, 0, 0));
     await this.shell(lines.join("; "));
     return true;
+  }
+
+  /**
+   * One finger that stays on the screen between calls, so the screen can be looked at while it is being dragged.
+   * `down` is false without root.
+   */
+  async down(x, y) {
+    const screen = await this.touchScreen();
+    if (!screen) return false;
+    this.finger = { x, y };
+    await this.shell([...this.#fingerAt(screen, x, y, { first: true }), this.#send(screen, 1, 330, 1), this.#send(screen, 0, 0, 0)].join("; "));
+    return true;
+  }
+
+  /** Moves the finger that is down to (x, y) in `steps` frames. */
+  async slide(x, y, { steps = 20 } = {}) {
+    const screen = await this.touchScreen();
+    const lines = [];
+    for (let step = 1; step <= steps; step++) {
+      const at = (from, to) => from + ((to - from) * step) / steps;
+      lines.push(...this.#fingerAt(screen, at(this.finger.x, x), at(this.finger.y, y)), this.#send(screen, 0, 0, 0), "sleep 0.016");
+    }
+    this.finger = { x, y };
+    await this.shell(lines.join("; "));
+  }
+
+  /** Lifts the finger, after `rest` seconds with it still, so that it leaves with no speed. */
+  async up(rest = 0.2) {
+    const screen = await this.touchScreen();
+    await this.shell(
+      [`sleep ${rest}`, this.#send(screen, 3, 47, 0), this.#send(screen, 3, 57, -1), this.#send(screen, 1, 330, 0), this.#send(screen, 0, 0, 0)].join("; "),
+    );
+  }
+
+  #send(screen, type, code, value) {
+    return `sendevent ${screen.path} ${type} ${code} ${value}`;
+  }
+
+  #fingerAt(screen, x, y, { first = false } = {}) {
+    const [EV_ABS, SLOT, ID, POSITION_X, POSITION_Y, PRESSURE] = [3, 47, 57, 53, 54, 58];
+    return [
+      this.#send(screen, EV_ABS, SLOT, 0),
+      ...(first ? [this.#send(screen, EV_ABS, ID, 101)] : []),
+      this.#send(screen, EV_ABS, POSITION_X, Math.round((x / this.width) * screen.maxX)),
+      this.#send(screen, EV_ABS, POSITION_Y, Math.round((y / this.height) * screen.maxY)),
+      this.#send(screen, EV_ABS, PRESSURE, 50),
+    ];
   }
 
   async clearLog() {

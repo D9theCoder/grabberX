@@ -642,12 +642,13 @@ styles a shared component for it.
   and the same hint (read from `GET /m/api/downloads/hint`; the hint does not link to the run), then Media, Posted
   and **Options** (the same rows as §5.5). The header's ⋯ menu has **Clear the form**. Pasting an X post link adds
   an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run)
-  sit side by side in a bar above the tabs. One two-line place is kept under them for the reason they are disabled,
-  the PC's error, or what was queued, so the buttons never move. Below the
+  sit side by side directly under the form, in the page and not in a bar over it, so nothing is drawn on the floating
+  tab bar. What was queued or what the PC answered floats above the tab bar for a few seconds, like every other
+  action's answer; a folder name that isn't allowed is named under the buttons. Below the
   form, **Running now** (or **Recent runs**) lists the active runs and the latest finished ones with status, counters and
   progress; each row opens the run, and **See all** opens History. There is no terminal command: the phone never sees
-  PC paths. When **Can start downloads** is off for this phone, the line under the title says so and the bar's reason
-  names the switch to turn on in PC Settings.
+  PC paths. When **Can start downloads** is off for this phone, one notice takes the form's place, says so once and
+  names the switch to turn on in PC Settings → Phones. There are no buttons to disable; the recent runs stay below it.
   `?site=&account=` prefill the form (used by the share page's **More options**).
 - **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, grouped by day as on the desktop, as
   rows with the account, status and counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A
@@ -659,7 +660,8 @@ styles a shared component for it.
   under the title says the phone can only view them. A last group lists this phone's switches. The
   gallery-dl path, the media folder, the folder layout, closing to the tray, pairing and the switches stay on the PC.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
-  Settings → Phones on the PC; it is never hidden.
+  Settings → Phones on the PC; it is never hidden. The exception is the Download tab, whose whole form is the action:
+  there one notice names the switch instead of a form with two dead buttons.
 - **Share target (`/m/share`).** Installed PWA share target (`share_target` in `manifest.ts`, GET `title`/`text`/`url`).
   Takes the best link in `url`, `text` or `title` (an X post first, then any supported site, then any web link). An X post
   offers **Download this post** and **Download all media from @handle**; another site's link with a readable profile offers

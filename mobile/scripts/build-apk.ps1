@@ -1,10 +1,16 @@
 # Builds the installable Android app on this PC, into mobile\dist\grabberX.apk. See ../README.md.
+# Reuses node_modules and the generated android/ project when dependencies and native config haven't changed,
+# so JS/TS and Kotlin-only rebuilds skip npm ci and cold NDK/C++ compiles. Pass -Clean for a fresh prebuild.
+param(
+  [switch]$Clean
+)
 $ErrorActionPreference = "Stop"
 
 # 64-bit ARM is what Android phones use; building the other three would take four times as long. An emulator on a PC
 # needs x86_64, which gets a file of its own so it can't be mistaken for the phone's.
 $abi = if ($env:GRABBERX_APK_ABI) { $env:GRABBERX_APK_ABI } else { "arm64-v8a" }
 $apk = if ($abi -eq "arm64-v8a") { "grabberX.apk" } else { "grabberX-$abi.apk" }
+$forceClean = $Clean.IsPresent -or ($env:CI -eq "true")
 
 $mobile = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $mobile
@@ -23,6 +29,22 @@ function Invoke-Step([string]$name, [scriptblock]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$name failed." }
 }
 
+function Get-InputsHash([string[]]$paths) {
+  $lines = foreach ($p in $paths | Sort-Object -Unique) {
+    if (Test-Path $p -PathType Leaf) {
+      "$p=" + (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash
+    }
+  }
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    return ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "")
+  }
+  finally {
+    $sha.Dispose()
+  }
+}
+
 Write-Host "== Copying the app to $work"
 foreach ($dir in "mobile\src", "mobile\assets", "mobile\modules", "src\lib", "src\components\gallery") {
   robocopy "$repo\$dir" "$work\$dir" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -36,13 +58,49 @@ Copy-Item "$repo\package.json" "$work\package.json" -Force
 
 Push-Location "$work\mobile"
 try {
-  Invoke-Step "Installing packages" { npm ci --no-audit --no-fund }
-  Invoke-Step "Generating the Android project" { npx expo prebuild --platform android --clean --no-install }
+  $lockHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$work\mobile\package-lock.json").Hash
+  $lockStamp = "$work\mobile\.lock.sha256"
+  $needInstall = $forceClean -or -not (Test-Path "$work\mobile\node_modules") -or -not (Test-Path $lockStamp) -or ((Get-Content $lockStamp -Raw).Trim() -ne $lockHash)
+  if ($needInstall) {
+    Invoke-Step "Installing packages" { npm ci --no-audit --no-fund }
+    Set-Content -LiteralPath $lockStamp -Value $lockHash -NoNewline
+  } else {
+    Write-Host "== Packages unchanged (skipping npm ci)"
+  }
+
+  $prebuildInputs = @(
+    "$work\mobile\app.json",
+    "$work\mobile\app.config.js",
+    "$work\mobile\metro.config.js",
+    "$work\mobile\package.json",
+    "$work\mobile\package-lock.json",
+    "$work\package.json"
+  )
+  if (Test-Path "$work\mobile\assets") {
+    $prebuildInputs += (Get-ChildItem "$work\mobile\assets" -Recurse -File | ForEach-Object { $_.FullName })
+  }
+  if (Test-Path "$work\mobile\modules") {
+    $prebuildInputs += (Get-ChildItem "$work\mobile\modules" -Recurse -File -Include "expo-module.config.json", "build.gradle", "AndroidManifest.xml" | ForEach-Object { $_.FullName })
+  }
+  $prebuildHash = Get-InputsHash $prebuildInputs
+  $prebuildStamp = "$work\mobile\.prebuild.sha256"
+  $gradleFile = "$work\mobile\android\app\build.gradle"
+  $needPrebuild = $forceClean -or -not (Test-Path $gradleFile) -or -not (Test-Path $prebuildStamp) -or ((Get-Content $prebuildStamp -Raw).Trim() -ne $prebuildHash)
+
+  if ($needPrebuild) {
+    Invoke-Step "Generating the Android project" { npx expo prebuild --platform android --clean --no-install }
+    # The Android tools let object file paths reach 1024 characters, but their ninja stops at Windows' 260.
+    # 250 makes CMake shorten the long names with a hash.
+    Add-Content $gradleFile 'android { defaultConfig { externalNativeBuild { cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=250" } } } }'
+    Set-Content -LiteralPath $prebuildStamp -Value $prebuildHash -NoNewline
+  } else {
+    Write-Host "== Android project unchanged (skipping expo prebuild --clean)"
+  }
+
   Set-Location android
-  # The Android tools let object file paths reach 1024 characters, but their ninja stops at Windows' 260.
-  # 250 makes CMake shorten the long names with a hash.
-  Add-Content app\build.gradle 'android { defaultConfig { externalNativeBuild { cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=250" } } } }'
-  Invoke-Step "Building the APK" { .\gradlew.bat assembleRelease "-PreactNativeArchitectures=$abi" --console=plain }
+  $gradleArgs = @("assembleRelease", "-PreactNativeArchitectures=$abi", "--parallel", "--build-cache", "--console=plain")
+  if ($env:CI -eq "true") { $gradleArgs += "--no-daemon" }
+  Invoke-Step "Building the APK" { .\gradlew.bat @gradleArgs }
 }
 finally {
   Pop-Location

@@ -16,16 +16,20 @@ import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
+import { GridMorph } from "../../../../gallery/grid-morph";
 import { AccountMenu } from "../../../../gallery/menus";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
-import { useGrid } from "../../../../gallery/use-grid";
+import { KEEPS_NO_PLACE, useGrid } from "../../../../gallery/use-grid";
+import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAct, usePc } from "../../../../state/use-pc";
+import { useSwipeBack } from "../../../../ui/apple-stack";
+import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
@@ -42,6 +46,8 @@ import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
 
 const NOTHING: ReadonlySet<string> = new Set();
+
+type MonthRow = Extract<GridRow, { type: "month" }>;
 
 const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;
@@ -159,7 +165,10 @@ export default function AccountScreen() {
     },
   });
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
-  useAlbumFlight(name, view, grid, useNavigation());
+  const navigation = useNavigation<StackNavigation>();
+  const slid = useAlbumFlight(name, view, grid, navigation);
+  // The viewer pages sideways and the grid drags to select, and neither may pull the album away with it.
+  useSwipeBack(slid && !selecting && open === null);
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});
@@ -174,19 +183,26 @@ export default function AccountScreen() {
     if (file >= 0) setOpen({ view, index: file, visit: ++visits.current, generation: 0 });
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
+  const prepareTile = usePrepareTile(view);
 
+  const renderMonth = useCallback(
+    (row: MonthRow) => (
+      <SectionBar style={styles.month}>
+        <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
+          {row.title}
+        </Text>
+        <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+          {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
+        </Text>
+      </SectionBar>
+    ),
+    [colors],
+  );
   // The list redraws its rows when this changes, so it lists everything a row draws besides its own data.
   const renderRow = useCallback(
     ({ item: row }: { item: GridRow }) =>
       row.type === "month" ? (
-        <SectionBar style={styles.month}>
-          <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
-            {row.title}
-          </Text>
-          <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-            {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
-          </Text>
-        </SectionBar>
+        renderMonth(row)
       ) : (
         <TileRow>
           {row.tiles.map(({ tile, index }, column) => {
@@ -205,12 +221,13 @@ export default function AccountScreen() {
                 selected={selecting && tileIds(tile).every((id) => selected.has(id))}
                 holding={holding === index}
                 onPress={onPressTile}
+                onPressIn={selecting ? undefined : prepareTile}
               />
             );
           })}
         </TileRow>
       ),
-    [view, size, skin, favorites, selecting, selected, holding, colors, onPressTile],
+    [view, size, skin, favorites, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
   );
 
   const closeViewer = useCallback(() => setOpen(null), []);
@@ -358,32 +375,46 @@ export default function AccountScreen() {
         <GestureDetector gesture={gesture}>
           <View {...grid.containerProps} style={styles.grid}>
             <Animated.View style={[styles.fill, grid.pinchStyle]}>
-            <FlashList
-              ref={grid.list}
-              data={grid.rows}
-              scrollEnabled={!select.dragging && !grid.pinching}
-              keyExtractor={rowKey}
-              getItemType={rowType}
-              // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
-              stickyHeaderIndices={glass ? undefined : grid.sticky}
-              drawDistance={size * 3}
-              onScroll={onScroll}
-              scrollEventThrottle={16}
-              contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
-              refreshControl={pullToRefresh}
-              ListHeaderComponent={
-                <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
-                  <LargeTitle title={name} subtitle={subtitle} />
-                </View>
-              }
-              ListEmptyComponent={
-                <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
-                  {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
-                </Text>
-              }
-              renderItem={renderRow}
-            />
+              <FlashList
+                key={grid.listKey}
+                ref={grid.list}
+                {...grid.startAt}
+                data={grid.rows}
+                scrollEnabled={!select.dragging && !grid.pinching}
+                keyExtractor={rowKey}
+                getItemType={rowType}
+                // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
+                stickyHeaderIndices={glass ? undefined : grid.sticky}
+                drawDistance={size * 3}
+                maintainVisibleContentPosition={KEEPS_NO_PLACE}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
+                contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
+                refreshControl={pullToRefresh}
+                ListHeaderComponent={
+                  <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
+                    <LargeTitle title={name} subtitle={subtitle} />
+                  </View>
+                }
+                ListEmptyComponent={
+                  <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
+                    {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
+                  </Text>
+                }
+                renderItem={renderRow}
+              />
             </Animated.View>
+            {grid.morph ? (
+              <GridMorph
+                morph={grid.morph}
+                renderMonth={renderMonth}
+                header={
+                  <View style={{ paddingTop: top }}>
+                    <LargeTitle title={name} subtitle={subtitle} />
+                  </View>
+                }
+              />
+            ) : null}
           </View>
         </GestureDetector>
       </Screen>
@@ -395,7 +426,7 @@ export default function AccountScreen() {
         columns={columns}
         onFilter={setFilter}
         onSort={setSort}
-        onColumns={setColumns}
+        onColumns={grid.choose}
         access={access}
         away={pc.away}
         busy={pc.busy !== null}

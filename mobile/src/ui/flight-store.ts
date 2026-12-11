@@ -2,12 +2,13 @@
  * The pictures in the air and the places they have left. Apart from the views that draw them, so it can be tested
  * without a phone.
  */
-import type { ImageSource } from "expo-image";
+import type { ImageRef, ImageSource } from "expo-image";
 import type { Rect } from "@/lib/motion-core";
 import type { SPRING } from "./motion";
 
 export interface FlightSpec {
-  source: ImageSource | string;
+  /** A picture already decoded flies as itself. */
+  source: ImageSource | ImageRef | string;
   /** Shown while `source` loads, e.g. the thumbnail already on screen. */
   placeholder?: ImageSource | string;
   /** Both in window coordinates. */
@@ -76,6 +77,27 @@ export function fly(spec: FlightSpec): Flight {
       landed();
     },
   };
+}
+
+// A flight into a grid ends where its tile was when it set off, so a grid that moves underneath it has to end it.
+const landings = new Set<() => void>();
+
+/** Calls `abort`, once, if the grid is touched or scrolled before the returned function is called. */
+export function whileLanding(abort: () => void): () => void {
+  landings.add(abort);
+  return () => {
+    landings.delete(abort);
+  };
+}
+
+export const hasLandings = () => landings.size > 0;
+
+/** The grid is in use again: whatever was on its way into it is put in its place at once. */
+export function interruptLandings() {
+  if (landings.size === 0) return;
+  const waiting = [...landings];
+  landings.clear();
+  for (const abort of waiting) abort();
 }
 
 // A tile or cover leaves a gap while anyone holds its picture. Each holder has its own token, so one that lets go

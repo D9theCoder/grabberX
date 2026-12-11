@@ -88,7 +88,7 @@ Tailscale it is.
 
 ```powershell
 npm run typecheck
-npm test                              # the offline plan and sync engine, flying pictures, zoom geometry
+npm test                              # offline plan and sync, flying pictures, zoom and grid pinch geometry, preloading
 npm run bench                         # times the per-frame code in Node; no phone needed
 npm run test:e2e                      # the installed app on an emulator; about 10 minutes
 npx expo-doctor
@@ -100,15 +100,17 @@ Unit tests are only for what is hard to reach from the screen. Everything else i
 ### `npm run bench`
 
 Fails if something that runs on every frame, scroll event or tap takes longer than its budget: which tiles wake when a
-picture leaves the grid, the transforms of a flying picture, the scroll and pinch handlers, and grouping a 2,000-file
-album. It needs Node 22.15 or later and nothing else.
+picture leaves the grid, the transforms of a flying picture, the scroll and pinch handlers, grouping a 2,000-file
+album, and opening one account or the Library tab in a 10,000-file, 40-account library (it must cost what that account
+does, not what the library does). It needs Node 22.15 or later and nothing else.
 
 ### `npm run test:e2e`
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
-drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the month label and
-tab bar while scrolling, ten quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and
-gestures. Screenshots, the phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
+drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
+in both looks and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
+quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
+phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
 
 It needs, once:
 
@@ -126,6 +128,7 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_SERIAL` | Which adb device to use. |
 | `E2E_APK` | Which APK to install instead of `dist\grabberX-x86_64.apk`. |
 | `E2E_WINDOW` | Set it to see the emulator's window. |
+| `E2E_ONLY` | Comma-separated pieces of test names (`swipe back,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout
 
@@ -133,7 +136,8 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
   `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
 - `src/core/`: pure code: what the app asks the PC (`api`), the library
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
-  selection, and the rules of the Download form, runs and settings.
+  selection, where everything in a grid is at each column count (`grid-geometry`), the preloader and video player pool
+  (`media-ready` in `src/state/` fills them), and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
   action bar, sheets, grouped rows and buttons, and the shared movement (`motion`, `flight`, `portal`). A different
   look changes these, not the screens' logic.
@@ -141,6 +145,20 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
   thread.
 - `src/state/`: what is kept on the phone (session in secure storage, the last listing, preferences, offline files),
   saving to the gallery, and the hooks that read from and act on the PC.
+
+Screens in the Library and History tabs are pushed and popped by the JavaScript stack (`expo-router/js-stack`), set up in
+`src/ui/apple-stack.ts` to move as iOS's navigation controller does: the screen follows the finger, the one under it
+slides back a third of the width behind a dim and a soft edge, and everything settles on the iOS spring. A swipe starts
+anywhere in the left 120 dp, because Android keeps the first ~24 dp for its own Back gesture; that and the header's
+Back button take the same slide with no finger on it. A screen whose own sideways touches would fight it turns the
+swipe off with `useSwipeBack` (the album while a photo is open or items are being selected). An album opened from its
+card fades in around the cover flying into its tile (`use-album-flight.ts`), then hands over to the slide; going back is
+always the slide, so no cover flies back.
+
+The launch screen is the app's "g" on the paper colour of each theme (`expo-splash-screen` in `app.json`, drawn from
+`assets/splash-icon.png` and `splash-icon-dark.png`, the foreground of the launcher icon recoloured). `src/app/_layout.tsx`
+keeps it up until the first screen has been laid out and two frames have followed, so Android never shows its own
+unstyled window between the launch screen and the app.
 
 Grouping, sorting, file name parsing, the API types, the icons' drawings (`@/lib/icon-paths`) and the springs and
 durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@/components/gallery/...`), not copied.

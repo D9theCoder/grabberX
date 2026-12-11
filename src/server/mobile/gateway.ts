@@ -1,5 +1,5 @@
 import "server-only";
-import { createServer as createHttpServer, request as httpRequest } from "node:http";
+import { Agent, createServer as createHttpServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createServer as createNetServer } from "node:net";
@@ -213,6 +213,8 @@ export interface GatewayHooks {
   onOfflinePlan?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineThumb?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineFile?(req: IncomingMessage, res: ServerResponse): void;
+  /** Handles `GET`/`HEAD /api/media` without going through the app. Absent, the request is passed on to it. */
+  onMedia?(req: IncomingMessage, res: ServerResponse): void;
   /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
   caCertDer?: Buffer;
 }
@@ -223,6 +225,10 @@ export interface GatewayOptions extends GatewayHooks {
 }
 
 const MAX_POST_BYTES = 1024 * 1024;
+
+// Loopback connections to the app are reused. An idle one is dropped before the app's own 5 s limit, so a
+// request never lands on a socket that is being closed.
+const upstreamAgent = new Agent({ keepAlive: true, maxSockets: 64, timeout: 4000 });
 
 function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number): void {
   if (req.method === "POST" && Number(req.headers["content-length"] ?? 0) > MAX_POST_BYTES) {
@@ -235,6 +241,7 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number):
       method: req.method,
       path: req.url,
       headers: upstreamHeaders(req, upstreamPort),
+      agent: upstreamAgent,
     },
     (upstreamRes) => {
       const headers: Record<string, string | string[]> = {};
@@ -348,6 +355,8 @@ export function createGatewayHandler(options: GatewayOptions) {
       case "session":
         if (req.method === "POST" && !isSameOriginPost(req.headers)) return reply(res, 403, `${WRONG_ORIGIN}\n`);
         if (!authorized(req)) return reply(res, 401, `${NOT_PAIRED}\n`);
+        // The one POST here is the zip, which the app builds; every read is a media file.
+        if (req.method !== "POST" && options.onMedia) return options.onMedia(req, res);
         return proxy(req, res, options.upstreamPort);
       default: {
         const handler = options[SESSION_HOOKS[route]];

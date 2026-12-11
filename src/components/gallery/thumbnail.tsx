@@ -4,6 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@/components/gallery/sections";
+import { mediaUrl } from "@/lib/media-url";
 import { formatDuration } from "@/lib/post-info";
 import { useJustOn } from "@/components/gallery/use-just-on";
 import type { MediaFile } from "@/lib/media-types";
@@ -41,13 +42,7 @@ export function versionOf(file: Pick<MediaFile, "size" | "mtimeMs">): string {
   return `${file.size.toString(16)}-${Math.floor(file.mtimeMs).toString(16)}`;
 }
 
-export function mediaUrl(account: string, path: string, name: string, thumb?: 240 | 480, version?: string): string {
-  const relative = path === "" ? name : `${path}/${name}`;
-  const params = new URLSearchParams({ account, path: relative });
-  if (thumb) params.set("thumb", String(thumb));
-  if (version) params.set("v", version);
-  return `/api/media?${params.toString()}`;
-}
+export { mediaUrl };
 
 /** The file itself under a URL the browser may keep, so a preloaded picture is shown without asking again. */
 export function viewUrl(account: string, item: Pick<GalleryItem, "path" | "size" | "mtimeMs">): string {

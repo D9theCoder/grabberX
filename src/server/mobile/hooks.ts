@@ -1,6 +1,8 @@
 import "server-only";
 import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { pipeline, Readable } from "node:stream";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import {
   isSameOriginPost,
   peerOf,
@@ -47,6 +49,7 @@ import { parseXPostUrl } from "@/lib/x-url";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
 import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
+import { mediaAnswer } from "@/server/media-response";
 import { getOfflineEngine } from "@/server/offline/engine";
 import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
 import { getOfflineSettings } from "@/server/offline/settings";
@@ -871,6 +874,46 @@ async function onOfflineFile(req: IncomingMessage, res: ServerResponse): Promise
     console.error("grabberX: could not serve an offline copy.", error);
     json(res, 500, { ok: false, error: "That offline copy couldn't be built." });
   }
+}
+
+async function sendMedia(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { searchParams } = new URL(req.url ?? "/api/media", "http://127.0.0.1");
+  const { status, headers, body } = await mediaAnswer(searchParams, {
+    range: req.headers.range ?? null,
+    ifNoneMatch: req.headers["if-none-match"] ?? null,
+  });
+  // A phone scrolling past a tile hangs up before the file is found.
+  const gone = res.destroyed;
+  const sendsBody = !gone && req.method !== "HEAD";
+  if (body?.kind === "stream" && !sendsBody) void body.stream.cancel().catch(() => {});
+  if (gone) return;
+  res.writeHead(status, { ...headers, ...securityHeaders() });
+  if (!sendsBody || body === null) {
+    res.end();
+    return;
+  }
+  if (body.kind === "bytes") {
+    res.end(body.bytes);
+    return;
+  }
+  const source =
+    body.kind === "file"
+      ? createReadStream(body.path, { start: body.start, end: body.end })
+      : Readable.fromWeb(body.stream as WebReadableStream<Uint8Array>);
+  // `pipeline` closes the file when the phone goes away mid-video, and cuts the answer short if reading fails.
+  pipeline(source, res, () => {});
+}
+
+/**
+ * `GET`/`HEAD /api/media`, answered by the gateway itself. Passing every thumbnail, photo and video chunk on to
+ * the app cost a second HTTP request each. The gateway has already checked the session.
+ */
+export function serveMobileMedia(req: IncomingMessage, res: ServerResponse): void {
+  void sendMedia(req, res).catch((error: unknown) => {
+    console.error("grabberX: could not send a media file to a phone.", error);
+    if (res.headersSent) res.destroy();
+    else json(res, 500, { ok: false, error: "That file couldn't be read." });
+  });
 }
 
 export function createMobileHooks(): GatewayHooks {

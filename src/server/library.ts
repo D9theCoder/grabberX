@@ -15,11 +15,14 @@ import { renameAccountState } from "@/server/gallery-state";
 import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
 import { getDriveEngine } from "@/server/drive/engine";
 import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settings";
+import { isSettled } from "@/server/fs-stamp";
+import { invalidateMediaPathCache } from "@/server/media";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { getSettings, listRuns, renameFolderInRuns, saveSettings } from "@/server/store";
+import { folderChanges } from "@/server/warm-signal";
 
 const STATS_CACHE_MAX = 64;
 const STAT_BATCH = 64;
@@ -145,15 +148,73 @@ async function accountStats(folder: string, dir: string): Promise<AccountStats> 
   return stats;
 }
 
+interface AccountListCache {
+  root: { path: string; mtimeMs: number; names: string[] } | null;
+  /** Keyed by account folder path. Working out a layout lists `Image/`, which can hold thousands of files. */
+  layouts: Map<string, { mtimeMs: number; imageMtimeMs: number; layout: DetectedLayout }>;
+  subscribed: boolean;
+}
+
+const ACCOUNT_LIST = Symbol.for("gather.library.accounts");
+const LAYOUTS_CACHE_MAX = 512;
+
+function forgetAccountList(): void {
+  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
+  const cache = holder[ACCOUNT_LIST];
+  if (cache) {
+    cache.root = null;
+    cache.layouts.clear();
+  }
+  invalidateMediaPathCache();
+}
+
+function accountList(): AccountListCache {
+  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
+  const cache = (holder[ACCOUNT_LIST] ??= { root: null, layouts: new Map(), subscribed: false });
+  if (!cache.subscribed) {
+    cache.subscribed = true;
+    folderChanges.on("changed", forgetAccountList);
+  }
+  return cache;
+}
+
+/** The folders in the media root, listed again only when something is added to it or removed. */
+async function accountFolderNames(mediaRoot: string): Promise<string[]> {
+  const cache = accountList();
+  const mtimeMs = await mtimeMsOrZero(mediaRoot);
+  if (cache.root?.path === mediaRoot && cache.root.mtimeMs === mtimeMs) return cache.root.names;
+  const readAt = Date.now();
+  const entries = await readdir(mediaRoot, { withFileTypes: true }).catch(() => []);
+  const names = entries.filter((entry) => entry.isDirectory() && !isReserved(entry.name)).map((entry) => entry.name);
+  cache.root = mtimeMs > 0 && isSettled(mtimeMs, readAt) ? { path: mediaRoot, mtimeMs, names } : null;
+  return names;
+}
+
+async function layoutOf(dir: string): Promise<DetectedLayout> {
+  const { layouts } = accountList();
+  const [mtimeMs, imageMtimeMs] = await Promise.all([mtimeMsOrZero(dir), mtimeMsOrZero(join(dir, "Image"))]);
+  const hit = layouts.get(dir);
+  if (hit && hit.mtimeMs === mtimeMs && hit.imageMtimeMs === imageMtimeMs) return hit.layout;
+  const readAt = Date.now();
+  const layout = await detectLayout(dir);
+  if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) {
+    if (layouts.size >= LAYOUTS_CACHE_MAX) {
+      const oldest = layouts.keys().next().value;
+      if (oldest !== undefined) layouts.delete(oldest);
+    }
+    layouts.set(dir, { mtimeMs, imageMtimeMs, layout });
+  } else layouts.delete(dir);
+  return layout;
+}
+
 export async function listAccounts(): Promise<LibraryEntry[]> {
   const settings = await getSettings();
-  const entries = await readdir(settings.mediaRoot, { withFileTypes: true }).catch(() => []);
-  const folders = entries.filter((entry) => entry.isDirectory() && !isReserved(entry.name));
-  const found = await mapLimit(folders, 8, async (entry): Promise<LibraryEntry | null> => {
-    const dir = join(settings.mediaRoot, entry.name);
+  const names = await accountFolderNames(settings.mediaRoot);
+  const found = await mapLimit(names, 16, async (name): Promise<LibraryEntry | null> => {
+    const dir = join(settings.mediaRoot, name);
     const archive = await stat(join(dir, "archive.sqlite3")).catch(() => null);
     if (!archive?.isFile()) return null;
-    return { folder: entry.name, lastRunAt: archive.mtime.toISOString(), layout: await detectLayout(dir) };
+    return { folder: name, lastRunAt: archive.mtime.toISOString(), layout: await layoutOf(dir) };
   });
   const accounts = found.filter((account): account is LibraryEntry => account !== null);
   if (await isDriveEnabled()) {
@@ -182,11 +243,13 @@ export async function getAccountStats(folder: string): Promise<AccountStats> {
 
 export function forgetAccountStats(): void {
   statsCache.clear();
+  forgetAccountList();
 }
 
 /** Drops an account's cached totals, e.g. after the gallery deletes a file. */
 export function invalidateAccountStats(folder: string): void {
   statsCache.delete(folder);
+  forgetAccountList();
 }
 
 /** Windows refuses a rename while something holds the folder open (Explorer, an indexer); usually transient. */
@@ -262,6 +325,7 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
     // Both keys, in case an earlier folder held cached stats under the target's name.
     statsCache.delete(source);
     statsCache.delete(target);
+    forgetAccountList();
     invalidateMediaIndex(sourceDir);
     invalidateMediaIndex(targetDir);
   }

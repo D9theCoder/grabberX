@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { compareNames } from "@/lib/post-info";
 import type { DetectedLayout, SiteId } from "@/lib/spec";
 import type { MediaKind } from "@/lib/media-types";
 
@@ -275,7 +276,7 @@ export function compareOfflineNewestFirst(
   a: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
   b: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
 ): number {
-  const byName = b.filename.localeCompare(a.filename, undefined, { numeric: true });
+  const byName = compareNames(b.filename, a.filename);
   if (byName !== 0) return byName;
   if (b.mtime !== a.mtime) return b.mtime - a.mtime;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;

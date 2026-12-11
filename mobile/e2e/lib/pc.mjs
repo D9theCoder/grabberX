@@ -2,8 +2,9 @@
 // pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. Nothing here
 // touches the repo's .gather, its media folders or an installed grabberX.
 import { spawn, execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -68,6 +69,21 @@ function artwork(width, height, hue, title, number) {
 }
 
 async function makeLibrary(media, ffmpeg) {
+  const key = createHash("sha256")
+    .update(JSON.stringify({ v: 1, ACCOUNTS, SHAPES, hasFfmpeg: Boolean(ffmpeg) }))
+    .digest("hex")
+    .slice(0, 12);
+  const cacheDir = join(tmpdir(), `grabberx-mobile-e2e-fixtures-${key}`);
+  const readyFile = join(cacheDir, ".ready");
+  if (existsSync(readyFile)) {
+    const count = Number((await readFile(readyFile, "utf8")).trim());
+    if (count > 0) {
+      await cp(cacheDir, media, { recursive: true, preserveTimestamps: true });
+      await rm(join(media, ".ready"), { force: true });
+      return count;
+    }
+  }
+
   const sharp = require("sharp");
   const jobs = [];
   for (const account of ACCOUNTS) {
@@ -109,6 +125,16 @@ async function makeLibrary(media, ffmpeg) {
       for (const job of next) await job();
     }),
   );
+  // Populate the cross-run fixture cache atomically (best effort).
+  const staging = `${cacheDir}.tmp-${process.pid}`;
+  try {
+    await rm(staging, { recursive: true, force: true });
+    await cp(media, staging, { recursive: true, preserveTimestamps: true });
+    await writeFile(join(staging, ".ready"), String(jobs.length));
+    await rename(staging, cacheDir);
+  } catch {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
   return jobs.length;
 }
 
@@ -170,6 +196,7 @@ export class ThrowawayPc {
     this.root = await mkdtemp(join(tmpdir(), "grabberx-mobile-e2e-"));
     this.home = join(this.root, "home");
     const media = join(this.root, "media");
+    this.media = media;
     const bundled = join(repo, "build", "ffmpeg", "ffmpeg.exe");
     const ffmpeg = existsSync(bundled) ? bundled : "ffmpeg";
     const hasFfmpeg = await run(ffmpeg, ["-version"]).then(() => true, () => false);
@@ -253,6 +280,27 @@ export class ThrowawayPc {
       await page.getByRole("button", { name: "Show code" }).click();
       const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
       return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  /** Turns "Can start downloads" on or off for the paired phone, in the desktop's own Settings → Phones. */
+  async allowDownloads(on) {
+    const { chromium } = require("@playwright/test");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(120_000);
+      await page.goto(`http://127.0.0.1:${this.port}/settings?tab=phones`);
+      await page.waitForLoadState("networkidle");
+      await page.getByRole("button", { name: /Last seen/ }).first().click();
+      const download = page.getByRole("switch", { name: /Can start downloads/ });
+      await download.waitFor();
+      if ((await download.getAttribute("aria-checked")) !== String(on)) await download.click();
+      // The answer comes back once the PC has written it down.
+      for (let i = 0; i < 100 && (await download.getAttribute("aria-checked")) !== String(on); i++) await sleep(200);
+      if ((await download.getAttribute("aria-checked")) !== String(on)) throw new Error(`"Can start downloads" didn't turn ${on ? "on" : "off"}.`);
     } finally {
       await browser.close();
     }

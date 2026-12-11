@@ -39,7 +39,6 @@ let server = null;
 let serverExited = false;
 let origin = null;
 let quitting = false;
-let trayHintShown = false;
 let updater = null;
 let updateState = { state: "idle" };
 /** Set when the tray asked for the check, so its result comes back as a balloon. */
@@ -185,13 +184,6 @@ function createWindow() {
     if (tray && lib.closesToTray(readSettings())) {
       win.hide();
       log.line("window closed; the app keeps running in the tray");
-      if (!trayHintShown) {
-        trayHintShown = true;
-        tray.displayBalloon?.({
-          title: "grabberX",
-          content: "grabberX is still running in the tray, so updates and automatic runs keep working. Change this in Settings.",
-        });
-      }
       void maybeAutoInstall();
       return;
     }

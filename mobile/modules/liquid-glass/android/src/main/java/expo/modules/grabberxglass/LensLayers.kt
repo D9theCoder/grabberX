@@ -15,7 +15,8 @@ private const val DOWNSAMPLE = 4
 /**
  * The layers that draw one piece of glass from a backdrop's picture: an optional blurred copy at a quarter of the
  * size, and over it the lens. Effects are made again only when the lens changes; a scroll only records the few
- * drawing calls anew.
+ * drawing calls anew, and a frame in which neither the lens, the backdrop nor the place of the glass on it changed
+ * records nothing and draws the layers as they were.
  */
 @RequiresApi(Build.VERSION_CODES.S)
 internal class LensLayers {
@@ -23,20 +24,67 @@ internal class LensLayers {
   private val blurNode = RenderNode("GlassFrost")
   private val painter = CanvasGlass()
   private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) DesktopGlassShader() else null
-  private var applied: GlassLens? = null
 
-  /** `offsetX`/`offsetY` is where the glass is on the backdrop. */
-  fun draw(canvas: Canvas, picture: RenderNode, lens: GlassLens, width: Int, height: Int, offsetX: Int, offsetY: Int) {
+  // What the layers were last recorded for.
+  private var applied: GlassLens? = null
+  private var recordedPicture: RenderNode? = null
+  private var recordedVersion = -1L
+  private var recordedX = 0
+  private var recordedY = 0
+  private var recordedWidth = 0
+  private var recordedHeight = 0
+
+  /** `offsetX`/`offsetY` is where the glass is on the backdrop; `version` is the backdrop's `backdropVersion`. */
+  fun draw(canvas: Canvas, picture: RenderNode, lens: GlassLens, width: Int, height: Int, offsetX: Int, offsetY: Int, version: Long) {
     val liquid = shader != null
     val padX = if (liquid) lens.padX else 0
     val padTop = if (liquid) lens.padTop else 0
     val padBottom = if (liquid) lens.padBottom else 0
     val layerWidth = width + 2 * padX
     val layerHeight = height + padTop + padBottom
-    val sigma = if (liquid) lens.blurSigma else max(lens.blurSigma, lens.fallbackSigma)
+    val changed = applied != lens
+    val current = !changed && recordedPicture === picture && recordedVersion == version &&
+      recordedX == offsetX && recordedY == offsetY && recordedWidth == width && recordedHeight == height
+
+    if (!current) {
+      record(picture, lens, changed, width, height, offsetX, offsetY, padX, padTop, layerWidth, layerHeight)
+      applied = lens
+      recordedPicture = picture
+      recordedVersion = version
+      recordedX = offsetX
+      recordedY = offsetY
+      recordedWidth = width
+      recordedHeight = height
+    }
+
+    if (liquid) {
+      canvas.save()
+      canvas.translate(-padX.toFloat(), -padTop.toFloat())
+      canvas.drawRenderNode(lensNode)
+      canvas.restore()
+    } else {
+      painter.shadow(canvas, lens, width, height)
+      canvas.drawRenderNode(lensNode)
+      painter.material(canvas, lens, width, height, lens.cover)
+    }
+  }
+
+  private fun record(
+    picture: RenderNode,
+    lens: GlassLens,
+    changed: Boolean,
+    width: Int,
+    height: Int,
+    offsetX: Int,
+    offsetY: Int,
+    padX: Int,
+    padTop: Int,
+    layerWidth: Int,
+    layerHeight: Int,
+  ) {
+    val sigma = if (shader != null) lens.blurSigma else max(lens.blurSigma, lens.fallbackSigma)
     val frosted = sigma >= 0.5f
     val scale = if (sigma >= DOWNSAMPLE) DOWNSAMPLE else 1
-    val changed = applied !== lens
 
     if (frosted) {
       val frostWidth = (layerWidth + scale - 1) / scale
@@ -68,7 +116,6 @@ internal class LensLayers {
     lensNode.endRecording()
 
     if (changed) {
-      applied = lens
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
         lensNode.setRenderEffect(shader.effect(lens, padX + width / 2f, padTop + height / 2f, layerWidth.toFloat(), layerHeight.toFloat()))
       } else {
@@ -77,22 +124,13 @@ internal class LensLayers {
         lensNode.clipToOutline = true
       }
     }
-
-    if (liquid) {
-      canvas.save()
-      canvas.translate(-padX.toFloat(), -padTop.toFloat())
-      canvas.drawRenderNode(lensNode)
-      canvas.restore()
-    } else {
-      painter.shadow(canvas, lens, width, height)
-      canvas.drawRenderNode(lensNode)
-      painter.material(canvas, lens, width, height, lens.cover)
-    }
   }
 
   /** Lets the GPU have the layers back while the glass is off screen. */
   fun release() {
     lensNode.discardDisplayList()
     blurNode.discardDisplayList()
+    applied = null
+    recordedPicture = null
   }
 }

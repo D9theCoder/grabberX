@@ -1,5 +1,7 @@
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -9,6 +11,13 @@ import { FlightLayer } from "../ui/flight";
 import { LookProvider } from "../ui/look";
 import { PortalHost } from "../ui/portal";
 import { useColors } from "../ui/theme";
+
+// The launch screen stays until the app has something to show in its place; nothing of the unstyled window shows.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 220, fade: true });
+
+/** If the first screen never reports in, the launch screen still must not stay for good. */
+const SPLASH_LIMIT_MS = 8000;
 
 export default function RootLayout() {
   return (
@@ -31,18 +40,41 @@ export default function RootLayout() {
 function Screens() {
   const { booting, session } = useLibrary();
   const colors = useColors();
-  if (booting) return <View style={{ flex: 1, backgroundColor: colors.paper }} />;
+  const [laidOut, setLaidOut] = useState(false);
+
+  // Two frames after the first screen is in place, so the launch screen fades into pictures and not into a blank.
+  useEffect(() => {
+    if (booting || !laidOut) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => void SplashScreen.hideAsync().catch(() => {}));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [booting, laidOut]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void SplashScreen.hideAsync().catch(() => {}), SPLASH_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
-    <>
-      <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
-        <Stack.Protected guard={session !== null}>
-          <Stack.Screen name="(tabs)" />
-        </Stack.Protected>
-        <Stack.Protected guard={session === null}>
-          <Stack.Screen name="pair" options={{ animation: "none" }} />
-        </Stack.Protected>
-      </Stack>
-    </>
+    <View style={{ flex: 1, backgroundColor: colors.paper }} onLayout={() => setLaidOut(true)}>
+      {booting ? null : (
+        <>
+          <StatusBar style="auto" />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
+            <Stack.Protected guard={session !== null}>
+              <Stack.Screen name="(tabs)" />
+            </Stack.Protected>
+            <Stack.Protected guard={session === null}>
+              <Stack.Screen name="pair" options={{ animation: "none" }} />
+            </Stack.Protected>
+          </Stack>
+        </>
+      )}
+    </View>
   );
 }

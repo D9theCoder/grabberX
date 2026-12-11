@@ -26,9 +26,25 @@ export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
 export const COLUMN_CHOICES = [2, 3, 5] as const;
 export type Columns = (typeof COLUMN_CHOICES)[number];
 
-export function filesByAccount(listing: Listing): Map<string, OfflineIndexFile[]> {
-  const map = new Map<string, OfflineIndexFile[]>(listing.accounts.map((account) => [account.folder, []]));
-  for (const file of listing.files) map.get(file.account)?.push(file);
+const NO_FILES: readonly OfflineIndexFile[] = [];
+
+// Keyed by the file array rather than the listing: a favorite changes the listing object but not its files, and
+// those are what costs a pass over thousands of entries.
+const grouped = new WeakMap<readonly OfflineIndexFile[], Map<string, OfflineIndexFile[]>>();
+const covers = new WeakMap<readonly OfflineIndexFile[], Map<string, { site: SiteId | undefined; cover: OfflineIndexFile | undefined }>>();
+
+/** Every account's files, grouped in one pass per file list. The arrays are shared: don't change them. */
+export function filesByAccount(listing: Listing): ReadonlyMap<string, readonly OfflineIndexFile[]> {
+  let map = grouped.get(listing.files);
+  if (!map) {
+    map = new Map();
+    for (const file of listing.files) {
+      const own = map.get(file.account);
+      if (own) own.push(file);
+      else map.set(file.account, [file]);
+    }
+    grouped.set(listing.files, map);
+  }
   return map;
 }
 
@@ -64,15 +80,29 @@ function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): 
   return cover;
 }
 
+/** Reading every file name for the newest post is the cost of a cover, so it is paid once per file list. */
+function cachedCover(listing: Listing, folder: string, site: SiteId | undefined, files: readonly OfflineIndexFile[]) {
+  let known = covers.get(listing.files);
+  if (!known) {
+    known = new Map();
+    covers.set(listing.files, known);
+  }
+  const held = known.get(folder);
+  if (held && held.site === site) return held.cover;
+  const cover = coverOf(files, site);
+  known.set(folder, { site, cover });
+  return cover;
+}
+
 export function albumCards(listing: Listing): AlbumCard[] {
-  const grouped = filesByAccount(listing);
+  const byAccount = filesByAccount(listing);
   return listing.accounts.map((account) => {
-    const files = grouped.get(account.folder) ?? [];
+    const files = byAccount.get(account.folder) ?? NO_FILES;
     return {
       folder: account.folder,
       files: files.length,
       bytes: account.totalBytes,
-      cover: coverOf(files, account.site),
+      cover: cachedCover(listing, account.folder, account.site, files),
     };
   });
 }
@@ -112,10 +142,10 @@ export function accountView(
 ): AccountView {
   const account = listing.accounts.find((candidate) => candidate.folder === folder);
   const site = account?.site;
+  const own = filesByAccount(listing).get(folder) ?? NO_FILES;
   const source = new Map<string, OfflineIndexFile>();
   const items: GalleryItem[] = [];
-  for (const file of listing.files) {
-    if (file.account !== folder) continue;
+  for (const file of own) {
     source.set(file.id, file);
     items.push(galleryItem(file));
   }
@@ -134,14 +164,14 @@ export function accountView(
 
 /** Favorite posts of every account, one section per account, as the PC's own list. */
 export function favoritesView(listing: Listing): AccountView {
-  const grouped = filesByAccount(listing);
+  const byAccount = filesByAccount(listing);
   const source = new Map<string, OfflineIndexFile>();
   const favorites = new Set<string>();
   const groups = listing.accounts
     .filter((account) => account.favorites?.length)
     .map((account) => {
       for (const key of account.favorites!) favorites.add(fileIdOf(account.folder, key));
-      const files = grouped.get(account.folder) ?? [];
+      const files = byAccount.get(account.folder) ?? NO_FILES;
       for (const file of files) source.set(file.id, file);
       return { account: account.folder, site: account.site, items: files.map(galleryItem), meta: { dimensions: {}, durations: {} }, resume: {} };
     })

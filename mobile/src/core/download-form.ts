@@ -157,9 +157,13 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
   };
 }
 
+export const DOWNLOADS_OFF = "Downloads are off for this phone";
+/** Said once, where the form would be; the screen never repeats it. */
+export const DOWNLOADS_OFF_HOW = `On the PC, open Settings → Phones, choose this phone and turn on "${PHONE_PERMISSION_LABEL.canDownload}".`;
+
 /** Why Download is off; null when it can be pressed. */
 export function blockedReason(form: DownloadForm, derived: DerivedForm, hint: AccountHint | null, canDownload: boolean): string | null {
-  if (!canDownload) return `Turn on "${PHONE_PERMISSION_LABEL.canDownload}" for this phone in Settings on the PC.`;
+  if (!canDownload) return DOWNLOADS_OFF;
   if (!form.accountInput.trim()) return "Enter an account first";
   if (derived.accountError) return "Fix the account first";
   if (hint?.kind === "reserved") return "Choose a different folder name in Options → Folder name";

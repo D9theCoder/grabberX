@@ -47,6 +47,28 @@ const EMIT_MS = 300;
 /** Asking the disk how full it is blocks the app, so thumbnails, which are tiny, ask only now and then. */
 const SPACE_CHECK_EVERY = 25;
 
+/** Whether two snapshots say the same, field by field: they are made up to a few times a second, so no stringify. */
+function sameSnapshot(a: OfflineSyncSnapshot, b: OfflineSyncSnapshot): boolean {
+  return (
+    a.phase === b.phase &&
+    a.waiting === b.waiting &&
+    a.errorDetail === b.errorDetail &&
+    a.pcPaused === b.pcPaused &&
+    a.etaSeconds === b.etaSeconds &&
+    a.ffmpeg === b.ffmpeg &&
+    a.background === b.background &&
+    a.lastSyncedAt === b.lastSyncedAt &&
+    a.thumbs.done === b.thumbs.done &&
+    a.thumbs.total === b.thumbs.total &&
+    a.copies.done === b.copies.done &&
+    a.copies.bytes === b.copies.bytes &&
+    a.copies.planned === b.copies.planned &&
+    a.copies.pending === b.copies.pending &&
+    a.copies.failed === b.copies.failed &&
+    a.copies.budgetBytes === b.copies.budgetBytes
+  );
+}
+
 export const INITIAL_SYNC: OfflineSyncSnapshot = {
   phase: "idle",
   waiting: null,
@@ -72,6 +94,8 @@ export class SyncEngine {
   private snapshotValue = INITIAL_SYNC;
   private readonly listeners = new Set<() => void>();
   private readonly copies = new Map<string, HeldCopy>();
+  /** What `copies` add up to, kept as they come and go rather than summed at every emit. */
+  private copiesBytes = 0;
   private readonly thumbs = new Set<string>();
   private files: OfflineIndexFile[] = [];
   /** The list whose leftover thumbnails have been cleared away. */
@@ -104,7 +128,8 @@ export class SyncEngine {
   /** Reads what is already on the phone, so it can be shown before the PC is asked anything. */
   load(): void {
     this.copies.clear();
-    for (const [key, copy] of readCopies(this.options.store.list("copies"))) this.copies.set(key, copy);
+    this.copiesBytes = 0;
+    for (const [key, copy] of readCopies(this.options.store.list("copies"))) this.holdCopy(key, copy);
     this.thumbs.clear();
     for (const name of this.options.store.list("thumbs")) if (!name.endsWith(PART_SUFFIX)) this.thumbs.add(name);
     this.emit();
@@ -167,6 +192,18 @@ export class SyncEngine {
     this.emit();
   }
 
+  private holdCopy(key: string, copy: HeldCopy): void {
+    this.copiesBytes += copy.bytes - (this.copies.get(key)?.bytes ?? 0);
+    this.copies.set(key, copy);
+  }
+
+  private dropCopy(key: string): void {
+    const held = this.copies.get(key);
+    if (!held) return;
+    this.copiesBytes -= held.bytes;
+    this.copies.delete(key);
+  }
+
   thumbUri(file: Pick<OfflineIndexFile, "id" | "v">): string | null {
     const key = fileKey(file);
     return this.thumbs.has(key) ? this.options.store.uri("thumbs", key) : null;
@@ -183,7 +220,7 @@ export class SyncEngine {
       const key = fileKey(file);
       const copy = this.copies.get(key);
       if (copy) this.options.store.remove("copies", copy.name);
-      this.copies.delete(key);
+      this.dropCopy(key);
       if (this.thumbs.delete(key)) this.options.store.remove("thumbs", key);
       this.plan?.entries.delete(file.id);
     }
@@ -314,7 +351,7 @@ export class SyncEngine {
     for (const name of staleNames(plan, store.list("copies"))) {
       store.remove("copies", name);
       const key = name.slice(0, 16);
-      if (this.copies.get(key)?.name === name) this.copies.delete(key);
+      if (this.copies.get(key)?.name === name) this.dropCopy(key);
     }
   }
 
@@ -357,7 +394,7 @@ export class SyncEngine {
     store.rename("copies", part, name);
     const old = this.copies.get(key);
     if (old && old.name !== name) store.remove("copies", old.name);
-    this.copies.set(key, { name, preset, bytes: size });
+    this.holdCopy(key, { name, preset, bytes: size });
     this.cooling.delete(key);
     this.emit();
   }
@@ -423,8 +460,6 @@ export class SyncEngine {
     if (waiting) phase = "waiting";
     if (this.disabled) phase = "disabled";
     if (this.paused) phase = "paused";
-    let bytes = 0;
-    for (const copy of this.copies.values()) bytes += copy.bytes;
     return {
       phase,
       waiting,
@@ -435,7 +470,7 @@ export class SyncEngine {
       thumbs: { done: Math.min(this.thumbs.size, this.files.length), total: this.files.length },
       copies: {
         done: this.copies.size,
-        bytes,
+        bytes: this.copiesBytes,
         planned: info ? Math.max(0, info.totals.planned - info.totals.failed) : 0,
         pending,
         failed: (info?.totals.failed ?? 0) + this.impossible.size,
@@ -458,7 +493,7 @@ export class SyncEngine {
 
   private publish(): void {
     const next = this.compose();
-    if (JSON.stringify(next) === JSON.stringify(this.snapshotValue)) return;
+    if (sameSnapshot(next, this.snapshotValue)) return;
     this.snapshotValue = next;
     for (const listener of this.listeners) listener();
   }
