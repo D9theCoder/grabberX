@@ -5,9 +5,23 @@ import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-n
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { DURATION, SPRINGS, springPhysics } from "@/lib/motion-core";
 
+/**
+ * A picture on its way between a tile and the viewer. Someone is waiting for it, so it has no bounce and stops once
+ * what is left to travel can't be seen, instead of creeping for another half second as the default threshold does.
+ */
+const flying = (response: number) => ({
+  ...springPhysics({ damping: 0.92, response }),
+  overshootClamping: true,
+  energyThreshold: 2e-5,
+  reduceMotion: ReduceMotion.System,
+});
+
 /** The PC's springs (`src/lib/motion-core.ts`). Reanimated finishes them at once when the phone has animations off. */
 export const SPRING = {
-  hero: { ...springPhysics(SPRINGS.hero), reduceMotion: ReduceMotion.System },
+  open: flying(0.24),
+  close: flying(0.28),
+  /** A grid's tiles settling into the size the pinch let go at. */
+  pinch: { ...springPhysics({ damping: 1, response: 0.28 }), overshootClamping: true, energyThreshold: 2e-5, reduceMotion: ReduceMotion.System },
   pop: { ...springPhysics(SPRINGS.pop), reduceMotion: ReduceMotion.System },
   zoom: { ...springPhysics(SPRINGS.zoom), reduceMotion: ReduceMotion.System },
   sheet: { ...springPhysics(SPRINGS.sheet), reduceMotion: ReduceMotion.System },

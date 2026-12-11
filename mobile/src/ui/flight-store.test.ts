@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { currentFlights, flightFrame, flightLayout, fly, holdAway, isAway, watchAway } from "./flight-store";
+import {
+  currentFlights,
+  flightFrame,
+  flightLayout,
+  fly,
+  hasLandings,
+  holdAway,
+  interruptLandings,
+  isAway,
+  watchAway,
+  whileLanding,
+} from "./flight-store";
 
 const tile = { left: 10, top: 500, width: 120, height: 120 };
 const full = { left: 0, top: 200, width: 400, height: 300 };
@@ -93,6 +104,51 @@ describe("flight.cancel", () => {
     first.cancel();
     expect(currentFlights()).toHaveLength(1);
     second.cancel();
+  });
+});
+
+describe("a grid used while a picture is flying into it", () => {
+  /** A close as the viewer does it: the tile is held empty until the copy lands or the grid moves. */
+  function close() {
+    const release = holdAway("a");
+    const flight = fly(spec);
+    const stop = whileLanding(() => {
+      flight.cancel();
+      release();
+    });
+    const land = () => {
+      stop();
+      release();
+      flight.end(false);
+    };
+    return { flight, land };
+  }
+
+  it("takes the copy away and fills the tile at once, without waiting a tick", () => {
+    close();
+    interruptLandings();
+    expect(currentFlights()).toHaveLength(0);
+    expect(isAway("a")).toBe(false);
+    expect(hasLandings()).toBe(false);
+  });
+
+  it("settles every flight on the way there, each only once", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    whileLanding(first);
+    whileLanding(second);
+    interruptLandings();
+    interruptLandings();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves one that has landed alone, with no fading copy behind it", () => {
+    const { land } = close();
+    land();
+    expect(currentFlights()).toHaveLength(0);
+    expect(isAway("a")).toBe(false);
+    expect(hasLandings()).toBe(false);
   });
 });
 

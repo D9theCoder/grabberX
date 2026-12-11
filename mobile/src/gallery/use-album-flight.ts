@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { albumCards } from "../core/library";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
-import { fly, holdAway } from "../ui/flight";
+import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { useShape } from "../ui/theme";
 import { thumbOf } from "./thumb";
@@ -72,6 +72,13 @@ export function useAlbumFlight(
     const release = holdAway(start.fileId);
     let flight: Flight | null = null;
     let cancelled = false;
+    const abort = () => {
+      cancelled = true;
+      flight?.cancel();
+      release();
+    };
+    // A touch on the grid may move the tile the cover is heading for.
+    const stop = whileLanding(abort);
     void (async () => {
       try {
         let found = null;
@@ -86,15 +93,15 @@ export function useAlbumFlight(
         await flight.landed;
         if (cancelled) return;
         release();
-        flight.end();
+        flight.end(false);
       } finally {
+        stop();
         release();
       }
     })();
     return () => {
-      cancelled = true;
-      flight?.cancel();
-      release();
+      stop();
+      abort();
     };
   }, []);
 

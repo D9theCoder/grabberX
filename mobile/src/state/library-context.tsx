@@ -12,6 +12,7 @@ import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
+import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
 import { phoneStore, wipeOfflineFiles } from "./storage";
 import {
@@ -128,6 +129,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       forgetEverything(),
       Image.clearDiskCache(),
       Image.clearMemoryCache(),
+      forgetPreparedMedia(),
       (async () => {
         wipeOfflineFiles();
         clearExports();
@@ -225,7 +227,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPrefs(savedPrefs);
       if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
       // Left over if the app was closed while unpairing.
-      else wipeOfflineFiles();
+      else {
+        wipeOfflineFiles();
+        void forgetPreparedMedia();
+      }
       setBooting(false);
       void refresh();
     })();

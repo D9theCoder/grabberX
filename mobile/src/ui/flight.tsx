@@ -9,7 +9,7 @@ import { currentFlights, flightFrame, flightLayout, isAway, removeFlight, subscr
 import type { Flying } from "./flight-store";
 import { FAST, SPRING } from "./motion";
 
-export { fly, holdAway } from "./flight-store";
+export { fly, hasLandings, holdAway, interruptLandings, whileLanding } from "./flight-store";
 export type { Flight, FlightSpec } from "./flight-store";
 
 export function useAway(key: string): boolean {

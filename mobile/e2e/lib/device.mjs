@@ -275,22 +275,25 @@ export class Device {
     return this.touch;
   }
 
-  /** Two fingers side by side around (x, y), moving from `from` pixels apart to `to`. False without root. */
-  async pinch(x, y, from, to, steps = 16) {
+  /**
+   * Two fingers around (x, y), side by side or one above the other, moving from `from` pixels apart to `to`. False
+   * without root.
+   */
+  async pinch(x, y, from, to, { vertical = false, steps = 16 } = {}) {
     const screen = await this.touchScreen();
     if (!screen) return false;
     const send = (type, code, value) => `sendevent ${screen.path} ${type} ${code} ${value}`;
     const [EV_SYN, EV_KEY, EV_ABS, BTN_TOUCH, SLOT, ID, POSITION_X, POSITION_Y, PRESSURE] = [0, 1, 3, 330, 47, 57, 53, 54, 58];
-    const finger = (slot, atX) => [
+    const finger = (slot, from) => [
       send(EV_ABS, SLOT, slot),
-      send(EV_ABS, POSITION_X, Math.round((atX / this.width) * screen.maxX)),
-      send(EV_ABS, POSITION_Y, Math.round((y / this.height) * screen.maxY)),
+      send(EV_ABS, POSITION_X, Math.round(((vertical ? x : x + from) / this.width) * screen.maxX)),
+      send(EV_ABS, POSITION_Y, Math.round(((vertical ? y + from : y) / this.height) * screen.maxY)),
       send(EV_ABS, PRESSURE, 50),
     ];
     const lines = [send(EV_ABS, SLOT, 0), send(EV_ABS, ID, 101), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, 102), send(EV_KEY, BTN_TOUCH, 1)];
     for (let step = 0; step <= steps; step++) {
       const apart = from + ((to - from) * step) / steps;
-      lines.push(...finger(0, x - apart / 2), ...finger(1, x + apart / 2), send(EV_SYN, 0, 0), "sleep 0.016");
+      lines.push(...finger(0, -apart / 2), ...finger(1, apart / 2), send(EV_SYN, 0, 0), "sleep 0.016");
     }
     lines.push(send(EV_ABS, SLOT, 0), send(EV_ABS, ID, -1), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, -1), send(EV_KEY, BTN_TOUCH, 0), send(EV_SYN, 0, 0));
     await this.shell(lines.join("; "));

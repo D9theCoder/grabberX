@@ -9,7 +9,8 @@ const { flightFrame, flightLayout, holdAway, isAway, watchAway } = await app("ui
 const { monthAt, rowTops } = await app("core/selection");
 const { tabScroll } = await app("core/look");
 const { clampPan, pinchStep } = await app("gallery/zoom");
-const { accountView, gridRows } = await app("core/library");
+const { accountView, COLUMN_CHOICES, gridRows } = await app("core/library");
+const { between, levelAt, morphScene, pinnedOffset, shapeOf, tileSize } = await app("core/grid-geometry");
 
 const FRAME_BUDGET_MS = 0.01;
 const results = [];
@@ -151,6 +152,18 @@ const contentHeight = tops.at(-1) + metrics.tile;
   });
 }
 
+// A frame of a pinch that changes the columns: where along the choices it is, and one transform per tile on screen.
+const frame = { header: 140, height: 915, bottom: 96 };
+const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
+{
+  const x = [0, 138, 160];
+  const y = [900, 420, 210];
+  hotPath("levelAt + one tile's morph, per frame", (i) => {
+    const level = levelAt(sizes, sizes[1] * (0.5 + (i % 150) / 100));
+    sink += between(x, level) + between(y, level) + between(sizes, level);
+  });
+}
+
 // 5. Opening the big album: grouping it, cutting it into rows, and placing the rows.
 {
   const timed = (name, budget, run) => {
@@ -169,6 +182,16 @@ const contentHeight = tops.at(-1) + metrics.tile;
   timed(`gridRows, ${grid.rowOfTile.length} tiles`, 10, () => (sink += gridRows(view.sections, 3).rows.length));
   timed(`rowTops, ${grid.rows.length} rows`, 2, () => (sink += rowTops(grid.rows, metrics).length));
   check("every file reaches the viewer", `${view.files.length} files, ${view.sections.length} months`, `${FILES}, ${MONTHS}`, view.files.length === FILES && view.sections.length === MONTHS);
+
+  // What the second finger of a pinch waits for, once.
+  const startPinch = () => {
+    const shapes = COLUMN_CHOICES.map((columns) => shapeOf(view.sections, columns, 411));
+    const offsets = shapes.map((shape, level) => (level === 1 ? 12_000 : pinnedOffset(shapes[1], shape, 12_000, { x: 200, y: 450 }, frame)));
+    return morphScene(shapes, offsets, frame, [0, 1, 2]);
+  };
+  timed(`starting a pinch: ${COLUMN_CHOICES.length} grids and the tiles on screen`, 30, () => (sink += startPinch().tiles.length));
+  const moving = startPinch().tiles.length;
+  check("a pinch moves only what is on screen", `${moving} of ${grid.rowOfTile.length} tiles`, "< 100", moving > 0 && moving < 100);
 }
 
 console.log("\nHot paths");

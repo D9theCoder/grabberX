@@ -88,7 +88,7 @@ Tailscale it is.
 
 ```powershell
 npm run typecheck
-npm test                              # the offline plan and sync engine, flying pictures, zoom geometry
+npm test                              # offline plan and sync, flying pictures, zoom and grid pinch geometry, preloading
 npm run bench                         # times the per-frame code in Node; no phone needed
 npm run test:e2e                      # the installed app on an emulator; about 10 minutes
 npx expo-doctor
@@ -133,7 +133,8 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
   `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
 - `src/core/`: pure code: what the app asks the PC (`api`), the library
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
-  selection, and the rules of the Download form, runs and settings.
+  selection, where everything in a grid is at each column count (`grid-geometry`), the preloader and video player pool
+  (`media-ready` in `src/state/` fills them), and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
   action bar, sheets, grouped rows and buttons, and the shared movement (`motion`, `flight`, `portal`). A different
   look changes these, not the screens' logic.

@@ -89,6 +89,20 @@ async function assertPictures(png, tiles) {
   assert(blank.length === 0, `${blank.length} of ${tiles.length} tiles are blank: ${blank.slice(0, 3).join(", ")}`);
 }
 
+/** The right picture is about 1 level of 255 from its file once both are shrunk; any other is 20 or more. */
+const ANOTHER = 10;
+
+/** Each tile shows the file its label names: a recycled one can be left with the picture it had before. */
+async function assertOwnPictures(png, tiles) {
+  const wrong = [];
+  for (const tile of tiles) {
+    const file = tile.desc.split(" ")[1].replace(",", "");
+    const original = await sharp(join(pc.media, "aurora", "Image", file)).resize(32, 32).greyscale().raw().toBuffer();
+    if (difference(await patch(png, tile), original) > ANOTHER) wrong.push(file);
+  }
+  assert(wrong.length === 0, `${wrong.length} of ${tiles.length} tiles show another file's picture: ${wrong.slice(0, 3).join(", ")}`);
+}
+
 async function pairs() {
   await device.shell(`pm clear ${PACKAGE}`);
   await device.launch();
@@ -517,7 +531,47 @@ async function frameTiming() {
     const fewer = await across();
     assert(fewer < more, `A spread didn't remove columns (${more} → ${fewer}).`);
     await shot("19-grid-spread");
-    columns = `; grid ${was} → ${more} → ${fewer} columns`;
+
+    // Fingers one above the other move the way a scroll does, and must still resize the grid.
+    await device.pinch(x, height / 2, 900, 300, { vertical: true });
+    await sleep(1500);
+    const upright = await across();
+    assert(upright > fewer, `A vertical pinch scrolled instead of adding columns (${fewer} → ${upright}).`);
+
+    const drawn = async (name) => {
+      await sleep(1500);
+      const shown = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+      assert(shown.length > 0, `The grid is blank ${name.replaceAll("-", " ")}.`);
+      const png = await shot(name);
+      await assertPictures(png, shown);
+      await assertOwnPictures(png, shown);
+    };
+    await device.pinch(x, height / 2, 300, 900, { vertical: true });
+    await drawn("20-after-spreading");
+    // One after another, none given time to settle.
+    for (const [from, to] of [
+      [900, 300],
+      [300, 900],
+      [900, 300],
+      [300, 900],
+    ]) {
+      await device.pinch(x, height / 2, from, to, { vertical: true, steps: 8 });
+    }
+    await drawn("21-after-quick-pinches");
+    // At the end of the list, where there is least room to put the new layout.
+    await device.pinch(x, height / 2, 900, 300);
+    await sleep(800);
+    for (let i = 0; i < 8; i++) await device.swipe(x, height * 0.8, x, height * 0.2, 80);
+    await sleep(1200);
+    await device.pinch(x, height * 0.7, 300, 900, { vertical: true });
+    await drawn("22-spread-at-the-end");
+    // The menu moves the grid the way a pinch does.
+    await device.tapOn("Filter and sort");
+    await device.tapOn("5 across");
+    await drawn("23-chosen-from-the-menu");
+    const chosen = await across();
+    assert(chosen === 5, `Choosing 5 across in the menu left ${chosen}.`);
+    columns = `; grid ${was} → ${more} → ${fewer} → ${upright} (vertical) columns, never blank or showing the wrong picture`;
   }
 
   assert((await device.pid()) === pid, "The app crashed or restarted.");

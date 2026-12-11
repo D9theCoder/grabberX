@@ -15,7 +15,7 @@ import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { TextButton } from "../../../ui/controls";
-import { fly, holdAway, useAway, windowRect } from "../../../ui/flight";
+import { fly, holdAway, interruptLandings, useAway, whileLanding, windowRect } from "../../../ui/flight";
 import type { Flight } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
@@ -77,6 +77,13 @@ export default function LibraryScreen() {
     const release = holdAway(file.id);
     let flight: Flight | null = null;
     let cancelled = false;
+    const abort = () => {
+      cancelled = true;
+      flight?.cancel();
+      release();
+    };
+    // The cards may be scrolled while the cover is in the air, which takes its place from under it.
+    const stop = whileLanding(abort);
     void (async () => {
       try {
         const rect = await windowRect(covers.current.get(left.folder) ?? null);
@@ -86,16 +93,16 @@ export default function LibraryScreen() {
         await flight.landed;
         if (cancelled) return;
         release();
-        flight.end();
+        flight.end(false);
       } finally {
+        stop();
         release();
       }
     })();
     // Leaving again while the cover is in the air.
     return () => {
-      cancelled = true;
-      flight?.cancel();
-      release();
+      stop();
+      abort();
     };
   };
   useFocusEffect(useCallback(() => back.current?.(), []));
@@ -127,6 +134,8 @@ export default function LibraryScreen() {
         keyExtractor={cardKey}
         renderItem={renderCard}
         maintainVisibleContentPosition={STAY_PUT}
+        onTouchStart={interruptLandings}
+        onScrollBeginDrag={interruptLandings}
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingHorizontal: 9, paddingBottom: tabSpace + NOTICE_SPACE }}

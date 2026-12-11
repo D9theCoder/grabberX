@@ -170,6 +170,7 @@ export class ThrowawayPc {
     this.root = await mkdtemp(join(tmpdir(), "grabberx-mobile-e2e-"));
     this.home = join(this.root, "home");
     const media = join(this.root, "media");
+    this.media = media;
     const bundled = join(repo, "build", "ffmpeg", "ffmpeg.exe");
     const ffmpeg = existsSync(bundled) ? bundled : "ffmpeg";
     const hasFfmpeg = await run(ffmpeg, ["-version"]).then(() => true, () => false);
