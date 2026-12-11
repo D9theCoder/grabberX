@@ -22,6 +22,7 @@ export function DisclosureRow({ label, summary, children }: DisclosureRowProps) 
         type="button"
         aria-expanded={open}
         aria-controls={panel}
+        data-row
         onClick={() => setOpen((value) => !value)}
         className="flex min-h-11.5 w-full items-center justify-between gap-4 rounded-lg px-3.5 py-2 text-left"
       >

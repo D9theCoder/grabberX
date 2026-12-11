@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { pausedAccountList, setAccountPausedAction } from "@/app/actions";
 import { updateAccount, updateSelected } from "@/app/library/actions";
 import type { MenuEntry } from "@/components/context-menu";
+import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage, updateAllMessage } from "@/lib/update-messages";
@@ -115,17 +116,18 @@ export function useAccountActions({
 
   function menuFor(folder: string): MenuEntry[] {
     return [
-      { label: "Open", onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
-      { label: "Update", disabled: busy !== null, onSelect: () => update(folder) },
-      { label: "Open folder", onSelect: () => openFolder(folder) },
+      { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
+      { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
+      { label: "Open folder", glassIcon: <FolderIcon />, onSelect: () => openFolder(folder) },
       {
         label: isPaused(folder) ? "Resume updates" : "Pause updates",
+        glassIcon: isPaused(folder) ? <PlayIcon /> : <PauseIcon />,
         disabled: busy !== null || paused === null,
         onSelect: () => togglePause(folder),
       },
       "separator",
-      { label: "Rename…", disabled: busy !== null, onSelect: () => setRenaming(folder) },
-      { label: "Download with options", onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) },
+      { label: "Rename…", glassIcon: <PencilIcon />, disabled: busy !== null, onSelect: () => setRenaming(folder) },
+      { label: "Download with options", glassIcon: <SlidersIcon />, onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) },
     ];
   }
 

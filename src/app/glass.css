@@ -1,0 +1,570 @@
+/*
+ * The Liquid Glass look (docs/DESIGN.md §2.1). Classic is the app with none of this applied: every rule sits under
+ * :root[data-look="glass"], and the shared components only add data attributes for these rules to find. Unlayered on
+ * purpose, so it wins over the components' utility classes without !important.
+ *
+ * Glass is for what floats above the content (sidebar, toolbars, menus, dialogs, controls over media), never for the
+ * content itself.
+ */
+
+/* The blurred cover behind an album's header exists only in Liquid Glass. */
+[data-extension] {
+  display: none;
+}
+
+/* Why Liquid Glass looks solid, under its setting. CSS alone, so it is there from the first paint. */
+[data-solid-note] {
+  display: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look="glass"] [data-solid-note] {
+    display: inline;
+  }
+}
+
+:root[data-look="glass"] {
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --spacing-control: 32px;
+  --spacing-control-sm: 30px;
+  --spacing-page-header: 36px;
+
+  --glass: rgb(255 255 255 / 0.6);
+  /* For menus, dialogs and the sidebar, which carry a lot of text. */
+  --glass-thick: rgb(250 250 252 / 0.8);
+  --glass-side: rgb(244 244 247 / 0.6);
+  /* Over photos and video: clearer, on a dim that keeps white controls readable on a bright picture. */
+  --glass-clear: rgb(18 18 20 / 0.5);
+  --glass-blur: blur(20px) saturate(180%);
+  --glass-clear-blur: blur(8px) saturate(160%);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 -1px 0 rgb(255 255 255 / 0.4), 0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 6px 22px rgb(0 0 0 / 0.1);
+  --glass-clear-edge: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 0 0 0.5px rgb(255 255 255 / 0.22),
+    0 6px 20px rgb(0 0 0 / 0.25);
+}
+
+:root[data-look="glass"][data-theme="dark"] {
+  --glass: rgb(70 70 76 / 0.55);
+  --glass-thick: rgb(48 48 52 / 0.82);
+  --glass-side: rgb(48 48 52 / 0.62);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.05),
+    0 0 0 0.5px rgb(255 255 255 / 0.14), 0 8px 28px rgb(0 0 0 / 0.4);
+}
+
+:root[data-look="glass"] {
+  /* Sidebar: a pane of its own, inset from the window, with the page running underneath. */
+  @media (width >= 48rem) {
+    & [data-sidebar] {
+      position: fixed;
+      top: 8px;
+      bottom: 8px;
+      left: 8px;
+      height: auto;
+      padding-top: 18px;
+      border: 0;
+      border-radius: 22px;
+      background: transparent;
+    }
+    & [data-sidebar] ~ [data-page] {
+      padding-left: calc(var(--spacing-sidebar) + 16px);
+    }
+  }
+  @media (width < 48rem) {
+    & [data-sidebar] {
+      position: relative;
+      margin: 8px 8px 0;
+      border: 0;
+      border-radius: 26px;
+      background: transparent;
+    }
+  }
+  /* On a pseudo-element, so the task list inside the sidebar can blur the page too. */
+  & [data-sidebar]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--glass-side);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge);
+  }
+  & [data-sidebar] > a {
+    height: 34px;
+    border-radius: 12px;
+  }
+
+  /*
+   * An album's newest picture, blurred, carries on under the sidebar. It sits behind the page, so the page's ground
+   * moves further back still. (Not onto the root, which darkens under a dialog for the sake of the scrollbar's space.
+   * And `main` must not become a stacking context, or the viewer would open under the sidebar.)
+   */
+  & body {
+    background: transparent;
+  }
+  & body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: var(--color-paper);
+  }
+  & main:has([data-extension]) {
+    position: relative;
+  }
+  & [data-extension] {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: -1;
+    height: 280px;
+    pointer-events: none;
+    background: var(--cover) center / cover;
+    filter: blur(48px) saturate(170%);
+    opacity: 0.34;
+    mask-image: linear-gradient(to bottom, black 25%, transparent);
+  }
+  @media (width >= 48rem) {
+    & [data-extension] {
+      left: calc(-1 * (var(--spacing-sidebar) + 16px));
+    }
+  }
+
+  /* Toolbars: no bar. Controls float, and the content fades and softens as it passes under them. */
+  & [data-toolbar] {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-color: transparent;
+    background: transparent;
+  }
+  & [data-toolbar]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -18px;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(to bottom, var(--color-paper) 20%, color-mix(in srgb, var(--color-paper) 55%, transparent) 70%, transparent);
+    backdrop-filter: blur(6px);
+    mask-image: linear-gradient(to bottom, black 65%, transparent);
+  }
+  /* The album's header shows its cover through until something scrolls under the toolbar. */
+  /* Tied to the scroll position, so it moves only with the user's hand and stays under reduced motion. */
+  & main:has([data-extension]) [data-toolbar]::before {
+    animation: gx-fade-in linear both !important;
+    animation-timeline: scroll() !important;
+    animation-range: 40px 160px !important;
+  }
+  & [data-toolbar="page"] {
+    margin: -24px -28px -8px;
+    padding: 14px 28px 10px;
+  }
+  & [data-toolbar] :is([data-segmented], [data-select], [data-search], [data-button]:not([data-capsule] *, [data-button="primary"])) {
+    background: var(--glass);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge);
+  }
+  & [data-toolbar] [data-button="primary"]:not([data-capsule] *) {
+    box-shadow: var(--glass-edge);
+  }
+  & [data-toolbar] :is([data-segmented], [data-select], [data-search], [data-button]:not([data-capsule] *)) {
+    min-height: 36px;
+  }
+  & [data-search] {
+    border-radius: 999px;
+    padding-inline: 12px;
+  }
+  /* Search sits at the trailing end of a Mac toolbar. */
+  & [data-toolbar="page"] > [data-search] {
+    order: 1;
+    margin-right: 0;
+  }
+
+  /* A capsule holds the actions that belong together. */
+  & [data-capsule] {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--glass);
+    backdrop-filter: var(--lens,) var(--glass-blur);
+    box-shadow: var(--glass-edge);
+  }
+  & [data-capsule] [data-button]:not([data-button="primary"]) {
+    background: transparent;
+  }
+  & [data-capsule] [data-button]:not([data-button="primary"]):hover:not(:disabled) {
+    background: var(--color-fill-2);
+  }
+  & [data-back] {
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    color: var(--color-ink);
+  }
+  & [data-back] svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Rounder controls. A button that is only its icon names itself on hover. */
+  & [data-button] {
+    border-radius: 999px;
+  }
+  & [data-button][data-tip] {
+    width: 36px;
+    min-width: 0;
+    padding: 0;
+  }
+  & [data-button][data-tip]:not([aria-busy]) {
+    position: relative;
+  }
+  & [data-button][data-tip] svg {
+    width: 16px;
+    height: 16px;
+  }
+  & [data-tip]:is(:hover, :focus-visible)::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    z-index: 40;
+    translate: -50% 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-float);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  & [data-segmented] {
+    border-radius: 999px;
+    padding: 3px;
+  }
+  & [data-segmented] > :is([data-thumb], [role="radio"]) {
+    border-radius: 999px;
+  }
+  & [data-segmented] > [role="radio"] svg {
+    width: 16px;
+    height: 16px;
+  }
+  & [data-select] {
+    border-radius: 999px;
+  }
+  & [data-field],
+  & [data-search-field] {
+    border-radius: 999px;
+  }
+  & [data-switch] {
+    width: 44px;
+    height: 24px;
+  }
+  & [data-switch]::after {
+    width: 26px;
+    height: 20px;
+  }
+  & [data-switch][aria-checked="true"]::after {
+    translate: 14px;
+  }
+
+  /* Taller rows in rounder groups. */
+  & [data-group-title] {
+    padding: 0 18px 8px;
+  }
+  & [data-group-foot] {
+    padding-inline: 18px;
+  }
+  & [data-row],
+  & [data-group-box] > :has(> [data-switch]) {
+    min-height: 54px;
+    padding: 10px 18px;
+  }
+  & [data-group-box] > * + *::before {
+    left: 18px;
+    right: 18px;
+  }
+  & [data-album-cover],
+  & [data-recent-cover] {
+    border-radius: 18px;
+  }
+
+  /* Settings tabs: one floating capsule. */
+  & [data-tabs] {
+    top: 10px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    margin: 10px auto 0;
+    padding: 4px;
+    gap: 2px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--glass);
+    backdrop-filter: var(--lens,) var(--glass-blur);
+    box-shadow: var(--glass-edge);
+  }
+  & [data-tabs] > [role="tab"] {
+    border-radius: 999px;
+    padding-block: 5px;
+  }
+
+  & [data-history-list],
+  & [data-history-foot] {
+    border-color: transparent;
+  }
+  & [data-history-list] a {
+    border-radius: 16px;
+  }
+
+  /* Menus grow out of what opened them. */
+  & [data-glass="menu"] {
+    padding: 6px;
+    border-radius: 20px;
+    background: var(--glass-thick);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge), var(--shadow-float);
+    transition:
+      scale var(--duration-slow) var(--ease-spring-menu),
+      opacity 150ms ease-out;
+  }
+  & [data-glass="menu"][data-starting-style] {
+    scale: 0.4;
+    opacity: 0;
+  }
+  & [data-glass="menu"].motion-menu-in {
+    animation: gx-glass-grow var(--duration-slow) var(--ease-spring-menu) backwards;
+  }
+  & [data-menu-item] {
+    min-height: 32px;
+    border-radius: 14px;
+    padding-left: 10px;
+  }
+
+  /* Dialogs: large corners, concentric with the capsule buttons inside them. */
+  & [data-glass="dialog"] {
+    border: 0;
+    border-radius: 30px;
+    background: var(--glass-thick);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge), var(--shadow-float);
+  }
+
+  /* A confirmation appears from the control that asked, and leaves the page in view. */
+  & [data-ask] {
+    position: fixed;
+    top: var(--ask-top, 50%);
+    left: var(--ask-left, 50%);
+    translate: var(--ask-translate, -50% -50%);
+    transform-origin: var(--ask-origin, center);
+    width: min(360px, calc(100vw - 24px));
+    max-width: none;
+    margin: 0;
+    padding: 20px;
+  }
+  & [data-ask][data-starting-style] {
+    scale: 0.5;
+  }
+  & [data-ask-backdrop],
+  & [data-scrim="ask"] {
+    background: transparent;
+  }
+  &:has([data-scrim="ask"]) {
+    background: var(--color-paper);
+  }
+
+  /* The selection's actions float over the pictures. */
+  & [data-selection] {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    padding: 6px 8px 6px 20px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--glass-thick);
+    backdrop-filter: var(--lens,) var(--glass-blur);
+    box-shadow: var(--glass-edge), var(--shadow-float);
+  }
+  & [data-selection] [data-tip]::after {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+
+  /* The viewer: the picture takes the whole window and every control floats on it. */
+  & [data-viewer] {
+    --color-ink: #f5f5f7;
+    --color-ink-2: #d1d1d6;
+    --color-fill: rgb(255 255 255 / 0.16);
+    --color-fill-2: rgb(255 255 255 / 0.26);
+    --color-danger: #ff6961;
+  }
+  & [data-viewer-part="header"] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 30;
+    gap: 8px 16px;
+    padding: 12px;
+    border: 0;
+    pointer-events: none;
+  }
+  & [data-viewer-part="header"] [data-capsule] {
+    pointer-events: auto;
+  }
+  & [data-viewer] [data-capsule] {
+    min-width: 0;
+    background: var(--glass-clear);
+    backdrop-filter: var(--lens,) var(--glass-clear-blur);
+    box-shadow: var(--glass-clear-edge);
+    color: var(--color-on-stage);
+  }
+  & [data-viewer] [data-capsule="title"] {
+    gap: 12px;
+    height: 44px;
+    padding-inline: 16px;
+  }
+  & [data-viewer] [data-capsule] button {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+  }
+  & [data-viewer-part="arrow"] button {
+    border-radius: 999px;
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-blur);
+    box-shadow: var(--glass-clear-edge);
+  }
+  & [data-viewer-part="strip"] {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    z-index: 20;
+    overflow: hidden;
+    border-radius: 20px;
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-blur);
+    box-shadow: var(--glass-clear-edge);
+  }
+  /* An action's result, under the toolbar. Empty, it is still there to be announced into, but draws nothing. */
+  & [data-viewer-part="status"] {
+    position: absolute;
+    top: 68px;
+    left: 50%;
+    z-index: 30;
+    min-height: 0;
+    translate: -50% 0;
+    padding: 6px 16px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-blur);
+    color: var(--color-on-stage);
+  }
+  & [data-viewer-part="status"]:empty {
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+  & [data-viewer-part="controls"] {
+    position: absolute;
+    bottom: 104px;
+    left: 50%;
+    z-index: 20;
+    width: min(720px, calc(100% - 24px));
+    translate: -50% 0;
+    border-radius: 28px;
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-blur);
+    box-shadow: var(--glass-clear-edge);
+  }
+  & [data-viewer]:not(:has([data-viewer-part="strip"])) [data-viewer-part="controls"] {
+    bottom: 16px;
+  }
+  & [data-viewer-part="controls"] [data-video-controls] {
+    padding: 10px 16px 6px;
+    border: 0;
+  }
+  & [data-viewer-part="resumed"] {
+    position: absolute;
+    bottom: 212px;
+    left: 50%;
+    z-index: 20;
+    translate: -50% 0;
+    padding: 2px 16px;
+    border-radius: 999px;
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-blur);
+    white-space: nowrap;
+  }
+  & [data-viewer-part="details"] {
+    position: relative;
+    z-index: 31;
+    margin: 72px 12px 12px 0;
+    border: 0;
+    border-radius: 26px;
+    background: rgb(255 255 255 / 0.1);
+  }
+  & [data-viewer] [data-glass="dialog"] {
+    background: rgb(44 44 48 / 0.78);
+    box-shadow: var(--glass-clear-edge);
+  }
+  & [data-film-id] {
+    border-radius: 10px;
+  }
+}
+
+/* Where transparency or low contrast is a problem, the same layout in solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look="glass"],
+  :root[data-look="glass"][data-theme="dark"] {
+    --glass: var(--color-surface);
+    --glass-thick: var(--color-surface);
+    --glass-side: var(--color-side);
+    --glass-clear: #1c1c1e;
+    --glass-blur: none;
+    --glass-clear-blur: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root[data-look="glass"],
+  :root[data-look="glass"][data-theme="dark"] {
+    --glass: var(--color-surface);
+    --glass-thick: var(--color-surface);
+    --glass-side: var(--color-surface);
+    --glass-clear: #000000;
+    --glass-blur: none;
+    --glass-clear-blur: none;
+    --glass-edge: 0 0 0 1px var(--color-ink);
+    --glass-clear-edge: 0 0 0 1px #ffffff;
+    --color-line: var(--color-control);
+    --color-ink-2: var(--color-ink);
+  }
+}
+
+/* The colour behind an album's header is decoration, so it goes too. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-look="glass"] [data-extension] {
+    display: none;
+  }
+}
+
+@keyframes gx-glass-grow {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+  45% {
+    opacity: 1;
+  }
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export interface SegmentedOption {
@@ -11,6 +11,8 @@ export interface SegmentedOption {
   /** Tooltip, e.g. the file extensions an option covers. */
   title?: string;
   disabled?: boolean;
+  /** Shown in place of the label in Liquid Glass. */
+  icon?: ReactNode;
 }
 
 export interface SegmentedProps {
@@ -115,6 +117,7 @@ export function Segmented({
       ref={group}
       role="radiogroup"
       aria-label={label}
+      data-segmented
       className={cn(
         // One height for every segmented control (A8), and a taller touch target on phones.
         // From 640 px up the options must fit one row (an e2e test checks every set);
@@ -126,6 +129,7 @@ export function Segmented({
     >
       <span
         ref={thumb}
+        data-thumb
         aria-hidden="true"
         className="pointer-events-none absolute top-0 left-0 -z-10 rounded-sm bg-thumb opacity-0 shadow-lift transition-[translate,width] duration-250 ease-slide"
       />
@@ -155,7 +159,16 @@ export function Segmented({
               on && !ready && "bg-thumb shadow-lift",
             )}
           >
-            {option.label}
+            {option.icon ? (
+              <>
+                <span aria-hidden="true" className="hidden glass:inline-flex">
+                  {option.icon}
+                </span>
+                <span className="glass:sr-only">{option.label}</span>
+              </>
+            ) : (
+              option.label
+            )}
             {option.tag ? <span className="text-xs font-normal">{option.tag}</span> : null}
           </button>
         );

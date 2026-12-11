@@ -1,0 +1,392 @@
+import { Image } from "expo-image";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { AppState } from "react-native";
+import { NO_PHONE_ACCESS } from "@/lib/mobile-actions";
+import type { PhoneAccess } from "@/lib/mobile-actions";
+import type { OfflineIndexFile } from "@/lib/offline";
+import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
+import type { Session } from "../core/api";
+import type { Columns, LibrarySort } from "../core/library";
+import { withFavorites, withoutFiles } from "../core/listing";
+import type { Listing } from "../core/listing";
+import type { HistoryFilter } from "../core/runs";
+import { SyncEngine } from "../core/sync-engine";
+import { clearExports } from "./export";
+import { phoneStore, wipeOfflineFiles } from "./offline-files";
+import {
+  DEFAULT_PREFS,
+  forgetEverything,
+  loadListing,
+  loadPrefs,
+  loadSession,
+  saveListing,
+  savePrefs,
+  saveSession,
+} from "./storage";
+import type { Prefs } from "./storage";
+
+const RETRY_MS = 15_000;
+/** The sync notices changes on the PC while the app sits open; the list is read again at most this often for it. */
+const PLAN_REFRESH_MS = 30_000;
+
+export type Problem = { kind: "unreachable" } | { kind: "disabled" } | { kind: "error"; message: string };
+
+interface Library {
+  booting: boolean;
+  session: Session | null;
+  listing: Listing | null;
+  problem: Problem | null;
+  refreshing: boolean;
+  /** Goes up each time the PC answers again, so pictures that failed meanwhile are asked for once more. */
+  connection: number;
+  /** Why the pairing screen is showing, when the phone didn't ask to be unpaired. */
+  unpairedReason: string | null;
+  prefs: Prefs;
+  /** What the PC lets this phone do. All off while it can't be reached. */
+  access: PhoneAccess;
+  /** Keeps the offline copies; null until the phone is paired. */
+  sync: SyncEngine | null;
+  setSyncPaused: (paused: boolean) => void;
+  /** Deletes everything saved for offline use, and leaves the sync paused. */
+  clearOffline: () => Promise<void>;
+  /** Rejects with the PC's reason when it couldn't save the change. */
+  setFavorite: (account: string, keys: readonly string[], on: boolean) => Promise<void>;
+  /** Takes files that were deleted on the PC off the phone. */
+  removeFiles: (files: readonly OfflineIndexFile[]) => void;
+  pairWith: (link: string) => Promise<void>;
+  unpair: () => Promise<void>;
+  refresh: () => Promise<void>;
+  setSort: (sort: LibrarySort) => void;
+  markOpened: (folder: string) => void;
+  setColumns: (columns: Columns) => void;
+  setHistoryFilter: (filter: HistoryFilter) => void;
+  /** Reads the list again after something was changed on the PC. */
+  changed: () => Promise<void>;
+}
+
+const LibraryContext = createContext<Library | null>(null);
+
+export function useLibrary(): Library {
+  const value = use(LibraryContext);
+  if (!value) throw new Error("useLibrary needs LibraryProvider above it.");
+  return value;
+}
+
+export function LibraryProvider({ children }: { children: ReactNode }) {
+  const [booting, setBooting] = useState(true);
+  const [session, setSession] = useState<Session | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [connection, setConnection] = useState(0);
+  const [unpairedReason, setUnpairedReason] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
+  const [sync, setSync] = useState<SyncEngine | null>(null);
+
+  // The refresh in flight reads these, and must notice that the phone was unpaired while it waited.
+  const sessionRef = useRef<Session | null>(null);
+  const listingRef = useRef<Listing | null>(null);
+  const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
+  const wasUnreachable = useRef(false);
+  const syncRef = useRef<SyncEngine | null>(null);
+  const refreshedAt = useRef(0);
+
+  const forget = useCallback(async (reason: string | null) => {
+    const engine = syncRef.current;
+    syncRef.current = null;
+    setSync(null);
+    setAccess(NO_PHONE_ACCESS);
+    sessionRef.current = null;
+    listingRef.current = null;
+    setSession(null);
+    setListing(null);
+    setProblem(null);
+    setPrefs(DEFAULT_PREFS);
+    setUnpairedReason(reason);
+    // Stopped first, so nothing is written after it has been deleted.
+    await engine?.stop();
+    await Promise.allSettled([
+      forgetEverything(),
+      Image.clearDiskCache(),
+      Image.clearMemoryCache(),
+      (async () => {
+        wipeOfflineFiles();
+        clearExports();
+      })(),
+    ]);
+  }, []);
+
+  const refresh = useCallback((): Promise<void> => {
+    const current = sessionRef.current;
+    if (!current) return Promise.resolve();
+    // One at a time, but a request still waiting on an earlier pairing doesn't count.
+    if (inFlight.current?.session === current) return inFlight.current.job;
+    setRefreshing(true);
+    refreshedAt.current = Date.now();
+    const job = (async () => {
+      try {
+        const allowed = await fetchAccess(current);
+        if (sessionRef.current !== current) return;
+        setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
+        const result = await fetchListing(current, listingRef.current);
+        if (sessionRef.current !== current) return;
+        if (result.kind === "listing") {
+          listingRef.current = result.listing;
+          setListing(result.listing);
+          void saveListing(result.listing).catch((error) => console.warn("Couldn't keep the listing.", error));
+        }
+        setProblem(result.kind === "disabled" ? { kind: "disabled" } : null);
+        if (wasUnreachable.current) {
+          wasUnreachable.current = false;
+          setConnection((value) => value + 1);
+          syncRef.current?.nudge();
+        }
+      } catch (error) {
+        if (sessionRef.current !== current) return;
+        if (error instanceof ApiError && error.kind === "unauthorized") {
+          await forget("This phone was unpaired on the PC. Pair it again.");
+        } else if (error instanceof ApiError && error.kind === "unreachable") {
+          wasUnreachable.current = true;
+          setAccess(NO_PHONE_ACCESS);
+          setProblem({ kind: "unreachable" });
+        } else {
+          setProblem({ kind: "error", message: error instanceof Error ? error.message : "The library couldn't be read." });
+        }
+      } finally {
+        if (inFlight.current?.session === current) inFlight.current = null;
+        if (inFlight.current === null) setRefreshing(false);
+      }
+    })();
+    inFlight.current = { session: current, job };
+    return job;
+  }, [forget]);
+
+  const startSync = useCallback(
+    (current: Session, paused: boolean) => {
+      const engine = new SyncEngine({
+        session: current,
+        store: phoneStore,
+        pc: { plan: fetchPlan, probe: probeMedia },
+        onPlanChanged: () => {
+          if (Date.now() - refreshedAt.current > PLAN_REFRESH_MS) void refresh();
+        },
+        onRevoked: () => void forget("This phone was unpaired on the PC. Pair it again."),
+      });
+      engine.setPaused(paused);
+      engine.setForeground(AppState.currentState !== "background");
+      try {
+        engine.load();
+      } catch (error) {
+        console.warn("Couldn't read the saved copies.", error);
+      }
+      engine.setFiles(listingRef.current?.files ?? []);
+      // The sync can lose the PC, or find it again, before anything else asks.
+      let lost = false;
+      engine.subscribe(() => {
+        const now = engine.snapshot().waiting === "pc";
+        if (now !== lost) {
+          lost = now;
+          void refresh();
+        }
+      });
+      engine.start();
+      syncRef.current = engine;
+      setSync(engine);
+    },
+    [refresh, forget],
+  );
+
+  useEffect(() => {
+    void (async () => {
+      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs()]);
+      sessionRef.current = savedSession;
+      listingRef.current = savedSession ? savedListing : null;
+      setSession(savedSession);
+      setListing(listingRef.current);
+      setPrefs(savedPrefs);
+      if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
+      // Left over if the app was closed while unpairing.
+      else wipeOfflineFiles();
+      setBooting(false);
+      void refresh();
+    })();
+  }, [refresh, startSync]);
+
+  useEffect(() => {
+    sync?.setFiles(listing?.files ?? []);
+  }, [sync, listing]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      syncRef.current?.setForeground(state === "active");
+      if (state === "active") {
+        void refresh();
+        syncRef.current?.nudge();
+      }
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
+  const unreachable = problem?.kind === "unreachable";
+  useEffect(() => {
+    if (!unreachable) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void refresh();
+    }, RETRY_MS);
+    return () => clearInterval(timer);
+  }, [unreachable, refresh]);
+
+  const pairWith = useCallback(
+    async (link: string) => {
+      const next = await pair(link);
+      await saveSession(next);
+      sessionRef.current = next;
+      setUnpairedReason(null);
+      setSession(next);
+      startSync(next, false);
+      void refresh();
+    },
+    [refresh, startSync],
+  );
+
+  const unpair = useCallback(async () => {
+    const current = sessionRef.current;
+    // Unpairing works with the PC off; the phone can then also be removed in the PC's Settings.
+    if (current) void logout(current).catch(() => {});
+    await forget(null);
+  }, [forget]);
+
+  const changePrefs = useCallback((change: (current: Prefs) => Prefs) => {
+    setPrefs((current) => {
+      const next = change(current);
+      void savePrefs(next).catch(() => {});
+      return next;
+    });
+  }, []);
+  const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
+  const markOpened = useCallback(
+    (folder: string) => changePrefs((current) => ({ ...current, openedAt: { ...current.openedAt, [folder]: Date.now() } })),
+    [changePrefs],
+  );
+
+  const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
+  const setHistoryFilter = useCallback(
+    (historyFilter: HistoryFilter) => changePrefs((current) => ({ ...current, historyFilter })),
+    [changePrefs],
+  );
+
+  const setSyncPaused = useCallback(
+    (paused: boolean) => {
+      syncRef.current?.setPaused(paused);
+      changePrefs((current) => ({ ...current, syncPaused: paused }));
+    },
+    [changePrefs],
+  );
+
+  const clearOffline = useCallback(async () => {
+    const current = sessionRef.current;
+    const engine = syncRef.current;
+    if (!current || !engine) return;
+    syncRef.current = null;
+    await engine.stop();
+    wipeOfflineFiles();
+    changePrefs((prefs) => ({ ...prefs, syncPaused: true }));
+    if (sessionRef.current === current) startSync(current, true);
+  }, [changePrefs, startSync]);
+
+  const changeListing = useCallback((change: (current: Listing) => Listing) => {
+    if (!listingRef.current) return;
+    const next = change(listingRef.current);
+    listingRef.current = next;
+    setListing(next);
+    void saveListing(next).catch(() => {});
+  }, []);
+
+  /** Reads the list again after a change. A read already under way may have started before it. */
+  const refreshAfterChange = useCallback(async () => {
+    await inFlight.current?.job;
+    await refresh();
+  }, [refresh]);
+
+  const setFavorite = useCallback(
+    async (account: string, keys: readonly string[], on: boolean) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      const before = new Set(listingRef.current?.accounts.find((item) => item.folder === account)?.favorites);
+      const changed = keys.filter((key) => before.has(key) !== on);
+      changeListing((listing) => withFavorites(listing, account, changed, on));
+      try {
+        await saveFavorites(current, account, keys, on);
+      } catch (error) {
+        changeListing((listing) => withFavorites(listing, account, changed, !on));
+        throw error;
+      } finally {
+        void refreshAfterChange();
+      }
+    },
+    [changeListing, refreshAfterChange],
+  );
+
+  const removeFiles = useCallback(
+    (files: readonly OfflineIndexFile[]) => {
+      syncRef.current?.forget(files);
+      changeListing((listing) => withoutFiles(listing, new Set(files.map((file) => file.id))));
+      void refreshAfterChange();
+    },
+    [changeListing, refreshAfterChange],
+  );
+
+  const value = useMemo(
+    () => ({
+      access,
+      sync,
+      setSyncPaused,
+      clearOffline,
+      setFavorite,
+      removeFiles,
+      booting,
+      session,
+      listing,
+      problem,
+      refreshing,
+      connection,
+      unpairedReason,
+      prefs,
+      pairWith,
+      unpair,
+      refresh,
+      setSort,
+      markOpened,
+      setColumns,
+      setHistoryFilter,
+      changed: refreshAfterChange,
+    }),
+    [
+      booting,
+      session,
+      listing,
+      problem,
+      refreshing,
+      connection,
+      unpairedReason,
+      prefs,
+      access,
+      sync,
+      setSyncPaused,
+      clearOffline,
+      setFavorite,
+      removeFiles,
+      pairWith,
+      unpair,
+      refresh,
+      setSort,
+      markOpened,
+      setColumns,
+      setHistoryFilter,
+      refreshAfterChange,
+    ],
+  );
+  return <LibraryContext value={value}>{children}</LibraryContext>;
+}

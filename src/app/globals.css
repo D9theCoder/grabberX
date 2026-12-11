@@ -1,6 +1,7 @@
 /* Scan only src/ for class names. The default scans the whole repo root, which is also the media folder, and made the
    first compile of the dev server take 30-40 s instead of about 7 s. */
 @import "tailwindcss" source("../");
+@import "./glass.css";
 
 @theme {
   --color-paper: #ffffff;
@@ -171,6 +172,9 @@
 }
 
 @custom-variant phone (&:where(:root:has([data-surface="phone"]) *));
+
+/* For the few things only the Liquid Glass look shows or hides; the rest of that look is in glass.css. */
+@custom-variant glass (&:where([data-look="glass"] *));
 
 @theme inline {
   --font-sans: var(--font-ui);

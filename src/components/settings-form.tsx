@@ -13,6 +13,7 @@ import { AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
 import { CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { lensRef } from "@/components/ui/lens";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -23,6 +24,8 @@ import { cn } from "@/lib/cn";
 import type { SettingsTab } from "@/lib/settings-tabs";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
+import { LOOKS, setLook, useLook } from "@/lib/look";
+import type { Look } from "@/lib/look";
 import { useShell } from "@/lib/shell";
 import type { CookieBrowser, Media, Settings } from "@/lib/spec";
 import { useTheme } from "@/lib/theme";
@@ -86,6 +89,7 @@ export function SettingsForm({
   const shell = useShell();
   const inShell = desktop || shell !== undefined;
   const { preference, choose } = useTheme();
+  const look = useLook();
   const [update, setUpdate] = useState<{ tone: "info" | "danger"; text: string; canUpdate?: boolean } | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
   const [updating, startUpdate] = useTransition();
@@ -219,6 +223,8 @@ export function SettingsForm({
         role="tablist"
         aria-label="Settings"
         onKeyDown={onTabKey}
+        data-tabs
+        ref={lensRef}
         className="sticky top-0 z-10 flex justify-center gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5"
       >
         {TABS.map(({ id, label, Icon }) => (
@@ -261,6 +267,17 @@ export function SettingsForm({
                   { value: "light", label: "Light" },
                   { value: "dark", label: "Dark" },
                 ]}
+              />
+            </Row>
+            <Row label="Look" hint={<span data-solid-note>Solid, because transparency effects are off in Windows.</span>}>
+              {/* Remounted once the saved choice is read, so the thumb is placed there instead of sliding to it. */}
+              <Segmented
+                key={look ?? "unread"}
+                label="Look"
+                size="sm"
+                value={look ?? ""}
+                onChange={(value) => setLook(value as Look)}
+                options={[...LOOKS]}
               />
             </Row>
             <InputRow

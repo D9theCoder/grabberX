@@ -75,6 +75,7 @@ export function Switch({
         id={id}
         type="button"
         role="switch"
+        data-switch
         aria-checked={current}
         disabled={disabled}
         onClick={toggle}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
+import { FolderIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@/lib/spec";
@@ -43,8 +44,10 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
   return (
     // The status has its own room: beside the buttons, or under them when the window is narrow. It covers nothing.
     <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-      <div className="flex gap-2">
-        <Button onClick={openFolder}>Open folder</Button>
+      <div data-capsule className="flex gap-2">
+        <Button icon={<FolderIcon />} onClick={openFolder}>
+          Open folder
+        </Button>
         <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
           <SwapLabel others={["Update", "Queued", "Running"]}>
             {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}

@@ -10,6 +10,8 @@ import { requestRefresh } from "@/lib/refresh";
 export interface MenuItem {
   label: string;
   icon?: ReactNode;
+  /** An icon for Liquid Glass, which has one on every item, where Classic shows none. */
+  glassIcon?: ReactNode;
   shortcut?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -179,6 +181,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
         <div
           ref={panel}
           role="menu"
+          data-glass="menu"
           aria-label={shown.menu.label}
           onKeyDown={onKeyDown}
           onContextMenu={(event) => event.preventDefault()}
@@ -197,6 +200,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
                 key={entry.label}
                 type="button"
                 role="menuitem"
+                data-menu-item
                 disabled={entry.disabled}
                 onClick={() => {
                   close();
@@ -211,7 +215,9 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
                   entry.danger ? "text-danger" : "text-ink",
                 )}
               >
-                <span className="flex items-center">{entry.icon}</span>
+                <span className="flex items-center">
+                  {entry.icon ?? <span className="hidden glass:flex">{entry.glassIcon}</span>}
+                </span>
                 <span className="truncate">{entry.label}</span>
                 {entry.shortcut ? <kbd className="font-mono text-log text-ink-2">{entry.shortcut}</kbd> : <span />}
               </button>

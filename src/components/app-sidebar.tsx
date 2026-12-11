@@ -52,6 +52,7 @@ export function AppSidebar() {
   return (
     <nav
       aria-label="Main"
+      data-sidebar
       className={cn(
         "z-30 flex flex-none flex-wrap items-center gap-x-1 gap-y-1 border-b border-line bg-side px-2 py-1.5",
         "md:sticky md:top-0 md:h-dvh md:w-sidebar md:flex-col md:flex-nowrap md:items-stretch md:gap-px md:border-r md:border-b-0 md:px-2.5 md:pt-4 md:pb-3",

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
-import { SearchIcon } from "@/components/icons";
+import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon, SearchIcon } from "@/components/icons";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
@@ -164,8 +164,8 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <div className="mr-auto flex h-control w-full items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)] sm:w-52">
+      <div data-toolbar="page" className="flex flex-wrap items-center justify-end gap-2">
+        <div data-search className="mr-auto flex h-control w-full items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)] sm:w-52">
           <SearchIcon className="size-3.5 flex-none text-ink-2" />
           <input
             ref={search}
@@ -193,22 +193,25 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
           value={view}
           onChange={(value) => choose({ view: value as View })}
           options={[
-            { value: "covers", label: "Grid" },
-            { value: "table", label: "List" },
+            { value: "covers", label: "Grid", icon: <GridIcon /> },
+            { value: "table", label: "List", icon: <ListIcon /> },
           ]}
         />
-        <Button loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
-          Update all
-        </Button>
-        <Button
-          variant={panelShown && found.length > 0 ? "secondary" : "primary"}
-          loading={checking}
-          disabled={busy !== null}
-          title="Looks for new files without downloading them"
-          onClick={startCheck}
-        >
-          Check for updates
-        </Button>
+        <div data-capsule className="contents">
+          <Button icon={<ArrowDownIcon />} loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
+            Update all
+          </Button>
+          <Button
+            icon={<ReloadIcon />}
+            variant={panelShown && found.length > 0 ? "secondary" : "primary"}
+            loading={checking}
+            disabled={busy !== null}
+            title="Looks for new files without downloading them"
+            onClick={startCheck}
+          >
+            Check for updates
+          </Button>
+        </div>
       </div>
 
       <div>

@@ -1,0 +1,432 @@
+import { FlashList } from "@shopify/flash-list";
+import type { FlashListRef } from "@shopify/flash-list";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BackHandler, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@/components/gallery/sections";
+import { formatBytes, formatCount } from "@/lib/format";
+import type { GalleryFilter, GallerySort } from "@/lib/gallery";
+import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
+import type { OfflineIndexFile } from "@/lib/offline";
+import { siteDef } from "@/lib/sites";
+import { accountView, FILTERS, gridRows } from "../../../../core/library";
+import type { AccountView, GridRow } from "../../../../core/library";
+import { act, fetchPaused } from "../../../../core/pc";
+import { beginSweep, rowTops, sweepTo, tileAt } from "../../../../core/selection";
+import type { Sweep } from "../../../../core/selection";
+import { AccountMenu } from "../../../../gallery/account-menu";
+import { GAP, MONTH_HEIGHT, Tile, TileRow, tileSize } from "../../../../gallery/tile";
+import { useFileActions } from "../../../../gallery/use-file-actions";
+import { useSelectGesture } from "../../../../gallery/use-select-gesture";
+import { Viewer } from "../../../../gallery/viewer";
+import { useLibrary } from "../../../../state/library-context";
+import { useAct, usePc } from "../../../../state/use-pc";
+import { ActionBar } from "../../../../ui/action-bar";
+import { TextButton } from "../../../../ui/controls";
+import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
+import { MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/problem-notice";
+import { PromptSheet } from "../../../../ui/sheet";
+import { Screen, useTopSpace } from "../../../../ui/screen";
+import { SectionBar } from "../../../../ui/section-bar";
+import { SelectionBar } from "../../../../ui/selection-bar";
+import { useHideTabs, useTabScroll, useTabSpace } from "../../../../ui/tab-space";
+import { space, type, useColors } from "../../../../ui/theme";
+
+const NOTHING: ReadonlySet<string> = new Set();
+
+export default function AccountScreen() {
+  const { name } = useLocalSearchParams<{ name: string }>();
+  const { listing, refresh, connection, markOpened, prefs, setColumns, access, changed } = useLibrary();
+  const columns = prefs.columns;
+  const tabSpace = useTabSpace();
+  const top = useTopSpace();
+  const tabScrolled = useTabScroll();
+  const pc = useAct();
+  const paused = usePc(
+    `paused:${name}`,
+    (session) => fetchPaused(session, name),
+    () => null,
+  );
+  const [renaming, setRenaming] = useState(false);
+  const colors = useColors();
+  const { width } = useWindowDimensions();
+  const actions = useFileActions();
+  const [pulled, setPulled] = useState(false);
+  const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [sort, setSort] = useState<GallerySort>("newest");
+  const [menu, setMenu] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING);
+  const [holding, setHolding] = useState<number | null>(null);
+  const [barHeight, setBarHeight] = useState(0);
+  // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
+  const [open, setOpen] = useState<{ view: AccountView; index: number; generation: number } | null>(null);
+  const list = useRef<FlashListRef<GridRow>>(null);
+  const scroll = useRef({ offset: 0, header: 0, height: 0 });
+  const sweep = useRef<Sweep | null>(null);
+  const swept = useRef(-1);
+
+  useEffect(() => markOpened(name), [name, markOpened]);
+
+  const view = useMemo(() => (listing ? accountView(listing, name, { filter, sort }) : null), [listing, name, filter, sort]);
+  const grid = useMemo(() => gridRows(view?.sections ?? [], columns), [view, columns]);
+  const tiles = useMemo(() => view?.sections.flatMap((section) => section.tiles) ?? [], [view]);
+  const total = useMemo(() => {
+    const own = listing?.files.filter((file) => file.account === name) ?? [];
+    return { files: own.length, bytes: own.reduce((sum, file) => sum + file.size, 0) };
+  }, [listing, name]);
+  const favorites = useMemo(() => new Set(listing?.accounts.find((account) => account.folder === name)?.favorites), [listing, name]);
+  const size = tileSize(width, columns);
+  const metrics = useMemo(() => ({ columns, tile: size, gap: GAP, monthHeight: MONTH_HEIGHT }), [columns, size]);
+  const tops = useMemo(() => rowTops(grid.rows, metrics), [grid, metrics]);
+  // What a row draws besides its data; the list re-renders rows when this changes.
+  const marks = useMemo(() => ({ connection, selecting, selected, holding, favorites }), [connection, selecting, selected, holding, favorites]);
+
+  const stopSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelected(NOTHING);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        stopSelecting();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [selecting, stopSelecting]),
+  );
+
+  // The action bar takes the tab bar's place while selecting, and the viewer covers everything.
+  useHideTabs(selecting || open !== null);
+
+  // A file that left the view leaves the selection too.
+  useEffect(() => {
+    setSelected((current) => {
+      if (current.size === 0) return current;
+      const shown = new Set(view?.files.map((file) => file.id));
+      const kept = [...current].filter((id) => shown.has(id));
+      return kept.length === current.size ? current : new Set(kept);
+    });
+  }, [view]);
+
+  const select = useSelectGesture({
+    selecting,
+    height: () => scroll.current.height,
+    topInset: top,
+    tileAt: (x, y) => {
+      const inGrid = scroll.current.offset + y - scroll.current.header;
+      return inGrid < 0 ? null : tileAt(grid.rows, tops, metrics, x, inGrid);
+    },
+    onStart: (index) => {
+      sweep.current = beginSweep(tiles, selected, selecting, index);
+      swept.current = index;
+      setSelecting(true);
+      setSelected(sweepTo(tiles, sweep.current, index));
+    },
+    onSweep: (index) => {
+      // The finger reports many times over one tile, and each selection change redraws the grid.
+      if (!sweep.current || swept.current === index) return;
+      swept.current = index;
+      setSelected(sweepTo(tiles, sweep.current, index));
+    },
+    onHolding: setHolding,
+    scrollBy: (delta) => {
+      const offset = Math.max(0, scroll.current.offset + delta);
+      scroll.current.offset = offset;
+      list.current?.scrollToOffset({ offset, animated: false });
+    },
+  });
+
+  // Tiles are memoized, so what they call must not change from one render to the next.
+  const press = useRef<(index: number) => void>(() => {});
+  press.current = (index) => {
+    if (!view || select.justDragged()) return;
+    if (selecting) {
+      const tile = tiles[index];
+      if (tile) setSelected((current) => toggleIds(current, tileIds(tile)));
+      return;
+    }
+    const file = view.files.findIndex((candidate) => candidate.tile === index);
+    if (file >= 0) setOpen({ view, index: file, generation: 0 });
+  };
+  const onPressTile = useCallback((index: number) => press.current(index), []);
+
+  function closeViewer(index: number) {
+    const id = open?.view.files[index]?.id;
+    setOpen(null);
+    const tile = view?.files.find((file) => file.id === id)?.tile;
+    const row = tile === undefined ? undefined : grid.rowOfTile[tile];
+    if (row === undefined) return;
+    // Leave the grid where it is unless the last file seen has scrolled out of it.
+    const visible = list.current?.computeVisibleIndices();
+    if (visible && (row <= visible.startIndex || row >= visible.endIndex)) {
+      void list.current?.scrollToIndex({ index: row, animated: false, viewPosition: 0.5 });
+    }
+  }
+
+  /** The viewer moves on to the file after the one deleted, or closes when none are left. */
+  function afterViewerDelete(index: number, ids: Set<string>) {
+    setOpen((current) => {
+      if (!current) return null;
+      const sections = pruneSections(current.view.sections, ids);
+      const files = viewerFiles(sections);
+      if (files.length === 0) return null;
+      return {
+        view: { ...current.view, sections, files },
+        index: Math.min(index, files.length - 1),
+        generation: current.generation + 1,
+      };
+    });
+  }
+
+  const chosen: OfflineIndexFile[] = view ? view.files.filter((file) => selected.has(file.id)).map((file) => view.source.get(file.id)!) : [];
+  const chosenTiles = tiles.filter((tile) => tileIds(tile).every((id) => selected.has(id)));
+  const none = chosen.length === 0;
+  const lacking = [
+    actions.blocked.favorite ? { action: "Favorite", permission: PHONE_PERMISSION_LABEL.canFavorite } : null,
+    actions.blocked.remove ? { action: "Delete", permission: PHONE_PERMISSION_LABEL.canManageFiles } : null,
+  ].flatMap((item) => item ?? []);
+  const barNote = actions.blocked.transfer
+    ? "These need your PC, and it can't be reached."
+    : lacking.length > 0
+      ? `For ${lacking.map((item) => item.action).join(" and ")}, turn on ${lacking.map((item) => `"${item.permission}"`).join(" and ")} for this phone on the PC.`
+      : chosen.length > 1
+        ? "Share sends one file at a time."
+        : null;
+  const shownFilter = FILTERS.find((item) => item.value === filter)!.label.toLowerCase();
+  const account = listing?.accounts.find((item) => item.folder === name);
+  const subtitle = [
+    account?.site && account.site !== "url" ? siteDef(account.site).label : null,
+    `${formatCount(total.files)} ${total.files === 1 ? "file" : "files"}`,
+    formatBytes(total.bytes),
+    filter === "all" ? null : `showing ${shownFilter}`,
+    paused.data ? "Automatic updates paused" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  function checkForNew() {
+    void pc.perform(
+      "update",
+      (session) => act(session, { action: "account.update", account: name }),
+      () => "Queued an update. Follow it in History.",
+    );
+  }
+
+  async function setPaused(value: boolean) {
+    await pc.perform(
+      "pause",
+      (session) => act(session, { action: "account.pause", account: name, paused: value }),
+      () => (value ? "Automatic updates skip this account now." : "Automatic updates include this account again."),
+    );
+    void paused.reload();
+  }
+
+  async function rename(to: string) {
+    const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: name, to }));
+    if (!done?.folder) return;
+    await changed();
+    router.setParams({ name: done.folder });
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Screen
+        header={
+          selecting ? (
+            <SelectHeader
+              title={chosenTiles.length === 0 ? "Select items" : `${formatCount(chosenTiles.length)} selected`}
+              onCancel={stopSelecting}
+              onSelectAll={() => setSelected(new Set(view?.files.map((file) => file.id)))}
+            />
+          ) : (
+            <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }}>
+              <TextButton label="Select" disabled={tiles.length === 0} onPress={() => setSelecting(true)} />
+              <TextButton accessibilityLabel="Filter and sort" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+            </Header>
+          )
+        }
+        floating={
+          <>
+            {selecting ? (
+              <SelectionBar note={barNote} onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}>
+                <ActionBar
+                  onBlocked={(why) => actions.say(why, true)}
+                  actions={[
+                    {
+                      label: "Save to phone",
+                      icon: (color) => <SaveIcon color={color} />,
+                      disabled: none || actions.busy,
+                      blocked: actions.blocked.transfer,
+                      onPress: () => {
+                        void actions.save(chosen);
+                        stopSelecting();
+                      },
+                    },
+                    {
+                      label: "Share",
+                      icon: (color) => <ShareIcon color={color} />,
+                      disabled: none || actions.busy,
+                      blocked: actions.blocked.transfer ?? (chosen.length > 1 ? "Share sends one file at a time. Choose just one." : null),
+                      onPress: () => {
+                        void actions.share(chosen[0]!);
+                        stopSelecting();
+                      },
+                    },
+                    {
+                      label: "Favorite",
+                      icon: (color) => <StarIcon color={color} />,
+                      disabled: chosenTiles.length === 0,
+                      blocked: actions.blocked.favorite,
+                      onPress: () => {
+                        void actions.favorite(
+                          name,
+                          chosenTiles.map((tile) => tile.post.key),
+                          true,
+                        );
+                        stopSelecting();
+                      },
+                    },
+                    {
+                      label: "Delete",
+                      icon: (color) => <TrashIcon color={color} />,
+                      danger: true,
+                      disabled: none || actions.busy,
+                      blocked: actions.blocked.remove,
+                      onPress: () => actions.remove(name, chosen, stopSelecting),
+                    },
+                  ]}
+                />
+              </SelectionBar>
+            ) : null}
+            <ProblemNotice message={actions.message ?? pc.message} above={selecting ? barHeight : undefined} />
+          </>
+        }
+      >
+        <GestureDetector gesture={select.gesture}>
+          <View style={{ flex: 1 }} collapsable={false} onLayout={(event) => (scroll.current.height = event.nativeEvent.layout.height)}>
+            <FlashList
+              ref={list}
+              data={grid.rows}
+              scrollEnabled={!select.dragging}
+              keyExtractor={(row) => row.key}
+              getItemType={(row) => row.type}
+              stickyHeaderIndices={grid.sticky}
+              extraData={marks}
+              drawDistance={size * 6}
+              onScroll={(event) => {
+                scroll.current.offset = event.nativeEvent.contentOffset.y;
+                tabScrolled(event);
+              }}
+              stickyHeaderConfig={{ offset: top }}
+              scrollEventThrottle={16}
+              contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pulled}
+                  enabled={!selecting}
+                  colors={[colors.accent]}
+                  progressViewOffset={top || undefined}
+                  onRefresh={() => {
+                    setPulled(true);
+                    void refresh().finally(() => setPulled(false));
+                  }}
+                />
+              }
+              ListHeaderComponent={
+                <View style={{ paddingTop: top }} onLayout={(event) => (scroll.current.header = event.nativeEvent.layout.height)}>
+                  <LargeTitle title={name} subtitle={subtitle} />
+                </View>
+              }
+              ListEmptyComponent={
+                <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
+                  {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
+                </Text>
+              }
+              renderItem={({ item: row }) =>
+                row.type === "month" ? (
+                  <SectionBar style={styles.month}>
+                    <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
+                      {row.title}
+                    </Text>
+                    <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+                      {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
+                    </Text>
+                  </SectionBar>
+                ) : (
+                  <TileRow>
+                    {row.tiles.map(({ tile, index }, column) => {
+                      const first = tile.post.items[0]!;
+                      const file = view!.source.get(fileIdOf(tile.account, first.path))!;
+                      return (
+                        <Tile
+                          key={column}
+                          tile={tile}
+                          file={file}
+                          index={index}
+                          size={size}
+                          favorite={favorites.has(tile.post.key)}
+                          selecting={selecting}
+                          selected={selecting && tileIds(tile).every((id) => selected.has(id))}
+                          holding={holding === index}
+                          onPress={onPressTile}
+                        />
+                      );
+                    })}
+                  </TileRow>
+                )
+              }
+            />
+          </View>
+        </GestureDetector>
+      </Screen>
+      <AccountMenu
+        open={menu}
+        onClose={() => setMenu(false)}
+        filter={filter}
+        sort={sort}
+        columns={columns}
+        onFilter={setFilter}
+        onSort={setSort}
+        onColumns={setColumns}
+        access={access}
+        away={pc.away}
+        busy={pc.busy !== null}
+        paused={paused.data ?? null}
+        onCheck={checkForNew}
+        onPause={(value) => void setPaused(value)}
+        onRename={() => setRenaming(true)}
+      />
+      <PromptSheet
+        open={renaming}
+        onClose={() => setRenaming(false)}
+        title="Rename folder"
+        label="Folder name on the PC"
+        initial={name}
+        action="Rename"
+        hint="Favorites and download history move with it."
+        onSubmit={(to) => void rename(to)}
+      />
+      {open ? (
+        <Viewer
+          key={open.generation}
+          view={open.view}
+          startIndex={open.index}
+          actions={actions}
+          onClose={closeViewer}
+          onDeleted={afterViewerDelete}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  empty: { padding: space.screen },
+  month: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
+  numbers: { fontVariant: ["tabular-nums"] },
+});

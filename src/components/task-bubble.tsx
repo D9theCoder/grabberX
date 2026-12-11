@@ -178,6 +178,7 @@ export function TaskBubble() {
           id={panelId}
           role="region"
           aria-label="Tasks"
+          data-glass="menu"
           className="motion-menu-in absolute top-[calc(100%+8px)] right-0 z-50 flex w-[min(22rem,calc(100vw-16px))] origin-top-right flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float md:top-auto md:right-auto md:bottom-0 md:left-[calc(100%+14px)] md:origin-bottom-left"
         >
           <div className="flex items-baseline justify-between gap-3 px-2 pt-1.5 pb-1">

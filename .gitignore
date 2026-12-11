@@ -8,6 +8,7 @@
 !/e2e/
 !/scripts/
 !/electron/
+!/mobile/
 !/build/
 !/.github/
 
@@ -17,6 +18,10 @@
 /out/
 /release/
 /electron/node_modules/
+/mobile/node_modules/
+/mobile/.expo/
+/mobile/dist/
+/mobile/expo-env.d.ts
 /build/gallery-dl/
 /build/ffmpeg/
 *.tsbuildinfo
