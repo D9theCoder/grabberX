@@ -21,6 +21,28 @@ export function rowTops(rows: readonly GridRow[], { tile, gap, monthHeight }: Gr
 }
 
 /**
+ * The title of the last month that starts at or above `y`, measured from the first row. Null above the first.
+ * `months` are the rows that are month titles, in order.
+ */
+export function monthAt(rows: readonly GridRow[], months: readonly number[], tops: readonly number[], y: number): string | null {
+  let low = 0;
+  let high = months.length - 1;
+  let title: string | null = null;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const at = months[middle]!;
+    const row = rows[at];
+    if (row?.type === "month" && tops[at]! <= y) {
+      title = row.title;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return title;
+}
+
+/**
  * The tile under a point, for a drag. Over a month title or past the end of a short row it answers the tile
  * before, so a sweep never loses its place; above the first tile it answers the first.
  */

@@ -25,7 +25,6 @@ export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngi
 /** Fills its parent with the file's thumbnail. */
 export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const { session, connection, sync, away } = useMedia();
-  const colors = useColors();
   const key = keyOf(file, away);
   const attempt = `${key}|${connection}`;
   const [failure, setFailure] = useState({ attempt: "", step: 0 });
@@ -41,16 +40,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   );
 
   if (!session) return null;
-  if (!source) {
-    return (
-      <View style={styles.missing}>
-        {file.kind === "video" ? <PlayIcon color={colors.ink2} size={20} /> : null}
-        <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: colors.ink2 }]}>
-          {away ? "Not saved" : file.filename}
-        </Text>
-      </View>
-    );
-  }
+  if (!source) return <Missing video={file.kind === "video"} label={away ? "Not saved" : file.filename} />;
   return (
     <Image
       source={source}
@@ -67,6 +57,19 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
     />
   );
 });
+
+/** Apart, so the thumbnails that do load don't each listen for the colour scheme. */
+function Missing({ video, label }: { video: boolean; label: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.missing}>
+      {video ? <PlayIcon color={colors.ink2} size={20} /> : null}
+      <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: colors.ink2 }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   missing: { flex: 1, alignItems: "center", justifyContent: "center", padding: 4, gap: 4 },

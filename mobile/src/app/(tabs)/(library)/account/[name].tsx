@@ -2,6 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@/components/gallery/sections";
@@ -11,13 +12,14 @@ import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
 import { accountView, FILTERS } from "../../../../core/library";
-import type { AccountView } from "../../../../core/library";
+import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/pc";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { AccountMenu } from "../../../../gallery/account-menu";
+import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
-import { MONTH_HEIGHT, Tile, TileRow } from "../../../../gallery/tile";
+import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
 import { useGrid } from "../../../../gallery/use-grid";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
@@ -28,6 +30,7 @@ import { ActionBar } from "../../../../ui/action-bar";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { useLook } from "../../../../ui/look";
 import { Portal } from "../../../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/problem-notice";
 import { PromptSheet } from "../../../../ui/sheet";
@@ -40,9 +43,12 @@ import { space, type, useColors } from "../../../../ui/theme";
 
 const NOTHING: ReadonlySet<string> = new Set();
 
+const rowKey = (row: GridRow) => row.key;
+const rowType = (row: GridRow) => row.type;
+
 export default function AccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { listing, refresh, connection, markOpened, prefs, setColumns, access, changed } = useLibrary();
+  const { listing, refresh, markOpened, prefs, setColumns, access, changed } = useLibrary();
   const columns = prefs.columns;
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -55,6 +61,8 @@ export default function AccountScreen() {
   );
   const [renaming, setRenaming] = useState(false);
   const colors = useColors();
+  const { glass } = useLook();
+  const skin = useTileSkin();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
   const [pulled, setPulled] = useState(false);
@@ -74,16 +82,23 @@ export default function AccountScreen() {
 
   const view = useMemo(() => (listing ? accountView(listing, name, { filter, sort }) : null), [listing, name, filter, sort]);
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
-  const { size } = grid;
+  const { size, onScroll: gridScrolled } = grid;
+  const month = useMonthPill(grid, top);
+  const { follow } = month;
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      gridScrolled(event);
+      tabScrolled(event);
+      follow();
+    },
+    [gridScrolled, tabScrolled, follow],
+  );
   const tiles = useMemo(() => view?.sections.flatMap((section) => section.tiles) ?? [], [view]);
   const total = useMemo(() => {
     const own = listing?.files.filter((file) => file.account === name) ?? [];
     return { files: own.length, bytes: own.reduce((sum, file) => sum + file.size, 0) };
   }, [listing, name]);
   const favorites = useMemo(() => new Set(listing?.accounts.find((account) => account.folder === name)?.favorites), [listing, name]);
-
-  // What a row draws besides its data; the list re-renders rows when this changes.
-  const marks = useMemo(() => ({ connection, selecting, selected, holding, favorites }), [connection, selecting, selected, holding, favorites]);
 
   const stopSelecting = useCallback(() => {
     setSelecting(false);
@@ -157,6 +172,44 @@ export default function AccountScreen() {
     if (file >= 0) setOpen({ view, index: file, generation: 0 });
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
+
+  // The list redraws its rows when this changes, so it lists everything a row draws besides its own data.
+  const renderRow = useCallback(
+    ({ item: row }: { item: GridRow }) =>
+      row.type === "month" ? (
+        <SectionBar style={styles.month}>
+          <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
+            {row.title}
+          </Text>
+          <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+            {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
+          </Text>
+        </SectionBar>
+      ) : (
+        <TileRow>
+          {row.tiles.map(({ tile, index }, column) => {
+            const first = tile.post.items[0]!;
+            const file = view!.source.get(fileIdOf(tile.account, first.path))!;
+            return (
+              <Tile
+                key={column}
+                tile={tile}
+                file={file}
+                index={index}
+                size={size}
+                skin={skin}
+                favorite={favorites.has(tile.post.key)}
+                selecting={selecting}
+                selected={selecting && tileIds(tile).every((id) => selected.has(id))}
+                holding={holding === index}
+                onPress={onPressTile}
+              />
+            );
+          })}
+        </TileRow>
+      ),
+    [view, size, skin, favorites, selecting, selected, holding, colors, onPressTile],
+  );
 
   const closeViewer = useCallback(() => setOpen(null), []);
 
@@ -236,7 +289,7 @@ export default function AccountScreen() {
               onSelectAll={() => setSelected(new Set(view?.files.map((file) => file.id)))}
             />
           ) : (
-            <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }}>
+            <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} middle={month.pill}>
               <TextButton label="Select" disabled={tiles.length === 0} onPress={() => setSelecting(true)} />
               <TextButton accessibilityLabel="Filter and sort" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
@@ -306,16 +359,12 @@ export default function AccountScreen() {
               ref={grid.list}
               data={grid.rows}
               scrollEnabled={!select.dragging && !grid.pinching}
-              keyExtractor={(row) => row.key}
-              getItemType={(row) => row.type}
-              stickyHeaderIndices={grid.sticky}
-              extraData={marks}
-              drawDistance={size * 6}
-              onScroll={(event) => {
-                grid.onScroll(event);
-                tabScrolled(event);
-              }}
-              stickyHeaderConfig={{ offset: top }}
+              keyExtractor={rowKey}
+              getItemType={rowType}
+              // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
+              stickyHeaderIndices={glass ? undefined : grid.sticky}
+              drawDistance={size * 3}
+              onScroll={onScroll}
               scrollEventThrottle={16}
               contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
               refreshControl={
@@ -331,8 +380,7 @@ export default function AccountScreen() {
                 />
               }
               ListHeaderComponent={
-                // FlashList puts a gap the size of the sticky offset above its items, which the margin takes back.
-                <View style={{ paddingTop: top, marginBottom: -top }} onLayout={grid.onHeaderLayout}>
+                <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
                   <LargeTitle title={name} subtitle={subtitle} />
                 </View>
               }
@@ -341,39 +389,7 @@ export default function AccountScreen() {
                   {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
                 </Text>
               }
-              renderItem={({ item: row }) =>
-                row.type === "month" ? (
-                  <SectionBar style={styles.month}>
-                    <Text accessibilityRole="header" style={[type.title, { color: colors.ink, flex: 1 }]}>
-                      {row.title}
-                    </Text>
-                    <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-                      {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
-                    </Text>
-                  </SectionBar>
-                ) : (
-                  <TileRow>
-                    {row.tiles.map(({ tile, index }, column) => {
-                      const first = tile.post.items[0]!;
-                      const file = view!.source.get(fileIdOf(tile.account, first.path))!;
-                      return (
-                        <Tile
-                          key={column}
-                          tile={tile}
-                          file={file}
-                          index={index}
-                          size={size}
-                          favorite={favorites.has(tile.post.key)}
-                          selecting={selecting}
-                          selected={selecting && tileIds(tile).every((id) => selected.has(id))}
-                          holding={holding === index}
-                          onPress={onPressTile}
-                        />
-                      );
-                    })}
-                  </TileRow>
-                )
-              }
+              renderItem={renderRow}
             />
             </Animated.View>
           </View>

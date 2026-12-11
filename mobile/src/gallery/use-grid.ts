@@ -4,8 +4,8 @@
  */
 import type { FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { usePinchGesture } from "react-native-gesture-handler";
 import { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -83,13 +83,15 @@ export function useGrid({
   const container = useRef<ViewInstance>(null);
   const box = useRef<Rect | null>(null);
   const scroll = useRef({ offset: 0, header: 0, height: 0 });
-  const latest = useRef({ layout, topInset, bottomInset, onColumns });
-  latest.current = { layout, topInset, bottomInset, onColumns };
+  // Classic keeps the month title at the top of the list, over the tiles. In Liquid Glass it scrolls with them.
+  const pinned = glass ? 0 : MONTH_HEIGHT;
+  const latest = useRef({ layout, topInset, bottomInset, pinned, onColumns });
+  latest.current = { layout, topInset, bottomInset, pinned, onColumns };
 
   const hero = useMemo<ViewerHero>(
     () => ({
       find: async (fileId, reveal) => {
-        const { layout: now, topInset: top, bottomInset: bottom } = latest.current;
+        const { layout: now, topInset: top, bottomInset: bottom, pinned: title } = latest.current;
         const index = now.view?.files.find((file) => file.id === fileId)?.tile;
         const at = index === undefined ? undefined : now.rowOfTile[index];
         const row = at === undefined ? undefined : now.rows[at];
@@ -98,7 +100,7 @@ export function useGrid({
         const tile = row.tiles[column]!.tile;
         const onScreen = () => scroll.current.header + now.tops[at]! - scroll.current.offset;
         let y = onScreen();
-        const covered = y < top + MONTH_HEIGHT || y + now.size > scroll.current.height - bottom;
+        const covered = y < top + title || y + now.size > scroll.current.height - bottom;
         if (covered && reveal) {
           const offset = Math.max(0, scroll.current.header + now.tops[at]! - (scroll.current.height - now.size) / 2);
           list.current?.scrollToOffset({ offset, animated: false });
@@ -272,6 +274,13 @@ export function useGrid({
   }, [layout]);
   useLayoutEffect(() => () => setMoving(null), []);
 
+  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scroll.current.offset = event.nativeEvent.contentOffset.y;
+  }, []);
+  const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    scroll.current.header = event.nativeEvent.layout.height;
+  }, []);
+
   return {
     list,
     rows: grid.rows,
@@ -296,11 +305,7 @@ export function useGrid({
         void windowRect(container.current).then((rect) => (box.current = rect));
       },
     },
-    onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      scroll.current.offset = event.nativeEvent.contentOffset.y;
-    },
-    onHeaderLayout: (event: { nativeEvent: { layout: { height: number } } }) => {
-      scroll.current.header = event.nativeEvent.layout.height;
-    },
+    onScroll,
+    onHeaderLayout,
   };
 }

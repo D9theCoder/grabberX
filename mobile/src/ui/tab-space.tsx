@@ -17,21 +17,29 @@ interface TabState {
 interface TabControls {
   hide: () => () => void;
   setSmall: (small: boolean) => void;
+  /** What `small` is now, for a scroll handler that must not redraw when it changes. */
+  isSmall: () => boolean;
 }
 
 // Two contexts: screens only ever change the bar, so a bar that shrinks mid-scroll redraws no list.
 const StateContext = createContext<TabState>({ hidden: false, small: false });
-const ControlContext = createContext<TabControls>({ hide: () => () => {}, setSmall: () => {} });
+const ControlContext = createContext<TabControls>({ hide: () => () => {}, setSmall: () => {}, isSmall: () => false });
 
 export function TabVisibility({ children }: { children: ReactNode }) {
   const [hiders, setHiders] = useState(0);
-  const [small, setSmall] = useState(false);
+  const [small, setState] = useState(false);
+  const latest = useRef(false);
+  const setSmall = useCallback((next: boolean) => {
+    latest.current = next;
+    setState(next);
+  }, []);
+  const isSmall = useCallback(() => latest.current, []);
   const hide = useCallback(() => {
     setHiders((count) => count + 1);
     return () => setHiders((count) => count - 1);
   }, []);
   const state = useMemo(() => ({ hidden: hiders > 0, small }), [hiders, small]);
-  const controls = useMemo(() => ({ hide, setSmall }), [hide]);
+  const controls = useMemo(() => ({ hide, setSmall, isSmall }), [hide, setSmall, isSmall]);
   return (
     <ControlContext value={controls}>
       <StateContext value={state}>{children}</StateContext>
@@ -62,15 +70,20 @@ export function useFullTabs() {
 /** For a screen's main list, so the floating tab bar can make room while it is read. Classic ignores it. */
 export function useTabScroll() {
   const { glass } = useLook();
-  const { setSmall } = use(ControlContext);
+  const { setSmall, isSmall } = use(ControlContext);
   const last = useRef<TabScroll>({ y: 0, small: false });
   return useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (!glass) return;
-      last.current = tabScroll(last.current, event.nativeEvent.contentOffset.y);
-      setSmall(last.current.small);
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const y = contentOffset.y;
+      const small = isSmall();
+      // A tap or another screen has moved the bar since this list did, so travel is measured from here.
+      const from = last.current.small === small ? last.current : { y, small };
+      last.current = tabScroll(from, { y, contentHeight: contentSize.height, layoutHeight: layoutMeasurement.height });
+      if (last.current.small !== small) setSmall(last.current.small);
     },
-    [glass, setSmall],
+    [glass, setSmall, isSmall],
   );
 }
 

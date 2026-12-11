@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GridTile } from "@/components/gallery/sections";
 import type { GridRow } from "./library";
-import { beginSweep, rowTops, sweepTo, tileAt } from "./selection";
+import { beginSweep, monthAt, rowTops, sweepTo, tileAt } from "./selection";
 
 const tile = (n: number, parts = 1): GridTile => ({
   account: "a",
@@ -17,6 +17,17 @@ const month = (key: string): GridRow => ({ type: "month", key, title: key, count
 const rows = [month("may"), row(0, 1, 2), row(3), month("april"), row(4, 5)];
 const metrics = { columns: 3, tile: 100, gap: 2, monthHeight: 44 };
 const tops = rowTops(rows, metrics);
+
+describe("monthAt", () => {
+  it("names the month whose title was last passed", () => {
+    expect(monthAt(rows, [0, 3], tops, -1)).toBeNull();
+    expect(monthAt(rows, [0, 3], tops, 0)).toBe("may");
+    expect(monthAt(rows, [0, 3], tops, 247)).toBe("may");
+    expect(monthAt(rows, [0, 3], tops, 248)).toBe("april");
+    expect(monthAt(rows, [0, 3], tops, 5000)).toBe("april");
+    expect(monthAt([], [], [], 100)).toBeNull();
+  });
+});
 
 describe("tileAt", () => {
   it("finds the tile under a point", () => {

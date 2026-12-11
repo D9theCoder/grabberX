@@ -1,8 +1,8 @@
+import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
-import Animated, { LinearTransition } from "react-native-reanimated";
 import { formatCount } from "@/lib/format";
 import { albumCards, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
@@ -18,19 +18,19 @@ import { TextButton } from "../../../ui/controls";
 import { fly, setAway, useAway, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
-import { PressScale, SPRING } from "../../../ui/motion";
+import { PressScale } from "../../../ui/motion";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/problem-notice";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
-// Cards that change places when the order changes travel there.
-const reorder = LinearTransition.springify().mass(1).stiffness(SPRING.release.stiffness).damping(SPRING.release.damping);
+const cardKey = (card: AlbumCard) => card.folder;
+// An album that moves to the front must not take the scroll position with it.
+const STAY_PUT = { disabled: true };
 
 export default function LibraryScreen() {
   const { listing, prefs, problem, refreshing, refresh, session, sync } = useLibrary();
-  const { width } = useWindowDimensions();
   const covers = useRef(new Map<string, ViewInstance>());
   const shape = useShape();
   const colors = useColors();
@@ -92,11 +92,15 @@ export default function LibraryScreen() {
     }, []),
   );
 
-  const open = async (card: AlbumCard) => {
+  const open = useCallback(async (card: AlbumCard) => {
     const rect = card.cover ? await windowRect(covers.current.get(card.folder) ?? null) : null;
     if (rect) rememberOpen(card.folder, card.cover!.id, rect);
     router.push({ pathname: "/account/[name]", params: { name: card.folder } });
-  };
+  }, []);
+  const renderCard = useCallback(
+    ({ item }: { item: AlbumCard }) => <Card card={item} covers={covers.current} onPress={open} />,
+    [open],
+  );
 
   return (
     <Screen
@@ -109,7 +113,12 @@ export default function LibraryScreen() {
       }
       floating={<ProblemNotice message={pc.message} />}
     >
-      <ScrollView
+      <FlashList
+        data={sorted}
+        numColumns={2}
+        keyExtractor={cardKey}
+        renderItem={renderCard}
+        maintainVisibleContentPosition={STAY_PUT}
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingHorizontal: 9, paddingBottom: tabSpace + NOTICE_SPACE }}
@@ -124,47 +133,55 @@ export default function LibraryScreen() {
             }}
           />
         }
-      >
-        <View style={[styles.titleBlock, { paddingTop: top }]}>
-          <LargeTitle title="Library" subtitle={summary} inset={false} />
-        </View>
-        {sorted.length > 0 ? (
-          <View style={styles.cards}>
-            {sorted.map((card) => (
-              <Animated.View key={card.folder} layout={reorder} style={{ width: (width - 18) / 2 }}>
-                <Card
-                  card={card}
-                  cover={(view) => {
-                    if (view) covers.current.set(card.folder, view);
-                    else covers.current.delete(card.folder);
-                  }}
-                  onPress={() => void open(card)}
-                />
-              </Animated.View>
-            ))}
+        ListHeaderComponent={
+          <View style={[styles.titleBlock, { paddingTop: top }]}>
+            <LargeTitle title="Library" subtitle={summary} inset={false} />
           </View>
-        ) : !listing && refreshing ? (
-          <View style={styles.empty}>
-            <ActivityIndicator color={colors.accent} />
-            <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
-          </View>
-        ) : listing && !problem ? (
-          <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
-        ) : null}
-      </ScrollView>
+        }
+        ListEmptyComponent={
+          !listing && refreshing ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
+            </View>
+          ) : listing && !problem ? (
+            <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
+          ) : null
+        }
+      />
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onCheckAll={checkAll} onSettings={openSettings} />
       <OfflineSheet open={offline} onClose={() => setOffline(false)} />
     </Screen>
   );
 }
 
-function Card({ card, cover, onPress }: { card: AlbumCard; cover: (view: ViewInstance | null) => void; onPress: () => void }) {
+const Card = memo(function Card({
+  card,
+  covers,
+  onPress,
+}: {
+  card: AlbumCard;
+  /** Where each mounted card notes its cover, for the flight to and from the album. */
+  covers: Map<string, ViewInstance>;
+  onPress: (card: AlbumCard) => void;
+}) {
   const colors = useColors();
   const shape = useShape();
   const away = useAway(card.cover?.id ?? "");
   const count = `${formatCount(card.files)} ${card.files === 1 ? "file" : "files"}`;
+  const cover = useCallback(
+    (view: ViewInstance | null) => {
+      if (!view) return;
+      covers.set(card.folder, view);
+      return () => {
+        // The list reuses cards, so another one may have taken this folder over by now.
+        if (covers.get(card.folder) === view) covers.delete(card.folder);
+      };
+    },
+    [covers, card.folder],
+  );
   return (
-    <PressScale accessibilityRole="button" accessibilityLabel={`${card.folder}, ${count}`} onPress={onPress} style={styles.card}>
+    <PressScale accessibilityRole="button" accessibilityLabel={`${card.folder}, ${count}`} onPress={() => onPress(card)} style={styles.card}>
       <View ref={cover} collapsable={false} style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>
         {card.cover ? <Thumb file={card.cover} /> : null}
       </View>
@@ -176,14 +193,13 @@ function Card({ card, cover, onPress }: { card: AlbumCard; cover: (view: ViewIns
       </Text>
     </PressScale>
   );
-}
+});
 
 const styles = StyleSheet.create({
   titleBlock: { paddingHorizontal: 7 },
   numbers: { fontVariant: ["tabular-nums"] },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
-  cards: { flexDirection: "row", flexWrap: "wrap" },
   card: { paddingHorizontal: 7, paddingBottom: 20 },
   away: { opacity: 0 },
   cover: { width: "100%", aspectRatio: 1, overflow: "hidden" },

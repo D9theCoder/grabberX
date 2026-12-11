@@ -680,11 +680,16 @@ Icons are the same drawings (`src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
   tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant.
-- **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A glass pill slides to the current
-  tab. Scrolling down shrinks the capsule to that tab; scrolling up, tapping it or changing screens brings it back.
-  Search finds accounts by name, with the field at the bottom above the keyboard.
+- **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
+  glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
+  scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
+  a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
+  at the bottom above the keyboard.
 - **Toolbar.** No header bar. Back, Cancel and the actions float in capsules; icons share one, a word gets its own.
   Content scrolls under them, with a soft fade at both edges.
+- **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
+  has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
+  pins the title at the top instead.
 - **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
   the check mark.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.

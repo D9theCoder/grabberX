@@ -9,7 +9,16 @@ import { bars, space, TOUCH, type, useColors } from "./theme";
 import { Text } from "./text";
 
 /** The row at the top of every screen: a way back on the left, buttons on the right. */
-export function Header({ back, children }: { back?: { label: string; onPress: () => void }; children?: ReactNode }) {
+export function Header({
+  back,
+  middle,
+  children,
+}: {
+  back?: { label: string; onPress: () => void };
+  /** Shown between the two in Liquid Glass. It takes no touches. */
+  middle?: ReactNode;
+  children?: ReactNode;
+}) {
   const colors = useColors();
   const { glass } = useLook();
   if (glass) {
@@ -22,6 +31,11 @@ export function Header({ back, children }: { back?: { label: string; onPress: ()
         ) : (
           <View />
         )}
+        {middle ? (
+          <View style={styles.middle} pointerEvents="none">
+            {middle}
+          </View>
+        ) : null}
         <ToolbarGroups>{children}</ToolbarGroups>
       </View>
     );
@@ -122,6 +136,7 @@ const styles = StyleSheet.create({
   header: { height: bars.header, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.tight },
   floating: { height: bars.header, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.medium, gap: space.small },
   end: { flexDirection: "row" },
+  middle: { flex: 1, alignItems: "center" },
   groups: { flexDirection: "row", gap: space.small },
   capsule: { flexDirection: "row", minHeight: TOUCH, minWidth: TOUCH },
   side: { width: 110, alignItems: "flex-start" },

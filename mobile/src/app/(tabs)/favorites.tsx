@@ -2,11 +2,12 @@ import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { fileIdOf } from "@/components/gallery/sections";
 import { formatCount } from "@/lib/format";
 import { favoritesView } from "../../core/library";
-import type { AccountView } from "../../core/library";
-import { MONTH_HEIGHT, Tile, TileRow } from "../../gallery/tile";
+import type { AccountView, GridRow } from "../../core/library";
+import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../gallery/tile";
 import { useFileActions } from "../../gallery/use-file-actions";
 import { useGrid } from "../../gallery/use-grid";
 import { Viewer } from "../../gallery/viewer";
@@ -22,12 +23,16 @@ import { space, TOUCH, type, useColors } from "../../ui/theme";
 
 const COLUMNS = 3;
 
+const rowKey = (row: GridRow) => row.key;
+const rowType = (row: GridRow) => row.type;
+
 export default function FavoritesScreen() {
-  const { listing, refresh, connection } = useLibrary();
+  const { listing, refresh } = useLibrary();
   const colors = useColors();
+  const skin = useTileSkin();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
-  const onScroll = useTabScroll();
+  const tabScrolled = useTabScroll();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
   const [pulled, setPulled] = useState(false);
@@ -35,7 +40,14 @@ export default function FavoritesScreen() {
   const [open, setOpen] = useState<{ view: AccountView; index: number } | null>(null);
   const view = useMemo(() => (listing ? favoritesView(listing) : null), [listing]);
   const grid = useGrid({ view, columns: COLUMNS, width, topInset: top, bottomInset: tabSpace });
-  const { size } = grid;
+  const { size, onScroll: gridScrolled } = grid;
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      gridScrolled(event);
+      tabScrolled(event);
+    },
+    [gridScrolled, tabScrolled],
+  );
   const closeViewer = useCallback(() => setOpen(null), []);
 
   const press = useRef<(index: number) => void>(() => {});
@@ -45,22 +57,57 @@ export default function FavoritesScreen() {
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
 
+  const renderRow = useCallback(
+    ({ item: row }: { item: GridRow }) =>
+      row.type === "month" ? (
+        <View style={styles.account}>
+          <PressScale
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${row.title}`}
+            to={1}
+            dim={0.5}
+            onPress={() => router.push({ pathname: "/account/[name]", params: { name: row.title } }, { withAnchor: true })}
+            style={styles.name}
+          >
+            <Text numberOfLines={1} style={[type.title, { color: colors.ink }]}>
+              {row.title}
+            </Text>
+          </PressScale>
+          <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+            {formatCount(row.posts)} {row.posts === 1 ? "post" : "posts"}
+          </Text>
+        </View>
+      ) : (
+        <TileRow>
+          {row.tiles.map(({ tile, index }, column) => (
+            <Tile
+              key={column}
+              tile={tile}
+              file={view!.source.get(fileIdOf(tile.account, tile.post.items[0]!.path))!}
+              index={index}
+              size={size}
+              skin={skin}
+              favorite
+              onPress={onPressTile}
+            />
+          ))}
+        </TileRow>
+      ),
+    [view, size, skin, colors, onPressTile],
+  );
+
   return (
     <View style={{ flex: 1 }}>
       <Screen header={<Header />} floating={<ProblemNotice message={actions.message} />}>
         <View {...grid.containerProps} style={styles.fill}>
         <FlashList
-          onScroll={(event) => {
-            grid.onScroll(event);
-            onScroll(event);
-          }}
+          onScroll={onScroll}
           scrollEventThrottle={16}
           ref={grid.list}
           data={grid.rows}
-          keyExtractor={(row) => row.key}
-          getItemType={(row) => row.type}
-          extraData={connection}
-          drawDistance={size * 6}
+          keyExtractor={rowKey}
+          getItemType={rowType}
+          drawDistance={size * 3}
           contentContainerStyle={{ paddingBottom: tabSpace + NOTICE_SPACE }}
           refreshControl={
             <RefreshControl
@@ -85,41 +132,7 @@ export default function FavoritesScreen() {
               </Text>
             ) : null
           }
-          renderItem={({ item: row }) =>
-            row.type === "month" ? (
-              <View style={styles.account}>
-                <PressScale
-                  accessibilityRole="link"
-                  accessibilityLabel={`Open ${row.title}`}
-                  to={1}
-                  dim={0.5}
-                  onPress={() => router.push({ pathname: "/account/[name]", params: { name: row.title } }, { withAnchor: true })}
-                  style={styles.name}
-                >
-                  <Text numberOfLines={1} style={[type.title, { color: colors.ink }]}>
-                    {row.title}
-                  </Text>
-                </PressScale>
-                <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-                  {formatCount(row.posts)} {row.posts === 1 ? "post" : "posts"}
-                </Text>
-              </View>
-            ) : (
-              <TileRow>
-                {row.tiles.map(({ tile, index }, column) => (
-                  <Tile
-                    key={column}
-                    tile={tile}
-                    file={view!.source.get(fileIdOf(tile.account, tile.post.items[0]!.path))!}
-                    index={index}
-                    size={size}
-                    favorite
-                    onPress={onPressTile}
-                  />
-                ))}
-              </TileRow>
-            )
-          }
+          renderItem={renderRow}
         />
         </View>
       </Screen>
