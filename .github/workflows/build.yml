@@ -11,6 +11,8 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,6 +88,7 @@ jobs:
             release/latest.yml
 
       - name: Publish a release
+        id: release
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         shell: pwsh
         env:
@@ -98,7 +101,55 @@ jobs:
           $version = node -p "require('./package.json').version"
           $files = Get-ChildItem release\grabberX-Setup-*.exe, release\grabberX-Setup-*.exe.blockmap, release\latest.yml
           if ("${{ github.ref }}" -like 'refs/tags/v*') {
-            gh release create "${{ github.ref_name }}" $files --generate-notes --prerelease
+            $tag = "${{ github.ref_name }}"
+            gh release create $tag $files --generate-notes --prerelease
           } else {
-            gh release create "v$version" $files --generate-notes --prerelease --target (git rev-parse HEAD)
+            $tag = "v$version"
+            gh release create $tag $files --generate-notes --prerelease --target (git rev-parse HEAD)
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+  # Adds the phone app to the release made above, where Obtainium finds it (ADR-22). A separate job, so a failed
+  # Android build never holds back the desktop installer.
+  android:
+    needs: windows
+    if: needs.windows.outputs.release_tag != ''
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # The tag, not the pushed commit: on main it points at the version bump.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.windows.outputs.release_tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the APK
+        run: npm run apk
+        working-directory: mobile
+
+      # Android refuses an update signed with another key, and the template that supplies this one comes from npm.
+      - name: Check the signing key
+        shell: pwsh
+        run: |
+          $apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools\*\apksigner.bat" | Sort-Object { [version]$_.Directory.Name } | Select-Object -Last 1
+          $certs = & $apksigner.FullName verify --print-certs mobile\dist\grabberX.apk | Out-String
+          Write-Host $certs
+          if ($certs -notmatch 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c') {
+            throw "The APK is signed with a different key, so phones could not install it as an update."
+          }
+
+      - name: Add the APK to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.windows.outputs.release_tag }}" mobile\dist\grabberX.apk --clobber
