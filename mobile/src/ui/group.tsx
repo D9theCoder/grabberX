@@ -6,8 +6,8 @@ import { titleCase } from "../core/look";
 import { rememberAnchor } from "./anchor";
 import { ChevronIcon } from "./icons";
 import { useLook } from "./look";
-import { Menu } from "./menu";
-import { SheetHeading, SheetRow } from "./sheet";
+import { Menu } from "./overlays";
+import { SheetHeading, SheetRow } from "./overlays";
 import { space, TOUCH, type, useColors, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 

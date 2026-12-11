@@ -41,7 +41,6 @@ export const DownloadCircleIcon = createIcon(ICON_PATHS.downloadCircle);
 export const ClockIcon = createIcon(ICON_PATHS.clock);
 export const SettingsIcon = createIcon(ICON_PATHS.sliders);
 export const InfoIcon = createIcon(ICON_PATHS.info);
-export const LoopIcon = createIcon(ICON_PATHS.loop);
 export const ExternalIcon = createIcon(ICON_PATHS.external);
 export const ExpandIcon = createIcon(ICON_PATHS.expand);
 

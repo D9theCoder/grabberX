@@ -15,9 +15,9 @@ const CHANGE_EVENT = "gather-look-change";
 
 /**
  * Runs in <head> before the first paint, like the theme's script. Classic is the absence of `data-look`, so none of
- * its styles depend on this having run. The phone pages under /m have one look and never get the attribute.
+ * its styles depend on this having run.
  */
-export const LOOK_INIT_SCRIPT = `(function(){try{if(!/^\\/m(\\/|$)/.test(location.pathname)&&localStorage.getItem("${LOOK_STORAGE_KEY}")==="glass")document.documentElement.dataset.look="glass";}catch(e){}})();`;
+export const LOOK_INIT_SCRIPT = `(function(){try{if(localStorage.getItem("${LOOK_STORAGE_KEY}")==="glass")document.documentElement.dataset.look="glass";}catch(e){}})();`;
 
 export function readLook(): Look {
   try {

@@ -1,14 +1,22 @@
-import { File, Paths } from "expo-file-system";
+import type { OfflineIndexFile } from "@/lib/offline";
+import { File, Paths, Directory, DownloadTask } from "expo-file-system";
+import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
+import * as Sharing from "expo-sharing";
+import { Platform } from "react-native";
+import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
+import { parseGlassSettings, STANDARD_GLASS } from "../core/glass-settings";
+import type { GlassSettings } from "../core/glass-settings";
+import { LIBRARY_SORTS, COLUMN_CHOICES } from "../core/library";
+import type { LibrarySort, Columns } from "../core/library";
 import { parseListing } from "../core/listing";
 import type { Listing } from "../core/listing";
-import { LIBRARY_SORTS } from "../core/library";
-import type { LibrarySort } from "../core/library";
-import { COLUMN_CHOICES } from "../core/library";
-import type { Columns } from "../core/library";
+import { parseLook } from "../core/look";
+import type { Look } from "../core/look";
 import { HISTORY_FILTERS } from "../core/runs";
 import type { HistoryFilter } from "../core/runs";
+import type { Folder, SyncStore } from "../core/sync-engine";
 
 const SESSION_KEY = "grabberx.session";
 const listingFile = () => new File(Paths.document, "listing.json");
@@ -98,4 +106,168 @@ export async function forgetEverything(): Promise<void> {
   for (const file of [listingFile(), prefsFile()]) {
     if (file.exists) file.delete();
   }
+}
+
+// Their own files: the look belongs to the app, so unpairing doesn't reset it.
+const lookFile = () => new File(Paths.document, "look.txt");
+const glassFile = () => new File(Paths.document, "glass.json");
+
+function readNow(file: File): string | null {
+  return file.exists ? file.textSync() : null;
+}
+
+function writeNow(file: File, text: string): void {
+  try {
+    if (!file.exists) file.create();
+    file.writeSync(text);
+  } catch (error) {
+    console.warn("Couldn't keep the look.", error);
+  }
+}
+
+export function loadLook(): Look {
+  try {
+    return parseLook(readNow(lookFile()));
+  } catch {
+    return "classic";
+  }
+}
+
+export const saveLook = (look: Look) => writeNow(lookFile(), look);
+
+export function loadGlass(): GlassSettings {
+  try {
+    return parseGlassSettings(readNow(glassFile()));
+  } catch {
+    return STANDARD_GLASS;
+  }
+}
+
+export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON.stringify(settings));
+
+// In the app's documents, not its cache, which Android may empty when the phone runs short of space.
+const root = () => new Directory(Paths.document, "offline");
+
+// These calls block the thread that draws the app, so what can be remembered is asked once.
+const made = new Set<Folder>();
+const bases = new Map<Folder, string>();
+
+function folderOf(folder: Folder): Directory {
+  const directory = new Directory(root(), folder);
+  if (!made.has(folder)) {
+    if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
+    made.add(folder);
+  }
+  return directory;
+}
+
+/** Asked for every tile on screen, so it is plain text work. */
+function uriOf(folder: Folder, name: string): string {
+  let base = bases.get(folder);
+  if (!base) {
+    const uri = new Directory(root(), folder).uri;
+    base = uri.endsWith("/") ? uri : `${uri}/`;
+    bases.set(folder, base);
+  }
+  return `${base}${name}`;
+}
+
+const fileOf = (folder: Folder, name: string) => new File(folderOf(folder), name);
+
+export const phoneStore: SyncStore = {
+  list: (folder) => folderOf(folder).list().map((entry) => entry.name),
+  size: (folder, name) => {
+    const file = fileOf(folder, name);
+    return file.exists ? file.size : 0;
+  },
+  async transfer(folder, name, url, headers, signal) {
+    const file = fileOf(folder, name);
+    const from = file.exists ? file.size : 0;
+    // On Android a paused download is only "how many bytes there are", so one cut off by a restart continues too.
+    const task =
+      from > 0
+        ? DownloadTask.fromSavable({ url, fileUri: file.uri, isDirectory: false, headers, resumeData: String(from) }, { signal })
+        : File.createDownloadTask(url, file, { headers, signal });
+    await (from > 0 ? task.resumeAsync() : task.downloadAsync());
+    return fileOf(folder, name).size;
+  },
+  rename(folder, name, to) {
+    const target = fileOf(folder, to);
+    if (target.exists) target.delete();
+    fileOf(folder, name).rename(to);
+  },
+  remove(folder, name) {
+    const file = fileOf(folder, name);
+    if (file.exists) file.delete();
+  },
+  uri: uriOf,
+  freeBytes: () => Paths.availableDiskSpace,
+};
+
+export function wipeOfflineFiles(): void {
+  const directory = root();
+  if (directory.exists) directory.delete();
+  made.clear();
+}
+
+const exportRoot = () => new Directory(Paths.cache, "export");
+
+/** Removes what earlier saves and shares left behind. */
+export function clearExports(): void {
+  const directory = exportRoot();
+  if (directory.exists) directory.delete();
+}
+
+/** Fetches the original from the PC under its own name, which is the name the gallery or the other app shows. */
+async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: number): Promise<File> {
+  const directory = new Directory(exportRoot(), String(slot));
+  directory.create({ intermediates: true, idempotent: true });
+  const { uri, headers } = originalSource(session, file);
+  return File.downloadFileAsync(uri, new File(directory, file.filename), { headers, idempotent: true });
+}
+
+/** Android 10 and later let an app add to the gallery without asking; older ones need the storage permission. */
+async function mayAddToGallery(): Promise<boolean> {
+  if (Platform.OS !== "android" || Number(Platform.Version) >= 29) return true;
+  return (await requestPermissionsAsync(true)).granted;
+}
+
+export async function saveToGallery(
+  session: Session,
+  files: readonly OfflineIndexFile[],
+  onProgress: (done: number) => void,
+): Promise<{ saved: number; problem: string | null }> {
+  if (!(await mayAddToGallery())) return { saved: 0, problem: "Saving needs the storage permission. Allow it in your phone's settings." };
+  clearExports();
+  let saved = 0;
+  let failures = 0;
+  let reason = "";
+  for (const [slot, file] of files.entries()) {
+    onProgress(saved);
+    try {
+      const local = await fetchOriginal(session, file, slot);
+      try {
+        await Asset.create(local.uri);
+        saved += 1;
+      } finally {
+        if (local.exists) local.delete();
+      }
+      failures = 0;
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+      console.warn("Couldn't save a file.", error);
+      // Three in a row means the PC or the phone has a problem the rest would hit too.
+      if (++failures >= 3) break;
+    }
+  }
+  const left = files.length - saved;
+  if (left === 0) return { saved, problem: null };
+  return { saved, problem: `${left} ${left === 1 ? "file wasn't" : "files weren't"} saved. ${reason.split("\n")[0]!.slice(0, 120)}` };
+}
+
+export async function shareFile(session: Session, file: OfflineIndexFile): Promise<void> {
+  clearExports();
+  const local = await fetchOriginal(session, file, 0);
+  // The file stays: the app it is shared to may read it after this returns.
+  await Sharing.shareAsync(local.uri);
 }

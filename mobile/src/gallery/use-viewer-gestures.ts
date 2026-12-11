@@ -15,7 +15,6 @@ import { clampPan, doubleTapTarget, MAX_SCALE, pageAfterSwipe, pinchStep } from 
 import type { Fingers } from "./zoom";
 
 const DOUBLE_TAP_SCALE = 2.5;
-// The numbers of the PC's phone viewer (`src/components/mobile/phone/viewer.tsx`).
 const PAGE_GAP = 16;
 const VERTICAL_SWIPE = 60;
 const DISMISS_DISTANCE = 110;

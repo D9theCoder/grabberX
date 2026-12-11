@@ -1,15 +1,17 @@
+import { rubberBand } from "@/lib/motion-core";
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { rubberBand } from "@/lib/motion-core";
-import { titleCase } from "../core/look";
+import { titleCase, placeMenu } from "../core/look";
+import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
 import { Glass } from "./glass";
 import { CheckIcon } from "./icons";
+import type { IconProps } from "./icons";
 import { useLook } from "./look";
 import { BASE, EASE_OUT, FAST, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
@@ -105,11 +107,11 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, children
   const content = (
     <>
       <GestureDetector gesture={drag}>
-        <View collapsable={false} style={styles.handle}>
-          <View style={[styles.grabber, { backgroundColor: colors.fill }]} />
+        <View collapsable={false} style={sheetStyles.handle}>
+          <View style={[sheetStyles.grabber, { backgroundColor: colors.fill }]} />
         </View>
       </GestureDetector>
-      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={{ paddingBottom: glass ? space.medium : Math.max(space.screen, insets.bottom) }}>
+      <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass ? space.medium : Math.max(space.screen, insets.bottom) }}>
         {children}
       </ScrollView>
     </>
@@ -118,11 +120,11 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, children
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents={open ? "box-none" : "none"}>
       {scrim ? (
-        <Animated.View style={[StyleSheet.absoluteFill, styles.dim, shade]}>
+        <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.dim, shade]}>
           <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
       ) : null}
-      <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, sheetStyles.bottom]} pointerEvents="box-none">
         <Animated.View
           style={[{ maxHeight: screen * 0.75 }, slide]}
           onLayout={(event) => {
@@ -137,12 +139,12 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, children
           }}
         >
           {glass ? (
-            <Glass surface radius={SHEET_RADIUS} style={[styles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
+            <Glass surface radius={SHEET_RADIUS} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
               {/* Clips what scrolls, not the glass's shadow. */}
-              <View style={styles.clipped}>{content}</View>
+              <View style={sheetStyles.clipped}>{content}</View>
             </Glass>
           ) : (
-            <View style={[styles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
+            <View style={[sheetStyles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
           )}
         </Animated.View>
       </KeyboardAvoidingView>
@@ -154,7 +156,7 @@ export function SheetHeading({ children }: { children: string }) {
   const colors = useColors();
   const { glass } = useLook();
   return (
-    <Text style={[type.small, glass ? styles.glassHeading : styles.heading, { color: colors.ink2 }]} numberOfLines={1}>
+    <Text style={[type.small, glass ? sheetStyles.glassHeading : sheetStyles.heading, { color: colors.ink2 }]} numberOfLines={1}>
       {glass ? titleCase(children) : children}
     </Text>
   );
@@ -183,15 +185,15 @@ export function SheetGroups({ children }: { children: ReactNode }) {
   };
   read(children);
   return (
-    <View style={styles.groups}>
+    <View style={sheetStyles.groups}>
       {groups
         .filter((group) => group.rows.length > 0)
         .map((group, index) => (
           <View key={group.heading?.key ?? index}>
             {group.heading}
-            <View style={[styles.group, { backgroundColor: colors.sunken }]}>
+            <View style={[sheetStyles.group, { backgroundColor: colors.sunken }]}>
               {group.rows.map((row, at) => (
-                <View key={row.key ?? at} style={at > 0 && [styles.divider, { borderTopColor: colors.line }]}>
+                <View key={row.key ?? at} style={at > 0 && [sheetStyles.divider, { borderTopColor: colors.line }]}>
                   {row}
                 </View>
               ))}
@@ -210,7 +212,7 @@ export function SheetRow({
   danger,
   disabled,
   hint,
-  icon,
+  icon: Icon,
 }: {
   label: string;
   onPress: () => void;
@@ -219,7 +221,7 @@ export function SheetRow({
   disabled?: boolean;
   hint?: string | null;
   /** Shown in Liquid Glass menus. */
-  icon?: (color: string) => ReactNode;
+  icon?: ComponentType<IconProps>;
 }) {
   const colors = useColors();
   const { glass } = useLook();
@@ -231,10 +233,14 @@ export function SheetRow({
       accessibilityState={checked === undefined ? { disabled } : { checked, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, glass && [styles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: colors.fill }]}
+      style={({ pressed }) => [sheetStyles.row, glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: colors.fill }]}
     >
-      {glass && icon ? <View style={styles.icon}>{icon(color)}</View> : null}
-      <View style={styles.fill}>
+      {glass && Icon ? (
+        <View style={sheetStyles.icon}>
+          <Icon color={color} size={20} />
+        </View>
+      ) : null}
+      <View style={sheetStyles.fill}>
         <Text style={[type.body, { color }]}>{label}</Text>
         {hint ? <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
       </View>
@@ -299,11 +305,11 @@ function Prompt({
     onClose();
   };
   return (
-    <View style={styles.prompt}>
+    <View style={sheetStyles.prompt}>
       <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
         {title}
       </Text>
-      <View style={styles.field}>
+      <View style={sheetStyles.field}>
         <Text style={[type.small, { color: colors.ink2 }]}>{label}</Text>
         <TextInput
           accessibilityLabel={label}
@@ -313,19 +319,19 @@ function Prompt({
           autoCorrect={false}
           autoFocus
           onSubmitEditing={submit}
-          style={[type.body, styles.input, { backgroundColor: colors.sunken, color: colors.ink, borderRadius: shape.button }]}
+          style={[type.body, sheetStyles.input, { backgroundColor: colors.sunken, color: colors.ink, borderRadius: shape.button }]}
         />
         {hint ? <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
       </View>
-      <View style={styles.buttons}>
-        <SecondaryButton plain label="Cancel" onPress={onClose} style={styles.fill} />
-        <PrimaryButton label={action} onPress={submit} disabled={!ready} style={styles.fill} />
+      <View style={sheetStyles.buttons}>
+        <SecondaryButton plain label="Cancel" onPress={onClose} style={sheetStyles.fill} />
+        <PrimaryButton label={action} onPress={submit} disabled={!ready} style={sheetStyles.fill} />
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const sheetStyles = StyleSheet.create({
   fill: { flex: 1 },
   bottom: { justifyContent: "flex-end" },
   dim: { backgroundColor: "rgba(14,14,14,0.4)" },
@@ -352,5 +358,170 @@ const styles = StyleSheet.create({
   prompt: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   field: { gap: 6 },
   input: { minHeight: 48, paddingHorizontal: 14 },
+  buttons: { flexDirection: "row", gap: space.small },
+});
+
+const WIDTH = 272;
+const POPOVER_RADIUS = 28;
+
+interface PopoverProps {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** A glass panel that grows out of the control that opened it, and shrinks back into it. */
+export function Popover({ open, children, onClose }: PopoverProps) {
+  const [present, setPresent] = useState(open);
+  useLayoutEffect(() => {
+    if (open) setPresent(true);
+  }, [open]);
+  const shown = useRef(children);
+  if (open) shown.current = children;
+  if (!present) return null;
+  return (
+    <Portal>
+      <Bubble open={open} onClose={onClose} onGone={() => setPresent(false)}>
+        {shown.current}
+      </Bubble>
+    </Portal>
+  );
+}
+
+function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: () => void }) {
+  const screen = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [anchor] = useState(lastAnchor);
+  const grown = useSharedValue(0);
+  useBackLayer(open, onClose);
+
+  useEffect(() => {
+    if (open) {
+      grown.value = withSpring(1, SPRING.menu);
+      return;
+    }
+    grown.value = withTiming(0, { duration: 140 }, (done) => {
+      "worklet";
+      if (done) scheduleOnRN(onGone);
+    });
+  }, [open]);
+
+  const growing = useAnimatedStyle(() => ({ opacity: Math.min(1, grown.value * 2), transform: [{ scale: 0.4 + 0.6 * grown.value }] }));
+  const { origin, maxHeight, ...position } = placeMenu(anchor, screen, insets, WIDTH);
+
+  return (
+    <>
+      {open ? <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
+      <Animated.View style={[popoverStyles.panel, position, { transformOrigin: origin }, growing]} pointerEvents={open ? "auto" : "none"}>
+        <Glass surface radius={POPOVER_RADIUS}>
+          {/* Clips what scrolls, not the glass's shadow. */}
+          <View style={popoverStyles.clip}>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={popoverStyles.content}>
+              {children}
+            </ScrollView>
+          </View>
+        </Glass>
+      </Animated.View>
+    </>
+  );
+}
+
+const popoverStyles = StyleSheet.create({
+  panel: { position: "absolute", width: WIDTH },
+  clip: { borderRadius: POPOVER_RADIUS, overflow: "hidden" },
+  content: { paddingVertical: 8 },
+});
+
+/** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass. */
+export function Menu({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const { glass } = useLook();
+  if (glass) {
+    return (
+      <Popover open={open} onClose={onClose}>
+        {children}
+      </Popover>
+    );
+  }
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <SheetGroups>{children}</SheetGroups>
+    </Sheet>
+  );
+}
+
+interface Question {
+  title: string;
+  body: string;
+  action: string;
+  onConfirm: () => void;
+}
+
+let ask: ((question: Question) => void) | null = null;
+
+/** Asks before something that can't be undone. */
+export function confirm(question: Question) {
+  ask?.(question);
+}
+
+/** Classic asks from a bottom sheet, as the PC's phone pages do; Liquid Glass from the control that was pressed. */
+export function ConfirmHost() {
+  const { glass } = useLook();
+  const colors = useColors();
+  const [open, setOpen] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
+
+  useEffect(() => {
+    ask = (next) => {
+      setQuestion(next);
+      setOpen(true);
+    };
+    return () => {
+      ask = null;
+    };
+  }, []);
+
+  const close = () => setOpen(false);
+  const confirmed = () => {
+    close();
+    question?.onConfirm();
+  };
+  const words = (
+    <View style={confirmStyles.words}>
+      <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
+        {question?.title}
+      </Text>
+      <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
+    </View>
+  );
+
+  if (glass) {
+    return (
+      <Popover open={open} onClose={close}>
+        <View style={confirmStyles.popover}>
+          {words}
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} />
+          <SecondaryButton plain label="Cancel" onPress={close} />
+        </View>
+      </Popover>
+    );
+  }
+  return (
+    <Sheet open={open} onClose={close}>
+      <View style={confirmStyles.sheet}>
+        {words}
+        <View style={confirmStyles.buttons}>
+          <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        </View>
+      </View>
+    </Sheet>
+  );
+}
+
+const confirmStyles = StyleSheet.create({
+  fill: { flex: 1 },
+  words: { gap: space.tight },
+  popover: { paddingHorizontal: space.screen, paddingVertical: space.small, gap: space.small },
+  sheet: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   buttons: { flexDirection: "row", gap: space.small },
 });

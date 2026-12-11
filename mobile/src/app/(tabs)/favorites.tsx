@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { fileIdOf } from "@/components/gallery/sections";
 import { formatCount } from "@/lib/format";
@@ -15,8 +15,8 @@ import { useLibrary } from "../../state/library-context";
 import { Header, LargeTitle } from "../../ui/header";
 import { PressScale } from "../../ui/motion";
 import { Portal } from "../../ui/portal";
-import { NOTICE_SPACE, ProblemNotice } from "../../ui/problem-notice";
-import { Screen, useTopSpace } from "../../ui/screen";
+import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
+import { Screen, usePullRefresh, useTopSpace } from "../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../ui/tab-space";
 import { Text } from "../../ui/text";
 import { space, TOUCH, type, useColors } from "../../ui/theme";
@@ -35,7 +35,7 @@ export default function FavoritesScreen() {
   const tabScrolled = useTabScroll();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
-  const [pulled, setPulled] = useState(false);
+  const pullToRefresh = usePullRefresh(refresh);
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
   const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number } | null>(null);
   // A tile tapped while the last viewer is still leaving gets a viewer of its own.
@@ -111,17 +111,7 @@ export default function FavoritesScreen() {
           getItemType={rowType}
           drawDistance={size * 3}
           contentContainerStyle={{ paddingBottom: tabSpace + NOTICE_SPACE }}
-          refreshControl={
-            <RefreshControl
-              refreshing={pulled}
-              colors={[colors.accent]}
-              progressViewOffset={top || undefined}
-              onRefresh={() => {
-                setPulled(true);
-                void refresh().finally(() => setPulled(false));
-              }}
-            />
-          }
+          refreshControl={pullToRefresh}
           ListHeaderComponent={
             <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
               <LargeTitle title="Favorites" subtitle="The same list as on the PC" />

@@ -37,7 +37,10 @@ import {
   remoteStopRequestSchema,
   summarizeMobileRun,
 } from "@/lib/mobile-downloads";
+import { maskSecrets } from "@/lib/mask";
+import { endMessage } from "@/lib/run-copy";
 import { compareRunIds } from "@/lib/run-order";
+import { settingsRows } from "@/lib/run-settings";
 import { createDefaultSpec, DEFAULT_ADVANCED } from "@/lib/spec";
 import type { Run } from "@/lib/spec";
 import { parseXPostUrl } from "@/lib/x-url";
@@ -48,10 +51,11 @@ import { getOfflineEngine } from "@/server/offline/engine";
 import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
+import { getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
-import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns } from "@/server/store";
+import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
@@ -59,6 +63,10 @@ const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
 const MAX_FAVORITES_BODY_BYTES = 256 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
 const STATUS_RUN_LIMIT = 20;
+/** A phone lists this many runs; the rest stay on the PC's History page. */
+const PHONE_HISTORY_LIMIT = 300;
+/** A phone screen holds far fewer lines than the desktop's 2,000; the full log stays on the PC. */
+const PHONE_LOG_LINES = 400;
 
 const FAVORITES_FORBIDDEN_MESSAGE =
   "Favorites are read-only on this phone. Turn on \"Can change favorites\" for it in grabberX on the PC.";
@@ -124,8 +132,6 @@ export function isSameSiteJsonPost(headers: IncomingMessage["headers"]): boolean
   return isSameOriginPost(headers);
 }
 
-// Lax, not Strict: the PWA share target opens /m/share from another app, a cross-site navigation that would
-// drop a Strict cookie. Writes stay protected by the Origin check and the JSON content type.
 function sessionCookie(token: string, secure: boolean): string {
   return `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE_SECONDS}${secure ? "; Secure" : ""}`;
 }
@@ -393,6 +399,78 @@ async function onDownloadsStatus(req: IncomingMessage, res: ServerResponse): Pro
     (req.method ?? "GET").toUpperCase() === "HEAD",
   );
 }
+
+/** A session-protected read: 401 without a pairing, 500 with a plain line when the PC can't read it. */
+function read(failure: string, handle: (url: URL) => Promise<{ status?: number; body: object }>) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
+      return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+    }
+    const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
+    try {
+      const { status = 200, body } = await handle(new URL(req.url ?? "/", "http://gateway.invalid"));
+      json(res, status, body, {}, headOnly);
+    } catch (error) {
+      console.error(`grabberX: ${failure}`, error);
+      json(res, 500, { ok: false, error: failure }, {}, headOnly);
+    }
+  };
+}
+
+const NO_RUN = { status: 404, body: { ok: false, error: "That run doesn't exist." } };
+
+const onHistory = read("History couldn't be read.", async () => {
+  const all = await listRunsLive();
+  const runs = all.slice(0, PHONE_HISTORY_LIMIT).map((run) => summarizeMobileRun(run, runQueue.queuePosition(run.id)));
+  return { body: { ok: true, runs, total: all.length, now: Date.now() } };
+});
+
+const onRun = read("That run couldn't be read.", async (url) => {
+  const id = decodeURIComponent(url.pathname.slice("/m/api/history/".length));
+  if (!isValidRunId(id)) return NO_RUN;
+  const [run, settings, tail] = await Promise.all([getRunLive(id), getSettings(), readLogTail(id)]);
+  if (!run) return NO_RUN;
+  const lines = tail.text.split(/\r?\n/).filter(Boolean).slice(-PHONE_LOG_LINES);
+  return {
+    body: {
+      ok: true,
+      run: summarizeMobileRun(run, runQueue.queuePosition(run.id)),
+      outcome: endMessage(run, settings.galleryDlPath) ?? null,
+      // Settings travel over the network to the phone, so a proxy password or header in them is masked.
+      settings: settingsRows(run).map(([term, value]) => [term, maskSecrets(value)]),
+      log: lines.length > 0 ? maskSecrets(lines.join("\n")).split("\n") : [],
+      now: Date.now(),
+    },
+  };
+});
+
+/** Only the settings a phone may change are sent to it, never a path on the PC. */
+const onSettings = read("The PC's settings couldn't be read.", async () => {
+  const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
+  const { cookies, defaultMedia, historyRetention, concurrency, schedule } = settings;
+  const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn } = offline;
+  return {
+    body: {
+      ok: true,
+      settings: { cookies, defaultMedia, historyRetention, concurrency, schedule },
+      offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn },
+    },
+  };
+});
+
+const onAccount = read("That account couldn't be read.", async (url) => {
+  const account = url.searchParams.get("account");
+  if (!isGalleryAccount(account)) return { status: 400, body: { ok: false, error: "That account doesn't exist." } };
+  const { mediaRoot, pausedAccounts } = await getSettings();
+  try {
+    await resolveMediaPath(mediaRoot, account, "");
+  } catch (error) {
+    if (error instanceof MediaPathError) return { status: 404, body: { ok: false, error: "That account doesn't exist." } };
+    throw error;
+  }
+  const paused = pausedAccounts.some((name) => name.toLowerCase() === account.toLowerCase());
+  return { body: { ok: true, account, paused } };
+});
 
 async function onDownloadStart(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!requireWriteAccess(req, res).ok) return;
@@ -803,6 +881,10 @@ export function createMobileHooks(): GatewayHooks {
     onFavoritesAccess: (req, res) => void onFavoritesAccess(req, res),
     onFavoritesSet: (req, res) => void onFavoritesSet(req, res),
     onAccess: (req, res) => void onAccess(req, res),
+    onHistory: (req, res) => void onHistory(req, res),
+    onRun: (req, res) => void onRun(req, res),
+    onSettings: (req, res) => void onSettings(req, res),
+    onAccount: (req, res) => void onAccount(req, res),
     onAct: (req, res) => void onAct(req, res),
     onPair: (req, res) => void onPair(req, res),
     onLogout: (req, res) => void onLogout(req, res),

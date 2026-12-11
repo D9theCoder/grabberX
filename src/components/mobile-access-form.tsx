@@ -16,7 +16,6 @@ import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
-import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -51,7 +50,6 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
   const [address, setAddress] = useState(preferredAddress);
   const [offer, setOffer] = useState<PairingOffer | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [protocol, setProtocol] = useState<"http" | "https">("http");
   const [openDevice, setOpenDevice] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -299,7 +297,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
         }}
       >
         {status.addresses.length > 1 ? (
-          <Group foot={hasTailnet ? "The Tailscale address works at home and away, so the phone keeps one offline cache." : undefined}>
+          <Group foot={hasTailnet ? "The Tailscale address works at home and away." : undefined}>
             <Row label="Address the phone will use">
               <Select
                 label="Address the phone will use"
@@ -319,41 +317,12 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
 
         {/* The code's place is kept before there is one: showing it, or it expiring, must not move the button. */}
         <div className="flex flex-col items-center gap-3 text-center">
-          <Segmented
-            label="Connection mode"
-            size="sm"
-            value={protocol}
-            onChange={(value) => setProtocol(value as "http" | "https")}
-            options={[
-              { value: "http", label: "HTTP (instant)" },
-              { value: "https", label: "HTTPS (installable)" },
-            ]}
-          />
-          {offer && protocol === "https" ? (
-            <div className="flex flex-col gap-2 rounded-lg bg-sunken p-3 text-left text-small text-ink-2">
-              <span className="font-medium text-ink">First time on this phone: trust this PC&apos;s certificate</span>
-              <p className="m-0">
-                Android needs trusted HTTPS to add the app to the home screen. Open <code className="break-all text-ink">{offer.caCertUrl}</code>{" "}
-                on the phone to download <code className="text-ink">grabberX-root-ca.crt</code>, then install it in{" "}
-                <strong className="font-medium text-ink">Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate</strong>.
-              </p>
-              <details>
-                <summary className="cursor-pointer text-accent">Show a QR code for the certificate</summary>
-                <div
-                  role="img"
-                  aria-label="QR code for the Root CA certificate"
-                  className="mt-2 size-40 rounded-md bg-white p-2 [&>svg]:size-full"
-                  dangerouslySetInnerHTML={{ __html: offer.caCertSvg }}
-                />
-              </details>
-            </div>
-          ) : null}
           {offer ? (
             <div
               role="img"
               aria-label="QR code for pairing a phone"
               className="motion-fade-in size-52 flex-none rounded-lg bg-white p-2 [&>svg]:size-full"
-              dangerouslySetInnerHTML={{ __html: protocol === "https" ? offer.httpsSvg : offer.svg }}
+              dangerouslySetInnerHTML={{ __html: offer.svg }}
             />
           ) : (
             <div aria-hidden="true" className="flex size-52 flex-none items-center justify-center rounded-lg bg-sunken">
@@ -362,16 +331,16 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           )}
           <p className="m-0 min-h-8 text-small text-ink-2">
             {offer
-              ? `Scan this with the phone's camera. It works once and stops working at ${new Date(offer.expiresAt).toLocaleTimeString([], { timeStyle: "short" })}.`
+              ? `Scan this with the grabberX app on the phone. It works once and stops working at ${new Date(offer.expiresAt).toLocaleTimeString([], { timeStyle: "short" })}.`
               : null}
           </p>
           <div className="min-h-4 w-full">
             {offer ? (
               <details className="w-full text-left text-small text-ink-2">
                 <summary className="cursor-pointer text-center text-accent">Use a link instead</summary>
-                <p className="mt-2 mb-1">Open it on the phone. Anyone who has it before it expires can pair, so don&apos;t share it.</p>
+                <p className="mt-2 mb-1">Paste it into the grabberX app. Anyone who has it before it expires can pair, so don&apos;t share it.</p>
                 <code data-testid="pairing-link" className="block rounded-md bg-sunken p-2 break-all text-ink">
-                  {protocol === "https" ? offer.httpsUrl : offer.url}
+                  {offer.url}
                 </code>
               </details>
             ) : null}

@@ -180,7 +180,7 @@ describe("pairing over HTTP", () => {
     expect(cookie).not.toContain("Secure");
     expect(listDevices()).toHaveLength(1);
 
-    const page = await fetch(url("/m"), { headers: { cookie: cookie.split(";")[0]! } });
+    const page = await fetch(url("/api/media?account=a&path=b.jpg"), { headers: { cookie: cookie.split(";")[0]! } });
     expect(page.status).toBe(200);
     expect(await page.text()).toBe("<p>gallery</p>");
   });
@@ -242,7 +242,7 @@ describe("pairing over HTTP", () => {
     expect(out.status).toBe(200);
     expect(out.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(listDevices()).toHaveLength(0);
-    const page = await fetch(url("/m"), { headers: { cookie } });
+    const page = await fetch(url("/api/media?account=a&path=b.jpg"), { headers: { cookie } });
     expect(page.status).toBe(401);
     expect(upstreamHits).toBe(0);
   });
@@ -655,6 +655,45 @@ describe("phone actions on files, accounts and settings", () => {
     expect((await storeModule.getSettings()).pausedAccounts).toEqual(["renamed"]);
     expect((await act(cookie, { action: "offline.save", patch: { phoneBudgetMB: 4000 } })).status).toBe(200);
     expect((await act(cookie, { action: "offline.save", patch: { phoneBudgetMB: 10 } })).status).toBe(400);
+    expect(upstreamHits).toBe(0);
+  });
+});
+
+describe("reads a phone's screens ask for", () => {
+  it("serves history, one run, settings and an account only to a paired phone", async () => {
+    for (const path of ["/m/api/history", "/m/api/history/nope", "/m/api/settings", "/m/api/account?account=a"]) {
+      expect((await fetch(url(path))).status, path).toBe(401);
+    }
+    const cookie = await pairPhone();
+    const get = (path: string) => fetch(url(path), { headers: { cookie } });
+
+    const run = await queueModule.runQueue.enqueue({
+      site: "x",
+      account: "read_acct",
+      media: "images",
+      layout: { kind: "byType" },
+      simulate: false,
+      advanced: { ...DEFAULT_ADVANCED },
+    });
+    const history = (await (await get("/m/api/history")).json()) as { runs: { id: string }[]; total: number; now: number };
+    expect(history.total).toBe(history.runs.length);
+    expect(history.runs.map((item) => item.id)).toContain(run.id);
+    expect(history.now).toBeGreaterThan(0);
+
+    const detail = (await (await get(`/m/api/history/${encodeURIComponent(run.id)}`)).json()) as Record<string, unknown>;
+    expect(detail).toMatchObject({ ok: true, run: { id: run.id, account: "read_acct" } });
+    expect(detail.settings).toEqual(expect.any(Array));
+    expect(detail.log).toEqual(expect.any(Array));
+    expect((await get("/m/api/history/nope")).status).toBe(404);
+
+    const settings = (await (await get("/m/api/settings")).json()) as { settings: object; offline: object };
+    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "schedule"]);
+    expect(Object.keys(settings.offline).sort()).toEqual(["enabled", "onlyWhenPluggedIn", "pcCacheMB", "phoneBudgetMB", "quality"]);
+
+    await mkdir(join(mediaRoot, "read_acct"), { recursive: true });
+    expect(await (await get("/m/api/account?account=read_acct")).json()).toEqual({ ok: true, account: "read_acct", paused: false });
+    expect((await get("/m/api/account?account=missing_acct")).status).toBe(404);
+    expect((await get("/m/api/account?account=..")).status).toBe(400);
     expect(upstreamHits).toBe(0);
   });
 });

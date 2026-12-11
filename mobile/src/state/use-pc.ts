@@ -3,8 +3,8 @@ import { useCallback, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { ApiError } from "../core/api";
 import type { Session } from "../core/api";
-import type { ActionDone } from "../core/pc";
-import { useMessage } from "../ui/use-message";
+import type { ActionDone } from "../core/api";
+import { useMessage } from "../ui/bars";
 import { useLibrary } from "./library-context";
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "That didn't work on the PC. Try again.");

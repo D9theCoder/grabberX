@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LibraryProvider, useLibrary } from "../state/library-context";
-import { ConfirmHost } from "../ui/confirm";
+import { ConfirmHost } from "../ui/overlays";
 import { FlightLayer } from "../ui/flight";
 import { LookProvider } from "../ui/look";
 import { PortalHost } from "../ui/portal";

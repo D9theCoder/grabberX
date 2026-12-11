@@ -5,7 +5,7 @@ import { STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { titleCase } from "../core/look";
 import type { Look } from "../core/look";
-import { loadGlass, loadLook, saveGlass, saveLook } from "../state/look-storage";
+import { loadGlass, loadLook, saveGlass, saveLook } from "../state/storage";
 
 interface LookValue {
   look: Look;

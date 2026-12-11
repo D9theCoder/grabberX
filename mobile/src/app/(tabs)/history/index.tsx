@@ -1,13 +1,13 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useState } from "react";
-import type { ReactNode } from "react";
-import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
+import type { ComponentType } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { formatCount } from "@/lib/format";
 import type { PhoneAction, PhonePermission } from "@/lib/mobile-actions";
 import { isActiveStatus } from "@/lib/run-copy";
-import { act, fetchHistory } from "../../../core/pc";
-import type { ActionDone } from "../../../core/pc";
+import { act, fetchHistory } from "../../../core/api";
+import type { ActionDone } from "../../../core/api";
 import {
   clearedMessage,
   filterRuns,
@@ -22,15 +22,16 @@ import {
 import { RunRow } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
-import { confirm } from "../../../ui/confirm";
+import { confirm } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
 import { Header, LargeTitle } from "../../../ui/header";
 import { CloseIcon, ClockIcon, ListIcon, MoreIcon, RefreshIcon, StopIcon, TrashIcon } from "../../../ui/icons";
+import type { IconProps } from "../../../ui/icons";
 import { useHeadingCase } from "../../../ui/look";
-import { Menu } from "../../../ui/menu";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/problem-notice";
-import { Screen, useTopSpace } from "../../../ui/screen";
-import { SheetHeading, SheetRow } from "../../../ui/sheet";
+import { Menu } from "../../../ui/overlays";
+import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
+import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
+import { SheetHeading, SheetRow } from "../../../ui/overlays";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -49,8 +50,9 @@ export default function HistoryScreen() {
   const heading = useHeadingCase();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
-  const [pulled, setPulled] = useState(false);
   const history = usePc("history", fetchHistory, (data) => (data?.runs.some((run) => isActiveStatus(run.status)) ? 3000 : 15_000));
+
+  const pullToRefresh = usePullRefresh(history.reload);
 
   const runs = history.data?.runs ?? [];
   const total = history.data?.total;
@@ -72,7 +74,7 @@ export default function HistoryScreen() {
     permission: PhonePermission,
     nothing: boolean,
     press: () => void,
-    options: { danger?: boolean; last?: boolean; icon?: (color: string) => ReactNode } = {},
+    options: { danger?: boolean; last?: boolean; icon?: ComponentType<IconProps> } = {},
   ) {
     return (
       <SheetRow
@@ -104,17 +106,7 @@ export default function HistoryScreen() {
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.type}
         contentContainerStyle={{ paddingHorizontal: space.screen, paddingBottom: tabSpace + NOTICE_SPACE }}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulled}
-            colors={[colors.accent]}
-            progressViewOffset={top || undefined}
-            onRefresh={() => {
-              setPulled(true);
-              void history.reload().finally(() => setPulled(false));
-            }}
-          />
-        }
+        refreshControl={pullToRefresh}
         ListHeaderComponent={
           <View style={{ paddingTop: top }}>
             <LargeTitle title="History" subtitle={history.data ? historySummary(runs, filter) : " "} inset={false} />
@@ -162,10 +154,7 @@ export default function HistoryScreen() {
           <SheetRow
             key={value}
             label={label}
-            icon={(color) => {
-              const Icon = FILTER_ICONS[value];
-              return <Icon color={color} size={20} />;
-            }}
+            icon={FILTER_ICONS[value]}
             checked={filter === value}
             onPress={() => {
               setHistoryFilter(value);
@@ -182,21 +171,21 @@ export default function HistoryScreen() {
             void perform({ action: "runs.retryFailed", runIds: failed.slice(0, RETRY_LIMIT).map((run) => run.id) }, (done) =>
               retriedMessage(done.started, done.skipped),
             ),
-          { icon: (color) => <RefreshIcon color={color} size={20} /> },
+          { icon: RefreshIcon },
         )}
         {row(
           "Stop all runs",
           "canManageRuns",
           active.length === 0,
           () => void perform({ action: "runs.stopAll" }, (done) => stoppedMessage(done.count)),
-          { danger: true, icon: (color) => <StopIcon color={color} size={20} /> },
+          { danger: true, icon: StopIcon },
         )}
         {row(
           "Clear the queue",
           "canManageRuns",
           queued.length === 0,
           () => void perform({ action: "runs.clearQueue" }, (done) => unqueuedMessage(done.count)),
-          { icon: (color) => <CloseIcon color={color} size={20} /> },
+          { icon: CloseIcon },
         )}
         {row(
           "Clear finished runs",
@@ -209,7 +198,7 @@ export default function HistoryScreen() {
               action: "Clear",
               onConfirm: () => void perform({ action: "runs.clearHistory" }, (done) => clearedMessage(done.count)),
             }),
-          { danger: true, last: true, icon: (color) => <TrashIcon color={color} size={20} /> },
+          { danger: true, last: true, icon: TrashIcon },
         )}
       </Menu>
     </Screen>

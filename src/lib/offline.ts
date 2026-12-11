@@ -2,15 +2,6 @@ import { z } from "zod";
 import type { DetectedLayout, SiteId } from "@/lib/spec";
 import type { MediaKind } from "@/lib/media-types";
 
-export const OFFLINE_SHELL_CACHE = "gather-m-shell-v3";
-export const OFFLINE_THUMBS_CACHE = "gather-m-offline-thumbs-v1";
-/** Cache Storage bucket for the phone-sized offline copies. v1 held copies made by the old, lossy presets. */
-export const OFFLINE_FILES_CACHE = "gather-m-offline-files-v2";
-export const OFFLINE_LEGACY_FILES_CACHES = ["gather-m-offline-files-v1"] as const;
-
-export const OFFLINE_DB_NAME = "gather-m-offline";
-export const OFFLINE_DB_VERSION = 2;
-
 export const OFFLINE_THUMB_SIZE = 320;
 
 export const offlineAccountListSchema = z.union([

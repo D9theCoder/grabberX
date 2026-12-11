@@ -64,7 +64,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - A push to `main` publishes a **pre-release**; installed apps update only after it is promoted
   (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
 - Import boundaries are lint errors (`eslint.config.mjs`): `src/lib` reaches no layer above it, components load no
-  server code, phone screens import nothing that writes. CI caps lint warnings at 50.
+  server code. CI caps lint warnings at 50.
 - The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
   `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
   virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list.
@@ -123,34 +123,28 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 Settings → Phones shares the library with an Android phone on the same network (or Tailscale). Read
 ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
 
-- A native app for the same gateway lives in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and
-  ADR-18). It imports `src/lib` and `src/components/gallery/sections.ts`, so keep those free of DOM and Node APIs, and
-  run `npm run typecheck` in `mobile/` after changing them. Installed phones talk to installed PCs: do not change a
-  gateway route's shape without keeping the old one working. The app also reads the props of the phone pages
-  `HistoryScreen`, `RunScreen`, `PhoneSettingsScreen` and `AccountScreen` (`mobile/src/core/pc.ts`), so renaming or
-  reshaping one breaks installed apps too.
+- The phone side is the native app in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and ADR-18). The
+  PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are history.
+  The app imports `src/lib` and `src/components/gallery`, so keep what it imports free of DOM and Node APIs, and run
+  `npm run typecheck` in `mobile/` after changing them. Installed phones talk to installed PCs: do not change a gateway
+  route's shape without keeping the old one working.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding
-  it to the allowlist in `classifyRoute` and its test; do not import anything that writes files into `src/app/m/`
-  or `src/components/mobile/`.
+  it to the allowlist in `classifyRoute` and its test.
 - Pairing is a single-use 5-minute token carried in the URL fragment; each phone then holds a hashed, revocable
   session cookie (`.gather/devices.json`, hashes only). Sharing state is `.gather/mobile.json`, off by default.
-  When a Tailscale address (`kind: "tailnet"`) exists, pairing prefers it by default so the phone keeps one browser
-  origin (and one offline cache) at home and away.
+  When a Tailscale address (`kind: "tailnet"`) exists, pairing prefers it by default so one address works at home
+  and away.
 - Gateway and pairing state live on `globalThis` (`Symbol.for("gather.mobile.*")`, plus `Symbol.for("gather.offline.*")`
   for offline index/thumbnail caches) because `instrumentation.ts` and Server Actions can load separate module copies.
 - Phones are read-only by default: browse, sort and filter, multi-select, single-file download (`download=1`),
   zip download (`POST /api/media/zip`, same-origin + session cookie, 1 MB cap), and run status (`GET /m/api/downloads`).
-- The phone shares the desktop's colors and type; `data-surface="phone"` on its layout changes sizes only, and the
-  `phone:` Tailwind variant styles a shared component for it. Keep fields at 16 px. Pull to refresh stays on.
-- The phone screens are in `src/components/mobile/phone/`; the offline view renders the same screens from storage
-  (`offline-media.tsx`). An account is one flat stream, with no folder browsing. Anything that closes with the
-  Android Back gesture registers through `useBackLayer`.
 - Favorites from a phone are opt-in per device (`canFavorite`, "Can change favorites"): `GET`/`POST
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
-  (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state. Phone pages read it with
-  `peekAccountMarks` and `readOnly: true`, which never write.
+  (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
+- History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
+  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`).
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
@@ -164,17 +158,12 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
     `GET /m/api/offline/plan` (`?since=&epoch=`), `GET /m/api/offline/thumb`, `GET`/`HEAD /m/api/offline/file` (`200`/
     `206`/`304`/`416`, `202` not ready, `422` gave up, `501` no ffmpeg). The index carries no copy state; add one for a
     phone only through the plan.
-  - Phone: `src/lib/offline-sync.ts` (`OfflineSyncEngine`) starts from `mobile-pwa.tsx` on every phone page except pairing
-    and `/m/offline`, never ends except `stop()` or a revoked phone, and reads what it holds from IndexedDB (`copies`
-    store) and Cache Storage, not from progress. Thumbnails `gather-m-offline-thumbs-v1`, copies
-    `gather-m-offline-files-v2`, shell `gather-m-shell-v3` (`public/m/sw.js` must keep the same names; `offline-sw.test.ts`
-    checks it). Change a cache name together with its contents. Pause is in `localStorage` (`gather-m-offline-paused`).
-  - The offline engines have no tests. On a real phone, Background Fetch and the worker's chaining cannot be checked
-    from the PC.
+  - Phone: `mobile/src/core/sync-engine.ts` (`SyncEngine`) keeps the phone's thumbnails and copies matching the plan
+    while the app is in front, and reads what it holds from the phone's disk.
+  - The PC's offline engine has no tests.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
-  (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone History is `/m/history`, phone Settings `/m/settings`. Link
-  an account with `albumHref` (`src/lib/phone-routes.ts`): a folder named like a phone page opens at `/m?account=`. Phone
+  (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone
   deletes go to the Recycle Bin through `src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
   they land in a temp folder instead of the real bin.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
@@ -188,9 +177,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   proxying strips cookies/origin.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.
-- The gateway does not proxy the dev server's hot-reload socket, so the phone pages only hydrate against a
-  production build (`npm run build:standalone`). Try them with `GATHER_HOME` and `GATHER_MEDIA_ROOT` in temp folders
-  and spare ports, so nothing touches the real `.gather` or library.
+- Try the gateway with `GATHER_HOME` and `GATHER_MEDIA_ROOT` in temp folders and spare ports, so nothing touches the
+  real `.gather` or library.
 - Windows Firewall may block the port; Settings shows the `netsh` command that opens it on private networks.
 
 ## Environment (verified)

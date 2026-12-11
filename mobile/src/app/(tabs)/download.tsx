@@ -18,7 +18,7 @@ import {
   typeAccount,
 } from "../../core/download-form";
 import type { RunDefaults } from "../../core/download-form";
-import { fetchDownloads, fetchHint, fetchSettings, startRun } from "../../core/pc";
+import { fetchDownloads, fetchHint, fetchSettings, startRun } from "../../core/api";
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../../core/runs";
 import { DownloadOptions } from "../../download/options";
 import { RunRow } from "../../runs/run-parts";
@@ -29,9 +29,9 @@ import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/
 import { Header, LargeTitle } from "../../ui/header";
 import { CloseIcon, MoreIcon, SearchIcon } from "../../ui/icons";
 import { useHeadingCase } from "../../ui/look";
-import { Menu } from "../../ui/menu";
+import { Menu } from "../../ui/overlays";
 import { Screen, useDockSpace, useTopSpace } from "../../ui/screen";
-import { SheetHeading, SheetRow } from "../../ui/sheet";
+import { SheetHeading, SheetRow } from "../../ui/overlays";
 import { useTabScroll } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
 import { Text, TextInput } from "../../ui/text";
@@ -299,7 +299,7 @@ export default function DownloadScreen() {
         <SheetHeading>Form</SheetHeading>
         <SheetRow
           label="Clear the form"
-          icon={(color) => <CloseIcon color={color} size={20} />}
+          icon={CloseIcon}
           onPress={() => {
             setMenu(false);
             change((current) => newForm(defaults, current.spec.site));

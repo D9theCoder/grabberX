@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useState, useRef } from "react";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import type { ViewInstance, LayoutChangeEvent } from "react-native";
+import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLibrary } from "../state/library-context";
+import { Notice } from "./controls";
+import { Glass } from "./glass";
+import { useLook } from "./look";
+import { EASE_OUT } from "./motion";
+import { rememberAnchor } from "./anchor";
+import { useTabSpace } from "./tab-space";
+import { Text } from "./text";
+import { space, TOUCH, useColors, type, useShape, radius } from "./theme";
+
+export interface Message {
+  text: string;
+  danger?: boolean;
+}
+
+const MESSAGE_MS = 5000;
+
+/** How the last action went. It leaves on its own, unless `keep` says the action is still going. */
+export function useMessage(keep = false) {
+  const [message, setMessage] = useState<Message | null>(null);
+
+  useEffect(() => {
+    if (!message || keep) return;
+    const timer = setTimeout(() => setMessage(null), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [message, keep]);
+
+  const say = useCallback((text: string, danger?: boolean) => setMessage({ text, danger }), []);
+  const clear = useCallback(() => setMessage(null), []);
+  return { message, say, clear };
+}
+
+export interface Action {
+  label: string;
+  icon: (color: string) => ReactNode;
+  onPress: () => void;
+  /** Nothing to act on. */
+  disabled?: boolean;
+  /** Why it can't be done. The button looks off, and pressing it says why. */
+  blocked?: string | null;
+  danger?: boolean;
+}
+
+/**
+ * The buttons under a selection and under the viewer. Classic: equal columns, icon over word. Liquid Glass: icons
+ * in a shared capsule, with Delete on its own at the end.
+ */
+export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; onBlocked: (why: string) => void; onStage?: boolean }) {
+  if (useLook().glass) {
+    const apart = actions.filter((action) => action.label === "Delete");
+    const together = actions.filter((action) => action.label !== "Delete");
+    return (
+      <View accessibilityRole="toolbar" style={actionBarStyles.groups} pointerEvents="box-none">
+        {[together, apart].map((group, index) =>
+          group.length > 0 ? (
+            <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, index === 1 && actionBarStyles.end]}>
+              {group.map((action) => (
+                <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
+              ))}
+            </Glass>
+          ) : null,
+        )}
+      </View>
+    );
+  }
+  return (
+    <View accessibilityRole="toolbar" style={actionBarStyles.bar}>
+      {actions.map((action) => (
+        <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} />
+      ))}
+    </View>
+  );
+}
+
+function ActionButton({
+  action,
+  onBlocked,
+  onStage,
+  iconOnly,
+}: {
+  action: Action;
+  onBlocked: (why: string) => void;
+  onStage?: boolean;
+  iconOnly?: boolean;
+}) {
+  const colors = useColors();
+  const button = useRef<ViewInstance>(null);
+  const off = action.disabled || Boolean(action.blocked);
+  const plain = iconOnly ? colors.ink : colors.accent;
+  const color = off ? (onStage ? "rgba(252,252,252,0.4)" : colors.ink3) : onStage ? "#fcfcfc" : action.danger ? colors.danger : plain;
+  return (
+    <Pressable
+      ref={button}
+      accessibilityRole="button"
+      accessibilityLabel={action.label}
+      accessibilityState={{ disabled: off }}
+      disabled={action.disabled}
+      onPress={() => {
+        rememberAnchor(button.current);
+        if (action.blocked) onBlocked(action.blocked);
+        else action.onPress();
+      }}
+      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && { opacity: 0.5 }]}
+    >
+      {action.icon(color)}
+      {iconOnly ? null : (
+        <Text numberOfLines={1} style={[actionBarStyles.label, { color }]}>
+          {action.label}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+const GLASS_SIZE = TOUCH + 12;
+
+const actionBarStyles = StyleSheet.create({
+  bar: { flexDirection: "row" },
+  button: { flex: 1, minHeight: TOUCH + 8, alignItems: "center", justifyContent: "center", gap: 2 },
+  label: { fontSize: 11, fontWeight: "500" },
+  groups: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.tight },
+  capsule: { flexDirection: "row", paddingHorizontal: space.tight },
+  end: { marginLeft: "auto" },
+  round: { width: GLASS_SIZE, height: GLASS_SIZE, alignItems: "center", justifyContent: "center" },
+});
+
+// It comes up as the tab bar goes down.
+const rise = SlideInDown.duration(250).easing(EASE_OUT);
+const sink = SlideOutDown.duration(250).easing(EASE_OUT);
+
+/** What lies at the bottom while items are chosen, in the tab bar's place. */
+export function SelectionBar({ note, onLayout, children }: { note: string | null; onLayout: (event: LayoutChangeEvent) => void; children: ReactNode }) {
+  const { glass } = useLook();
+  const colors = useColors();
+  const shape = useShape();
+  const insets = useSafeAreaInsets();
+  if (glass) {
+    return (
+      <Animated.View
+        entering={rise}
+        exiting={sink}
+        style={[selectionBarStyles.floating, { paddingBottom: insets.bottom + space.small }]}
+        onLayout={onLayout}
+        pointerEvents="box-none"
+      >
+        {note ? (
+          <Glass surface radius={shape.field}>
+            <Text style={[type.small, selectionBarStyles.floatingNote, { color: colors.ink }]}>{note}</Text>
+          </Glass>
+        ) : null}
+        {children}
+      </Animated.View>
+    );
+  }
+  return (
+    <Animated.View
+      entering={rise}
+      exiting={sink}
+      style={[selectionBarStyles.bar, { backgroundColor: colors.paper, borderTopColor: colors.line, paddingBottom: insets.bottom + 4 }]}
+      onLayout={onLayout}
+    >
+      {note ? <Text style={[type.small, selectionBarStyles.note, { color: colors.ink2 }]}>{note}</Text> : null}
+      <View>{children}</View>
+    </Animated.View>
+  );
+}
+
+const selectionBarStyles = StyleSheet.create({
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.tight },
+  note: { textAlign: "center", paddingHorizontal: space.screen, paddingTop: space.tight },
+  floating: { position: "absolute", left: space.medium, right: space.medium, bottom: 0, gap: space.small },
+  floatingNote: { textAlign: "center", paddingHorizontal: space.screen, paddingVertical: space.small },
+});
+
+export const OFFLINE_OFF_TEXT = "Phone access to the library is off. In grabberX on the PC, open Settings, then Offline, and turn on \"Allow offline sync on paired phones\".";
+
+/** Room a list leaves at its end, so the notice never hides the last row for good. */
+export const NOTICE_SPACE = 80;
+
+/**
+ * What is wrong with the connection, or `message` while there is one to show. It sits above the tab bar, or above
+ * whatever covers the bottom `above` pixels instead.
+ */
+export function ProblemNotice({ message, above }: { message?: { text: string; danger?: boolean } | null; above?: number }) {
+  const { problem, refreshing, refresh } = useLibrary();
+  const { glass } = useLook();
+  const colors = useColors();
+  const shape = useShape();
+  const tabs = useTabSpace();
+  const text = !problem
+    ? null
+    : problem.kind === "unreachable"
+      ? "Can't reach your PC"
+      : problem.kind === "disabled"
+        ? OFFLINE_OFF_TEXT
+        : problem.message;
+  if (!message && text === null) return null;
+  const content = message ? (
+    <Text accessibilityRole="alert" style={[type.small, problemNoticeStyles.message, { color: message.danger ? colors.danger : colors.ink }]}>
+      {message.text}
+    </Text>
+  ) : (
+    <Notice bare={glass} text={text!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} />
+  );
+  // It floats because it arrives on its own, and nothing on the screen may move when it does.
+  const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
+  if (glass) {
+    return (
+      <Glass surface radius={shape.field} style={place}>
+        {content}
+      </Glass>
+    );
+  }
+  return <View style={[place, problemNoticeStyles.boxed, { backgroundColor: colors.sunken, borderColor: colors.line }]}>{content}</View>;
+}
+
+const problemNoticeStyles = StyleSheet.create({
+  float: { position: "absolute", left: 16, right: 16 },
+  boxed: { borderRadius: radius.medium, borderWidth: StyleSheet.hairlineWidth, elevation: 4 },
+  message: { paddingHorizontal: 14, paddingVertical: 14 },
+});

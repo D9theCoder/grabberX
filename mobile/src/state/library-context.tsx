@@ -12,8 +12,8 @@ import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
-import { clearExports } from "./export";
-import { phoneStore, wipeOfflineFiles } from "./offline-files";
+import { clearExports } from "./storage";
+import { phoneStore, wipeOfflineFiles } from "./storage";
 import {
   DEFAULT_PREFS,
   forgetEverything,

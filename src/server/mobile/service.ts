@@ -181,11 +181,7 @@ export async function getMobileStatus(): Promise<MobileStatus> {
 
 export interface PairingOffer {
   url: string;
-  httpsUrl: string;
-  caCertUrl: string;
   svg: string;
-  httpsSvg: string;
-  caCertSvg: string;
   expiresAt: number;
   addressKind: LanAddress["kind"];
 }
@@ -223,15 +219,8 @@ export async function createPairingOffer(address?: string): Promise<PairingOffer
     }
   }
   const { token, expiresAt } = createPairingToken();
-  const hostPort = `${chosen.address}:${current.handle.port}`;
-  const url = `http://${hostPort}/m/pair#${token}`;
-  const httpsUrl = `https://${hostPort}/m/pair#${token}`;
-  const caCertUrl = `http://${hostPort}/m/ca.crt`;
-  const [svg, httpsSvg, caCertSvg] = await Promise.all([
-    QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }),
-    QRCode.toString(httpsUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" }),
-    QRCode.toString(caCertUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" }),
-  ]);
-  return { url, httpsUrl, caCertUrl, svg, httpsSvg, caCertSvg, expiresAt, addressKind: chosen.kind };
+  const url = `http://${chosen.address}:${current.handle.port}/m/pair#${token}`;
+  const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+  return { url, svg, expiresAt, addressKind: chosen.kind };
 }
 

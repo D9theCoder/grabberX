@@ -3,10 +3,10 @@ import { formatCount } from "@/lib/format";
 import { phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { deleteFiles } from "../core/api";
-import { saveToGallery, shareFile } from "../state/export";
+import { saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
-import { confirm } from "../ui/confirm";
-import { useMessage } from "../ui/use-message";
+import { confirm } from "../ui/overlays";
+import { useMessage } from "../ui/bars";
 
 const NEEDS_PC = "That needs your PC, and it can't be reached right now.";
 const count = (n: number) => `${formatCount(n)} ${n === 1 ? "file" : "files"}`;

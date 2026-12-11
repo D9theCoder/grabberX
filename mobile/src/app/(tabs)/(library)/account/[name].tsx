@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
@@ -13,10 +13,10 @@ import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
 import { accountView, FILTERS } from "../../../../core/library";
 import type { AccountView, GridRow } from "../../../../core/library";
-import { act, fetchPaused } from "../../../../core/pc";
+import { act, fetchPaused } from "../../../../core/api";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
-import { AccountMenu } from "../../../../gallery/account-menu";
+import { AccountMenu } from "../../../../gallery/menus";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
@@ -26,17 +26,17 @@ import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAct, usePc } from "../../../../state/use-pc";
-import { ActionBar } from "../../../../ui/action-bar";
+import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
 import { Portal } from "../../../../ui/portal";
-import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/problem-notice";
-import { PromptSheet } from "../../../../ui/sheet";
-import { Screen, useTopSpace } from "../../../../ui/screen";
+import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/bars";
+import { PromptSheet } from "../../../../ui/overlays";
+import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
 import { SectionBar } from "../../../../ui/section-bar";
-import { SelectionBar } from "../../../../ui/selection-bar";
+import { SelectionBar } from "../../../../ui/bars";
 import { useHideTabs, useTabScroll, useTabSpace } from "../../../../ui/tab-space";
 import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
@@ -65,12 +65,12 @@ export default function AccountScreen() {
   const skin = useTileSkin();
   const { width } = useWindowDimensions();
   const actions = useFileActions();
-  const [pulled, setPulled] = useState(false);
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [menu, setMenu] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING);
+  const pullToRefresh = usePullRefresh(refresh, !selecting);
   const [holding, setHolding] = useState<number | null>(null);
   const [barHeight, setBarHeight] = useState(0);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
@@ -370,18 +370,7 @@ export default function AccountScreen() {
               onScroll={onScroll}
               scrollEventThrottle={16}
               contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
-              refreshControl={
-                <RefreshControl
-                  refreshing={pulled}
-                  enabled={!selecting}
-                  colors={[colors.accent]}
-                  progressViewOffset={top || undefined}
-                  onRefresh={() => {
-                    setPulled(true);
-                    void refresh().finally(() => setPulled(false));
-                  }}
-                />
-              }
+              refreshControl={pullToRefresh}
               ListHeaderComponent={
                 <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
                   <LargeTitle title={name} subtitle={subtitle} />

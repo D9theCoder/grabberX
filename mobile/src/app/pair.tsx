@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { BackHandler, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
-import { parsePairingLink } from "../core/pairing-link";
+import { parsePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";

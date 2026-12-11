@@ -1,6 +1,38 @@
 import { formatBytes, formatCount } from "@/lib/format";
-import type { OfflineEngineStatus } from "@/lib/offline";
-import type { OfflineSyncSnapshot } from "@/lib/offline-sync";
+import type { OfflineEngineStatus, OfflinePause } from "@/lib/offline";
+
+export type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
+export type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error";
+
+/** Everything a screen shows about a phone's sync. A new object is made for every change. */
+export interface OfflineSyncSnapshot {
+  phase: SyncPhase;
+  /** Why nothing is moving right now, when something is meant to be. */
+  waiting: SyncWaiting | null;
+  /** Short diagnostic detail when a request or local storage operation failed. */
+  errorDetail: string | null;
+  /** What the PC says it is not doing, when it is not doing it. */
+  pcPaused: OfflinePause | null;
+  etaSeconds: number | null;
+  /** False when the PC has no video converter, so its videos cannot be prepared. */
+  ffmpeg: boolean;
+  thumbs: { done: number; total: number };
+  copies: {
+    /** Copies saved on this phone, and their size. */
+    done: number;
+    bytes: number;
+    /** Copies the PC plans for this phone, minus those it cannot make. */
+    planned: number;
+    /** Copies the PC has not finished making. */
+    pending: number;
+    /** Copies that cannot be made. */
+    failed: number;
+    budgetBytes: number;
+  };
+  /** Android is downloading copies with the screen off. */
+  background: boolean;
+  lastSyncedAt: number | null;
+}
 
 export function formatEta(seconds: number | null): string | null {
   if (seconds === null || seconds <= 0) return null;

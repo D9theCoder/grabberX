@@ -6,7 +6,7 @@
     "dev": "next dev -H 127.0.0.1 -p 3210",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3210",
-    "lint": "eslint src e2e electron scripts public/m *.ts *.mts",
+    "lint": "eslint src e2e electron scripts *.ts *.mts",
     "typecheck": "next typegen && node scripts/typecheck.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",

@@ -99,7 +99,6 @@ export function InputRow({ label, hint, error, wide, saved, type = "text", ...re
       saved={saved}
       hint={error ?? hint}
       hintTone={error ? "danger" : "default"}
-      className={wide ? "phone:[&>div:last-child]:w-full" : undefined}
     >
       <input
         id={id}
@@ -110,7 +109,7 @@ export function InputRow({ label, hint, error, wide, saved, type = "text", ...re
         {...rest}
         className={cn(
           "h-control-sm rounded-sm border border-line-strong bg-surface px-2 text-ink placeholder:text-ink-3 disabled:opacity-40",
-          wide ? "w-72 max-w-full phone:w-full" : "w-28 text-right",
+          wide ? "w-72 max-w-full" : "w-28 text-right",
           error && "border-danger",
         )}
       />

@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { GlassTuning } from "@/components/glass-tuning";
@@ -18,12 +17,11 @@ const Settings = createContext<{ settings: GlassSettings; change: (next: GlassSe
 
 /**
  * Tells the controls which look to draw. `initial` and `initialGlass` are what the server read from the cookies, so
- * the first paint already has the right ones. The phone pages under /m have one look.
+ * the first paint already has the right ones.
  */
 export function LookProvider({ initial, initialGlass, children }: { initial: Look; initialGlass: GlassSettings; children: ReactNode }) {
   const saved = useLook();
-  const phone = /^\/m(\/|$)/.test(usePathname());
-  const glass = !phone && (saved ?? initial) === "glass";
+  const glass = (saved ?? initial) === "glass";
   const [settings, setSettings] = useState(initialGlass);
   const change = useCallback((next: GlassSettings) => {
     setSettings(next);

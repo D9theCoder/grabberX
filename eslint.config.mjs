@@ -49,41 +49,6 @@ export default defineConfig([
     },
   },
   {
-    // Phone screens are read-only; every phone write goes through the gateway (`/m/api/*`).
-    files: ["src/app/m/**/*.{ts,tsx}", "src/components/mobile/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [
-            ...[
-              "@/server/file-commands",
-              "@/server/library-commands",
-              "@/server/recycle",
-              "@/server/run-commands",
-              "@/server/settings-commands",
-              "@/server/update-check",
-              "@/app/actions",
-              "@/app/library/actions",
-              "@/app/library/gallery-actions",
-              "@/app/settings/mobile-actions",
-              "@/app/settings/drive-actions",
-              "@/server/drive/auth",
-              "@/server/drive/engine",
-              "@/server/drive/settings",
-            ].map((name) => ({ name, message: "This writes. A phone page must not reach it." })),
-            ...Object.entries({
-              "@/server/gallery-state": ["peekAccountMarks"],
-              "@/server/library": ["listAccounts"],
-              "@/server/store": ["getSettings", "listRuns", "isValidRunId", "readLogTail"],
-              "@/server/offline/settings": ["getOfflineSettings"],
-            }).map(([name, allowImportNames]) => ({ name, allowImportNames, message: "Phone pages only read from this module." })),
-          ],
-        },
-      ],
-    },
-  },
-  {
     // The Electron shell and the packaging scripts are CommonJS.
     files: ["**/*.cjs"],
     rules: { "@typescript-eslint/no-require-imports": "off" },

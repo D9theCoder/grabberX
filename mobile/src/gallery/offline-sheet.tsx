@@ -5,9 +5,9 @@ import { formatBytes, formatCount } from "@/lib/format";
 import { describePhoneSync } from "@/lib/offline-status";
 import type { SyncEngine } from "../core/sync-engine";
 import { useLibrary } from "../state/library-context";
-import { confirm } from "../ui/confirm";
+import { confirm } from "../ui/overlays";
 import { TextButton } from "../ui/controls";
-import { Sheet } from "../ui/sheet";
+import { Sheet } from "../ui/overlays";
 import { TOUCH, type, useColors, useShape } from "../ui/theme";
 import { Text } from "../ui/text";
 

@@ -1,15 +1,15 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { formatCount } from "@/lib/format";
 import { albumCards, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
-import { act } from "../../../core/pc";
+import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
-import { rememberOpen, takeLeave } from "../../../gallery/album-flight";
-import { LibraryMenu } from "../../../gallery/library-menu";
+import { rememberOpen, takeLeave } from "../../../gallery/use-album-flight";
+import { LibraryMenu } from "../../../gallery/menus";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
@@ -20,8 +20,8 @@ import type { Flight } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
 import { PressScale } from "../../../ui/motion";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/problem-notice";
-import { Screen, useTopSpace } from "../../../ui/screen";
+import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
+import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -41,8 +41,7 @@ export default function LibraryScreen() {
   const pc = useAct();
   const [menu, setMenu] = useState(false);
   const [offline, setOffline] = useState(false);
-  // The spinner is for a pull; a refresh the app starts itself stays quiet.
-  const [pulled, setPulled] = useState(false);
+  const pullToRefresh = usePullRefresh(refresh);
 
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   const ranked = useMemo(() => sortCards(cards, prefs.sort, prefs.openedAt), [cards, prefs]);
@@ -131,17 +130,7 @@ export default function LibraryScreen() {
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingHorizontal: 9, paddingBottom: tabSpace + NOTICE_SPACE }}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulled}
-            colors={[colors.accent]}
-            progressViewOffset={top || undefined}
-            onRefresh={() => {
-              setPulled(true);
-              void refresh().finally(() => setPulled(false));
-            }}
-          />
-        }
+        refreshControl={pullToRefresh}
         ListHeaderComponent={
           <View style={[styles.titleBlock, { paddingTop: top }]}>
             <LargeTitle title="Library" subtitle={summary} inset={false} />

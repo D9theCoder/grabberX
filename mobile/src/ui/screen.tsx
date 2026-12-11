@@ -1,7 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, RefreshControl, StyleSheet, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Backdrop, Glass } from "./glass";
@@ -103,6 +103,18 @@ export function useTopSpace(): number {
   const { glass } = useLook();
   const insets = useSafeAreaInsets();
   return glass ? insets.top + bars.header : 0;
+}
+
+/** Pull to refresh. The spinner is for a pull; a refresh the app starts itself stays quiet. */
+export function usePullRefresh(refresh: () => Promise<unknown>, enabled = true) {
+  const { accent } = useColors();
+  const top = useTopSpace();
+  const [pulled, setPulled] = useState(false);
+  const onRefresh = () => {
+    setPulled(true);
+    void refresh().finally(() => setPulled(false));
+  };
+  return <RefreshControl refreshing={pulled} enabled={enabled} colors={[accent]} progressViewOffset={top || undefined} onRefresh={onRefresh} />;
 }
 
 /** The room a form leaves at its end for the floating dock. Zero in Classic, where the dock is below the form. */

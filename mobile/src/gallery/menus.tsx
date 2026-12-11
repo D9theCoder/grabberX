@@ -1,11 +1,11 @@
 import type { GalleryFilter, GallerySort } from "@/lib/gallery";
 import type { PhoneAccess } from "@/lib/mobile-actions";
-import { COLUMN_CHOICES, FILTERS, SORTS } from "../core/library";
+import { COLUMN_CHOICES, FILTERS, SORTS, LIBRARY_SORTS } from "../core/library";
 import type { Columns } from "../core/library";
 import { needs } from "../core/runs";
-import { ArrowDownIcon, ArrowUpIcon, GridIcon, PauseIcon, PencilIcon, PhotosIcon, PlayIcon, RefreshIcon, StarIcon, VideoIcon } from "../ui/icons";
-import { Menu } from "../ui/menu";
-import { SheetHeading, SheetRow } from "../ui/sheet";
+import { useLibrary } from "../state/library-context";
+import { ArrowDownIcon, ArrowUpIcon, GridIcon, PauseIcon, PencilIcon, PhotosIcon, PlayIcon, RefreshIcon, StarIcon, VideoIcon, ClockIcon, NameIcon, SettingsIcon, SizeIcon } from "../ui/icons";
+import { Menu, SheetHeading, SheetRow } from "../ui/overlays";
 
 const FILTER_ICONS = { all: GridIcon, photos: PhotosIcon, videos: VideoIcon, favorites: StarIcon };
 const SORT_ICONS = { newest: ArrowDownIcon, oldest: ArrowUpIcon };
@@ -57,10 +57,7 @@ export function AccountMenu({
         <SheetRow
           key={value}
           label={label}
-          icon={(color) => {
-            const Icon = FILTER_ICONS[value];
-            return <Icon color={color} size={20} />;
-          }}
+          icon={FILTER_ICONS[value]}
           checked={filter === value}
           onPress={choose(() => onFilter(value))}
         />
@@ -70,10 +67,7 @@ export function AccountMenu({
         <SheetRow
           key={value}
           label={label}
-          icon={(color) => {
-            const Icon = SORT_ICONS[value];
-            return <Icon color={color} size={20} />;
-          }}
+          icon={SORT_ICONS[value]}
           checked={sort === value}
           onPress={choose(() => onSort(value))}
         />
@@ -83,7 +77,7 @@ export function AccountMenu({
         <SheetRow
           key={value}
           label={`${value} across`}
-          icon={(color) => <GridIcon color={color} size={20} />}
+          icon={GridIcon}
           checked={columns === value}
           onPress={choose(() => onColumns(value))}
         />
@@ -91,25 +85,72 @@ export function AccountMenu({
       <SheetHeading>Account</SheetHeading>
       <SheetRow
         label="Check for new files"
-        icon={(color) => <RefreshIcon color={color} size={20} />}
+        icon={RefreshIcon}
         disabled={busy || away || !access.canDownload}
         hint={why(access.canDownload, needs("canDownload"))}
         onPress={choose(onCheck)}
       />
       <SheetRow
         label={paused ? "Resume automatic updates" : "Pause automatic updates"}
-        icon={(color) => (paused ? <PlayIcon color={color} size={20} /> : <PauseIcon color={color} size={20} />)}
+        icon={paused ? PlayIcon : PauseIcon}
         disabled={busy || away || paused === null || !access.canChangeSettings}
         hint={why(access.canChangeSettings, needs("canChangeSettings"))}
         onPress={choose(() => onPause(!paused))}
       />
       <SheetRow
         label="Rename folder"
-        icon={(color) => <PencilIcon color={color} size={20} />}
+        icon={PencilIcon}
         disabled={busy || away || !access.canManageFiles}
         hint={why(access.canManageFiles, needs("canManageFiles"))}
         onPress={choose(onRename)}
       />
+    </Menu>
+  );
+}
+
+const LIBRARY_ICONS = { opened: ClockIcon, name: NameIcon, size: SizeIcon };
+
+export function LibraryMenu({
+  open,
+  onClose,
+  busy,
+  onCheckAll,
+  onSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  busy: boolean;
+  onCheckAll: () => void;
+  onSettings: () => void;
+}) {
+  const { prefs, setSort, access, problem, listing } = useLibrary();
+  const away = problem?.kind === "unreachable";
+  const choose = (run: () => void) => () => {
+    onClose();
+    run();
+  };
+
+  return (
+    <Menu open={open} onClose={onClose}>
+      <SheetHeading>Sort accounts</SheetHeading>
+      {LIBRARY_SORTS.map(({ value, label }) => (
+        <SheetRow
+          key={value}
+          label={label}
+          icon={LIBRARY_ICONS[value]}
+          checked={prefs.sort === value}
+          onPress={choose(() => setSort(value))}
+        />
+      ))}
+      <SheetHeading>Library</SheetHeading>
+      <SheetRow
+        label="Check all accounts for new files"
+        icon={RefreshIcon}
+        disabled={busy || away || !listing?.accounts.length || !access.canDownload}
+        hint={away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload")}
+        onPress={choose(onCheckAll)}
+      />
+      <SheetRow label="Settings" icon={SettingsIcon} onPress={choose(onSettings)} />
     </Menu>
   );
 }

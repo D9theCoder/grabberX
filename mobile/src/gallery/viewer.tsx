@@ -30,10 +30,10 @@ import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { Menu } from "../ui/menu";
+import { Menu } from "../ui/overlays";
 import { BASE, EASE_OUT, FAST, Pop, PressScale } from "../ui/motion";
 import { useBackLayer } from "../ui/portal";
-import { Sheet, SheetHeading, SheetRow } from "../ui/sheet";
+import { Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
@@ -560,7 +560,7 @@ export function Viewer({
         <Menu open={menu} onClose={() => setMenu(false)}>
           <SheetRow
             label="Share"
-            icon={(color) => <ShareIcon color={color} size={20} />}
+            icon={ShareIcon}
             disabled={actions.busy || Boolean(actions.blocked.transfer)}
             hint={actions.blocked.transfer}
             onPress={() => {

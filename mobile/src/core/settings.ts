@@ -3,7 +3,7 @@ import type { PhoneAction } from "@/lib/mobile-actions";
 import type { OfflineSettingsPatch } from "@/lib/offline";
 import type { ScheduleFrequency } from "@/lib/schedule";
 import { DEFAULT_SCHEDULE } from "@/lib/schedule";
-import type { PcSettings, PhoneSettings } from "./pc";
+import type { PcSettings, PhoneSettings } from "./api";
 
 export type SettingsChange = { settings: Partial<PhoneSettings> } | { offline: OfflineSettingsPatch };
 

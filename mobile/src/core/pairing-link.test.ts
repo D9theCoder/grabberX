@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePairingLink } from "./pairing-link";
+import { parsePairingLink } from "./api";
 
 const TOKEN = "abcdefghijklmnopqrstuvwxy2";
 

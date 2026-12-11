@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Fetch } from "./api";
-import { act, fetchHint, fetchHistory, fetchPaused, fetchRun, fetchSettings, startRun, stopOwnRun } from "./pc";
+import { act, fetchHint, fetchHistory, fetchPaused, fetchRun, fetchSettings, startRun, stopOwnRun } from "./api";
 
 const session = { baseUrl: "http://pc:3211", token: "t" };
 const run = {
@@ -38,8 +38,6 @@ function pcThat(answer: (url: string) => { status?: number; body: unknown }) {
   return { calls, fetchImpl };
 }
 
-const flight = (props: object) => `13:${JSON.stringify(["$", "$L1", null, props])}\n`;
-
 describe("asking the PC to do something", () => {
   it("posts the action with the phone's cookie", async () => {
     const pc = pcThat(() => ({ body: { ok: true, runId: "r2" } }));
@@ -75,23 +73,28 @@ describe("asking the PC to do something", () => {
   });
 });
 
-describe("reading the PC's pages", () => {
-  it("asks for the page's data, not the page", async () => {
-    const pc = pcThat(() => ({ body: flight({ runs: [run], total: 40, now: 1 }) }));
+describe("reading the PC's records", () => {
+  it("reads the history with the phone's cookie", async () => {
+    const pc = pcThat(() => ({ body: { ok: true, runs: [run], total: 40, now: 1 } }));
     await expect(fetchHistory(session, pc.fetchImpl)).resolves.toMatchObject({ total: 40, runs: [{ id: "r1" }] });
-    expect(pc.calls[0]).toMatchObject({ url: "http://pc:3211/m/history?_rsc", headers: { rsc: "1", cookie: "gather_m=t" } });
+    expect(pc.calls[0]).toMatchObject({ url: "http://pc:3211/m/api/history", headers: { cookie: "gather_m=t" } });
   });
 
-  it("falls back to the newest runs when the History page can't be read", async () => {
-    const pc = pcThat((url) => (url.includes("/m/api/") ? { body: { ok: true, canDownload: true, runs: [run] } } : { body: "<html>" }));
+  it("falls back to the newest runs on a PC without the history route", async () => {
+    const pc = pcThat((url) => (url.endsWith("/history") ? { status: 404, body: "Not found" } : { body: { canDownload: true, runs: [run] } }));
     await expect(fetchHistory(session, pc.fetchImpl)).resolves.toMatchObject({ total: null, runs: [{ id: "r1" }] });
   });
 
   it("reads one run, and knows when it is gone", async () => {
-    const found = pcThat(() => ({ body: flight({ run, outcome: null, settings: [["Site", "X"]], log: ["one"], now: 1 }) }));
+    const found = pcThat(() => ({ body: { ok: true, run, outcome: null, settings: [["Site", "X"]], log: ["one"], now: 1 } }));
     await expect(fetchRun(session, "r1", found.fetchImpl)).resolves.toMatchObject({ settings: [["Site", "X"]], log: ["one"] });
-    const gone = pcThat(() => ({ body: '14:E{"digest":"NEXT_HTTP_ERROR_FALLBACK;404"}\n' }));
+    const gone = pcThat(() => ({ status: 404, body: { ok: false, error: "That run doesn't exist." } }));
     await expect(fetchRun(session, "r1", gone.fetchImpl)).resolves.toBeNull();
+  });
+
+  it("shows what the status route knows about a run on a PC without the run route", async () => {
+    const pc = pcThat((url) => (url.includes("/history/") ? { status: 404, body: "Not found" } : { body: { runs: [run] } }));
+    await expect(fetchRun(session, "r1", pc.fetchImpl)).resolves.toMatchObject({ run: { id: "r1" }, log: null });
   });
 
   it("reads the settings, and refuses ones it doesn't understand", async () => {
@@ -103,16 +106,16 @@ describe("reading the PC's pages", () => {
       schedule: { enabled: false, frequency: { kind: "daily", time: "03:00" } },
     };
     const offline = { enabled: true, quality: "high", phoneBudgetMB: 2000, pcCacheMB: 10000, onlyWhenPluggedIn: true };
-    const good = pcThat(() => ({ body: flight({ settings, offline }) }));
+    const good = pcThat(() => ({ body: { ok: true, settings, offline } }));
     await expect(fetchSettings(session, good.fetchImpl)).resolves.toEqual({ settings, offline });
-    const odd = pcThat(() => ({ body: flight({ settings: { ...settings, concurrency: "two" }, offline }) }));
+    const odd = pcThat(() => ({ body: { ok: true, settings: { ...settings, concurrency: "two" }, offline } }));
     await expect(fetchSettings(session, odd.fetchImpl)).rejects.toThrow("couldn't read");
   });
 
-  it("finds whether an account is paused, also for a folder named like a phone page", async () => {
-    const pc = pcThat(() => ({ body: flight({ account: "history", paused: true }) }));
-    await expect(fetchPaused(session, "history", pc.fetchImpl)).resolves.toBe(true);
-    expect(pc.calls[0]!.url).toBe("http://pc:3211/m?account=history&_rsc");
+  it("finds whether an account is paused", async () => {
+    const pc = pcThat(() => ({ body: { ok: true, account: "al pha", paused: true } }));
+    await expect(fetchPaused(session, "al pha", pc.fetchImpl)).resolves.toBe(true);
+    expect(pc.calls[0]!.url).toBe("http://pc:3211/m/api/account?account=al%20pha");
   });
 
   it("reports a phone the PC no longer knows", async () => {

@@ -5,20 +5,20 @@ import type { ScrollViewInstance } from "react-native";
 import { formatCount } from "@/lib/format";
 import { phoneForbiddenMessage } from "@/lib/mobile-actions";
 import { isActiveStatus } from "@/lib/run-copy";
-import { act, fetchRun, stopOwnRun } from "../../../core/pc";
+import { act, fetchRun, stopOwnRun } from "../../../core/api";
 import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
-import { confirm } from "../../../ui/confirm";
+import { confirm } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, PhotosIcon, RefreshIcon, StopIcon, TrashIcon } from "../../../ui/icons";
-import { Menu } from "../../../ui/menu";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/problem-notice";
+import { Menu } from "../../../ui/overlays";
+import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
-import { SheetHeading, SheetRow } from "../../../ui/sheet";
+import { SheetHeading, SheetRow } from "../../../ui/overlays";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -198,7 +198,7 @@ export default function RunScreen() {
           {active ? (
             <SheetRow
               label={stopLabel(run)}
-              icon={(color) => <StopIcon color={color} size={20} />}
+              icon={StopIcon}
               danger
               disabled={!method || busy || pc.away}
               hint={method || run.status === "stopping" ? null : needs("canManageRuns")}
@@ -207,16 +207,16 @@ export default function RunScreen() {
           ) : (
             <SheetRow
               label="Run again"
-              icon={(color) => <RefreshIcon color={color} size={20} />}
+              icon={RefreshIcon}
               disabled={!access.canDownload || busy || pc.away}
               hint={access.canDownload ? null : needs("canDownload")}
               onPress={choose(() => void again())}
             />
           )}
-          {canOpen ? <SheetRow label="Open album" icon={(color) => <PhotosIcon color={color} size={20} />} onPress={choose(openAlbum)} /> : null}
+          {canOpen ? <SheetRow label="Open album" icon={PhotosIcon} onPress={choose(openAlbum)} /> : null}
           <SheetRow
             label="Delete from History"
-            icon={(color) => <TrashIcon color={color} size={20} />}
+            icon={TrashIcon}
             danger
             disabled={active || !access.canManageRuns || busy || pc.away}
             hint={active ? "Stop it first." : access.canManageRuns ? null : needs("canManageRuns")}

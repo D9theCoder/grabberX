@@ -62,13 +62,6 @@ test("the saved look is on the page before anything is drawn", async ({ page }) 
   expect(await page.evaluate(() => (window as { lookAtBody?: string }).lookAtBody)).toBe("glass");
 });
 
-test("the phone pages keep their one look", async ({ page }) => {
-  await chooseGlass(page);
-  await page.goto("/m");
-  await page.waitForLoadState("networkidle");
-  await expect(html(page)).not.toHaveAttribute("data-look");
-});
-
 test("every desktop page works in Liquid Glass without scrolling sideways", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

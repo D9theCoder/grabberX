@@ -1,9 +1,10 @@
 # grabberX for Android (React Native)
 
-The phone gallery as a native app, with the tabs of the web version: **Library** (browse, view, keep offline copies,
+The phone gallery as a native app, with these tabs: **Library** (browse, view, keep offline copies,
 select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status),
-**History** (every run, its log and its actions), and the PC's **Settings**. It talks to the same gateway as the web
-version under `/m`, so the PC needs no changes (grabberX 0.2.3 or later). See ADR-18 in `docs/ARCHITECTURE.md`.
+**History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
+PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
+update the PC together with the app. See ADR-18 in `docs/ARCHITECTURE.md`.
 
 ## Run it on a phone
 
@@ -95,7 +96,7 @@ npx expo export --platform android
 
 - `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
   `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
-- `src/core/`: pure code, tested with Vitest: what the app asks the PC (`api`, `pc`, `page-data`), the library
+- `src/core/`: pure code, tested with Vitest: what the app asks the PC (`api`), the library
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
   selection, and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
@@ -117,7 +118,7 @@ design language. It applies at once and is kept on the phone, through unpairing 
 
 Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
 icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
-pressed, and floating sheets. Both looks move the way the web phone pages do. See `docs/DESIGN.md` §8.2.
+pressed, and floating sheets. See `docs/DESIGN.md` §8.2.
 
 Under the choice, **Glass** has the PC's settings (style, tint, transparency, blur, bending, color fringe, magnify,
 color strength, shine, shadow and bend shape), switches for the light and the stretch under your finger, and the tab

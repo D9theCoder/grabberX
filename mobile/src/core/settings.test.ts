@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { phoneActionSchema } from "@/lib/mobile-actions";
-import type { PcSettings } from "./pc";
+import type { PcSettings } from "./api";
 import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber } from "./settings";
 
 const current: PcSettings = {

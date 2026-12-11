@@ -34,13 +34,26 @@ describe("safePathname", () => {
 });
 
 describe("classifyRoute", () => {
-  it("lets the mobile pages and media through behind a session", () => {
-    expect(classifyRoute("GET", "/m")).toBe("session");
-    expect(classifyRoute("GET", "/m/acct/Image")).toBe("session");
-    expect(classifyRoute("GET", "/m/download")).toBe("session");
-    expect(classifyRoute("GET", "/m/share?text=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F1")).toBe("session");
+  it("lets media through behind a session, and no pages", () => {
     expect(classifyRoute("HEAD", "/api/media?account=a&path=b.jpg")).toBe("session");
     expect(classifyRoute("GET", "/api/media/poster?account=a&path=b.mp4")).toBe("blocked");
+    for (const path of ["/m", "/m/acct", "/m/history", "/m/settings", "/m/offline", "/m/sw.js", "/manifest.webmanifest", "/_next/static/chunks/app.js"]) {
+      expect(classifyRoute("GET", path), path).toBe("blocked");
+    }
+  });
+
+  it("routes the read-only history, run, settings, and account endpoints", () => {
+    expect(classifyRoute("GET", "/m/api/history")).toBe("history");
+    expect(classifyRoute("HEAD", "/m/api/history")).toBe("history");
+    expect(classifyRoute("GET", "/m/api/history/2026-01-01-abc")).toBe("run");
+    expect(classifyRoute("GET", "/m/api/settings")).toBe("settings");
+    expect(classifyRoute("GET", "/m/api/account?account=alice")).toBe("account");
+    expect(classifyRoute("GET", "/m/api/history/a/b")).toBe("blocked");
+    expect(classifyRoute("GET", "/m/api/history/%2e%2e")).toBe("blocked");
+    for (const path of ["/m/api/history", "/m/api/history/abc", "/m/api/settings", "/m/api/account"]) {
+      expect(classifyRoute("POST", path), path).toBe("blocked");
+      expect(classifyRoute("DELETE", path), path).toBe("blocked");
+    }
   });
 
   it("routes mobile download status and write endpoints separately from proxied pages", () => {
@@ -67,8 +80,7 @@ describe("classifyRoute", () => {
     expect(classifyRoute("GET", "/m/api/other")).toBe("blocked");
   });
 
-  it("allows read-only offline index, offline thumb, offline file, and offline shell behind a session", () => {
-    expect(classifyRoute("GET", "/m/offline")).toBe("session");
+  it("allows read-only offline index, plan, thumb, and file", () => {
     expect(classifyRoute("GET", "/m/api/offline/index")).toBe("offline-index");
     expect(classifyRoute("HEAD", "/m/api/offline/index")).toBe("offline-index");
     expect(classifyRoute("GET", "/m/api/offline/index?since=abc")).toBe("offline-index");
@@ -89,11 +101,9 @@ describe("classifyRoute", () => {
     expect(classifyRoute("GET", "/m/api/offline/unknown")).toBe("blocked");
   });
 
-  it("serves only the pairing page and static assets without a session", () => {
-    expect(classifyRoute("GET", "/m/pair")).toBe("public");
-    expect(classifyRoute("GET", "/_next/static/chunks/app.js")).toBe("public");
-    expect(classifyRoute("GET", "/manifest.webmanifest")).toBe("public");
-    expect(classifyRoute("GET", "/m/sw.js")).toBe("public");
+  it("answers the pairing link and the certificate without a session", () => {
+    expect(classifyRoute("GET", "/m/pair")).toBe("pair-page");
+    expect(classifyRoute("GET", "/m/ca.crt")).toBe("ca");
   });
 
   it("lets only the zip request through as a POST, behind a session", () => {
@@ -203,7 +213,7 @@ describe("the running gateway", () => {
   });
 
   it("refuses a wrong cookie", async () => {
-    const res = await get("/m", { headers: { cookie: "gather_m=bad" } });
+    const res = await get("/api/media?account=a&path=b.jpg", { headers: { cookie: "gather_m=bad" } });
     expect(res.status).toBe(401);
     expect(seen).toHaveLength(0);
   });
@@ -353,13 +363,13 @@ describe("the running gateway", () => {
     try {
       const dlUrl = (p: string) => `http://127.0.0.1:${dlGateway.port}${p}`;
 
-      // Share page requires a valid session and strips cookie/origin when proxied.
-      expect((await fetch(dlUrl("/m/share?text=hi"))).status).toBe(401);
-      const shareOk = await fetch(dlUrl("/m/share?text=hi"), {
+      // Media requires a valid session and strips cookie/origin when proxied.
+      expect((await fetch(dlUrl("/api/media?account=a&path=b.jpg"))).status).toBe(401);
+      const mediaOk = await fetch(dlUrl("/api/media?account=a&path=b.jpg"), {
         headers: { cookie: "gather_m=good", origin: `http://127.0.0.1:${dlGateway.port}` },
       });
-      expect(shareOk.status).toBe(200);
-      await shareOk.text();
+      expect(mediaOk.status).toBe(200);
+      await mediaOk.arrayBuffer();
       expect(seen.at(-1)?.headers.cookie).toBeUndefined();
       expect(seen.at(-1)?.headers.origin).toBeUndefined();
 
@@ -461,19 +471,11 @@ describe("the running gateway", () => {
     await res.arrayBuffer();
   });
 
-  it("serves the pairing page and static assets without a cookie", async () => {
-    expect(classifyRoute("GET", "/m/ca.crt")).toBe("ca");
+  it("tells a browser that followed the pairing link to use the app, without reaching the app", async () => {
     const pair = await get("/m/pair");
     expect(pair.status).toBe(200);
-    expect(await pair.text()).toBe("<p>page</p>");
-    const asset = await get("/_next/static/chunks/a.js");
-    expect(asset.status).toBe(200);
-    await asset.arrayBuffer();
-    const sw = await get("/m/sw.js");
-    expect(sw.status).toBe(200);
-    expect(sw.headers.get("service-worker-allowed")).toBe("/m");
-    expect(sw.headers.get("cache-control")).toBe("no-cache");
-    await sw.arrayBuffer();
+    expect(await pair.text()).toContain("Open the grabberX app on this phone and scan the code from there.");
+    expect(seen).toHaveLength(0);
   });
 
   it("serves both HTTP and HTTPS on the same port and downloads the Root CA at /m/ca.crt", async () => {
@@ -501,7 +503,7 @@ describe("the running gateway", () => {
           {
             host: "127.0.0.1",
             port: tlsGateway.port,
-            path: "/m",
+            path: "/api/media?account=a&path=b.mp4",
             headers: { cookie: "gather_m=good" },
             ca: ca.certPem,
             rejectUnauthorized: true,
@@ -514,7 +516,7 @@ describe("the running gateway", () => {
         );
         req.on("error", reject);
       });
-      expect(httpsBody).toEqual({ status: 200, text: "<p>page</p>" });
+      expect(httpsBody).toEqual({ status: 200, text: VIDEO.toString() });
 
       const { connect: tlsConnect } = await import("node:tls");
       const tlsResponse = await new Promise<{ authorized: boolean; statusLine: string }>((resolve, reject) => {
@@ -533,7 +535,7 @@ describe("the running gateway", () => {
 
       const httpPair = await fetch(`http://127.0.0.1:${tlsGateway.port}/m/pair`);
       expect(httpPair.status).toBe(200);
-      expect(await httpPair.text()).toBe("<p>page</p>");
+      expect(await httpPair.text()).toContain("Open the grabberX app on this phone and scan the code from there.");
     } finally {
       await tlsGateway.close();
     }
@@ -581,7 +583,7 @@ describe("the running gateway", () => {
         sock.on("error", reject);
       });
       expect(splitHttp).toContain("HTTP/1.1 200 OK");
-      expect(splitHttp).toContain("<p>page</p>");
+      expect(splitHttp).toContain("Open the grabberX app on this phone and scan the code from there.");
 
       // Repeated failed TLS handshakes (> MAX_CONNECTIONS_PER_PEER) and early closes must not leak perPeer slots.
       for (let i = 0; i < 70; i++) {
@@ -613,7 +615,7 @@ describe("the running gateway", () => {
         sock.on("error", reject);
       });
       expect(okAfterErrors.authorized).toBe(true);
-      expect(okAfterErrors.body).toContain("<p>page</p>");
+      expect(okAfterErrors.body).toContain("Open the grabberX app on this phone and scan the code from there.");
       expect(ensuredHosts).toContain("127.0.0.1");
       expect(okAfterErrors.san).toContain("IP Address:127.0.0.1");
 
@@ -635,7 +637,7 @@ describe("the running gateway", () => {
 
   it("reports a 502 when the app is down", async () => {
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
-    const res = await get("/m", { headers: { cookie: "gather_m=good" } });
+    const res = await get("/api/media?account=a&path=b.jpg", { headers: { cookie: "gather_m=good" } });
     expect(res.status).toBe(502);
     upstream = createServer();
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));

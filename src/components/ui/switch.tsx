@@ -97,9 +97,6 @@ export function Switch({
             "after:absolute after:top-0.5 after:left-0.5 after:size-4.5 after:rounded-full after:bg-knob after:shadow-lift after:content-['']",
             "after:transition-transform after:duration-240 after:ease-slide",
             "aria-checked:bg-primary aria-checked:after:translate-x-4 aria-checked:after:bg-knob-on",
-            // iOS proportions on the phone, with a taller area to hit.
-            "phone:h-7.75 phone:w-12.75 phone:after:size-6.75 phone:aria-checked:after:translate-x-5",
-            "phone:before:absolute phone:before:-inset-2 phone:before:content-['']",
           )}
         />
       )}

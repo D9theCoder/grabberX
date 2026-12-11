@@ -11,7 +11,12 @@ export const SESSION_COOKIE = "gather_m";
 
 export type RouteClass =
   | "pair"
+  | "pair-page"
   | "logout"
+  | "history"
+  | "run"
+  | "settings"
+  | "account"
   | "downloads-status"
   | "downloads-hint"
   | "downloads-start"
@@ -25,14 +30,25 @@ export type RouteClass =
   | "offline-thumb"
   | "offline-file"
   | "ca"
-  | "public"
   | "session"
   | "blocked";
 
-const PUBLIC_EXACT = new Set(["/m/pair", "/manifest.webmanifest", "/m/sw.js"]);
-const PUBLIC_PREFIXES = ["/_next/static/", "/m-icons/"];
-const SESSION_EXACT = new Set(["/m", "/api/media"]);
-const SESSION_PREFIXES = ["/m/"];
+const READ_ROUTES: Record<string, RouteClass> = {
+  "/m/pair": "pair-page",
+  "/m/ca.crt": "ca",
+  "/m/api/downloads": "downloads-status",
+  "/m/api/downloads/hint": "downloads-hint",
+  "/m/api/favorites": "favorites-access",
+  "/m/api/access": "access",
+  "/m/api/history": "history",
+  "/m/api/settings": "settings",
+  "/m/api/account": "account",
+  "/m/api/offline/index": "offline-index",
+  "/m/api/offline/plan": "offline-plan",
+  "/m/api/offline/thumb": "offline-thumb",
+  "/m/api/offline/file": "offline-file",
+  "/api/media": "session",
+};
 
 /**
  * Decodes each path segment and rejects anything that could climb out of the allowlist ("..", encoded slashes,
@@ -70,19 +86,8 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
     return "blocked";
   }
   if (verb !== "GET" && verb !== "HEAD") return "blocked";
-  if (path === "/m/ca.crt") return "ca";
-  if (path === "/m/api/downloads") return "downloads-status";
-  if (path === "/m/api/downloads/hint") return "downloads-hint";
-  if (path === "/m/api/favorites") return "favorites-access";
-  if (path === "/m/api/access") return "access";
-  if (path === "/m/api/offline/index") return "offline-index";
-  if (path === "/m/api/offline/plan") return "offline-plan";
-  if (path === "/m/api/offline/thumb") return "offline-thumb";
-  if (path === "/m/api/offline/file") return "offline-file";
-  if (path.startsWith("/m/api/")) return "blocked";
-  if (PUBLIC_EXACT.has(path) || PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix))) return "public";
-  if (SESSION_EXACT.has(path) || SESSION_PREFIXES.some((prefix) => path.startsWith(prefix))) return "session";
-  return "blocked";
+  if (Object.hasOwn(READ_ROUTES, path)) return READ_ROUTES[path]!;
+  return /^\/m\/api\/history\/[^/]+$/.test(path) ? "run" : "blocked";
 }
 
 /** A browser that sends an Origin on a POST must send the one that matches the address it is talking to. */
@@ -131,20 +136,7 @@ function upstreamHeaders(incoming: IncomingMessage, upstreamPort: number): Recor
   return headers;
 }
 
-// `next dev` evaluates code for its overlay and source maps; a production build does not.
-const devEval = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
-
-const CSP = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${devEval}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-].join("; ");
+const CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 export function securityHeaders(): Record<string, string> {
   return {
@@ -205,6 +197,14 @@ export interface GatewayHooks {
   onPair?(req: IncomingMessage, res: ServerResponse): void;
   onLogout?(req: IncomingMessage, res: ServerResponse): void;
   onDownloadsStatus?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/history`: the newest runs. */
+  onHistory?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/history/<id>`: one run with its settings and log. */
+  onRun?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/settings`: the settings a phone may see. */
+  onSettings?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/account?account=`: what the PC knows about one account that its files don't say. */
+  onAccount?(req: IncomingMessage, res: ServerResponse): void;
   /** Read-only: what the desktop Run form says about an account (new, already in the library, reserved). */
   onDownloadHint?(req: IncomingMessage, res: ServerResponse): void;
   onDownloadStart?(req: IncomingMessage, res: ServerResponse): void;
@@ -245,10 +245,6 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number):
       // The app never sets a cookie a phone should keep.
       delete headers["set-cookie"];
       Object.assign(headers, securityHeaders());
-      if (safePathname(req.url) === "/m/sw.js") {
-        headers["service-worker-allowed"] = "/m";
-        headers["cache-control"] = "no-cache";
-      }
       res.writeHead(upstreamRes.statusCode ?? 502, headers);
       upstreamRes.pipe(res);
       upstreamRes.on("error", () => res.destroy());
@@ -289,8 +285,30 @@ function serveCaCert(req: IncomingMessage, res: ServerResponse, caCertDer: Buffe
   res.end(caCertDer);
 }
 
+/** The GET routes a hook answers, all behind a session. */
+const SESSION_HOOKS = {
+  "downloads-status": "onDownloadsStatus",
+  "downloads-hint": "onDownloadHint",
+  "favorites-access": "onFavoritesAccess",
+  access: "onAccess",
+  history: "onHistory",
+  run: "onRun",
+  settings: "onSettings",
+  account: "onAccount",
+  "offline-index": "onOfflineIndex",
+  "offline-plan": "onOfflinePlan",
+  "offline-thumb": "onOfflineThumb",
+  "offline-file": "onOfflineFile",
+} as const;
+
+const NOT_PAIRED = "Pair this phone from grabberX on the PC first.";
+const WRONG_ORIGIN = "That request didn't come from this page.";
+
 export function createGatewayHandler(options: GatewayOptions) {
   const caCertDer = options.caCertDer ?? options.tls?.caCertDer;
+  const authorized = (req: IncomingMessage) => options.authorize(readSessionCookie(req.headers.cookie), peerOf(req));
+  const refuse = (res: ServerResponse, status: number, error: string) => replyJson(res, status, { ok: false, error });
+
   return (req: IncomingMessage, res: ServerResponse): void => {
     const route = classifyRoute(req.method, req.url);
     switch (route) {
@@ -298,115 +316,45 @@ export function createGatewayHandler(options: GatewayOptions) {
         return reply(res, 404, "Not found.\n");
       case "ca":
         return serveCaCert(req, res, caCertDer);
+      // Only reached by a phone whose camera opened the pairing code in a browser; the app reads the link itself.
+      case "pair-page":
+        return reply(res, 200, "Open the grabberX app on this phone and scan the code from there.\n");
       case "pair":
         return options.onPair ? options.onPair(req, res) : reply(res, 404, "Not found.\n");
       case "logout":
         return options.onLogout ? options.onLogout(req, res) : reply(res, 404, "Not found.\n");
-      case "downloads-status":
-      case "downloads-hint":
-      case "favorites-access":
-      case "access": {
-        const handler =
-          route === "downloads-status"
-            ? options.onDownloadsStatus
-            : route === "downloads-hint"
-              ? options.onDownloadHint
-              : route === "access"
-                ? options.onAccess
-                : options.onFavoritesAccess;
-        if (!handler) return reply(res, 404, "Not found.\n");
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return handler(req, res);
-      }
-      case "offline-index": {
-        if (!options.onOfflineIndex) return reply(res, 404, "Not found.\n");
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return options.onOfflineIndex(req, res);
-      }
-      case "offline-plan": {
-        if (!options.onOfflinePlan) return reply(res, 404, "Not found.\n");
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return options.onOfflinePlan(req, res);
-      }
-      case "offline-thumb": {
-        if (!options.onOfflineThumb) return reply(res, 404, "Not found.\n");
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return options.onOfflineThumb(req, res);
-      }
-      case "offline-file": {
-        if (!options.onOfflineFile) return reply(res, 404, "Not found.\n");
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return options.onOfflineFile(req, res);
-      }
       case "downloads-start":
-      case "downloads-stop": {
-        const handler = route === "downloads-start" ? options.onDownloadStart : options.onDownloadStop;
+      case "downloads-stop":
+      case "favorites-set":
+      case "act": {
+        const handler = {
+          "downloads-start": options.onDownloadStart,
+          "downloads-stop": options.onDownloadStop,
+          "favorites-set": options.onFavoritesSet,
+          act: options.onAct,
+        }[route];
         if (!handler) return reply(res, 404, "Not found.\n");
-        if (!isSameOriginPost(req.headers)) {
-          return replyJson(res, 403, { ok: false, error: "That request didn't come from this page." });
-        }
+        if (!isSameOriginPost(req.headers)) return refuse(res, 403, WRONG_ORIGIN);
+        if (!authorized(req)) return refuse(res, 401, NOT_PAIRED);
         const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+        if (route === "favorites-set" && !options.canFavorite?.(token)) {
+          return refuse(res, 403, "Favorites are read-only on this phone. Turn on \"Can change favorites\" for it in grabberX on the PC.");
         }
-        if (!options.canDownload?.(token)) {
-          return replyJson(res, 403, {
-            ok: false,
-            error: "Downloads are turned off for this phone. Turn on \"Can start downloads\" for this phone in grabberX on the PC.",
-          });
+        if ((route === "downloads-start" || route === "downloads-stop") && !options.canDownload?.(token)) {
+          return refuse(res, 403, "Downloads are turned off for this phone. Turn on \"Can start downloads\" for this phone in grabberX on the PC.");
         }
         return handler(req, res);
-      }
-      case "favorites-set": {
-        if (!options.onFavoritesSet) return reply(res, 404, "Not found.\n");
-        if (!isSameOriginPost(req.headers)) {
-          return replyJson(res, 403, { ok: false, error: "That request didn't come from this page." });
-        }
-        const token = readSessionCookie(req.headers.cookie);
-        if (!options.authorize(token, peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        if (!options.canFavorite?.(token)) {
-          return replyJson(res, 403, {
-            ok: false,
-            error: "Favorites are read-only on this phone. Turn on \"Can change favorites\" for it in grabberX on the PC.",
-          });
-        }
-        return options.onFavoritesSet(req, res);
-      }
-      case "act": {
-        if (!options.onAct) return reply(res, 404, "Not found.\n");
-        if (!isSameOriginPost(req.headers)) {
-          return replyJson(res, 403, { ok: false, error: "That request didn't come from this page." });
-        }
-        if (!options.authorize(readSessionCookie(req.headers.cookie), peerOf(req))) {
-          return replyJson(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
-        }
-        return options.onAct(req, res);
       }
       case "session":
-        if (req.method === "POST" && !isSameOriginPost(req.headers)) return reply(res, 403, "That request didn't come from this page.\n");
-        if (!options.authorize(readSessionCookie(req.headers.cookie), peerOf(req))) {
-          return reply(res, 401, "Pair this phone from grabberX on the PC first.\n");
-        }
+        if (req.method === "POST" && !isSameOriginPost(req.headers)) return reply(res, 403, `${WRONG_ORIGIN}\n`);
+        if (!authorized(req)) return reply(res, 401, `${NOT_PAIRED}\n`);
         return proxy(req, res, options.upstreamPort);
-      case "public":
-        return proxy(req, res, options.upstreamPort);
+      default: {
+        const handler = options[SESSION_HOOKS[route]];
+        if (!handler) return reply(res, 404, "Not found.\n");
+        if (!authorized(req)) return refuse(res, 401, NOT_PAIRED);
+        return handler(req, res);
+      }
     }
   };
 }

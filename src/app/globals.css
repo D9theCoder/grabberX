@@ -174,8 +174,6 @@
   animation: gx-slide-up var(--duration-base) var(--ease-out) backwards;
 }
 
-@custom-variant phone (&:where(:root:has([data-surface="phone"]) *));
-
 /* For the few things only the Liquid Glass look shows or hides; the rest of that look is in glass.css. */
 @custom-variant glass (&:where([data-look="glass"] *));
 
@@ -217,48 +215,6 @@
   --color-stage: #0a0a0a;
   --shadow-lift: 0 1px 3px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.12);
   --shadow-float: 0 14px 40px rgb(0 0 0 / 0.55), 0 0 0 0.5px rgb(255 255 255 / 0.18);
-}
-
-/*
- * The phone screens share the desktop's colors and type family, at touch sizes. Their layout marks itself with
- * data-surface; the selectors start at :root so menus portalled to <body> follow too.
- */
-:root:has([data-surface="phone"]) {
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --text-display: 32px;
-  --text-display--line-height: 38px;
-  --text-title: 18px;
-  --text-title--line-height: 24px;
-  --text-body: 16px;
-  --text-body--line-height: 22px;
-  --text-label: 15px;
-  --text-label--line-height: 20px;
-  --text-small: 13px;
-  --text-small--line-height: 18px;
-  --text-code: 13px;
-  --text-code--line-height: 20px;
-  --text-log: 12px;
-  --spacing-control: 40px;
-  --spacing-control-sm: 34px;
-  --spacing-page-header: 40px;
-}
-
-/* A field under 16px makes iOS zoom the page on focus and stay zoomed. */
-:root:has([data-surface="phone"]) :is(input, select, textarea) {
-  font-size: 16px;
-}
-
-:root:has([data-surface="phone"]) :is(button, a, label, summary) {
-  touch-action: manipulation;
-}
-
-/* Holding a control must not select its words or open the link callout; text that is content stays selectable. */
-:root:has([data-surface="phone"]) :is(button, summary, nav a) {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
 }
 
 /* The theme switch cross-fades the whole page once instead of animating every element. */
