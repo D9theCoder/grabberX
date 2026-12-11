@@ -2,8 +2,9 @@
 // pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. Nothing here
 // touches the repo's .gather, its media folders or an installed grabberX.
 import { spawn, execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -68,6 +69,21 @@ function artwork(width, height, hue, title, number) {
 }
 
 async function makeLibrary(media, ffmpeg) {
+  const key = createHash("sha256")
+    .update(JSON.stringify({ v: 1, ACCOUNTS, SHAPES, hasFfmpeg: Boolean(ffmpeg) }))
+    .digest("hex")
+    .slice(0, 12);
+  const cacheDir = join(tmpdir(), `grabberx-mobile-e2e-fixtures-${key}`);
+  const readyFile = join(cacheDir, ".ready");
+  if (existsSync(readyFile)) {
+    const count = Number((await readFile(readyFile, "utf8")).trim());
+    if (count > 0) {
+      await cp(cacheDir, media, { recursive: true, preserveTimestamps: true });
+      await rm(join(media, ".ready"), { force: true });
+      return count;
+    }
+  }
+
   const sharp = require("sharp");
   const jobs = [];
   for (const account of ACCOUNTS) {
@@ -109,6 +125,16 @@ async function makeLibrary(media, ffmpeg) {
       for (const job of next) await job();
     }),
   );
+  // Populate the cross-run fixture cache atomically (best effort).
+  const staging = `${cacheDir}.tmp-${process.pid}`;
+  try {
+    await rm(staging, { recursive: true, force: true });
+    await cp(media, staging, { recursive: true, preserveTimestamps: true });
+    await writeFile(join(staging, ".ready"), String(jobs.length));
+    await rename(staging, cacheDir);
+  } catch {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
   return jobs.length;
 }
 
