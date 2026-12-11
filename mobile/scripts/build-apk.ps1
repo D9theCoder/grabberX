@@ -23,9 +23,11 @@ foreach ($dir in "mobile\src", "mobile\assets", "src\lib", "src\components\galle
   robocopy "$repo\$dir" "$work\$dir" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "Couldn't copy $dir." }
 }
-foreach ($file in "app.json", "metro.config.js", "package.json", "package-lock.json", "tsconfig.json") {
+foreach ($file in "app.json", "app.config.js", "metro.config.js", "package.json", "package-lock.json", "tsconfig.json") {
   Copy-Item "$mobile\$file" "$work\mobile\$file" -Force
 }
+# app.config.js reads the version from it.
+Copy-Item "$repo\package.json" "$work\package.json" -Force
 
 Push-Location "$work\mobile"
 try {
