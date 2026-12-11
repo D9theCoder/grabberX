@@ -13,13 +13,15 @@ import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
 import { folderChanges } from "@/server/warm-signal";
 
 /**
- * Builds image sizes and 480 px thumbnails in the background, one file at a time, so an account's gallery
+ * Builds image sizes and 480 px thumbnails in the background, a few files at a time, so an account's gallery
  * opens with everything cached. When ffmpeg is available it also captures video posters and records their
  * length; without it the browser captures one the first time a desktop tile loads the video. It runs after
  * each download and once shortly after start, and it steps aside whenever the grid is asking for thumbnails.
  */
 
-const START_DELAY_MS = 15_000;
+const START_DELAY_MS = 5_000;
+const IMAGE_CONCURRENCY = 3;
+const VIDEO_CONCURRENCY = 2;
 const BUSY_WAIT_MS = 300;
 const BUDGET_WINDOW_BYTES = 768 * 1024 * 1024;
 /** Reset the warm-up byte budget every 24 hours so long-lived tray sessions keep warming new downloads. */
@@ -99,15 +101,14 @@ async function warmTree(dir: string) {
   await completeMeta(dir, files);
   const newestFirst = (a: MediaFile, b: MediaFile) => compareNames(b.name, a.name);
   const images = files.filter((file) => file.kind === "image").sort(newestFirst);
-  for (const file of images) {
-    refreshBudget();
-    if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
+  await runPool(images, IMAGE_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
-    if (await hasThumbnail(full, 480, file)) continue;
+    if (await hasThumbnail(full, 480, file)) return;
     while (thumbnailsBusy()) await sleep(BUSY_WAIT_MS);
     const bytes = await getThumbnail(full, 480, file, "idle");
     if (bytes) warmedBytes += bytes.length;
-  }
+  });
+  if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
 
   // ffmpeg is optional; without it the desktop browser captures a poster the first time the tile is viewed.
   // Videos wait in their own queue so one account's ffmpeg pass never delays another account's images.
@@ -119,23 +120,34 @@ async function warmVideos({ dir, files }: VideoBatch) {
   if (!(await thumbnailsAvailable())) return;
   const ffmpeg = await findFfmpeg();
   if (ffmpeg === null) return;
-  for (const file of files) {
-    refreshBudget();
-    if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
+  await runPool(files, VIDEO_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
-    if (await hasThumbnail(full, 480, file)) continue;
+    if (await hasThumbnail(full, 480, file)) return;
     const key = `${full}|${file.size}|${Math.floor(file.mtimeMs)}`;
     // A corrupt or unreadable video is tried once per session, not after every run.
-    if (failedPosters.has(key)) continue;
+    if (failedPosters.has(key)) return;
     while (thumbnailsBusy()) await sleep(BUSY_WAIT_MS);
     const poster = await captureVideoPoster(ffmpeg, full, file);
     if (poster === null) {
       failedPosters.add(key);
-      continue;
+      return;
     }
     warmedBytes += poster.bytes;
     if (poster.seconds !== null) await recordDuration(dir, file, poster.seconds);
-  }
+  });
+}
+
+/** Hands items out in order to a few workers; each stops taking new ones once the byte budget is spent. */
+async function runPool<T>(items: T[], concurrency: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      refreshBudget();
+      if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
+      await work(items[next++]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
 }
 
 export function startThumbWarmer(): void {

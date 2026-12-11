@@ -10,7 +10,7 @@ import { parseGlassSettings, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { LIBRARY_SORTS, COLUMN_CHOICES } from "../core/library";
 import type { LibrarySort, Columns } from "../core/library";
-import { parseListing } from "../core/listing";
+import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
 import type { Look } from "../core/look";
@@ -77,7 +77,7 @@ export async function loadListing(): Promise<Listing | null> {
 }
 
 export function saveListing(listing: Listing): Promise<void> {
-  return write(listingFile(), JSON.stringify(listing));
+  return write(listingFile(), serializeListing(listing));
 }
 
 export async function loadPrefs(): Promise<Prefs> {
