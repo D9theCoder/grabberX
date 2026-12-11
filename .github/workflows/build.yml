@@ -7,14 +7,79 @@ on:
   pull_request:
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  # Decides the version and makes the pre-release up front, so the windows and android jobs can start together and
+  # each upload to a release that already exists.
+  prepare:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
-      release_tag: ${{ steps.release.outputs.tag }}
+      release_tag: ${{ steps.prep.outputs.tag }}
+      release_sha: ${{ steps.prep.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # Every push to main makes a pre-release: bump the patch version in all four files, commit it back, then build with it.
+      # The bump commit is pushed with GITHUB_TOKEN, which GitHub never re-triggers a workflow for, so there is no loop.
+      # A version that has no release tag yet (a minor or major set by hand) is released as it is, without a bump.
+      # Always a pre-release: installed apps read GitHub's "latest release", which skips those, so nothing updates
+      # until someone has tried the installer and promoted it (docs/PACKAGING.md).
+      - id: prep
+        name: Prepare version and pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+            sha="$(git rev-parse HEAD)"
+          else
+            current="$(node -p "require('./package.json').version")"
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/v$current" > /dev/null
+            found=$?
+            set -e
+            if [ "$found" -eq 2 ]; then
+              echo "v$current has no release yet, so it ships as it is."
+            elif [ "$found" -ne 0 ]; then
+              echo "Could not look up the release tags."
+              exit 1
+            else
+              git config user.name "${{ github.repository_owner }}"
+              git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+              npm version patch --no-git-tag-version
+              next="$(node -p "require('./package.json').version")"
+              (cd electron && npm version "$next" --no-git-tag-version --allow-same-version)
+              git commit -am "chore: release $next"
+              git push
+            fi
+            version="$(node -p "require('./package.json').version")"
+            tag="v$version"
+            sha="$(git rev-parse HEAD)"
+          fi
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --generate-notes --prerelease --target "$sha"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # On a pull request release_sha is empty, so this checks out the merge commit; on a push it is the bump commit.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -28,37 +93,27 @@ jobs:
       - run: npm run lint -- --max-warnings 50
       - run: npm test
 
-      - name: Page tests against the dev server
-        run: |
-          npx playwright install chromium
-          npm run test:e2e
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
 
-      # Every push to main makes a pre-release: bump the patch version in all four files, commit it back, then build with it.
-      # The bump commit is pushed with GITHUB_TOKEN, which GitHub never re-triggers a workflow for, so there is no loop.
-      # A version that has no release tag yet (a minor or major set by hand) is released as it is, without a bump.
-      - name: Bump the version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: |
-          current="$(node -p "require('./package.json').version")"
-          set +e
-          git ls-remote --exit-code --tags origin "refs/tags/v$current" > /dev/null
-          found=$?
-          set -e
-          if [ "$found" -eq 2 ]; then
-            echo "v$current has no release yet, so it ships as it is."
-            exit 0
-          fi
-          if [ "$found" -ne 0 ]; then
-            echo "Could not look up the release tags."
-            exit 1
-          fi
-          git config user.name "${{ github.repository_owner }}"
-          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          npm version patch --no-git-tag-version
-          (cd electron && npm version "$(node -p "require('../package.json').version")" --no-git-tag-version --allow-same-version)
-          git commit -am "chore: release $(node -p "require('./package.json').version")"
-          git push
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+
+      - name: Page tests against the dev server
+        run: npm run test:e2e
+
+      # scripts/fetch-ffmpeg.mjs skips the download when build/ffmpeg holds a verified ffmpeg.exe and .archive-sha256.
+      - name: Cache bundled FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg
+          key: ${{ runner.os }}-ffmpeg-${{ hashFiles('scripts/fetch-ffmpeg.mjs') }}
 
       # The update target is this repository, so no owner or name is hardcoded. Without the signing secrets the
       # empty values below mean "unsigned"; add CSC_LINK (base64 .pfx) and CSC_KEY_PASSWORD to sign the installer.
@@ -87,34 +142,23 @@ jobs:
             release/grabberX-Setup-*.exe.blockmap
             release/latest.yml
 
+      # latest.yml and the blockmap are what the installed app reads to find and download an update.
+      # The pre-release itself is made by the prepare job.
       - name: Publish a release
-        id: release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        if: needs.prepare.outputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # latest.yml and the blockmap are what the installed app reads to find and download an update.
-        # On main the tag is created here, pointing at the bump commit; a pushed v* tag is released as it is.
-        # Always a pre-release: installed apps read GitHub's "latest release", which skips those, so nothing updates
-        # until someone has tried the installer and promoted it (docs/PACKAGING.md).
         run: |
-          $version = node -p "require('./package.json').version"
           $files = Get-ChildItem release\grabberX-Setup-*.exe, release\grabberX-Setup-*.exe.blockmap, release\latest.yml
-          if ("${{ github.ref }}" -like 'refs/tags/v*') {
-            $tag = "${{ github.ref_name }}"
-            gh release create $tag $files --generate-notes --prerelease
-          } else {
-            $tag = "v$version"
-            gh release create $tag $files --generate-notes --prerelease --target (git rev-parse HEAD)
-          }
+          gh release upload "${{ needs.prepare.outputs.release_tag }}" $files --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
 
-  # Adds the phone app to the release made above, where Obtainium finds it (ADR-22). A separate job, so a failed
-  # Android build never holds back the desktop installer. Runs on Linux with npm + Gradle caching for fast builds.
+  # Adds the phone app to the release made by prepare, where Obtainium finds it (ADR-22). A separate job, so a failed
+  # Android build never holds back the desktop installer. Runs in parallel with windows, on Linux with npm + Gradle caching.
   android:
-    needs: windows
-    if: needs.windows.outputs.release_tag != ''
+    needs: prepare
+    if: needs.prepare.outputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,7 +166,7 @@ jobs:
       # The tag, not the pushed commit: on main it points at the version bump.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.windows.outputs.release_tag }}
+          ref: ${{ needs.prepare.outputs.release_tag }}
 
       - uses: actions/setup-node@v4
         with:
@@ -168,4 +212,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.windows.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
+        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
