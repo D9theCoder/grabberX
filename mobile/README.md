@@ -1,0 +1,116 @@
+# grabberX for Android (React Native)
+
+The phone gallery as a native app, with the tabs of the web version: **Library** (browse, view, keep offline copies,
+select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status),
+**History** (every run, its log and its actions), and the PC's **Settings**. It talks to the same gateway as the web
+version under `/m`, so the PC needs no changes (grabberX 0.2.3 or later). See ADR-18 in `docs/ARCHITECTURE.md`.
+
+## Run it on a phone
+
+On the PC, in grabberX:
+
+1. Settings → **Phones**: turn phone access on.
+2. Settings → **Offline**: turn on **Allow offline sync on paired phones**. The app reads the library list from it.
+
+On the phone, install **Expo Go** for SDK 58. If the Play Store version says the project's SDK is not supported,
+install the APK from <https://expo.dev/go>.
+
+Then, in PowerShell:
+
+```powershell
+cd mobile
+npm ci
+npx expo start
+```
+
+Scan the terminal's QR code with Expo Go (phone and PC on the same network). In the app, choose **Scan QR code** and
+point it at the code from grabberX → Settings → Phones → **Pair a phone** → **Show code**. Pasting the link works too.
+
+What the phone may change is set per phone on the PC, in Settings → Phones: starting downloads, favorites, managing
+runs and history, deleting and renaming, and settings. Anything switched off stays dimmed and says which switch it
+needs. Delete moves files to the PC's Recycle Bin.
+
+If Expo Go cannot load the project, allow Node.js through Windows Firewall when asked, or use Tailscale on both
+devices and start with `$env:REACT_NATIVE_PACKAGER_HOSTNAME = "<PC's Tailscale address>"; npx expo start`.
+
+## Build the APK
+
+An APK is the app as a file you install on the phone, without Expo Go.
+
+```powershell
+cd mobile
+npm run apk        # writes dist\grabberX.apk
+```
+
+Copy `dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks. A newer build
+installs over the old one and keeps the pairing and offline copies.
+
+It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk`) and Java 17 (taken from
+`%LOCALAPPDATA%\Android\jdk-17` if it is there). Gradle downloads what else it needs on the first run. The build runs in
+`C:\gx`, because Windows paths get too long from anywhere deeper; set `GRABBERX_APK_DIR` to use another short folder.
+
+The APK is for 64-bit ARM phones and is signed with the Android template's shared debug key. That is fine for your own
+phone, but not for the Play Store or for handing to other people.
+
+The app talks to the PC over plain HTTP, which `app.json` allows. On Wi-Fi that traffic is not encrypted; over
+Tailscale it is.
+
+## Check it
+
+```powershell
+npm run typecheck
+npm test                              # everything in src/core, and zoom
+npx expo-doctor
+npx expo export --platform android
+```
+
+## Layout
+
+- `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
+  `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
+- `src/core/`: pure code, tested with Vitest: what the app asks the PC (`api`, `pc`, `page-data`), the library
+  listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
+  selection, and the rules of the Download form, runs and settings.
+- `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
+  action bar, sheets, grouped rows and buttons. A different look changes these, not the screens' logic.
+- `src/gallery/`, `src/runs/`, `src/download/`: the parts of those screens. Viewer gestures run on the UI thread.
+- `src/state/`: what is kept on the phone (session in secure storage, the last listing, preferences, offline files),
+  saving to the gallery, and the hooks that read from and act on the PC.
+
+Grouping, sorting, file name parsing and the API types are imported from the PC app (`@/lib/...` and
+`@/components/gallery/sections`), not copied. `metro.config.js` watches only those two folders.
+
+## Looks
+
+Settings → **This app** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
+design language. It applies at once and is kept on the phone, through unpairing too.
+
+Liquid Glass changes more than the material: a floating tab bar that shrinks as you scroll down, a search button
+beside it that finds accounts, toolbar icons in floating capsules with content scrolling under them, menus and
+questions that grow out of the button you pressed, and sheets that float at half height. See `docs/DESIGN.md` §8.2.
+
+The glass is `expo-blur` with a tint and a bright rim. There is no refraction. The blur needs Android 12 or later;
+older phones get nearly opaque surfaces. With the phone's **High contrast text** on, surfaces are solid (Android has no
+"reduce transparency" an app can read), and **Remove animations** stops the movement.
+
+In code, the difference lives in `src/ui`: `look.tsx` holds the choice, `theme.ts` the two sets of sizes, `glass.tsx`
+the material. Screens hand their header, floating parts and menus to `Screen` and `Menu` and don't ask which look is
+on. `Glass` blurs only what `Backdrop` points at, which is always beside it, never around it.
+
+## Offline copies
+
+With offline sync on, the app collects the PC's plan by itself while it is open: thumbnails for every file, and
+copies of the newest files up to the size set on the PC. They live in the app's own storage, survive restarts and an
+interrupted download continues where it stopped. The button at the top of the library shows progress and pauses it.
+Unpairing, or removing the phone on the PC, deletes everything.
+
+## Limits in Expo Go
+
+- Sync stops when the app leaves the screen and carries on when it returns.
+- Share sends one file at a time; Android's share sheet in Expo Go takes no more.
+- Save to phone adds the original files to the gallery. On Android 10 and later this asks for no permission. Expo Go
+  cannot grant access to read the gallery, which the app does not need.
+
+## Not yet here
+
+- Pinching the grid to change the number of columns; the album's ⋯ menu has the choice.

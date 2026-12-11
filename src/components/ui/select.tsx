@@ -33,6 +33,7 @@ export function Select<Value extends string>({ label, value, options, onChange, 
     >
       <Base.Trigger
         aria-label={label}
+        data-select
         className={cn(
           "inline-flex h-control-sm max-w-full flex-none cursor-default items-center gap-2 rounded-sm bg-surface pr-1.5 pl-3 text-label font-normal text-ink shadow-lift select-none",
           "transition-[scale,background-color] duration-140 ease-out active:scale-[0.98] data-disabled:opacity-40",
@@ -47,6 +48,7 @@ export function Select<Value extends string>({ label, value, options, onChange, 
       <Base.Portal>
         <Base.Positioner sideOffset={5} align="end" alignItemWithTrigger={false} className="z-[60] outline-none">
           <Base.Popup
+            data-glass="menu"
             className={cn(
               "max-h-[min(var(--available-height),360px)] min-w-[max(var(--anchor-width),176px)] origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-surface p-1.25 text-ink shadow-float outline-none",
               "transition-[scale,opacity] duration-180 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120",
@@ -58,6 +60,7 @@ export function Select<Value extends string>({ label, value, options, onChange, 
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
+                  data-menu-item
                   className="grid h-7 pointer-coarse:h-11 cursor-default grid-cols-[14px_minmax(0,1fr)] items-center gap-x-1.5 rounded-sm pr-4 pl-1.5 text-label font-normal outline-none select-none data-disabled:text-ink-3 data-highlighted:bg-primary data-highlighted:text-on-primary"
                 >
                   <Base.ItemIndicator className="col-start-1">

@@ -51,6 +51,7 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
         }}
       >
         <Autocomplete.InputGroup
+          data-search-field
           className={cn(
             "flex h-13 items-center gap-2.5 rounded-[14px] bg-paper pr-2.5 pl-4 shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_1px_var(--color-line)] transition-shadow duration-140",
             "focus-within:shadow-[0_2px_14px_rgb(0_0_0/0.08),0_0_0_3px_var(--color-focus)]",
@@ -84,12 +85,13 @@ export function AccountField({ site, value, accounts, hint, error, onSite, onInp
         {matches.length > 0 ? (
           <Autocomplete.Portal>
             <Autocomplete.Positioner sideOffset={8} className="z-50 outline-none">
-              <Autocomplete.Popup className="w-(--anchor-width) rounded-lg bg-surface p-1.25 text-ink shadow-float outline-none">
+              <Autocomplete.Popup data-glass="menu" className="w-(--anchor-width) rounded-lg bg-surface p-1.25 text-ink shadow-float outline-none">
                 <Autocomplete.List>
                   {(account: LibraryAccount) => (
                     <Autocomplete.Item
                       key={account.folder}
                       value={account}
+                      data-menu-item
                       onClick={() => onPick(account)}
                       className="group flex min-h-10.5 cursor-default items-center gap-3 rounded-sm px-2.5 outline-none data-highlighted:bg-primary data-highlighted:text-on-primary"
                     >

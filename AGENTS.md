@@ -84,7 +84,7 @@ npm run typecheck  # next typegen && tsc --noEmit
   root, media folders included, and the first page of `npm run dev` takes 30-40 s to compile. Classes used outside
   `src/` are not generated.
 - Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
-  `electron`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
+  `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
   (`RESERVED` in `src/server/paths.ts`).
 
 ## Library gallery
@@ -112,6 +112,13 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 
 Settings → Phones shares the library with an Android phone on the same network (or Tailscale). Read
 ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
+
+- A native app for the same gateway lives in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and
+  ADR-18). It imports `src/lib` and `src/components/gallery/sections.ts`, so keep those free of DOM and Node APIs, and
+  run `npm run typecheck` in `mobile/` after changing them. Installed phones talk to installed PCs: do not change a
+  gateway route's shape without keeping the old one working. The app also reads the props of the phone pages
+  `HistoryScreen`, `RunScreen`, `PhoneSettingsScreen` and `AccountScreen` (`mobile/src/core/pc.ts`), so renaming or
+  reshaping one breaks installed apps too.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding

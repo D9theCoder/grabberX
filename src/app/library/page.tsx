@@ -23,9 +23,9 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     return (
       <main className={PAGE}>
         <AutoSync scope="library" version={version} />
-        <Link href="/library" className="flex items-center gap-0.5 self-start text-accent hover:underline">
+        <Link href="/library" data-capsule data-back className="flex items-center gap-0.5 self-start text-accent hover:underline">
           <BackIcon strokeWidth={2.25} className="size-3.5" />
-          Library
+          <span className="glass:sr-only">Library</span>
         </Link>
         <h1 className="m-0 text-display">Favorites</h1>
         <FavoritesGallery groups={await listFavorites()} />

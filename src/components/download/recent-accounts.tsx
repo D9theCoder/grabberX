@@ -13,7 +13,7 @@ function Tile({ account, now }: { account: LibraryAccount; now: number }) {
   const updated = account.lastRunAt ? formatRelative(account.lastRunAt, new Date(now)) : "";
   return (
     <>
-      <span className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken shadow-[0_0_0_0.5px_var(--color-line-strong)] transition-[scale] duration-220 ease-out group-active:scale-[0.97]">
+      <span data-recent-cover className="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken shadow-[0_0_0_0.5px_var(--color-line-strong)] transition-[scale] duration-220 ease-out group-active:scale-[0.97]">
         {account.cover ? <CoverPicture account={account.folder} item={account.cover} size={480} /> : null}
       </span>
       <span className="mt-1.75 truncate font-medium">{account.folder}</span>

@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { cn } from "@/lib/cn";
+import { titleCase } from "@/lib/title-case";
 
 const SEPARATORS =
   "[&>*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-3.5 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-line [&>*+*]:before:content-['']";
@@ -15,13 +16,35 @@ export interface GroupProps {
   className?: string;
 }
 
+/** Liquid Glass writes section names in title case, as Apple does. */
+function Heading({ text }: { text: string }) {
+  const titled = titleCase(text);
+  if (titled === text) return text;
+  return (
+    <>
+      <span className="glass:hidden">{text}</span>
+      <span className="hidden glass:inline">{titled}</span>
+    </>
+  );
+}
+
 /** A rounded box of rows divided by hairlines. */
 export function Group({ title, foot, children, className }: GroupProps) {
   return (
     <section className={cn("flex min-w-0 flex-col", className)}>
-      {title ? <h2 className="m-0 px-3.5 pb-1.5 text-label font-semibold">{title}</h2> : null}
-      <div className={cn("rounded-lg bg-sunken", SEPARATORS)}>{children}</div>
-      {foot ? <div className="px-3.5 pt-1.5 text-small text-ink-2">{foot}</div> : null}
+      {title ? (
+        <h2 data-group-title className="m-0 px-3.5 pb-1.5 text-label font-semibold">
+          <Heading text={title} />
+        </h2>
+      ) : null}
+      <div data-group-box className={cn("rounded-lg bg-sunken", SEPARATORS)}>
+        {children}
+      </div>
+      {foot ? (
+        <div data-group-foot className="px-3.5 pt-1.5 text-small text-ink-2">
+          {foot}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -42,7 +65,7 @@ export interface RowProps {
 export function Row({ label, hint, hintTone = "default", htmlFor, children, className, saved }: RowProps) {
   const Label = htmlFor ? "label" : "div";
   return (
-    <div className={cn("flex min-h-11.5 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3.5 py-2", className)}>
+    <div data-row className={cn("flex min-h-11.5 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3.5 py-2", className)}>
       <div className="min-w-0">
         <div className="flex items-start">
           <Label htmlFor={htmlFor} className="block min-w-0 break-words">

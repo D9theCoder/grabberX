@@ -37,6 +37,8 @@ import { warmImage } from "@/components/gallery/warm";
 import { useFlip } from "@/components/gallery/use-flip";
 import { heroTargetOf, waitForElement } from "@/components/gallery/viewer-transition";
 import { useHoldSelect } from "@/components/gallery/use-hold-select";
+import { askRef } from "@/components/ui/ask";
+import { lensRef } from "@/components/ui/lens";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
 import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -854,6 +856,7 @@ export function MediaGrid({
       {toolbar ? (
         <div
           ref={bar}
+          data-toolbar
           className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-2 sm:px-6"
         >
           {toolbar({ selecting, toggle: () => (selecting ? stopSelecting() : startSelecting()) })}
@@ -939,6 +942,8 @@ export function MediaGrid({
             <div
               role="toolbar"
               aria-label="Selection"
+              data-selection
+              ref={lensRef}
               className="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line-strong bg-surface py-2 pr-2 pl-4"
             >
               <span className="text-label font-semibold tabular-nums" aria-live="polite">
@@ -955,22 +960,23 @@ export function MediaGrid({
                 </Button>
               </div>
               <div className="ml-auto flex flex-wrap gap-1">
-                <Button size="sm" disabled={selectedCount === 0} onClick={() => favoriteAll([...selected], true)}>
+                <Button size="sm" data-tip="Favorite" disabled={selectedCount === 0} onClick={() => favoriteAll([...selected], true)}>
                   <StarIcon />
-                  Favorite
+                  <span className="glass:sr-only">Favorite</span>
                 </Button>
                 <Button
                   size="sm"
+                  data-tip="Download"
                   disabled={selectedCount === 0 || zipProblem !== null}
                   title={zipProblem ?? undefined}
                   onClick={() => download([...selected])}
                 >
                   <DownloadIcon />
-                  Download
+                  <span className="glass:sr-only">Download</span>
                 </Button>
-                <Button variant="danger" size="sm" disabled={selectedCount === 0} onClick={() => setConfirm([...selected])}>
+                <Button variant="danger" size="sm" data-tip="Delete" disabled={selectedCount === 0} onClick={() => setConfirm([...selected])}>
                   <TrashIcon />
-                  Delete
+                  <span className="glass:sr-only">Delete</span>
                 </Button>
                 <Button variant="ghost" size="sm" onClick={stopSelecting}>
                   Done
@@ -997,12 +1003,16 @@ export function MediaGrid({
       {confirmShown ? (
         <div
           ref={confirmRef}
+          data-ask-backdrop
           className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
           onKeyDown={(event) => {
             if (event.key === "Escape" && !busy) setConfirm(null);
           }}
         >
           <div
+            ref={askRef}
+            data-ask
+            data-glass="dialog"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="bulk-delete-title"

@@ -1,0 +1,81 @@
+import { FlashList } from "@shopify/flash-list";
+import { router } from "expo-router";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { formatCount } from "@/lib/format";
+import { albumCards } from "../../core/library";
+import { matchingCards } from "../../core/look";
+import { Thumb } from "../../gallery/thumb";
+import { useLibrary } from "../../state/library-context";
+import { LargeTitle } from "../../ui/header";
+import { ChevronIcon } from "../../ui/icons";
+import { Screen, useTopSpace } from "../../ui/screen";
+import { SearchBar } from "../../ui/search-bar";
+import { useHideTabs, useTabSpace } from "../../ui/tab-space";
+import { space, type, useColors, useShape } from "../../ui/theme";
+
+/** Liquid Glass only: finds an account by name. The field takes the tab bar's place. */
+export default function SearchScreen() {
+  const { listing, connection } = useLibrary();
+  const colors = useColors();
+  const shape = useShape();
+  const top = useTopSpace();
+  const tabSpace = useTabSpace();
+  const [query, setQuery] = useState("");
+  useHideTabs(true);
+
+  const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
+  const found = useMemo(() => matchingCards(cards, query), [cards, query]);
+
+  return (
+    <Screen floating={<SearchBar value={query} onChange={setQuery} onClose={() => router.navigate("/")} />}>
+      <FlashList
+        data={found}
+        keyExtractor={(card) => card.folder}
+        extraData={connection}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ paddingBottom: tabSpace + space.section }}
+        ListHeaderComponent={
+          <View style={{ paddingTop: top }}>
+            <LargeTitle title="Search" />
+          </View>
+        }
+        ListEmptyComponent={
+          <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>{listing ? "No account has that name." : ""}</Text>
+        }
+        renderItem={({ item }) => {
+          const count = `${formatCount(item.files)} ${item.files === 1 ? "file" : "files"}`;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.folder}, ${count}`}
+              onPress={() => router.push({ pathname: "/account/[name]", params: { name: item.folder } }, { withAnchor: true })}
+              style={({ pressed }) => [styles.row, { minHeight: shape.row }, pressed && { backgroundColor: colors.fill }]}
+            >
+              <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.badge }]}>
+                {item.cover ? <Thumb file={item.cover} /> : null}
+              </View>
+              <View style={styles.names}>
+                <Text numberOfLines={1} style={[type.body, { color: colors.ink }]}>
+                  {item.folder}
+                </Text>
+                <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
+                  {count}
+                </Text>
+              </View>
+              <ChevronIcon color={colors.ink3} size={16} />
+            </Pressable>
+          );
+        }}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  empty: { paddingHorizontal: space.screen },
+  row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.screen, paddingVertical: space.tight },
+  cover: { width: 48, height: 48, overflow: "hidden" },
+  names: { flex: 1 },
+});

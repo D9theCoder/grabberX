@@ -160,6 +160,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
 
   return (
     <div
+      data-history-list
       className={cn(
         "flex flex-col border-line md:sticky md:top-0 md:h-dvh md:w-80 md:flex-none md:border-r",
         detail !== null && "max-md:hidden",
@@ -169,7 +170,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
         <h1 className="m-0 text-display">History</h1>
         {runs.length > 0 ? (
           <>
-            <div className="flex h-control items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)]">
+            <div data-search className="flex h-control items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)]">
               <SearchIcon className="size-3.5 flex-none text-ink-2" />
               <input
                 type="search"
@@ -227,7 +228,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
       </div>
 
       {failedUniqueAccounts > 0 || hasFinished || message ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+        <div data-history-foot className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
           {/* Down here the answer takes room from the end of the list; above it, it pushed every run down. */}
           {message ? (
             <Notice tone={message.tone} className="w-full">

@@ -76,9 +76,9 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
         <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <nav aria-label="Breadcrumb">
-              <Link href="/library" className="flex h-control items-center gap-0.5 text-accent hover:underline">
+              <Link href="/library" data-capsule data-back className="flex h-control items-center gap-0.5 text-accent hover:underline">
                 <BackIcon strokeWidth={2.25} className="size-3.5" />
-                Library
+                <span className="glass:sr-only">Library</span>
               </Link>
             </nav>
             {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}

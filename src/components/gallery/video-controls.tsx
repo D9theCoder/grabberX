@@ -113,7 +113,7 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
   }
 
   return (
-    <div role="group" aria-label="Video controls" className="flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
+    <div role="group" aria-label="Video controls" data-video-controls className="flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
       <div className="flex items-center gap-3">
         <span className="w-10 flex-none text-right text-small tabular-nums">{time}</span>
         <input

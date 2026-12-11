@@ -694,6 +694,65 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   no gallery state.
 - **Revisit if:** phones should keep favorites made while offline, or each phone needs its own list.
 
+### ADR-18: A native phone app in React Native, beside the web one
+
+- **Decision:** `mobile/` is an Expo app (React Native, its own `package.json`) that runs in Expo Go with no native
+  code of its own. It does what the web phone gallery under `/m` does, through the gateway as it is:
+  `/m/api/pair`, `access`, `offline/*`, `favorites`, `downloads` (with `hint` and `stop`), `act`, and `/api/media`
+  for originals. The web version stays until the app has been used on real phones.
+- **Why:** The gallery should scroll and zoom like the phone's own. In a browser, thousands of thumbnails, pinch zoom
+  and swipe gestures compete with the page; natively the list recycles its cells, images come from a disk cache, and
+  gestures run on the UI thread.
+- **Transport:** plain HTTP, even from an `https` pairing link, because Android apps do not trust the PC's own
+  certificate authority. The session token is the web version's cookie, read from `Set-Cookie`, kept in the phone's
+  secure storage and sent as a header on every request, images and video included. This is what the web version does
+  over `http://`; on an untrusted network, use Tailscale, which encrypts underneath.
+- **Listing:** the offline index (so offline sync must be on), kept as a file on the phone and updated with `since`.
+  A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
+- **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
+  holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
+- **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
+- **Page data:** no route returns History past the newest 20 runs, one run's log and settings, the PC's settings, or
+  whether an account is paused. The app reads them from the phone's own pages, asked for as data (`RSC: 1`, the
+  `?_rsc` query) and parsed in `mobile/src/core/page-data.ts`. That format is Next's own and the props are the web
+  components', so a PC release that renames a prop of `HistoryScreen`, `RunScreen`, `PhoneSettingsScreen` or
+  `AccountScreen` breaks installed apps. History and a run fall back to the status route; settings say they can't be
+  read. JSON routes for these four should replace it, with the app keeping this as the fallback for older PCs.
+- **Shared code:** post grouping, sorting and types are imported from `src/lib` and
+  `src/components/gallery/sections.ts`. Those files must stay free of DOM and Node APIs.
+- **Consequences:** two phone front ends for a while. "Last opened" is remembered on the phone, since the index does
+  not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
+- **Revisit if:** the app ships as an APK (it then needs cleartext traffic allowed, or a certificate the app pins).
+
+### ADR-19: Two looks in the phone app, with blur and no refraction
+
+- **Context:** the user wants a choice between the current look and Apple's Liquid Glass, including its navigation.
+  Android is the target. `expo-glass-effect` is iOS only; real refraction needs an AGSL shader (Android 13+).
+- **Decision:** the choice is a phone preference in its own file, read before the first frame. The differences live in
+  `mobile/src/ui` and the tab layout. The material is `expo-blur` (`BlurTargetView` with
+  `dimezisBlurViewSdk31Plus`), a tint and a rim. Third-party refraction libraries were left out:
+  `react-native-liquid-glassmorphism` has one maintainer, and its shader could not be checked without a device.
+- **Rules:** a blur may never be inside the view it blurs, so `Backdrop` is only provided beside a `BlurTargetView`.
+  Menus and sheets are separate Android windows with nothing to blur, so they are nearly opaque. `Screen` wraps its
+  content in a `BlurTargetView` in both looks, so switching keeps screens mounted and scrolled where they were.
+- **Consequences:** no light bending at the edges. Below Android 12 there is no blur. Each new screen uses `Screen`
+  and pads its list by `useTopSpace()`.
+
+### ADR-20: The desktop's Liquid Glass look is CSS over the same components
+
+- **Context:** the user wants the same choice on the desktop as on the phone (ADR-19), covering structure and behavior
+  as well as material, while Classic stays exactly as it was.
+- **Decision:** one attribute, `data-look="glass"` on `<html>`, and one stylesheet, `src/app/glass.css`. Shared
+  components carry `data-*` hooks (`data-capsule`, `data-toolbar`, `data-glass`, `data-ask`) and, where a control is an
+  icon in one look and words in the other, render both (`Button icon=`). No screen asks which look is on, so switching
+  keeps every page mounted and scrolled where it was, and the first paint is already right.
+- **Two small pieces of script** do what CSS can't, in both looks, with only the glass CSS reading the result:
+  `ui/ask.ts` records where a confirmation was asked from, and `ui/lens.ts` builds a displacement map the size of an
+  element for `backdrop-filter: url(#…)`, which Chromium (so Electron) supports. Refraction is only on small controls,
+  because the map is rebuilt when its element changes size.
+- **Consequences:** a new floating control needs a hook to be glass. `glass.css` is unlayered so it beats utility
+  classes. The choice is per browser (`localStorage`), like the theme.
+- **Revisit if:** a third look appears, or Classic is retired.
 ## 9. Build order (each step ends with something that works)
 
 1. **Scaffold at the root:** `npx create-next-app@latest . --ts --tailwind --app --src-dir

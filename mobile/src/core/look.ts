@@ -1,0 +1,88 @@
+/** The rules behind the app's two looks that don't need a screen to be checked. */
+import type { AlbumCard } from "./library";
+
+export type Look = "classic" | "glass";
+
+export const LOOKS: { value: Look; label: string }[] = [
+  { value: "classic", label: "Classic" },
+  { value: "glass", label: "Liquid Glass" },
+];
+
+export function parseLook(text: string | null): Look {
+  return LOOKS.find((look) => look.value === text?.trim())?.value ?? "classic";
+}
+
+const MINOR_WORDS = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]);
+
+/** "Offline on phones" → "Offline on Phones". A word with a capital of its own, like grabberX or PC, is left alone. */
+export function titleCase(text: string): string {
+  const words = text.split(" ");
+  return words
+    .map((word, index) => {
+      if (word !== word.toLowerCase()) return word;
+      if (index > 0 && index < words.length - 1 && MINOR_WORDS.has(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
+export interface TabScroll {
+  /** Where the list was when the direction was last judged. */
+  y: number;
+  small: boolean;
+}
+
+const NEAR_TOP = 24;
+const TRAVEL = 12;
+
+/** The tab bar shrinks on the way down and comes back on the way up. A jitter of a few points changes nothing. */
+export function tabScroll(last: TabScroll, y: number): TabScroll {
+  if (y <= NEAR_TOP) return { y, small: false };
+  if (y - last.y > TRAVEL) return { y, small: true };
+  if (last.y - y > TRAVEL) return { y, small: false };
+  return last;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MenuPlace {
+  left: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+  /** The corner the menu grows out of. */
+  origin: "top left" | "top right" | "bottom left" | "bottom right";
+}
+
+const MARGIN = 12;
+
+/** A menu covers the control that opened it and grows toward the side of the screen with more room. */
+export function placeMenu(
+  anchor: Rect | null,
+  screen: { width: number; height: number },
+  insets: { top: number; bottom: number },
+  width: number,
+): MenuPlace {
+  const from = anchor ?? { x: screen.width / 2, y: screen.height - insets.bottom - 80, width: 0, height: 0 };
+  const roomBelow = screen.height - insets.bottom - MARGIN - from.y;
+  const roomAbove = from.y + from.height - insets.top - MARGIN;
+  const down = roomBelow >= roomAbove;
+  const alignRight = from.x + from.width / 2 > screen.width / 2;
+  const wanted = anchor ? (alignRight ? from.x + from.width - width : from.x) : from.x - width / 2;
+  const left = Math.max(MARGIN, Math.min(wanted, screen.width - width - MARGIN));
+  const side = alignRight ? "right" : "left";
+  return down
+    ? { left, top: Math.max(insets.top + MARGIN, from.y), maxHeight: roomBelow, origin: `top ${side}` }
+    : { left, bottom: Math.max(insets.bottom + MARGIN, screen.height - from.y - from.height), maxHeight: roomAbove, origin: `bottom ${side}` };
+}
+
+/** Accounts whose name holds what was typed, by name. */
+export function matchingCards(cards: readonly AlbumCard[], query: string): AlbumCard[] {
+  const wanted = query.trim().toLowerCase();
+  return cards.filter((card) => card.folder.toLowerCase().includes(wanted)).sort((a, b) => a.folder.localeCompare(b.folder));
+}

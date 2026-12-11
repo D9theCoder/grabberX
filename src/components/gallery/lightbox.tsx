@@ -50,6 +50,8 @@ import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
+import { askRef } from "@/components/ui/ask";
+import { lensRef } from "@/components/ui/lens";
 import { formatBytes } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
 import { animate, DURATION, finishedOf } from "@/lib/motion";
@@ -749,6 +751,7 @@ export function Lightbox({
       role="dialog"
       aria-modal="true"
       aria-label={`${file.name}, ${index + 1} of ${files.length}`}
+      data-viewer
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onPointerMoveCapture={immersive ? idle.reveal : undefined}
@@ -759,11 +762,14 @@ export function Lightbox({
     >
       <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
       {immersive ? null : (
-        <div ref={header} className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
+        <div ref={header} data-viewer-part="header" className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
-              <CrossIcon />
-            </ToolbarButton>
+            <span data-capsule ref={lensRef} className="contents">
+              <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
+                <CrossIcon />
+              </ToolbarButton>
+            </span>
+            <span data-capsule="title" ref={lensRef} className="contents">
             <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
               {index + 1} of {files.length}
             </span>
@@ -773,8 +779,10 @@ export function Lightbox({
                 {current.part + 1} of {current.parts} in this post
               </span>
             ) : null}
+            </span>
           </div>
-          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end glass:gap-2">
+            <span data-capsule ref={lensRef} className="contents">
             <ToolbarButton
               label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
               pressed={favorite}
@@ -785,6 +793,8 @@ export function Lightbox({
             <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
               <DownloadIcon />
             </ToolbarButton>
+            </span>
+            <span data-capsule ref={lensRef} className="contents">
             {file.kind === "video" ? (
               <>
                 <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
@@ -811,6 +821,8 @@ export function Lightbox({
             <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
               <InfoIcon />
             </ToolbarButton>
+            </span>
+            <span data-capsule ref={lensRef} className="contents">
             <ToolbarButton label="Show in folder" onClick={openInExplorer}>
               <FolderIcon />
             </ToolbarButton>
@@ -823,6 +835,7 @@ export function Lightbox({
             <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
               <ExpandIcon />
             </ToolbarButton>
+            </span>
           </Toolbar>
         </div>
       )}
@@ -928,6 +941,7 @@ export function Lightbox({
           // Fullscreen lays the bar over the picture so hiding it never resizes the video.
           <div
             ref={controls}
+            data-viewer-part={immersive ? undefined : "controls"}
             {...(immersive ? idle.holdProps : {})}
             className={
               immersive
@@ -950,7 +964,7 @@ export function Lightbox({
           </div>
         ) : null}
         {file.kind === "video" && resumed && !immersive ? (
-          <p className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
+          <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
             <span className="text-on-stage/80">Resumed where you left off</span>
             <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
               Start over
@@ -959,19 +973,19 @@ export function Lightbox({
         ) : null}
 
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
-        <span ref={previousArrow} className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
+        <span ref={previousArrow} data-viewer-part="arrow" className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
           <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
             <PrevIcon />
           </ToolbarButton>
         </span>
-        <span ref={nextArrow} className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
+        <span ref={nextArrow} data-viewer-part="arrow" className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
           <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
             <NextIcon />
           </ToolbarButton>
         </span>
         </div>
         {files.length > 1 && !immersive ? (
-          <div ref={strip} className="min-w-0 flex-none">
+          <div ref={strip} data-viewer-part="strip" className="min-w-0 flex-none">
             <Filmstrip
               files={files}
               index={index}
@@ -994,7 +1008,7 @@ export function Lightbox({
         </div>
 
         {showDetails && !immersive ? (
-          <aside aria-label="Details" className="motion-fade-in w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
+          <aside aria-label="Details" data-viewer-part="details" className="motion-fade-in w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
             <dl className="m-0 flex flex-col gap-3">
               <Detail
                 term="Posted"
@@ -1028,8 +1042,11 @@ export function Lightbox({
         ) : null}
 
         {confirmShown ? (
-          <div ref={confirmRef} className="motion-fade-in fixed inset-0 z-10 flex items-center justify-center bg-stage/85 p-4">
+          <div ref={confirmRef} data-ask-backdrop className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-stage/85 p-4">
             <div
+              ref={askRef}
+              data-ask
+              data-glass="dialog"
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="delete-title"
@@ -1060,7 +1077,7 @@ export function Lightbox({
 
       {/* A failed action still has to be readable in fullscreen. */}
       {immersive && !status ? null : (
-        <div ref={statusBar} role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
+        <div ref={statusBar} data-viewer-part="status" role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
           {status}
         </div>
       )}

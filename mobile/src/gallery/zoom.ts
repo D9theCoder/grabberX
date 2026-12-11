@@ -1,0 +1,48 @@
+// The viewer's geometry. Every function is a worklet, since gestures call them on the UI thread.
+// `x` and `y` are how far the picture's middle sits from the screen's middle.
+
+export const MAX_SCALE = 4;
+const FLING_VELOCITY = 500;
+const SWIPE_FRACTION = 0.33;
+
+export interface Zoom {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** Keeps a zoomed picture covering the screen: no panning past its edges, none at all where it is smaller. */
+export function clampPan(x: number, y: number, scale: number, aspect: number, width: number, height: number): { x: number; y: number } {
+  "worklet";
+  const wide = aspect > width / height;
+  const fitWidth = wide ? width : height * aspect;
+  const fitHeight = wide ? width / aspect : height;
+  const maxX = Math.max(0, (fitWidth * scale - width) / 2);
+  const maxY = Math.max(0, (fitHeight * scale - height) / 2);
+  return { x: Math.min(maxX, Math.max(-maxX, x)), y: Math.min(maxY, Math.max(-maxY, y)) };
+}
+
+/** Changes the scale while the point under (`focusX`, `focusY`), measured from the middle, stays put. */
+export function zoomAround(current: Zoom, scale: number, focusX: number, focusY: number): Zoom {
+  "worklet";
+  const ratio = scale / current.scale;
+  return { scale, x: focusX - (focusX - current.x) * ratio, y: focusY - (focusY - current.y) * ratio };
+}
+
+export function doubleTapTarget(scale: number, focusX: number, focusY: number, aspect: number, width: number, height: number): Zoom {
+  "worklet";
+  const zoomed = zoomAround({ x: 0, y: 0, scale: 1 }, scale, focusX, focusY);
+  const kept = clampPan(zoomed.x, zoomed.y, scale, aspect, width, height);
+  return { scale, x: kept.x, y: kept.y };
+}
+
+/** Where a released swipe lands: one page along for a flick or a long drag, otherwise back. */
+export function pageAfterSwipe(from: number, count: number, position: number, velocityX: number, width: number): number {
+  "worklet";
+  const moved = position - from;
+  const flick = Math.abs(velocityX) > Math.min(FLING_VELOCITY, width * 2);
+  let to = from;
+  if (moved > 0 && (moved > SWIPE_FRACTION || (flick && velocityX < 0))) to = from + 1;
+  else if (moved < 0 && (moved < -SWIPE_FRACTION || (flick && velocityX > 0))) to = from - 1;
+  return Math.min(count - 1, Math.max(0, to));
+}

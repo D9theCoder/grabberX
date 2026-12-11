@@ -40,6 +40,7 @@ export function TextField({
         {tag ? <span className="ml-1.5 text-xs text-ink-2">{tag}</span> : null}
       </label>
       <div
+        data-field
         className={cn(
           "flex h-control items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-120",
           error

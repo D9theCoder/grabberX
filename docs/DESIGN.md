@@ -60,6 +60,31 @@ The theme starts from the system setting. An inline script in `<head>` sets `dat
 from the saved choice (`localStorage` `gather-theme`); `globals.css` swaps the variables under
 `:root[data-theme="dark"]`. Components never name a theme.
 
+### 2.1 The desktop's two looks
+
+Settings → General → **Look**: **Classic** (the default; everything else in §2-3) or **Liquid Glass**, Apple's current
+design language as on the Mac ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
+[Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It
+applies at once and is remembered (`localStorage` `gather-look`); a second inline script in `<head>` sets
+`data-look="glass"` on `<html>` before the first paint. The web phone pages never get it.
+
+- **Material.** Glass is only for what floats above content: sidebar, toolbar controls, menus, dialogs, the selection
+  bar and the viewer's controls. Never groups, rows or tiles. Menus, dialogs and the sidebar are the thicker kind.
+  Over photos and video it is clearer, on a dim. Small controls over media also refract at the rim (an SVG
+  displacement filter, `src/components/ui/lens.ts`).
+- **Sidebar.** Floats 8 px inside the window. On an account page the newest picture, blurred, carries on under it.
+- **Toolbars.** No bar. Controls float in capsules, actions that belong together share one, and content fades as it
+  scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Update** and the
+  other main actions keep their words. Search is at the trailing end. Back is a round button.
+- **Menus and questions.** Menus grow out of what opened them and every command has an icon (lists of values have
+  only the check mark). A confirmation appears beside the control that asked, without dimming the page.
+- **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; 30 px dialog corners;
+  section names in title case.
+- **Viewer and selection.** The picture takes the whole window; toolbar, video controls and filmstrip float on it.
+  The selection's actions are a floating capsule over the grid.
+- **Accessibility.** Reduced transparency (Windows: Transparency effects off) and increased contrast give the same
+  layout in solid surfaces, and the Look row says why it is solid. Reduced motion stops the movement.
+
 ## 3. Components
 
 The design system ships live previews of: `Button`, `TextField`, `Segmented`, `Switch`, `Select`, `Group`,
@@ -620,6 +645,31 @@ styles a shared component for it.
   **Download all media from @name** (or `name on Bluesky`) and **Download just this link**; any other link offers
   **Download this link** (runs as Other URL). `Images` / `Videos` / `Both` applies to the account and link buttons. The
   live `Runs` list sits below.
+
+### 8.2 The Android app's two looks
+
+The native app (`mobile/`) has a **Look** choice under Settings → This app: **Classic**, which follows §8.1, and
+**Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
+[Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
+phone's version of the desktop choice in §2.1. The web phone pages have neither.
+
+- **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
+  tiles). Over photos and video it is the clear variant on a 35% dim.
+- **Tab bar.** A floating capsule with **Search** as a separate round button. Scrolling down shrinks the capsule to the
+  current tab; scrolling up, tapping it or changing screens brings it back. Search finds accounts by name, with the
+  field at the bottom above the keyboard.
+- **Toolbar.** No header bar. Back, Cancel and the actions float in capsules; icons share one, a word gets its own.
+  Content scrolls under them, with a soft fade at both edges.
+- **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
+  the check mark.
+- **Sheets** have a 38 pt radius. At half height they float 8 pt inside the screen; pulled up by the handle they are
+  full height, edge to edge and opaque.
+- **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
+  headers in title case.
+- **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
+  check mark; the actions are icons, with Delete apart.
+- **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
+  Nothing moves except from a touch or scroll (§4.2).
 
 ---
 

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -8,6 +8,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "lg" | "md" | "sm";
   /** Covers the label with a spinner and disables the button; width stays the same. */
   loading?: boolean;
+  /** In Liquid Glass the button is this icon, and its words name it. Classic shows the words alone. */
+  icon?: ReactNode;
 }
 
 const VARIANTS = {
@@ -42,11 +44,24 @@ export function Button({
   children,
   disabled,
   type = "button",
+  icon,
   ...rest
 }: ButtonProps) {
+  const content = icon ? (
+    <>
+      <span aria-hidden="true" className="hidden glass:inline-flex">
+        {icon}
+      </span>
+      <span className="glass:sr-only">{children}</span>
+    </>
+  ) : (
+    children
+  );
   return (
     <button
       type={type}
+      data-button={variant}
+      data-tip={icon && typeof children === "string" ? children : undefined}
       {...rest}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
@@ -61,11 +76,11 @@ export function Button({
       {loading ? (
         <>
           {/* Transparent, not hidden: it still names the button and still sizes it. */}
-          <span className="inline-flex items-center gap-1.5 opacity-0">{children}</span>
+          <span className="inline-flex items-center gap-1.5 opacity-0">{content}</span>
           <Spinner className="absolute inset-0 m-auto" />
         </>
       ) : (
-        children
+        content
       )}
     </button>
   );
