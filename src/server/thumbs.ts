@@ -226,7 +226,9 @@ function cachePath(fullPath: string, size: ThumbSize, file: { size: number; mtim
 }
 
 export async function hasThumbnail(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }) {
-  return access(cachePath(fullPath, size, file)).then(
+  const cached = cachePath(fullPath, size, file);
+  if (thumbState().hot.has(cached)) return true;
+  return access(cached).then(
     () => true,
     () => false,
   );

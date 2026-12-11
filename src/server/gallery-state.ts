@@ -117,7 +117,7 @@ async function writeState(state: State): Promise<void> {
   await writeAtomic(file, `${JSON.stringify({ baseline: state.baseline, accounts }, null, 2)}\n`);
   reading = null;
   const info = await stat(file).catch(() => null);
-  holder().cached = info ? { stamp: fileStamp(file, info), state } : null;
+  holder().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
 }
 
 async function readCached(): Promise<ReadResult> {

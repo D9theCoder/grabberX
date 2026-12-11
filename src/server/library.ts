@@ -152,23 +152,31 @@ interface AccountListCache {
   root: { path: string; mtimeMs: number; names: string[] } | null;
   /** Keyed by account folder path. Working out a layout lists `Image/`, which can hold thousands of files. */
   layouts: Map<string, { mtimeMs: number; imageMtimeMs: number; layout: DetectedLayout }>;
+  subscribed: boolean;
 }
 
 const ACCOUNT_LIST = Symbol.for("gather.library.accounts");
-
-function accountList(): AccountListCache {
-  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
-  return (holder[ACCOUNT_LIST] ??= { root: null, layouts: new Map() });
-}
+const LAYOUTS_CACHE_MAX = 512;
 
 function forgetAccountList(): void {
-  const cache = accountList();
-  cache.root = null;
-  cache.layouts.clear();
+  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
+  const cache = holder[ACCOUNT_LIST];
+  if (cache) {
+    cache.root = null;
+    cache.layouts.clear();
+  }
   invalidateMediaPathCache();
 }
 
-folderChanges.on("changed", forgetAccountList);
+function accountList(): AccountListCache {
+  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
+  const cache = (holder[ACCOUNT_LIST] ??= { root: null, layouts: new Map(), subscribed: false });
+  if (!cache.subscribed) {
+    cache.subscribed = true;
+    folderChanges.on("changed", forgetAccountList);
+  }
+  return cache;
+}
 
 /** The folders in the media root, listed again only when something is added to it or removed. */
 async function accountFolderNames(mediaRoot: string): Promise<string[]> {
@@ -189,8 +197,13 @@ async function layoutOf(dir: string): Promise<DetectedLayout> {
   if (hit && hit.mtimeMs === mtimeMs && hit.imageMtimeMs === imageMtimeMs) return hit.layout;
   const readAt = Date.now();
   const layout = await detectLayout(dir);
-  if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) layouts.set(dir, { mtimeMs, imageMtimeMs, layout });
-  else layouts.delete(dir);
+  if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) {
+    if (layouts.size >= LAYOUTS_CACHE_MAX) {
+      const oldest = layouts.keys().next().value;
+      if (oldest !== undefined) layouts.delete(oldest);
+    }
+    layouts.set(dir, { mtimeMs, imageMtimeMs, layout });
+  } else layouts.delete(dir);
   return layout;
 }
 
