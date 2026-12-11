@@ -96,10 +96,12 @@ export async function isFastStartMp4(filePath: string): Promise<boolean> {
       if (boxSize === 1) {
         if (bytesRead < 16) break;
         boxSize = Number(header.readBigUInt64BE(8));
+        if (!Number.isSafeInteger(boxSize) || boxSize < 16) break;
       } else if (boxSize === 0) {
         break;
+      } else if (boxSize < 8) {
+        break;
       }
-      if (boxSize < 8) break;
       offset += boxSize;
     }
     return true;

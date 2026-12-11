@@ -16,7 +16,8 @@ import { ON_STAGE, TOUCH, type } from "../ui/theme";
 export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<VideoView> }) {
   // Keeps the poster underneath showing until the first frame is painted, so buffering never shows black.
   const [readyPlayer, setReadyPlayer] = useState<VideoPlayer | null>(null);
-  const ready = readyPlayer === player;
+  const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
+  const ready = readyPlayer === player || (isPlaying && player.currentTime > 0);
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <VideoView

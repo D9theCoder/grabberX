@@ -132,6 +132,7 @@ function expandFiles(value: CompactListing): OfflineIndexFile[] | null {
     const account = value.a[aIdx];
     const folder = value.d[dIdx];
     if (typeof account !== "string" || typeof folder !== "string" || typeof filename !== "string") return null;
+    if (typeof size !== "number" || typeof mtime !== "number") return null;
     const file: OfflineIndexFile = {
       id: customId ?? defaultId(account, folder, filename),
       account,

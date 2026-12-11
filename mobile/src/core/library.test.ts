@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@/lib/offline";
 import { accountView, albumCards, filesByAccount } from "./library";
 import type { Listing } from "./listing";
-import { withFavorites, withoutFiles } from "./listing";
+import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
 
 const snowflake = (ms: number) => ((BigInt(ms) - 1288834974657n) << 22n).toString();
 
@@ -87,5 +87,16 @@ describe("albumCards", () => {
     albumCards(list);
     const other = { ...list, accounts: list.accounts.map((item) => (item.folder === "a" ? { ...item, site: "bluesky" as const } : item)) };
     expect(albumCards(other)[0]!.files).toBe(3);
+  });
+
+  it("round-trips compact v2 listing serialization and still reads legacy v1 JSON", () => {
+    const list = listing();
+    list.files[0] = { ...list.files[0]!, width: 1440, height: 1800 };
+    list.files[1] = { ...list.files[1]!, kind: "video", duration: 12.5, v: "custom-v" };
+    const compact = serializeListing(list);
+    const plain = JSON.stringify(list);
+    expect(compact.length).toBeLessThan(plain.length);
+    expect(parseListing(compact)).toEqual(list);
+    expect(parseListing(plain)).toEqual(list);
   });
 });
