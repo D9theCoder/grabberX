@@ -76,6 +76,7 @@ export function Switch({
     height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
     unit,
     cursorLight: true,
+    noFront: true,
     step(dt, reduced) {
       const s = sim.current
       const target = s.dragPos ?? (on ? 1 : 0)

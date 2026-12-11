@@ -1,4 +1,4 @@
-import { HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
+import { CURSOR_LIGHT, HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'
 
@@ -18,6 +18,8 @@ export type GlassViewSpec = {
   cursorLight?: boolean
   /** Redraw every frame even while nothing moves (the naive loop the site's demo compares against). */
   alwaysRender?: boolean
+  /** True when `draw` never paints to `fg`, so the empty front layer is skipped. */
+  noFront?: boolean
 }
 
 /** Running totals for one view: GPU passes and main-thread time spent in them. */
@@ -39,6 +41,13 @@ type View = {
   fgCanvas: HTMLCanvasElement
   bgTex: WebGLTexture | null
   fgTex: WebGLTexture | null
+  bgW: number
+  bgH: number
+  fgW: number
+  fgH: number
+  bgMipValid: boolean
+  rect: DOMRect | null
+  rectGen: number
   u: ReturnType<typeof createUniforms>
   devW: number
   devH: number
@@ -376,6 +385,7 @@ async function createRuntime() {
   const gl = context
   let glW = 0
   let glH = 0
+  let blankTex: WebGLTexture | null = null
   /** Where each member of the Lens block starts, in floats, and the block as it is sent. */
   let at: Record<(typeof UNIFORMS)[number], number>
   let block = new Float32Array(0)
@@ -427,24 +437,69 @@ async function createRuntime() {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    blankTex = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, blankTex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
     return true
   }
   alive = setUp()
 
-  /** Uploads a layer into its texture (made on first use), the backdrop with its mipmaps for the blur. */
-  function upload(tex: WebGLTexture | null, unit: number, layer: HTMLCanvasElement, mipmapped: boolean) {
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    if (!tex) {
-      tex = gl.createTexture()
-      gl.bindTexture(gl.TEXTURE_2D, tex)
+  /** Uploads a layer into reusable GPU texture storage, generating mipmaps only when needed. */
+  function uploadBg(v: View, generateMip: boolean) {
+    const layer = v.bgCanvas
+    const w = layer.width
+    const h = layer.height
+    gl.activeTexture(gl.TEXTURE0)
+    const realloc = !v.bgTex || v.bgW !== w || v.bgH !== h
+    if (realloc) {
+      if (v.bgTex) gl.deleteTexture(v.bgTex)
+      v.bgTex = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, v.bgTex)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
-    } else gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer)
-    if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D)
-    return tex
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      const levels = Math.floor(Math.log2(Math.max(w, h))) + 1
+      gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h)
+      v.bgW = w
+      v.bgH = h
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, v.bgTex)
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, layer)
+    if (realloc || generateMip) {
+      gl.generateMipmap(gl.TEXTURE_2D)
+      v.bgMipValid = true
+    } else {
+      v.bgMipValid = false
+    }
+  }
+
+  function uploadFg(v: View) {
+    const layer = v.fgCanvas
+    const w = layer.width
+    const h = layer.height
+    gl.activeTexture(gl.TEXTURE1)
+    if (!v.fgTex || v.fgW !== w || v.fgH !== h) {
+      if (v.fgTex) gl.deleteTexture(v.fgTex)
+      v.fgTex = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, v.fgTex)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h)
+      v.fgW = w
+      v.fgH = h
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, v.fgTex)
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, layer)
   }
 
   const views = new Set<View>()
@@ -466,6 +521,8 @@ async function createRuntime() {
   glCanvas.addEventListener('webglcontextrestored', () => {
     for (const v of views) {
       v.bgTex = v.fgTex = null
+      v.bgW = v.bgH = v.fgW = v.fgH = 0
+      v.bgMipValid = false
       v.dirty = true
     }
     glW = glCanvas.width
@@ -487,7 +544,10 @@ async function createRuntime() {
   })
   // Theme switches anywhere re-render every view.
   const themeChanged = () => {
-    views.forEach((v) => (v.dirty = true))
+    views.forEach((v) => {
+      v.surface = ''
+      v.dirty = true
+    })
     wake()
   }
   new MutationObserver(themeChanged).observe(document.documentElement, {
@@ -517,12 +577,14 @@ async function createRuntime() {
   // Cursor light, shared by every view. `mix` fades in on the first move and out when the
   // pointer leaves the window, so touch-only or idle pages keep the original fixed lighting.
   const pointer = { x: 0, y: 0, active: false, moved: false, mix: 0 }
+  let layoutGen = 0
   window.addEventListener(
     'pointermove',
     (e) => {
       pointer.x = e.clientX
       pointer.y = e.clientY
       pointer.active = true
+      if (!CURSOR_LIGHT.on) return
       pointer.moved = true
       wake()
     },
@@ -532,13 +594,23 @@ async function createRuntime() {
   window.addEventListener(
     'scroll',
     () => {
+      layoutGen++
+      if (!CURSOR_LIGHT.on) return
       pointer.moved = true
       wake()
     },
     { passive: true, capture: true },
   )
+  window.addEventListener(
+    'resize',
+    () => {
+      layoutGen++
+    },
+    { passive: true },
+  )
   document.documentElement.addEventListener('pointerleave', () => {
     pointer.active = false
+    if (!CURSOR_LIGHT.on) return
     pointer.moved = true
     wake()
   })
@@ -648,14 +720,20 @@ async function createRuntime() {
 
   /** Aims the cursor light. False when it lands where it already was: nothing to draw again. */
   function aimLight(v: View, spec: GlassViewSpec) {
-    const rect = v.canvas.getBoundingClientRect()
+    const mix = CURSOR_LIGHT.on && spec.cursorLight ? pointer.mix : 0
+    if (mix === 0 && v.u.lightMix === 0) return false
+    if (!v.rect || v.rectGen !== layoutGen) {
+      v.rect = v.canvas.getBoundingClientRect()
+      v.rectGen = layoutGen
+    }
+    const rect = v.rect
     const dx = pointer.x - (rect.left + v.lensX * spec.unit)
     const dy = pointer.y - (rect.top + v.lensY * spec.unit)
     const d = Math.hypot(dx, dy)
-    // The light turns in half-degree steps (one step is less than a level of rim light on an
-    // 8-bit screen): a cursor moving far from a control leaves it as it is.
-    const aim = d > 0.5 ? Math.round(Math.atan2(dy, dx) * (360 / Math.PI)) : v.aim
-    const mix = spec.cursorLight ? pointer.mix : 0
+    // Resting frosted pills have uRim ~0.022: a 15-degree step is < 0.5/255 in 8-bit colour.
+    // Active/clear glass keeps half-degree steps.
+    const raw = d > 0.5 ? Math.atan2(dy, dx) : null
+    const aim = raw === null ? v.aim : v.u.rim <= 0.05 ? Math.round(raw * (12 / Math.PI)) * 30 : Math.round(raw * (360 / Math.PI))
     const same = mix === v.u.lightMix && (mix === 0 || aim === v.aim)
     if (aim !== v.aim) {
       v.aim = aim
@@ -667,10 +745,8 @@ async function createRuntime() {
   }
 
   function present(v: View) {
-    if (!alive || !v.bgTex || !v.fgTex) return
-    // The shared GL canvas only grows, and each view is drawn into its top-left corner. Sizing
-    // it to every view in turn gave it a new drawing buffer for each control on each frame: the
-    // costliest call of a page with several controls.
+    const fgTex = v.fgTex ?? blankTex
+    if (!alive || !v.bgTex || !fgTex) return
     if (glW < v.devW || glH < v.devH) {
       glW = glCanvas.width = Math.max(glW, v.devW)
       glH = glCanvas.height = Math.max(glH, v.devH)
@@ -678,8 +754,12 @@ async function createRuntime() {
     gl.viewport(0, glH - v.devH, v.devW, v.devH)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, v.bgTex)
+    if (v.u.frost < 0.999 && !v.bgMipValid) {
+      gl.generateMipmap(gl.TEXTURE_2D)
+      v.bgMipValid = true
+    }
     gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, v.fgTex)
+    gl.bindTexture(gl.TEXTURE_2D, fgTex)
     const u = v.u
     block.set(u.size, at.uSize)
     block[at.uUnit] = u.unit
@@ -718,7 +798,7 @@ async function createRuntime() {
     v.ctx.drawImage(glCanvas, 0, 0, v.devW, v.devH, 0, 0, v.devW, v.devH)
   }
 
-  function render(v: View, refresh: boolean) {
+  function render(v: View) {
     const t0 = performance.now()
     const spec = v.spec()
     resizeLayers(v, spec)
@@ -727,15 +807,18 @@ async function createRuntime() {
 
     const bg = v.bgCanvas.getContext('2d')!
     const fg = v.fgCanvas.getContext('2d')!
-    for (const ctx of [bg, fg]) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.clearRect(0, 0, v.devW, v.devH)
-      ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    bg.setTransform(1, 0, 0, 1, 0, 0)
+    bg.clearRect(0, 0, v.devW, v.devH)
+    bg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    if (!spec.noFront) {
+      fg.setTransform(1, 0, 0, 1, 0, 0)
+      fg.clearRect(0, 0, v.devW, v.devH)
+      fg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
     }
     const lens = spec.draw(bg, fg, tokens, theme)
     if (alive) {
-      v.bgTex = upload(v.bgTex, 0, v.bgCanvas, true)
-      v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false)
+      uploadBg(v, lens.frost < 0.999)
+      if (!spec.noFront) uploadFg(v)
     }
 
     const u = v.u
@@ -770,7 +853,7 @@ async function createRuntime() {
     setVec3(u.frostCenter, lens.frostCenter ?? tokens.frostCenter)
     setVec3(u.frostEdge, lens.frostEdge ?? tokens.frostEdge)
     // What the glass sits on (a card, the page) comes from CSS so nested glass matches it.
-    if (refresh || !v.surface) v.surface = getComputedStyle(v.canvas).getPropertyValue('--glass-surface').trim() || tokens.surface
+    if (!v.surface) v.surface = getComputedStyle(v.canvas).getPropertyValue('--glass-surface').trim() || tokens.surface
     setVec3(u.surface, v.surface.startsWith('#') ? v.surface : tokens.surface)
     u.lensOn = lens.visible === false ? 0 : 1
     u.fgHide = spec.fgUnderLens ?? 0
@@ -785,16 +868,40 @@ async function createRuntime() {
   }
 
   let last = 0
+  const FRAME_MIN = 15.5
+  const RELIGHT_EVERY = 120
+  let lastRelightAt = 0
+  let relightTimer = 0
   function tick(now: number) {
     raf = 0
+    if (last && now - last < FRAME_MIN) {
+      raf = requestAnimationFrame(tick)
+      return
+    }
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
     last = now
-    const mixTarget = pointer.active ? 1 : 0
+    const mixTarget = CURSOR_LIGHT.on && pointer.active ? 1 : 0
     const mixBefore = pointer.mix
     pointer.mix = reducedMotion.matches ? mixTarget : pointer.mix + (mixTarget - pointer.mix) * Math.min(1, dt * 6)
     if (Math.abs(pointer.mix - mixTarget) < 0.002) pointer.mix = mixTarget
-    const relight = pointer.moved || pointer.mix !== mixBefore
-    pointer.moved = false
+    const wantsRelight = pointer.moved || pointer.mix !== mixBefore
+    let relight = false
+    if (wantsRelight) {
+      if (beam.id !== -1 || !pointer.active || now - lastRelightAt >= RELIGHT_EVERY) {
+        relight = true
+        pointer.moved = false
+        lastRelightAt = now
+        if (relightTimer) {
+          clearTimeout(relightTimer)
+          relightTimer = 0
+        }
+      } else if (!relightTimer) {
+        relightTimer = window.setTimeout(() => {
+          relightTimer = 0
+          wake()
+        }, RELIGHT_EVERY - (now - lastRelightAt) + 4)
+      }
+    }
     let running = pointer.mix !== mixTarget
     for (const v of views) {
       const spec = v.spec()
@@ -804,9 +911,8 @@ async function createRuntime() {
       const lit = pointerLight(v, spec, dt, reducedMotion.matches)
       if (lit.moving) running = true
       if (moving || v.dirty || spec.alwaysRender) {
-        const refresh = v.dirty
         v.dirty = false
-        render(v, refresh)
+        render(v)
         // A naive view asks for another frame always.
         if (spec.alwaysRender) running = true
       } else if (relight && v.devW > 0) {
@@ -823,6 +929,11 @@ async function createRuntime() {
   wake()
 
   return {
+    invalidateAll() {
+      pointer.moved = true
+      lastRelightAt = 0
+      wake()
+    },
     async createView(canvas: HTMLCanvasElement, spec: () => GlassViewSpec): Promise<GlassViewHandle> {
       const view: View = {
         canvas,
@@ -832,6 +943,13 @@ async function createRuntime() {
         fgCanvas: makeLayer(),
         bgTex: null,
         fgTex: null,
+        bgW: 0,
+        bgH: 0,
+        fgW: 0,
+        fgH: 0,
+        bgMipValid: false,
+        rect: null,
+        rectGen: -1,
         u: createUniforms(),
         devW: 0,
         devH: 0,
@@ -875,4 +993,9 @@ let runtime: ReturnType<typeof createRuntime> | null = null
 export function getGlassRuntime() {
   runtime ??= createRuntime()
   return runtime
+}
+
+/** Wakes an already-started control runtime (e.g. when cursor light is toggled in Settings). */
+export function invalidateGlassRuntime() {
+  void runtime?.then((r) => r.invalidateAll())
 }

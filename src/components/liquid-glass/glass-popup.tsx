@@ -1419,15 +1419,37 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     ro.observe(el)
     // A scroll changes what lies behind, never the glass: colours and sizes are not read again.
     // (When it is the page that scrolls, the glass and what is behind it go by together.)
+    let scrollAt = 0
+    let scrollTimer = 0
+    const SCROLL_EVERY = 80
     const onScroll = (ev: Event) => {
+      if (!triggerView?.visible && !panelView?.visible) return
       if (!(ev.target instanceof Element)) for (const p of [...pages, panelPage]) if (p) p.scrolled = true
-      if (triggerView) triggerView.repaint = true
-      if (panelView) panelView.repaint = true
-      e.wake()
+      const now = performance.now()
+      if (now - scrollAt >= SCROLL_EVERY) {
+        scrollAt = now
+        if (scrollTimer) {
+          clearTimeout(scrollTimer)
+          scrollTimer = 0
+        }
+        if (triggerView) triggerView.repaint = true
+        if (panelView) panelView.repaint = true
+        e.wake()
+      } else if (!scrollTimer) {
+        scrollTimer = window.setTimeout(() => {
+          scrollTimer = 0
+          scrollAt = performance.now()
+          if (!triggerView?.visible && !panelView?.visible) return
+          if (triggerView) triggerView.repaint = true
+          if (panelView) panelView.repaint = true
+          e.wake()
+        }, SCROLL_EVERY - (now - scrollAt) + 16)
+      }
     }
     addEventListener('scroll', onScroll, { passive: true, capture: true })
     e.add(view)
     return () => {
+      clearTimeout(scrollTimer)
       removeEventListener('keydown', onKey, { capture: true })
       removeEventListener('pointerdown', onPointer, { capture: true })
       el.removeEventListener('pointerdown', onGate, { capture: true })

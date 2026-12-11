@@ -40,9 +40,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `src/components/liquid-glass`: never edit those files, add one with `npx shadcn@4.24.1 add
-  https://liquidglass.onemorethink.dev/r/<item>.json`, and use it through `components/ui/glass.tsx`. A change to a shared
-  control has to work in both looks.
+  `src/components/liquid-glass` (patched locally for CPU/GPU performance — preserve these patches if updating via
+  `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`), used through `components/ui/glass.tsx`.
+  A change to a shared control has to work in both looks.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go

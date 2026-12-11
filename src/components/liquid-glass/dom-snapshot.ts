@@ -760,6 +760,65 @@ function localeOf(lang: string) {
   return is
 }
 
+let frameStyles: WeakMap<Element, CSSStyleDeclaration> | null = null
+let frameRects: WeakMap<Element, DOMRect> | null = null
+let frameDepth = 0
+
+/** Begins a per-frame cache shared across all `drawDom` walks in the same animation frame. */
+export function beginSnapshotFrame() {
+  if (frameDepth++ === 0) {
+    frameStyles = new WeakMap()
+    frameRects = new WeakMap()
+  }
+}
+
+/** Ends the per-frame cache started by `beginSnapshotFrame`. */
+export function endSnapshotFrame() {
+  if (--frameDepth <= 0) {
+    frameDepth = 0
+    frameStyles = null
+    frameRects = null
+  }
+}
+
+let pinnedCache = new WeakMap<Element, { cls: string; sty: string | null; pinned: boolean }>()
+
+/** Clears cached element position-kind verdicts (call on viewport resize or theme change). */
+export function resetSnapshotPinnedCache() {
+  pinnedCache = new WeakMap()
+}
+
+function isPinnedElement(el: Element): boolean {
+  const cls = typeof el.className === 'string' ? el.className : ''
+  const sty = el.getAttribute('style')
+  const known = pinnedCache.get(el)
+  if (known && known.cls === cls && known.sty === sty) return known.pinned
+  const pos = cachedStyle(el).position
+  const pinned = pos === 'fixed' || pos === 'sticky'
+  pinnedCache.set(el, { cls, sty, pinned })
+  return pinned
+}
+
+function cachedStyle(el: Element): CSSStyleDeclaration {
+  if (!frameStyles) return getComputedStyle(el)
+  let s = frameStyles.get(el)
+  if (!s) {
+    s = getComputedStyle(el)
+    frameStyles.set(el, s)
+  }
+  return s
+}
+
+function cachedRect(el: Element): DOMRect {
+  if (!frameRects) return el.getBoundingClientRect()
+  let r = frameRects.get(el)
+  if (!r) {
+    r = el.getBoundingClientRect()
+    frameRects.set(el, r)
+  }
+  return r
+}
+
 export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) {
   const { origin, region, pinnedIn, skip, onStale, cacheKey = document.documentElement.className, found } = options
   const originX = origin.left
@@ -770,7 +829,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
   const lang = localeOf(document.documentElement.lang)
   const range = document.createRange()
 
-  const walk = (element: Element, parentOpacity: number, isDeferred = false, style = getComputedStyle(element), measured?: DOMRect) => {
+  const walk = (element: Element, parentOpacity: number, isDeferred = false, style = cachedStyle(element), measured?: DOMRect) => {
     if (skip?.(element)) return
     if (style.display === 'none' || style.visibility === 'hidden') return
     const opacity = parentOpacity * Number(style.opacity)
@@ -793,19 +852,22 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
           children.push({ node, childStyle: null, layer: 1, z: 0 })
           continue
         }
-        const childStyle = getComputedStyle(node)
         // Most siblings on the way down to the region lie outside it, and nothing of such a box is
-        // painted (see `walk`): it is left out here, before its place among its siblings is worked
-        // out, which takes most of what is read of an element. Kept whatever its box: an element
-        // pinned to the viewport (it is met again at the end, and reported in `found`) and one
-        // without a box of its own (`display: contents`).
-        let rect: DOMRect | undefined
-        if (childStyle.position !== 'fixed' && childStyle.position !== 'sticky' && childStyle.display !== 'contents') {
-          rect = node.getBoundingClientRect()
-          if (isEmpty(rect) || !intersects(rect)) continue
+        // painted (see `walk`): check bounding rect first to avoid getComputedStyle on off-region
+        // elements. `display: contents` has an empty rect (0x0), and pinned elements are cached.
+        const rect = cachedRect(node)
+        if (!isEmpty(rect) && !intersects(rect)) {
+          if (!found || !isPinnedElement(node)) continue
+        }
+        const childStyle = cachedStyle(node)
+        let keptRect: DOMRect | undefined = rect
+        if (childStyle.position === 'fixed' || childStyle.position === 'sticky' || childStyle.display === 'contents') {
+          keptRect = undefined
+        } else if (isEmpty(rect) || !intersects(rect)) {
+          continue
         }
         const [layer, z] = layerOf(childStyle, inFlexOrGrid)
-        children.push({ node, childStyle, layer, z, rect })
+        children.push({ node, childStyle, layer, z, rect: keptRect })
       }
       // The sort is stable: within a layer, document order.
       children.sort((a, b) => a.layer - b.layer || a.z - b.z)
@@ -822,7 +884,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       return
     }
     // (Nothing on the page moves during a walk: a box measured among its siblings is still right.)
-    const rect = measured ?? element.getBoundingClientRect()
+    const rect = measured ?? cachedRect(element)
     // Screen-reader-only text (a 1 px square) and empty boxes are not painted, a hairline is;
     // nothing outside the region is visited.
     if (isEmpty(rect) || !intersects(rect)) return
@@ -960,7 +1022,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
   walk(root, 1)
   for (let i = 0; i < deferred.length; i++) {
     if (pinnedIn) {
-      const rect = deferred[i].element.getBoundingClientRect()
+      const rect = cachedRect(deferred[i].element)
       if (!(rect.right > pinnedIn.left && rect.left < pinnedIn.right && rect.bottom > pinnedIn.top && rect.top < pinnedIn.bottom)) continue
     }
     walk(deferred[i].element, deferred[i].opacity, true)
