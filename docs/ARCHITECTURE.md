@@ -727,22 +727,25 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
 - **Revisit if:** the app ships as an APK (it then needs cleartext traffic allowed, or a certificate the app pins).
 
-### ADR-19: Two looks in the phone app, with the glass from a library
+### ADR-19: Two looks in the phone app, with our own glass
 
-- **Context:** the user wants a choice between the current look and Apple's Liquid Glass, including its navigation.
-  Android is the target. `expo-glass-effect` is iOS only. A first version used `expo-blur` with a tint, which did not
-  bend anything and was slow.
+- **Context:** the user wants a choice between the current look and Apple's Liquid Glass, including its navigation,
+  looking and set up like the PC's (ADR-20). Android is the target. A first version used `expo-blur` with a tint, which
+  did not bend anything and was slow. A second used `@onlymoein/liquidglass-native`, which drew milky circles, recorded
+  every screen on every frame (in Classic too) and listened to the gyroscope.
 - **Decision:** the choice is a phone preference in its own file, read before the first frame. The differences live in
-  `mobile/src/ui` and the tab layout. The material and the tab bar are `@onlymoein/liquidglass-native` (MIT, native
-  Android views with an AGSL shader).
-- **Rules:** Android glass cannot see behind itself, so it shows only what is inside a `Backdrop` that is drawn before
-  it and does not contain it. `Screen` wraps its content in one in both looks, so switching keeps screens mounted and
-  scrolled where they were. Sheets, menus and flying pictures are drawn by `PortalHost` in the app's own window, not in
-  a `Modal`, so their glass has the screen to show.
-- **Consequences:** the app has native code, so the glass is real only in a built app; Expo Go gets the library's flat
-  stand-ins. The bend needs Android 13; Android 12 blurs without it. The library is young and has one main author, so
-  keep it behind `ui/glass.tsx` and `ui/tab-bar.tsx`. Each new screen uses `Screen` and pads its list by
-  `useTopSpace()`.
+  `mobile/src/ui` and the tab layout. The material is a local Expo module, `mobile/modules/liquid-glass`: the PC's
+  fragment shader ported to an AGSL `RuntimeShader`, with the PC's settings and their math. The tab bar and slider are
+  our own, in Reanimated.
+- **Rules:** Android glass cannot see behind itself, so it shows only what an active `Backdrop` drawn before it holds,
+  and never one it is inside. A backdrop records only while it is active and some glass is looking at it. Don't nest
+  active backdrops around a screen: floating glass (tab bar, menus, sheets, drawn by `PortalHost` in the app's own
+  window) finds the screen's backdrop in the module's registry. `Screen` wraps its content in a backdrop in both looks,
+  so switching keeps screens mounted and scrolled where they were. Glass redraws only when what is behind it changes,
+  it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor.
+- **Consequences:** the app has native code, so the glass is real only in a built app. The bend needs Android 13;
+  Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself
+  (`DesktopGlassShader.kt`, `GlassLens.kt`). Each new screen uses `Screen` and pads its list by `useTopSpace()`.
 
 ### ADR-20: The desktop's Liquid Glass look is a component kit
 

@@ -7,11 +7,13 @@ import {
   fetchAccess,
   fetchListing,
   fetchPlan,
+  offlineThumbSource,
+  onlineThumbSource,
   originalSource,
   pair,
   REACH_TIMEOUT_MS,
   saveFavorites,
-  thumbSource,
+  thumbSources,
 } from "./api";
 import type { Fetch } from "./api";
 
@@ -187,12 +189,36 @@ describe("media sources", () => {
 
   it("builds the thumbnail and original URLs the gateway serves, with the cookie", () => {
     const query = "account=an+account&path=Image%2F2025%2F1_1.jpg&v=ab-cd";
-    expect(thumbSource(session, file)).toEqual({
+    expect(offlineThumbSource(session, file)).toEqual({
       uri: `${session.baseUrl}/m/api/offline/thumb?${query}`,
       headers: { cookie: "gather_m=secret" },
       cacheKey: `thumb:/m/api/offline/thumb?${query}`,
     });
     expect(originalSource(session, file).uri).toBe(`${session.baseUrl}/api/media?${query}`);
+  });
+
+  it("asks for the PC grid's 480 px thumbnail while online", () => {
+    const path = "/api/media?account=an+account&path=Image%2F2025%2F1_1.jpg&thumb=480&v=ab-cd";
+    expect(onlineThumbSource(session, file)).toEqual({
+      uri: `${session.baseUrl}${path}`,
+      headers: { cookie: "gather_m=secret" },
+      cacheKey: `thumb480:${path}`,
+    });
+  });
+
+  it("tries the sharp thumbnail first while online, and the saved one first while away", () => {
+    const image = { ...file, kind: "image" as const };
+    const video = { ...file, kind: "video" as const };
+    const sharp = onlineThumbSource(session, file);
+    const small = offlineThumbSource(session, file);
+    const saved = { uri: "file:///thumbs/1" };
+
+    expect(thumbSources(session, image, saved.uri, false)).toEqual([sharp, saved, originalSource(session, file)]);
+    expect(thumbSources(session, image, null, false)).toEqual([sharp, originalSource(session, file)]);
+    expect(thumbSources(session, video, saved.uri, false)).toEqual([sharp, saved, small]);
+    expect(thumbSources(session, video, null, false)).toEqual([sharp, small]);
+    expect(thumbSources(session, image, saved.uri, true)).toEqual([saved, sharp, small]);
+    expect(thumbSources(session, video, null, true)).toEqual([sharp, small]);
   });
 
   it("asks for a copy by the path inside the account", () => {
@@ -202,6 +228,8 @@ describe("media sources", () => {
   });
 
   it("keeps the cache key when the PC's address changes", () => {
-    expect(thumbSource({ ...session, baseUrl: "http://10.0.0.2:3211" }, file).cacheKey).toBe(thumbSource(session, file).cacheKey);
+    const moved = { ...session, baseUrl: "http://10.0.0.2:3211" };
+    expect(offlineThumbSource(moved, file).cacheKey).toBe(offlineThumbSource(session, file).cacheKey);
+    expect(onlineThumbSource(moved, file).cacheKey).toBe(onlineThumbSource(session, file).cacheKey);
   });
 });

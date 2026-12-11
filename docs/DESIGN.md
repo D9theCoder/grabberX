@@ -680,9 +680,9 @@ Icons are the same drawings (`src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
   tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant.
-- **Tab bar.** A floating capsule that includes **Search**. Scrolling down shrinks it to the current tab; scrolling up,
-  tapping it or changing screens brings it back. Search finds accounts by name, with the field at the bottom above the
-  keyboard.
+- **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A glass pill slides to the current
+  tab. Scrolling down shrinks the capsule to that tab; scrolling up, tapping it or changing screens brings it back.
+  Search finds accounts by name, with the field at the bottom above the keyboard.
 - **Toolbar.** No header bar. Back, Cancel and the actions float in capsules; icons share one, a word gets its own.
   Content scrolls under them, with a soft fade at both edges.
 - **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
@@ -694,10 +694,11 @@ Icons are the same drawings (`src/lib/icon-paths.ts`).
   check mark; the actions are icons, with Delete apart.
 - **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
   Nothing moves except from a touch or scroll (§4.2).
-- **Glass settings.** Under the Look choice, a **Glass** group: a preview over colour, **Style** (Standard: frosted
-  controls and clear glass over photos; Clear; Frosted), **Tint** and its strength, **Buttons react to touch** (off by
-  default), **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. The library has no setting for blur
-  or bending, and Tint doesn't reach the tab bar. Kept on the phone.
+- **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour,
+  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, blur, edge bending, color fringe, magnify,
+  color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), **Light follows touch**, **Buttons stretch
+  when pressed**, **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. A change shows at once.
+  Glass over photos and video stays dark whatever the tint. Kept on the phone.
 
 ---
 

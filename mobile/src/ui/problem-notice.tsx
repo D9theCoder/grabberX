@@ -41,7 +41,7 @@ export function ProblemNotice({ message, above }: { message?: { text: string; da
   const place = [styles.float, { bottom: (above ?? tabs) + 12 }];
   if (glass) {
     return (
-      <Glass radius={shape.field} style={place}>
+      <Glass surface radius={shape.field} style={place}>
         {content}
       </Glass>
     );

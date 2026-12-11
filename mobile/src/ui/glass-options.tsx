@@ -1,11 +1,12 @@
-import { Slider } from "@onlymoein/liquidglass-native";
 import { Pressable, StyleSheet, View } from "react-native";
-import { GLASS_STYLES, STANDARD_GLASS } from "../core/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { TextButton } from "./controls";
 import { Backdrop, Glass } from "./glass";
 import { Group, Row, Segmented, StackedRow, SwitchRow } from "./group";
-import { useLook } from "./look";
+import { SaveIcon, SearchIcon, StarIcon } from "./icons";
+import { useGlassSettings, useLook } from "./look";
+import { Slider } from "./slider";
 import { Text } from "./text";
 import { TOUCH, type, useColors, useShape } from "./theme";
 
@@ -17,10 +18,33 @@ const COLORS = [
   { value: "#30d158", label: "Green" },
 ];
 
-/** The settings of the Liquid Glass look, as many as the glass library has. */
+const SLIDERS = [
+  { key: "transparency", label: "Transparency", max: 100 },
+  { key: "blur", label: "Blur", max: 20 },
+  { key: "bend", label: "Edge bending", max: 200 },
+  { key: "fringe", label: "Color fringe", max: 100 },
+  { key: "magnify", label: "Magnify", max: 100 },
+  { key: "saturation", label: "Color strength", max: 200 },
+  { key: "shine", label: "Shine", max: 200 },
+  { key: "shadow", label: "Shadow", max: 200 },
+] as const;
+
+const SWITCHES = [
+  { key: "pointerLight", label: "Light follows touch" },
+  { key: "stretch", label: "Buttons stretch when pressed" },
+  { key: "shrinkTabs", label: "Shrink the tab bar on scroll" },
+] as const;
+
+function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string {
+  if (value === STANDARD_GLASS[key]) return "Standard";
+  return key === "blur" ? `${value} px` : `${value}%`;
+}
+
+/** The settings of the Liquid Glass look: the PC's (`src/components/glass-settings-group.tsx`) and the tab bar's. */
 export function GlassOptions() {
   const colors = useColors();
-  const { glassSettings: settings, setGlassSettings } = useLook();
+  const settings = useGlassSettings();
+  const { setGlassSettings } = useLook();
   const set = (patch: Partial<GlassSettings>) => setGlassSettings({ ...settings, ...patch });
   const changed = JSON.stringify(settings) !== JSON.stringify(STANDARD_GLASS);
 
@@ -28,26 +52,28 @@ export function GlassOptions() {
     <Group title="Glass">
       <Preview />
       <Row label="Style">
-        <Segmented label="Style" value={settings.style} options={GLASS_STYLES} onChange={(style) => set({ style })} />
+        <Segmented<string>
+          label="Style"
+          value={glassStyleOf(settings)}
+          options={GLASS_STYLES}
+          onChange={(value) => {
+            const style = GLASS_STYLES.find((entry) => entry.value === value);
+            if (style) set({ transparency: style.transparency, blur: style.blur });
+          }}
+        />
       </Row>
       <StackedRow label="Tint">
         <Swatches label="Tint" value={settings.tint} none={{ label: "None", color: null }} choices={COLORS} onChange={(tint) => set({ tint })} />
       </StackedRow>
-      {settings.tint ? (
-        <StackedRow label={`Tint strength: ${settings.strength}%`}>
-          <Slider
-            accessibilityLabel="Tint strength"
-            min={10}
-            max={70}
-            step={5}
-            value={settings.strength}
-            tint={colors.accent}
-            onValueChange={(strength) => set({ strength })}
-          />
-        </StackedRow>
-      ) : null}
-      <SwitchRow label="Buttons react to touch" value={settings.touch} onChange={(touch) => set({ touch })} />
-      <SwitchRow label="Shrink the tab bar on scroll" value={settings.shrinkTabs} onChange={(shrinkTabs) => set({ shrinkTabs })} />
+      {SLIDERS.map(({ key, label, max }) => (
+        <SliderRow key={key} label={label} max={max} value={settings[key]} text={valueText(key, settings[key])} onChange={(value) => set({ [key]: value })} />
+      ))}
+      <Row label="Bend shape">
+        <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
+      </Row>
+      {SWITCHES.map(({ key, label }) => (
+        <SwitchRow key={key} label={label} value={settings[key]} onChange={(on) => set({ [key]: on })} />
+      ))}
       <StackedRow label="Selected tab color">
         <Swatches
           label="Selected tab color"
@@ -65,13 +91,28 @@ export function GlassOptions() {
   );
 }
 
+function SliderRow({ label, max, value, text, onChange }: { label: string; max: number; value: number; text: string; onChange: (value: number) => void }) {
+  const colors = useColors();
+  const shape = useShape();
+  return (
+    <View style={[styles.sliderRow, { paddingHorizontal: shape.rowPadding }]}>
+      <View style={styles.sliderHeading}>
+        <Text style={[type.body, { color: colors.ink }]}>{label}</Text>
+        <Text style={[type.small, styles.value, { color: colors.ink2 }]}>{text}</Text>
+      </View>
+      <Slider label={label} max={max} value={value} valueText={text} onChange={onChange} />
+    </View>
+  );
+}
+
 /** Glass shows little on a plain page, so here is something for it to bend while the settings are changed. */
 function Preview() {
   const colors = useColors();
   const shape = useShape();
+  const { solid } = useLook();
   return (
     <View style={[styles.preview, { borderTopLeftRadius: shape.group, borderTopRightRadius: shape.group }]}>
-      <Backdrop style={StyleSheet.absoluteFill}>
+      <Backdrop active={!solid} style={StyleSheet.absoluteFill}>
         <View style={styles.stripes}>
           {["#0a84ff", "#30d158", "#ffd60a", "#ff9f0a", "#ff375f", "#bf5af2", "#5e5ce6"].map((color) => (
             <View key={color} style={[styles.stripe, { backgroundColor: color }]} />
@@ -81,7 +122,14 @@ function Preview() {
           <Text style={styles.word}>grabberX</Text>
         </View>
       </Backdrop>
-      <Glass control radius={TOUCH / 2 + 4} style={styles.pill}>
+      <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.buttons}>
+        {[SearchIcon, StarIcon, SaveIcon].map((Icon, index) => (
+          <View key={index} style={styles.button}>
+            <Icon color={colors.ink} />
+          </View>
+        ))}
+      </Glass>
+      <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.pill}>
         <Text style={[type.label, { color: colors.ink }]}>Preview</Text>
       </Glass>
     </View>
@@ -130,13 +178,20 @@ function Swatches({
   );
 }
 
+const PREVIEW_HEIGHT = TOUCH + 8;
+
 const styles = StyleSheet.create({
-  preview: { height: 128, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  preview: { height: 128, overflow: "hidden", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16 },
   stripes: { flex: 1, flexDirection: "row" },
   stripe: { flex: 1 },
   middle: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   word: { color: "#ffffff", fontSize: 56, lineHeight: 68, fontWeight: "700" },
-  pill: { height: TOUCH + 8, paddingHorizontal: 40, alignItems: "center", justifyContent: "center" },
+  buttons: { height: PREVIEW_HEIGHT, flexDirection: "row", paddingHorizontal: 4 },
+  button: { width: TOUCH, height: PREVIEW_HEIGHT, alignItems: "center", justifyContent: "center" },
+  pill: { height: PREVIEW_HEIGHT, paddingHorizontal: 28, alignItems: "center", justifyContent: "center" },
+  sliderRow: { paddingVertical: 8, gap: 2 },
+  sliderHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  value: { fontVariant: ["tabular-nums"] },
   swatches: { flexDirection: "row", justifyContent: "space-between" },
   ring: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden", alignItems: "center", justifyContent: "center" },

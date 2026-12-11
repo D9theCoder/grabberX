@@ -1,6 +1,6 @@
 import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@/lib/offline";
 import type { OfflineSyncSnapshot } from "@/lib/offline-sync";
-import { ApiError, copySource, thumbSource } from "./api";
+import { ApiError, copySource, offlineThumbSource } from "./api";
 import type { Session } from "./api";
 import { applyPlan, copyFileName, copyStatus, fileKey, nextDownloads, PART_SUFFIX, presetOf, readCopies, staleNames } from "./offline-plan";
 import type { HeldCopy, Plan } from "./offline-plan";
@@ -428,7 +428,7 @@ export class SyncEngine {
           return;
         }
         const part = `${key}${PART_SUFFIX}`;
-        const source = thumbSource(session, file);
+        const source = offlineThumbSource(session, file);
         try {
           // Thumbnails are too small to be worth resuming.
           store.remove("thumbs", part);

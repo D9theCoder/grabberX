@@ -18,7 +18,7 @@ export function useAlbumFlight(
   grid: ReturnType<typeof useGrid>,
   navigation: { addListener: (type: "beforeRemove", listener: () => void) => () => void },
 ) {
-  const { session, sync, listing } = useLibrary();
+  const { session, sync, listing, problem } = useLibrary();
   const shape = useShape();
   const from = useRef<Handoff | null | undefined>(undefined);
 
@@ -42,7 +42,8 @@ export function useAlbumFlight(
         setAway(null);
         return;
       }
-      const flight = fly({ source: thumbOf(file, session, sync), from: start.rect, to: found.rect, radiusFrom: shape.cover });
+      const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
+      const flight = fly({ source, from: start.rect, to: found.rect, radiusFrom: shape.cover });
       await flight.landed;
       setAway(null);
       flight.end();

@@ -110,9 +110,6 @@ Grouping, sorting, file name parsing, the API types, the icons' drawings (`@/lib
 durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@/components/gallery/...`), not copied.
 `metro.config.js` watches only those two folders.
 
-The tab bar takes pictures, not drawings: after changing a tab's icon, run `node scripts/make-tab-icons.mjs` from the
-repo's root.
-
 ## Looks
 
 Settings → **This app** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
@@ -122,17 +119,19 @@ Liquid Glass changes more than the material: a floating tab bar with search that
 icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
 pressed, and floating sheets. Both looks move the way the web phone pages do. See `docs/DESIGN.md` §8.2.
 
-Under the choice, **Glass** sets how it is drawn: clear or frosted, a tint, whether buttons react to touch, and the
-tab bar's color and shrinking (`src/core/glass-settings.ts`).
+Under the choice, **Glass** has the PC's settings (style, tint, transparency, blur, bending, color fringe, magnify,
+color strength, shine, shadow and bend shape), switches for the light and the stretch under your finger, and the tab
+bar's color and shrinking (`src/core/glass-settings.ts`).
 
-The glass and the tab bar are [`@onlymoein/liquidglass-native`](https://github.com/onlymoein/liquidglass). It bends
-what is behind it on Android 13 and later; Android 12 blurs without the bend. With the phone's **High contrast text**
-on, surfaces are solid (Android has no "reduce transparency" an app can read), and **Remove animations** stops the
-movement.
+The glass is the app's own native module, `modules/liquid-glass`: the PC's shader (`src/components/liquid-glass/engine.ts`)
+ported to Android's AGSL. It bends what is behind it on Android 13 and later; Android 12 blurs without the bend; older
+versions draw it nearly solid. With the phone's **High contrast text** on, surfaces are solid (Android has no "reduce
+transparency" an app can read), and **Remove animations** stops the movement.
 
 In code, the difference lives in `src/ui`: `look.tsx` holds the choice, `theme.ts` the two sets of sizes, `glass.tsx`
 the material. Screens hand their header, floating parts and menus to `Screen` and `Menu` and don't ask which look is
-on. `Glass` shows only what is inside a `Backdrop` drawn before it, so it is never put inside that `Backdrop`.
+on. `Glass` shows only what an active `Backdrop` drawn before it holds, so it is never put inside that `Backdrop`.
+Glass over the whole app (tab bar, menus, sheets) finds the backdrop of the screen under it by itself.
 
 ## Offline copies
 

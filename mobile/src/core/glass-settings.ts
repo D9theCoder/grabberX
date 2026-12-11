@@ -1,57 +1,61 @@
 /**
- * What the app can tell its glass library (docs/DESIGN.md §8.2). How much the glass blurs and bends is the library's
- * own and can't be set.
+ * The settings of Liquid Glass on the phone (docs/DESIGN.md §8.2): the PC's own (`src/lib/glass-settings.ts`) plus
+ * the two about the phone's tab bar.
  */
 import { z } from "zod";
+import { GLASS_STYLES, parseGlassSettings as parsePcSettings, STANDARD_GLASS as PC_STANDARD } from "@/lib/glass-settings";
+import type { GlassSettings as PcGlassSettings } from "@/lib/glass-settings";
 
-export const GLASS_STYLES = [
-  { value: "standard", label: "Standard" },
-  { value: "clear", label: "Clear" },
-  { value: "frosted", label: "Frosted" },
-] as const;
+export { GLASS_BENDS, GLASS_STYLES, glassStyleOf } from "@/lib/glass-settings";
 
-const color = z
-  .string()
-  .regex(/^#[0-9a-f]{6}$/i)
-  .nullable()
-  .catch(null);
-
-const schema = z.object({
-  /** Standard is frosted controls, and clear glass over photos and video. */
-  style: z.enum(["standard", "clear", "frosted"]).catch("standard"),
-  /** A colour laid over the glass, or none. */
-  tint: color,
-  /** How strongly the tint is laid, in percent. */
-  strength: z.number().min(10).max(70).catch(30),
-  /** Buttons swell and light up under the finger. */
-  touch: z.boolean().catch(false),
+const phoneSchema = z.object({
   /** The colour of the selected tab, or the app's own. */
-  tabColor: color,
+  tabColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable()
+    .catch(null),
   shrinkTabs: z.boolean().catch(true),
 });
 
-export type GlassSettings = z.infer<typeof schema>;
+/** `merge` and `highRefresh` come with the PC's settings and have nothing to do on a phone. */
+export type GlassSettings = PcGlassSettings & z.infer<typeof phoneSchema>;
 
-export const STANDARD_GLASS: GlassSettings = schema.parse({});
+export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...phoneSchema.parse({}) };
 
 export function parseGlassSettings(text: string | null): GlassSettings {
-  if (!text) return STANDARD_GLASS;
+  let saved: Record<string, unknown> = {};
   try {
-    return schema.parse(JSON.parse(text));
+    const read: unknown = JSON.parse(text ?? "null");
+    if (read && typeof read === "object") saved = read as Record<string, unknown>;
   } catch {
     return STANDARD_GLASS;
   }
+  // Until 1.0 the phone saved a style by name, where the PC saves what the style stands for.
+  const style = saved.transparency === undefined ? GLASS_STYLES.find((entry) => entry.value === saved.style) : undefined;
+  const pc = parsePcSettings(JSON.stringify(style ? { ...saved, transparency: style.transparency, blur: style.blur } : saved));
+  return { ...pc, ...phoneSchema.parse(saved) };
 }
 
-/** What one piece of glass is told. Glass over a photo or video is always dark, as what's on it is white. */
-export function glassMaterial(settings: GlassSettings, overMedia: boolean) {
-  const clear = settings.style === "clear" || (settings.style === "standard" && overMedia);
-  const alpha = Math.round((settings.strength / 100) * 255)
-    .toString(16)
-    .padStart(2, "0");
+/** What a piece of glass is for: a control, a control over a photo or video, or a surface that holds content. */
+export type GlassKind = "control" | "media" | "surface";
+
+const VARIANTS = { control: "regular", media: "clear", surface: "frosted" } as const;
+
+/** What one piece of glass is told. */
+export function glassMaterial(settings: GlassSettings, kind: GlassKind) {
   return {
-    variant: clear ? ("clear" as const) : ("regular" as const),
-    colorScheme: overMedia ? ("dark" as const) : ("auto" as const),
-    tint: settings.tint ? `${settings.tint}${alpha}` : undefined,
+    variant: VARIANTS[kind],
+    // Glass over media keeps its own dark colour, as in the PC's viewer: what is on it is white.
+    tint: kind === "media" ? null : settings.tint,
+    transparency: settings.transparency,
+    blur: settings.blur,
+    bend: settings.bend,
+    bendStyle: settings.bendStyle,
+    fringe: settings.fringe,
+    magnify: settings.magnify,
+    saturation: settings.saturation,
+    shine: settings.shine,
+    shadowStrength: settings.shadow,
   };
 }

@@ -137,8 +137,9 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, children
           }}
         >
           {glass ? (
-            <Glass radius={SHEET_RADIUS} style={[styles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
-              {content}
+            <Glass surface radius={SHEET_RADIUS} style={[styles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
+              {/* Clips what scrolls, not the glass's shadow. */}
+              <View style={styles.clipped}>{content}</View>
             </Glass>
           ) : (
             <View style={[styles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
@@ -335,7 +336,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     boxShadow: "0 -10px 30px rgba(0,0,0,0.14)",
   },
-  floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP, overflow: "hidden" },
+  floating: { flexShrink: 1, marginHorizontal: FLOAT_GAP },
+  clipped: { flexShrink: 1, borderRadius: SHEET_RADIUS, overflow: "hidden" },
   handle: { paddingVertical: 10, alignItems: "center" },
   grabber: { width: 36, height: 5, borderRadius: 3 },
   scroll: { flexGrow: 0 },

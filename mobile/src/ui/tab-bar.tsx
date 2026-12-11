@@ -1,47 +1,38 @@
-import { TabBar as GlassTabBar } from "@onlymoein/liquidglass-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
-import type { ImageSourcePropType } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLook } from "./look";
-import { BASE, PressScale } from "./motion";
+import { Glass } from "./glass";
+import { SearchIcon } from "./icons";
+import { useGlassSettings, useLook } from "./look";
+import { BASE, FAST, PressScale, SPRING } from "./motion";
 import { Text } from "./text";
-import { bars, useColors } from "./theme";
+import { bars, space, useColors } from "./theme";
 
 export interface Tab {
   key: string;
   label: string;
   icon: (color: string) => ReactNode;
-  /** The same drawing as `icon` as a picture, which is what the glass bar takes. */
-  image: ImageSourcePropType;
   current: boolean;
   onPress: () => void;
 }
 
-const SEARCH = require("../../assets/tabs/search.png") as ImageSourcePropType;
-
-/** It lies over the screens and slides off the bottom while a selection needs the room. */
-export function TabBar({
-  tabs,
-  hidden,
-  small,
-  searching,
-  onExpand,
-  onSearch,
-}: {
+interface Props {
   tabs: Tab[];
-  hidden: boolean;
   /** The glass bar has shrunk out of the way of a scroll. */
   small: boolean;
   searching: boolean;
   onExpand: () => void;
   onSearch: () => void;
-}) {
+}
+
+/** It lies over the screens and slides off the bottom while a selection needs the room. */
+export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { glass, glassSettings } = useLook();
+  const { glass } = useLook();
   const [height, setHeight] = useState(bars.tabs + insets.bottom);
   const away = useSharedValue(hidden ? 1 : 0);
   useEffect(() => {
@@ -58,24 +49,13 @@ export function TabBar({
       onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
     >
       {glass ? (
-        <GlassTabBar
-          items={[
-            ...tabs.map((tab) => ({ value: tab.key, label: tab.label, icon: tab.image })),
-            { value: "search", label: "Search", icon: SEARCH },
-          ]}
-          value={searching ? "search" : (tabs.find((tab) => tab.current)?.key ?? null)}
-          onValueChange={(value) => (value === "search" ? onSearch() : tabs.find((tab) => tab.key === value)?.onPress())}
-          tint={glassSettings.tabColor ?? colors.accent}
-          fontFamily="Inter"
-          minimized={small && glassSettings.shrinkTabs}
-          onExpand={onExpand}
-        />
+        <FloatingTabs {...props} />
       ) : (
         <View
           accessibilityRole="tablist"
           style={[styles.bar, { backgroundColor: colors.paper, borderTopColor: colors.line, paddingBottom: insets.bottom }]}
         >
-          {tabs.map((tab) => {
+          {props.tabs.map((tab) => {
             const color = tab.current ? colors.accent : colors.ink2;
             return (
               <PressScale
@@ -99,9 +79,129 @@ export function TabBar({
   );
 }
 
+const HEIGHT = bars.floatingTabs;
+/** Between the capsule and the lens on the current tab. */
+const INSET = 4;
+
+/**
+ * Liquid Glass: a floating capsule with a lens that slides to the current tab, and Search in a circle of its own.
+ * Shrunk, the capsule keeps only the current tab; a tap brings the others back.
+ */
+function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const { solid } = useLook();
+  const settings = useGlassSettings();
+  const selected = settings.tabColor ?? colors.accent;
+
+  const current = tabs.findIndex((tab) => tab.current);
+  // While searching no tab is current, so the capsule keeps showing the one it came from.
+  const [last, setLast] = useState(Math.max(0, current));
+  if (current >= 0 && current !== last) setLast(current);
+  const shown = current >= 0 ? current : last;
+
+  const shrunk = small && settings.shrinkTabs && !searching;
+  const full = window.width - 2 * space.screen - HEIGHT - space.small;
+  const slot = (full - 2 * INSET) / Math.max(1, tabs.length);
+
+  const mini = useSharedValue(shrunk ? 1 : 0);
+  const at = useSharedValue(shown);
+  const lit = useSharedValue(current >= 0 ? 1 : 0);
+  useEffect(() => {
+    mini.value = withSpring(shrunk ? 1 : 0, SPRING.sheet);
+  }, [shrunk, mini]);
+  useEffect(() => {
+    at.value = withSpring(shown, SPRING.release);
+  }, [shown, at]);
+  useEffect(() => {
+    lit.value = withTiming(current >= 0 ? 1 : 0, FAST);
+  }, [current, lit]);
+
+  const capsule = useAnimatedStyle(() => ({ width: full - (full - slot - 2 * INSET) * mini.value }), [full, slot]);
+  const strip = useAnimatedStyle(() => ({ transform: [{ translateX: -at.value * slot * mini.value }] }), [slot]);
+  const lens = useAnimatedStyle(() => ({ opacity: lit.value, transform: [{ translateX: at.value * slot }] }), [slot]);
+
+  return (
+    <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
+      <Animated.View style={[styles.capsule, capsule]}>
+        <Glass control radius={HEIGHT / 2} style={styles.fill}>
+          <View style={styles.window}>
+            <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
+              <Animated.View style={[styles.lens, { width: slot }, lens]} pointerEvents="none">
+                <Glass
+                  radius={(HEIGHT - 2 * INSET) / 2}
+                  shadow={false}
+                  tint={{ color: colors.ink, strength: 0.12 }}
+                  style={[StyleSheet.absoluteFill, solid && { backgroundColor: colors.fill }]}
+                />
+              </Animated.View>
+              {tabs.map((tab, index) => {
+                const color = tab.current ? selected : colors.ink;
+                const gone = shrunk && index !== shown;
+                return (
+                  <Slot key={tab.key} width={slot} keep={index === shown} mini={mini}>
+                    <PressScale
+                      accessibilityRole="tab"
+                      accessibilityLabel={tab.label}
+                      accessibilityState={{ selected: tab.current }}
+                      accessibilityElementsHidden={gone}
+                      importantForAccessibility={gone ? "no-hide-descendants" : "auto"}
+                      to={0.94}
+                      dim={0.6}
+                      disabled={gone}
+                      onPress={shrunk ? onExpand : tab.onPress}
+                      style={styles.item}
+                    >
+                      {tab.icon(color)}
+                      <Text numberOfLines={1} style={[styles.label, { color }]}>
+                        {tab.label}
+                      </Text>
+                    </PressScale>
+                  </Slot>
+                );
+              })}
+            </Animated.View>
+          </View>
+        </Glass>
+      </Animated.View>
+      <Glass control radius={HEIGHT / 2} style={styles.search}>
+        <PressScale
+          accessibilityRole="tab"
+          accessibilityLabel="Search"
+          accessibilityState={{ selected: searching }}
+          to={0.9}
+          dim={0.6}
+          onPress={onSearch}
+          style={styles.fill}
+        >
+          <View style={styles.middle}>
+            <SearchIcon color={searching ? selected : colors.ink} />
+          </View>
+        </PressScale>
+      </Glass>
+    </View>
+  );
+}
+
+/** One tab's place in the capsule. All but the current one fade as the capsule shrinks. */
+function Slot({ width, keep, mini, children }: { width: number; keep: boolean; mini: SharedValue<number>; children: ReactNode }) {
+  const fade = useAnimatedStyle(() => ({ opacity: keep ? 1 : Math.max(0, 1 - mini.value * 1.6) }), [keep]);
+  return <Animated.View style={[{ width }, fade]}>{children}</Animated.View>;
+}
+
 const styles = StyleSheet.create({
   dock: { position: "absolute", left: 0, right: 0, bottom: 0 },
   bar: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, minHeight: bars.tabs, alignItems: "center", justifyContent: "center", gap: 2 },
   label: { fontSize: 11, lineHeight: 14, fontWeight: "500" },
+  floating: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.screen },
+  capsule: { height: HEIGHT },
+  fill: { flex: 1 },
+  window: { flex: 1, margin: INSET, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
+  strip: { flex: 1, flexDirection: "row" },
+  lens: { position: "absolute", top: 0, bottom: 0, left: 0 },
+  item: { height: HEIGHT - 2 * INSET, alignItems: "center", justifyContent: "center", gap: 2 },
+  search: { width: HEIGHT, height: HEIGHT },
+  middle: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

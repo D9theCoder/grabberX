@@ -1,22 +1,17 @@
 import { router } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import type { ComponentProps, ReactNode } from "react";
-import type { ImageSourcePropType } from "react-native";
 import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
 import { TabVisibility, useFloatingTabs, useTabsHidden } from "../../ui/tab-space";
 import { useColors } from "../../ui/theme";
 
-const TABS: Record<string, { label: string; icon: (color: string) => ReactNode; image: ImageSourcePropType }> = {
-  "(library)": {
-    label: "Library",
-    icon: (color) => <PhotosIcon color={color} />,
-    image: require("../../../assets/tabs/library.png"),
-  },
-  favorites: { label: "Favorites", icon: (color) => <StarIcon color={color} />, image: require("../../../assets/tabs/favorites.png") },
-  download: { label: "Download", icon: (color) => <DownloadCircleIcon color={color} />, image: require("../../../assets/tabs/download.png") },
-  history: { label: "History", icon: (color) => <ClockIcon color={color} />, image: require("../../../assets/tabs/history.png") },
+const TABS: Record<string, { label: string; icon: (color: string) => ReactNode }> = {
+  "(library)": { label: "Library", icon: (color) => <PhotosIcon color={color} /> },
+  favorites: { label: "Favorites", icon: (color) => <StarIcon color={color} /> },
+  download: { label: "Download", icon: (color) => <DownloadCircleIcon color={color} /> },
+  history: { label: "History", icon: (color) => <ClockIcon color={color} /> },
 };
 
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];

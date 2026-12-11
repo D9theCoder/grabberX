@@ -77,7 +77,8 @@ export default function LibraryScreen() {
     setAway(file.id);
     const rect = await windowRect(covers.current.get(left.folder) ?? null);
     if (rect) {
-      const flight = fly({ source: thumbOf(file, session, sync), from: left.rect, to: rect, radiusTo: shape.cover });
+      const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
+      const flight = fly({ source, from: left.rect, to: rect, radiusTo: shape.cover });
       await flight.landed;
       setAway(null);
       flight.end();

@@ -68,7 +68,7 @@ export function useGrid({
   /** Without it a pinch does nothing. */
   onColumns?: (columns: Columns) => void;
 }) {
-  const { session, sync } = useMedia();
+  const { session, sync, away } = useMedia();
   const { glass } = useLook();
   const size = tileSize(width, columns);
   const grid = useMemo(() => gridRows(view?.sections ?? [], columns), [view, columns]);
@@ -254,7 +254,7 @@ export function useGrid({
     // The copies fly over everything, so they are cut off where the tab bar covers the grid. Glass lets them show.
     const clip = { ...origin, height: origin.height - (glass ? 0 : latest.current.bottomInset) };
     const flights = moves.map((move) =>
-      fly({ source: thumbOf(now.view!.source.get(move.id)!, session, sync), from: move.from, to: move.to, clip, spring: "release" }),
+      fly({ source: thumbOf(now.view!.source.get(move.id)!, session, sync, away), from: move.from, to: move.to, clip, spring: "release" }),
     );
     await flights[0]!.landed;
     // A later change has its own tiles in the air and clears them itself.

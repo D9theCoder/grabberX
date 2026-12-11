@@ -29,7 +29,7 @@ export function SelectionBar({ note, onLayout, children }: { note: string | null
         pointerEvents="box-none"
       >
         {note ? (
-          <Glass radius={shape.field}>
+          <Glass surface radius={shape.field}>
             <Text style={[type.small, styles.floatingNote, { color: colors.ink }]}>{note}</Text>
           </Glass>
         ) : null}

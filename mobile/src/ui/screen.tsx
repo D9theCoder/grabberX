@@ -29,7 +29,7 @@ export function Screen({
   keyboard?: boolean;
   children: ReactNode;
 }) {
-  const { glass } = useLook();
+  const { glass, solid } = useLook();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabSpace();
@@ -47,7 +47,7 @@ export function Screen({
   return (
     <View style={styles.fill}>
       {/* What the glass over this screen shows. In both looks, so changing the look keeps the scroll position. */}
-      <Backdrop style={[styles.fill, { backgroundColor: colors.paper }]}>
+      <Backdrop active={glass && !solid} style={[styles.fill, { backgroundColor: colors.paper }]}>
         <View style={[styles.fill, { paddingTop: glass ? 0 : insets.top }]}>
           {glass ? null : header}
           {keyboard ? (
@@ -74,7 +74,7 @@ export function Screen({
       {glass && dock ? (
         <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-tabSpace} style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
           <View onLayout={dock.onLayout} style={{ paddingBottom: tabSpace }} pointerEvents="box-none">
-            <Glass radius={DOCK_RADIUS} style={styles.floatingDock}>
+            <Glass surface radius={DOCK_RADIUS} style={styles.floatingDock}>
               {dock.content}
             </Glass>
           </View>

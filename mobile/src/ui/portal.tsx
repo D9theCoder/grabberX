@@ -1,7 +1,6 @@
 import { createContext, use, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
-import { Backdrop } from "./glass";
 import { useColors } from "./theme";
 
 type Put = (key: string, node: ReactNode | null) => void;
@@ -10,7 +9,8 @@ const PortalContext = createContext<Put | null>(null);
 
 /**
  * Draws sheets, menus and flying pictures over every screen, tab bar included. Unlike a Modal they stay in the same
- * window, so glass can see the screen behind them and an animation can cross from one screen into another.
+ * window, so glass can see the backdrop of the screen under them and an animation can cross from one screen into
+ * another.
  */
 export function PortalHost({ children }: { children: ReactNode }) {
   const [nodes, setNodes] = useState<ReadonlyMap<string, ReactNode>>(new Map());
@@ -26,7 +26,7 @@ export function PortalHost({ children }: { children: ReactNode }) {
   const colors = useColors();
   return (
     <PortalContext value={put}>
-      <Backdrop style={[styles.fill, { backgroundColor: colors.paper }]}>{children}</Backdrop>
+      <View style={[styles.fill, { backgroundColor: colors.paper }]}>{children}</View>
       {[...nodes].map(([key, node]) => (
         <View key={key} style={StyleSheet.absoluteFill} pointerEvents="box-none">
           {node}

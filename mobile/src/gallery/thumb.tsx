@@ -1,9 +1,9 @@
 import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { OfflineIndexFile } from "@/lib/offline";
-import { thumbSource } from "../core/api";
+import { thumbSources } from "../core/api";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";
 import { useMedia } from "../state/library-context";
@@ -11,21 +11,37 @@ import { PlayIcon } from "../ui/icons";
 import { Text } from "../ui/text";
 import { useColors } from "../ui/theme";
 
-/** The file's 320 px thumbnail: the one saved for offline use, else the PC's. */
-export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null): ImageSource {
-  const saved = sync?.thumbUri(file) ?? null;
-  return saved ? { uri: saved } : thumbSource(session, file);
+// How far down the list a file's thumbnail was found, so a recycled tile and a flying picture go straight there.
+const found = new Map<string, { step: number; connection: unknown }>();
+
+const keyOf = (file: OfflineIndexFile, away: boolean) => `${file.id}|${file.v}|${away}`;
+
+/** The thumbnail a tile of this file is showing. */
+export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
+  const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away);
+  return sources[Math.min(found.get(keyOf(file, away))?.step ?? 0, sources.length - 1)]!;
 }
 
 /** Fills its parent with the file's thumbnail. */
 export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const { session, connection, sync, away } = useMedia();
   const colors = useColors();
-  const attempt = `${file.id}|${file.v}|${connection}`;
-  const [failed, setFailed] = useState("");
+  const key = keyOf(file, away);
+  const attempt = `${key}|${connection}`;
+  const [failure, setFailure] = useState({ attempt: "", step: 0 });
+  const earlier = found.get(key);
+  const step = failure.attempt === attempt ? failure.step : earlier?.connection === connection ? earlier.step : 0;
+  const saved = sync?.thumbUri(file) ?? null;
+  // Online, a copy that arrives matters only once the PC's thumbnail has failed.
+  const usable = away || step > 0 ? saved : null;
+  // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
+  const source = useMemo(
+    () => (session ? thumbSources(session, file, usable, away)[step] : undefined),
+    [session, file.id, file.v, usable, away, step],
+  );
 
   if (!session) return null;
-  if (failed === attempt) {
+  if (!source) {
     return (
       <View style={styles.missing}>
         {file.kind === "video" ? <PlayIcon color={colors.ink2} size={20} /> : null}
@@ -37,12 +53,16 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   }
   return (
     <Image
-      source={thumbOf(file, session, sync)}
+      source={source}
       recyclingKey={attempt}
       cachePolicy="memory-disk"
       contentFit="cover"
       transition={0}
-      onError={() => setFailed(attempt)}
+      onError={() => {
+        const next = step + 1;
+        if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });
+        setFailure({ attempt, step: next });
+      }}
       style={StyleSheet.absoluteFill}
     />
   );

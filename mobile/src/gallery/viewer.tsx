@@ -78,6 +78,7 @@ export function Viewer({
   const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs } = useLibrary();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { glass, solid } = useLook();
   const [size, setSize] = useState({ width: window.width, height: window.height });
   const [index, setIndex] = useState(startIndex);
   const [bars, setBars] = useState(true);
@@ -224,7 +225,7 @@ export function Viewer({
     if (known) return known;
     if (!session) return null;
     try {
-      const image = await Image.loadAsync(thumbOf(data, session, sync));
+      const image = await Image.loadAsync(thumbOf(data, session, sync, away));
       return image.height > 0 ? image.width / image.height : null;
     } catch {
       return null;
@@ -241,7 +242,7 @@ export function Viewer({
       return;
     }
     setAway(found.key);
-    const flight = fly({ source: thumbOf(data, session, sync), from: found.rect, to: containRect(box, aspect), spring: "hero" });
+    const flight = fly({ source: thumbOf(data, session, sync, away), from: found.rect, to: containRect(box, aspect), spring: "hero" });
     await flight.landed;
     if (leaving.current) {
       flight.end(false);
@@ -279,7 +280,7 @@ export function Viewer({
     shown.value = shown.value * (1 - motion.pulled.value * 0.9);
     motion.pulled.value = 0;
     setAway(found.key);
-    const flight = fly({ source: thumbOf(data, session, sync), from, to: found.rect, spring: "hero" });
+    const flight = fly({ source: thumbOf(data, session, sync, away), from, to: found.rect, spring: "hero" });
     setPhase("closing");
     shown.value = withTiming(0, BASE);
     await flight.landed;
@@ -350,7 +351,8 @@ export function Viewer({
 
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill} pointerEvents={phase === "closing" ? "none" : "auto"}>
-      <Backdrop style={StyleSheet.absoluteFill}>
+      {/* What the viewer's glass shows, so it never looks through to the grid underneath. */}
+      <Backdrop active={glass && !solid} style={StyleSheet.absoluteFill}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }, backdrop]} />
       </Backdrop>
       <View style={styles.fill}>
@@ -405,7 +407,7 @@ export function Viewer({
                         session={session}
                         file={entry}
                         data={source}
-                        thumb={thumbOf(source, session, sync)}
+                        thumb={thumbOf(source, session, sync, away)}
                         connection={connection}
                         away={away}
                         copy={sync?.copyUri(source) ?? null}

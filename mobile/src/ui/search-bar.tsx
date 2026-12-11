@@ -30,7 +30,7 @@ export function SearchBar({ value, onChange, onClose }: { value: string; onChang
             <PhotosIcon color={colors.ink} />
           </Pressable>
         </Glass>
-        <Glass radius={SIZE / 2} style={styles.field}>
+        <Glass surface radius={SIZE / 2} style={styles.field}>
           <SearchIcon color={colors.ink2} size={20} />
           <TextInput
             ref={input}

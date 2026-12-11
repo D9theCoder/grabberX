@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -62,10 +62,13 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
     <>
       {open ? <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
       <Animated.View style={[styles.panel, position, { transformOrigin: origin }, growing]} pointerEvents={open ? "auto" : "none"}>
-        <Glass radius={POPOVER_RADIUS} style={styles.clip}>
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={styles.content}>
-            {children}
-          </ScrollView>
+        <Glass surface radius={POPOVER_RADIUS}>
+          {/* Clips what scrolls, not the glass's shadow. */}
+          <View style={styles.clip}>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={styles.content}>
+              {children}
+            </ScrollView>
+          </View>
         </Glass>
       </Animated.View>
     </>
@@ -74,6 +77,6 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
 
 const styles = StyleSheet.create({
   panel: { position: "absolute", width: WIDTH },
-  clip: { overflow: "hidden" },
+  clip: { borderRadius: POPOVER_RADIUS, overflow: "hidden" },
   content: { paddingVertical: 8 },
 });

@@ -273,15 +273,43 @@ export function logout(session: Session, fetchImpl: Fetch = fetch): Promise<void
 
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 
-export function thumbSource(session: Session, file: FileRef): MediaSource {
+/** The 480 px thumbnail the PC's grid and the web phone pages show. A video the PC has no poster of yet is a 404. */
+export function onlineThumbSource(session: Session, file: FileRef): MediaSource {
+  const path = mediaPath(file, { thumb: "480" });
+  return { uri: `${session.baseUrl}${path}`, headers: authHeaders(session), cacheKey: `thumb480:${path}` };
+}
+
+/** The 320 px thumbnail kept for offline use. The PC makes a video's poster when asked. */
+export function offlineThumbSource(session: Session, file: FileRef): MediaSource {
   const path = offlineThumbUrl(file.account, file.folder, file.filename, file.v);
   return { uri: `${session.baseUrl}${path}`, headers: authHeaders(session), cacheKey: `thumb:${path}` };
 }
 
 export function originalSource(session: Session, file: FileRef): MediaSource {
-  const query = new URLSearchParams({ account: file.account, path: offlineRelPath(file.folder, file.filename), v: file.v });
-  const path = `/api/media?${query.toString()}`;
+  const path = mediaPath(file);
   return { uri: `${session.baseUrl}${path}`, headers: authHeaders(session), cacheKey: `file:${path}` };
+}
+
+/**
+ * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
+ * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, and the PC's URL
+ * still finds what the image cache kept from when it was there.
+ */
+export function thumbSources(
+  session: Session,
+  file: FileRef & Pick<OfflineIndexFile, "kind">,
+  saved: string | null,
+  away: boolean,
+): (MediaSource | { uri: string })[] {
+  const kept = saved ? [{ uri: saved }] : [];
+  const sharp = onlineThumbSource(session, file);
+  if (away) return [...kept, sharp, offlineThumbSource(session, file)];
+  return [sharp, ...kept, file.kind === "video" ? offlineThumbSource(session, file) : originalSource(session, file)];
+}
+
+function mediaPath(file: FileRef, extra: Record<string, string> = {}): string {
+  const query = new URLSearchParams({ account: file.account, path: offlineRelPath(file.folder, file.filename), ...extra, v: file.v });
+  return `/api/media?${query.toString()}`;
 }
 
 export function copySource(session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">): MediaSource {
