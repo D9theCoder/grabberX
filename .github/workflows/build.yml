@@ -111,11 +111,11 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
   # Adds the phone app to the release made above, where Obtainium finds it (ADR-22). A separate job, so a failed
-  # Android build never holds back the desktop installer.
+  # Android build never holds back the desktop installer. Runs on Linux with npm + Gradle caching for fast builds.
   android:
     needs: windows
     if: needs.windows.outputs.release_tag != ''
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -127,29 +127,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Build the APK
-        run: npm run apk
         working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          NODE_ENV=production npx expo prebuild --platform android --clean --no-install
+          chmod +x android/gradlew
+          NODE_ENV=production ./android/gradlew -p android assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            --parallel --build-cache --no-daemon --console=plain
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/grabberX.apk
 
       # Android refuses an update signed with another key, and the template that supplies this one comes from npm.
       - name: Check the signing key
-        shell: pwsh
+        shell: bash
         run: |
-          $apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools\*\apksigner.bat" | Sort-Object { [version]$_.Directory.Name } | Select-Object -Last 1
-          $certs = & $apksigner.FullName verify --print-certs mobile\dist\grabberX.apk | Out-String
-          Write-Host $certs
-          if ($certs -notmatch 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c') {
-            throw "The APK is signed with a different key, so phones could not install it as an update."
-          }
+          set -euo pipefail
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          certs="$("$apksigner" verify --print-certs mobile/dist/grabberX.apk)"
+          echo "$certs"
+          if [[ "$certs" != *"fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"* ]]; then
+            echo "The APK is signed with a different key, so phones could not install it as an update." >&2
+            exit 1
+          fi
 
       - name: Add the APK to the release
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.windows.outputs.release_tag }}" mobile\dist\grabberX.apk --clobber
+        run: gh release upload "${{ needs.windows.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
