@@ -28,6 +28,9 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   var touchY = 0f
 
   private var backdrop: GlassBackdropView? = null
+  private var searchedAt = -1
+  /** The backdrop changed while this glass couldn't be seen. */
+  private var stale = false
   private var offsetX = 0
   private var offsetY = 0
   private val here = IntArray(2)
@@ -120,9 +123,22 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     next?.watch(this)
   }
 
+  fun backdropChanged() {
+    if (!isShown || alpha == 0f) stale = true else invalidate()
+  }
+
   private fun followBackdrop() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0 || height == 0 || !isShown) return
-    val found = GlassRegistry.behind(this)
+    if (stale && alpha != 0f) {
+      stale = false
+      invalidate()
+    }
+    // Searching walks the view tree, too much for every frame of a scroll while the last answer still holds.
+    var found = backdrop
+    if (found == null || !found.isShown || !found.active || searchedAt != GlassRegistry.version) {
+      searchedAt = GlassRegistry.version
+      found = GlassRegistry.behind(this)
+    }
     var x = 0
     var y = 0
     if (found != null) {

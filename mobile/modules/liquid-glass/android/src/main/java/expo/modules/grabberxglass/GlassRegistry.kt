@@ -16,12 +16,18 @@ internal object GlassRegistry {
   private val surfaceAt = IntArray(2)
   private val backdropAt = IntArray(2)
 
+  /** Goes up whenever a backdrop comes, goes or is switched, which is when glass has to search again. */
+  var version = 0
+    private set
+
   fun add(backdrop: GlassBackdropView) {
     backdrops.add(backdrop)
+    version++
   }
 
   fun remove(backdrop: GlassBackdropView) {
     backdrops.remove(backdrop)
+    version++
   }
 
   /**

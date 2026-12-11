@@ -13,6 +13,8 @@ export const SPRING = {
   sheet: { ...springPhysics(SPRINGS.sheet), reduceMotion: ReduceMotion.System },
   release: { ...springPhysics(SPRINGS.release), reduceMotion: ReduceMotion.System },
   menu: { ...springPhysics(SPRINGS.menu), reduceMotion: ReduceMotion.System },
+  /** The floating tab bar, which answers a scroll and so must settle without a bounce. */
+  bar: { ...springPhysics({ damping: 1, response: 0.3 }), overshootClamping: true, reduceMotion: ReduceMotion.System },
 };
 
 export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);

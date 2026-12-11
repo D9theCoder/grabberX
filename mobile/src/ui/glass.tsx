@@ -22,17 +22,48 @@ const MAX_GROW = 6;
 const SWELL_X = { stiffness: 17 * 17, damping: 2 * 0.42 * 17, reduceMotion: ReduceMotion.System };
 const SWELL_Y = { stiffness: 12 * 12, damping: 2 * 0.34 * 12, reduceMotion: ReduceMotion.System };
 
+type GlassProps = ViewProps & {
+  radius: number;
+  clear?: boolean;
+  surface?: boolean;
+  control?: boolean;
+  shadow?: boolean;
+  /** A colour of this piece's own, over the one in Settings. `strength` is from 0 to 1. */
+  tint?: { color: string; strength: number };
+};
+
 /**
  * The material of the floating controls in Liquid Glass: it blurs, tints and bends what is behind it, as set in
  * Settings → Glass. `clear` is for glass over photos and video, `surface` for glass that holds content, `control`
  * for glass that is pressed. With the phone's high contrast text on, it is solid.
  */
-export function Glass({
+export function Glass({ control, ...props }: GlassProps) {
+  const { solid } = useLook();
+  if (solid || !GlassSurfaceView) return <SolidGlass {...props} />;
+  return control ? <PressedGlass {...props} /> : <StillGlass {...props} />;
+}
+
+function SolidGlass({ radius, clear, surface: _surface, shadow: _shadow, tint: _tint, style, ...props }: GlassProps) {
+  const dark = useColorScheme() === "dark";
+  return <View {...props} style={[{ borderRadius: radius, backgroundColor: clear ? "#1c1c1e" : dark ? "#2c2c2e" : "#ffffff" }, style]} />;
+}
+
+/** Glass that is only looked at, without what answering a finger takes. */
+function StillGlass({ radius, clear, surface, shadow, tint, style, children, ...props }: GlassProps) {
+  return (
+    <View {...props} style={[{ borderRadius: radius }, style]}>
+      <Pane radius={radius} clear={clear} surface={surface} shadow={shadow} tint={tint} />
+      {children}
+    </View>
+  );
+}
+
+/** Glass that is pressed: it lights up where the finger is and swells, as Settings → Glass says. */
+function PressedGlass({
   radius,
   clear,
   surface,
-  control,
-  shadow = true,
+  shadow,
   tint,
   style,
   children,
@@ -41,23 +72,12 @@ export function Glass({
   onTouchEnd,
   onTouchCancel,
   ...props
-}: ViewProps & {
-  radius: number;
-  clear?: boolean;
-  surface?: boolean;
-  control?: boolean;
-  shadow?: boolean;
-  /** A colour of this piece's own, over the one in Settings. `strength` is from 0 to 1. */
-  tint?: { color: string; strength: number };
-}) {
-  const { solid } = useLook();
-  const settings = useGlassSettings();
-  const dark = useColorScheme() === "dark";
-  const [touch, setTouch] = useState({ pressed: false, x: 0, y: 0 });
+}: GlassProps) {
+  const { stretch: stretches, pointerLight: lights } = useGlassSettings();
+  const [touch, setTouch] = useState(UNTOUCHED);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const swellX = useSharedValue(0);
   const swellY = useSharedValue(0);
-  const stretches = Boolean(control) && settings.stretch;
   const swelling = useAnimatedStyle(() => {
     if (!stretches) return {};
     const { width, height } = size;
@@ -68,25 +88,6 @@ export function Glass({
       ],
     };
   }, [stretches, size]);
-
-  if (solid || !GlassSurfaceView) {
-    return (
-      <View
-        {...props}
-        onLayout={onLayout}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={onTouchCancel}
-        style={[{ borderRadius: radius, backgroundColor: clear ? "#1c1c1e" : dark ? "#2c2c2e" : "#ffffff" }, style]}
-      >
-        {children}
-      </View>
-    );
-  }
-
-  const { tint: chosen, ...material } = glassMaterial(settings, clear ? "media" : surface ? "surface" : "control");
-  const color = tint?.color ?? chosen;
-  const lights = Boolean(control) && settings.pointerLight;
 
   const press = (pressed: boolean, event: GestureResponderEvent) => {
     if (!lights && !stretches) return;
@@ -121,20 +122,42 @@ export function Glass({
       }}
       style={[{ borderRadius: radius }, style, swelling]}
     >
-      <GlassSurfaceView
-        {...material}
-        style={StyleSheet.absoluteFill}
-        cornerRadius={radius}
-        dark={Boolean(clear) || dark}
-        tintColor={color ? (processColor(color) as number) : null}
-        tintStrength={tint?.strength ?? 1}
-        shadow={shadow}
-        interactive={lights}
-        pressed={touch.pressed}
-        touchX={touch.x}
-        touchY={touch.y}
-      />
+      <Pane radius={radius} clear={clear} surface={surface} shadow={shadow} tint={tint} interactive={lights} touch={touch} />
       {children}
     </Animated.View>
+  );
+}
+
+const UNTOUCHED = { pressed: false, x: 0, y: 0 };
+
+/** The native glass itself, which lies behind what is drawn on it. */
+function Pane({
+  radius,
+  clear,
+  surface,
+  shadow = true,
+  tint,
+  interactive = false,
+  touch = UNTOUCHED,
+}: Pick<GlassProps, "radius" | "clear" | "surface" | "shadow" | "tint"> & { interactive?: boolean; touch?: typeof UNTOUCHED }) {
+  const settings = useGlassSettings();
+  const dark = useColorScheme() === "dark";
+  if (!GlassSurfaceView) return null;
+  const { tint: chosen, ...material } = glassMaterial(settings, clear ? "media" : surface ? "surface" : "control");
+  const color = tint?.color ?? chosen;
+  return (
+    <GlassSurfaceView
+      {...material}
+      style={StyleSheet.absoluteFill}
+      cornerRadius={radius}
+      dark={Boolean(clear) || dark}
+      tintColor={color ? (processColor(color) as number) : null}
+      tintStrength={tint?.strength ?? 1}
+      shadow={shadow}
+      interactive={interactive}
+      pressed={touch.pressed}
+      touchX={touch.x}
+      touchY={touch.y}
+    />
   );
 }

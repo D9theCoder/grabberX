@@ -23,6 +23,7 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
     set(value) {
       if (field == value) return
       field = value
+      // Adding and removing both count as a change, so glass looks again whichever way this went.
       if (value && isAttachedToWindow) GlassRegistry.add(this) else GlassRegistry.remove(this)
       if (!value) node = null
       redrawWatchers()
@@ -90,6 +91,6 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
   }
 
   private fun redrawWatchers() {
-    for (surface in watchers) surface.invalidate()
+    for (surface in watchers) surface.backdropChanged()
   }
 }

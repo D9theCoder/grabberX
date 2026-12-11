@@ -1,6 +1,7 @@
+import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -80,18 +81,20 @@ export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
 }
 
 const HEIGHT = bars.floatingTabs;
-/** Between the capsule and the lens on the current tab. */
+/** Between the capsule and the pill on the current tab. */
 const INSET = 4;
+const SHEEN = ["rgba(255,255,255,0.14)", "rgba(255,255,255,0)"] as const;
 
 /**
- * Liquid Glass: a floating capsule with a lens that slides to the current tab, and Search in a circle of its own.
- * Shrunk, the capsule keeps only the current tab; a tap brings the others back.
+ * Liquid Glass: a floating capsule with a tinted pill that slides to the current tab, and Search in a circle of its
+ * own. Shrunk, the capsule keeps only the current tab; a tap brings the others back.
  */
 function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const { solid } = useLook();
+  const dark = useColorScheme() === "dark";
   const settings = useGlassSettings();
   const selected = settings.tabColor ?? colors.accent;
 
@@ -109,10 +112,10 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const at = useSharedValue(shown);
   const lit = useSharedValue(current >= 0 ? 1 : 0);
   useEffect(() => {
-    mini.value = withSpring(shrunk ? 1 : 0, SPRING.sheet);
+    mini.value = withSpring(shrunk ? 1 : 0, SPRING.bar);
   }, [shrunk, mini]);
   useEffect(() => {
-    at.value = withSpring(shown, SPRING.release);
+    at.value = withSpring(shown, SPRING.bar);
   }, [shown, at]);
   useEffect(() => {
     lit.value = withTiming(current >= 0 ? 1 : 0, FAST);
@@ -120,7 +123,8 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
 
   const capsule = useAnimatedStyle(() => ({ width: full - (full - slot - 2 * INSET) * mini.value }), [full, slot]);
   const strip = useAnimatedStyle(() => ({ transform: [{ translateX: -at.value * slot * mini.value }] }), [slot]);
-  const lens = useAnimatedStyle(() => ({ opacity: lit.value, transform: [{ translateX: at.value * slot }] }), [slot]);
+  // Shrunk, the capsule is the current tab, and a pill inside it would draw a second ring.
+  const pill = useAnimatedStyle(() => ({ opacity: lit.value * (1 - mini.value), transform: [{ translateX: at.value * slot }] }), [slot]);
 
   return (
     <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
@@ -128,13 +132,10 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
         <Glass control radius={HEIGHT / 2} style={styles.fill}>
           <View style={styles.window}>
             <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
-              <Animated.View style={[styles.lens, { width: slot }, lens]} pointerEvents="none">
-                <Glass
-                  radius={(HEIGHT - 2 * INSET) / 2}
-                  shadow={false}
-                  tint={{ color: colors.ink, strength: 0.12 }}
-                  style={[StyleSheet.absoluteFill, solid && { backgroundColor: colors.fill }]}
-                />
+              <Animated.View style={[styles.pill, { width: slot }, pill]} pointerEvents="none">
+                <View style={[styles.well, { backgroundColor: solid ? colors.fill : dark ? "rgba(255,255,255,0.13)" : "rgba(0,0,0,0.07)" }]}>
+                  {solid ? null : <LinearGradient colors={SHEEN} style={StyleSheet.absoluteFill} />}
+                </View>
               </Animated.View>
               {tabs.map((tab, index) => {
                 const color = tab.current ? selected : colors.ink;
@@ -200,7 +201,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   window: { flex: 1, margin: INSET, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
   strip: { flex: 1, flexDirection: "row" },
-  lens: { position: "absolute", top: 0, bottom: 0, left: 0 },
+  pill: { position: "absolute", top: 0, bottom: 0, left: 0 },
+  well: { flex: 1, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
   item: { height: HEIGHT - 2 * INSET, alignItems: "center", justifyContent: "center", gap: 2 },
   search: { width: HEIGHT, height: HEIGHT },
   middle: { flex: 1, alignItems: "center", justifyContent: "center" },

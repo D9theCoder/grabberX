@@ -27,20 +27,39 @@ export function titleCase(text: string): string {
 }
 
 export interface TabScroll {
-  /** Where the list was when the direction was last judged. */
+  /** The furthest the list got the way that agrees with the bar. Travel back the other way is measured from here. */
   y: number;
   small: boolean;
 }
 
-const NEAR_TOP = 24;
-const TRAVEL = 12;
+export interface ScrollPosition {
+  y: number;
+  contentHeight?: number;
+  layoutHeight?: number;
+}
 
-/** The tab bar shrinks on the way down and comes back on the way up. A jitter of a few points changes nothing. */
-export function tabScroll(last: TabScroll, y: number): TabScroll {
+const NEAR_TOP = 32;
+const DOWN_TRAVEL = 48;
+const UP_TRAVEL = 32;
+/** A list that scrolls no further than this has nothing to make room for. */
+const SHORT = 120;
+const NEAR_BOTTOM = 24;
+
+/** The tab bar shrinks on the way down and comes back on the way up, once the finger clearly means it. */
+export function tabScroll(last: TabScroll, { y, contentHeight = 0, layoutHeight = 0 }: ScrollPosition): TabScroll {
   if (y <= NEAR_TOP) return { y, small: false };
-  if (y - last.y > TRAVEL) return { y, small: true };
-  if (last.y - y > TRAVEL) return { y, small: false };
-  return last;
+  if (contentHeight > 0 && layoutHeight > 0) {
+    if (contentHeight <= layoutHeight + SHORT) return { y, small: false };
+    // A bounce off the end goes down and straight back up, which says nothing about where the reader is going.
+    const end = contentHeight - layoutHeight - NEAR_BOTTOM;
+    if (y >= end) return { y: end, small: last.small };
+  }
+  if (last.small) {
+    if (last.y - y >= UP_TRAVEL) return { y, small: false };
+    return y > last.y ? { y, small: true } : last;
+  }
+  if (y - last.y >= DOWN_TRAVEL) return { y, small: true };
+  return y < last.y ? { y, small: false } : last;
 }
 
 export interface Rect {

@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -41,7 +41,7 @@ let ids = 0;
 
 function publish(next: readonly Flying[]) {
   flights = next;
-  notify();
+  for (const listener of listeners) listener();
 }
 
 const subscribe = (listener: () => void) => {
@@ -55,26 +55,43 @@ const remove = (id: number) => publish(flights.filter((flight) => flight.id !== 
 const NONE: ReadonlySet<string> = new Set();
 let away: string | null = null;
 let moving = NONE;
+// By picture, so taking one away doesn't wake every tile on screen.
+const watching = new Map<string, Set<() => void>>();
 
-const notify = () => {
-  for (const listener of listeners) listener();
+const tell = (key: string) => {
+  for (const listener of watching.get(key) ?? []) listener();
 };
 
 /** The one picture the viewer or an album transition has taken. */
 export function setAway(key: string | null) {
   if (away === key) return;
+  const before = away;
   away = key;
-  notify();
+  if (before !== null) tell(before);
+  if (key !== null) tell(key);
 }
 
 /** The tiles a grid is moving to new places. */
 export function setMoving(keys: ReadonlySet<string> | null) {
+  const before = moving;
   moving = keys ?? NONE;
-  notify();
+  for (const key of before) if (!moving.has(key)) tell(key);
+  for (const key of moving) if (!before.has(key)) tell(key);
 }
 
 export function useAway(key: string): boolean {
-  return useSyncExternalStore(subscribe, () => away === key || moving.has(key));
+  const watch = useCallback(
+    (listener: () => void) => {
+      const own = watching.get(key) ?? new Set<() => void>();
+      watching.set(key, own.add(listener));
+      return () => {
+        own.delete(listener);
+        if (own.size === 0) watching.delete(key);
+      };
+    },
+    [key],
+  );
+  return useSyncExternalStore(watch, () => away === key || moving.has(key));
 }
 
 /**
