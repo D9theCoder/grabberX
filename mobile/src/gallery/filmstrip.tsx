@@ -1,8 +1,7 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
-import Animated, { Easing, LinearTransition } from "react-native-reanimated";
-import type { ViewerFile } from "@/components/gallery/sections";
+import type { OfflineIndexFile } from "@/lib/offline";
 import type { AccountView } from "../core/library";
 import { ON_STAGE } from "../ui/theme";
 import { Thumb } from "./thumb";
@@ -15,8 +14,6 @@ const GROW = 14;
 const ASIDE = 6;
 const SETTLE_MS = 140;
 export const FILMSTRIP_HEIGHT = HEIGHT + 16;
-
-const resize = LinearTransition.duration(150).easing(Easing.out(Easing.ease));
 
 /**
  * The files around the current one, with the current one in the middle. Scrolling it by hand walks through the
@@ -41,6 +38,13 @@ export const Filmstrip = memo(function Filmstrip({
   const current = useRef(index);
   const [middle, setMiddle] = useState(index);
   const centreOf = (position: number) => position * STRIDE + FRAME / 2;
+  // Frames are memoized, so a new index redraws only the ones that moved.
+  const latestPick = useRef(onPick);
+  latestPick.current = onPick;
+  const press = useCallback((position: number) => {
+    byHand.current = false;
+    latestPick.current(position);
+  }, []);
 
   useEffect(() => {
     const previous = current.current;
@@ -70,9 +74,8 @@ export const Filmstrip = memo(function Filmstrip({
     }, SETTLE_MS);
   }
 
-  const reach = Math.ceil((width * 1.5) / STRIDE);
+  const reach = Math.ceil((width * 0.8) / STRIDE);
   const from = Math.max(0, middle - reach);
-  const frames: ViewerFile[] = view.files.slice(from, middle + reach + 1);
 
   return (
     <ScrollView
@@ -107,37 +110,51 @@ export const Filmstrip = memo(function Filmstrip({
       onMomentumScrollEnd={settleSoon}
     >
       <View style={{ height: HEIGHT, width: view.files.length * STRIDE - 2 + width }}>
-        {frames.map((file, offset) => {
+        {view.files.slice(from, middle + reach + 1).map((file, offset) => {
           const position = from + offset;
           const chosen = position === index;
           const shift = chosen ? -GROW / 2 : Math.sign(position - index) * (GROW / 2 + ASIDE);
           return (
-            <Animated.View
+            <Frame
               key={file.id}
-              layout={resize}
-              style={[
-                styles.frame,
-                { left: width / 2 + position * STRIDE + shift, width: FRAME + (chosen ? GROW : 0) },
-                chosen ? styles.chosen : styles.other,
-              ]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`File ${position + 1}`}
-                accessibilityState={{ selected: chosen }}
-                style={StyleSheet.absoluteFill}
-                onPress={() => {
-                  byHand.current = false;
-                  onPick(position);
-                }}
-              >
-                <Thumb file={view.source.get(file.id)!} />
-              </Pressable>
-            </Animated.View>
+              file={view.source.get(file.id)!}
+              position={position}
+              left={width / 2 + position * STRIDE + shift}
+              chosen={chosen}
+              onPress={press}
+            />
           );
         })}
       </View>
     </ScrollView>
+  );
+});
+
+const Frame = memo(function Frame({
+  file,
+  position,
+  left,
+  chosen,
+  onPress,
+}: {
+  file: OfflineIndexFile;
+  position: number;
+  left: number;
+  chosen: boolean;
+  onPress: (position: number) => void;
+}) {
+  return (
+    <View style={[styles.frame, { left, width: FRAME + (chosen ? GROW : 0) }, chosen ? styles.chosen : styles.other]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`File ${position + 1}`}
+        accessibilityState={{ selected: chosen }}
+        style={StyleSheet.absoluteFill}
+        onPress={() => onPress(position)}
+      >
+        <Thumb file={file} />
+      </Pressable>
+    </View>
   );
 });
 

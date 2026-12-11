@@ -11,7 +11,8 @@ import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { rubberBand } from "@/lib/motion-core";
 import { SPRING } from "../ui/motion";
-import { clampPan, doubleTapTarget, MAX_SCALE, pageAfterSwipe, zoomAround } from "./zoom";
+import { clampPan, doubleTapTarget, MAX_SCALE, pageAfterSwipe, pinchStep } from "./zoom";
+import type { Fingers } from "./zoom";
 
 const DOUBLE_TAP_SCALE = 2.5;
 // The numbers of the PC's phone viewer (`src/components/mobile/phone/viewer.tsx`).
@@ -43,7 +44,10 @@ export interface ViewerMotion {
   restore: () => void;
 }
 
-/** Everything the finger moves, computed on the UI thread; React only hears about a new page, a tap or a gesture. */
+/**
+ * Everything the finger moves, computed on the UI thread. React hears nothing while a finger is moving the
+ * picture: only about a new page, a tap, a finished swipe, or a zoom that has come to rest.
+ */
 export function useViewerGestures({
   count,
   startIndex,
@@ -55,6 +59,7 @@ export function useViewerGestures({
   onSkip,
   onDismiss,
   onSwipeUp,
+  onZoomSettled,
 }: {
   count: number;
   startIndex: number;
@@ -68,6 +73,8 @@ export function useViewerGestures({
   onSkip: (direction: -1 | 1) => void;
   onDismiss: () => void;
   onSwipeUp: () => void;
+  /** A pinch or double tap has come to rest at this scale. */
+  onZoomSettled: (scale: number) => void;
 }): ViewerMotion {
   const pager = useSharedValue(startIndex);
   const active = useSharedValue(startIndex);
@@ -80,6 +87,8 @@ export function useViewerGestures({
   const mode = useSharedValue<Mode>("idle");
   const pagerStart = useSharedValue(startIndex);
   const pinching = useSharedValue(false);
+  // Where the pinch's fingers were a frame ago.
+  const fingers = useSharedValue<Fingers>({ x: 0, y: 0, count: 0 });
   // Where the finger went down.
   const downX = useSharedValue(0);
   const downY = useSharedValue(0);
@@ -122,6 +131,8 @@ export function useViewerGestures({
     onUpdate: (event) => {
       if (mode.value === "zoom") {
         if (pinching.value) {
+          // With two fingers down the pinch moves the picture; adding the pan's movement would move it twice.
+          if (event.numberOfPointers >= 2) return;
           x.value += event.changeX;
           y.value += event.changeY;
         } else {
@@ -167,9 +178,20 @@ export function useViewerGestures({
     },
   });
 
+  const zoomTo = (next: { x: number; y: number; scale: number }, spring: typeof SPRING.zoom) => {
+    "worklet";
+    scale.value = withSpring(next.scale, spring, (done) => {
+      "worklet";
+      if (done) scheduleOnRN(onZoomSettled, next.scale);
+    });
+    x.value = withSpring(next.x, spring);
+    y.value = withSpring(next.y, spring);
+  };
+
   const pinch = usePinchGesture({
-    onActivate: () => {
+    onActivate: (event) => {
       pinching.value = true;
+      fingers.value = { x: event.focalX - width / 2, y: event.focalY - height / 2, count: event.numberOfPointers };
       // The first finger may have started a swipe before the second one landed: the pinch takes over.
       if (mode.value === "page") pager.value = withSpring(active.value, SETTLE);
       else if (mode.value === "dismiss" || mode.value === "up") settleBack();
@@ -177,12 +199,9 @@ export function useViewerGestures({
     },
     onUpdate: (event) => {
       if (video) return;
-      const next = zoomAround(
-        { x: x.value, y: y.value, scale: scale.value },
-        Math.min(MAX_SCALE * 1.25, Math.max(0.7, scale.value * event.scaleChange)),
-        event.focalX - width / 2,
-        event.focalY - height / 2,
-      );
+      const now = { x: event.focalX - width / 2, y: event.focalY - height / 2, count: event.numberOfPointers };
+      const next = pinchStep({ x: x.value, y: y.value, scale: scale.value }, event.scaleChange, fingers.value, now);
+      fingers.value = now;
       x.value = next.x;
       y.value = next.y;
       scale.value = next.scale;
@@ -190,10 +209,8 @@ export function useViewerGestures({
     onDeactivate: () => {
       pinching.value = false;
       const settled = Math.min(MAX_SCALE, Math.max(1, scale.value));
-      const next = clampPan(x.value, y.value, settled, aspect, width, height);
-      scale.value = withSpring(settled, SPRING.release);
-      x.value = withSpring(next.x, SPRING.release);
-      y.value = withSpring(next.y, SPRING.release);
+      const kept = clampPan(x.value, y.value, settled, aspect, width, height);
+      zoomTo({ ...kept, scale: settled }, SPRING.release);
     },
   });
 
@@ -207,13 +224,12 @@ export function useViewerGestures({
         else if (event.x > (width * 2) / 3) scheduleOnRN(onSkip, 1);
         return;
       }
-      const next =
+      zoomTo(
         scale.value > 1.01
           ? { x: 0, y: 0, scale: 1 }
-          : doubleTapTarget(DOUBLE_TAP_SCALE, event.x - width / 2, event.y - height / 2, aspect, width, height);
-      scale.value = withSpring(next.scale, SPRING.zoom);
-      x.value = withSpring(next.x, SPRING.zoom);
-      y.value = withSpring(next.y, SPRING.zoom);
+          : doubleTapTarget(DOUBLE_TAP_SCALE, event.x - width / 2, event.y - height / 2, aspect, width, height),
+        SPRING.zoom,
+      );
     },
   });
 

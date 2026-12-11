@@ -30,6 +30,9 @@ export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<V
   );
 }
 
+/** The top border, the seek row and the buttons with their padding, so the viewer can keep their place. */
+export const VIDEO_CONTROLS_HEIGHT = StyleSheet.hairlineWidth + 8 + 28 + TOUCH + 4;
+
 export function VideoControls({
   player,
   duration,

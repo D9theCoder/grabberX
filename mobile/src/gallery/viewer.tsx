@@ -7,15 +7,14 @@ import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
 import { setStatusBarStyle } from "expo-status-bar";
 import { useVideoPlayer } from "expo-video";
-import type { VideoView } from "expo-video";
+import type { VideoPlayer, VideoView } from "expo-video";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@/components/gallery/video-player";
 import { containRect } from "@/lib/motion-core";
@@ -26,7 +25,8 @@ import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
 import { rememberAnchor } from "../ui/anchor";
-import { fly, setAway, windowRect } from "../ui/flight";
+import { fly, holdAway } from "../ui/flight";
+import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
@@ -41,19 +41,30 @@ import { thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
 import type { ViewerMotion } from "./use-viewer-gestures";
-import { SkipFlash, VideoControls, VideoSurface } from "./video";
+import { SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
 import { viewerTitle, ViewerDetails } from "./viewer-info";
 
 /** The black between two pages while swiping. */
 const PAGE_GAP = 16;
 const BARS = { duration: 200, easing: EASE_OUT };
+/** Zoomed past this, the screen-sized picture starts to look soft. */
+const SHARP_AT = 1.8;
+
+export interface HeroSpot {
+  /** Where the tile is, in the window. */
+  rect: Rect;
+  /** The picture that tile shows. */
+  key: string;
+}
 
 export interface ViewerHero {
   /**
-   * Where the file's tile is on screen, scrolling it into view first when `reveal`. `key` is the picture that tile
-   * shows. Null when the grid has no tile for it.
+   * Where the file's tile is on screen, at once, from what the grid already knows. Null when no tile of it is in
+   * sight, undefined while the grid hasn't been measured and only `find` can tell.
    */
-  find: (fileId: string, reveal: boolean) => Promise<{ rect: Rect; key: string } | null>;
+  findSync: (fileId: string) => HeroSpot | null | undefined;
+  /** The same after measuring, scrolling the tile into view first when `reveal`. */
+  find: (fileId: string, reveal: boolean) => Promise<HeroSpot | null>;
 }
 
 export function Viewer({
@@ -89,7 +100,8 @@ export function Viewer({
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [scrubbing, setScrubbing] = useState(false);
-  const [zoomed, setZoomed] = useState(false);
+  // Zoomed in far enough to be worth decoding every pixel.
+  const [sharp, setSharp] = useState(false);
   const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
   // While the picture is in flight, the pages hold back their own copy of it.
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(entrance ? "opening" : "open");
@@ -97,11 +109,24 @@ export function Viewer({
   const [measured, setMeasured] = useState<Record<string, number>>({});
   // Pictures that arrived in full, from the PC, the phone's cache or a saved copy.
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
-  const stage = useRef<ViewInstance>(null);
+  const [clip, setClip] = useState<{ uri: string; player: VideoPlayer } | null>(null);
   const video = useRef<VideoView>(null);
   const more = useRef<ViewInstance>(null);
+  const stageBox = useRef<Rect | null>(null);
   const entered = useRef(false);
+  // Whether it has finished opening. Until then only what the flight needs is mounted.
+  const opened = useRef(!entrance);
   const leaving = useRef(false);
+  const mounted = useRef(true);
+  const enterFlight = useRef<Flight | null>(null);
+  const closeFlight = useRef<Flight | null>(null);
+  const fading = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseAway = useRef<(() => void) | null>(null);
+  // The sheet and the menu are mounted the first time they are asked for.
+  const detailsUsed = useRef(false);
+  if (details) detailsUsed.current = true;
+  const menuUsed = useRef(false);
+  if (menu) menuUsed.current = true;
 
   const file = view.files[index]!;
   const data = view.source.get(file.id)!;
@@ -123,8 +148,8 @@ export function Viewer({
     onIndex: setIndex,
     onTap: () => {
       if (isVideo) {
-        if (player.playing) player.pause();
-        else player.play();
+        if (player?.playing) player.pause();
+        else player?.play();
         return;
       }
       setDetails(false);
@@ -143,6 +168,7 @@ export function Viewer({
       setBars(true);
       setDetails(true);
     },
+    onZoomSettled: (scale) => setSharp((on) => scale > SHARP_AT || (on && scale > 1.01)),
   });
 
   const away = problem?.kind === "unreachable";
@@ -157,20 +183,11 @@ export function Viewer({
     return { uri, headers };
     // `connection` is here to retry a video that failed while the PC was away.
   }, [session, data, connection, away, localVideo]);
-  const player = useVideoPlayer(videoSource, (created) => {
-    created.timeUpdateEventInterval = 0.25;
-    created.muted = prefs.videoMuted;
-    created.loop = loop;
-    created.playbackRate = speed;
-    if (prefs.videoAutoplay) created.play();
-  });
-  useEffect(() => {
-    player.muted = prefs.videoMuted;
-    player.loop = loop;
-    player.playbackRate = speed;
-  }, [player, prefs.videoMuted, loop, speed]);
+  // Not the last file's player: it is released as soon as its page lets it go.
+  const player = clip && clip.uri === videoSource?.uri ? clip.player : null;
 
   function skip(direction: -1 | 1) {
+    if (!player) return;
     player.seekBy(direction * SKIP_SECONDS);
     setFlash((previous) => {
       const again = previous && previous.direction === direction && Date.now() - previous.id < 800;
@@ -190,30 +207,44 @@ export function Viewer({
     lift.value = withTiming(details ? -Math.round(Math.max(0, sheetHeight - FILMSTRIP_HEIGHT) / 2) : 0, BASE);
   }, [details, sheetHeight, lift]);
   useEffect(() => {
-    setZoomed(false);
+    setSharp(false);
     setFlash(null);
   }, [index]);
   // Worklets take these out of `motion`: the whole object holds the gesture, which can't go to the UI thread.
-  const { scale: zoom, pulled } = motion;
-  useAnimatedReaction(
-    () => zoom.value > 1.05,
-    (now, before) => {
-      if (before !== null && now !== before) scheduleOnRN(setZoomed, now);
-    },
-  );
+  const { dragX, dragY, pulled } = motion;
+
+  /** The viewer hides at most one tile, so taking the next one gives the last one back. */
+  function claimAway(key: string | null) {
+    releaseAway.current?.();
+    releaseAway.current = key === null ? null : holdAway(key);
+  }
+
+  // Whatever is still on its way when the viewer goes must not touch the grid again.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      enterFlight.current?.cancel();
+      closeFlight.current?.cancel();
+      if (fading.current) clearTimeout(fading.current);
+      claimAway(null);
+    };
+  }, []);
 
   // The tile of the file on screen stays empty, as if the picture had come out of it.
   useEffect(() => {
     if (phase !== "open") return;
     let current = true;
-    void hero?.find(file.id, false).then((found) => {
-      if (current) setAway(found?.key ?? null);
-    });
+    const take = (found: HeroSpot | null) => {
+      if (current && mounted.current && !leaving.current) claimAway(found?.key ?? null);
+    };
+    const found = hero?.findSync(file.id);
+    if (found !== undefined) take(found);
+    else void hero?.find(file.id, false).then(take);
     return () => {
       current = false;
     };
   }, [file.id, phase]);
-  useEffect(() => () => setAway(null), []);
 
   // Light over the black while the viewer is up; the screens underneath take it back as it starts to leave.
   useEffect(() => {
@@ -221,54 +252,66 @@ export function Viewer({
   }, [phase]);
   useEffect(() => () => setStatusBarStyle("auto"), []);
 
-  async function aspectOfShown(): Promise<number | null> {
-    if (known) return known;
-    if (!session) return null;
-    try {
-      const image = await Image.loadAsync(thumbOf(data, session, sync, away));
-      return image.height > 0 ? image.width / image.height : null;
-    } catch {
-      return null;
-    }
+  /** The picture grows out of its tile while the black fades in behind it; the bars follow a moment later. */
+  function enter(box: Rect) {
+    const start = (found: HeroSpot | null) => {
+      if (!mounted.current || leaving.current) return;
+      shown.value = withTiming(1, BASE);
+      arrived.value = withDelay(120, withTiming(1, BARS));
+      if (!found || !session) {
+        opened.current = true;
+        setPhase("open");
+        return;
+      }
+      claimAway(found.key);
+      // A file of unknown size flies as a square; waiting to learn its shape would hold up the opening.
+      const to = containRect(box, known ?? 1);
+      const flight = fly({ source: thumbOf(data, session, sync, away), from: found.rect, to, spring: "hero" });
+      enterFlight.current = flight;
+      void flight.landed.then(() => {
+        if (!mounted.current || leaving.current) return;
+        enterFlight.current = null;
+        opened.current = true;
+        setPhase("open");
+        flight.end();
+      });
+    };
+    const found = hero?.findSync(file.id);
+    if (found !== undefined) start(found);
+    else if (hero) void hero.find(file.id, false).then(start);
+    else start(null);
   }
 
-  /** The picture grows out of its tile while the black fades in behind it; the bars follow a moment later. */
-  async function enter() {
-    const [box, found, aspect] = await Promise.all([windowRect(stage.current), hero?.find(file.id, false) ?? null, aspectOfShown()]);
-    shown.value = withTiming(1, BASE);
-    arrived.value = withDelay(120, withTiming(1, BARS));
-    if (!box || !found || !aspect || !session) {
-      setPhase("open");
-      return;
-    }
-    setAway(found.key);
-    const flight = fly({ source: thumbOf(data, session, sync, away), from: found.rect, to: containRect(box, aspect), spring: "hero" });
-    await flight.landed;
-    if (leaving.current) {
-      flight.end(false);
-      return;
-    }
-    setPhase("open");
-    flight.end();
+  function fadeOut(timing: typeof BASE | typeof FAST) {
+    claimAway(null);
+    setPhase("closing");
+    shown.value = withTiming(0, timing);
+    fading.current = setTimeout(onClose, timing.duration);
   }
 
   /** The picture flies back into its tile from wherever the finger left it. */
   async function close() {
-    if (leaving.current) return;
+    if (leaving.current || !mounted.current) return;
     leaving.current = true;
     setMenu(false);
     setDetails(false);
-    player.pause();
-    const [box, aspect] = await Promise.all([windowRect(stage.current), aspectOfShown()]);
-    const found = box && aspect ? ((await hero?.find(file.id, true)) ?? null) : null;
+    player?.pause();
     arrived.value = withTiming(0, FAST);
-    if (!box || !aspect || !found || !session) {
-      setPhase("closing");
-      shown.value = withTiming(0, BASE);
-      setTimeout(onClose, BASE.duration);
+    // Closed while still opening: there is no picture at rest to fly back, so it just fades.
+    if (!opened.current) {
+      enterFlight.current?.cancel();
+      enterFlight.current = null;
+      fadeOut(FAST);
       return;
     }
-    const picture = containRect(box, aspect);
+    const box = stageBox.current;
+    const found = box ? ((await hero?.find(file.id, true)) ?? null) : null;
+    if (!mounted.current) return;
+    if (!box || !found || !session) {
+      fadeOut(BASE);
+      return;
+    }
+    const picture = containRect(box, known ?? 1);
     const scale = motion.scale.value * (1 - motion.pulled.value * DISMISS_SHRINK);
     const from = {
       left: picture.left + (picture.width * (1 - scale)) / 2 + motion.x.value + motion.dragX.value,
@@ -279,12 +322,16 @@ export function Viewer({
     // What is dimmed now is where the fade starts from.
     shown.value = shown.value * (1 - motion.pulled.value * 0.9);
     motion.pulled.value = 0;
-    setAway(found.key);
+    claimAway(found.key);
     const flight = fly({ source: thumbOf(data, session, sync, away), from, to: found.rect, spring: "hero" });
+    closeFlight.current = flight;
     setPhase("closing");
     shown.value = withTiming(0, BASE);
     await flight.landed;
-    setAway(null);
+    if (!mounted.current) return;
+    // Let go of it first: it fades over the tile by itself, after the viewer is gone.
+    closeFlight.current = null;
+    claimAway(null);
     onClose();
     flight.end();
   }
@@ -300,11 +347,15 @@ export function Viewer({
     const on = arrived.value * barsOn.value;
     return { opacity: on * (1 - Math.min(1, pulled.value * 8)), transform: [{ translateY: 8 * (1 - on) }] };
   });
-  const lifted = useAnimatedStyle(() => ({ transform: [{ translateY: lift.value }] }));
+  // A file dragged away, or lifted over its details, takes the stage along, so the stage can always clip.
+  const staged = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.value }, { translateY: dragY.value + lift.value }, { scale: 1 - pulled.value * DISMISS_SHRINK }],
+  }));
 
   if (!session) return null;
   const title = viewerTitle(file);
-  const pages = [index - 1, index, index + 1].filter((page) => page >= 0 && page < view.files.length);
+  // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
+  const pages = (opened.current ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
   if (away) {
@@ -381,23 +432,23 @@ export function Viewer({
           </View>
         </Animated.View>
 
-        <View
-          ref={stage}
+        <Animated.View
           collapsable={false}
-          style={[styles.fill, zoomed && styles.clip]}
+          style={[styles.fill, styles.clip, staged]}
           onLayout={(event) => {
-            const { width, height } = event.nativeEvent.layout;
+            // The viewer covers the window from its corner, so this is already where the stage is in the window.
+            const { x, y, width, height } = event.nativeEvent.layout;
+            stageBox.current = { left: x, top: y, width, height };
             setSize((current) => (current.width === width && current.height === height ? current : { width, height }));
             if (entrance && !entered.current) {
               entered.current = true;
-              // The first layout hasn't reached the screen yet, so it can't be measured in the window.
-              requestAnimationFrame(() => void enter());
+              enter(stageBox.current);
             }
           }}
         >
           <GestureDetector gesture={motion.gesture}>
             <Animated.View style={StyleSheet.absoluteFill} collapsable={false}>
-              <Animated.View style={[StyleSheet.absoluteFill, lifted, phase !== "open" && styles.hidden]}>
+              <View style={[StyleSheet.absoluteFill, phase !== "open" && styles.hidden]}>
                 {pages.map((page) => {
                   const entry = view.files[page]!;
                   const source = view.source.get(entry.id)!;
@@ -412,7 +463,7 @@ export function Viewer({
                         away={away}
                         copy={sync?.copyUri(source) ?? null}
                         preview={scrubbing}
-                        sharp={zoomed && page === index}
+                        sharp={sharp && page === index}
                         onLoaded={(aspect) => {
                           if (aspect) setMeasured((current) => (current[entry.id] ? current : { ...current, [entry.id]: aspect }));
                           setLoaded((current) => (current.has(entry.id) ? current : new Set(current).add(entry.id)));
@@ -420,11 +471,22 @@ export function Viewer({
                         // The PC may be gone before anything else has noticed.
                         onFailed={() => void refresh()}
                       />
-                      {page === index && videoSource ? <VideoSurface key={videoSource.uri} ref={video} player={player} /> : null}
+                      {page === index && videoSource && opened.current ? (
+                        <ViewerVideo
+                          key={videoSource.uri}
+                          ref={video}
+                          source={videoSource}
+                          autoplay={prefs.videoAutoplay}
+                          muted={prefs.videoMuted}
+                          loop={loop}
+                          speed={speed}
+                          onPlayer={setClip}
+                        />
+                      ) : null}
                     </Page>
                   );
                 })}
-              </Animated.View>
+              </View>
             </Animated.View>
           </GestureDetector>
           <SkipFlash flash={flash} />
@@ -435,34 +497,40 @@ export function Viewer({
               </Text>
             </View>
           ) : null}
-        </View>
+        </Animated.View>
 
         {videoSource && !details ? (
-          <Animated.View style={fromBottom} pointerEvents={bars ? "auto" : "none"}>
-            <VideoControls
-              key={videoSource.uri}
-              player={player}
-              duration={data.duration}
-              muted={prefs.videoMuted}
-              speed={speed}
-              onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
-              onSpeed={setSpeed}
-              onSkip={skip}
-              onFullscreen={() => void video.current?.enterFullscreen()}
-            />
+          <Animated.View style={[styles.videoControls, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
+            {player ? (
+              <VideoControls
+                key={videoSource.uri}
+                player={player}
+                duration={data.duration}
+                muted={prefs.videoMuted}
+                speed={speed}
+                onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
+                onSpeed={setSpeed}
+                onSkip={skip}
+                onFullscreen={() => void video.current?.enterFullscreen()}
+              />
+            ) : null}
           </Animated.View>
         ) : null}
 
-        <Animated.View style={fromBottom} pointerEvents={bars ? "auto" : "none"}>
-          <Filmstrip
-            view={view}
-            index={index}
-            onScrub={setScrubbing}
-            onPick={(next) => {
-              motion.show(next);
-              setIndex(next);
-            }}
-          />
+        <Animated.View style={[styles.filmstrip, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
+          {opened.current ? (
+            <Animated.View entering={entrance ? FadeIn.duration(FAST.duration) : undefined}>
+              <Filmstrip
+                view={view}
+                index={index}
+                onScrub={setScrubbing}
+                onPick={(next) => {
+                  motion.show(next);
+                  setIndex(next);
+                }}
+              />
+            </Animated.View>
+          ) : null}
         </Animated.View>
         <Animated.View
           accessibilityRole="toolbar"
@@ -480,47 +548,88 @@ export function Viewer({
         </Animated.View>
       </View>
 
-      <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
-        <Sheet inline scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
-          <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
-        </Sheet>
-      </View>
+      {detailsUsed.current ? (
+        <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
+          <Sheet inline scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
+            <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
+          </Sheet>
+        </View>
+      ) : null}
 
-      <Menu open={menu} onClose={() => setMenu(false)}>
-        <SheetRow
-          label="Share"
-          icon={(color) => <ShareIcon color={color} size={20} />}
-          disabled={actions.busy || Boolean(actions.blocked.transfer)}
-          hint={actions.blocked.transfer}
-          onPress={() => {
-            setMenu(false);
-            void actions.share(data);
-          }}
-        />
-        {isVideo ? <SheetHeading>Video</SheetHeading> : null}
-        {isVideo ? (
+      {menuUsed.current ? (
+        <Menu open={menu} onClose={() => setMenu(false)}>
           <SheetRow
-            label="Loop"
-            checked={loop}
+            label="Share"
+            icon={(color) => <ShareIcon color={color} size={20} />}
+            disabled={actions.busy || Boolean(actions.blocked.transfer)}
+            hint={actions.blocked.transfer}
             onPress={() => {
               setMenu(false);
-              setLoop((on) => !on);
+              void actions.share(data);
             }}
           />
-        ) : null}
-        {isVideo ? (
-          <SheetRow
-            label="Autoplay"
-            checked={prefs.videoAutoplay}
-            onPress={() => {
-              setMenu(false);
-              setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
-            }}
-          />
-        ) : null}
-      </Menu>
+          {isVideo ? <SheetHeading>Video</SheetHeading> : null}
+          {isVideo ? (
+            <SheetRow
+              label="Loop"
+              checked={loop}
+              onPress={() => {
+                setMenu(false);
+                setLoop((on) => !on);
+              }}
+            />
+          ) : null}
+          {isVideo ? (
+            <SheetRow
+              label="Autoplay"
+              checked={prefs.videoAutoplay}
+              onPress={() => {
+                setMenu(false);
+                setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
+              }}
+            />
+          ) : null}
+        </Menu>
+      ) : null}
     </View>
   );
+}
+
+/** The player lives only as long as a video's page is on screen, so a photo never makes one. */
+function ViewerVideo({
+  source,
+  autoplay,
+  muted,
+  loop,
+  speed,
+  onPlayer,
+  ref,
+}: {
+  source: { uri: string; headers?: Record<string, string> };
+  autoplay: boolean;
+  muted: boolean;
+  loop: boolean;
+  speed: number;
+  onPlayer: (clip: { uri: string; player: VideoPlayer } | null) => void;
+  ref: Ref<VideoView>;
+}) {
+  const player = useVideoPlayer(source, (created) => {
+    created.timeUpdateEventInterval = 0.25;
+    created.muted = muted;
+    created.loop = loop;
+    created.playbackRate = speed;
+    if (autoplay) created.play();
+  });
+  useEffect(() => {
+    player.muted = muted;
+    player.loop = loop;
+    player.playbackRate = speed;
+  }, [player, muted, loop, speed]);
+  useEffect(() => {
+    onPlayer({ uri: source.uri, player });
+    return () => onPlayer(null);
+  }, [player]);
+  return <VideoSurface ref={ref} player={player} />;
 }
 
 /** A button in the header: plain in Classic, on a circle of glass in Liquid Glass. */
@@ -586,21 +695,14 @@ function Tool({
 }
 
 function Page({ page, motion, width, children }: { page: number; motion: ViewerMotion; width: number; children: ReactNode }) {
-  const { pager, active, x, y, scale, dragX, dragY, pulled } = motion;
+  const { pager, active, x, y, scale, pulled } = motion;
   const style = useAnimatedStyle(() => {
     const offset = (page - pager.value) * (width + PAGE_GAP);
     if (active.value !== page) {
       // The neighbours get out of the way while a file is dragged off.
       return { opacity: pulled.value > 0.01 ? 0 : 1, transform: [{ translateX: offset }, { translateY: 0 }, { scale: 1 }] };
     }
-    return {
-      opacity: 1,
-      transform: [
-        { translateX: offset + x.value + dragX.value },
-        { translateY: y.value + dragY.value },
-        { scale: scale.value * (1 - pulled.value * DISMISS_SHRINK) },
-      ],
-    };
+    return { opacity: 1, transform: [{ translateX: offset + x.value }, { translateY: y.value }, { scale: scale.value }] };
   });
   return <Animated.View style={[StyleSheet.absoluteFill, style]}>{children}</Animated.View>;
 }
@@ -701,4 +803,7 @@ const styles = StyleSheet.create({
   message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 10, padding: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
   details: { position: "absolute", left: 0, right: 0 },
+  // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
+  videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
+  filmstrip: { height: FILMSTRIP_HEIGHT },
 });

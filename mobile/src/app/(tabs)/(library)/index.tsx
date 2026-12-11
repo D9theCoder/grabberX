@@ -15,7 +15,8 @@ import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { TextButton } from "../../../ui/controls";
-import { fly, setAway, useAway, windowRect } from "../../../ui/flight";
+import { fly, holdAway, useAway, windowRect } from "../../../ui/flight";
+import type { Flight } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
 import { PressScale } from "../../../ui/motion";
@@ -69,28 +70,36 @@ export default function LibraryScreen() {
     );
 
   // Back from an album: its cover flies from where its tile was into its card.
-  const back = useRef<(() => Promise<void>) | null>(null);
-  back.current = async () => {
+  const back = useRef<(() => (() => void) | undefined) | null>(null);
+  back.current = () => {
     const left = takeLeave();
     const file = cards.find((card) => card.folder === left?.folder)?.cover;
     if (!left || !session || file?.id !== left.fileId) return;
-    setAway(file.id);
-    const rect = await windowRect(covers.current.get(left.folder) ?? null);
-    if (rect) {
-      const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
-      const flight = fly({ source, from: left.rect, to: rect, radiusTo: shape.cover });
-      await flight.landed;
-      setAway(null);
-      flight.end();
-    } else {
-      setAway(null);
-    }
+    const release = holdAway(file.id);
+    let flight: Flight | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const rect = await windowRect(covers.current.get(left.folder) ?? null);
+        if (cancelled || !rect) return;
+        const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
+        flight = fly({ source, from: left.rect, to: rect, radiusTo: shape.cover });
+        await flight.landed;
+        if (cancelled) return;
+        release();
+        flight.end();
+      } finally {
+        release();
+      }
+    })();
+    // Leaving again while the cover is in the air.
+    return () => {
+      cancelled = true;
+      flight?.cancel();
+      release();
+    };
   };
-  useFocusEffect(
-    useCallback(() => {
-      void back.current?.();
-    }, []),
-  );
+  useFocusEffect(useCallback(() => back.current?.(), []));
 
   const open = useCallback(async (card: AlbumCard) => {
     const rect = card.cover ? await windowRect(covers.current.get(card.folder) ?? null) : null;

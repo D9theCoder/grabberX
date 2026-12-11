@@ -37,7 +37,9 @@ export default function FavoritesScreen() {
   const actions = useFileActions();
   const [pulled, setPulled] = useState(false);
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
-  const [open, setOpen] = useState<{ view: AccountView; index: number } | null>(null);
+  const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number } | null>(null);
+  // A tile tapped while the last viewer is still leaving gets a viewer of its own.
+  const visits = useRef(0);
   const view = useMemo(() => (listing ? favoritesView(listing) : null), [listing]);
   const grid = useGrid({ view, columns: COLUMNS, width, topInset: top, bottomInset: tabSpace });
   const { size, onScroll: gridScrolled } = grid;
@@ -53,7 +55,7 @@ export default function FavoritesScreen() {
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {
     const file = view?.files.findIndex((candidate) => candidate.tile === index) ?? -1;
-    if (view && file >= 0) setOpen({ view, index: file });
+    if (view && file >= 0) setOpen({ view, index: file, visit: ++visits.current });
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
 
@@ -138,7 +140,7 @@ export default function FavoritesScreen() {
       </Screen>
       {open ? (
         <Portal>
-          <Viewer view={open.view} startIndex={open.index} actions={actions} hero={grid.hero} onClose={closeViewer} />
+          <Viewer key={open.visit} view={open.view} startIndex={open.index} actions={actions} hero={grid.hero} onClose={closeViewer} />
         </Portal>
       ) : null}
     </View>

@@ -74,7 +74,9 @@ export default function AccountScreen() {
   const [holding, setHolding] = useState<number | null>(null);
   const [barHeight, setBarHeight] = useState(0);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
-  const [open, setOpen] = useState<{ view: AccountView; index: number; generation: number } | null>(null);
+  const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number; generation: number } | null>(null);
+  // A tile tapped while the last viewer is still leaving gets a viewer of its own.
+  const visits = useRef(0);
   const sweep = useRef<Sweep | null>(null);
   const swept = useRef(-1);
 
@@ -169,7 +171,7 @@ export default function AccountScreen() {
       return;
     }
     const file = view.files.findIndex((candidate) => candidate.tile === index);
-    if (file >= 0) setOpen({ view, index: file, generation: 0 });
+    if (file >= 0) setOpen({ view, index: file, visit: ++visits.current, generation: 0 });
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
 
@@ -221,6 +223,7 @@ export default function AccountScreen() {
       const files = viewerFiles(sections);
       if (files.length === 0) return null;
       return {
+        ...current,
         view: { ...current.view, sections, files },
         index: Math.min(index, files.length - 1),
         generation: current.generation + 1,
@@ -425,7 +428,7 @@ export default function AccountScreen() {
       {open ? (
         <Portal>
           <Viewer
-            key={open.generation}
+            key={`${open.visit}.${open.generation}`}
             view={open.view}
             startIndex={open.index}
             actions={actions}

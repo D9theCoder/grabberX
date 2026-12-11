@@ -1,6 +1,6 @@
 /**
  * The geometry of a photo grid and what moves in it: where each tile is (for the viewer to fly out of and back
- * into), a pinch that changes how many go across, and tiles travelling to their new places when the grid changes.
+ * into), and a pinch that changes how many go across.
  */
 import type { FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -14,19 +14,18 @@ import { clamp, rubberBand } from "@/lib/motion-core";
 import type { Rect } from "@/lib/motion-core";
 import { COLUMN_CHOICES, gridRows } from "../core/library";
 import type { AccountView, Columns, GridRow } from "../core/library";
-import { rowTops } from "../core/selection";
-import { useMedia } from "../state/library-context";
-import { fly, setMoving, windowRect } from "../ui/flight";
+import { rowTops, tileAt } from "../core/selection";
+import { windowRect } from "../ui/flight";
 import { useLook } from "../ui/look";
 import { SPRING } from "../ui/motion";
-import { thumbOf } from "./thumb";
 import { GAP, MONTH_HEIGHT, tileSize } from "./tile";
 import type { ViewerHero } from "./viewer";
 
 const PINCH_STEP = 1.3;
 const PINCH_COMMIT = 1.12;
 const AFTER_PINCH_MS = 400;
-const MOVED_AT_MOST = 60;
+// A column change from the menu starts no further than this from its final size, so the edges never open up much.
+const SETTLE_FROM = 0.15;
 
 interface Layout {
   view: AccountView | null;
@@ -37,16 +36,28 @@ interface Layout {
   tops: number[];
 }
 
-/** Where every tile is inside the grid, by the file it shows. */
-function placesOf({ rows, tops, size }: Layout): Map<string, Rect> {
-  const places = new Map<string, Rect>();
-  rows.forEach((row, at) => {
-    if (row.type !== "tiles") return;
-    row.tiles.forEach(({ tile }, column) => {
-      places.set(fileIdOf(tile.account, tile.post.items[0]!.path), { left: column * (size + GAP), top: tops[at]!, width: size, height: size });
-    });
-  });
-  return places;
+/** Where a tile is inside the grid, measured from its first row. */
+function spotOf({ rows, rowOfTile, tops, size }: Layout, index: number) {
+  const at = rowOfTile[index];
+  const row = at === undefined ? undefined : rows[at];
+  if (at === undefined || row?.type !== "tiles") return null;
+  const column = row.tiles.findIndex((entry) => entry.index === index);
+  if (column < 0) return null;
+  return { left: column * (size + GAP), top: tops[at]!, tile: row.tiles[column]!.tile };
+}
+
+/** Where the part of a picture at (x, y) in one layout of the grid is in another. */
+function carried(before: Layout, now: Layout, x: number, y: number): { x: number; y: number } | null {
+  const metrics = { columns: before.columns, tile: before.size, gap: GAP, monthHeight: MONTH_HEIGHT };
+  // Above the first row is the screen's title, which should stay where it is.
+  const index = y < 0 ? null : tileAt(before.rows, before.tops, metrics, x, y);
+  const was = index === null ? null : spotOf(before, index);
+  const is = index === null ? null : spotOf(now, index);
+  if (!was || !is) return null;
+  return {
+    x: is.left + clamp((x - was.left) / before.size, 0, 1) * now.size,
+    y: is.top + clamp((y - was.top) / before.size, 0, 1) * now.size,
+  };
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -68,7 +79,6 @@ export function useGrid({
   /** Without it a pinch does nothing. */
   onColumns?: (columns: Columns) => void;
 }) {
-  const { session, sync, away } = useMedia();
   const { glass } = useLook();
   const size = tileSize(width, columns);
   const grid = useMemo(() => gridRows(view?.sections ?? [], columns), [view, columns]);
@@ -85,50 +95,68 @@ export function useGrid({
   const scroll = useRef({ offset: 0, header: 0, height: 0 });
   // Classic keeps the month title at the top of the list, over the tiles. In Liquid Glass it scrolls with them.
   const pinned = glass ? 0 : MONTH_HEIGHT;
-  const latest = useRef({ layout, topInset, bottomInset, pinned, onColumns });
-  latest.current = { layout, topInset, bottomInset, pinned, onColumns };
+  const latest = useRef({ layout, width, topInset, bottomInset, pinned, onColumns });
+  latest.current = { layout, width, topInset, bottomInset, pinned, onColumns };
 
-  const hero = useMemo<ViewerHero>(
-    () => ({
+  const hero = useMemo<ViewerHero>(() => {
+    function tileOf(fileId: string) {
+      const now = latest.current.layout;
+      const index = now.view?.files.find((file) => file.id === fileId)?.tile;
+      const spot = index === undefined ? null : spotOf(now, index);
+      return spot ? { ...spot, size: now.size } : null;
+    }
+    const onScreen = (top: number) => scroll.current.header + top - scroll.current.offset;
+
+    const findSync: ViewerHero["findSync"] = (fileId) => {
+      const found = tileOf(fileId);
+      if (!found) return null;
+      const origin = box.current;
+      if (!origin) return undefined;
+      const y = onScreen(found.top);
+      if (y + found.size < 0 || y > scroll.current.height) return null;
+      return {
+        rect: { left: origin.left + found.left, top: origin.top + y, width: found.size, height: found.size },
+        key: fileIdOf(found.tile.account, found.tile.post.items[0]!.path),
+      };
+    };
+
+    return {
+      findSync,
       find: async (fileId, reveal) => {
-        const { layout: now, topInset: top, bottomInset: bottom, pinned: title } = latest.current;
-        const index = now.view?.files.find((file) => file.id === fileId)?.tile;
-        const at = index === undefined ? undefined : now.rowOfTile[index];
-        const row = at === undefined ? undefined : now.rows[at];
-        if (at === undefined || row?.type !== "tiles") return null;
-        const column = row.tiles.findIndex((entry) => entry.index === index);
-        const tile = row.tiles[column]!.tile;
-        const onScreen = () => scroll.current.header + now.tops[at]! - scroll.current.offset;
-        let y = onScreen();
-        const covered = y < top + title || y + now.size > scroll.current.height - bottom;
-        if (covered && reveal) {
-          const offset = Math.max(0, scroll.current.header + now.tops[at]! - (scroll.current.height - now.size) / 2);
+        const found = tileOf(fileId);
+        if (!found) return null;
+        const { topInset: top, bottomInset: bottom, pinned: title } = latest.current;
+        const y = onScreen(found.top);
+        if (reveal && (y < top + title || y + found.size > scroll.current.height - bottom)) {
+          const offset = Math.max(0, scroll.current.header + found.top - (scroll.current.height - found.size) / 2);
           list.current?.scrollToOffset({ offset, animated: false });
           await nextFrame();
           await nextFrame();
-          y = onScreen();
-        } else if (y + now.size < 0 || y > scroll.current.height) {
-          return null;
         }
         const origin = await windowRect(container.current);
         if (!origin) return null;
-        return {
-          rect: { left: origin.left + column * (now.size + GAP), top: origin.top + y, width: now.size, height: now.size },
-          key: fileIdOf(tile.account, tile.post.items[0]!.path),
-        };
+        box.current = origin;
+        return findSync(fileId) ?? null;
       },
-    }),
-    [],
-  );
+    };
+  }, []);
 
+  // The pinch scales the whole grid as one layer, around a point, and `settle` eases a new layout into place.
   const scale = useSharedValue(1);
+  const settle = useSharedValue(1);
+  const shiftX = useSharedValue(0);
+  const shiftY = useSharedValue(0);
   const originX = useSharedValue(0);
   const originY = useSharedValue(0);
+  const fingerX = useSharedValue(0);
+  const fingerY = useSharedValue(0);
   const base = useSharedValue(1);
   const across = useSharedValue(columns);
+  // A new column count has been asked for and isn't on screen yet.
+  const waiting = useSharedValue(false);
   const [pinching, setPinching] = useState(false);
   const pinchedAt = useRef(0);
-  // Where a pinch left the grid, so the tiles can set off from there.
+  // Where a pinch left the grid, so the new layout can start from there.
   const released = useRef<{ scale: number; x: number; y: number } | null>(null);
 
   function commit(next: Columns, left: number, x: number, y: number) {
@@ -151,117 +179,93 @@ export function useGrid({
     enabled: Boolean(onColumns),
     onActivate: (event) => {
       base.value = 1;
-      originX.value = event.focalX;
-      originY.value = event.focalY;
+      waiting.value = false;
+      scale.value = 1;
+      settle.value = 1;
+      shiftX.value = 0;
+      shiftY.value = 0;
+      originX.value = fingerX.value = event.focalX;
+      originY.value = fingerY.value = event.focalY;
       scheduleOnRN(holdScroll, true);
     },
     onUpdate: (event) => {
+      // The old layout holds still until the new one replaces it.
+      if (waiting.value) return;
       const ratio = event.scale / base.value;
       const next = after(across.value, ratio);
       if (next !== null && (ratio >= PINCH_STEP || ratio <= 1 / PINCH_STEP)) {
         base.value = event.scale;
         across.value = next;
-        scheduleOnRN(commit, next, scale.value, originX.value, originY.value);
+        waiting.value = true;
+        scale.value = clamp(ratio, 0.75, 1.4);
+        scheduleOnRN(commit, next, scale.value, fingerX.value, fingerY.value);
         return;
       }
       scale.value = next !== null ? clamp(ratio, 0.75, 1.4) : 1 + Math.sign(ratio - 1) * rubberBand(Math.abs(ratio - 1), 0.3);
     },
     onDeactivate: () => {
-      const next = after(across.value, scale.value);
-      if (next !== null && (scale.value >= PINCH_COMMIT || scale.value <= 1 / PINCH_COMMIT)) {
-        across.value = next;
-        scheduleOnRN(commit, next, scale.value, originX.value, originY.value);
-      } else {
-        scale.value = withSpring(1, SPRING.release);
+      if (!waiting.value) {
+        const next = after(across.value, scale.value);
+        if (next !== null && (scale.value >= PINCH_COMMIT || scale.value <= 1 / PINCH_COMMIT)) {
+          across.value = next;
+          waiting.value = true;
+          scheduleOnRN(commit, next, scale.value, fingerX.value, fingerY.value);
+        } else {
+          scale.value = withSpring(1, SPRING.release);
+        }
       }
       scheduleOnRN(holdScroll, false);
     },
   });
   const pinchStyle = useAnimatedStyle(() => ({
     transformOrigin: [originX.value, originY.value, 0],
-    transform: [{ scale: scale.value }],
+    transform: [{ translateX: shiftX.value }, { translateY: shiftY.value }, { scale: scale.value * settle.value }],
   }));
 
   /** Where a file's tile is on screen now, without moving anything. Null when it isn't in sight. */
-  function locate(fileId: string): Rect | null {
-    const now = latest.current.layout;
-    const index = now.view?.files.find((file) => file.id === fileId)?.tile;
-    const at = index === undefined ? undefined : now.rowOfTile[index];
-    const row = at === undefined ? undefined : now.rows[at];
-    const origin = box.current;
-    if (at === undefined || row?.type !== "tiles" || !origin) return null;
-    const y = scroll.current.header + now.tops[at]! - scroll.current.offset;
-    if (y + now.size < 0 || y > scroll.current.height) return null;
-    const column = row.tiles.findIndex((entry) => entry.index === index);
-    return { left: origin.left + column * (now.size + GAP), top: origin.top + y, width: now.size, height: now.size };
-  }
+  const locate = (fileId: string): Rect | null => hero.findSync(fileId)?.rect ?? null;
 
-  async function reflow(before: Layout, now: Layout) {
-    const { header, height } = scroll.current;
-    const was = scroll.current.offset;
-    const from = placesOf(before);
-    const to = placesOf(now);
+  /**
+   * Starts a new layout where the old one was on screen and lets it settle, as one layer: moving each tile there
+   * by itself costs a copy of every picture.
+   */
+  function reflow(before: Layout, now: Layout) {
+    const { header, height, offset: was } = scroll.current;
     const pinched = released.current;
     released.current = null;
 
-    let offset = was;
-    if (pinched) {
-      // The tile under the fingers stays under them.
-      const y = was + pinched.y - header;
-      const x = pinched.x;
-      for (const [id, rect] of from) {
-        if (x >= rect.left && x <= rect.left + rect.width + GAP && y >= rect.top && y <= rect.top + rect.height + GAP) {
-          const target = to.get(id);
-          if (target) offset = header + target.top + target.height / 2 - pinched.y;
-          break;
-        }
-      }
-    }
+    // The part of the picture under the fingers stays under them.
+    const point = pinched ? carried(before, now, pinched.x, was + pinched.y - header) : null;
+    const wanted = point && pinched ? header + point.y - pinched.y : was;
     const last = now.tops.at(-1) ?? 0;
-    offset = clamp(offset, 0, Math.max(0, header + last + now.size + latest.current.bottomInset - height));
+    const offset = clamp(wanted, 0, Math.max(0, header + last + now.size + latest.current.bottomInset - height));
     if (offset !== was) {
       scroll.current.offset = offset;
       list.current?.scrollToOffset({ offset, animated: false });
     }
     scale.value = 1;
+    waiting.value = false;
+    if (before.columns === now.columns) return;
 
-    const origin = box.current;
-    if (!origin || !session || !now.view) return;
-    const place = (rect: Rect, scrolled: number) => ({ ...rect, left: origin.left + rect.left, top: origin.top + header + rect.top - scrolled });
-    const visible = (rect: Rect) => rect.top + rect.height > origin.top && rect.top < origin.top + height;
-    const moves: { id: string; from: Rect; to: Rect }[] = [];
-    for (const [id, target] of to) {
-      const source = from.get(id);
-      if (!source) continue;
-      let start = place(source, was);
-      const end = place(target, offset);
-      if (pinched) {
-        const x = origin.left + pinched.x;
-        const y = origin.top + pinched.y;
-        start = {
-          left: x + (start.left - x) * pinched.scale,
-          top: y + (start.top - y) * pinched.scale,
-          width: start.width * pinched.scale,
-          height: start.height * pinched.scale,
-        };
-      }
-      if (!visible(start) && !visible(end)) continue;
-      if (Math.abs(start.left - end.left) < 1 && Math.abs(start.top - end.top) < 1 && Math.abs(start.width - end.width) < 1) continue;
-      moves.push({ id, from: start, to: end });
-      if (moves.length >= MOVED_AT_MOST) break;
+    const grown = before.size / now.size;
+    if (pinched) {
+      const x = point?.x ?? pinched.x;
+      const y = point ? header + point.y - offset : pinched.y;
+      originX.value = x;
+      originY.value = y;
+      shiftX.value = pinched.x - x;
+      shiftY.value = pinched.y - y;
+      shiftX.value = withSpring(0, SPRING.release);
+      shiftY.value = withSpring(0, SPRING.release);
+      settle.value = grown * pinched.scale;
+    } else {
+      originX.value = latest.current.width / 2;
+      originY.value = height / 2;
+      shiftX.value = 0;
+      shiftY.value = 0;
+      settle.value = clamp(grown, 1 - SETTLE_FROM, 1 + SETTLE_FROM);
     }
-    if (moves.length === 0) return;
-
-    setMoving(new Set(moves.map((move) => move.id)));
-    // The copies fly over everything, so they are cut off where the tab bar covers the grid. Glass lets them show.
-    const clip = { ...origin, height: origin.height - (glass ? 0 : latest.current.bottomInset) };
-    const flights = moves.map((move) =>
-      fly({ source: thumbOf(now.view!.source.get(move.id)!, session, sync, away), from: move.from, to: move.to, clip, spring: "release" }),
-    );
-    await flights[0]!.landed;
-    // A later change has its own tiles in the air and clears them itself.
-    if (latest.current.layout === now) setMoving(null);
-    for (const flight of flights) flight.end(false);
+    settle.value = withSpring(1, SPRING.release);
   }
 
   const previous = useRef<Layout | null>(null);
@@ -270,9 +274,8 @@ export function useGrid({
     previous.current = layout;
     across.value = layout.columns;
     if (!before?.view || !layout.view) return;
-    if (before.view !== layout.view || before.columns !== layout.columns) void reflow(before, layout);
+    if (before.view !== layout.view || before.columns !== layout.columns) reflow(before, layout);
   }, [layout]);
-  useLayoutEffect(() => () => setMoving(null), []);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     scroll.current.offset = event.nativeEvent.contentOffset.y;

@@ -29,6 +29,27 @@ export function zoomAround(current: Zoom, scale: number, focusX: number, focusY:
   return { scale, x: focusX - (focusX - current.x) * ratio, y: focusY - (focusY - current.y) * ratio };
 }
 
+/** The middle of the fingers, measured from the screen's middle, and how many are down. */
+export interface Fingers {
+  x: number;
+  y: number;
+  count: number;
+}
+
+/**
+ * One step of a pinch: the picture scales around the fingers' middle and follows it. When a finger lands or lifts
+ * the middle jumps, so that step only scales. With one finger left the pinch moves nothing; the pan does.
+ */
+export function pinchStep(current: Zoom, scaleChange: number, before: Fingers, now: Fingers): Zoom {
+  "worklet";
+  if (now.count < 2) return current;
+  const from = before.count === now.count ? before : now;
+  // A little past both limits, to be eased back on release.
+  const scale = Math.min(MAX_SCALE * 1.25, Math.max(0.7, current.scale * scaleChange));
+  const zoomed = zoomAround(current, scale, from.x, from.y);
+  return { scale, x: zoomed.x + now.x - from.x, y: zoomed.y + now.y - from.y };
+}
+
 export function doubleTapTarget(scale: number, focusX: number, focusY: number, aspect: number, width: number, height: number): Zoom {
   "worklet";
   const zoomed = zoomAround({ x: 0, y: 0, scale: 1 }, scale, focusX, focusY);

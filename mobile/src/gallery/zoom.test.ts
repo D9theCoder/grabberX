@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPan, doubleTapTarget, pageAfterSwipe, zoomAround } from "./zoom";
+import { clampPan, doubleTapTarget, pageAfterSwipe, pinchStep, zoomAround } from "./zoom";
 
 describe("zoom geometry", () => {
   it("allows no panning at rest", () => {
@@ -19,6 +19,48 @@ describe("zoom geometry", () => {
 
   it("zooms a double tap toward the tapped spot without leaving the picture", () => {
     expect(doubleTapTarget(2.5, 200, 0, 1, 400, 800)).toEqual({ scale: 2.5, x: -300, y: 0 });
+  });
+});
+
+describe("pinchStep", () => {
+  const start = { x: 30, y: -10, scale: 1.5 };
+  /** Where the point of the picture at (u, v) from its middle is on screen. */
+  const at = (zoom: typeof start, u: number, v: number) => ({ x: zoom.x + u * zoom.scale, y: zoom.y + v * zoom.scale });
+
+  it("keeps the same spot of the picture between the fingers as they spread and move", () => {
+    const before = { x: 60, y: 40, count: 2 };
+    const now = { x: 85, y: 10, count: 2 };
+    const next = pinchStep(start, 1.2, before, now);
+    const spot = { u: (before.x - start.x) / start.scale, v: (before.y - start.y) / start.scale };
+    expect(next.scale).toBeCloseTo(1.8);
+    expect(at(next, spot.u, spot.v).x).toBeCloseTo(now.x);
+    expect(at(next, spot.u, spot.v).y).toBeCloseTo(now.y);
+  });
+
+  it("moves one for one with two fingers that don't spread", () => {
+    expect(pinchStep(start, 1, { x: 0, y: 0, count: 2 }, { x: 12, y: -7, count: 2 })).toEqual({ x: 42, y: -17, scale: 1.5 });
+  });
+
+  it("adds up over many frames to the movement of the fingers, once", () => {
+    let zoom = start;
+    for (let frame = 0; frame < 10; frame++) {
+      zoom = pinchStep(zoom, 1, { x: frame * 5, y: 0, count: 2 }, { x: (frame + 1) * 5, y: 0, count: 2 });
+    }
+    expect(zoom.x).toBeCloseTo(start.x + 50);
+  });
+
+  it("doesn't jump when a third finger lands and moves the middle", () => {
+    expect(pinchStep(start, 1, { x: 0, y: 0, count: 2 }, { x: 90, y: 90, count: 3 })).toEqual(start);
+  });
+
+  it("leaves the last finger to the pan", () => {
+    expect(pinchStep(start, 1, { x: 0, y: 0, count: 2 }, { x: 90, y: 90, count: 1 })).toEqual(start);
+  });
+
+  it("stops a little past both limits", () => {
+    const still = { x: 0, y: 0, count: 2 };
+    expect(pinchStep(start, 100, still, still).scale).toBe(5);
+    expect(pinchStep(start, 0.01, still, still).scale).toBe(0.7);
   });
 });
 
