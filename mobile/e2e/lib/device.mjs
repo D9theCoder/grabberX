@@ -77,19 +77,130 @@ export function matching(nodes, wanted) {
   return nodes.filter((node) => (node.desc && test(node.desc)) || (node.text && test(node.text)));
 }
 
+/**
+ * Long-lived non-PTY `adb shell -T` process so repeated commands (tap, swipe, dumpsys, uiautomator) skip spawning a
+ * fresh Windows `adb.exe` + socket handshake (~200 ms -> ~5 ms each). Commands run strictly sequentially via a queue.
+ */
+class PersistentShell {
+  #serial;
+  #proc = null;
+  #buf = "";
+  #seq = 0;
+  #pending = null;
+  #queue = Promise.resolve();
+
+  constructor(serial) {
+    this.#serial = serial;
+  }
+
+  #ensure() {
+    if (this.#proc && this.#proc.exitCode === null && !this.#proc.killed && this.#proc.stdin.writable) return this.#proc;
+    this.close();
+    const proc = spawn(ADB, ["-s", this.#serial, "shell", "-T"], { stdio: ["pipe", "pipe", "pipe"] });
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (chunk) => {
+      this.#buf += chunk;
+      this.#flush();
+    });
+    const failAll = (reason) => {
+      if (this.#proc === proc) this.#proc = null;
+      this.#buf = "";
+      if (this.#pending) {
+        const cur = this.#pending;
+        this.#pending = null;
+        clearTimeout(cur.timer);
+        cur.reject(new Error(reason));
+      }
+    };
+    proc.on("error", (err) => failAll(err.message));
+    proc.on("close", (code) => failAll(`adb shell exited (${code ?? "signal"})`));
+    this.#proc = proc;
+    return proc;
+  }
+
+  #flush() {
+    const cur = this.#pending;
+    if (!cur) return;
+    const match = cur.pattern.exec(this.#buf);
+    if (!match) return;
+    const out = this.#buf.slice(0, match.index);
+    this.#buf = this.#buf.slice(match.index + match[0].length);
+    this.#pending = null;
+    clearTimeout(cur.timer);
+    const code = Number(match[1]);
+    if (code !== 0) {
+      cur.reject(new Error(`adb shell command failed (exit ${code}): ${out.trim().slice(0, 200)}`));
+    } else {
+      cur.resolve(out);
+    }
+  }
+
+  run(command, timeoutMs = 180_000) {
+    const job = () =>
+      new Promise((resolve, reject) => {
+        const proc = this.#ensure();
+        const id = ++this.#seq;
+        const marker = `__GX_END_${id}__`;
+        const pattern = new RegExp(`\\r?\\n?${marker}:(\\d+)\\r?\\n`);
+        const timer = setTimeout(() => {
+          this.close();
+          reject(new Error(`adb shell timed out after ${timeoutMs}ms: ${command.slice(0, 120)}`));
+        }, timeoutMs);
+        this.#pending = { pattern, resolve, reject, timer };
+        proc.stdin.write(`{ ${command}\n}; printf '\\n${marker}:%d\\n' "$?"\n`);
+      });
+    const next = this.#queue.then(job, job);
+    this.#queue = next.catch(() => {});
+    return next;
+  }
+
+  close() {
+    if (this.#proc) {
+      const proc = this.#proc;
+      this.#proc = null;
+      try {
+        proc.stdin.end("exit\n");
+      } catch {
+        /* ignore */
+      }
+      proc.kill();
+    }
+    this.#buf = "";
+    if (this.#pending) {
+      const cur = this.#pending;
+      this.#pending = null;
+      clearTimeout(cur.timer);
+      cur.reject(new Error("adb shell closed"));
+    }
+  }
+}
+
 export class Device {
+  #shell;
+  #shellReady = false;
+
   constructor(serial, started) {
     this.serial = serial;
     /** Whether this run booted it, and so shuts it down. */
     this.started = started;
+    this.#shell = new PersistentShell(serial);
   }
 
   adb(...args) {
     return adbRaw(["-s", this.serial, ...args]);
   }
 
-  shell(command) {
-    return this.adb("shell", command);
+  async shell(command) {
+    if (!this.#shellReady) return this.adb("shell", command);
+    try {
+      return await this.#shell.run(command);
+    } catch (error) {
+      // If adbd restarted or the pipe dropped, fall back to a one-shot call once so a transient break never flakes.
+      if (error instanceof Error && /adb shell (exited|closed)/.test(error.message)) {
+        return this.adb("shell", command);
+      }
+      throw error;
+    }
   }
 
   async ready() {
@@ -98,9 +209,12 @@ export class Device {
     await this.until("the package manager", async () => (await this.shell("pm path android")).includes("package:"), 60_000);
     // Root is only for sending two fingers at once; without it the pinch checks are skipped.
     if (this.serial.startsWith("emulator-")) {
+      this.#shell.close();
       await this.adb("root").catch(() => {});
       await this.adb("wait-for-device");
     }
+    // adbd is now settled (and rooted on emulator): enable the persistent shell for all subsequent commands.
+    this.#shellReady = true;
     // Wake, enable animations, and read screen geometry in one adb shell round-trip.
     const info = await this.shell(
       "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; " +
@@ -135,8 +249,8 @@ export class Device {
   async nodes() {
     let last = "";
     for (let attempt = 0; attempt < 8; attempt++) {
-      // Dump and read back in a single adb invocation (half the process spawns vs dump + cat).
-      last = await this.adb("exec-out", "sh -c 'rm -f /sdcard/gx-ui.xml && uiautomator dump /sdcard/gx-ui.xml >/dev/null 2>&1 && cat /sdcard/gx-ui.xml'").catch(
+      // Runs inside the persistent shell (zero adb.exe spawns per UI dump).
+      last = await this.shell("rm -f /sdcard/gx-ui.xml && uiautomator dump /sdcard/gx-ui.xml >/dev/null 2>&1 && cat /sdcard/gx-ui.xml").catch(
         (error) => error.message,
       );
       const xmlStart = last.indexOf("<hierarchy");
@@ -410,6 +524,8 @@ export class Device {
 
   async shutdown() {
     await this.shell("svc power stayon false").catch(() => {});
+    this.#shellReady = false;
+    this.#shell.close();
     await this.adb("emu", "kill");
     await this.until("the emulator to close", async () => !(await adbRaw(["devices"])).includes(this.serial), 60_000);
   }
