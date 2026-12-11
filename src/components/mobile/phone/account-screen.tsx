@@ -27,7 +27,7 @@ import { PhoneViewer } from "@/components/mobile/phone/viewer";
 import type { GalleryFilter, GalleryItem, GallerySort } from "@/lib/gallery";
 import { formatBytes, formatCount } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { PHONE_DELETE_BATCH, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
+import { PHONE_PERMISSION_LABEL, phoneDeleteBatches } from "@/lib/mobile-actions";
 import type { PhonePermission } from "@/lib/mobile-actions";
 import { siteDef } from "@/lib/sites";
 import type { SiteId } from "@/lib/spec";
@@ -179,13 +179,15 @@ export function AccountScreen({
     setNote(null);
     const gone: string[] = [];
     let failed = 0;
-    for (let start = 0; start < paths.length; start += PHONE_DELETE_BATCH) {
-      const result = await phoneAct({ action: "files.delete", account, paths: paths.slice(start, start + PHONE_DELETE_BATCH) });
+    let sent = 0;
+    for (const batch of phoneDeleteBatches(account, paths)) {
+      const result = await phoneAct({ action: "files.delete", account, paths: batch });
       if (!result.ok) {
         setNote({ tone: "danger", text: result.error });
-        failed += paths.length - start - gone.length;
+        failed += paths.length - sent;
         break;
       }
+      sent += batch.length;
       gone.push(...(result.deleted ?? []));
       failed += result.failed?.length ?? 0;
     }

@@ -22,7 +22,7 @@ function isStandaloneMode(): boolean {
 /**
  * Registers the mobile gallery service worker (/m/sw.js), offers an in-app Install button when the browser
  * fires `beforeinstallprompt`, helps switch from plain LAN HTTP to trusted HTTPS so Android Chrome allows
- * PWA installation, and shows a quiet status banner when the phone loses network connectivity.
+ * PWA installation.
  */
 export function MobilePwa() {
   const pathname = usePathname();
@@ -32,12 +32,10 @@ export function MobilePwa() {
   const [insecureContext, setInsecureContext] = useState(false);
   const [httpsHref, setHttpsHref] = useState("");
   const [standalone, setStandalone] = useState(false);
-  const [offline, setOffline] = useState(false);
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
     setStandalone(isStandaloneMode());
-    setOffline(!window.navigator.onLine);
     const insecure = !window.isSecureContext && window.location.protocol === "http:";
     setInsecureContext(insecure);
     if (insecure) {
@@ -80,23 +78,11 @@ export function MobilePwa() {
       setStandalone(true);
     }
 
-    function onOnline() {
-      setOffline(false);
-    }
-
-    function onOffline() {
-      setOffline(true);
-    }
-
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
       window.removeEventListener("appinstalled", onAppInstalled);
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
     };
   }, []);
 
@@ -139,20 +125,10 @@ export function MobilePwa() {
 
   const showInstall = Boolean(deferredPrompt) && !dismissed && !standalone;
   const showHttpsSetup = insecureContext && !httpsHintDismissed && !standalone && pathname === "/m";
-  const showOfflineBanner = offline && pathname !== "/m/offline";
-  if (!showInstall && !showOfflineBanner && !showHttpsSetup) return null;
+  if (!showInstall && !showHttpsSetup) return null;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-      {showOfflineBanner ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-lg bg-sunken px-3.5 py-2.5 text-small text-ink-2"
-        >
-          Offline · waiting for your connection to the PC.
-        </div>
-      ) : null}
       {showInstall ? (
         <section
           aria-label="Install app"

@@ -10,6 +10,9 @@ const LEGACY_FILES_CACHES = ["gather-m-offline-files-v1"];
 const BACKGROUND_PREFIX = "gather-offline-";
 const BACKGROUND_BATCH = 300;
 const PRECACHE_URLS = ["/manifest.webmanifest", "/m-icons/icon-192.png", "/m-icons/icon-512.png"];
+// Asked with HEAD, which this worker never answers from a cache, so only the PC can reply.
+const REACH_URL = "/manifest.webmanifest";
+const REACH_TIMEOUT_MS = 3000;
 
 const OFFLINE_HTML = `<!doctype html>
 <html lang="en">
@@ -113,10 +116,8 @@ async function precacheOfflineShell(cache) {
     const response = await fetch(new Request(OFFLINE_SHELL_URL, { credentials: "same-origin", cache: "no-cache" }));
     if (!response || response.status !== 200) return false;
     const html = await response.clone().text();
-    await cache.put(new Request(OFFLINE_SHELL_URL), response);
-    const assets = extractStaticAssets(html);
-    await Promise.allSettled(
-      assets.map(async (assetPath) => {
+    const assets = await Promise.allSettled(
+      extractStaticAssets(html).map(async (assetPath) => {
         const req = new Request(assetPath, { credentials: "same-origin" });
         const existing = await cache.match(req);
         if (existing) return;
@@ -126,6 +127,9 @@ async function precacheOfflineShell(cache) {
         }
       }),
     );
+    // A page saved without its scripts never gets past "Loading", so the old one stays if the PC dropped out.
+    if (assets.some((asset) => asset.status === "rejected")) return false;
+    await cache.put(new Request(OFFLINE_SHELL_URL), response);
     return true;
   } catch {
     return false;
@@ -140,6 +144,54 @@ function offlineFallbackResponse() {
       "cache-control": "no-store",
     },
   });
+}
+
+// A PC that is asleep, off or out of range doesn't refuse a connection, it just never answers, and a request waits
+// for minutes. So a tiny request goes out beside the page. This rejects if that one gets no reply in time and never
+// settles otherwise, so a page that is only slow to render still arrives.
+function pcSilence() {
+  return new Promise((_resolve, reject) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REACH_TIMEOUT_MS);
+    fetch(REACH_URL, { method: "HEAD", cache: "no-store", signal: controller.signal })
+      .catch(reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
+
+function fetchFromPc(request) {
+  return Promise.race([fetch(request), pcSilence()]);
+}
+
+async function savedShell() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    return await cache.match(OFFLINE_SHELL_URL, { ignoreSearch: true });
+  } catch {
+    // Storage can fail to open, on a full phone for one. The built-in page still works then.
+    return undefined;
+  }
+}
+
+// The saved gallery opens straight from the phone. Once running, it asks for a newer copy of itself.
+async function openOfflineShell(request) {
+  const shell = await savedShell();
+  if (shell) return shell;
+  try {
+    return await fetchFromPc(request);
+  } catch {
+    return offlineFallbackResponse();
+  }
+}
+
+async function openFromPc(request, url) {
+  try {
+    return await fetchFromPc(request);
+  } catch {
+    if (!(await savedShell())) return offlineFallbackResponse();
+    const from = encodeURIComponent(url.pathname + url.search);
+    return Response.redirect(new URL(`${OFFLINE_SHELL_URL}?offline=1&from=${from}`, self.location.origin).href, 302);
+  }
 }
 
 self.addEventListener("install", (event) => {
@@ -303,45 +355,6 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate" && (url.pathname === "/m" || url.pathname.startsWith("/m/"))) {
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(CACHE_NAME);
-        if (url.pathname === OFFLINE_SHELL_URL) {
-          try {
-            const fresh = await fetch(request);
-            if (fresh && fresh.status === 200) {
-              const html = await fresh.clone().text();
-              void cache.put(new Request(OFFLINE_SHELL_URL), fresh.clone());
-              for (const assetPath of extractStaticAssets(html)) {
-                void cache.match(assetPath).then((hit) => {
-                  if (hit) return;
-                  return fetch(new Request(assetPath, { credentials: "same-origin" })).then((r) => {
-                    if (r && r.status === 200) return cache.put(assetPath, r);
-                  });
-                });
-              }
-            }
-            return fresh;
-          } catch {
-            const cachedShell = await cache.match(OFFLINE_SHELL_URL, { ignoreSearch: true });
-            return cachedShell || offlineFallbackResponse();
-          }
-        }
-
-        try {
-          return await fetch(request);
-        } catch {
-          const cachedShell = await cache.match(OFFLINE_SHELL_URL, { ignoreSearch: true });
-          if (cachedShell) {
-            const target = new URL(
-              `${OFFLINE_SHELL_URL}?offline=1&from=${encodeURIComponent(url.pathname + url.search)}`,
-              self.location.origin,
-            ).href;
-            return Response.redirect(target, 302);
-          }
-          return offlineFallbackResponse();
-        }
-      })(),
-    );
+    event.respondWith(url.pathname === OFFLINE_SHELL_URL ? openOfflineShell(request) : openFromPc(request, url));
   }
 });

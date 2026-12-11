@@ -592,6 +592,10 @@ styles a shared component for it.
   without the Download tab. A banner says "Offline, last synced <time>" with **Try again** (or "Offline copy" with
   **Live library**). The viewer shows the saved copy ("Saved offline copy"), else the thumbnail with a note.
   Download and Favorite are disabled. With nothing synced: "Can’t reach your PC" and **Try again**.
+- **When the PC stops answering.** A PC that is off or out of range never refuses a connection, so the phone gives it
+  3 s. Opening a page then lands on the offline view, which itself opens from the phone at once. With the app already
+  open, a card floats above the tab bar after two missed checks (one every 10 s): "Can’t reach your PC" with
+  **Browse offline**. It leaves by itself when the PC answers again.
 - **Download (`/m/download`).** The desktop Download page's parts at touch size: the account field with its site menu
   and the same hint (read from `GET /m/api/downloads/hint`; the hint does not link to the run), then Media, Posted
   and **Options** (the same rows as §5.5). The header's ⋯ menu has **Clear the form**. Pasting an X post link adds

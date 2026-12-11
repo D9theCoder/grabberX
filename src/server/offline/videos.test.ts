@@ -1,0 +1,44 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OFFLINE_QUALITY_SPECS } from "@/lib/offline";
+import { prepareVideo } from "@/server/offline/videos";
+
+vi.mock("@/server/offline/ffmpeg", () => ({
+  probeVideo: async () => ({ videoCodec: "hevc", pixFmt: "yuv420p", audio: null, width: 640, height: 360, fps: 30, videoKbps: 500, durationSec: 2 }),
+  buildRemuxArgs: (_source: string, output: string) => [output],
+  buildTranscodeArgs: ({ output }: { output: string }) => [output],
+  // Like ffmpeg, it fails unless the folder it writes into is already there.
+  runFfmpeg: async (_exe: string, args: string[]) => {
+    const output = args[args.length - 1]!;
+    const there = existsSync(dirname(output));
+    if (there) await writeFile(output, "mp4");
+    return { ok: there, code: there ? 0 : -2, aborted: false, timedOut: false };
+  },
+}));
+
+let folder: string | null = null;
+
+afterEach(async () => {
+  if (folder) await rm(folder, { recursive: true, force: true });
+});
+
+describe("prepareVideo", () => {
+  it("makes the copies folder when no other copy has yet", async () => {
+    folder = await mkdtemp(join(tmpdir(), "gather-video-"));
+    const result = await prepareVideo({
+      exe: "ffmpeg",
+      sourcePath: join(folder, "clip.mp4"),
+      sourceSize: 10,
+      fileName: "clip.mp4",
+      outputPath: join(folder, "offline-files", "copy.mp4"),
+      spec: OFFLINE_QUALITY_SPECS.balanced,
+      gpu: null,
+      threads: 1,
+      signal: new AbortController().signal,
+    });
+    expect(result).toEqual({ kind: "file", size: 3 });
+  });
+});

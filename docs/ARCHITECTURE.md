@@ -577,9 +577,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      thumbnail answers `404`; when neither `sharp` nor ffmpeg can encode an image the route answers `501` and the phone
      resizes it in a `<canvas>`. The phone caches them in `gather-m-offline-thumbs-v1`.
   3. **Offline app shell** (`/m/offline`): client-rendered gallery reading only IndexedDB and Cache Storage. `public/m/sw.js`
-     (`gather-m-shell-v3`) precaches it and its `/_next/static/*` chunks and redirects a failed `/m` navigation to
-     `/m/offline?from=...`. API responses are never cached by the worker on its own. `src/lib/offline-sw.test.ts` keeps
-     the worker's cache names equal to `src/lib/offline.ts`.
+     (`gather-m-shell-v3`) precaches it and its `/_next/static/*` chunks and serves `/m/offline` from that cache first.
+     Any other `/m` navigation goes to the PC, with a `HEAD /manifest.webmanifest` beside it: if the page fails, or that
+     request gets no reply in 3 s, the worker redirects to `/m/offline?from=...`. Waiting for the page to fail is not
+     enough, because an unreachable PC leaves the request hanging for minutes. API responses are never cached by the
+     worker on its own. `src/lib/offline-sw.test.ts` keeps the worker's cache names equal to `src/lib/offline.ts`, and
+     `offline-sw-pages.test.ts` runs the worker against a silent PC.
   4. **Offline copies**, in three parts:
      - **The PC engine** (`src/server/offline/engine.ts`, one `OfflineEngine` on `globalThis`, started by
        `instrumentation.ts`, stopped by the shutdown hook). While offline sync is on it works by itself: it computes a

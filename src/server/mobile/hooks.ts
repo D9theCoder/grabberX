@@ -18,7 +18,7 @@ import {
   DeviceLimitError,
   revokeSession,
 } from "@/server/mobile/devices";
-import { PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
+import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
@@ -57,7 +57,6 @@ const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
 // Room for a full batch of FAVORITE_BATCH post keys.
 const MAX_FAVORITES_BODY_BYTES = 256 * 1024;
-const MAX_ACT_BODY_BYTES = 16 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
 const STATUS_RUN_LIMIT = 20;
 
@@ -298,7 +297,7 @@ async function displayable(save: () => Promise<PhoneActionResult>): Promise<{ st
 async function onAct(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const access = requireWriteAccess(req, res, () => true);
   if (!access.ok) return;
-  const raw = await readBody(req, MAX_ACT_BODY_BYTES);
+  const raw = await readBody(req, PHONE_ACT_BODY_BYTES);
   if (raw === null) return json(res, 413, { ok: false, error: "That request was too large." });
   let body: unknown;
   try {

@@ -25,6 +25,32 @@ export const NO_PHONE_ACCESS: PhoneAccess = {
 /** A phone deletes at most this many files in one request; a bigger selection goes in several. */
 export const PHONE_DELETE_BATCH = 500;
 
+/** The PC drops a bigger action request. */
+export const PHONE_ACT_BODY_BYTES = 16 * 1024;
+
+/** Splits a delete into requests the PC accepts. With long file names the size limit is reached before the count. */
+export function phoneDeleteBatches(account: string, paths: readonly string[]): string[][] {
+  const encoder = new TextEncoder();
+  const bytesOf = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+  const empty = bytesOf({ action: "files.delete", account, paths: [] });
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let bytes = empty;
+  for (const path of paths) {
+    // One more for the comma.
+    const add = bytesOf(path) + 1;
+    if (batch.length > 0 && (batch.length >= PHONE_DELETE_BATCH || bytes + add > PHONE_ACT_BODY_BYTES)) {
+      batches.push(batch);
+      batch = [];
+      bytes = empty;
+    }
+    batch.push(path);
+    bytes += add;
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
 const runId = z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist.");
 const folder = z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.");
 const mediaPath = z.string().min(1).max(1024);

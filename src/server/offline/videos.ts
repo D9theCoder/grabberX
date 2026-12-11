@@ -1,6 +1,7 @@
 import "server-only";
 import type { ChildProcess } from "node:child_process";
-import { rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { OFFLINE_SIZE_TOLERANCE } from "@/lib/offline";
 import type { OfflineQualitySpec } from "@/lib/offline";
 import { KEEP_RATIO } from "@/server/offline/images";
@@ -89,6 +90,8 @@ export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoR
 
   const decision = decideVideo(probe, options.fileName, spec);
   if (decision.action === "pass") return { kind: "pass" };
+  // ffmpeg doesn't create folders, and on a new setup no other copy may have made this one yet.
+  await mkdir(dirname(outputPath), { recursive: true });
 
   const temp = `${outputPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp.mp4`;
   const run = async (args: string[], timeoutMs: number, withProgress: boolean) =>

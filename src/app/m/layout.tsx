@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { MobilePwa } from "@/components/mobile/mobile-pwa";
+import { PcUnreachable } from "@/components/mobile/pc-unreachable";
 
 export const metadata: Metadata = {
   title: "grabberX gallery",
@@ -34,6 +35,7 @@ export default function MobileLayout({ children }: { children: ReactNode }) {
     <div data-surface="phone" className="min-h-dvh pb-[env(safe-area-inset-bottom)]">
       <MobilePwa />
       {children}
+      <PcUnreachable />
     </div>
   );
 }
