@@ -8,7 +8,9 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as mediaGet } from "@/app/api/media/route";
+import { deleteFile } from "@/app/library/[account]/actions";
 import { isDriveSyncableFile } from "@/lib/drive";
+import { DEFAULT_OFFLINE_SETTINGS } from "@/lib/offline";
 import {
   cancelDriveSignIn,
   getDriveAuthPublic,
@@ -16,13 +18,18 @@ import {
   startDriveSignIn,
 } from "@/server/drive/auth";
 import { clearDriveCache, getDriveCacheBytes } from "@/server/drive/cache";
-import { listDriveAccountFiles } from "@/server/drive/catalog";
+import { listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
 import { uploadDriveFile } from "@/server/drive/client";
 import { getDriveEngine, startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
 import { getDriveSettings, resetDriveSettingsCache, saveDriveSettings } from "@/server/drive/settings";
+import { recycleAccountFiles } from "@/server/file-commands";
 import { listAccountMedia } from "@/server/gallery-media";
-import { listAccounts } from "@/server/library";
-import { saveSettings } from "@/server/store";
+import { listAccounts, moveAccountFolder } from "@/server/library";
+import { updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
+import { getOfflineIndexSnapshot } from "@/server/offline/index";
+import { Scheduler } from "@/server/scheduler";
+import { getSettings, saveSettings } from "@/server/store";
+import { UpdateChecker } from "@/server/update-check";
 
 interface FakeDriveNode {
   id: string;
@@ -248,6 +255,22 @@ class FakeDriveServer {
         return true;
       });
       this.json(res, 200, { files: matches.map((n) => this.serializeNode(n)) });
+      return;
+    }
+
+    // 6.5. Folder/file metadata rename (PATCH)
+    if (url.pathname.startsWith("/drive/v3/files/") && method === "PATCH") {
+      const id = decodeURIComponent(url.pathname.slice("/drive/v3/files/".length));
+      const node = this.nodes.get(id);
+      if (!node) {
+        this.json(res, 404, { error: { code: 404, message: "Not found" } });
+        return;
+      }
+      const body = JSON.parse((await this.readBody(req)).toString("utf8")) as { name?: string };
+      if (typeof body.name === "string" && body.name.length > 0) {
+        node.name = body.name;
+      }
+      this.json(res, 200, this.serializeNode(node));
       return;
     }
 
@@ -643,5 +666,283 @@ describe("Google Drive sync (experimental)", () => {
     process.env.GATHER_DRIVE_API_BASE = "http://127.0.0.1:1";
     const offline = await getDriveEngine().syncNow();
     expect(offline.state).toBe("offline");
+  });
+
+  it("streams open-ended Range (bytes=0-) and non-range large Drive videos one chunk at a time without buffering the whole file", async () => {
+    await signInViaLoopback();
+
+    const rootFolder = fakeDrive.seedNode({
+      name: "grabberX",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: ["root"],
+      data: Buffer.alloc(0),
+    });
+    const acctFolder = fakeDrive.seedNode({
+      name: "stream_artist",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [rootFolder.id],
+      data: Buffer.alloc(0),
+    });
+    const videoFolder = fakeDrive.seedNode({
+      name: "Video",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [acctFolder.id],
+      data: Buffer.alloc(0),
+    });
+
+    // 6 MB video = 3 x 2 MB chunks.
+    const videoSize = 6 * 1024 * 1024;
+    const videoPayload = Buffer.alloc(videoSize);
+    for (let i = 0; i < videoSize; i += 4096) videoPayload.writeUInt32BE(i, i);
+    fakeDrive.seedNode({
+      name: "700_1.mp4",
+      mimeType: "video/mp4",
+      parents: [videoFolder.id],
+      data: videoPayload,
+      appProperties: { gatherPath: "Video/700_1.mp4" },
+    });
+
+    await saveDriveSettings({ enabled: true, accounts: [] });
+    await getDriveEngine().syncNow();
+
+    // 1. Open-ended `Range: bytes=0-` (what browsers send on <video> load): must fetch ONLY chunk 0
+    // before streaming begins, and cancelling early must NOT download chunks 1 or 2.
+    fakeDrive.mediaDownloadCount = 0;
+    const rangeRes = await mediaGet(
+      new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4", {
+        headers: { range: "bytes=0-" },
+      }),
+    );
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get("content-range")).toBe(`bytes 0-${videoSize - 1}/${videoSize}`);
+    expect(rangeRes.headers.get("content-length")).toBe(String(videoSize));
+    expect(fakeDrive.mediaDownloadCount).toBe(1);
+
+    const reader1 = rangeRes.body!.getReader();
+    const firstPiece = await reader1.read();
+    expect(firstPiece.done).toBe(false);
+    expect(firstPiece.value!.length).toBeGreaterThan(0);
+    expect(Buffer.from(firstPiece.value!)).toEqual(videoPayload.subarray(0, firstPiece.value!.length));
+    await reader1.cancel();
+    expect(fakeDrive.mediaDownloadCount).toBe(1);
+
+    // 2. Non-range GET on a large video must also stream chunk-by-chunk instead of downloading the whole file first.
+    await clearDriveCache();
+    fakeDrive.mediaDownloadCount = 0;
+    const fullResEarly = await mediaGet(new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4"));
+    expect(fullResEarly.status).toBe(200);
+    expect(fullResEarly.headers.get("content-length")).toBe(String(videoSize));
+    expect(fakeDrive.mediaDownloadCount).toBe(1);
+    const reader2 = fullResEarly.body!.getReader();
+    const firstFullPiece = await reader2.read();
+    expect(firstFullPiece.done).toBe(false);
+    expect(Buffer.from(firstFullPiece.value!)).toEqual(videoPayload.subarray(0, firstFullPiece.value!.length));
+    await reader2.cancel();
+    expect(fakeDrive.mediaDownloadCount).toBe(1);
+
+    // 3. Reading the full stream to completion delivers all 6 MB identically across all 3 chunks.
+    const fullRes = await mediaGet(new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4"));
+    expect(fullRes.status).toBe(200);
+    expect(Buffer.from(await fullRes.arrayBuffer())).toEqual(videoPayload);
+    // Chunk 0 was already cached; chunks 1 and 2 were fetched lazily on demand.
+    expect(fakeDrive.mediaDownloadCount).toBe(3);
+  });
+
+  it("keeps files deleted via desktop or phone hidden from the gallery while externally removed files still show, and never deletes on Drive", async () => {
+    await mkdir(join(mediaRoot, "acct_del", "Image"), { recursive: true });
+    await writeFile(join(mediaRoot, "acct_del", "archive.sqlite3"), "sqlite");
+    await writeFile(join(mediaRoot, "acct_del", "Image", "100_1.png"), samplePng);
+    await writeFile(join(mediaRoot, "acct_del", "Image", "100_2.png"), samplePng);
+    await writeFile(join(mediaRoot, "acct_del", "Image", "100_3.png"), samplePng);
+
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_del"] });
+    await getDriveEngine().syncNow();
+    expect(fakeDrive.uploadCount).toBe(3);
+
+    // 1. Delete via desktop action.
+    const desktopDel = await deleteFile("acct_del", "Image/100_1.png", false);
+    expect(desktopDel).toEqual({ ok: true });
+
+    // 2. Delete via phone recycle command (directed to temp recycle dir).
+    const recycleDir = join(sandbox, "recycle");
+    const prevRecycle = process.env.GATHER_TEST_RECYCLE_DIR;
+    process.env.GATHER_TEST_RECYCLE_DIR = recycleDir;
+    try {
+      const phoneDel = await recycleAccountFiles("acct_del", ["Image/100_2.png"]);
+      expect(phoneDel.deleted).toEqual(["Image/100_2.png"]);
+      expect(phoneDel.failed).toEqual([]);
+    } finally {
+      if (prevRecycle === undefined) delete process.env.GATHER_TEST_RECYCLE_DIR;
+      else process.env.GATHER_TEST_RECYCLE_DIR = prevRecycle;
+    }
+
+    // 3. Remove third file outside the app (e.g. freed local space / new PC).
+    await rm(join(mediaRoot, "acct_del", "Image", "100_3.png"));
+
+    // Deleted files stay gone; externally removed file still appears as Drive-only.
+    const itemsBeforeSync = await listAccountMedia("acct_del", false);
+    expect(itemsBeforeSync.map((i) => ({ path: i.path, remote: i.remote }))).toEqual([
+      { path: "Image/100_3.png", remote: true },
+    ]);
+
+    // Survives another Drive sync pass and /api/media refuses the deleted files.
+    await getDriveEngine().syncNow();
+    const itemsAfterSync = await listAccountMedia("acct_del", false);
+    expect(itemsAfterSync.map((i) => ({ path: i.path, remote: i.remote }))).toEqual([
+      { path: "Image/100_3.png", remote: true },
+    ]);
+    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_1.png"))).status).toBe(404);
+    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_2.png"))).status).toBe(404);
+    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_3.png"))).status).toBe(200);
+    expect(fakeDrive.deleteCount).toBe(0);
+  });
+
+  it("renames a synced account without duplicating it, keeps syncing under the new name, and renames the Drive folder without re-uploading", async () => {
+    await mkdir(join(mediaRoot, "acct_old", "Image"), { recursive: true });
+    await writeFile(join(mediaRoot, "acct_old", "archive.sqlite3"), "sqlite");
+    await writeFile(join(mediaRoot, "acct_old", "Image", "100_1.png"), samplePng);
+
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_old"] });
+    await getDriveEngine().syncNow();
+    expect(fakeDrive.uploadCount).toBe(1);
+
+    await moveAccountFolder("acct_old", "acct_new");
+
+    // Immediately after rename: no duplicate old account, settings and catalog moved to new name.
+    const accountsImmediate = await listAccounts();
+    expect(accountsImmediate.map((a) => a.folder)).toEqual(["acct_new"]);
+    expect((await getDriveSettings()).accounts).toEqual(["acct_new"]);
+    expect((await listDriveAccounts()).map((a) => a.account)).toEqual(["acct_new"]);
+
+    // Syncing applies the remote folder rename without re-uploading or recreating acct_old.
+    await getDriveEngine().syncNow();
+    expect(fakeDrive.uploadCount).toBe(1);
+    expect(fakeDrive.deleteCount).toBe(0);
+    expect((await listAccounts()).map((a) => a.folder)).toEqual(["acct_new"]);
+    expect((await listDriveAccounts()).map((a) => a.account)).toEqual(["acct_new"]);
+
+    // New files under the renamed folder continue syncing to Drive.
+    await writeFile(join(mediaRoot, "acct_new", "Image", "101_1.png"), samplePng);
+    await getDriveEngine().syncNow();
+    expect(fakeDrive.uploadCount).toBe(2);
+    expect((await listDriveAccountFiles("acct_new")).map((f) => f.path).sort()).toEqual([
+      "Image/100_1.png",
+      "Image/101_1.png",
+    ]);
+  });
+
+  it("skips Drive-only accounts in scheduler, update commands, update check, and offline index", async () => {
+    await signInViaLoopback();
+
+    const rootFolder = fakeDrive.seedNode({
+      name: "grabberX",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: ["root"],
+      data: Buffer.alloc(0),
+    });
+    const remoteAcctFolder = fakeDrive.seedNode({
+      name: "cloud_only",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [rootFolder.id],
+      data: Buffer.alloc(0),
+    });
+    const imageFolder = fakeDrive.seedNode({
+      name: "Image",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [remoteAcctFolder.id],
+      data: Buffer.alloc(0),
+    });
+    fakeDrive.seedNode({
+      name: "900_1.png",
+      mimeType: "image/png",
+      parents: [imageFolder.id],
+      data: samplePng,
+      appProperties: { gatherPath: "Image/900_1.png" },
+    });
+
+    await saveDriveSettings({ enabled: true, accounts: [] });
+    await getDriveEngine().syncNow();
+
+    // listAccounts() marks Drive-only accounts with `remote: true`.
+    const accounts = await listAccounts();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]!.folder).toBe("cloud_only");
+    expect(accounts[0]!.remote).toBe(true);
+
+    // 1. Single update refuses Drive-only account; Update all skips it without enqueueing.
+    const single = await updateAccountFolder("cloud_only");
+    expect(single.ok).toBe(false);
+    const all = await updateAccountFolders(undefined);
+    expect(all).toEqual({ ok: true, data: { started: 0, skipped: [], assumed: [] } });
+
+    // 2. Scheduler enqueues local accounts, never Drive-only accounts.
+    await mkdir(join(mediaRoot, "local_acct", "Image"), { recursive: true });
+    await writeFile(join(mediaRoot, "local_acct", "archive.sqlite3"), "sqlite");
+    const enqueued: string[] = [];
+    const baseSettings = await getSettings();
+    let passDone!: () => void;
+    const waitPass = new Promise<void>((resolve) => {
+      passDone = resolve;
+    });
+    const scheduler = new Scheduler({
+      getSettings: async () => ({
+        ...baseSettings,
+        schedule: { enabled: true, frequency: { kind: "daily", time: "09:00" } },
+      }),
+      getState: async () => ({ nextDueAt: new Date(Date.now() - 1000).toISOString(), frequency: "daily:09:00" }),
+      saveState: async () => {},
+      listAccounts,
+      listRuns: async () => [],
+      activeRuns: () => [],
+      findActive: () => undefined,
+      enqueue: async (spec) => {
+        enqueued.push(spec.account);
+        return {
+          id: `run-${spec.account}`,
+          spec,
+          steps: [],
+          status: "done",
+          stepIndex: 0,
+          counts: { saved: 0, skipped: 0, failed: 0 },
+        };
+      },
+      waitFor: async () => {
+        passDone();
+        return undefined;
+      },
+      notify: () => {},
+      now: () => new Date(),
+    });
+    scheduler.start();
+    await waitPass;
+    scheduler.stop();
+    expect(enqueued).toEqual(["local_acct"]);
+
+    // 3. UpdateChecker checks local accounts only (never spawns gallery-dl for Drive-only).
+    const checkedArgs: string[][] = [];
+    const checker = new UpdateChecker({
+      startProcess: ({ argv }) => {
+        checkedArgs.push(argv);
+        return {
+          pid: 1,
+          stop: async () => {},
+          done: Promise.resolve({ exitCode: 0, stopped: false }),
+        };
+      },
+      listAccounts,
+      listRuns: async () => [],
+      getSettings,
+      isActive: () => false,
+    });
+    checker.start();
+    await checker.idle();
+    expect(checkedArgs.length).toBeGreaterThan(0);
+    expect(checkedArgs.every((argv) => !argv.some((arg) => arg.includes("cloud_only")))).toBe(true);
+
+    // 4. Offline index includes local accounts only, excluding Drive-only accounts.
+    const offlineSnap = await getOfflineIndexSnapshot({ ...DEFAULT_OFFLINE_SETTINGS, enabled: true });
+    expect(offlineSnap.accounts.map((a) => a.folder)).toEqual(["local_acct"]);
   });
 });

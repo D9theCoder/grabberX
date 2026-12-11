@@ -1,7 +1,10 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { Readable } from "node:stream";
 import type { DriveFileEntry } from "@/lib/drive";
 import { downloadDriveRange, downloadDriveToFile, fetchDriveThumbnail } from "@/server/drive/client";
 import { getDriveSettings } from "@/server/drive/settings";
@@ -11,6 +14,8 @@ import type { ThumbSize } from "@/server/thumbs";
 
 /** Aligned chunk size for remote video streaming & seeking (2 MB). */
 export const DRIVE_CHUNK_BYTES = 2 * 1024 * 1024;
+/** Streaming read slice size per pull so memory stays O(1) regardless of file size. */
+const STREAM_SLICE_BYTES = 256 * 1024;
 const PRUNE_EVERY = 24;
 
 interface CacheRuntime {
@@ -189,53 +194,114 @@ async function getOrFetchChunk(entry: DriveFileEntry, chunkIndex: number): Promi
   return task;
 }
 
-async function readSlice(filePath: string, offset: number, length: number): Promise<Buffer> {
-  const handle = await open(filePath, "r");
-  try {
-    const buf = Buffer.allocUnsafe(length);
-    let read = 0;
-    while (read < length) {
-      const { bytesRead } = await handle.read(buf, read, length - read, offset + read);
-      if (bytesRead <= 0) break;
-      read += bytesRead;
-    }
-    return read === length ? buf : buf.subarray(0, read);
-  } finally {
-    await handle.close();
-  }
-}
-
 /**
- * Reads an exact byte range `[start, end]` of a Drive-only file, using the full cached file if present,
- * otherwise fetching and caching 2 MB aligned chunks on demand so video seeking is instant.
+ * Streams an exact byte range `[start, end]` of a Drive-only file progressively so video playback,
+ * seeking, and full downloads start after at most one 2 MB chunk and keep memory usage O(1).
+ * Eagerly fetches the first needed chunk before returning so Drive auth/404/offline errors surface
+ * as proper HTTP status codes rather than mid-stream failures.
  */
-export async function readDriveFileRange(entry: DriveFileEntry, start: number, end: number): Promise<Buffer> {
-  if (entry.size === 0 || end < start) return Buffer.alloc(0);
+export async function streamDriveFileRange(
+  entry: DriveFileEntry,
+  start: number,
+  end: number,
+): Promise<ReadableStream<Uint8Array>> {
+  if (entry.size === 0 || end < start) {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+  }
   const clampedEnd = Math.min(end, entry.size - 1);
-  const totalLen = clampedEnd - start + 1;
 
   // 1. Fast path: full file already cached locally.
   const full = await findCachedDriveFile(entry);
-  if (full) return readSlice(full, start, totalLen);
+  if (full) {
+    return Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ full, { start, end: clampedEnd })) as unknown as ReadableStream<Uint8Array>;
+  }
 
   // 2. Small files (<= 2 MB) are cached whole so subsequent reads hit one file.
   if (entry.size <= DRIVE_CHUNK_BYTES) {
     const cached = await getCachedOrFetchDriveFile(entry);
-    return readSlice(cached, start, totalLen);
+    return Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ cached, { start, end: clampedEnd })) as unknown as ReadableStream<Uint8Array>;
   }
 
-  // 3. Large files (videos): read from 2 MB aligned chunk cache, fetching only missing chunks.
+  // 3. Large files (videos): fetch only the first needed 2 MB chunk up front, then stream on demand.
   const firstChunk = Math.floor(start / DRIVE_CHUNK_BYTES);
-  const lastChunk = Math.floor(clampedEnd / DRIVE_CHUNK_BYTES);
-  const parts: Buffer[] = [];
-  for (let idx = firstChunk; idx <= lastChunk; idx++) {
-    const chunkFile = await getOrFetchChunk(entry, idx);
-    const cStart = idx * DRIVE_CHUNK_BYTES;
-    const sliceStart = Math.max(0, start - cStart);
-    const sliceEnd = Math.min(DRIVE_CHUNK_BYTES - 1, clampedEnd - cStart);
-    parts.push(await readSlice(chunkFile, sliceStart, sliceEnd - sliceStart + 1));
-  }
-  return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+  const firstChunkFile = await getOrFetchChunk(entry, firstChunk);
+
+  let chunkIdx = firstChunk;
+  let chunkFile: string | null = firstChunkFile;
+  let handle: FileHandle | null = null;
+  let chunkOffset = start - firstChunk * DRIVE_CHUNK_BYTES;
+  let remaining = clampedEnd - start + 1;
+  let cancelled = false;
+
+  const closeHandle = async (): Promise<void> => {
+    const current = handle;
+    handle = null;
+    if (current) await current.close().catch(() => {});
+  };
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (cancelled || remaining <= 0) {
+          await closeHandle();
+          if (!cancelled) controller.close();
+          return;
+        }
+        if (!chunkFile) {
+          chunkFile = await getOrFetchChunk(entry, chunkIdx);
+          if (cancelled) return;
+        }
+        if (!handle) {
+          handle = await open(/*turbopackIgnore: true*/ chunkFile, "r");
+          if (cancelled) {
+            await closeHandle();
+            return;
+          }
+        }
+        const chunkLen = Math.min(DRIVE_CHUNK_BYTES, entry.size - chunkIdx * DRIVE_CHUNK_BYTES);
+        const toRead = Math.min(STREAM_SLICE_BYTES, chunkLen - chunkOffset, remaining);
+        const buf = Buffer.allocUnsafe(toRead);
+        let filled = 0;
+        while (filled < toRead) {
+          const { bytesRead } = await handle.read(buf, filled, toRead - filled, chunkOffset + filled);
+          if (bytesRead <= 0) break;
+          filled += bytesRead;
+        }
+        if (cancelled) {
+          await closeHandle();
+          return;
+        }
+        if (filled === 0) {
+          await closeHandle();
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, filled));
+        chunkOffset += filled;
+        remaining -= filled;
+        if (remaining <= 0) {
+          await closeHandle();
+          controller.close();
+        } else if (chunkOffset >= chunkLen) {
+          await closeHandle();
+          chunkFile = null;
+          chunkIdx += 1;
+          chunkOffset = 0;
+        }
+      } catch (error) {
+        await closeHandle();
+        if (!cancelled) controller.error(error);
+      }
+    },
+    async cancel() {
+      cancelled = true;
+      await closeHandle();
+    },
+  });
 }
 
 async function encodeWebpThumb(input: Buffer | string, size: ThumbSize): Promise<Buffer | null> {

@@ -32,11 +32,16 @@ const SLIDERS = [
   { key: "shadow", label: "Shadow", max: 200 },
 ] as const;
 
-const SWITCHES = [
+const SWITCHES: ReadonlyArray<{ key: "pointerLight" | "stretch" | "merge" | "highRefresh"; label: string; hint?: string }> = [
   { key: "pointerLight", label: "Light follows the mouse" },
   { key: "stretch", label: "Buttons stretch when dragged" },
   { key: "merge", label: "Buttons that touch melt together" },
-] as const;
+  {
+    key: "highRefresh",
+    label: "Match display refresh rate",
+    hint: "Smoother glass animation above 60 Hz; uses more CPU while moving controls.",
+  },
+];
 
 function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string {
   if (value === STANDARD_GLASS[key]) return "Standard";
@@ -76,8 +81,8 @@ export function GlassSettingsGroup() {
       <Row label="Bend shape">
         <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
       </Row>
-      {SWITCHES.map(({ key, label }) => (
-        <Switch key={key} className="min-h-11.5 px-3.5 py-2" label={label} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
+      {SWITCHES.map(({ key, label, hint }) => (
+        <Switch key={key} className="min-h-11.5 px-3.5 py-2" label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
       ))}
       <Row label="Standard glass">
         <Button disabled={!changed} onClick={() => change(STANDARD_GLASS)}>

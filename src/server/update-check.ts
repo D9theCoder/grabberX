@@ -103,7 +103,7 @@ export class UpdateChecker {
       this.deps.listAccounts(),
       this.deps.listRuns(),
     ]);
-    const entries = [...accounts].sort((a, b) => a.folder.localeCompare(b.folder));
+    const entries = accounts.filter((a) => !a.remote).sort((a, b) => a.folder.localeCompare(b.folder));
     this.progress({ total: entries.length });
 
     const limitedSites = new Set<string>();

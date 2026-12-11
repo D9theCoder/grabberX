@@ -150,6 +150,8 @@ export interface LibraryEntry {
   lastRunStatus?: RunStatus;
   /** True when the latest non-preview run failed or recorded file failures. */
   lastRunFailed?: boolean;
+  /** True when the account exists only on Google Drive (no local folder or archive.sqlite3). */
+  remote?: boolean;
 }
 
 export type AccountHint =

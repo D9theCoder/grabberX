@@ -156,6 +156,18 @@ export async function findOrCreateDriveFolder(name: string, parentId?: string, s
   return created.id;
 }
 
+/** Renames an existing Drive folder in place (metadata-only PATCH; never deletes anything). */
+export async function renameDriveFolder(folderId: string, newName: string, signal?: AbortSignal): Promise<void> {
+  const url = `${driveApiBase()}/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,name`;
+  const res = await driveFetch(url, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: newName }),
+    signal,
+  });
+  if (!res.ok) throw await classifyFailure(res);
+}
+
 /** Verifies a remembered folder ID still exists and is not trashed. */
 export async function verifyDriveFolder(folderId: string, signal?: AbortSignal): Promise<boolean> {
   const url = `${driveApiBase()}/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,trashed,mimeType`;

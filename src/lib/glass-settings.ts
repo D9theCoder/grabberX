@@ -36,6 +36,8 @@ const schema = z.object({
   pointerLight: z.boolean().catch(true),
   stretch: z.boolean().catch(true),
   merge: z.boolean().catch(true),
+  /** Uncaps glass animation frame rate to match high-refresh displays (off = ~60 fps cap). */
+  highRefresh: z.boolean().catch(false),
 });
 
 export type GlassSettings = z.infer<typeof schema>;

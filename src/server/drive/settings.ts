@@ -112,6 +112,17 @@ export async function saveDriveRootFolderId(rootFolderId: string | null): Promis
   cache().settings = next;
 }
 
+/** Updates the selected Drive sync accounts list when a synced local folder is renamed. Returns true if it was selected. */
+export async function renameDriveAccountSetting(from: string, to: string): Promise<boolean> {
+  const current = await getDriveSettings();
+  if (!current.enabled) return false;
+  const fromKey = from.toLowerCase();
+  if (!current.accounts.some((name) => name.toLowerCase() === fromKey)) return false;
+  const updated = current.accounts.map((name) => (name.toLowerCase() === fromKey ? to : name));
+  await saveDriveSettings({ accounts: updated });
+  return true;
+}
+
 export function resetDriveSettingsCache(): void {
   cache().settings = null;
 }

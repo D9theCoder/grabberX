@@ -1,5 +1,7 @@
 import "server-only";
 import { stat } from "node:fs/promises";
+import { hideDriveFile } from "@/server/drive/catalog";
+import { isDriveEnabled } from "@/server/drive/settings";
 import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
 import { statMediaFile } from "@/server/media";
@@ -21,6 +23,7 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
       failed.push(path);
     }
   }
+  const driveEnabled = await isDriveEnabled();
   const sent = await sendToRecycleBin(found.map((file) => file.full));
   for (const [index, file] of found.entries()) {
     const gone = sent[index] || !(await stat(file.full).catch(() => null));
@@ -30,6 +33,7 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
     }
     deleted.push(file.path);
     await forgetFile(account, file.path).catch(() => {});
+    if (driveEnabled) await hideDriveFile(account, file.path).catch(() => {});
   }
   if (deleted.length > 0) invalidateAccountStats(account);
   return { deleted, failed };

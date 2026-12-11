@@ -76,6 +76,7 @@ export async function updateAccountFolder(folder: string, options: QueueOptions 
 
   const entry = context.accounts.find((account) => folderKey(account.folder) === folderKey(folder));
   if (!entry) return { ok: false, error: "This account isn't in the library." };
+  if (entry.remote) return { ok: false, error: "This account is only on Google Drive." };
 
   // One folder needs only its latest real run, which is almost always among the newest records. Read
   // the whole history only when it is not, e.g. an account last run long ago, or only previews since.
@@ -124,6 +125,11 @@ export async function updateAccountFolders(
     .filter((entry) => !wanted || wanted.has(folderKey(entry.folder)))
     .sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
   for (const entry of entries) {
+    // Drive-only accounts have no local archive.sqlite3; never re-download them from scratch on "Update all".
+    if (entry.remote) {
+      if (wanted) skipped.push({ folder: entry.folder, reason: "This account is only on Google Drive." });
+      continue;
+    }
     // Before the spec is built: a folder that is already running is a harmless skip, even when grabberX
     // could not rebuild its spec.
     const running = runQueue.findActive(entry.folder);

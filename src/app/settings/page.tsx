@@ -59,7 +59,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     : Promise.resolve(disabledDriveStatus(drive.cacheLimitMB));
   // Streamed rather than asked for by an action: Next runs actions one at a time, and a save would wait behind it.
   const galleryDlVersion = installedVersion(settings.galleryDlPath).catch(() => null);
-  const accountNames = accounts.map((account) => account.folder);
+  const accountNames = accounts.filter((account) => !account.remote).map((account) => account.folder);
 
   return (
     <main className="pb-12">

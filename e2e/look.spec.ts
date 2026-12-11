@@ -152,13 +152,17 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
 
   const style = page.getByRole("radiogroup", { name: "Style" });
   const reset = page.getByRole("button", { name: "Reset" });
+  const highRefresh = page.getByRole("switch", { name: "Match display refresh rate" });
   await expect(style.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect(highRefresh).not.toBeChecked();
   await expect(reset).toBeDisabled();
 
   await style.getByRole("radio", { name: "Frosted" }).click();
   const blur = page.getByRole("slider", { name: "Blur", exact: true });
   await expect(blur).toHaveValue("12");
   await page.getByRole("radio", { name: "Pink" }).click();
+  await highRefresh.click();
+  await expect(highRefresh).toBeChecked();
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"))).toBe("#ff375f");
 
   // The server draws the page with the saved values, so no control moves after it appears.
@@ -168,10 +172,12 @@ test("the glass settings are there in Liquid Glass only, and are kept", async ({
   await page.waitForLoadState("networkidle");
   await expect(style.getByRole("radio", { name: "Frosted" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
+  await expect(highRefresh).toBeChecked();
 
   await reset.click();
   await expect(style.getByRole("radio", { name: "Standard" })).toBeChecked();
   await expect(blur).toHaveValue("0");
+  await expect(highRefresh).not.toBeChecked();
   expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"))).toBe("");
   expect(errors).toEqual([]);
 });

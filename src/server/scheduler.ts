@@ -184,6 +184,8 @@ export class Scheduler {
 
     const ids: string[] = [];
     for (const entry of ordered) {
+      // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
+      if (entry.remote) continue;
       if (paused.has(folderKey(entry.folder))) continue;
       // An account that is already queued or running is left alone: a second run would wait behind
       // the first, and the queue refuses two at once on one archive anyway.

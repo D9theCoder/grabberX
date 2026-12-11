@@ -7,6 +7,8 @@ import { mediaKindOf } from "@/lib/media-types";
 import { cancelDriveSignIn, DriveAuthError, getDriveAuthPublic } from "@/server/drive/auth";
 import { getDriveCacheBytes } from "@/server/drive/cache";
 import {
+  clearPendingDriveRename,
+  getPendingDriveRenames,
   listDriveAccountFiles,
   listDriveAccounts,
   recordDriveUploadedFile,
@@ -17,6 +19,7 @@ import {
   findOrCreateDriveFolder,
   isDriveFolderMime,
   listDriveFolderChildren,
+  renameDriveFolder,
   uploadDriveFile,
   verifyDriveFolder,
 } from "@/server/drive/client";
@@ -204,6 +207,16 @@ export class DriveSyncEngine {
     this.schedule(50);
   }
 
+  /** Keeps in-memory status aligned when a local account folder is renamed. */
+  renameAccountStatus(from: string, to: string): void {
+    const fromKey = from.toLowerCase();
+    const toKey = to.toLowerCase();
+    const existing = this.accountStatuses.get(fromKey);
+    if (!existing) return;
+    if (fromKey !== toKey) this.accountStatuses.delete(fromKey);
+    this.accountStatuses.set(toKey, { ...existing, account: to });
+  }
+
   /** Runs a single sync pass right now and awaits its completion (used by "Sync now" and tests). */
   async syncNow(): Promise<DriveStatus> {
     const settings = await getDriveSettings();
@@ -299,6 +312,23 @@ export class DriveSyncEngine {
         }
       }
 
+      // Apply any local account renames to the remote Drive folder before scanning so the old name
+      // never reappears as a duplicate Drive-only account and existing files are not re-uploaded.
+      const pendingRenames = await getPendingDriveRenames();
+      for (const { from, to } of pendingRenames) {
+        if (signal.aborted) return;
+        const fromKey = from.toLowerCase();
+        const toKey = to.toLowerCase();
+        const oldFolder = remoteFolderByKey.get(fromKey);
+        const targetFolder = remoteFolderByKey.get(toKey);
+        if (oldFolder && (!targetFolder || oldFolder.id === targetFolder.id)) {
+          await renameDriveFolder(oldFolder.id, to, signal);
+          if (fromKey !== toKey) remoteFolderByKey.delete(fromKey);
+          remoteFolderByKey.set(toKey, { id: oldFolder.id, name: to });
+        }
+        await clearPendingDriveRename(from);
+      }
+
       // Build the union of selected accounts + remote-only accounts discovered on Drive.
       const selectedKeys = new Set(settings.accounts.map((a) => a.toLowerCase()));
       const appSettings = await getSettings();
@@ -330,22 +360,25 @@ export class DriveSyncEngine {
         const localFiles = dirInfo?.isDirectory() ? await scanLocalAccountMedia(accountDir) : [];
 
         // Refresh remote list if folder exists on Drive (already fetched above if present).
+        // Include hidden (locally deleted) entries when deciding what still needs upload so a restored
+        // file isn't re-uploaded as a duplicate, but exclude them from remoteOnlyCount.
         let remoteFolderId = remoteFolderByKey.get(key)?.id ?? null;
-        const remoteFiles = await listDriveAccountFiles(account);
-        const remoteByPath = new Map(remoteFiles.map((entry) => [entry.path, entry]));
+        const allRemoteFiles = await listDriveAccountFiles(account, { includeHidden: true });
+        const visibleRemoteFiles = await listDriveAccountFiles(account);
+        const remoteByPath = new Map(allRemoteFiles.map((entry) => [entry.path, entry]));
         const localByPath = new Map(localFiles.map((file) => [file.path, file]));
 
         const toUpload = localFiles.filter((file) => {
           const existing = remoteByPath.get(file.path);
           return !existing || existing.size !== file.size;
         });
-        const remoteOnlyCount = remoteFiles.filter((entry) => !localByPath.has(entry.path)).length;
+        const remoteOnlyCount = visibleRemoteFiles.filter((entry) => !localByPath.has(entry.path)).length;
 
         const acctStatus: DriveAccountStatus = {
           account,
           state: toUpload.length > 0 ? "syncing" : "synced",
           localFiles: localFiles.length,
-          uploadedFiles: remoteFiles.length,
+          uploadedFiles: allRemoteFiles.length,
           remoteOnlyFiles: remoteOnlyCount,
           pendingUploads: toUpload.length,
           lastSyncedAt: this.accountStatuses.get(key)?.lastSyncedAt ?? null,

@@ -12,8 +12,9 @@ import type {
 import { folderNameFor, validateAccount } from "@/lib/sites";
 import { resolveLayout } from "@/lib/update-spec";
 import { renameAccountState } from "@/server/gallery-state";
-import { listDriveAccounts } from "@/server/drive/catalog";
-import { isDriveEnabled } from "@/server/drive/settings";
+import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
+import { getDriveEngine } from "@/server/drive/engine";
+import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settings";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
@@ -165,6 +166,7 @@ export async function listAccounts(): Promise<LibraryEntry[]> {
         folder: remote.account,
         ...(remote.lastSyncedAt > 0 ? { lastRunAt: new Date(remote.lastSyncedAt).toISOString() } : {}),
         layout: "unknown",
+        remote: true,
       });
     }
   }
@@ -281,6 +283,16 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
   await renameAccountState(source, target).catch((error: unknown) => {
     console.warn("grabberX: could not move favorites after moving a folder.", error);
   });
+  if (await isDriveEnabled()) {
+    const wasSelected = await renameDriveAccountSetting(source, target).catch((error: unknown) => {
+      console.warn("grabberX: could not update Google Drive settings after moving a folder.", error);
+      return false;
+    });
+    await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch((error: unknown) => {
+      console.warn("grabberX: could not update Google Drive catalog after moving a folder.", error);
+    });
+    getDriveEngine().renameAccountStatus(source, target);
+  }
 }
 
 interface FolderState {

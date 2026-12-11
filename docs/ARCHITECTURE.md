@@ -854,10 +854,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   1. **No extra binary to ship, configure, or parse.** grabberX already ships as a self-contained Electron/Next app;
      wrapping `rclone` would add another executable to download, version, pin, and spawn for every range read or
      metadata query.
-  2. **First-class HTTP Range seeking & chunk caching.** Serving Drive-only videos through `/api/media` needs instant
-     206 byte-range seeking with local chunk reuse. Calling Drive's `GET /drive/v3/files/<id>?alt=media` with
-     `Range: bytes=...` backed by an aligned 2 MB disk chunk cache (`GATHER_HOME/drive-cache/`) avoids waiting for a
-     full download or maintaining a FUSE/WinFsp mount.
+  2. **First-class HTTP Range streaming & chunk caching.** Serving Drive-only videos through `/api/media` streams
+     206 byte-range requests (including open-ended `Range: bytes=0-`) and large 200 downloads progressively from an
+     aligned 2 MB disk chunk cache (`GATHER_HOME/drive-cache/`), fetching only the first needed chunk before sending
+     headers and pulling subsequent chunks on demand in constant memory without waiting for a full download or
+     maintaining a FUSE/WinFsp mount.
   3. **Narrowest possible scope (`drive.file`).** grabberX can only see folders and files it created inside its own
      top-level `grabberX` folder — never unrelated documents on the user's Drive.
 - **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live only in
@@ -867,7 +868,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Safety invariants:**
   1. **Strictly additive — never deletes.** The Drive client (`src/server/drive/client.ts`) exposes no delete endpoint,
      and the engine never deletes local files or Drive files. Gallery Delete actions ignore Drive-only (`remote: true`)
-     items.
+     items; deleting a synced local file through the app (desktop or phone) records its path in `drive-index.json`'s
+     `hidden` list so it stays gone from the gallery without touching Drive, while files removed outside the app still
+     appear as Drive-only. Renaming a synced local folder moves its `drive.json` selection, catalog entries, and hidden
+     paths and schedules a metadata-only `PATCH` rename of the remote Drive folder on the next sync pass.
+     Drive-only accounts (`LibraryEntry.remote === true`) are skipped by scheduled updates, "Update all", update checks,
+     the offline phone index, and the thumbnail warmer.
   2. **`archive.sqlite3` is untouchable.** `isDriveSyncableFile` (`src/lib/drive.ts`) and `uploadDriveFile` hard-refuse
      `archive.sqlite3`, SQLite journals (`-wal`/`-shm`), `.part` files, dotfiles, and all non-media files.
   3. **Low impact on downloads and UI.** Uploads stream in 4 MB resumable chunks, skip files already present on Drive by

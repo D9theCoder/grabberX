@@ -145,6 +145,7 @@ export function startThumbWarmer(): void {
     void (async () => {
       const settings = await getSettings();
       for (const account of await listAccounts()) {
+        if (account.remote) continue;
         try {
           enqueue(resolveAccountDir(settings.mediaRoot, account.folder));
         } catch {

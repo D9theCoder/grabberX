@@ -494,6 +494,9 @@ export const LIGHT = {
 
 /** Whether the rim highlight leans towards the mouse cursor across the engine and control runtime. */
 export const CURSOR_LIGHT = { on: true }
+/** Default ~60 Hz frame cap for glass animations; set `minMs = 0` to match high-refresh displays. */
+export const DEFAULT_GLASS_FRAME_MIN = 15.5
+export const FRAME_CAP = { minMs: DEFAULT_GLASS_FRAME_MIN }
 
 /** Every spring the kit uses. Hover width/height bounce out of phase: the glass wobbles like a drop. */
 export const SPRINGS = {
@@ -3085,9 +3088,6 @@ function createEngine(): GlassEngine | null {
 
   let raf = 0
   let last = 0
-  // Cap glass WebGL redraws to ~60 Hz on high-refresh monitors (120/165/240 Hz): glass motion
-  // stays silky 60 FPS while cutting GPU-process drawImage copies ~2.75x on a 165 Hz screen.
-  const FRAME_MIN = 15.5
   const RELIGHT_EVERY = 120
   let lastRelightAt = 0
   let relightTimer = 0
@@ -3095,7 +3095,7 @@ function createEngine(): GlassEngine | null {
   const frame = (now: number) => {
     raf = 0
     if (dead) return
-    if (last && now - last < FRAME_MIN) {
+    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
       raf = requestAnimationFrame(frame)
       return
     }

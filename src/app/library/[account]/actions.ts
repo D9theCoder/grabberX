@@ -2,6 +2,8 @@
 
 import { stat } from "node:fs/promises";
 import { FILE_BATCH } from "@/lib/gallery";
+import { hideDriveFile } from "@/server/drive/catalog";
+import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";
 import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
@@ -50,11 +52,13 @@ export async function deleteFile(account: string, path: string, trashed: boolean
     }
     invalidateAccountStats(account);
     await forgetFile(account, path).catch(() => {});
+    if (await isDriveEnabled()) await hideDriveFile(account, path).catch(() => {});
     return { ok: true };
   } catch (error) {
     if (trashed && error instanceof MediaPathError && error.status === 404) {
       invalidateAccountStats(account);
       await forgetFile(account, path).catch(() => {});
+      if (await isDriveEnabled()) await hideDriveFile(account, path).catch(() => {});
       return { ok: true };
     }
     console.error("grabberX: could not delete a media file.", error);

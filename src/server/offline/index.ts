@@ -224,7 +224,7 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   const state = cacheState();
   const appSettings = await getSettings();
   const allAccounts = await listAccounts();
-  const included = allAccounts.filter((entry) => isAccountIncluded(offlineSettings, entry.folder));
+  const included = allAccounts.filter((entry) => !entry.remote && isAccountIncluded(offlineSettings, entry.folder));
 
   // Lightweight signature check: directory mtimes plus the settings that pick the files.
   const sigParts: string[] = [

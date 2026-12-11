@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import type { DriveFileEntry } from "@/lib/drive";
 import { DriveAuthError } from "@/server/drive/auth";
-import { getCachedOrFetchDriveFile, getDriveThumbnail, readDriveFileRange } from "@/server/drive/cache";
+import { getDriveThumbnail, streamDriveFileRange } from "@/server/drive/cache";
 import { findDriveFile } from "@/server/drive/catalog";
 import { DriveApiError } from "@/server/drive/client";
 import { isDriveEnabled } from "@/server/drive/settings";
@@ -76,26 +76,12 @@ async function serveDriveMedia(request: Request, params: URLSearchParams, entry:
     });
   }
 
+  const start = range?.start ?? 0;
+  const end = range?.end ?? entry.size - 1;
   try {
-    if (range) {
-      const slice = await readDriveFileRange(entry, range.start, range.end);
-      return new Response(new Uint8Array(slice), {
-        status: 206,
-        headers: {
-          ...common,
-          "content-type": contentType,
-          "accept-ranges": "bytes",
-          "content-length": String(slice.length),
-          "content-range": `bytes ${range.start}-${range.start + slice.length - 1}/${entry.size}`,
-        },
-      });
-    }
-
-    const cachedPath = await getCachedOrFetchDriveFile(entry);
-    const body =
-      entry.size === 0 ? null : (Readable.toWeb(createReadStream(cachedPath)) as ReadableStream);
+    const body = entry.size === 0 ? null : await streamDriveFileRange(entry, start, end);
     return new Response(body, {
-      status: 200,
+      status: range ? 206 : 200,
       headers: {
         ...common,
         "content-type": contentType,
@@ -103,7 +89,8 @@ async function serveDriveMedia(request: Request, params: URLSearchParams, entry:
         ...(params.get("download") === "1"
           ? { "content-disposition": `attachment; filename="${entry.name.replace(/[^\w.()-]/g, "_")}"` }
           : {}),
-        "content-length": String(entry.size),
+        "content-length": String(entry.size === 0 ? 0 : end - start + 1),
+        ...(range ? { "content-range": `bytes ${start}-${end}/${entry.size}` } : {}),
       },
     });
   } catch (error) {

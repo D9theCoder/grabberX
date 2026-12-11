@@ -1,4 +1,4 @@
-import { CURSOR_LIGHT, HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
+import { CURSOR_LIGHT, FRAME_CAP, HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'
 
@@ -868,13 +868,12 @@ async function createRuntime() {
   }
 
   let last = 0
-  const FRAME_MIN = 15.5
   const RELIGHT_EVERY = 120
   let lastRelightAt = 0
   let relightTimer = 0
   function tick(now: number) {
     raf = 0
-    if (last && now - last < FRAME_MIN) {
+    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
       raf = requestAnimationFrame(tick)
       return
     }

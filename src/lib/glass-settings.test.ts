@@ -26,7 +26,12 @@ describe("parseGlassSettings", () => {
   });
 
   it("replaces a value it can't use and keeps the rest", () => {
-    expect(parseGlassSettings(JSON.stringify({ blur: 900, tint: "url(x)", merge: false }))).toEqual({ ...STANDARD_GLASS, merge: false });
+    expect(parseGlassSettings(JSON.stringify({ blur: 900, tint: "url(x)", merge: false, highRefresh: true }))).toEqual({
+      ...STANDARD_GLASS,
+      merge: false,
+      highRefresh: true,
+    });
+    expect(STANDARD_GLASS.highRefresh).toBe(false);
   });
 });
 
