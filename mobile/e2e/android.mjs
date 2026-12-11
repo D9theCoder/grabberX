@@ -1,0 +1,604 @@
+/**
+ * The installed app on an Android emulator against a throwaway PC: `npm run test:e2e`. See README.md, "Check it".
+ *
+ * The tests run in order and share the app's state (pairing first, then Classic, then Liquid Glass). Screenshots, the
+ * phone's requests, the PC server's output and report.json land in e2e/.artifacts.
+ */
+import "./load-app.mjs";
+import { existsSync } from "node:fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findOrStartDevice, matching, PACKAGE, sleep } from "./lib/device.mjs";
+import { ACCOUNTS, ThrowawayPc } from "./lib/pc.mjs";
+
+const sharp = createRequire(new URL("../../package.json", import.meta.url))("sharp");
+const artifacts = fileURLToPath(new URL(".artifacts/", import.meta.url));
+const apk = process.env.E2E_APK ?? fileURLToPath(new URL("../dist/grabberX-x86_64.apk", import.meta.url));
+
+const MONTH = /^(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d$/;
+const TILE = /^(Photo|Video) \d+_\d+\./;
+const TABS = ["Library", "Favorites", "Download", "History"];
+
+const log = (message) => console.log(`  ${message}`);
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+let device;
+let pc;
+const results = [];
+const frameResults = [];
+let latency = null;
+
+async function test(name, body) {
+  console.log(`\n▶ ${name}`);
+  const started = Date.now();
+  try {
+    const detail = (await body()) ?? "";
+    results.push({ test: name, result: "PASS", seconds: Math.round((Date.now() - started) / 1000), detail });
+    console.log(`  ✓ ${detail}`);
+  } catch (error) {
+    results.push({ test: name, result: "FAIL", seconds: Math.round((Date.now() - started) / 1000), detail: error.message });
+    console.log(`  ✗ ${error.message}`);
+    await device.screenshot(join(artifacts, `failed-${results.length}.png`)).catch(() => {});
+  }
+}
+
+const shot = async (name) => {
+  const png = await device.screenshot(join(artifacts, `${name}.png`));
+  log(`screenshot ${name}.png`);
+  return png;
+};
+
+/** A small greyscale copy of one part of a screenshot, to tell a picture from a hole where one should be. */
+const patch = (png, box) =>
+  sharp(png).extract({ left: box.left, top: box.top, width: box.width, height: box.height }).resize(32, 32, { fit: "fill" }).greyscale().raw().toBuffer();
+const spread = (pixels) => {
+  const mean = pixels.reduce((sum, value) => sum + value, 0) / pixels.length;
+  return Math.sqrt(pixels.reduce((sum, value) => sum + (value - mean) ** 2, 0) / pixels.length);
+};
+const difference = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
+/** Flat colour: the test pictures never are. */
+const BLANK = 6;
+
+const tilesOf = (nodes) => matching(nodes, TILE);
+/** Tiles wholly between the toolbar and the tab bar. */
+const clearTiles = (nodes) => tilesOf(nodes).filter((tile) => tile.top > device.height * 0.13 && tile.bottom < device.height * 0.86);
+const tabsShown = (nodes) => TABS.filter((label) => nodes.some((node) => node.desc === label && node.y > device.height * 0.85));
+const card = (account) => new RegExp(`^${account}, \\d+ files?$`);
+
+async function openApp() {
+  await device.relaunch();
+  await device.waitFor(card("aurora"), 40_000);
+  await sleep(800);
+}
+
+async function openAlbum(account) {
+  await openApp();
+  await device.tapOn(card(account));
+  await device.waitFor(TILE);
+  await sleep(2000);
+}
+
+/** Every photo tile in full view has a picture in it. */
+async function assertPictures(png, tiles) {
+  const blank = [];
+  for (const tile of tiles) if (spread(await patch(png, tile)) < BLANK) blank.push(tile.desc);
+  assert(blank.length === 0, `${blank.length} of ${tiles.length} tiles are blank: ${blank.slice(0, 3).join(", ")}`);
+}
+
+async function pairs() {
+  await device.shell(`pm clear ${PACKAGE}`);
+  await device.launch();
+  await device.waitFor("Pairing link", 60_000);
+  const link = await pc.pairingLink();
+  await device.tapOn("Pairing link");
+  await sleep(800);
+  await device.type(link);
+  await device.waitFor(link, 10_000);
+  await device.shell("input keyevent 66");
+  await device.waitFor(card("aurora"), 60_000);
+  await sleep(2500);
+  const png = await shot("01-library");
+  const nodes = await device.nodes();
+  const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
+  assert(covers.every(Boolean), "Not every account is in the library.");
+  await assertPictures(png, covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })));
+  return `Paired; ${covers.length} accounts with covers`;
+}
+
+async function onlineThumbnails() {
+  // The offline sync collects its own small thumbnails in the background, so it is paused first: what is left is
+  // what the grid asks for.
+  await device.tapOn("Offline on this phone");
+  await device.tapOn("Pause sync");
+  await device.waitFor("Resume sync");
+  await device.tapOn("Done");
+  await sleep(4000);
+  const mark = pc.requests.length;
+  // An album whose pictures haven't been shown, so none can come out of the image cache.
+  await device.tapOn(card("harbor"));
+  await device.waitFor(TILE);
+  await sleep(4000);
+  const tiles = clearTiles(await device.nodes());
+  await assertPictures(await shot("02-online-thumbnails"), tiles);
+  const made = pc.requests.slice(mark);
+  const sharpOnes = made.filter((r) => r.url.startsWith("/api/media?") && /[?&]thumb=480(&|$)/.test(r.url));
+  const small = made.filter((r) => r.url.startsWith("/m/api/offline/thumb"));
+  const failed = sharpOnes.filter((r) => r.status !== 200);
+  assert(sharpOnes.length >= tiles.length, `Only ${sharpOnes.length} requests for 480 px thumbnails for ${tiles.length} tiles.`);
+  assert(failed.length === 0, `${failed.length} thumbnail requests failed (first: ${failed[0]?.status} ${failed[0]?.url}).`);
+  assert(small.length === 0, `${small.length} requests for /m/api/offline/thumb while online.`);
+  return `${sharpOnes.length} × /api/media?thumb=480 (all 200), 0 × /m/api/offline/thumb`;
+}
+
+async function pcRoutes() {
+  const mark = pc.requests.length;
+  await openApp();
+  await device.tapOn("History");
+  await device.waitFor(/^harbor, Failed$/);
+  await device.waitFor(/^aurora, Done$/);
+  await shot("03-history");
+  await device.tapOn(/^aurora, Done$/);
+  await device.waitFor("Run options");
+  await device.waitFor("Log");
+  await device.waitFor(/The last 40 lines/);
+  await shot("04-run-detail");
+
+  await openApp();
+  await device.tapOn("Settings");
+  await device.waitFor("Runs at the same time", 30_000);
+  await device.waitFor("Default media");
+  await shot("05-pc-settings");
+
+  const made = pc.requests.slice(mark).filter((r) => r.url.startsWith("/m/api/"));
+  const bad = made.filter((r) => r.status >= 400);
+  assert(bad.length === 0, `Failed requests: ${bad.map((r) => `${r.status} ${r.url}`).join(", ")}`);
+  for (const [name, pattern] of [
+    ["history", /^\/m\/api\/history$/],
+    ["run", /^\/m\/api\/history\/[^/?]+$/],
+    ["settings", /^\/m\/api\/settings$/],
+  ]) {
+    assert(made.some((r) => pattern.test(r.url) && r.status === 200), `The ${name} route was never answered.`);
+  }
+  return `History, one run and the PC settings rendered; ${made.length} /m/api requests, none failed`;
+}
+
+const SLIDERS = ["Transparency", "Blur", "Edge bending", "Color fringe", "Magnify", "Color strength", "Shine", "Shadow"];
+const VALUE = /^(Standard|\d+%|\d+ px)$/;
+
+/** The slider called `label`, scrolled into view, and the value written above it. */
+async function slider(label) {
+  const isSlider = new RegExp(`^${label}(,.*)?$`);
+  for (let i = 0; i < 16; i++) {
+    const nodes = await device.nodes();
+    const track = nodes.find((node) => node.desc && isSlider.test(node.desc) && node.width > device.width * 0.6);
+    if (track && track.top > device.height * 0.18 && track.bottom < device.height * 0.84) {
+      const value = nodes.find((node) => VALUE.test(node.text) && node.bottom <= track.top + 15 && node.bottom > track.top - 100);
+      return { track, value: value?.text };
+    }
+    await device.drag(track && track.top < device.height * 0.18 ? -0.2 : 0.2);
+  }
+  throw new Error(`No slider called ${label}.`);
+}
+
+async function liquidGlass() {
+  const pid = await device.pid();
+  await device.tapOn("Settings").catch(() => {});
+  const choice = await device.scrollTo("Liquid Glass");
+  await device.tap(choice.x, choice.y);
+  await sleep(1500);
+
+  const press = async (wanted, options) => {
+    const node = await device.scrollTo(wanted, options);
+    await device.tap(node.x, node.y);
+    await sleep(700);
+  };
+  const choose = async (label, options) => {
+    await press(label, options);
+    assert(matching(await device.nodes(), label).some((node) => node.checked), `${label} didn't become the choice.`);
+  };
+  /** The pixels of the glass preview: the panel of stripes with two pieces of glass on it. */
+  const preview = async (name) => {
+    const pill = await device.scrollTo("Preview", { up: true });
+    await sleep(600);
+    const png = await shot(name);
+    return sharp(png)
+      .extract({ left: 60, top: pill.y - 130, width: device.width - 120, height: 260 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+  };
+  const redrawn = (a, b, what) => assert(difference(a, b) > 0.5, `The preview looks the same ${what}.`);
+
+  await device.scrollTo("Frosted");
+  const standard = await preview("06-glass-standard");
+  await device.scrollTo("Frosted");
+  for (const style of ["Clear", "Frosted"]) await choose(style);
+  await press("Tint: Pink");
+  redrawn(standard, await preview("07-glass-frosted-pink"), "frosted and pink as standard");
+
+  const changed = [];
+  for (const label of SLIDERS) {
+    const before = await slider(label);
+    await device.tap(before.track.left + before.track.width * 0.8, before.track.y);
+    await sleep(700);
+    const after = await slider(label);
+    assert(after.value && after.value !== before.value, `${label} stayed at ${before.value}.`);
+    changed.push(`${label} ${after.value}`);
+  }
+  // The bend can only be seen through glass that isn't blurred, and the sliders left it blurred.
+  await choose("Clear", { up: true });
+  const bends = [];
+  for (const bend of ["Rim", "Bezel", "Radial"]) {
+    await choose(bend);
+    bends.push(await preview(`08-glass-${bend.toLowerCase()}`));
+  }
+  redrawn(bends[0], bends[1], "with Bezel as with Rim");
+  redrawn(bends[1], bends[2], "with Radial as with Bezel");
+  await choose("Rim");
+  for (const label of ["Light follows touch", "Buttons stretch when pressed"]) {
+    await press(label);
+    await press(label);
+  }
+  await press("Selected tab color: Purple");
+  await press("Reset the glass");
+  await device.scrollTo("Transparency", { up: true });
+  assert((await slider("Transparency")).value === "Standard", "Reset didn't bring back the standard glass.");
+
+  assert((await device.pid()) === pid, "The app restarted while the glass was being changed.");
+  const { faults } = await device.faults();
+  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+  return `3 styles, tint, ${changed.length} sliders, 3 bend shapes, 2 switches, tab color and Reset; no crash`;
+}
+
+/** The month names on screen: the pill in the toolbar, and the titles in the grid. */
+function months(nodes) {
+  const back = matching(nodes, "Back to Library")[0];
+  assert(back, "The album's toolbar isn't on screen.");
+  const all = nodes.filter((node) => MONTH.test(node.text));
+  const inToolbar = (node) => node.y > back.top - 10 && node.y < back.bottom + 10 && node.left >= back.right;
+  return { back, pills: all.filter(inToolbar), titles: all.filter((node) => !inToolbar(node)) };
+}
+
+const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const monthNumber = (title) => new Date(`1 ${title}`).getTime();
+
+async function monthsAndTabBar() {
+  await openAlbum("aurora");
+  let nodes = await device.nodes();
+  assert(months(nodes).pills.length === 0, "A month pill shows while the album's large title is still there.");
+  assert(tabsShown(nodes).length === 4, `At the top the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+  await shot("09-album-top");
+
+  const pills = [];
+  let before = null;
+  const inspect = async (step) => {
+    nodes = await device.nodes();
+    const { back, pills: pill, titles } = months(nodes);
+    assert(pill.length <= 1, `${pill.length} month pills at once (${step}).`);
+    for (const [i, title] of titles.entries()) {
+      assert(!titles.slice(i + 1).some((other) => overlap(title, other)), `Month titles overlap (${step}): ${title.text}`);
+    }
+    const below = titles.filter((title) => title.top >= back.bottom);
+    assert(new Set(below.map((t) => t.text)).size === below.length, `The same month is written twice (${step}).`);
+    if (pill[0]) assert(!below.some((t) => t.text === pill[0].text), `${pill[0].text} is in the toolbar and again in the grid (${step}).`);
+    // A title pinned over the photos stays put while the tiles move.
+    const where = tilesOf(nodes).map((t) => `${t.desc}@${t.top}`).join();
+    if (before && before.where !== where) {
+      const stuck = titles.find((title) => before.titles.some((t) => t.text === title.text && Math.abs(t.top - title.top) < 6));
+      assert(!stuck, `${stuck?.text} stayed in place while the grid scrolled (${step}).`);
+    }
+    before = { where, titles };
+    return pill[0]?.text ?? null;
+  };
+
+  for (let i = 1; i <= 9; i++) {
+    await device.drag(0.45);
+    await sleep(500);
+    pills.push(await inspect(`scrolling down, step ${i}`));
+    if (i === 1) assert(tabsShown(nodes).join() === "Library", `The tab bar didn't shrink on the way down: ${tabsShown(nodes)}`);
+    if (i % 3 === 0) await shot(`10-album-scrolled-${i / 3}`);
+  }
+  const seen = [...new Set(pills.filter(Boolean))];
+  assert(pills.slice(2).every(Boolean), "The month pill went away in the middle of the album.");
+  assert(seen.length >= 3, `The pill only ever said ${seen.join(", ")}.`);
+  assert(
+    seen.every((title, i) => i === 0 || monthNumber(title) < monthNumber(seen[i - 1])),
+    `Going down, the months didn't get older: ${seen.join(", ")}`,
+  );
+
+  // To the very end, and then against it.
+  const x = device.width / 2;
+  let last = "";
+  for (let i = 0; i < 20; i++) {
+    for (let flick = 0; flick < 2; flick++) await device.swipe(x, device.height * 0.75, x, device.height * 0.25, 80);
+    await sleep(1200);
+    const where = tilesOf(await device.nodes()).map((t) => `${t.desc}@${t.top}`).join();
+    if (where === last) break;
+    last = where;
+  }
+  for (let bounce = 0; bounce < 3; bounce++) await device.swipe(x, device.height * 0.7, x, device.height * 0.3, 120);
+  await sleep(1500);
+  nodes = await device.nodes();
+  assert(tabsShown(nodes).join() === "Library", `The tab bar didn't stay small at the bottom: ${tabsShown(nodes)}`);
+  await shot("11-album-bottom");
+
+  await device.drag(-0.3);
+  await sleep(800);
+  nodes = await device.nodes();
+  assert(tabsShown(nodes).length === 4, `The tab bar didn't come back on the way up: ${tabsShown(nodes)}`);
+  await shot("12-album-scrolled-up");
+  for (let i = 0; i < 20 && months(nodes).pills.length > 0; i++) {
+    await device.swipe(x, device.height * 0.3, x, device.height * 0.8, 120);
+    await sleep(900);
+    nodes = await device.nodes();
+  }
+  assert(months(nodes).pills.length === 0, "The month pill didn't leave at the top.");
+  return `Pill went ${seen.join(" → ")}; one label, nothing pinned; tab bar shrank, held at the end and came back`;
+}
+
+async function rapidOpenClose() {
+  await openAlbum("aurora");
+  await device.drag(0.3);
+  await sleep(2500);
+  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  assert(tiles.length >= 6, "Not enough tiles to tap.");
+  const baseline = await shot("13-before-rapid-open-close");
+  await assertPictures(baseline, tiles);
+  const pid = await device.pid();
+  const mark = pc.requests.length;
+
+  // From "Back before the picture has landed" to "Back well after", and the next tap while the last is still leaving.
+  const waits = [150, 180, 220, 260, 320, 400, 150, 550, 200, 170];
+  const script = waits.map((wait, i) => {
+    const tile = tiles[(i * 5) % tiles.length];
+    return `input tap ${tile.x} ${tile.y}; sleep ${wait / 1000}; input keyevent 4; sleep ${(i % 3) * 0.12 + 0.08}`;
+  });
+  await device.shell(script.join("; "));
+  await sleep(2500);
+
+  const nodes = await device.nodes();
+  assert((await device.pid()) === pid, "The app crashed or restarted.");
+  assert(matching(nodes, "Close").length === 0, "A viewer was left open.");
+  assert(matching(nodes, "Back to Library").length === 1, "The app left the album.");
+  const png = await shot("14-after-rapid-open-close");
+  const ghosts = [];
+  for (const tile of tiles) {
+    const now = await patch(png, tile);
+    const was = await patch(baseline, tile);
+    if (spread(now) < BLANK || difference(now, was) > 12) ghosts.push(`${tile.desc} (differs by ${difference(now, was).toFixed(0)})`);
+  }
+  assert(ghosts.length === 0, `${ghosts.length} tiles didn't come back: ${ghosts.join(", ")}`);
+  const opened = pc.requests.slice(mark).filter((r) => r.url.startsWith("/api/media?") && !r.url.includes("thumb=")).length;
+  assert(opened > 0, "No photo was ever asked for in full, so no viewer opened.");
+
+  // The same with an album's cover, which flies from its card.
+  await openApp();
+  const cards = ACCOUNTS.map(({ name }) => card(name));
+  const covers = (nodes) => cards.map((wanted) => matching(nodes, wanted)[0]).filter(Boolean);
+  const start = covers(await device.nodes());
+  const flights = [0.2, 0.35, 0.5, 0.25, 0.7].map((wait, i) => {
+    const cover = start[i % start.length];
+    return `input tap ${cover.x} ${cover.y}; sleep ${wait}; input keyevent 4; sleep 0.6`;
+  });
+  await device.shell(flights.join("; "));
+  await sleep(2500);
+  const after = covers(await device.nodes());
+  assert(after.length === ACCOUNTS.length, "The app didn't come back to the library.");
+  await assertPictures(await shot("15-covers-after-rapid-open-close"), after.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })));
+  return `10 photo and 5 album open/Back cycles; all ${tiles.length} tiles and ${after.length} covers drawn, no crash`;
+}
+
+async function measure(scenario, action) {
+  await device.resetFrames();
+  await action();
+  await sleep(800);
+  const f = await device.frames();
+  assert(f.frames > 0, `No frames were drawn during ${scenario}.`);
+  frameResults.push({ scenario, frames: f.frames, "janky %": f.jankyPercent, "p50 ms": f.p50, "p90 ms": f.p90, "p95 ms": f.p95, "p99 ms": f.p99 });
+}
+
+async function frameTiming() {
+  log("Waiting for the PC to finish preparing thumbnails and copies");
+  await pc.quiet();
+  await openAlbum("aurora");
+  const { width, height } = device;
+  const x = width / 2;
+  const flings = async () => {
+    for (const [from, to] of [
+      [0.78, 0.25],
+      [0.35, 0.85],
+    ]) {
+      for (let i = 0; i < 6; i++) {
+        await device.swipe(x, height * from, x, height * to, 120);
+        await sleep(450);
+      }
+    }
+  };
+  // Once to bring the pictures into the cache, then the measured pass.
+  await flings();
+  await sleep(1500);
+  await measure("grid flings, Liquid Glass", flings);
+
+  // A fresh start at the top of the album; from here on the app must stay the same process.
+  await openAlbum("aurora");
+  const pid = await device.pid();
+  await device.drag(0.3);
+  await sleep(2000);
+  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  await measure("open and close a photo ×6", async () => {
+    for (let i = 0; i < 6; i++) {
+      const tile = tiles[(i * 4 + 1) % tiles.length];
+      await device.tap(tile.x, tile.y);
+      await sleep(900);
+      await device.back();
+      await sleep(800);
+    }
+  });
+
+  const times = [];
+  for (let i = 0; i < 7; i++) {
+    const tile = tiles[(i * 4 + 1) % tiles.length];
+    const time = await device.tapAndTime(tile.x, tile.y);
+    if (time) times.push(time);
+    await device.back();
+    await sleep(900);
+  }
+  assert(times.length >= 4, "The viewer's opening couldn't be timed.");
+  const median = (key) => Math.round(times.map((t) => t[key]).sort((a, b) => a - b)[Math.floor(times.length / 2)]);
+  latency = { samples: times.length, "tap to first frame ms": median("first"), "tap to settled ms": median("settled") };
+  assert(latency["tap to first frame ms"] < 1000, `The viewer took ${latency["tap to first frame ms"]} ms to start opening.`);
+
+  await device.tap(tiles[1].x, tiles[1].y);
+  await device.waitFor("Close");
+  await sleep(1500);
+  const middle = { left: 0, top: Math.round(height * 0.3), width, height: Math.round(height * 0.4) };
+  const doubleTap = () => device.shell(`input tap ${x} ${height / 2} & sleep 0.09; input tap ${x} ${height / 2}; wait`);
+  const fitted = await patch(await device.screenshot(), middle);
+  await doubleTap();
+  await sleep(1200);
+  const zoomed = await patch(await shot("16-double-tap-zoom"), middle);
+  assert(difference(fitted, zoomed) > 4, "A double tap didn't zoom.");
+  await doubleTap();
+  await sleep(1200);
+  const canPinch = Boolean(await device.touchScreen());
+  if (canPinch) {
+    await device.pinch(x, height / 2, 180, 750);
+    await sleep(1200);
+    assert(difference(fitted, await patch(await shot("17-pinch-zoom"), middle)) > 4, "A pinch didn't zoom.");
+    await device.pinch(x, height / 2, 750, 150);
+    await sleep(1200);
+  }
+  await measure(`viewer gestures (${canPinch ? "pinch, " : ""}double tap, pan, swipe)`, async () => {
+    for (let i = 0; i < 2; i++) {
+      await doubleTap();
+      await sleep(700);
+      await device.swipe(x, height * 0.5, x * 0.4, height * 0.4, 300);
+      await device.swipe(x * 0.5, height * 0.45, x * 1.5, height * 0.55, 300);
+      await doubleTap();
+      await sleep(700);
+      if (canPinch) {
+        await device.pinch(x, height / 2, 180, 750);
+        await sleep(600);
+        await device.pinch(x, height / 2, 750, 150);
+        await sleep(700);
+      }
+    }
+    for (const [from, to] of [
+      [0.85, 0.15],
+      [0.85, 0.15],
+      [0.15, 0.85],
+    ]) {
+      await device.swipe(width * from, height / 2, width * to, height / 2, 200);
+      await sleep(600);
+    }
+    await device.swipe(x, height * 0.4, x, height * 0.85, 250);
+    await sleep(900);
+  });
+  assert(matching(await device.nodes(), "Close").length === 0, "A swipe down didn't close the viewer.");
+
+  let columns = "";
+  if (canPinch) {
+    const across = async () => Math.round(width / clearTiles(await device.nodes())[0].width);
+    const was = await across();
+    await measure("pinch the grid to more columns", async () => {
+      await device.pinch(x, height / 2, 800, 350);
+      await sleep(1500);
+    });
+    const more = await across();
+    assert(more > was, `A pinch didn't add columns (${was} → ${more}).`);
+    await shot("18-grid-pinched");
+    // A long spread may step through more than one column count, so only the direction is asserted.
+    await device.pinch(x, height / 2, 300, 800);
+    await sleep(1500);
+    const fewer = await across();
+    assert(fewer < more, `A spread didn't remove columns (${more} → ${fewer}).`);
+    await shot("19-grid-spread");
+    columns = `; grid ${was} → ${more} → ${fewer} columns`;
+  }
+
+  assert((await device.pid()) === pid, "The app crashed or restarted.");
+  return `${frameResults.length} scenarios; viewer starts ${latency["tap to first frame ms"]} ms after the tap${canPinch ? columns : "; pinch skipped (no root)"}`;
+}
+
+async function noCrashes() {
+  const { faults, log: everything } = await device.faults();
+  await writeFile(join(artifacts, "logcat.txt"), everything);
+  assert(faults.length === 0, `${faults.length} crashes, ANRs or errors, the first: ${faults[0]}`);
+  return "No crash, ANR or JavaScript error in logcat for the whole run";
+}
+
+const cleanups = [];
+async function cleanUp() {
+  for (const step of cleanups.splice(0).reverse()) await step().catch((error) => console.error(`Cleaning up: ${error.message}`));
+}
+process.once("SIGINT", () => void cleanUp().then(() => process.exit(130)));
+
+let setupFailed = false;
+try {
+  await rm(artifacts, { recursive: true, force: true });
+  await mkdir(artifacts, { recursive: true });
+
+  device = await findOrStartDevice(log);
+  if (device.started) {
+    cleanups.push(async () => {
+      log("Shutting the emulator down");
+      await device.shutdown();
+    });
+  }
+  await device.ready();
+  log(`Device ${device.serial}, ${device.width}×${device.height}`);
+  if (existsSync(apk)) {
+    log(`Installing ${apk}`);
+    await device.adb("install", "-r", "-d", apk);
+  } else {
+    assert(
+      (await device.shell(`pm path ${PACKAGE} || true`)).includes("package:"),
+      `grabberX isn't installed and there is no APK at ${apk}. Build one: $env:GRABBERX_APK_ABI="x86_64"; npm run apk`,
+    );
+  }
+
+  pc = new ThrowawayPc(artifacts, log);
+  cleanups.push(async () => {
+    log("Stopping the throwaway PC");
+    await pc.stop();
+  });
+  await pc.start();
+  await device.adb("reverse", `tcp:${pc.proxyPort}`, `tcp:${pc.proxyPort}`);
+  cleanups.push(async () => {
+    await device.shell(`am force-stop ${PACKAGE}`);
+    await device.adb("reverse", "--remove", `tcp:${pc.proxyPort}`);
+  });
+  await device.clearLog();
+
+  await test("Pairs with the PC", pairs);
+  assert(results[0].result === "PASS", "Nothing else can run without pairing.");
+  await test("Online thumbnails are the PC's 480 px ones", onlineThumbnails);
+  await test("History, a run and the PC settings load from /m/api", pcRoutes);
+  await test("Liquid Glass and all of its settings", liquidGlass);
+  await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
+  await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
+  await test("Frame timing of scrolling, opening and gestures", frameTiming);
+  await test("No crashes or ANRs", noCrashes);
+} catch (error) {
+  setupFailed = true;
+  console.error(`\n${error.stack}`);
+} finally {
+  await cleanUp();
+}
+
+if (frameResults.length > 0) {
+  console.log("\nFrame timing (dumpsys gfxinfo; an emulator's numbers compare runs, not phones)");
+  console.table(frameResults);
+}
+if (latency) console.table([latency]);
+console.log("\nEnd to end");
+console.table(results);
+await writeFile(join(artifacts, "report.json"), JSON.stringify({ results, frames: frameResults, latency }, null, 2));
+const failed = results.filter((r) => r.result === "FAIL").length;
+console.log(failed || setupFailed ? `${failed} of ${results.length} tests failed.` : `All ${results.length} tests passed.`);
+console.log(`Screenshots and logs: ${artifacts}`);
+process.exit(failed || setupFailed ? 1 : 0);

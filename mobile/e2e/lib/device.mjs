@@ -1,0 +1,323 @@
+// The Android device under test, driven through adb: its screen as a tree of nodes and as pixels, fingers, frame
+// timing and the log.
+import { execFile, spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+export const PACKAGE = "com.grabberx.mobile";
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const SDK = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
+const EXE = process.platform === "win32" ? ".exe" : "";
+const ADB = join(SDK, "platform-tools", `adb${EXE}`);
+const EMULATOR = join(SDK, "emulator", `emulator${EXE}`);
+
+const adbRaw = async (args, options = {}) => (await run(ADB, args, { maxBuffer: 64 * 1024 * 1024, timeout: 180_000, ...options })).stdout;
+
+/** The attached emulator, or one started from the AVD in E2E_AVD (default "gx"). E2E_SERIAL picks another device. */
+export async function findOrStartDevice(log) {
+  const attached = (await adbRaw(["devices"]))
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((parts) => parts[1] === "device")
+    .map((parts) => parts[0]);
+  const serial = process.env.E2E_SERIAL ?? attached.find((name) => name.startsWith("emulator-"));
+  if (serial) {
+    // The tests erase the app's data, which on a real phone is the pairing and every offline copy.
+    if (!serial.startsWith("emulator-") && process.env.E2E_ALLOW_PHONE !== "1") {
+      throw new Error(`${serial} is not an emulator. These tests erase the app's data; set E2E_ALLOW_PHONE=1 to run them on it anyway.`);
+    }
+    return new Device(serial, false);
+  }
+  const avd = process.env.E2E_AVD ?? "gx";
+  log(`Starting the ${avd} emulator`);
+  const window = process.env.E2E_WINDOW ? [] : ["-no-window"];
+  const child = spawn(EMULATOR, ["-avd", avd, "-port", "5554", "-gpu", "host", "-no-snapshot-save", "-no-boot-anim", "-no-audio", ...window], {
+    detached: true,
+    stdio: "ignore",
+  });
+  child.unref();
+  return new Device("emulator-5554", true);
+}
+
+const entities = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
+const decode = (text) =>
+  text.replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&(amp|lt|gt|quot|apos);/g, (entity) => entities[entity]);
+
+function parseNodes(xml) {
+  return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attributes]) => {
+    const at = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
+    const [left, top, right, bottom] = at.bounds.match(/-?\d+/g).map(Number);
+    return {
+      text: at.text,
+      desc: at["content-desc"],
+      checked: at.checked === "true",
+      enabled: at.enabled === "true",
+      left,
+      top,
+      right,
+      bottom,
+      width: right - left,
+      height: bottom - top,
+      x: Math.round((left + right) / 2),
+      y: Math.round((top + bottom) / 2),
+    };
+  });
+}
+
+/** Nodes whose text or description is `wanted`, or matches it. */
+export function matching(nodes, wanted) {
+  const test = wanted instanceof RegExp ? (value) => wanted.test(value) : (value) => value === wanted;
+  return nodes.filter((node) => (node.desc && test(node.desc)) || (node.text && test(node.text)));
+}
+
+export class Device {
+  constructor(serial, started) {
+    this.serial = serial;
+    /** Whether this run booted it, and so shuts it down. */
+    this.started = started;
+  }
+
+  adb(...args) {
+    return adbRaw(["-s", this.serial, ...args]);
+  }
+
+  shell(command) {
+    return this.adb("shell", command);
+  }
+
+  async ready() {
+    await this.adb("wait-for-device");
+    await this.until("the device to boot", async () => (await this.shell("getprop sys.boot_completed")).trim() === "1", 240_000);
+    await this.until("the package manager", async () => (await this.shell("pm path android")).includes("package:"), 60_000);
+    // Root is only for sending two fingers at once; without it the pinch checks are skipped.
+    if (this.serial.startsWith("emulator-")) {
+      await this.adb("root").catch(() => {});
+      await this.adb("wait-for-device");
+    }
+    await this.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true");
+    // Animations are what is being tested, whatever the device was left at.
+    for (const scale of ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]) {
+      await this.shell(`settings put global ${scale} 1`);
+    }
+    const [width, height] = (await this.shell("wm size")).match(/(\d+)x(\d+)/).slice(1).map(Number);
+    this.width = width;
+    this.height = height;
+  }
+
+  async until(what, check, timeout = 20_000, every = 500) {
+    const end = Date.now() + timeout;
+    for (;;) {
+      const result = await check().catch(() => false);
+      if (result) return result;
+      if (Date.now() > end) throw new Error(`Timed out waiting for ${what}.`);
+      await sleep(every);
+    }
+  }
+
+  /** Everything on screen. uiautomator gives up while something keeps moving, so it is asked again. */
+  async nodes() {
+    let last = "";
+    for (let attempt = 0; attempt < 6; attempt++) {
+      last = await this.shell("uiautomator dump /sdcard/gx-ui.xml 2>&1").catch((error) => error.message);
+      if (last.includes("dumped to")) return parseNodes(await this.adb("exec-out", "cat", "/sdcard/gx-ui.xml"));
+      await sleep(700);
+    }
+    throw new Error(`The screen couldn't be read: ${last.trim()}`);
+  }
+
+  /** The first node matching `wanted`, once there is one. */
+  async waitFor(wanted, timeout = 20_000) {
+    let seen = [];
+    try {
+      return await this.until(
+        String(wanted),
+        async () => {
+          seen = await this.nodes();
+          return matching(seen, wanted)[0];
+        },
+        timeout,
+        300,
+      );
+    } catch (error) {
+      const on = [...new Set(seen.map((node) => node.desc || node.text).filter(Boolean))].slice(0, 25).join(" | ");
+      throw new Error(`${error.message} On screen: ${on || "nothing readable"}`);
+    }
+  }
+
+  /** Taps the node matching `wanted`; of several, the lowest, which for a tab's name is the tab. */
+  async tapOn(wanted, timeout) {
+    await this.waitFor(wanted, timeout);
+    const node = matching(await this.nodes(), wanted).sort((a, b) => b.y - a.y)[0];
+    await this.tap(node.x, node.y);
+    return node;
+  }
+
+  /** Scrolls down (or up) until `wanted` sits clear of the bars at both ends of the screen. */
+  async scrollTo(wanted, { up = false, swipes = 14 } = {}) {
+    for (let i = 0; i <= swipes; i++) {
+      const node = matching(await this.nodes(), wanted).find((found) => found.top > this.height * 0.1 && found.bottom < this.height * 0.86);
+      if (node) return node;
+      await this.drag(up ? -0.25 : 0.25);
+    }
+    throw new Error(`Scrolled ${swipes} times without finding ${wanted}.`);
+  }
+
+  /** Moves the content by a share of the screen, slowly enough that it stops where the finger does. Positive reads on. */
+  async drag(share, ms = 500) {
+    const from = Math.round(this.height * (0.5 + share / 2));
+    const to = Math.round(this.height * (0.5 - share / 2));
+    const x = Math.round(this.width * 0.5);
+    await this.swipe(x, from, x, to, ms);
+    await sleep(500);
+  }
+
+  tap(x, y) {
+    return this.shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
+  }
+
+  swipe(x1, y1, x2, y2, ms = 300) {
+    return this.shell(`input swipe ${[x1, y1, x2, y2].map(Math.round).join(" ")} ${ms}`);
+  }
+
+  back() {
+    return this.shell("input keyevent 4");
+  }
+
+  type(text) {
+    return this.shell(`input text '${text}'`);
+  }
+
+  async screenshot(file) {
+    const png = (await run(ADB, ["-s", this.serial, "exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 })).stdout;
+    if (file) await writeFile(file, png);
+    return png;
+  }
+
+  async launch() {
+    await this.shell(`am start -W -n ${PACKAGE}/.MainActivity`);
+  }
+
+  async relaunch() {
+    await this.shell(`am force-stop ${PACKAGE}`);
+    await this.launch();
+  }
+
+  async pid() {
+    return (await this.shell(`pidof ${PACKAGE} || true`)).trim();
+  }
+
+  async resetFrames() {
+    await this.shell(`dumpsys gfxinfo ${PACKAGE} reset`);
+  }
+
+  /** What Android measured since the last reset, and the last 120 frames one by one. */
+  async frames() {
+    const text = await this.shell(`dumpsys gfxinfo ${PACKAGE} framestats`);
+    const number = (pattern) => Number(pattern.exec(text)?.[1] ?? Number.NaN);
+    const each = [];
+    let columns = null;
+    let inside = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (line === "---PROFILEDATA---") {
+        inside = !inside;
+        columns = null;
+      } else if (inside && !columns) {
+        columns = line.split(",");
+      } else if (inside) {
+        const values = line.split(",");
+        const ms = (name) => Number(values[columns.indexOf(name)]) / 1e6;
+        each.push({ start: ms("IntendedVsync"), done: ms("FrameCompleted") });
+      }
+    }
+    return {
+      frames: number(/Total frames rendered: (\d+)/),
+      janky: number(/Janky frames: (\d+)/),
+      jankyPercent: number(/Janky frames: \d+ \(([\d.]+)%\)/),
+      p50: number(/50th percentile: (\d+)ms/),
+      p90: number(/90th percentile: (\d+)ms/),
+      p95: number(/95th percentile: (\d+)ms/),
+      p99: number(/99th percentile: (\d+)ms/),
+      each: each.filter((frame) => frame.done > 0).sort((a, b) => a.start - b.start),
+      // Frame times are on the clock that stops while the device sleeps; /proc/uptime is on the one that doesn't.
+      asleep: number(/Realtime: (\d+)/) - number(/Uptime: (\d+)/),
+    };
+  }
+
+  /** Taps, and times the first frame drawn after it and the last one before the screen came to rest. */
+  async tapAndTime(x, y) {
+    await this.resetFrames();
+    const uptime = Number((await this.shell(`cat /proc/uptime; input tap ${Math.round(x)} ${Math.round(y)}`)).trim().split(/\s+/)[0]) * 1000;
+    await sleep(1500);
+    const { each, asleep } = await this.frames();
+    const tapped = uptime - asleep;
+    const after = each.filter((frame) => frame.start >= tapped);
+    if (after.length === 0) return null;
+    let last = after[0];
+    for (const frame of after.slice(1)) {
+      if (frame.start - last.done > 120) break;
+      last = frame;
+    }
+    return { first: after[0].done - tapped, settled: last.done - tapped };
+  }
+
+  async touchScreen() {
+    if (this.touch !== undefined) return this.touch;
+    const devices = (await this.shell("getevent -pl 2>/dev/null || true")).split(/add device \d+: /).slice(1);
+    const screens = devices.filter((device) => device.includes("ABS_MT_POSITION_X"));
+    const chosen = screens.find((device) => /multi_touch_1"/.test(device)) ?? screens[0];
+    const max = (axis) => Number(new RegExp(`ABS_MT_POSITION_${axis}\\s*:.*?max (\\d+)`).exec(chosen)?.[1]);
+    const root = (await this.shell("id -u")).trim() === "0";
+    this.touch = chosen && root ? { path: chosen.split(/\s/)[0], maxX: max("X"), maxY: max("Y") } : null;
+    return this.touch;
+  }
+
+  /** Two fingers side by side around (x, y), moving from `from` pixels apart to `to`. False without root. */
+  async pinch(x, y, from, to, steps = 16) {
+    const screen = await this.touchScreen();
+    if (!screen) return false;
+    const send = (type, code, value) => `sendevent ${screen.path} ${type} ${code} ${value}`;
+    const [EV_SYN, EV_KEY, EV_ABS, BTN_TOUCH, SLOT, ID, POSITION_X, POSITION_Y, PRESSURE] = [0, 1, 3, 330, 47, 57, 53, 54, 58];
+    const finger = (slot, atX) => [
+      send(EV_ABS, SLOT, slot),
+      send(EV_ABS, POSITION_X, Math.round((atX / this.width) * screen.maxX)),
+      send(EV_ABS, POSITION_Y, Math.round((y / this.height) * screen.maxY)),
+      send(EV_ABS, PRESSURE, 50),
+    ];
+    const lines = [send(EV_ABS, SLOT, 0), send(EV_ABS, ID, 101), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, 102), send(EV_KEY, BTN_TOUCH, 1)];
+    for (let step = 0; step <= steps; step++) {
+      const apart = from + ((to - from) * step) / steps;
+      lines.push(...finger(0, x - apart / 2), ...finger(1, x + apart / 2), send(EV_SYN, 0, 0), "sleep 0.016");
+    }
+    lines.push(send(EV_ABS, SLOT, 0), send(EV_ABS, ID, -1), send(EV_ABS, SLOT, 1), send(EV_ABS, ID, -1), send(EV_KEY, BTN_TOUCH, 0), send(EV_SYN, 0, 0));
+    await this.shell(lines.join("; "));
+    return true;
+  }
+
+  async clearLog() {
+    await this.adb("logcat", "-b", "all", "-c").catch(() => {});
+  }
+
+  /** Crashes, native crashes, "not responding" and uncaught JavaScript errors of the app since the log was cleared. */
+  async faults() {
+    const log = await this.adb("logcat", "-d", "-b", "main,system,crash");
+    const lines = log.split(/\r?\n/);
+    const faults = lines.filter(
+      (line, i) =>
+        line.includes(`ANR in ${PACKAGE}`) ||
+        (line.includes("FATAL EXCEPTION") && lines.slice(i, i + 4).some((next) => next.includes(PACKAGE))) ||
+        (line.includes("Fatal signal") && line.includes("grabberx")) ||
+        / E ReactNativeJS:/.test(line),
+    );
+    return { faults, log };
+  }
+
+  async shutdown() {
+    await this.shell("svc power stayon false").catch(() => {});
+    await this.adb("emu", "kill");
+    await this.until("the emulator to close", async () => !(await adbRaw(["devices"])).includes(this.serial), 60_000);
+  }
+}

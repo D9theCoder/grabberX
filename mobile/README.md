@@ -76,7 +76,8 @@ It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk
 The version is the one in the repo's root `package.json`, and Android's `versionCode` is computed from it
 (`app.config.js`): 0.2.4 is 2004.
 
-The APK is for 64-bit ARM phones and is signed with the Android template's shared debug key, the same on this PC and in
+The APK is for 64-bit ARM phones (`GRABBERX_APK_ABI = "x86_64"` builds one for an emulator, as
+`dist\grabberX-x86_64.apk`) and is signed with the Android template's shared debug key, the same on this PC and in
 CI, so either one installs over the other. That is fine for your own phone, but not for the Play Store or for handing to
 other people.
 
@@ -87,16 +88,50 @@ Tailscale it is.
 
 ```powershell
 npm run typecheck
-npm test                              # everything in src/core, and zoom
+npm test                              # the offline plan and sync engine, flying pictures, zoom geometry
+npm run bench                         # times the per-frame code in Node; no phone needed
+npm run test:e2e                      # the installed app on an emulator; about 10 minutes
 npx expo-doctor
 npx expo export --platform android
 ```
+
+Unit tests are only for what is hard to reach from the screen. Everything else is checked end to end.
+
+### `npm run bench`
+
+Fails if something that runs on every frame, scroll event or tap takes longer than its budget: which tiles wake when a
+picture leaves the grid, the transforms of a flying picture, the scroll and pinch handlers, and grouping a 2,000-file
+album. It needs Node 22.15 or later and nothing else.
+
+### `npm run test:e2e`
+
+Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and
+drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the month label and
+tab bar while scrolling, ten quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and
+gestures. Screenshots, the phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
+
+It needs, once:
+
+- `npm ci` and `npx playwright install chromium` in the repo root (it uses the PC app and its packages).
+- The Android SDK and an emulator image named `gx`. A running emulator is used as it is; otherwise `gx` is started
+  without a window and shut down afterwards.
+- An APK for the emulator, again after any change to the app: `$env:GRABBERX_APK_ABI = "x86_64"; npm run apk`.
+
+Stop `npm run dev` first (Next allows one dev server per folder). An installed grabberX can stay running. The test
+erases the app's data on the device, so it refuses a real phone unless `E2E_ALLOW_PHONE=1`.
+
+| Variable | What it does |
+| --- | --- |
+| `E2E_AVD` | Which emulator image to start instead of `gx`. |
+| `E2E_SERIAL` | Which adb device to use. |
+| `E2E_APK` | Which APK to install instead of `dist\grabberX-x86_64.apk`. |
+| `E2E_WINDOW` | Set it to see the emulator's window. |
 
 ## Layout
 
 - `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
   `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
-- `src/core/`: pure code, tested with Vitest: what the app asks the PC (`api`), the library
+- `src/core/`: pure code: what the app asks the PC (`api`), the library
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
   selection, and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,

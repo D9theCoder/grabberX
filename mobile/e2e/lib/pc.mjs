@@ -1,0 +1,293 @@
+// A grabberX PC that exists only for one test run: a made-up library in a temporary folder, the app's own dev server
+// pointed at it, and a proxy in front of the phone gateway that notes every request the phone makes. Nothing here
+// touches the repo's .gather, its media folders or an installed grabberX.
+import { spawn, execFile } from "node:child_process";
+import { createWriteStream, existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { sleep } from "./device.mjs";
+
+const run = promisify(execFile);
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+// sharp, Playwright and Next are the PC app's own packages.
+const require = createRequire(join(repo, "package.json"));
+
+/** Newest month last. Enough months and files in "aurora" to scroll through for a while. */
+export const ACCOUNTS = [
+  { name: "aurora", hue: 205, months: [4, 5, 6, 7, 8, 9, 10, 11], perMonth: 18, videos: 2 },
+  { name: "harbor", hue: 20, months: [6, 7, 8], perMonth: 12, videos: 0 },
+  { name: "meadow", hue: 110, months: [10], perMonth: 9, videos: 0 },
+];
+const SHAPES = [
+  [1440, 1800],
+  [1440, 1440],
+  [1920, 1280],
+];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const snowflake = (ms) => ((BigInt(ms) - 1288834974657n) << 22n).toString();
+
+function hex(hue, saturation, lightness) {
+  const channel = (n) => {
+    const k = (n + hue / 30) % 12;
+    const value = lightness - saturation * Math.min(lightness, 1 - lightness) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(value * 255).toString(16).padStart(2, "0");
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+/** Sharp edges, thin lines and big type, so a soft thumbnail or a missing one shows at a glance. */
+function artwork(width, height, hue, title, number) {
+  const lines = [];
+  for (let x = 80; x < width; x += 80) lines.push(`<line x1="${x}" y1="0" x2="${x}" y2="${height}"/>`);
+  for (let y = 80; y < height; y += 80) lines.push(`<line x1="0" y1="${y}" x2="${width}" y2="${y}"/>`);
+  const cx = width * (0.25 + ((number * 37) % 50) / 100);
+  const cy = height * (0.25 + ((number * 53) % 35) / 100);
+  const rings = [0.34, 0.26, 0.18, 0.1]
+    .map((r, i) => `<circle cx="${cx}" cy="${cy}" r="${width * r}" fill="${hex((hue + i * 45 + number * 11) % 360, 0.85, 0.35 + i * 0.14)}"/>`)
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${hex(hue, 0.7, 0.7)}"/><stop offset="1" stop-color="${hex((hue + 70) % 360, 0.75, 0.2)}"/>
+    </linearGradient></defs>
+    <rect width="100%" height="100%" fill="url(#g)"/>
+    <g stroke="#ffffff" stroke-opacity="0.3" stroke-width="2">${lines.join("")}</g>
+    ${rings}
+    <g font-family="Arial" font-weight="bold" fill="#ffffff" stroke="#000000" stroke-width="4" text-anchor="middle">
+      <text x="${width / 2}" y="${height * 0.74}" font-size="${width * 0.14}">${title}</text>
+      <text x="${width / 2}" y="${height * 0.92}" font-size="${width * 0.17}">#${number}</text>
+    </g>
+  </svg>`;
+}
+
+async function makeLibrary(media, ffmpeg) {
+  const sharp = require("sharp");
+  const jobs = [];
+  for (const account of ACCOUNTS) {
+    const images = join(media, account.name, "Image");
+    await mkdir(images, { recursive: true });
+    // A folder counts as an account once gallery-dl's ledger is in it.
+    const ledger = new DatabaseSync(join(media, account.name, "archive.sqlite3"));
+    ledger.exec("CREATE TABLE archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
+    ledger.close();
+    let number = 0;
+    for (const month of account.months) {
+      for (let i = 0; i < account.perMonth; i++) {
+        const n = ++number;
+        const date = new Date(Date.UTC(2026, month - 1, 1 + Math.floor((i * 27) / account.perMonth), 12, i));
+        const file = join(images, `${snowflake(date.getTime())}_1.jpg`);
+        const [width, height] = SHAPES[n % SHAPES.length];
+        jobs.push(async () => {
+          const svg = artwork(width, height, (account.hue + month * 29) % 360, `${MONTH_NAMES[month - 1]} 2026`, n);
+          await sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toFile(file);
+          await utimes(file, date, date);
+        });
+      }
+    }
+    if (account.videos && ffmpeg) {
+      const videos = join(media, account.name, "Video");
+      await mkdir(videos, { recursive: true });
+      for (let i = 0; i < account.videos; i++) {
+        const date = new Date(Date.UTC(2026, account.months.at(-1) - 1, 3 + i * 9, 18));
+        const file = join(videos, `${snowflake(date.getTime())}_1.mp4`);
+        jobs.push(() =>
+          run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=4", "-pix_fmt", "yuv420p", file]),
+        );
+      }
+    }
+  }
+  const next = jobs[Symbol.iterator]();
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (const job of next) await job();
+    }),
+  );
+  return jobs.length;
+}
+
+/** Sharing and offline sync on (the phone reads the library list from the latter), and two finished runs for History. */
+async function seedState(home, media, noGalleryDl) {
+  const runs = join(home, "runs");
+  await mkdir(runs, { recursive: true });
+  const write = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
+  await write(join(home, "settings.json"), { mediaRoot: media, galleryDlPath: noGalleryDl });
+  await write(join(home, "offline.json"), { version: 2, enabled: true });
+  await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
+
+  // Resolved by load-app.mjs, which the suite imports first.
+  const { createDefaultSpec } = await import("@/lib/spec");
+  const base = createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } });
+  const record = (day, account, status, counts, extra = {}) => ({
+    id: `2026-12-${day}T09-14-02_${account}`,
+    spec: { ...base, account },
+    steps: [{ label: "images", argv: ["--version"] }],
+    status,
+    stepIndex: 0,
+    counts,
+    startedAt: `2026-12-${day}T09:14:02.000Z`,
+    endedAt: `2026-12-${day}T09:16:40.000Z`,
+    ...extra,
+  });
+  for (const item of [
+    record("10", "aurora", "done", { saved: 146, skipped: 12, failed: 0 }, { exitCode: 0 }),
+    record("09", "harbor", "failed", { saved: 4, skipped: 0, failed: 2 }, { exitCode: 1, errorKind: "rateLimit" }),
+  ]) {
+    await write(join(runs, `${item.id}.json`), item);
+    const lines = Array.from({ length: 40 }, (_, i) => `${media}\\${item.spec.account}\\Image\\file_${i + 1}.jpg`);
+    await writeFile(join(runs, `${item.id}.log`), `${lines.join("\n")}\n`);
+  }
+}
+
+async function freePorts(count) {
+  const servers = await Promise.all(
+    Array.from({ length: count }, () => new Promise((resolve) => {
+      const server = createServer();
+      server.listen(0, "127.0.0.1", () => resolve(server));
+    })),
+  );
+  const ports = servers.map((server) => server.address().port);
+  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  return ports;
+}
+
+export class ThrowawayPc {
+  /** Every request the phone has made, oldest first. */
+  requests = [];
+
+  constructor(artifacts, log) {
+    this.artifacts = artifacts;
+    this.log = log;
+  }
+
+  async start() {
+    this.root = await mkdtemp(join(tmpdir(), "grabberx-mobile-e2e-"));
+    this.home = join(this.root, "home");
+    const media = join(this.root, "media");
+    const bundled = join(repo, "build", "ffmpeg", "ffmpeg.exe");
+    const ffmpeg = existsSync(bundled) ? bundled : "ffmpeg";
+    const hasFfmpeg = await run(ffmpeg, ["-version"]).then(() => true, () => false);
+    this.log(`Making a throwaway library in ${this.root}`);
+    const files = await makeLibrary(media, hasFfmpeg ? ffmpeg : null);
+    const noGalleryDl = join(this.root, "no-gallery-dl.exe");
+    await seedState(this.home, media, noGalleryDl);
+
+    const [port, gatewayPort, proxyPort] = await freePorts(3);
+    Object.assign(this, { port, gatewayPort, proxyPort });
+    this.log(`Starting grabberX on 127.0.0.1:${port} with ${files} files (a dev server: its first pages take a while)`);
+    const env = {
+      ...process.env,
+      GATHER_HOME: this.home,
+      GATHER_MEDIA_ROOT: media,
+      GATHER_PORT: String(port),
+      GATHER_MOBILE_PORT: String(gatewayPort),
+      GATHER_GALLERY_DL: noGalleryDl,
+      ...(hasFfmpeg ? { GATHER_FFMPEG: ffmpeg } : {}),
+      NEXT_TELEMETRY_DISABLED: "1",
+    };
+    delete env.GATHER_PACKAGED;
+    delete env.NODE_ENV;
+    this.server = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "-H", "127.0.0.1", "-p", String(port)], {
+      cwd: repo,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const output = createWriteStream(join(this.artifacts, "pc-server.log"));
+    this.server.stdout.pipe(output, { end: false });
+    this.server.stderr.pipe(output, { end: false });
+
+    await this.answering(`http://127.0.0.1:${port}/settings`, 240_000);
+    await this.answering(`http://127.0.0.1:${gatewayPort}/m/pair`, 60_000);
+    await this.startProxy();
+  }
+
+  async answering(url, timeout) {
+    const end = Date.now() + timeout;
+    for (;;) {
+      if (this.server.exitCode !== null) {
+        throw new Error(`The PC server stopped. Is "npm run dev" running in this folder? See ${join(this.artifacts, "pc-server.log")}`);
+      }
+      const ok = await fetch(url, { signal: AbortSignal.timeout(60_000) }).then((response) => response.ok, () => false);
+      if (ok) return;
+      if (Date.now() > end) throw new Error(`Nothing answered at ${url}.`);
+      await sleep(500);
+    }
+  }
+
+  async startProxy() {
+    this.proxy = http.createServer((request, response) => {
+      const entry = { method: request.method, url: request.url, status: 0, at: Date.now() };
+      this.requests.push(entry);
+      const upstream = http.request(
+        { host: "127.0.0.1", port: this.gatewayPort, method: request.method, path: request.url, headers: request.headers },
+        (answer) => {
+          entry.status = answer.statusCode;
+          response.writeHead(answer.statusCode, answer.headers);
+          answer.pipe(response);
+        },
+      );
+      upstream.on("error", () => response.destroy());
+      response.on("close", () => upstream.destroy());
+      request.pipe(upstream);
+    });
+    await new Promise((resolve) => this.proxy.listen(this.proxyPort, "127.0.0.1", resolve));
+  }
+
+  /** A pairing link from the desktop's own Settings → Phones, pointed at the proxy. */
+  async pairingLink() {
+    const { chromium } = require("@playwright/test");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(120_000);
+      await page.goto(`http://127.0.0.1:${this.port}/settings?tab=phones`);
+      // A click before the page has come alive does nothing.
+      await page.waitForLoadState("networkidle");
+      await page.getByRole("button", { name: "Pair a phone" }).click();
+      await page.getByRole("button", { name: "Show code" }).click();
+      const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
+      return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  /** Waits for the PC to finish making thumbnails and offline copies, so they don't compete with what is measured. */
+  async quiet(timeout = 240_000) {
+    const count = async () => (await readdir(this.home, { recursive: true }).catch(() => [])).length;
+    const end = Date.now() + timeout;
+    let before = await count();
+    let still = 0;
+    while (still < 3 && Date.now() < end) {
+      await sleep(3000);
+      const now = await count();
+      still = now === before ? still + 1 : 0;
+      before = now;
+    }
+  }
+
+  async stop() {
+    if (this.proxy) {
+      this.proxy.closeAllConnections();
+      await new Promise((resolve) => this.proxy.close(resolve));
+      await writeFile(
+        join(this.artifacts, "requests.log"),
+        this.requests.map((r) => `${new Date(r.at).toISOString()} ${r.status} ${r.method} ${r.url}`).join("\n"),
+      );
+    }
+    if (this.server && this.server.exitCode === null) {
+      const gone = new Promise((resolve) => this.server.once("exit", resolve));
+      // Next starts workers of its own, which outlive a plain kill on Windows.
+      if (process.platform === "win32") await run("taskkill", ["/pid", String(this.server.pid), "/T", "/F"]).catch(() => {});
+      else this.server.kill("SIGTERM");
+      await gone;
+    }
+    if (this.root) await rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}
