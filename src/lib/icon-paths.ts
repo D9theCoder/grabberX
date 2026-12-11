@@ -37,6 +37,7 @@ export const ICON_PATHS = {
   upDown: "M8 9l4-4 4 4M8 15l4 4 4-4",
   phone: "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2",
   cloudDown: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7M12 11v9M9 17.5l3 3 3-3",
+  cloud: "M7 18h10a4 4 0 0 0 .5-7.95A6 6 0 0 0 6.2 9.2 4 4 0 0 0 7 18z",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   loop: "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4",

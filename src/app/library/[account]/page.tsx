@@ -28,13 +28,18 @@ function first(value: string | string[] | undefined): string {
 
 async function loadAccount(account: string) {
   const settings = await getSettings();
-  const { full } = await resolveMediaPath(settings.mediaRoot, account, "");
+  const localDir = await resolveMediaPath(settings.mediaRoot, account, "")
+    .then((resolved) => resolved.full)
+    .catch((error: unknown) => {
+      if (error instanceof MediaPathError && error.status === 404) return null;
+      throw error;
+    });
   const [items, marks, runs, archive] = await Promise.all([
     // The page refreshes as a run adds files; the walk decides how often a big account is read again.
     listAccountMedia(account, true),
     getAccountMarks(account),
     listRuns(Number.MAX_SAFE_INTEGER),
-    stat(join(full, "archive.sqlite3")).catch(() => null),
+    localDir ? stat(join(localDir, "archive.sqlite3")).catch(() => null) : Promise.resolve(null),
   ]);
   const entry = enrichLibraryEntry(
     { folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() },
@@ -43,7 +48,7 @@ async function loadAccount(account: string) {
   // Only what the on-disk index already has: no file is opened here, so the page renders at once.
   const meta = await knownAccountMeta(account, items);
   const site = await accountSite(account, entry.site);
-  return { items, marks, meta, site, lastRunAt: entry.lastRunAt };
+  return { items, marks, meta, site, lastRunAt: entry.lastRunAt, hasLocalFolder: localDir !== null };
 }
 
 export default async function AccountGalleryPage({ params, searchParams }: PageProps<"/library/[account]">) {
@@ -78,7 +83,14 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
             <nav aria-label="Breadcrumb">
               <BackToLibrary className="h-control glass:h-10" />
             </nav>
-            {data ? <HeaderActions key={account} account={account} runStatus={activeRun?.status} /> : null}
+            {data ? (
+              <HeaderActions
+                key={account}
+                account={account}
+                runStatus={activeRun?.status}
+                hasLocalFolder={data.hasLocalFolder}
+              />
+            ) : null}
           </div>
           <div>
             <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>

@@ -1,4 +1,4 @@
-const SETTINGS_TABS = ["general", "downloads", "phones", "offline"] as const;
+const SETTINGS_TABS = ["general", "downloads", "phones", "offline", "drive"] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 

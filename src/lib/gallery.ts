@@ -11,6 +11,8 @@ export interface GalleryItem {
   /** When the file appeared on this PC (creation time). gallery-dl may set mtime to the post's date. */
   addedAt: number;
   kind: MediaKind;
+  /** True when the file is currently only on Google Drive (fetched on demand through the local cache). */
+  remote?: boolean;
 }
 
 export interface GalleryPost {

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { SyncScope } from "@/lib/refresh";
 import { accountStamp } from "@/server/gallery-media";
 import { peekAccountMarks } from "@/server/gallery-state";
+import { getDriveCatalogVersion } from "@/server/drive/catalog";
+import { isDriveEnabled } from "@/server/drive/settings";
 import { listAccounts } from "@/server/library";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
@@ -40,10 +42,11 @@ async function accountFingerprint(folder: string): Promise<unknown> {
 }
 
 async function libraryParts(): Promise<unknown> {
-  const [accounts, runs, settings] = await Promise.all([listAccounts(), runFiles(), getSettings()]);
+  const [accounts, runs, settings, driveEnabled] = await Promise.all([listAccounts(), runFiles(), getSettings(), isDriveEnabled()]);
   const folders = await mapLimit(accounts, 8, (account) => accountFingerprint(account.folder));
   const queue = runQueue.list().map((run) => [run.id, run.status]);
-  return [folders, queue, runs.length, settings.pausedAccounts];
+  const driveTag = driveEnabled ? await getDriveCatalogVersion() : null;
+  return [folders, queue, runs.length, settings.pausedAccounts, driveTag];
 }
 
 async function accountParts(folder: string): Promise<unknown> {

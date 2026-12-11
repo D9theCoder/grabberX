@@ -67,6 +67,10 @@ export default defineConfig([
               "@/app/library/actions",
               "@/app/library/gallery-actions",
               "@/app/settings/mobile-actions",
+              "@/app/settings/drive-actions",
+              "@/server/drive/auth",
+              "@/server/drive/engine",
+              "@/server/drive/settings",
             ].map((name) => ({ name, message: "This writes. A phone page must not reach it." })),
             ...Object.entries({
               "@/server/gallery-state": ["peekAccountMarks"],

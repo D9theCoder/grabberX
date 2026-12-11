@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { CheckIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
+import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@/components/gallery/sections";
 import { formatDuration } from "@/lib/post-info";
 import { useJustOn } from "@/components/gallery/use-just-on";
@@ -212,6 +212,10 @@ export const Thumbnail = memo(function Thumbnail({
           )}
         >
           {selected ? <CheckIcon className="motion-pop-in size-3.5" strokeWidth={2.5} /> : null}
+        </span>
+      ) : file.remote ? (
+        <span title="On Google Drive" className={cn(BADGE, "top-1.5 left-1.5")}>
+          <CloudIcon className="size-3" />
         </span>
       ) : null}
       {count > 1 ? (

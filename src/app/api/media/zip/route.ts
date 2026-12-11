@@ -1,5 +1,9 @@
+import { stat } from "node:fs/promises";
+import { getCachedOrFetchDriveFile } from "@/server/drive/cache";
+import { findDriveFile } from "@/server/drive/catalog";
+import { isDriveEnabled } from "@/server/drive/settings";
 import { isAllowedOrigin } from "@/server/hosts";
-import { MediaPathError, statMediaFile } from "@/server/media";
+import { MediaPathError, parseRelativePath, statMediaFile } from "@/server/media";
 import { ZIP_MAX_BYTES, ZIP_MAX_FILES, zipStream } from "@/server/zip";
 import type { ZipEntry } from "@/server/zip";
 
@@ -31,12 +35,28 @@ export async function POST(request: Request): Promise<Response> {
   const entries: ZipEntry[] = [];
   const posted: string[] = [];
   let total = 0;
+  let driveOn: boolean | null = null;
   try {
     for (const name of names) {
-      const file = await statMediaFile(account, folder === "" ? name : `${folder}/${name}`);
-      total += file.info.size;
-      entries.push({ name: file.name, path: file.full, size: file.info.size, mtime: file.info.mtime });
-      posted.push(name);
+      const relative = folder === "" ? name : `${folder}/${name}`;
+      try {
+        const file = await statMediaFile(account, relative);
+        total += file.info.size;
+        entries.push({ name: file.name, path: file.full, size: file.info.size, mtime: file.info.mtime });
+        posted.push(name);
+      } catch (error) {
+        if (!(error instanceof MediaPathError) || error.status !== 404) throw error;
+        if (driveOn === null) driveOn = await isDriveEnabled();
+        if (!driveOn) throw error;
+        const safeRel = parseRelativePath(relative).join("/");
+        const remote = await findDriveFile(account, safeRel);
+        if (!remote) throw error;
+        const cachedPath = await getCachedOrFetchDriveFile(remote);
+        const info = await stat(cachedPath);
+        total += info.size;
+        entries.push({ name: remote.name, path: cachedPath, size: info.size, mtime: new Date(remote.mtimeMs) });
+        posted.push(name);
+      }
     }
   } catch (error) {
     if (error instanceof MediaPathError) return fail(error.message, error.status);

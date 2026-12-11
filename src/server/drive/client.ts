@@ -1,0 +1,331 @@
+import "server-only";
+import { createWriteStream } from "node:fs";
+import { open, rename, rm } from "node:fs/promises";
+import { basename } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import { isDriveSyncableFile } from "@/lib/drive";
+import { DriveAuthError, getValidDriveAccessToken, markDriveAuthExpired } from "@/server/drive/auth";
+import { driveApiBase } from "@/server/drive/settings";
+
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+/** Resumable upload chunk size (must be a multiple of 256 KB per Google Drive spec). */
+const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+
+export type DriveApiErrorKind = "auth" | "rate_limit" | "offline" | "not_found" | "other";
+
+export class DriveApiError extends Error {
+  constructor(
+    readonly kind: DriveApiErrorKind,
+    message: string,
+    readonly status: number = 0,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface DriveRemoteItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  thumbnailLink?: string;
+  appProperties?: Record<string, string>;
+  imageMediaMetadata?: { width?: number; height?: number };
+  videoMediaMetadata?: { width?: number; height?: number; durationMillis?: string };
+}
+
+function escapeQueryValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+function parseRetryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
+  const dateMs = Date.parse(header);
+  if (Number.isFinite(dateMs) && dateMs > Date.now()) return dateMs - Date.now();
+  return undefined;
+}
+
+async function classifyFailure(response: Response): Promise<DriveApiError> {
+  const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+  const text = await response.text().catch(() => "");
+  let reason = "";
+  let message = text.slice(0, 200);
+  try {
+    const parsed = JSON.parse(text) as { error?: { message?: string; errors?: Array<{ reason?: string }> } };
+    if (parsed.error?.message) message = parsed.error.message;
+    reason = parsed.error?.errors?.[0]?.reason ?? "";
+  } catch {
+    // Plain text response.
+  }
+  if (response.status === 401) {
+    return new DriveApiError("auth", message || "Google sign-in expired.", 401);
+  }
+  if (response.status === 404) {
+    return new DriveApiError("not_found", message || "File not found on Google Drive.", 404);
+  }
+  if (
+    response.status === 429 ||
+    (response.status === 403 && (reason === "rateLimitExceeded" || reason === "userRateLimitExceeded" || reason === "quotaExceeded"))
+  ) {
+    return new DriveApiError("rate_limit", message || "Google Drive rate limit reached.", response.status, retryAfterMs);
+  }
+  return new DriveApiError("other", message || `Google Drive returned ${response.status}.`, response.status, retryAfterMs);
+}
+
+/**
+ * Authenticated fetch against Google Drive. On a 401, refreshes the access token once and retries.
+ * Converts network failures into `DriveApiError("offline")`.
+ */
+async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  let token: string;
+  try {
+    token = await getValidDriveAccessToken(false);
+  } catch (error) {
+    if (error instanceof DriveAuthError) {
+      throw new DriveApiError(error.kind === "offline" ? "offline" : "auth", error.message);
+    }
+    throw error;
+  }
+
+  const doRequest = async (bearer: string): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    headers.set("authorization", `Bearer ${bearer}`);
+    try {
+      return await fetch(url, { ...init, headers });
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      throw new DriveApiError("offline", "Can't reach Google Drive.");
+    }
+  };
+
+  let response = await doRequest(token);
+  if (response.status === 401) {
+    try {
+      token = await getValidDriveAccessToken(true);
+    } catch (error) {
+      if (error instanceof DriveAuthError) {
+        throw new DriveApiError(error.kind === "offline" ? "offline" : "auth", error.message);
+      }
+      throw error;
+    }
+    response = await doRequest(token);
+    if (response.status === 401) {
+      await markDriveAuthExpired();
+      throw new DriveApiError("auth", "Google sign-in expired. Sign in again in Settings.", 401);
+    }
+  }
+  return response;
+}
+
+/** Finds an existing non-trashed folder by name under `parentId` (or Drive root), or creates it. */
+export async function findOrCreateDriveFolder(name: string, parentId?: string, signal?: AbortSignal): Promise<string> {
+  const parts = [
+    `mimeType = '${FOLDER_MIME}'`,
+    `name = '${escapeQueryValue(name)}'`,
+    "trashed = false",
+    ...(parentId ? [`'${escapeQueryValue(parentId)}' in parents`] : ["'root' in parents"]),
+  ];
+  const searchUrl = new URL(`${driveApiBase()}/drive/v3/files`);
+  searchUrl.searchParams.set("q", parts.join(" and "));
+  searchUrl.searchParams.set("fields", "files(id,name)");
+  searchUrl.searchParams.set("pageSize", "10");
+
+  const found = await driveFetch(searchUrl.toString(), { signal });
+  if (!found.ok) throw await classifyFailure(found);
+  const list = (await found.json()) as { files?: Array<{ id: string; name: string }> };
+  if (list.files && list.files.length > 0) return list.files[0]!.id;
+
+  const createRes = await driveFetch(`${driveApiBase()}/drive/v3/files?fields=id`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name,
+      mimeType: FOLDER_MIME,
+      ...(parentId ? { parents: [parentId] } : {}),
+    }),
+    signal,
+  });
+  if (!createRes.ok) throw await classifyFailure(createRes);
+  const created = (await createRes.json()) as { id: string };
+  return created.id;
+}
+
+/** Verifies a remembered folder ID still exists and is not trashed. */
+export async function verifyDriveFolder(folderId: string, signal?: AbortSignal): Promise<boolean> {
+  const url = `${driveApiBase()}/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,trashed,mimeType`;
+  const res = await driveFetch(url, { signal });
+  if (res.status === 404) return false;
+  if (!res.ok) throw await classifyFailure(res);
+  const body = (await res.json()) as { id?: string; trashed?: boolean; mimeType?: string };
+  return Boolean(body.id && !body.trashed && body.mimeType === FOLDER_MIME);
+}
+
+/** Lists all non-trashed children (files and subfolders) inside one Drive folder. */
+export async function listDriveFolderChildren(folderId: string, signal?: AbortSignal): Promise<DriveRemoteItem[]> {
+  const items: DriveRemoteItem[] = [];
+  let pageToken: string | undefined;
+  do {
+    const url = new URL(`${driveApiBase()}/drive/v3/files`);
+    url.searchParams.set("q", `'${escapeQueryValue(folderId)}' in parents and trashed = false`);
+    url.searchParams.set(
+      "fields",
+      "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,appProperties,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis))",
+    );
+    url.searchParams.set("pageSize", "1000");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const res = await driveFetch(url.toString(), { signal });
+    if (!res.ok) throw await classifyFailure(res);
+    const body = (await res.json()) as { files?: DriveRemoteItem[]; nextPageToken?: string };
+    if (body.files) items.push(...body.files);
+    pageToken = body.nextPageToken;
+  } while (pageToken);
+  return items;
+}
+
+export interface UploadDriveFileOptions {
+  parentId: string;
+  name: string;
+  mimeType: string;
+  filePath: string;
+  size: number;
+  mtimeMs: number;
+  appProperties: Record<string, string>;
+  onProgress?: (uploadedBytes: number, totalBytes: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Uploads one media file to Google Drive via resumable upload, streaming chunks from disk.
+ * Hard-refuses `archive.sqlite3` and any non-media file. Never modifies or deletes local or Drive files.
+ */
+export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<DriveRemoteItem> {
+  const fileBase = basename(options.filePath);
+  if (!isDriveSyncableFile(options.name) || !isDriveSyncableFile(fileBase)) {
+    throw new Error(`Refusing to upload non-media file "${options.name}" to Google Drive.`);
+  }
+
+  const initUrl = `${driveApiBase()}/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,modifiedTime,thumbnailLink,appProperties,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)`;
+  const initRes = await driveFetch(initUrl, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-type": options.mimeType,
+      "x-upload-content-length": String(options.size),
+    },
+    body: JSON.stringify({
+      name: options.name,
+      parents: [options.parentId],
+      modifiedTime: new Date(options.mtimeMs).toISOString(),
+      appProperties: options.appProperties,
+    }),
+    signal: options.signal,
+  });
+  if (!initRes.ok) throw await classifyFailure(initRes);
+  const uploadUri = initRes.headers.get("location");
+  if (!uploadUri) throw new DriveApiError("other", "Google Drive did not return an upload session URL.");
+
+  const handle = await open(options.filePath, "r");
+  try {
+    if (options.size === 0) {
+      const emptyRes = await driveFetch(uploadUri, {
+        method: "PUT",
+        headers: { "content-type": options.mimeType, "content-length": "0" },
+        body: new Uint8Array(0),
+        signal: options.signal,
+      });
+      if (!emptyRes.ok) throw await classifyFailure(emptyRes);
+      return (await emptyRes.json()) as DriveRemoteItem;
+    }
+
+    let offset = 0;
+    const buffer = Buffer.allocUnsafe(Math.min(UPLOAD_CHUNK_BYTES, options.size));
+    while (offset < options.size) {
+      const toRead = Math.min(buffer.length, options.size - offset);
+      const { bytesRead } = await handle.read(buffer, 0, toRead, offset);
+      if (bytesRead <= 0) break;
+      const end = offset + bytesRead - 1;
+      const chunk = new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead);
+      const putRes = await driveFetch(uploadUri, {
+        method: "PUT",
+        headers: {
+          "content-type": options.mimeType,
+          "content-length": String(bytesRead),
+          "content-range": `bytes ${offset}-${end}/${options.size}`,
+        },
+        body: chunk,
+        signal: options.signal,
+      });
+      offset += bytesRead;
+      options.onProgress?.(offset, options.size);
+      if (putRes.status === 308) continue;
+      if (putRes.ok) return (await putRes.json()) as DriveRemoteItem;
+      throw await classifyFailure(putRes);
+    }
+    throw new DriveApiError("other", "Upload ended before Google Drive confirmed the file.");
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Downloads an exact byte range of a Drive file (`Range: bytes=start-end`) for instant seeking and chunk caching. */
+export async function downloadDriveRange(fileId: string, start: number, end: number, signal?: AbortSignal): Promise<Buffer> {
+  const url = `${driveApiBase()}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await driveFetch(url, {
+    headers: { range: `bytes=${start}-${end}` },
+    signal,
+  });
+  if (res.status !== 206 && res.status !== 200) throw await classifyFailure(res);
+  const full = Buffer.from(await res.arrayBuffer());
+  if (res.status === 200) {
+    // Fallback if a proxy or server ignored Range and returned the whole file.
+    return full.subarray(start, end + 1);
+  }
+  return full;
+}
+
+/** Streams a complete Drive file directly to disk via a temp file + atomic rename. */
+export async function downloadDriveToFile(fileId: string, destPath: string, signal?: AbortSignal): Promise<void> {
+  const url = `${driveApiBase()}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await driveFetch(url, { signal });
+  if (!res.ok) throw await classifyFailure(res);
+  const temp = `${destPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    if (res.body) {
+      const nodeStream = Readable.fromWeb(res.body as unknown as NodeWebReadableStream);
+      await pipeline(nodeStream, createWriteStream(temp));
+    } else {
+      const data = Buffer.from(await res.arrayBuffer());
+      const h = await open(temp, "w");
+      try {
+        await h.writeFile(data);
+      } finally {
+        await h.close();
+      }
+    }
+    await rename(temp, destPath);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/** Fetches a Drive thumbnail link with the user's Bearer token (returns null on failure). */
+export async function fetchDriveThumbnail(thumbnailLink: string, signal?: AbortSignal): Promise<Buffer | null> {
+  try {
+    const res = await driveFetch(thumbnailLink, { signal });
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+export function isDriveFolderMime(mimeType: string): boolean {
+  return mimeType === FOLDER_MIME;
+}

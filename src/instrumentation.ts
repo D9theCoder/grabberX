@@ -24,4 +24,8 @@ export async function register(): Promise<void> {
     // Makes the offline copies for paired phones whenever "offline sync" is on; idle otherwise.
     void import("@/server/offline/engine").then(({ startOfflineEngine }) => startOfflineEngine());
   }, OFFLINE_DELAY_MS).unref();
+  setTimeout(() => {
+    // Experimental Google Drive sync: off by default; does nothing unless enabled in Settings -> Drive.
+    void import("@/server/drive/engine").then(({ startDriveEngineIfEnabled }) => startDriveEngineIfEnabled());
+  }, OFFLINE_DELAY_MS).unref();
 }

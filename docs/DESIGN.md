@@ -506,6 +506,7 @@ Content is one narrow column of groups.
 | Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Offline | Offline copies (below) |
+| Drive | **Google Drive (Experimental)** (below) |
 
 **First run (`/welcome`).** One group, the library folder and the browser to sign in with, then **Continue**.
 
@@ -547,6 +548,16 @@ Recycle Bin, rename an account folder) and **Can change settings** (the phone's 
 account). **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
+
+**Google Drive (Experimental).** Off by default (`Sync selected accounts to Google Drive`); while off, no Drive code
+runs and no network calls happen. Turning it on shows a fixed-height status line, **Google account** (OAuth Client ID,
+optional Client secret, **Sign in with Google** via browser loopback, **Sync now**, **Sign out**, and a collapsible
+setup guide), **Accounts to sync** (per-account checkboxes with inline status such as `42 on Drive · 12 Drive-only`,
+`Syncing…`, `Paused`, `Offline`, `Rate limited`, `Sign-in expired`), and **Local cache** (cache limit in MB, current
+usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` is never uploaded, and neither local
+nor Drive files are deleted automatically. Drive-only files appear directly in the Library and account gallery with a
+quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache on demand, and show a
+loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or signed out.
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
 off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is

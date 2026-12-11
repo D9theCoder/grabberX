@@ -602,6 +602,18 @@ export function MediaGrid({
     [filesOf, run, say],
   );
 
+  const requestDelete = useCallback(
+    (ids: readonly string[]) => {
+      const localOnly = ids.filter((id) => !filesById.get(id)?.item.remote);
+      if (localOnly.length === 0) {
+        say("Drive-only files aren't on this PC and aren't deleted.");
+        return;
+      }
+      setConfirm(localOnly);
+    },
+    [filesById, say],
+  );
+
   /** The menu of one tile or of the viewer's file; `ids` are every file the download, copy and delete items cover. */
   const fileEntries = useCallback(
     (file: FileRef, ids: string[], inViewer: boolean): MenuEntry[] => {
@@ -611,6 +623,7 @@ export function MediaGrid({
       const many = ids.length > 1;
       const count = `${formatCount(ids.length)} files`;
       const isSelected = selecting && ids.every((id) => selected.has(id));
+      const anyLocal = ids.some((id) => !filesById.get(id)?.item.remote);
       const entries: MenuEntry[] = [];
       if (!inViewer) entries.push({ label: "Open", icon: <ExpandIcon />, shortcut: "Enter", onSelect: () => open(file.id) });
       entries.push(
@@ -621,18 +634,22 @@ export function MediaGrid({
           onSelect: () => favoriteAll([file.id], !favorite),
         },
         "separator",
-        {
+      );
+      if (!item.remote || !desktop) {
+        entries.push({
           label: desktop ? "Open with default app" : "Open in new tab",
           icon: <OpenIcon />,
           onSelect: () => run("Opening the file", () => openWithApp(account, "", item.path)),
-        },
-        {
+        });
+      }
+      if (!item.remote) {
+        entries.push({
           label: desktop ? "Show in folder" : "Open account folder",
           icon: <FolderIcon />,
           onSelect: () => run("Opening the folder", () => showInFolder(account, "", item.path)),
-        },
-        { label: many ? `Download ${count}` : "Download", icon: <DownloadIcon />, onSelect: () => download(ids) },
-      );
+        });
+      }
+      entries.push({ label: many ? `Download ${count}` : "Download", icon: <DownloadIcon />, onSelect: () => download(ids) });
       if (item.kind === "image") {
         entries.push({
           label: "Copy image",
@@ -643,47 +660,59 @@ export function MediaGrid({
           }),
         });
       }
-      entries.push({
-        label: many ? `Copy ${formatCount(ids.length)} paths` : "Copy path",
-        icon: <CopyIcon />,
-        onSelect: () => copyPathsOf(ids),
-      });
+      if (!item.remote) {
+        entries.push({
+          label: many ? `Copy ${formatCount(ids.length)} paths` : "Copy path",
+          icon: <CopyIcon />,
+          onSelect: () => copyPathsOf(ids),
+        });
+      }
       if (!inViewer) {
-        entries.push(
-          {
-            label: isSelected ? "Deselect" : "Select",
-            icon: <SelectIcon />,
-            shortcut: "Space",
-            onSelect: () => (selecting ? setSelected((current) => toggleIds(current, ids)) : startSelecting(ids)),
-          },
-          "separator",
-          {
+        entries.push({
+          label: isSelected ? "Deselect" : "Select",
+          icon: <SelectIcon />,
+          shortcut: "Space",
+          onSelect: () => (selecting ? setSelected((current) => toggleIds(current, ids)) : startSelecting(ids)),
+        });
+        if (anyLocal) {
+          entries.push("separator", {
             label: many ? `Delete ${count}` : "Delete",
             icon: <TrashIcon />,
             shortcut: "Del",
             danger: true,
-            onSelect: () => setConfirm(ids),
-          },
-        );
+            onSelect: () => requestDelete(ids),
+          });
+        }
       }
       return entries;
     },
-    [favorites, selecting, selected, open, favoriteAll, run, download, copyPathsOf, say, startSelecting],
+    [favorites, selecting, selected, filesById, open, favoriteAll, run, download, copyPathsOf, say, startSelecting, requestDelete],
   );
 
   const bulkEntries = useCallback(
     (ids: string[]): MenuEntry[] => {
       const count = formatCount(ids.length);
-      return [
+      const localCount = ids.filter((id) => !filesById.get(id)?.item.remote).length;
+      const entries: MenuEntry[] = [
         { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
         { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
-        { label: `Copy ${count} paths`, icon: <CopyIcon />, onSelect: () => copyPathsOf(ids) },
-        { label: "Clear selection", icon: <SelectIcon />, onSelect: () => setSelected(new Set()) },
-        "separator",
-        { label: `Delete ${count} files`, icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirm(ids) },
       ];
+      if (localCount > 0) {
+        entries.push({ label: `Copy ${count} paths`, icon: <CopyIcon />, onSelect: () => copyPathsOf(ids) });
+      }
+      entries.push({ label: "Clear selection", icon: <SelectIcon />, onSelect: () => setSelected(new Set()) });
+      if (localCount > 0) {
+        entries.push("separator", {
+          label: `Delete ${formatCount(localCount)} ${localCount === 1 ? "file" : "files"}`,
+          icon: <TrashIcon />,
+          shortcut: "Del",
+          danger: true,
+          onSelect: () => requestDelete(ids),
+        });
+      }
+      return entries;
     },
-    [favoriteAll, download, copyPathsOf],
+    [filesById, favoriteAll, download, copyPathsOf, requestDelete],
   );
 
   const onTileMenu = useCallback(
@@ -793,7 +822,7 @@ export function MediaGrid({
     }
     if (event.key === "Delete" && current) {
       event.preventDefault();
-      setConfirm(selecting && selected.size > 0 ? [...selected] : tileIds(current));
+      requestDelete(selecting && selected.size > 0 ? [...selected] : tileIds(current));
       return;
     }
     const row = rowOfIndex(rows, clampedActive);
@@ -969,7 +998,7 @@ export function MediaGrid({
               onClear={() => setSelected(new Set())}
               onFavorite={() => favoriteAll([...selected], true)}
               onDownload={() => download([...selected])}
-              onDelete={() => setConfirm([...selected])}
+              onDelete={() => requestDelete([...selected])}
               onDone={stopSelecting}
             />
           ) : null}

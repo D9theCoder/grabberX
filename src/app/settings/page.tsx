@@ -1,8 +1,12 @@
+import { DriveSettingsForm } from "@/components/drive-settings-form";
 import { MobileAccessForm } from "@/components/mobile-access-form";
 import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
+import type { DriveStatus } from "@/lib/drive";
 import { settingsTabOf } from "@/lib/settings-tabs";
 import { inDesktopShell } from "@/server/desktop-shell";
+import { getDriveEngine } from "@/server/drive/engine";
+import { getDriveSettings } from "@/server/drive/settings";
 import { appVersion } from "@/server/env";
 import { installedVersion } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
@@ -13,13 +17,29 @@ import { getSettings } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
+function disabledDriveStatus(cacheLimitMB: number): DriveStatus {
+  return {
+    enabled: false,
+    state: "disabled",
+    auth: { connected: false, expired: false, hasClientId: false, hasClientSecret: false, signingIn: false },
+    working: null,
+    accounts: [],
+    cacheBytes: 0,
+    cacheLimitMB,
+    lastSyncedAt: null,
+    retryAt: null,
+    error: null,
+  };
+}
+
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { tab } = await searchParams;
-  const [desktop, settings, mobile, offline, accounts] = await Promise.all([
+  const [desktop, settings, mobile, offline, drive, accounts] = await Promise.all([
     inDesktopShell(),
     getSettings(),
     getMobileStatus(),
     getOfflineSettings(),
+    getDriveSettings(),
     listAccounts(),
   ]);
   const offlineStatus = getOfflineEngine()
@@ -28,8 +48,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       console.error("grabberX: could not read the offline status.", error);
       return null;
     });
+  // When Drive sync is off, never instantiate the Drive engine or touch Drive state.
+  const driveStatus: Promise<DriveStatus | null> = drive.enabled
+    ? getDriveEngine()
+        .status()
+        .catch((error: unknown) => {
+          console.error("grabberX: could not read the Google Drive status.", error);
+          return null;
+        })
+    : Promise.resolve(disabledDriveStatus(drive.cacheLimitMB));
   // Streamed rather than asked for by an action: Next runs actions one at a time, and a save would wait behind it.
   const galleryDlVersion = installedVersion(settings.galleryDlPath).catch(() => null);
+  const accountNames = accounts.map((account) => account.folder);
 
   return (
     <main className="pb-12">
@@ -44,7 +74,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <OfflineSettingsForm
             initial={offline}
             statusPromise={offlineStatus}
-            availableAccounts={accounts.map((account) => account.folder)}
+            availableAccounts={accountNames}
+          />
+        }
+        driveSlot={
+          <DriveSettingsForm
+            initial={drive}
+            statusPromise={driveStatus}
+            availableAccounts={accountNames}
           />
         }
       />

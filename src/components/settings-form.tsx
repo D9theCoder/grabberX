@@ -12,7 +12,7 @@ import {
 import { AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
-import { CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
+import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ const TABS = [
   { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
   { id: "phones", label: "Phones", Icon: PhoneIcon },
   { id: "offline", label: "Offline", Icon: CloudDownIcon },
+  { id: "drive", label: "Drive", Icon: CloudIcon },
 ] as const satisfies ReadonlyArray<{ id: SettingsTab; label: string; Icon: unknown }>;
 
 function Panel({ id, current, children }: { id: SettingsTab; current: SettingsTab; children: ReactNode }) {
@@ -77,6 +78,7 @@ export function SettingsForm({
   initialTab = "general",
   mobileSlot,
   offlineSlot,
+  driveSlot,
 }: {
   /** The desktop app is asking, so its rows are there from the first paint. */
   desktop?: boolean;
@@ -87,6 +89,7 @@ export function SettingsForm({
   initialTab?: SettingsTab;
   mobileSlot?: ReactNode;
   offlineSlot?: ReactNode;
+  driveSlot?: ReactNode;
 }) {
   const shell = useShell();
   const inShell = desktop || shell !== undefined;
@@ -510,6 +513,10 @@ export function SettingsForm({
 
         <Panel id="offline" current={tab}>
           {offlineSlot}
+        </Panel>
+
+        <Panel id="drive" current={tab}>
+          {driveSlot}
         </Panel>
       </div>
     </>

@@ -41,6 +41,7 @@ import {
 } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, SKIP_SECONDS, tapRegion } from "@/components/gallery/video-player";
 import {
+  CloudIcon,
   CopyIcon,
   CrossIcon,
   DownloadIcon,
@@ -193,6 +194,7 @@ export function Lightbox({
   const { shown: confirmShown } = usePresence(confirming, confirmRef);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchStart = useRef<ZoomPinch | null>(null);
   const panning = useRef(false);
@@ -654,7 +656,7 @@ export function Lightbox({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       go(1, event.repeat);
-    } else if (event.key === "Delete" && file) {
+    } else if (event.key === "Delete" && file && !file.remote) {
       event.preventDefault();
       setSlideshow(false);
       setConfirming(true);
@@ -748,6 +750,7 @@ export function Lightbox({
   const source = viewUrl(account, file);
   const recycle = details?.ok ? details.recycle : false;
   const zoomed = scale > 1.01;
+  const loadFailed = loadFailedId === id;
   const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
   const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true } : ghost;
 
@@ -784,6 +787,11 @@ export function Lightbox({
                 {index + 1} of {files.length}
               </span>
               <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+              {file.remote ? (
+                <span title="On Google Drive" className="inline-flex flex-none items-center text-on-stage/75">
+                  <CloudIcon className="size-3.5" />
+                </span>
+              ) : null}
               {current.parts > 1 ? (
                 <span className="flex-none text-small text-on-stage/80 tabular-nums">
                   {current.part + 1} of {current.parts} in this post
@@ -844,15 +852,19 @@ export function Lightbox({
               glass,
               "More",
               <>
-                <ToolbarButton label="Show in folder" onClick={openInExplorer}>
-                  <FolderIcon />
-                </ToolbarButton>
-                <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
-                  <CopyIcon />
-                </ToolbarButton>
-                <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-                  <TrashIcon />
-                </ToolbarButton>
+                {file.remote ? null : (
+                  <>
+                    <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+                      <FolderIcon />
+                    </ToolbarButton>
+                    <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
+                      <CopyIcon />
+                    </ToolbarButton>
+                    <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                      <TrashIcon />
+                    </ToolbarButton>
+                  </>
+                )}
                 <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
                   <ExpandIcon />
                 </ToolbarButton>
@@ -888,8 +900,12 @@ export function Lightbox({
             event.stopPropagation();
             menu.open(event, file.name, [
               ...(menuEntries?.(current) ?? []),
-              "separator",
-              { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
+              ...(file.remote
+                ? []
+                : [
+                    "separator" as const,
+                    { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
+                  ]),
             ]);
           }}
           style={{ touchAction: "none" }}
@@ -923,6 +939,7 @@ export function Lightbox({
               decoding="async"
               onLoad={(event) => {
                 const element = event.currentTarget;
+                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
                 // Decoded off the main thread first, so the cover leaves only when this can be drawn in the same frame.
                 void Promise.resolve(element.decode?.())
                   .catch(() => {})
@@ -933,6 +950,7 @@ export function Lightbox({
                     setShownId(id);
                   });
               }}
+              onError={() => setLoadFailedId(id)}
               style={mediaStyle}
               className="max-h-full max-w-full select-none object-contain"
             />
@@ -945,10 +963,12 @@ export function Lightbox({
               playsInline
               loop={loop}
               onLoadedMetadata={(event) => {
+                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
                 painted.current = { src: thumbOf(current), fill: true, box: boxOf(event.currentTarget) };
                 setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight]);
                 setShownId(id);
               }}
+              onError={() => setLoadFailedId(id)}
               style={mediaStyle}
               // Fills the stage, so the poster, the first frame and the flight into them are all one size.
               className="size-full object-contain"
@@ -956,6 +976,29 @@ export function Lightbox({
               <track kind="captions" />
             </video>
           )}
+          {file.remote && shownId !== id && !loadFailed ? (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-stage/85 px-3 py-1 text-small text-on-stage/90"
+            >
+              Loading from Google Drive…
+            </div>
+          ) : null}
+          {loadFailed ? (
+            <div
+              role="alert"
+              className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-stage/90 px-6 text-center"
+            >
+              <p className="m-0 text-label text-on-stage">
+                {file.remote ? "Couldn't load this file from Google Drive." : "Couldn't load this file."}
+              </p>
+              {file.remote ? (
+                <p className="m-0 max-w-md text-small text-on-stage/75">
+                  Check your internet connection or sign in again under Settings → Drive.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         </div>
 

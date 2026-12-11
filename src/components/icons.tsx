@@ -59,3 +59,4 @@ export const ListIcon = createIcon("list");
 export const UpDownIcon = createIcon("upDown");
 export const PhoneIcon = createIcon("phone");
 export const CloudDownIcon = createIcon("cloudDown");
+export const CloudIcon = createIcon("cloud");

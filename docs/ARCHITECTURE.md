@@ -840,3 +840,43 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   "not checked", never "up to date". Results live in memory only.
 - **Rejected:** `--simulate` (prints every file the same way) and reading post ids with `-j` (the archive key format
   differs per site, so the comparison would be a second implementation of gallery-dl's own).
+
+### ADR-21: Experimental Google Drive sync via Drive v3 REST API and Desktop OAuth + PKCE (`drive.file`)
+
+- **Context:** Users want to back up chosen accounts to their own Google Drive and still browse and play Drive-only
+  files (thumbnails, full photos, and seekable video) on this PC without manually downloading them first.
+- **Decision:** Integrate directly with Google Drive API v3 over standard `fetch` (zero extra runtime dependencies)
+  using a user-supplied Google Cloud Desktop OAuth 2.0 client with PKCE (S256), a loopback redirect server on
+  `127.0.0.1:0`, and the narrow `https://www.googleapis.com/auth/drive.file` scope. The feature is **experimental** and
+  **off by default** (`GATHER_HOME/drive.json`, `enabled: false`): while off, no engine starts, no catalog merges, and
+  no network calls happen.
+- **Why Drive v3 + PKCE instead of `rclone`:**
+  1. **No extra binary to ship, configure, or parse.** grabberX already ships as a self-contained Electron/Next app;
+     wrapping `rclone` would add another executable to download, version, pin, and spawn for every range read or
+     metadata query.
+  2. **First-class HTTP Range seeking & chunk caching.** Serving Drive-only videos through `/api/media` needs instant
+     206 byte-range seeking with local chunk reuse. Calling Drive's `GET /drive/v3/files/<id>?alt=media` with
+     `Range: bytes=...` backed by an aligned 2 MB disk chunk cache (`GATHER_HOME/drive-cache/`) avoids waiting for a
+     full download or maintaining a FUSE/WinFsp mount.
+  3. **Narrowest possible scope (`drive.file`).** grabberX can only see folders and files it created inside its own
+     top-level `grabberX` folder — never unrelated documents on the user's Drive.
+- **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live only in
+  `GATHER_HOME/drive-auth.json` (never sent to the browser or logged; `getDriveAuthPublic()` exposes only connection
+  status, email, and a truncated client ID preview), the remote file index lives in `GATHER_HOME/drive-index.json`, and
+  the LRU cache lives in `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`.
+- **Safety invariants:**
+  1. **Strictly additive — never deletes.** The Drive client (`src/server/drive/client.ts`) exposes no delete endpoint,
+     and the engine never deletes local files or Drive files. Gallery Delete actions ignore Drive-only (`remote: true`)
+     items.
+  2. **`archive.sqlite3` is untouchable.** `isDriveSyncableFile` (`src/lib/drive.ts`) and `uploadDriveFile` hard-refuse
+     `archive.sqlite3`, SQLite journals (`-wal`/`-shm`), `.part` files, dotfiles, and all non-media files.
+  3. **Low impact on downloads and UI.** Uploads stream in 4 MB resumable chunks, skip files already present on Drive by
+     `(path, size)`, pause automatically while `RunQueue` has an active `gallery-dl` download, back off on offline /
+     `429 Retry-After`, and surface `expired` when refresh returns `invalid_grant`.
+  4. **Mobile gateway isolation.** All Drive routes and Settings actions remain desktop-only and blocked on the mobile
+     gateway; no existing `/m/api/*` route shape changes.
+- **Testability:** `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL` allow automated
+  integration tests (`src/server/drive/drive.test.ts`) to run the full PKCE loopback flow, resumable uploads, catalog
+  discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local fake Drive HTTP server.
+- **Revisit if:** grabberX ever publishes a verified Google OAuth app so users no longer need to create their own
+  Desktop client ID, or if multi-PC conflict resolution is needed.

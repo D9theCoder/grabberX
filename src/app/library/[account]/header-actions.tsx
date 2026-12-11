@@ -12,7 +12,15 @@ import { updateAccountMessage } from "@/lib/update-messages";
 import type { UpdateMessage } from "@/lib/update-messages";
 
 /** Open folder and Update. Update reads Queued or Running while the account has a run. */
-export function HeaderActions({ account, runStatus }: { account: string; runStatus?: RunStatus }) {
+export function HeaderActions({
+  account,
+  runStatus,
+  hasLocalFolder = true,
+}: {
+  account: string;
+  runStatus?: RunStatus;
+  hasLocalFolder?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<UpdateMessage | null>(null);
 
@@ -47,9 +55,11 @@ export function HeaderActions({ account, runStatus }: { account: string; runStat
     <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex gap-2">
         <GlassBar>
-          <Button icon={<FolderIcon />} onClick={openFolder}>
-            Open folder
-          </Button>
+          {hasLocalFolder ? (
+            <Button icon={<FolderIcon />} onClick={openFolder}>
+              Open folder
+            </Button>
+          ) : null}
           <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
             <SwapLabel others={["Update", "Queued", "Running"]}>
               {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}

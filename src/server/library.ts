@@ -12,6 +12,8 @@ import type {
 import { folderNameFor, validateAccount } from "@/lib/sites";
 import { resolveLayout } from "@/lib/update-spec";
 import { renameAccountState } from "@/server/gallery-state";
+import { listDriveAccounts } from "@/server/drive/catalog";
+import { isDriveEnabled } from "@/server/drive/settings";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
@@ -153,6 +155,19 @@ export async function listAccounts(): Promise<LibraryEntry[]> {
     return { folder: entry.name, lastRunAt: archive.mtime.toISOString(), layout: await detectLayout(dir) };
   });
   const accounts = found.filter((account): account is LibraryEntry => account !== null);
+  if (await isDriveEnabled()) {
+    const existing = new Set(accounts.map((account) => account.folder.toLowerCase()));
+    const remoteAccounts = await listDriveAccounts();
+    for (const remote of remoteAccounts) {
+      if (isReserved(remote.account) || !isValidFolderName(remote.account)) continue;
+      if (existing.has(remote.account.toLowerCase())) continue;
+      accounts.push({
+        folder: remote.account,
+        ...(remote.lastSyncedAt > 0 ? { lastRunAt: new Date(remote.lastSyncedAt).toISOString() } : {}),
+        layout: "unknown",
+      });
+    }
+  }
   accounts.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
   return accounts;
 }

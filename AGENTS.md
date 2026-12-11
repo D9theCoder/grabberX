@@ -90,6 +90,12 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
   `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
   (`RESERVED` in `src/server/paths.ts`).
+- **Experimental Google Drive sync** (`src/server/drive/`, `src/lib/drive.ts`, ADR-21): off by default (`drive.json`,
+  `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in
+  `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
+  `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
+  journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
+  Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`.
 
 ## Library gallery
 

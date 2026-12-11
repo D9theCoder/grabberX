@@ -25,6 +25,8 @@ export function listenForShutdown(): void {
       await stopMobileGateway();
       const { stopOfflineEngine } = await import("@/server/offline/engine");
       await stopOfflineEngine();
+      const { stopDriveEngine } = await import("@/server/drive/engine");
+      await stopDriveEngine();
       const { flushMediaIndex } = await import("@/server/media-index");
       await flushMediaIndex();
     } catch (error) {
