@@ -14,17 +14,22 @@ import { Text } from "../ui/text";
 import { ON_STAGE, TOUCH, type } from "../ui/theme";
 
 export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<VideoView> }) {
+  // Keeps the poster underneath showing until the first frame is painted, so buffering never shows black.
+  const [readyPlayer, setReadyPlayer] = useState<VideoPlayer | null>(null);
+  const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
+  const ready = readyPlayer === player || (isPlaying && player.currentTime > 0);
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <VideoView
         ref={ref}
         player={player}
+        onFirstFrameRender={() => setReadyPlayer(player)}
         nativeControls={false}
         contentFit="contain"
         fullscreenOptions={{ enable: true }}
         // A surface view ignores the zoom and swipe transforms on Android.
         surfaceType="textureView"
-        style={styles.video}
+        style={[styles.video, !ready && styles.hidden]}
       />
     </View>
   );
@@ -202,6 +207,7 @@ export function SkipFlash({ flash }: { flash: { id: number; direction: -1 | 1; s
 
 const styles = StyleSheet.create({
   video: { width: "100%", height: "100%" },
+  hidden: { opacity: 0 },
   controls: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(252,252,252,0.2)", paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
   seek: { flexDirection: "row", alignItems: "center", gap: 12 },
   time: { color: ON_STAGE, fontSize: 13, fontVariant: ["tabular-nums"], width: 40 },

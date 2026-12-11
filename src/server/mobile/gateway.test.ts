@@ -635,6 +635,84 @@ describe("the running gateway", () => {
     }
   });
 
+  it("negotiates HTTP/2 (h2) over TLS, multiplexes concurrent streams, and enforces :authority same-origin POST", async () => {
+    const { generateRootCa, generateLeafCert } = await import("@/server/mobile/tls");
+    const http2 = await import("node:http2");
+    const ca = generateRootCa();
+    const leaf = generateLeafCert(ca, ["127.0.0.1"]);
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+    const tlsGateway = await startGateway({
+      port: 0,
+      host: "127.0.0.1",
+      upstreamPort,
+      authorize: (token) => token === "good",
+      canFavorite: () => true,
+      onFavoritesSet: (_req, res) => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      },
+      tls: { key: leaf.keyPem, cert: leaf.certPem, caCertDer: ca.certDer },
+    });
+
+    const client = http2.connect(`https://127.0.0.1:${tlsGateway.port}`, {
+      ca: ca.certPem,
+      rejectUnauthorized: true,
+    });
+    try {
+      const h2Req = (headers: Record<string, string>, body?: string) =>
+        new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const stream = client.request(headers);
+          let status = 0;
+          const chunks: Buffer[] = [];
+          stream.on("response", (resHeaders) => {
+            status = Number(resHeaders[":status"] ?? 0);
+          });
+          stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+          stream.on("end", () => resolve({ status, body: Buffer.concat(chunks).toString("utf8") }));
+          stream.on("error", reject);
+          stream.end(body);
+        });
+
+      // Multiplex 12 concurrent requests over a single HTTP/2 connection.
+      const batch = await Promise.all(
+        Array.from({ length: 12 }, (_, i) =>
+          h2Req({
+            ":method": "GET",
+            ":path": `/api/media?account=a&path=${i}.jpg`,
+            cookie: "gather_m=good",
+          }),
+        ),
+      );
+      expect(batch.every((r) => r.status === 200 && r.body === VIDEO.toString())).toBe(true);
+
+      // Same-origin POST checks `:authority` under HTTP/2.
+      const goodPost = await h2Req(
+        {
+          ":method": "POST",
+          ":path": "/m/api/favorites",
+          cookie: "gather_m=good",
+          origin: `https://127.0.0.1:${tlsGateway.port}`,
+        },
+        "{}",
+      );
+      expect(goodPost.status).toBe(200);
+
+      const badOriginPost = await h2Req(
+        {
+          ":method": "POST",
+          ":path": "/m/api/favorites",
+          cookie: "gather_m=good",
+          origin: "https://evil.example",
+        },
+        "{}",
+      );
+      expect(badOriginPost.status).toBe(403);
+    } finally {
+      client.close();
+      await tlsGateway.close();
+    }
+  });
+
   it("reports a 502 when the app is down", async () => {
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
     const res = await get("/api/media?account=a&path=b.jpg", { headers: { cookie: "gather_m=good" } });

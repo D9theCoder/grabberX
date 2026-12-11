@@ -882,8 +882,8 @@ async function sendMedia(req: IncomingMessage, res: ServerResponse): Promise<voi
     range: req.headers.range ?? null,
     ifNoneMatch: req.headers["if-none-match"] ?? null,
   });
-  // A phone scrolling past a tile hangs up before the file is found.
-  const gone = res.destroyed;
+  // A phone scrolling past a tile hangs up before the file is found (or resets an HTTP/2 stream).
+  const gone = res.destroyed || res.writableEnded;
   const sendsBody = !gone && req.method !== "HEAD";
   if (body?.kind === "stream" && !sendsBody) void body.stream.cancel().catch(() => {});
   if (gone) return;

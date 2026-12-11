@@ -1,6 +1,7 @@
 import "server-only";
 import type { ChildProcess } from "node:child_process";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { dirname } from "node:path";
 import { OFFLINE_SIZE_TOLERANCE } from "@/lib/offline";
 import type { OfflineQualitySpec } from "@/lib/offline";
@@ -77,6 +78,40 @@ export interface PrepareVideoOptions {
   onProgress?: (fraction: number) => void;
 }
 
+/** True when the `moov` box comes before `mdat` (or the layout can't be told, so the file is left as it is). */
+export async function isFastStartMp4(filePath: string): Promise<boolean> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = await open(filePath, "r");
+    const { size: fileSize } = await handle.stat();
+    const header = Buffer.alloc(16);
+    let offset = 0;
+    for (let boxes = 0; boxes < 64 && offset + 8 <= fileSize; boxes++) {
+      const { bytesRead } = await handle.read(header, 0, 16, offset);
+      if (bytesRead < 8) break;
+      let boxSize = header.readUInt32BE(0);
+      const type = header.toString("latin1", 4, 8);
+      if (type === "moov") return true;
+      if (type === "mdat") return false;
+      if (boxSize === 1) {
+        if (bytesRead < 16) break;
+        boxSize = Number(header.readBigUInt64BE(8));
+        if (!Number.isSafeInteger(boxSize) || boxSize < 16) break;
+      } else if (boxSize === 0) {
+        break;
+      } else if (boxSize < 8) {
+        break;
+      }
+      offset += boxSize;
+    }
+    return true;
+  } catch {
+    return true;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
 async function sizeOf(path: string): Promise<number | null> {
   const info = await stat(path).catch(() => null);
   return info?.isFile() && info.size > 0 ? info.size : null;
@@ -88,8 +123,17 @@ export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoR
   if (signal.aborted) return { kind: "aborted" };
   if (!probe) return { kind: "failed", reason: "ffmpeg could not read the video" };
 
-  const decision = decideVideo(probe, options.fileName, spec);
-  if (decision.action === "pass") return { kind: "pass" };
+  let decision: VideoDecision = decideVideo(probe, options.fileName, spec);
+  if (decision.action === "pass") {
+    const ext = extensionOf(options.fileName);
+    // A video whose index sits after the data can't start playing over the network until it is all fetched.
+    if ((ext === "mp4" || ext === "m4v") && !(await isFastStartMp4(sourcePath))) {
+      if (signal.aborted) return { kind: "aborted" };
+      decision = { action: "remux" };
+    } else {
+      return { kind: "pass" };
+    }
+  }
   // ffmpeg doesn't create folders, and on a new setup no other copy may have made this one yet.
   await mkdir(dirname(outputPath), { recursive: true });
 

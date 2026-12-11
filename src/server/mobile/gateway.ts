@@ -1,7 +1,8 @@
 import "server-only";
 import { Agent, createServer as createHttpServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { createSecureServer as createHttp2SecureServer } from "node:http2";
+import type { Http2SecureServer, ServerHttp2Session } from "node:http2";
 import { createServer as createNetServer } from "node:net";
 import type { Server, Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
@@ -94,16 +95,21 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
 export function isSameOriginPost(headers: IncomingMessage["headers"]): boolean {
   const origin = headers.origin;
   if (origin === undefined) return true;
+  // HTTP/2 carries the target host in `:authority` instead of `host`.
+  const authority = headers[":authority"];
+  const host = headers.host ?? (Array.isArray(authority) ? authority[0] : authority);
+  if (!host) return false;
   try {
-    return new URL(origin).host === headers.host;
+    return new URL(origin).host === host;
   } catch {
     return false;
   }
 }
 
-export function readSessionCookie(header: string | undefined): string | null {
+export function readSessionCookie(header: string | string[] | undefined): string | null {
   if (!header) return null;
-  for (const part of header.split(";")) {
+  const joined = Array.isArray(header) ? header.join("; ") : header;
+  for (const part of joined.split(";")) {
     const eq = part.indexOf("=");
     if (eq === -1) continue;
     if (part.slice(0, eq).trim() === SESSION_COOKIE) return part.slice(eq + 1).trim() || null;
@@ -116,6 +122,7 @@ const HOP_BY_HOP = new Set([
   "keep-alive",
   "proxy-authenticate",
   "proxy-authorization",
+  "proxy-connection",
   "te",
   "trailer",
   "transfer-encoding",
@@ -127,7 +134,7 @@ const HOP_BY_HOP = new Set([
 function upstreamHeaders(incoming: IncomingMessage, upstreamPort: number): Record<string, string | string[]> {
   const headers: Record<string, string | string[]> = {};
   for (const [name, value] of Object.entries(incoming.headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name)) continue;
+    if (value === undefined || name.startsWith(":") || HOP_BY_HOP.has(name)) continue;
     if (name === "host" || name === "cookie" || name === "origin" || name === "referer") continue;
     if (name.startsWith("x-gather-") || name.startsWith("x-forwarded-") || name === "forwarded") continue;
     headers[name] = value;
@@ -273,7 +280,7 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number):
 }
 
 export function peerOf(req: IncomingMessage): string {
-  return normalizeAddress(req.socket.remoteAddress ?? "");
+  return normalizeAddress(req.socket?.remoteAddress ?? "");
 }
 
 function serveCaCert(req: IncomingMessage, res: ServerResponse, caCertDer: Buffer | undefined): void {
@@ -388,11 +395,29 @@ export function startGateway(options: GatewayOptions & { port: number; host?: st
   const httpServer = createHttpServer(handler);
   configureHttpLimits(httpServer);
 
-  const httpsServer = options.tls
-    ? createHttpsServer({ key: options.tls.key, cert: options.tls.cert }, handler)
+  // TLS serves HTTP/2 (ALPN `h2`) with automatic HTTP/1.1 fallback (`allowHTTP1: true`) so Android OkHttp
+  // multiplexes bursts of thumbnail requests over one TLS socket instead of queueing behind HTTP/1.1's 5-socket cap.
+  const activeSessions = new Set<ServerHttp2Session>();
+  const httpsServer: Http2SecureServer | null = options.tls
+    ? createHttp2SecureServer(
+        {
+          key: options.tls.key,
+          cert: options.tls.cert,
+          allowHTTP1: true,
+          settings: {
+            maxConcurrentStreams: 128,
+            initialWindowSize: 1024 * 1024,
+          },
+        },
+        (req, res) => handler(req as unknown as IncomingMessage, res as unknown as ServerResponse),
+      )
     : null;
   if (httpsServer) {
-    configureHttpLimits(httpsServer);
+    httpsServer.on("session", (session: ServerHttp2Session) => {
+      activeSessions.add(session);
+      session.once("close", () => activeSessions.delete(session));
+      session.on("error", () => session.destroy());
+    });
     httpsServer.on("tlsClientError", (_err, tlsSocket: TLSSocket) => {
       tlsSocket.destroy();
     });
@@ -488,7 +513,7 @@ export function startGateway(options: GatewayOptions & { port: number; host?: st
           new Promise<void>((done) => {
             server.close(() => done());
             httpServer.closeAllConnections();
-            httpsServer?.closeAllConnections();
+            for (const session of activeSessions) session.destroy();
             for (const sock of activeSockets) sock.destroy();
           }),
       });

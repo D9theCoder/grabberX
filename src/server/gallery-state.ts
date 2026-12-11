@@ -7,6 +7,7 @@ import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { gatherHome, writeAtomic } from "@/server/store";
+import { notifySyncChange } from "@/server/sync-bus";
 
 /** Favorites, seen markers and video resume points, kept in the app's state folder; never in media folders. */
 
@@ -152,7 +153,8 @@ function chained<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /** Applies a change and saves it. `change` returns false when there is nothing new to write. */
-function update(change: (state: State) => boolean): Promise<void> {
+function update(change: (state: State) => boolean, options: { notify?: boolean } = {}): Promise<void> {
+  const { notify = true } = options;
   return chained(async () => {
     const read = await readState();
     if (read.kind === "corrupt") {
@@ -160,7 +162,11 @@ function update(change: (state: State) => boolean): Promise<void> {
       await rename(stateFile(), `${stateFile()}.corrupt-${Date.now()}`);
     }
     const state = read.kind === "ok" ? read.state : { baseline: Date.now(), accounts: new Map<string, Account>() };
-    if (change(state) || read.kind !== "ok") await writeState(state);
+    const changed = change(state);
+    if (changed || read.kind !== "ok") {
+      await writeState(state);
+      if (changed && notify) notifySyncChange();
+    }
   });
 }
 
@@ -247,21 +253,27 @@ export async function markSeen(account: string, at: number = Date.now()): Promis
 }
 
 export async function recordOpened(account: string, at: number = Date.now()): Promise<void> {
-  await update((state) => {
-    accountOf(state, account).openedAt = at;
-    return true;
-  });
+  await update(
+    (state) => {
+      accountOf(state, account).openedAt = at;
+      return true;
+    },
+    { notify: false },
+  );
 }
 
 /** A position in the first seconds or near the end clears the resume point instead. */
 export async function saveResume(account: string, path: string, position: number, duration: number): Promise<void> {
   if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return;
   const clear = position < RESUME_MIN_SECONDS || position > duration * RESUME_END_FRACTION;
-  await update((state) => {
-    if (clear) return state.accounts.get(folderKey(account))?.resume.delete(path) ?? false;
-    accountOf(state, account).resume.set(path, { position, duration });
-    return true;
-  });
+  await update(
+    (state) => {
+      if (clear) return state.accounts.get(folderKey(account))?.resume.delete(path) ?? false;
+      accountOf(state, account).resume.set(path, { position, duration });
+      return true;
+    },
+    { notify: false },
+  );
 }
 
 export async function forgetFile(account: string, path: string): Promise<void> {

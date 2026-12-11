@@ -17,6 +17,7 @@ import { folderNameFor } from "@/lib/sites";
 import { isActiveStatus } from "@/lib/run-copy";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
+import { notifySyncChange } from "@/server/sync-bus";
 import { compareRunIds } from "@/lib/run-order";
 import {
   DEFAULT_SCHEDULE,
@@ -362,6 +363,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
   }
   await writeAtomic(settingsFile(), `${JSON.stringify(next, null, 2)}\n`);
   settingsCache().entry = null;
+  notifySyncChange();
   return next;
 }
 
@@ -478,6 +480,7 @@ function isRunRecord(value: unknown): value is Run {
 export async function saveRun(run: Run): Promise<void> {
   assertRunId(run.id);
   await writeAtomic(runFile(run.id), `${JSON.stringify(run, null, 2)}\n`);
+  notifySyncChange();
 }
 
 /**

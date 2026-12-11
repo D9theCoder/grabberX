@@ -5,12 +5,12 @@ import { startTransition, useEffect, useRef } from "react";
 import type { SyncScope } from "@/lib/refresh";
 import { RUNS_CHANGED_EVENT } from "@/lib/task-list";
 
-const BUSY_POLL_MS = 2000;
-const IDLE_POLL_MS = 4000;
+const RECONNECT_MS = 4000;
 
 /**
- * Keeps a desktop page current. `version` is what the page was rendered from; the page is fetched again only when the
- * server reports a different one, so an unchanged page is never re-rendered. A hidden window does not ask.
+ * Keeps a desktop page current via a server-sent event stream (`/api/sync?stream=1`), falling back to one-shot
+ * checks only if the stream disconnects. `version` is what the page was rendered from; the page reloads only when
+ * the server pushes a different one, and a hidden window closes its stream until it comes back into view.
  */
 export function AutoSync({ scope, version }: { scope: SyncScope; version: string }) {
   const router = useRouter();
@@ -20,59 +20,101 @@ export function AutoSync({ scope, version }: { scope: SyncScope; version: string
   }, [version]);
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let loading = false;
-    let again = false;
+    let source: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let checking = false;
     let alive = true;
     // One reload per new version, so a page that cannot reach it does not reload in a loop.
     let asked = rendered.current;
 
-    async function check() {
-      clearTimeout(timer);
-      if (loading) {
-        again = true;
-        return;
+    const applyVersion = (nextVersion: string) => {
+      if (!alive || nextVersion === rendered.current || nextVersion === asked) return;
+      asked = nextVersion;
+      startTransition(() => router.refresh());
+    };
+
+    const closeStream = () => {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+      if (source) {
+        source.close();
+        source = null;
       }
-      loading = true;
-      let busy = false;
+    };
+
+    async function checkOnce() {
+      if (!alive || checking) return;
+      checking = true;
       try {
         const response = await fetch(`/api/sync?scope=${encodeURIComponent(scope)}`, { cache: "no-store" });
         if (response.ok) {
           const body = (await response.json()) as { version: string; busy: boolean };
-          busy = body.busy;
-          if (alive && body.version !== rendered.current && body.version !== asked) {
-            asked = body.version;
-            startTransition(() => router.refresh());
-          }
+          applyVersion(body.version);
         }
       } catch {
-        /* the server is restarting; ask again at the next tick */
+        /* the server is restarting; reconnect will try again */
       } finally {
-        loading = false;
-      }
-      if (!alive) return;
-      if (again) {
-        again = false;
-        void check();
-      } else if (document.visibilityState === "visible") {
-        timer = setTimeout(check, busy ? BUSY_POLL_MS : IDLE_POLL_MS);
+        checking = false;
       }
     }
 
-    // Coming back to the window checks at once: files may have been added or removed in Explorer meanwhile.
-    const now = () => {
-      if (document.visibilityState === "visible") void check();
+    function openStream() {
+      if (!alive || document.visibilityState !== "visible") return;
+      if (typeof EventSource === "undefined") {
+        void checkOnce();
+        reconnectTimer = setTimeout(openStream, RECONNECT_MS);
+        return;
+      }
+      if (source) return;
+      const es = new EventSource(`/api/sync?scope=${encodeURIComponent(scope)}&stream=1`);
+      source = es;
+      es.addEventListener("version", (event) => {
+        try {
+          const body = JSON.parse((event as MessageEvent<string>).data) as { version: string };
+          applyVersion(body.version);
+        } catch {
+          /* ignore malformed frames */
+        }
+      });
+      es.onerror = () => {
+        // Close instead of relying on browser's tight retry loop, and reconnect cleanly after backoff.
+        if (source === es) source = null;
+        es.close();
+        if (!alive || document.visibilityState !== "visible") return;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          void checkOnce();
+          openStream();
+        }, RECONNECT_MS);
+      };
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        openStream();
+        void checkOnce();
+      } else {
+        closeStream();
+      }
     };
-    timer = setTimeout(check, IDLE_POLL_MS);
-    window.addEventListener("focus", now);
-    document.addEventListener("visibilitychange", now);
-    window.addEventListener(RUNS_CHANGED_EVENT, now);
+
+    const onWake = () => {
+      if (document.visibilityState === "visible") {
+        void checkOnce();
+        if (!source) openStream();
+      }
+    };
+
+    if (document.visibilityState === "visible") openStream();
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(RUNS_CHANGED_EVENT, onWake);
     return () => {
       alive = false;
-      clearTimeout(timer);
-      window.removeEventListener("focus", now);
-      document.removeEventListener("visibilitychange", now);
-      window.removeEventListener(RUNS_CHANGED_EVENT, now);
+      closeStream();
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(RUNS_CHANGED_EVENT, onWake);
     };
   }, [router, scope]);
 
