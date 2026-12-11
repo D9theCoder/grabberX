@@ -16,6 +16,7 @@ import { z } from "zod";
 import { folderNameFor } from "@/lib/sites";
 import { isActiveStatus } from "@/lib/run-copy";
 import { retryTransient } from "@/server/fs-retry";
+import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { compareRunIds } from "@/lib/run-order";
 import {
   DEFAULT_SCHEDULE,
@@ -229,13 +230,34 @@ export async function writeAtomic(file: string, data: string): Promise<void> {
 
 let warnedAboutSettings = false;
 
-export async function getSettings(): Promise<Settings> {
-  const fallback = defaults();
+// Every media request asks for the settings, so the parsed file is kept until it changes. Next can load this
+// module in more than one chunk.
+const SETTINGS_CACHE = Symbol.for("gather.settings");
+
+interface SettingsCache {
+  stamp: string;
+  saved: Partial<Settings>;
+}
+
+function settingsCache(): { entry: SettingsCache | null } {
+  const holder = globalThis as unknown as Record<symbol, { entry: SettingsCache | null } | undefined>;
+  return (holder[SETTINGS_CACHE] ??= { entry: null });
+}
+
+/** What the settings file holds, or null when there is nothing usable in it. */
+async function readSavedSettings(): Promise<Partial<Settings> | null> {
+  const file = settingsFile();
+  const info = await stat(file).catch(() => null);
+  if (!info) return null;
+  const stamp = fileStamp(file, info);
+  const cache = settingsCache();
+  if (cache.entry?.stamp === stamp) return cache.entry.saved;
+  const readAt = Date.now();
   let raw: string;
   try {
-    raw = await readFile(settingsFile(), "utf8");
+    raw = await readFile(file, "utf8");
   } catch {
-    return fallback;
+    return null;
   }
   try {
     const json: unknown = JSON.parse(raw);
@@ -245,22 +267,32 @@ export async function getSettings(): Promise<Settings> {
     }
     // One bad field (a hand-edited concurrency, say) must not throw away the media folder and the rest.
     const saved = parsed.success ? parsed.data : salvageSettings(json);
-    return {
-      galleryDlPath: saved.galleryDlPath ?? fallback.galleryDlPath,
-      mediaRoot: saved.mediaRoot ?? fallback.mediaRoot,
-      cookies: saved.cookies ?? fallback.cookies,
-      defaultMedia: saved.defaultMedia ?? fallback.defaultMedia,
-      defaultLayout: saved.defaultLayout ?? fallback.defaultLayout,
-      historyRetention: saved.historyRetention ?? fallback.historyRetention,
-      concurrency: saved.concurrency ?? fallback.concurrency,
-      schedule: saved.schedule ?? fallback.schedule,
-      pausedAccounts: saved.pausedAccounts ?? fallback.pausedAccounts,
-      closeToTray: saved.closeToTray ?? fallback.closeToTray,
-    };
+    if (isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
+    return saved;
   } catch (error) {
     warnAboutSettings(messageOf(error));
-    return fallback;
+    return null;
   }
+}
+
+export async function getSettings(): Promise<Settings> {
+  const fallback = defaults();
+  const cached = await readSavedSettings();
+  if (!cached) return fallback;
+  // A copy, so a caller that changes a list or an object cannot change what the next caller gets.
+  const saved = structuredClone(cached);
+  return {
+    galleryDlPath: saved.galleryDlPath ?? fallback.galleryDlPath,
+    mediaRoot: saved.mediaRoot ?? fallback.mediaRoot,
+    cookies: saved.cookies ?? fallback.cookies,
+    defaultMedia: saved.defaultMedia ?? fallback.defaultMedia,
+    defaultLayout: saved.defaultLayout ?? fallback.defaultLayout,
+    historyRetention: saved.historyRetention ?? fallback.historyRetention,
+    concurrency: saved.concurrency ?? fallback.concurrency,
+    schedule: saved.schedule ?? fallback.schedule,
+    pausedAccounts: saved.pausedAccounts ?? fallback.pausedAccounts,
+    closeToTray: saved.closeToTray ?? fallback.closeToTray,
+  };
 }
 
 function warnAboutSettings(reason: string): void {
@@ -329,6 +361,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
     );
   }
   await writeAtomic(settingsFile(), `${JSON.stringify(next, null, 2)}\n`);
+  settingsCache().entry = null;
   return next;
 }
 

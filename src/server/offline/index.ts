@@ -11,17 +11,22 @@ import type {
   OfflineIndexResponse,
   OfflineSettings,
 } from "@/lib/offline";
-import { enrichLibraryEntry } from "@/lib/update-spec";
+import { compareNames } from "@/lib/post-info";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { knownMeta } from "@/server/media-index";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { isDeviceName, resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
 import { gatherHome, getSettings, listRuns } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
 
 const STAT_BATCH = 64;
 const ACCOUNT_SCAN_CONCURRENCY = 4;
+/** Only stats and folder listings, so many more accounts at a time than a full scan. */
+const SIGNATURE_CONCURRENCY = 16;
 const SNAPSHOT_HISTORY_LIMIT = 8;
 const FORBIDDEN_SEGMENT_CHARS = /[\\/:*?"<>|%\x00-\x1f\x7f]/;
 
@@ -57,6 +62,7 @@ interface OfflineIndexCacheState {
   current: OfflineIndexSnapshot | null;
   history: Map<string, OfflineIndexSnapshot>;
   rawAccounts: Map<string, RawAccountCacheEntry>;
+  subfolders: Map<string, { mtimeMs: number; names: string[] }>;
   generation: number;
   subscribed: boolean;
 }
@@ -69,17 +75,20 @@ function cacheState(): OfflineIndexCacheState {
     current: null,
     history: new Map(),
     rawAccounts: new Map(),
+    subfolders: new Map(),
     generation: 0,
     subscribed: false,
   });
   // Upgrade existing globalThis cache object cleanly across Next dev hot reloads.
   state.rawAccounts ??= new Map();
+  state.subfolders ??= new Map();
   if (!state.subscribed) {
     state.subscribed = true;
     folderChanges.on("changed", () => {
       state.generation += 1;
       state.current = null;
       state.rawAccounts.clear();
+      state.subfolders.clear();
     });
   }
   return state;
@@ -98,19 +107,33 @@ async function mtimeMsOrZero(path: string): Promise<number> {
   return info ? Math.floor(info.mtimeMs) : 0;
 }
 
-async function directoryMtimeSignature(dir: string, depth = 0): Promise<string[]> {
-  const parts: string[] = [String(await mtimeMsOrZero(dir))];
-  if (depth >= 2) return parts;
+/** A folder gains or loses a subfolder only by changing its own mtime, so its files need not be listed again. */
+async function subfoldersOf(dir: string, mtimeMs: number): Promise<string[]> {
+  const { subfolders } = cacheState();
+  const hit = subfolders.get(dir);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.names;
+  const readAt = Date.now();
   const entries = await readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true }).catch(() => []);
-  const subdirs = entries
+  const names = entries
     .filter((entry) => entry.isDirectory() && isValidSegment(entry.name))
     .map((entry) => entry.name)
     .sort();
-  for (const name of subdirs) {
-    const childParts = await directoryMtimeSignature(join(/*turbopackIgnore: true*/ dir, name), depth + 1);
-    parts.push(`${name}:${childParts.join(",")}`);
-  }
-  return parts;
+  if (isSettled(mtimeMs, readAt)) subfolders.set(dir, { mtimeMs, names });
+  else subfolders.delete(dir);
+  return names;
+}
+
+async function directoryMtimeSignature(dir: string, depth = 0): Promise<string[]> {
+  const info = await stat(dir).catch(() => null);
+  const own = String(info ? Math.floor(info.mtimeMs) : 0);
+  if (!info || depth >= 2) return [own];
+  const children = await Promise.all(
+    (await subfoldersOf(dir, info.mtimeMs)).map(async (name) => {
+      const parts = await directoryMtimeSignature(join(/*turbopackIgnore: true*/ dir, name), depth + 1);
+      return `${name}:${parts.join(",")}`;
+    }),
+  );
+  return [own, ...children];
 }
 
 function fileFingerprint(file: OfflineIndexFile): string {
@@ -141,7 +164,7 @@ async function walkRawFolderFiles(
     }
   }
 
-  subdirs.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  subdirs.sort(compareNames);
 
   const mediaFiles: MediaFile[] = [];
   for (let i = 0; i < candidates.length; i += STAT_BATCH) {
@@ -160,7 +183,7 @@ async function walkRawFolderFiles(
   if (mediaFiles.length > 0) {
     // Reuse the existing `.gather/index/` metadata cache without opening any media file.
     const meta = await knownMeta(dir, mediaFiles);
-    mediaFiles.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+    mediaFiles.sort((a, b) => compareNames(b.name, a.name));
     for (const file of mediaFiles) {
       const mtime = Math.floor(file.mtimeMs);
       const dims = meta.dimensions[file.name];
@@ -235,17 +258,16 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
     // Favorites live here.
     String(await mtimeMsOrZero(join(gatherHome(), "gallery.json"))),
   ];
-  const resolvedDirs: { entry: (typeof included)[number]; dir: string; dirSig: string }[] = [];
-  for (const entry of included) {
+  const signed = await mapLimit(included, SIGNATURE_CONCURRENCY, async (entry) => {
     try {
       const dir = resolveAccountDir(appSettings.mediaRoot, entry.folder);
-      const dirSig = (await directoryMtimeSignature(dir)).join(";");
-      resolvedDirs.push({ entry, dir, dirSig });
-      sigParts.push(`${entry.folder}=${entry.lastRunAt ?? ""}|${dirSig}`);
+      return { entry, dir, dirSig: (await directoryMtimeSignature(dir)).join(";") };
     } catch {
-      /* ignore invalid folder */
+      return null; // not an account folder
     }
-  }
+  });
+  const resolvedDirs = signed.filter((item) => item !== null);
+  for (const { entry, dirSig } of resolvedDirs) sigParts.push(`${entry.folder}=${entry.lastRunAt ?? ""}|${dirSig}`);
   const signature = sigParts.join("\n");
   if (state.current && state.current.signature === signature) {
     return state.current;
@@ -269,11 +291,11 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   const accounts: OfflineIndexAccount[] = [];
   const files: OfflineIndexFile[] = [];
 
-  const runs = await listRuns(Number.MAX_SAFE_INTEGER).catch(() => []);
+  const runs = groupRunsByFolder(await listRuns(Number.MAX_SAFE_INTEGER).catch(() => []));
   for (let i = 0; i < resolvedDirs.length; i += 1) {
     const { entry } = resolvedDirs[i]!;
     const marks = await peekAccountMarks(entry.folder);
-    const site = enrichLibraryEntry(entry, runs).site ?? marks.site;
+    const site = enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
     const rawFiles = rawPerAccount[i] ?? [];
     const matchingKind = rawFiles.filter((f) => isKindIncluded(offlineSettings, f.kind));
     const keptRaw =

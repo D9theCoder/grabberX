@@ -7,6 +7,7 @@ import type {
   OfflinePlanTotals,
   OfflineQuality,
 } from "@/lib/offline";
+import { compareNames } from "@/lib/post-info";
 
 const MAX_SKIPPED_RUN = 200;
 
@@ -23,7 +24,7 @@ export interface PlanInput {
 
 /** Newest first: the post id in a file name grows with time. The phone sorts with the same rule. */
 export function comparePlanOrder(a: Pick<OfflineIndexFile, "filename" | "id">, b: Pick<OfflineIndexFile, "filename" | "id">): number {
-  const byName = b.filename.localeCompare(a.filename, undefined, { numeric: true });
+  const byName = compareNames(b.filename, a.filename);
   if (byName !== 0) return byName;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

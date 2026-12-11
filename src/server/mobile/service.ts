@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { appPort, mobilePort } from "@/server/env";
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
-import { createMobileHooks } from "@/server/mobile/hooks";
+import { createMobileHooks, serveMobileMedia } from "@/server/mobile/hooks";
 import { isPrivatePeer, lanAddresses } from "@/server/mobile/network";
 import type { LanAddress } from "@/server/mobile/network";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
@@ -113,6 +113,7 @@ async function startListener(autoOffAt: number | null): Promise<void> {
     port: mobilePort(),
     upstreamPort: appPort(),
     ...createMobileHooks(),
+    onMedia: serveMobileMedia,
     ...(tls ? { tls: { key: tls.leafKeyPem, cert: tls.leafCertPem, caCertDer: tls.caCertDer, ensureHost } } : {}),
   });
   let timer: NodeJS.Timeout | null = null;

@@ -33,7 +33,8 @@ export interface FolderMeta {
   missing: number;
 }
 
-const MEMORY_MAX = 64;
+/** One entry per media folder. An account has two or more, so a small cap re-reads every index on each pass. */
+const MEMORY_MAX = 1024;
 const SAVE_DELAY_MS = 1500;
 const CONCURRENCY = 8;
 
