@@ -80,9 +80,13 @@ Differences from the plan below:
 - **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
   builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
   push to `main` or a `v*` tag, creates a GitHub **pre-release**.
+- **Android app:** after the release exists, a second job (`android`) builds `grabberX.apk` from the release's tag with
+  `npm run apk`, checks that it is signed with the usual key, and attaches it to the same release. Its version comes
+  from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop release is
+  unaffected; re-run the job to add the APK. Phones install it through Obtainium (`mobile/README.md`, ADR-22).
 - **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. Install the
   pre-release's `.exe` yourself, use it, then promote it: `gh release edit v<version> --prerelease=false --latest`.
-  Until then no installed app updates.
+  Until then no installed app updates. Phones follow the same rule unless Obtainium is set to include pre-releases.
 - **Not done:** a real signed build and a real release-to-release update (both need accounts outside this
   repo), and an automated test of the tray flow.
 

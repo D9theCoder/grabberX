@@ -769,6 +769,20 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `@ui-sdk/react`, which are in beta and pinned by the lockfile. The choice is per browser, like the theme.
 - **Revisit if:** a third look appears, or Classic is retired.
 
+### ADR-22: The phone app updates from GitHub Releases through Obtainium
+
+- **Context:** a new APK had to be copied from the PC to the phone by hand.
+- **Decision:** CI attaches `grabberX.apk` to the release it already makes, and
+  [Obtainium](https://github.com/ImranR98/Obtainium) on the phone installs it from there. The app has no updater of its
+  own. The version is the root `package.json` version, and `versionCode` is computed from it (`mobile/app.config.js`).
+- **Signing:** the Android template's debug key stays, because the app already on the phone is signed with it and
+  Android installs an update only if the key matches. CI fails if the key ever differs.
+- **Consequences:** the key is public, so the signature proves nothing about who built an APK; trust rests on
+  downloading from this repository's releases. The phone app gets a new version with every desktop release, changed or
+  not.
+- **Revisit if:** the app is handed to other people or goes to a store. A private key then means uninstalling once,
+  which deletes the pairing and offline copies.
+
 ## 9. Build order (each step ends with something that works)
 
 1. **Scaffold at the root:** `npx create-next-app@latest . --ts --tailwind --app --src-dir

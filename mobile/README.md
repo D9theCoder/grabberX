@@ -12,7 +12,7 @@ On the PC, in grabberX:
 1. Settings → **Phones**: turn phone access on.
 2. Settings → **Offline**: turn on **Allow offline sync on paired phones**. The app reads the library list from it.
 
-To use the app, [build the APK](#build-the-apk). To try a change while developing, use Expo Go, where the Liquid Glass
+To use the app, [install it with Obtainium](#install-and-update-with-obtainium). To try a change while developing, use Expo Go, where the Liquid Glass
 look is drawn flat (its glass is native code that Expo Go does not have).
 
 On the phone, install **Expo Go** for SDK 58. If the Play Store version says the project's SDK is not supported,
@@ -36,9 +36,29 @@ needs. Delete moves files to the PC's Recycle Bin.
 If Expo Go cannot load the project, allow Node.js through Windows Firewall when asked, or use Tailscale on both
 devices and start with `$env:REACT_NATIVE_PACKAGER_HOSTNAME = "<PC's Tailscale address>"; npx expo start`.
 
+## Install and update with Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) is an Android app that installs apps straight from their GitHub
+releases and tells you when there is a new one. On the phone:
+
+1. Install Obtainium: download `app-arm64-v8a-release.apk` from
+   <https://github.com/ImranR98/Obtainium/releases/latest>, open it, and allow installing from that source.
+2. In Obtainium, tap **Add app** and enter `https://github.com/D9theCoder/grabberX`.
+3. Leave **Include prereleases** off, and leave the APK filter empty (Obtainium only looks at `.apk` files, so the PC
+   installer is ignored).
+4. Tap **Add**, then **Install**. If grabberX is already on the phone, this updates it and keeps the pairing and offline
+   copies.
+
+With **Include prereleases** off, the phone is offered a version only after you promote it on the PC, the same moment
+installed PCs get it (`docs/PACKAGING.md`). Turn it on to get every push to `main` a few minutes after CI finishes.
+Releases up to 0.2.4 have no APK, so until a newer one is promoted, adding the app works only with it on.
+
+The repository is public, so no GitHub token is needed.
+
 ## Build the APK
 
-An APK is the app as a file you install on the phone, without Expo Go.
+An APK is the app as a file you install on the phone, without Expo Go. CI builds one for every release; build it
+yourself to try a change before pushing.
 
 ```powershell
 cd mobile
@@ -52,8 +72,12 @@ It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk
 `%LOCALAPPDATA%\Android\jdk-17` if it is there). Gradle downloads what else it needs on the first run. The build runs in
 `C:\gx`, because Windows paths get too long from anywhere deeper; set `GRABBERX_APK_DIR` to use another short folder.
 
-The APK is for 64-bit ARM phones and is signed with the Android template's shared debug key. That is fine for your own
-phone, but not for the Play Store or for handing to other people.
+The version is the one in the repo's root `package.json`, and Android's `versionCode` is computed from it
+(`app.config.js`): 0.2.4 is 2004.
+
+The APK is for 64-bit ARM phones and is signed with the Android template's shared debug key, the same on this PC and in
+CI, so either one installs over the other. That is fine for your own phone, but not for the Play Store or for handing to
+other people.
 
 The app talks to the PC over plain HTTP, which `app.json` allows. On Wi-Fi that traffic is not encrypted; over
 Tailscale it is.
