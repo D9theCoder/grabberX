@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
@@ -37,17 +38,32 @@ import { warmImage } from "@/components/gallery/warm";
 import { useFlip } from "@/components/gallery/use-flip";
 import { heroTargetOf, waitForElement } from "@/components/gallery/viewer-transition";
 import { useHoldSelect } from "@/components/gallery/use-hold-select";
-import { askRef } from "@/components/ui/ask";
-import { lensRef } from "@/components/ui/lens";
+import { SelectionBar } from "@/components/gallery/selection-bar";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
 import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
+import { useGlass } from "@/components/look-provider";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { GlassBar } from "@/components/ui/glass";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
-import { formatBytes, formatCount } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
+
+function deleteTitle(ids: readonly string[]): string {
+  return ids.length === 1 ? `Delete ${baseName(ids[0]!)}?` : `Delete ${formatCount(ids.length)} files?`;
+}
+
+function deleteBody(count: number): string {
+  const one = count === 1;
+  const fate = typeof window !== "undefined" && window.gatherShell
+    ? one ? "It moves to the Recycle Bin." : "They move to the Recycle Bin."
+    : one ? "It is deleted for good." : "They are deleted for good.";
+  const them = one ? "it" : "them";
+  return `${fate} grabberX still remembers ${them} in the archive, so a later update will not download ${them} again.`;
+}
 
 // Matches the `space-1` token. The justified layout needs the number, so it cannot come from a class.
 const GAP = 4;
@@ -156,6 +172,12 @@ export function MediaGrid({
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const { shown: confirmShown } = usePresence(confirm, confirmRef);
+  const glass = useGlass();
+  // False on the server and while hydrating, where there is no body to move anything to.
+  const inBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  // The last files asked about, so the glass dialog keeps its words while it leaves.
+  const [asked, setAsked] = useState<string[]>([]);
+  if (confirm && confirm !== asked) setAsked(confirm);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -859,7 +881,7 @@ export function MediaGrid({
           data-toolbar
           className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-2 sm:px-6"
         >
-          {toolbar({ selecting, toggle: () => (selecting ? stopSelecting() : startSelecting()) })}
+          <GlassBar>{toolbar({ selecting, toggle: () => (selecting ? stopSelecting() : startSelecting()) })}</GlassBar>
         </div>
       ) : null}
 
@@ -939,55 +961,17 @@ export function MediaGrid({
           </div>
 
           {selecting ? (
-            <div
-              role="toolbar"
-              aria-label="Selection"
-              data-selection
-              ref={lensRef}
-              className="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line-strong bg-surface py-2 pr-2 pl-4"
-            >
-              <span className="text-label font-semibold tabular-nums" aria-live="polite">
-                {selectedCount === 0
-                  ? "Nothing selected"
-                  : `${formatCount(selectedCount)} ${selectedCount === 1 ? "file" : "files"} selected · ${formatBytes(selectedBytes)}`}
-              </span>
-              <div className="flex gap-1">
-                <Button variant="ghost" size="sm" onClick={() => setSelected(new Set(files.map((file) => file.id)))}>
-                  Select all
-                </Button>
-                <Button variant="ghost" size="sm" disabled={selectedCount === 0} onClick={() => setSelected(new Set())}>
-                  Clear
-                </Button>
-              </div>
-              <div className="ml-auto flex flex-wrap gap-1">
-                <Button size="sm" data-tip="Favorite" disabled={selectedCount === 0} onClick={() => favoriteAll([...selected], true)}>
-                  <StarIcon />
-                  <span className="glass:sr-only">Favorite</span>
-                </Button>
-                <Button
-                  size="sm"
-                  data-tip="Download"
-                  disabled={selectedCount === 0 || zipProblem !== null}
-                  title={zipProblem ?? undefined}
-                  onClick={() => download([...selected])}
-                >
-                  <DownloadIcon />
-                  <span className="glass:sr-only">Download</span>
-                </Button>
-                <Button variant="danger" size="sm" data-tip="Delete" disabled={selectedCount === 0} onClick={() => setConfirm([...selected])}>
-                  <TrashIcon />
-                  <span className="glass:sr-only">Delete</span>
-                </Button>
-                <Button variant="ghost" size="sm" onClick={stopSelecting}>
-                  Done
-                </Button>
-              </div>
-              {zipProblem ? (
-                <p role="alert" className="m-0 w-full text-small text-danger">
-                  {zipProblem}
-                </p>
-              ) : null}
-            </div>
+            <SelectionBar
+              count={selectedCount}
+              bytes={selectedBytes}
+              zipProblem={zipProblem}
+              onSelectAll={() => setSelected(new Set(files.map((file) => file.id)))}
+              onClear={() => setSelected(new Set())}
+              onFavorite={() => favoriteAll([...selected], true)}
+              onDownload={() => download([...selected])}
+              onDelete={() => setConfirm([...selected])}
+              onDone={stopSelecting}
+            />
           ) : null}
 
           <p role="status" aria-live="polite" className="m-0 min-h-[18px] pb-8 text-small text-ink-2">
@@ -1000,19 +984,26 @@ export function MediaGrid({
         ) : null}
       </div>
 
-      {confirmShown ? (
+      {glass ? (
+        <Alert
+          open={confirm !== null}
+          title={deleteTitle(asked)}
+          confirmLabel="Delete"
+          busy={busy}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => void confirmDelete()}
+        >
+          {deleteBody(asked.length)}
+        </Alert>
+      ) : confirmShown ? (
         <div
           ref={confirmRef}
-          data-ask-backdrop
           className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
           onKeyDown={(event) => {
             if (event.key === "Escape" && !busy) setConfirm(null);
           }}
         >
           <div
-            ref={askRef}
-            data-ask
-            data-glass="dialog"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="bulk-delete-title"
@@ -1020,18 +1011,10 @@ export function MediaGrid({
             className="motion-dialog-in w-full max-w-md rounded-lg border border-line-strong bg-surface p-6"
           >
             <h2 id="bulk-delete-title" className="m-0 text-title break-all">
-              {confirmShown.length === 1 ? `Delete ${baseName(confirmShown[0]!)}?` : `Delete ${formatCount(confirmShown.length)} files?`}
+              {deleteTitle(confirmShown)}
             </h2>
             <p id="bulk-delete-body" className="mt-2 mb-0 text-body text-ink-2">
-              {confirmShown.length === 1
-                ? window.gatherShell
-                  ? "It moves to the Recycle Bin."
-                  : "It is deleted for good."
-                : window.gatherShell
-                  ? "They move to the Recycle Bin."
-                  : "They are deleted for good."}{" "}
-              grabberX still remembers {confirmShown.length === 1 ? "it" : "them"} in the archive, so a later update will not
-              download {confirmShown.length === 1 ? "it" : "them"} again.
+              {deleteBody(confirmShown.length)}
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <Button variant="secondary" autoFocus onClick={() => setConfirm(null)} disabled={busy}>
@@ -1045,24 +1028,35 @@ export function MediaGrid({
         </div>
       ) : null}
 
-      {viewing ? (
-        <Lightbox
-          files={files}
-          index={openIndex}
-          dimensions={dimensions}
-          onIndexChange={(position) => open(files[position]?.id ?? null)}
-          onClose={closeViewer}
-          hero={hero}
-          onDeleted={onDeleted}
-          isFavorite={(file) => favorites.has(fileIdOf(file.account, file.postKey))}
-          onToggleFavorite={(file) =>
-            favoriteAll([file.id], !favorites.has(fileIdOf(file.account, file.postKey)))
-          }
-          resumeOf={(file) => resume[file.id]}
-          onResume={(file, position, duration) => onResume(file.account, file.item.path, position, duration)}
-          menuEntries={(file) => fileEntries(file, [file.id], true)}
-        />
-      ) : null}
+      {viewing
+        ? atTopOfPage(
+            // The kit pictures what is behind its glass by walking the page, and misses a viewer nested in the
+            // page's column for the buttons that hang over the sidebar.
+            glass && inBrowser,
+            <Lightbox
+              files={files}
+              index={openIndex}
+              dimensions={dimensions}
+              onIndexChange={(position) => open(files[position]?.id ?? null)}
+              onClose={closeViewer}
+              hero={hero}
+              onDeleted={onDeleted}
+              isFavorite={(file) => favorites.has(fileIdOf(file.account, file.postKey))}
+              onToggleFavorite={(file) =>
+                favoriteAll([file.id], !favorites.has(fileIdOf(file.account, file.postKey)))
+              }
+              resumeOf={(file) => resume[file.id]}
+              onResume={(file, position, duration) => onResume(file.account, file.item.path, position, duration)}
+              menuEntries={(file) => fileEntries(file, [file.id], true)}
+            />,
+          )
+        : null}
     </div>
   );
 }
+
+function atTopOfPage(move: boolean, node: ReactNode): ReactNode {
+  return move ? createPortal(node, document.body) : node;
+}
+
+const subscribeToNothing = () => () => {};

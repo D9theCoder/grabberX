@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { SecondaryButton } from "./controls";
 import { useLook } from "./look";
 import { Popover } from "./popover";
+import { Sheet } from "./sheet";
+import { Text } from "./text";
 import { space, type, useColors } from "./theme";
 
 interface Question {
@@ -12,60 +14,72 @@ interface Question {
   onConfirm: () => void;
 }
 
-/** Set while Liquid Glass is on: it asks from the control that was pressed instead of the system's dialog. */
 let ask: ((question: Question) => void) | null = null;
 
 /** Asks before something that can't be undone. */
 export function confirm(question: Question) {
-  if (ask) {
-    ask(question);
-    return;
-  }
-  const { title, body, action, onConfirm } = question;
-  Alert.alert(title, body, [
-    { text: "Cancel", style: "cancel" },
-    { text: action, style: "destructive", onPress: onConfirm },
-  ]);
+  ask?.(question);
 }
 
+/** Classic asks from a bottom sheet, as the PC's phone pages do; Liquid Glass from the control that was pressed. */
 export function ConfirmHost() {
   const { glass } = useLook();
   const colors = useColors();
+  const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
 
   useEffect(() => {
-    if (!glass) return;
-    ask = setQuestion;
+    ask = (next) => {
+      setQuestion(next);
+      setOpen(true);
+    };
     return () => {
       ask = null;
     };
-  }, [glass]);
+  }, []);
 
-  if (!glass) return null;
-  const close = () => setQuestion(null);
+  const close = () => setOpen(false);
+  const confirmed = () => {
+    close();
+    question?.onConfirm();
+  };
+  const words = (
+    <View style={styles.words}>
+      <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
+        {question?.title}
+      </Text>
+      <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
+    </View>
+  );
+
+  if (glass) {
+    return (
+      <Popover open={open} onClose={close}>
+        <View style={styles.popover}>
+          {words}
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} />
+          <SecondaryButton plain label="Cancel" onPress={close} />
+        </View>
+      </Popover>
+    );
+  }
   return (
-    <Popover open={question !== null} onClose={close}>
-      <View style={styles.body}>
-        <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
-          {question?.title}
-        </Text>
-        <Text style={[type.small, { color: colors.ink2 }]}>{question?.body}</Text>
-        <SecondaryButton
-          danger
-          label={question?.action ?? ""}
-          onPress={() => {
-            close();
-            question?.onConfirm();
-          }}
-          style={styles.action}
-        />
-        <SecondaryButton label="Cancel" onPress={close} />
+    <Sheet open={open} onClose={close}>
+      <View style={styles.sheet}>
+        {words}
+        <View style={styles.buttons}>
+          <SecondaryButton plain label="Cancel" onPress={close} style={styles.fill} />
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={styles.fill} />
+        </View>
       </View>
-    </Popover>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: space.screen, paddingVertical: space.small, gap: space.small },
-  action: { marginTop: space.small },
+  fill: { flex: 1 },
+  words: { gap: space.tight },
+  popover: { paddingHorizontal: space.screen, paddingVertical: space.small, gap: space.small },
+  sheet: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
+  buttons: { flexDirection: "row", gap: space.small },
 });

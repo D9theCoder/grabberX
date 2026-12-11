@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useGlass } from "@/components/look-provider";
+import { GlassSegmented } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 
 export interface SegmentedOption {
@@ -37,21 +39,36 @@ const GRID_COLUMNS = {
   4: "max-sm:grid-cols-4",
 } as const;
 
-export function Segmented({
-  label,
-  options,
-  value,
-  defaultValue,
-  onChange,
-  size = "md",
-  columns,
-  className,
-}: SegmentedProps) {
+export function Segmented(props: SegmentedProps) {
+  const { label, options, value, defaultValue, onChange, className } = props;
+  const glass = useGlass();
   const normalized = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
   const [inner, setInner] = useState(defaultValue ?? normalized[0]?.value);
   const current = value ?? inner;
+
+  function select(next: string) {
+    if (value === undefined) setInner(next);
+    onChange?.(next);
+  }
+
+  // The kit's tabs have no disabled option, so a set that needs one keeps the Classic control.
+  if (glass && !normalized.some((option) => option.disabled)) {
+    return <GlassSegmented label={label} options={normalized} value={current ?? ""} onChange={select} className={className} />;
+  }
+  return <ClassicSegmented {...props} options={normalized} current={current} select={select} />;
+}
+
+function ClassicSegmented({
+  label,
+  options: normalized,
+  size = "md",
+  columns,
+  className,
+  current,
+  select,
+}: Omit<SegmentedProps, "options"> & { options: SegmentedOption[]; current: string | undefined; select: (value: string) => void }) {
   const group = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const keyboard = useRef(false);
@@ -86,11 +103,6 @@ export function Segmented({
   }, [current, shape, ready]);
 
   useEffect(() => setReady(true), []);
-
-  function select(next: string) {
-    if (value === undefined) setInner(next);
-    onChange?.(next);
-  }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step =

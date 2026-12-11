@@ -4,7 +4,10 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useState, useTransition } from "react";
 import { moveAccount } from "@/app/library/actions";
 import type { LibraryMessage } from "@/components/library-table";
+import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
+import { GlassPane } from "@/components/ui/glass";
 import { TextField } from "@/components/ui/text-field";
 import { isUnchangedFolderName, moveAccountMessage } from "@/lib/update-messages";
 
@@ -90,7 +93,24 @@ export function RenameDialog({
   // Kept while the dialog fades out, so it never empties on the way.
   const [shown, setShown] = useState(folder);
   if (folder !== null && folder !== shown) setShown(folder);
+  const glass = useGlass();
+  const form = shown !== null ? <RenameForm key={shown} folder={shown} onDone={onClose} onMessage={onMessage} /> : null;
 
+  if (glass) {
+    return (
+      <GlassDialog
+        open={folder !== null}
+        onOpenChange={(open: boolean) => {
+          if (!open) onClose();
+        }}
+      >
+        <GlassDialogContent>
+          <GlassDialogTitle className="break-all">Rename {shown}</GlassDialogTitle>
+          <GlassPane>{form}</GlassPane>
+        </GlassDialogContent>
+      </GlassDialog>
+    );
+  }
   return (
     <Dialog.Root
       open={folder !== null}
@@ -100,9 +120,9 @@ export function RenameDialog({
     >
       <Dialog.Portal>
         <Dialog.Backdrop data-scrim className="fixed inset-0 z-[55] bg-black/25 transition-opacity duration-180 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup data-glass="dialog" className="fixed top-1/2 left-1/2 z-[56] max-h-[calc(100dvh-32px)] w-[min(380px,calc(100vw-32px))] -translate-1/2 overflow-y-auto rounded-[14px] bg-surface p-5 text-ink shadow-float outline-none transition-[scale,opacity] duration-240 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-140">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-[56] max-h-[calc(100dvh-32px)] w-[min(380px,calc(100vw-32px))] -translate-1/2 overflow-y-auto rounded-[14px] bg-surface p-5 text-ink shadow-float outline-none transition-[scale,opacity] duration-240 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-140">
           <Dialog.Title className="m-0 mb-3 text-title break-all">Rename {shown}</Dialog.Title>
-          {shown !== null ? <RenameForm key={shown} folder={shown} onDone={onClose} onMessage={onMessage} /> : null}
+          {form}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

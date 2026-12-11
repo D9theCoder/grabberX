@@ -1,4 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { InLook } from "@/components/look-provider";
+import { GlassKitButton } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -36,7 +38,14 @@ export function buttonClass(variant: keyof typeof VARIANTS = "secondary", size: 
   );
 }
 
-export function Button({
+export function Button(props: ButtonProps) {
+  const classic = <ClassicButton {...props} />;
+  // Buttons that read as text stay as they are in both looks.
+  if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return classic;
+  return <InLook classic={classic} glass={<GlassKitButton {...props} classic={classic} />} />;
+}
+
+function ClassicButton({
   variant = "secondary",
   size = "md",
   loading = false,

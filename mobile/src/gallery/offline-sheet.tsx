@@ -1,6 +1,6 @@
 import { Paths } from "expo-file-system";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { formatBytes, formatCount } from "@/lib/format";
 import { describePhoneSync } from "@/lib/offline-status";
 import type { SyncEngine } from "../core/sync-engine";
@@ -9,6 +9,7 @@ import { confirm } from "../ui/confirm";
 import { TextButton } from "../ui/controls";
 import { Sheet } from "../ui/sheet";
 import { TOUCH, type, useColors, useShape } from "../ui/theme";
+import { Text } from "../ui/text";
 
 export function OfflineSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { sync } = useLibrary();

@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { cookies } from "next/headers";
 import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
+import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
+import { GLASS_COOKIE, parseGlassSettings } from "@/lib/glass-settings";
 import { LOOK_INIT_SCRIPT } from "@/lib/look";
+import { LOOK_COOKIE } from "@/lib/look-cookie";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -19,7 +23,10 @@ export const metadata: Metadata = {
   description: "A local front end for gallery-dl.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const saved = await cookies();
+  const look = saved.get(LOOK_COOKIE)?.value === "glass" ? "glass" : "classic";
+  const glass = parseGlassSettings(saved.get(GLASS_COOKIE)?.value);
   return (
     // The head script sets data-theme, color-scheme and data-look on <html> before React hydrates.
     <html lang="en" className={ui.variable} suppressHydrationWarning>
@@ -29,13 +36,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: LOOK_INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh bg-paper text-ink">
-        <ContextMenuRoot>
-          {/* The window stays the scroller, so the sidebar and the gallery's toolbars can stick to it. */}
-          <div className="md:flex md:items-start">
-            <DesktopChrome />
-            <PageFrame>{children}</PageFrame>
-          </div>
-        </ContextMenuRoot>
+        <LookProvider initial={look} initialGlass={glass}>
+          <ContextMenuRoot>
+            {/* The window stays the scroller, so the sidebar and the gallery's toolbars can stick to it. */}
+            <div className="md:flex md:items-start">
+              <DesktopChrome />
+              <PageFrame>{children}</PageFrame>
+            </div>
+          </ContextMenuRoot>
+        </LookProvider>
       </body>
     </html>
   );

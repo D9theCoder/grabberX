@@ -94,9 +94,12 @@ export function useFileActions() {
           say(`Moved ${count(gone.size)} to the Recycle Bin on the PC.`);
         }
       };
+      const one = files.length === 1;
       confirm({
-        title: `Delete ${count(files.length)}?`,
-        body: "They go to the Recycle Bin on the PC, so you can restore them there. A later update won't download them again.",
+        title: one ? "Delete this file?" : `Delete ${count(files.length)}?`,
+        body: one
+          ? "It goes to the Recycle Bin on the PC, so you can restore it there. A later update won't download it again."
+          : "They go to the Recycle Bin on the PC, so you can restore them there. A later update won't download them again.",
         action: "Delete",
         onConfirm: () => void run(),
       });

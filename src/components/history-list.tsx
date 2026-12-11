@@ -7,11 +7,11 @@ import { clearHistoryAction, retryFailedRunsAction } from "@/app/actions";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useLibraryAccounts } from "@/components/download/use-library-accounts";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
-import { SearchIcon } from "@/components/icons";
 import { CoverPicture } from "@/components/library-cover";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@/lib/format";
@@ -170,17 +170,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
         <h1 className="m-0 text-display">History</h1>
         {runs.length > 0 ? (
           <>
-            <div data-search className="flex h-control items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)]">
-              <SearchIcon className="size-3.5 flex-none text-ink-2" />
-              <input
-                type="search"
-                aria-label="Find an account"
-                placeholder="Search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
-              />
-            </div>
+            <SearchField label="Find an account" value={query} onChange={setQuery} className="w-full" />
             <Segmented
               label="Status"
               size="sm"

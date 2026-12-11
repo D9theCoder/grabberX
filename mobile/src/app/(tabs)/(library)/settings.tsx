@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
 import { LOOKS } from "../../../core/look";
@@ -15,6 +15,7 @@ import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/confirm";
 import { Notice, TextButton } from "../../../ui/controls";
+import { GlassOptions } from "../../../ui/glass-options";
 import { CommitRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { useLook } from "../../../ui/look";
@@ -22,6 +23,7 @@ import { NOTICE_SPACE, ProblemNotice } from "../../../ui/problem-notice";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
+import { Text } from "../../../ui/text";
 
 type Section = "downloads" | "runs" | "schedule" | "offline";
 type Status = { section: Section; text: string; danger?: boolean };
@@ -275,6 +277,8 @@ export default function SettingsScreen() {
             <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
           </Row>
         </Group>
+
+        {look === "glass" ? <GlassOptions /> : null}
       </ScrollView>
       <OfflineSheet open={offlineSheet} onClose={() => setOfflineSheet(false)} />
     </Screen>

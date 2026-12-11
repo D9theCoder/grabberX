@@ -12,6 +12,9 @@ On the PC, in grabberX:
 1. Settings → **Phones**: turn phone access on.
 2. Settings → **Offline**: turn on **Allow offline sync on paired phones**. The app reads the library list from it.
 
+To use the app, [build the APK](#build-the-apk). To try a change while developing, use Expo Go, where the Liquid Glass
+look is drawn flat (its glass is native code that Expo Go does not have).
+
 On the phone, install **Expo Go** for SDK 58. If the Play Store version says the project's SDK is not supported,
 install the APK from <https://expo.dev/go>.
 
@@ -72,30 +75,40 @@ npx expo export --platform android
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
   selection, and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
-  action bar, sheets, grouped rows and buttons. A different look changes these, not the screens' logic.
-- `src/gallery/`, `src/runs/`, `src/download/`: the parts of those screens. Viewer gestures run on the UI thread.
+  action bar, sheets, grouped rows and buttons, and the shared movement (`motion`, `flight`, `portal`). A different
+  look changes these, not the screens' logic.
+- `src/gallery/`, `src/runs/`, `src/download/`: the parts of those screens. Gestures and animations run on the UI
+  thread.
 - `src/state/`: what is kept on the phone (session in secure storage, the last listing, preferences, offline files),
   saving to the gallery, and the hooks that read from and act on the PC.
 
-Grouping, sorting, file name parsing and the API types are imported from the PC app (`@/lib/...` and
-`@/components/gallery/sections`), not copied. `metro.config.js` watches only those two folders.
+Grouping, sorting, file name parsing, the API types, the icons' drawings (`@/lib/icon-paths`) and the springs and
+durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@/components/gallery/...`), not copied.
+`metro.config.js` watches only those two folders.
+
+The tab bar takes pictures, not drawings: after changing a tab's icon, run `node scripts/make-tab-icons.mjs` from the
+repo's root.
 
 ## Looks
 
 Settings → **This app** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
 design language. It applies at once and is kept on the phone, through unpairing too.
 
-Liquid Glass changes more than the material: a floating tab bar that shrinks as you scroll down, a search button
-beside it that finds accounts, toolbar icons in floating capsules with content scrolling under them, menus and
-questions that grow out of the button you pressed, and sheets that float at half height. See `docs/DESIGN.md` §8.2.
+Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
+icons in floating capsules with content scrolling under them, menus and questions that grow out of the button you
+pressed, and floating sheets. Both looks move the way the web phone pages do. See `docs/DESIGN.md` §8.2.
 
-The glass is `expo-blur` with a tint and a bright rim. There is no refraction. The blur needs Android 12 or later;
-older phones get nearly opaque surfaces. With the phone's **High contrast text** on, surfaces are solid (Android has no
-"reduce transparency" an app can read), and **Remove animations** stops the movement.
+Under the choice, **Glass** sets how it is drawn: clear or frosted, a tint, whether buttons react to touch, and the
+tab bar's color and shrinking (`src/core/glass-settings.ts`).
+
+The glass and the tab bar are [`@onlymoein/liquidglass-native`](https://github.com/onlymoein/liquidglass). It bends
+what is behind it on Android 13 and later; Android 12 blurs without the bend. With the phone's **High contrast text**
+on, surfaces are solid (Android has no "reduce transparency" an app can read), and **Remove animations** stops the
+movement.
 
 In code, the difference lives in `src/ui`: `look.tsx` holds the choice, `theme.ts` the two sets of sizes, `glass.tsx`
 the material. Screens hand their header, floating parts and menus to `Screen` and `Menu` and don't ask which look is
-on. `Glass` blurs only what `Backdrop` points at, which is always beside it, never around it.
+on. `Glass` shows only what is inside a `Backdrop` drawn before it, so it is never put inside that `Backdrop`.
 
 ## Offline copies
 
@@ -110,7 +123,4 @@ Unpairing, or removing the phone on the PC, deletes everything.
 - Share sends one file at a time; Android's share sheet in Expo Go takes no more.
 - Save to phone adds the original files to the gallery. On Android 10 and later this asks for no permission. Expo Go
   cannot grant access to read the gallery, which the app does not need.
-
-## Not yet here
-
-- Pinching the grid to change the number of columns; the album's ⋯ menu has the choice.
+- Liquid Glass is drawn flat.

@@ -62,28 +62,34 @@ from the saved choice (`localStorage` `gather-theme`); `globals.css` swaps the v
 
 ### 2.1 The desktop's two looks
 
-Settings → General → **Look**: **Classic** (the default; everything else in §2-3) or **Liquid Glass**, Apple's current
-design language as on the Mac ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
-[Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It
-applies at once and is remembered (`localStorage` `gather-look`); a second inline script in `<head>` sets
-`data-look="glass"` on `<html>` before the first paint. The web phone pages never get it.
+Settings → General → **Look**: **Classic** (the default; everything else in §2-3) or **Liquid Glass**, whose glass is
+[Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components drawn with WebGL2 (ADR-20). It
+bends what is behind it whether or not Windows' Transparency effects is on. The choice applies at once and is
+remembered (`localStorage` `gather-look`, copied to a cookie so the server sends the right controls); a second inline
+script in `<head>` sets `data-look="glass"` on `<html>` before the first paint. The web phone pages never get it.
 
-- **Material.** Glass is only for what floats above content: sidebar, toolbar controls, menus, dialogs, the selection
-  bar and the viewer's controls. Never groups, rows or tiles. Menus, dialogs and the sidebar are the thicker kind.
-  Over photos and video it is clearer, on a dim. Small controls over media also refract at the rim (an SVG
-  displacement filter, `src/components/ui/lens.ts`).
-- **Sidebar.** Floats 8 px inside the window. On an account page the newest picture, blurred, carries on under it.
-- **Toolbars.** No bar. Controls float in capsules, actions that belong together share one, and content fades as it
+- **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
+  dialogs and the video sliders. The sidebar, groups, rows, tiles and the filmstrip are plain surfaces. A button on a
+  flat page is tinted; clear glass is for toolbars and for over photos.
+- **Sidebar.** A panel floating 8 px inside the window. On an account page the newest picture, blurred, carries on
+  under it.
+- **Toolbars.** No bar. Controls float, actions that belong together share one body of glass, and content fades as it
   scrolls under them. Actions with a clear icon show only the icon, with their name as a tooltip; **Update** and the
-  other main actions keep their words. Search is at the trailing end. Back is a round button.
-- **Menus and questions.** Menus grow out of what opened them and every command has an icon (lists of values have
-  only the check mark). A confirmation appears beside the control that asked, without dimming the page.
-- **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; 30 px dialog corners;
-  section names in title case.
-- **Viewer and selection.** The picture takes the whole window; toolbar, video controls and filmstrip float on it.
-  The selection's actions are a floating capsule over the grid.
-- **Accessibility.** Reduced transparency (Windows: Transparency effects off) and increased contrast give the same
-  layout in solid surfaces, and the Look row says why it is solid. Reduced motion stops the movement.
+  other main actions keep their words. Back is a round button.
+- **Menus and questions.** A picker grows into its menu. A confirmation is the kit's alert, with Cancel first.
+- **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
+  case.
+- **Viewer and selection.** The picture takes the whole window, dark in both themes. Its buttons are glass on the
+  picture; video controls, filmstrip and details sit on plain dark panels. The selection's actions are a floating bar
+  over the grid.
+- **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
+  glass stands still. Without WebGL2 the controls keep a plain CSS look.
+- **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
+  **Style** (Standard, Clear, Frosted), **Tint**, sliders for transparency, blur, edge bending, color fringe, magnify,
+  color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), switches for the light that follows the mouse,
+  the stretch on drag and buttons melting together, and **Reset**. A change shows at once on every piece of glass,
+  except the kit's switches and sliders, which have their own. Tinted buttons on flat pages are painted, so
+  transparency, blur and bending show on toolbars, menus, dialogs and the viewer. Kept per computer, in a cookie.
 
 ## 3. Components
 
@@ -657,23 +663,30 @@ The native app (`mobile/`) has a **Look** choice under Settings → This app: **
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
 phone's version of the desktop choice in §2.1. The web phone pages have neither.
 
+In both looks the app moves as the web phone pages do, with the same springs and durations (`src/lib/motion-core.ts`):
+buttons shrink under the finger, an album opens out of its cover and a file out of its tile, sheets follow the drag.
+Icons are the same drawings (`src/lib/icon-paths.ts`).
+
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
-  tiles). Over photos and video it is the clear variant on a 35% dim.
-- **Tab bar.** A floating capsule with **Search** as a separate round button. Scrolling down shrinks the capsule to the
-  current tab; scrolling up, tapping it or changing screens brings it back. Search finds accounts by name, with the
-  field at the bottom above the keyboard.
+  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant.
+- **Tab bar.** A floating capsule that includes **Search**. Scrolling down shrinks it to the current tab; scrolling up,
+  tapping it or changing screens brings it back. Search finds accounts by name, with the field at the bottom above the
+  keyboard.
 - **Toolbar.** No header bar. Back, Cancel and the actions float in capsules; icons share one, a word gets its own.
   Content scrolls under them, with a soft fade at both edges.
 - **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
   the check mark.
-- **Sheets** have a 38 pt radius. At half height they float 8 pt inside the screen; pulled up by the handle they are
-  full height, edge to edge and opaque.
+- **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
   check mark; the actions are icons, with Delete apart.
 - **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
   Nothing moves except from a touch or scroll (§4.2).
+- **Glass settings.** Under the Look choice, a **Glass** group: a preview over colour, **Style** (Standard: frosted
+  controls and clear glass over photos; Clear; Frosted), **Tint** and its strength, **Buttons react to touch** (off by
+  default), **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. The library has no setting for blur
+  or bending, and Tint doesn't reach the tab bar. Kept on the phone.
 
 ---
 

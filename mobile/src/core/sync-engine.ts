@@ -52,6 +52,8 @@ const COPY_RETRY_MS = [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
 /** Room left for the rest of the phone. */
 const SPARE_BYTES = 200 * 1024 * 1024;
 const EMIT_MS = 300;
+/** Asking the disk how full it is blocks the app, so thumbnails, which are tiny, ask only now and then. */
+const SPACE_CHECK_EVERY = 25;
 
 export const INITIAL_SYNC: OfflineSyncSnapshot = {
   phase: "idle",
@@ -82,6 +84,8 @@ export class SyncEngine {
   private readonly copies = new Map<string, HeldCopy>();
   private readonly thumbs = new Set<string>();
   private files: OfflineIndexFile[] = [];
+  /** The list whose leftover thumbnails have been cleared away. */
+  private tidied: OfflineIndexFile[] | null = null;
   private plan: Plan | null = null;
 
   private stopped = true;
@@ -392,11 +396,15 @@ export class SyncEngine {
     if (this.disabled || files.length === 0) return WAIT_IDLE_MS;
 
     const keys = new Map(files.map((file) => [fileKey(file), file]));
-    for (const name of store.list("thumbs")) {
-      const key = name.endsWith(PART_SUFFIX) ? name.slice(0, -PART_SUFFIX.length) : name;
-      if (keys.has(key) && key === name) continue;
-      store.remove("thumbs", name);
-      this.thumbs.delete(name);
+    // Reading a folder of thousands of thumbnails stalls the app, so only a new list pays for it.
+    if (this.tidied !== files) {
+      for (const name of store.list("thumbs")) {
+        const key = name.endsWith(PART_SUFFIX) ? name.slice(0, -PART_SUFFIX.length) : name;
+        if (keys.has(key) && key === name) continue;
+        store.remove("thumbs", name);
+        this.thumbs.delete(name);
+      }
+      this.tidied = files;
     }
     const missing = [...keys].filter(([key]) => !this.thumbs.has(key) && (this.thumbSkip.get(key) ?? 0) <= this.now());
     if (missing.length === 0) {
@@ -411,10 +419,11 @@ export class SyncEngine {
     const worker = async () => {
       // A new file list starts the round again, so thumbnails of new files come first.
       while (!signal.aborted && failure === null && this.files === files) {
-        const item = missing[next++];
+        const at = next++;
+        const item = missing[at];
         if (!item) return;
         const [key, file] = item;
-        if (store.freeBytes() < SPARE_BYTES) {
+        if (at % SPACE_CHECK_EVERY === 0 && store.freeBytes() < SPARE_BYTES) {
           failure = new StorageFull();
           return;
         }

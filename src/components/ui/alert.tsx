@@ -2,8 +2,9 @@
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import type { ReactNode } from "react";
-import { askRef } from "@/components/ui/ask";
+import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
+import { GlassAlert } from "@/components/ui/glass";
 
 export interface AlertProps {
   open: boolean;
@@ -18,7 +19,9 @@ export interface AlertProps {
 }
 
 /** A small centered question, asked only before something is removed. */
-export function Alert({ open, onCancel, title, children, confirmLabel, onConfirm, busy = false }: AlertProps) {
+export function Alert(props: AlertProps) {
+  const { open, onCancel, title, children, confirmLabel, onConfirm, busy = false } = props;
+  if (useGlass()) return <GlassAlert {...props} />;
   return (
     <AlertDialog.Root
       open={open}
@@ -27,8 +30,8 @@ export function Alert({ open, onCancel, title, children, confirmLabel, onConfirm
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop data-scrim="ask" className="fixed inset-0 z-[55] bg-black/25 transition-opacity duration-180 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <AlertDialog.Popup ref={askRef} data-ask data-glass="dialog" className="fixed top-1/2 left-1/2 z-[56] max-h-[calc(100dvh-32px)] w-[min(300px,calc(100vw-32px))] -translate-1/2 overflow-y-auto rounded-[14px] bg-surface px-4.5 pt-5.5 pb-4 text-center text-ink shadow-float outline-none transition-[scale,opacity] duration-240 ease-out data-starting-style:scale-[1.06] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-140">
+        <AlertDialog.Backdrop data-scrim className="fixed inset-0 z-[55] bg-black/25 transition-opacity duration-180 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-[56] max-h-[calc(100dvh-32px)] w-[min(300px,calc(100vw-32px))] -translate-1/2 overflow-y-auto rounded-[14px] bg-surface px-4.5 pt-5.5 pb-4 text-center text-ink shadow-float outline-none transition-[scale,opacity] duration-240 ease-out data-starting-style:scale-[1.06] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-140">
           <AlertDialog.Title className="m-0 mb-1.5 text-[14px] leading-5 font-semibold break-words">{title}</AlertDialog.Title>
           {children ? (
             <AlertDialog.Description render={<div />} className="m-0 mb-4 text-small break-words text-ink-2">

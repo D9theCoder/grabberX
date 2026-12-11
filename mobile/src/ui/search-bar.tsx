@@ -1,11 +1,12 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef } from "react";
-import { KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import type { TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass } from "./glass";
 import { PhotosIcon, SearchIcon } from "./icons";
 import { bars, space, type, useColors } from "./theme";
+import { TextInput } from "./text";
 
 const SIZE = bars.floatingTabs - 8;
 
@@ -24,7 +25,7 @@ export function SearchBar({ value, onChange, onClose }: { value: string; onChang
   return (
     <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
       <View style={[styles.row, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
-        <Glass radius={SIZE / 2}>
+        <Glass control radius={SIZE / 2}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to Library" onPress={onClose} style={styles.round}>
             <PhotosIcon color={colors.ink} />
           </Pressable>

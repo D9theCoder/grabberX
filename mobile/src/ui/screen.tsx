@@ -1,13 +1,12 @@
-import { BlurTargetView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Backdrop, Glass, useBackdrop } from "./glass";
+import { Backdrop, Glass } from "./glass";
 import { useLook } from "./look";
-import { useFrontScreen, useTabSpace } from "./tab-space";
+import { useFullTabs, useTabSpace } from "./tab-space";
 import { bars, space, useColors } from "./theme";
 
 /**
@@ -34,8 +33,7 @@ export function Screen({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabSpace();
-  const { ref, target } = useBackdrop();
-  useFrontScreen(target);
+  useFullTabs();
 
   const content = (
     <>
@@ -48,9 +46,9 @@ export function Screen({
 
   return (
     <View style={styles.fill}>
-      {/* In both looks, so that changing the look keeps the screen, and where it was scrolled to. */}
-      <BlurTargetView ref={ref} style={styles.fill}>
-        <View style={[styles.fill, { backgroundColor: colors.paper, paddingTop: glass ? 0 : insets.top }]}>
+      {/* What the glass over this screen shows. In both looks, so changing the look keeps the scroll position. */}
+      <Backdrop style={[styles.fill, { backgroundColor: colors.paper }]}>
+        <View style={[styles.fill, { paddingTop: glass ? 0 : insets.top }]}>
           {glass ? null : header}
           {keyboard ? (
             // The tab bar is behind the keyboard, so its room isn't needed twice.
@@ -61,30 +59,28 @@ export function Screen({
             content
           )}
         </View>
-      </BlurTargetView>
-      <Backdrop value={target}>
-        {glass ? (
-          <>
-            <ScrollEdge edge="top" height={insets.top + bars.header} />
-            <ScrollEdge edge="bottom" height={tabSpace} />
-            {header ? (
-              <View style={[styles.header, { top: insets.top }]} pointerEvents="box-none">
-                {header}
-              </View>
-            ) : null}
-          </>
-        ) : null}
-        {glass && dock ? (
-          <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-tabSpace} style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
-            <View onLayout={dock.onLayout} style={{ paddingBottom: tabSpace }} pointerEvents="box-none">
-              <Glass radius={DOCK_RADIUS} style={styles.floatingDock}>
-                {dock.content}
-              </Glass>
-            </View>
-          </KeyboardAvoidingView>
-        ) : null}
-        {floating}
       </Backdrop>
+      {glass ? (
+        <>
+          <ScrollEdge edge="top" height={insets.top + bars.header} />
+          <ScrollEdge edge="bottom" height={tabSpace} />
+          {header ? (
+            <View style={[styles.header, { top: insets.top }]} pointerEvents="box-none">
+              {header}
+            </View>
+          ) : null}
+        </>
+      ) : null}
+      {glass && dock ? (
+        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-tabSpace} style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
+          <View onLayout={dock.onLayout} style={{ paddingBottom: tabSpace }} pointerEvents="box-none">
+            <Glass radius={DOCK_RADIUS} style={styles.floatingDock}>
+              {dock.content}
+            </Glass>
+          </View>
+        </KeyboardAvoidingView>
+      ) : null}
+      {floating}
     </View>
   );
 }

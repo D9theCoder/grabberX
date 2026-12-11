@@ -1,35 +1,15 @@
-export const DURATION = { fast: 120, base: 250, slow: 400 } as const;
+import { clamp, DURATION } from "./motion-core";
+import type { Rect, SpringSpec } from "./motion-core";
+
+export { clamp, containRect, DURATION, rubberBand, settleDuration, SPRINGS } from "./motion-core";
+export type { Rect, SpringSpec } from "./motion-core";
 export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
-
-export interface Rect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-export interface SpringSpec {
-  /** 1 settles without overshoot; lower values overshoot more. */
-  damping: number;
-  /** Seconds one undamped swing takes. */
-  response: number;
-}
 
 export interface SpringCurve {
   /** CSS `linear()` easing that rises 0 to 1 along the spring. */
   easing: string;
   duration: number;
 }
-
-export const SPRINGS = {
-  hero: { damping: 0.82, response: 0.46 },
-  pop: { damping: 0.58, response: 0.34 },
-  zoom: { damping: 0.86, response: 0.4 },
-  sheet: { damping: 0.9, response: 0.42 },
-  release: { damping: 0.9, response: 0.32 },
-  /** Menus, popovers and dialogs; `--ease-spring-menu` in globals.css is the same curve. */
-  menu: { damping: 0.78, response: 0.3 },
-} as const satisfies Record<string, SpringSpec>;
 
 function springAt({ damping, response }: SpringSpec, seconds: number): number {
   const omega = (2 * Math.PI) / response;
@@ -60,25 +40,6 @@ export function springCurve(spec: SpringSpec): SpringCurve {
   const curve = { easing: `linear(${points.join(", ")})`, duration };
   springCache.set(key, curve);
   return curve;
-}
-
-/** How far a drag of `offset` shows when the edge resists: it never passes `dimension` and slows as it goes. */
-export function rubberBand(offset: number, dimension: number, stiffness = 0.55): number {
-  if (dimension <= 0) return 0;
-  const distance = Math.abs(offset);
-  const shown = (1 - 1 / ((distance * stiffness) / dimension + 1)) * dimension;
-  return offset < 0 ? -shown : shown;
-}
-
-export function clamp(value: number, low: number, high: number): number {
-  return Math.min(high, Math.max(low, value));
-}
-
-/** Time a settle takes at the release speed (px per ms), so a fast flick finishes fast and a slow drag is not hurried. */
-export function settleDuration(distance: number, velocity: number, min = 180, max = 380): number {
-  const speed = Math.abs(velocity);
-  if (speed < 0.01) return max;
-  return clamp(Math.abs(distance) / speed, min, max);
 }
 
 /**
@@ -129,13 +90,6 @@ export class VelocityTracker {
     const span = Math.max(1, last.time - first.time);
     return { x: (last.x - first.x) / span, y: (last.y - first.y) / span };
   }
-}
-
-export function containRect(box: Rect, aspect: number): Rect {
-  if (!(aspect > 0) || box.width <= 0 || box.height <= 0) return box;
-  const width = Math.min(box.width, box.height * aspect);
-  const height = width / aspect;
-  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
 export interface FlipDelta {

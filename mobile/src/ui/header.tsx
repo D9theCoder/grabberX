@@ -1,11 +1,12 @@
 import { Children, cloneElement, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { InToolbar, TextButton } from "./controls";
 import { Glass } from "./glass";
 import { BackIcon, CloseIcon } from "./icons";
 import { useLook } from "./look";
 import { bars, space, TOUCH, type, useColors } from "./theme";
+import { Text } from "./text";
 
 /** The row at the top of every screen: a way back on the left, buttons on the right. */
 export function Header({ back, children }: { back?: { label: string; onPress: () => void }; children?: ReactNode }) {
@@ -75,7 +76,7 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
 
 function Capsule({ children }: { children: ReactNode }) {
   return (
-    <Glass radius={TOUCH / 2} style={styles.capsule}>
+    <Glass control radius={TOUCH / 2} style={styles.capsule}>
       <InToolbar value>{children}</InToolbar>
     </Glass>
   );

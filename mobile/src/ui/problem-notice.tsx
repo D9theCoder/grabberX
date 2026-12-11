@@ -1,10 +1,11 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useLibrary } from "../state/library-context";
 import { Notice } from "./controls";
 import { Glass } from "./glass";
 import { useLook } from "./look";
 import { useTabSpace } from "./tab-space";
 import { radius, type, useColors, useShape } from "./theme";
+import { Text } from "./text";
 
 export const OFFLINE_OFF_TEXT = "Phone access to the library is off. In grabberX on the PC, open Settings, then Offline, and turn on \"Allow offline sync on paired phones\".";
 

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
-import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon, SearchIcon } from "@/components/icons";
+import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon } from "@/components/icons";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
@@ -16,7 +16,9 @@ import { LibraryCovers } from "@/components/library-covers";
 import { LibraryTable } from "@/components/library-table";
 import type { LibraryMessage } from "@/components/library-table";
 import { Button } from "@/components/ui/button";
+import { GlassBar } from "@/components/ui/glass";
 import { Notice } from "@/components/ui/notice";
+import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { formatBytes, formatCount } from "@/lib/format";
@@ -165,16 +167,13 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
   return (
     <>
       <div data-toolbar="page" className="flex flex-wrap items-center justify-end gap-2">
-        <div data-search className="mr-auto flex h-control w-full items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)] sm:w-52">
-          <SearchIcon className="size-3.5 flex-none text-ink-2" />
-          <input
+        <GlassBar>
+          <SearchField
             ref={search}
-            type="search"
-            aria-label="Find an account"
-            aria-keyshortcuts="/"
-            placeholder="Search"
+            label="Find an account"
+            shortcut="/"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={setQuery}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 setQuery("");
@@ -183,21 +182,19 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
               const first = needle ? shown[0] : undefined;
               if (event.key === "Enter" && first) router.push(`/library/${encodeURIComponent(first.entry.folder)}`);
             }}
-            className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+            className="mr-auto w-full sm:w-52"
           />
-        </div>
-        <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
-        <Segmented
-          label="View as"
-          size="sm"
-          value={view}
-          onChange={(value) => choose({ view: value as View })}
-          options={[
-            { value: "covers", label: "Grid", icon: <GridIcon /> },
-            { value: "table", label: "List", icon: <ListIcon /> },
-          ]}
-        />
-        <div data-capsule className="contents">
+          <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
+          <Segmented
+            label="View as"
+            size="sm"
+            value={view}
+            onChange={(value) => choose({ view: value as View })}
+            options={[
+              { value: "covers", label: "Grid", icon: <GridIcon /> },
+              { value: "table", label: "List", icon: <ListIcon /> },
+            ]}
+          />
           <Button icon={<ArrowDownIcon />} loading={busy === "*"} disabled={busy !== null} onClick={() => queueUpdates("*", updateAll)}>
             Update all
           </Button>
@@ -211,7 +208,7 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
           >
             Check for updates
           </Button>
-        </div>
+        </GlassBar>
       </div>
 
       <div>

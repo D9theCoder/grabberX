@@ -19,7 +19,7 @@ npm run build; npm start   # production, same host and port
 npm test           # vitest: command shape, update cutoffs, run queue, path/host/gateway guards
 npm run test:e2e   # playwright: real pages in Chromium against a dev server
 npm run lint       # eslint (flat config, eslint-config-next); names its folders, never the media root
-npm run typecheck  # next typegen && tsc --noEmit
+npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's own errors (scripts/typecheck.mjs)
 ```
 
 - Packaging (Windows installer): `npm run dist` builds `release\grabberX-Setup-<version>.exe`; `npm run pack` makes the
@@ -39,6 +39,10 @@ npm run typecheck  # next typegen && tsc --noEmit
 - The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`src/components/ui/group.tsx`), Base UI for
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
+- The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
+  `src/components/liquid-glass`: never edit those files, add one with `npx shadcn@4.24.1 add
+  https://liquidglass.onemorethink.dev/r/<item>.json`, and use it through `components/ui/glass.tsx`. A change to a shared
+  control has to work in both looks.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go

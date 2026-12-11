@@ -1,6 +1,6 @@
 import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, View } from "react-native";
 import type { KeyboardTypeOptions, ViewInstance } from "react-native";
 import { titleCase } from "../core/look";
 import { rememberAnchor } from "./anchor";
@@ -9,6 +9,7 @@ import { useLook } from "./look";
 import { Menu } from "./menu";
 import { SheetHeading, SheetRow } from "./sheet";
 import { space, TOUCH, type, useColors, useShape } from "./theme";
+import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
 
@@ -175,13 +176,12 @@ export function SelectRow<T extends string>({
       </Pressable>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
-        {options.map((option, index) => (
+        {options.map((option) => (
           <SheetRow
             key={option.value}
             label={option.label}
             hint={option.hint}
             checked={option.value === value}
-            last={index === options.length - 1}
             onPress={() => {
               setOpen(false);
               if (option.value !== value) onChange(option.value);

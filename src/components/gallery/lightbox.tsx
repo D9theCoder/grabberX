@@ -5,6 +5,8 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
+  RefObject,
 } from "react";
 import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
 import type { FileDetails } from "@/app/library/[account]/actions";
@@ -22,7 +24,11 @@ import { useZoom } from "@/components/gallery/use-zoom";
 import type { ZoomPinch } from "@/components/gallery/use-zoom";
 import { useViewerTransition } from "@/components/gallery/viewer-transition";
 import type { HeroTarget } from "@/components/gallery/viewer-transition";
-import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { COHESION } from "@/components/liquid-glass/engine";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { useGlass } from "@/components/look-provider";
+import { Alert } from "@/components/ui/alert";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
@@ -50,8 +56,6 @@ import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
-import { askRef } from "@/components/ui/ask";
-import { lensRef } from "@/components/ui/lens";
 import { formatBytes } from "@/lib/format";
 import type { ResumePoint } from "@/lib/gallery";
 import { animate, DURATION, finishedOf } from "@/lib/motion";
@@ -183,6 +187,7 @@ export function Lightbox({
   const { flash, skip } = useSkipFlash();
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slideshow, setSlideshow] = useState(false);
+  const glass = useGlass();
   const [confirming, setConfirming] = useState(false);
   const confirmRef = useRef<HTMLDivElement>(null);
   const { shown: confirmShown } = usePresence(confirming, confirmRef);
@@ -291,6 +296,7 @@ export function Lightbox({
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
   const idle = useIdleReveal(immersive);
+  useGlassOverMedia(glass ? dialog : null, `${id}:${showDetails}:${immersive}`);
   const ghostElement = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(current ? isFavorite(current) : false);
 
@@ -752,6 +758,8 @@ export function Lightbox({
       aria-modal="true"
       aria-label={`${file.name}, ${index + 1} of ${files.length}`}
       data-viewer
+      // The glass reads this to draw dark: the viewer's ground is dark whatever the app's theme is.
+      data-theme={glass ? "dark" : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onPointerMoveCapture={immersive ? idle.reveal : undefined}
@@ -764,78 +772,92 @@ export function Lightbox({
       {immersive ? null : (
         <div ref={header} data-viewer-part="header" className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            <span data-capsule ref={lensRef} className="contents">
+            {glassGroup(
+              glass,
+              "Viewer",
               <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
                 <CrossIcon />
-              </ToolbarButton>
-            </span>
-            <span data-capsule="title" ref={lensRef} className="contents">
-            <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
-              {index + 1} of {files.length}
-            </span>
-            <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
-            {current.parts > 1 ? (
-              <span className="flex-none text-small text-on-stage/80 tabular-nums">
-                {current.part + 1} of {current.parts} in this post
+              </ToolbarButton>,
+            )}
+            <ViewerTitle glass={glass}>
+              <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
+                {index + 1} of {files.length}
               </span>
-            ) : null}
-            </span>
+              <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+              {current.parts > 1 ? (
+                <span className="flex-none text-small text-on-stage/80 tabular-nums">
+                  {current.part + 1} of {current.parts} in this post
+                </span>
+              ) : null}
+            </ViewerTitle>
           </div>
-          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end glass:gap-2">
-            <span data-capsule ref={lensRef} className="contents">
-            <ToolbarButton
-              label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
-              pressed={favorite}
-              onClick={() => onToggleFavorite(current)}
-            >
-              <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
-            </ToolbarButton>
-            <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
-              <DownloadIcon />
-            </ToolbarButton>
-            </span>
-            <span data-capsule ref={lensRef} className="contents">
-            {file.kind === "video" ? (
+          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+            {glassGroup(
+              glass,
+              "This file",
               <>
-                <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
-                  <LoopIcon />
-                </ToolbarButton>
                 <ToolbarButton
-                  label="Autoplay"
-                  pressed={prefs.autoplay}
-                  onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
+                  label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
+                  pressed={favorite}
+                  onClick={() => onToggleFavorite(current)}
                 >
-                  <AutoplayIcon />
+                  <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
                 </ToolbarButton>
-              </>
-            ) : null}
-            {files.length > 1 ? (
-              <ToolbarButton
-                label={slideshow ? "Stop slideshow" : "Slideshow"}
-                pressed={slideshow}
-                onClick={() => setSlideshow((on) => !on)}
-              >
-                {slideshow ? <StopIcon /> : <PlayIcon />}
-              </ToolbarButton>
-            ) : null}
-            <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
-              <InfoIcon />
-            </ToolbarButton>
-            </span>
-            <span data-capsule ref={lensRef} className="contents">
-            <ToolbarButton label="Show in folder" onClick={openInExplorer}>
-              <FolderIcon />
-            </ToolbarButton>
-            <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
-              <CopyIcon />
-            </ToolbarButton>
-            <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
-              <TrashIcon />
-            </ToolbarButton>
-            <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
-              <ExpandIcon />
-            </ToolbarButton>
-            </span>
+                <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
+                  <DownloadIcon />
+                </ToolbarButton>
+              </>,
+            )}
+            {glassGroup(
+              glass,
+              "View",
+              <>
+                {file.kind === "video" ? (
+                  <>
+                    <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
+                      <LoopIcon />
+                    </ToolbarButton>
+                    <ToolbarButton
+                      label="Autoplay"
+                      pressed={prefs.autoplay}
+                      onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
+                    >
+                      <AutoplayIcon />
+                    </ToolbarButton>
+                  </>
+                ) : null}
+                {files.length > 1 ? (
+                  <ToolbarButton
+                    label={slideshow ? "Stop slideshow" : "Slideshow"}
+                    pressed={slideshow}
+                    onClick={() => setSlideshow((on) => !on)}
+                  >
+                    {slideshow ? <StopIcon /> : <PlayIcon />}
+                  </ToolbarButton>
+                ) : null}
+                <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
+                  <InfoIcon />
+                </ToolbarButton>
+              </>,
+            )}
+            {glassGroup(
+              glass,
+              "More",
+              <>
+                <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+                  <FolderIcon />
+                </ToolbarButton>
+                <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
+                  <CopyIcon />
+                </ToolbarButton>
+                <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                  <TrashIcon />
+                </ToolbarButton>
+                <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
+                  <ExpandIcon />
+                </ToolbarButton>
+              </>,
+            )}
           </Toolbar>
         </div>
       )}
@@ -974,14 +996,22 @@ export function Lightbox({
 
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
         <span ref={previousArrow} data-viewer-part="arrow" className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
-          <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
-            <PrevIcon />
-          </ToolbarButton>
+          {glassGroup(
+            glass,
+            "Previous file",
+            <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
+              <PrevIcon />
+            </ToolbarButton>,
+          )}
         </span>
         <span ref={nextArrow} data-viewer-part="arrow" className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
-          <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
-            <NextIcon />
-          </ToolbarButton>
+          {glassGroup(
+            glass,
+            "Next file",
+            <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
+              <NextIcon />
+            </ToolbarButton>,
+          )}
         </span>
         </div>
         {files.length > 1 && !immersive ? (
@@ -1041,12 +1071,21 @@ export function Lightbox({
           </aside>
         ) : null}
 
-        {confirmShown ? (
-          <div ref={confirmRef} data-ask-backdrop className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-stage/85 p-4">
+        {glass ? (
+          <Alert
+            open={confirming}
+            title={`Delete ${file.name}?`}
+            confirmLabel="Delete"
+            busy={busy}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => void confirmDelete()}
+          >
+            {recycle ? "It moves to the Recycle Bin." : "It is deleted for good."} grabberX still remembers it in the archive,
+            so a later update will not download it again.
+          </Alert>
+        ) : confirmShown ? (
+          <div ref={confirmRef} className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-stage/85 p-4">
             <div
-              ref={askRef}
-              data-ask
-              data-glass="dialog"
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="delete-title"
@@ -1083,6 +1122,38 @@ export function Lightbox({
       )}
     </div>
   );
+}
+
+/**
+ * The kit's glass pictures what lies behind it and keeps that picture until the glass itself changes. In the viewer
+ * what changes is behind it (it fades in, the photo is swapped), so the glass is told to look again.
+ */
+function useGlassOverMedia(viewer: RefObject<HTMLDivElement | null> | null, shown: string) {
+  useEffect(() => {
+    const root = viewer?.current;
+    if (!root) return;
+    // Glass bodies that overlap on screen melt into one, and the page under the viewer has buttons of its own there.
+    const merging = COHESION.on;
+    COHESION.on = false;
+    const look = () => root.querySelectorAll("[data-glass-host]").forEach((host) => host.dispatchEvent(new Event("glass-measure")));
+    // After the entrance and the page turn have come to rest.
+    const timers = [200, 500, 1000].map((delay) => window.setTimeout(look, delay));
+    // A picture or a video frame that arrives later. These don't bubble, so they're caught on the way down.
+    root.addEventListener("load", look, true);
+    root.addEventListener("loadeddata", look, true);
+    return () => {
+      COHESION.on = merging;
+      timers.forEach(clearTimeout);
+      root.removeEventListener("load", look, true);
+      root.removeEventListener("loadeddata", look, true);
+    };
+  }, [viewer, shown]);
+}
+
+/** The file's place and name: in the header's row, or on its own card of glass over the picture. */
+function ViewerTitle({ glass, children }: { glass: boolean; children: ReactNode }) {
+  if (!glass) return children;
+  return <GlassCard className="pointer-events-auto flex h-12 min-w-0 items-center gap-3 rounded-full px-4">{children}</GlassCard>;
 }
 
 function Detail({ term, value, mono = false }: { term: string; value: string; mono?: boolean }) {

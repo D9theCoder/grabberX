@@ -727,35 +727,48 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
 - **Revisit if:** the app ships as an APK (it then needs cleartext traffic allowed, or a certificate the app pins).
 
-### ADR-19: Two looks in the phone app, with blur and no refraction
+### ADR-19: Two looks in the phone app, with the glass from a library
 
 - **Context:** the user wants a choice between the current look and Apple's Liquid Glass, including its navigation.
-  Android is the target. `expo-glass-effect` is iOS only; real refraction needs an AGSL shader (Android 13+).
+  Android is the target. `expo-glass-effect` is iOS only. A first version used `expo-blur` with a tint, which did not
+  bend anything and was slow.
 - **Decision:** the choice is a phone preference in its own file, read before the first frame. The differences live in
-  `mobile/src/ui` and the tab layout. The material is `expo-blur` (`BlurTargetView` with
-  `dimezisBlurViewSdk31Plus`), a tint and a rim. Third-party refraction libraries were left out:
-  `react-native-liquid-glassmorphism` has one maintainer, and its shader could not be checked without a device.
-- **Rules:** a blur may never be inside the view it blurs, so `Backdrop` is only provided beside a `BlurTargetView`.
-  Menus and sheets are separate Android windows with nothing to blur, so they are nearly opaque. `Screen` wraps its
-  content in a `BlurTargetView` in both looks, so switching keeps screens mounted and scrolled where they were.
-- **Consequences:** no light bending at the edges. Below Android 12 there is no blur. Each new screen uses `Screen`
-  and pads its list by `useTopSpace()`.
+  `mobile/src/ui` and the tab layout. The material and the tab bar are `@onlymoein/liquidglass-native` (MIT, native
+  Android views with an AGSL shader).
+- **Rules:** Android glass cannot see behind itself, so it shows only what is inside a `Backdrop` that is drawn before
+  it and does not contain it. `Screen` wraps its content in one in both looks, so switching keeps screens mounted and
+  scrolled where they were. Sheets, menus and flying pictures are drawn by `PortalHost` in the app's own window, not in
+  a `Modal`, so their glass has the screen to show.
+- **Consequences:** the app has native code, so the glass is real only in a built app; Expo Go gets the library's flat
+  stand-ins. The bend needs Android 13; Android 12 blurs without it. The library is young and has one main author, so
+  keep it behind `ui/glass.tsx` and `ui/tab-bar.tsx`. Each new screen uses `Screen` and pads its list by
+  `useTopSpace()`.
 
-### ADR-20: The desktop's Liquid Glass look is CSS over the same components
+### ADR-20: The desktop's Liquid Glass look is a component kit
 
-- **Context:** the user wants the same choice on the desktop as on the phone (ADR-19), covering structure and behavior
-  as well as material, while Classic stays exactly as it was.
-- **Decision:** one attribute, `data-look="glass"` on `<html>`, and one stylesheet, `src/app/glass.css`. Shared
-  components carry `data-*` hooks (`data-capsule`, `data-toolbar`, `data-glass`, `data-ask`) and, where a control is an
-  icon in one look and words in the other, render both (`Button icon=`). No screen asks which look is on, so switching
-  keeps every page mounted and scrolled where it was, and the first paint is already right.
-- **Two small pieces of script** do what CSS can't, in both looks, with only the glass CSS reading the result:
-  `ui/ask.ts` records where a confirmation was asked from, and `ui/lens.ts` builds a displacement map the size of an
-  element for `backdrop-filter: url(#…)`, which Chromium (so Electron) supports. Refraction is only on small controls,
-  because the map is rebuilt when its element changes size.
-- **Consequences:** a new floating control needs a hook to be glass. `glass.css` is unlayered so it beats utility
-  classes. The choice is per browser (`localStorage`), like the theme.
+- **Context:** the user wants the same choice on the desktop as on the phone (ADR-19), with Classic staying exactly as
+  it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
+- **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
+  `src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are never edited. Each shared
+  control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
+  `useGlass()` is true. Controls are glass and panels are plain; `src/app/glass.css` only places and rounds them.
+- **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
+  (`gather-look`) and the root layout passes it to `LookProvider`.
+- **Around the kit** (it paints a copy of the page behind each piece of glass): the viewer is portaled to `<body>`,
+  asks its glass to look again when the picture changes, and switches off the kit's merging of nearby glass
+  (`COHESION`) so buttons on the page underneath don't melt into its own.
+- **The user's glass settings** (`lib/glass-settings.ts`): most of them are props on only a few of the kit's
+  components, but every piece of glass registers with the kit's one engine. `components/glass-tuning.tsx` wraps the
+  engine's `add` and changes each piece's frame just before it is drawn; the merge, stretch and tint settings use the
+  kit's `COHESION`, `PULL` and `--glass-tint`. This leans on the engine's internals, so check it after updating the
+  kit.
+- **Build:** the kit is not written for `noUncheckedIndexedAccess`. `npm run typecheck` runs `scripts/typecheck.mjs`,
+  which ignores errors inside the kit's folder only, `next build` reads `tsconfig.build.json`, and lint skips the
+  folder.
+- **Consequences:** two renderings of each shared control. It needs WebGL2. Its behaviour comes from `@ui-sdk/core` and
+  `@ui-sdk/react`, which are in beta and pinned by the lockfile. The choice is per browser, like the theme.
 - **Revisit if:** a third look appears, or Classic is retired.
+
 ## 9. Build order (each step ends with something that works)
 
 1. **Scaffold at the root:** `npx create-next-app@latest . --ts --tailwind --app --src-dir

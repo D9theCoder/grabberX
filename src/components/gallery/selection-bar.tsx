@@ -1,0 +1,105 @@
+"use client";
+
+import { TrashIcon } from "@/components/gallery/gallery-icons";
+import { DownloadIcon, StarIcon } from "@/components/icons";
+import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
+import { useGlass } from "@/components/look-provider";
+import { Button } from "@/components/ui/button";
+import { formatBytes, formatCount } from "@/lib/format";
+
+export interface SelectionBarProps {
+  count: number;
+  bytes: number;
+  /** Why the selection can't be downloaded as one file. */
+  zipProblem: string | null;
+  onSelectAll: () => void;
+  onClear: () => void;
+  onFavorite: () => void;
+  onDownload: () => void;
+  onDelete: () => void;
+  onDone: () => void;
+}
+
+/** What can be done with the selected files. It floats over the bottom of the grid. */
+export function SelectionBar(props: SelectionBarProps) {
+  const { count, bytes, zipProblem, onSelectAll, onClear, onFavorite, onDownload, onDelete, onDone } = props;
+  const glass = useGlass();
+  const none = count === 0;
+  const summary = none ? "Nothing selected" : `${formatCount(count)} ${count === 1 ? "file" : "files"} selected · ${formatBytes(bytes)}`;
+  const problem = zipProblem ? (
+    <p role="alert" className="m-0 w-full text-center text-small text-danger">
+      {zipProblem}
+    </p>
+  ) : null;
+
+  if (glass) {
+    return (
+      <div data-selection className="sticky bottom-4 z-20 flex flex-col items-center gap-2">
+        <GlassButtonGroup aria-label="Selection" className="max-w-full flex-wrap justify-center">
+          <GlassButtonGroup material="clear">
+            <GlassButtonGroupText className="font-semibold tabular-nums !opacity-100" aria-live="polite">
+              {summary}
+            </GlassButtonGroupText>
+            <GlassButtonGroupItem onClick={onSelectAll}>Select all</GlassButtonGroupItem>
+            <GlassButtonGroupItem disabled={none} onClick={onClear}>
+              Clear
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
+          <GlassButtonGroup material="clear">
+            <GlassButtonGroupItem aria-label="Favorite" title="Favorite" disabled={none} onClick={onFavorite}>
+              <StarIcon />
+            </GlassButtonGroupItem>
+            <GlassButtonGroupItem aria-label="Download" title={zipProblem ?? "Download"} disabled={none || zipProblem !== null} onClick={onDownload}>
+              <DownloadIcon />
+            </GlassButtonGroupItem>
+            <GlassButtonGroupItem aria-label="Delete" title="Delete" disabled={none} onClick={onDelete} className="text-danger">
+              <TrashIcon />
+            </GlassButtonGroupItem>
+          </GlassButtonGroup>
+          <GlassButtonGroup className="bg-primary text-on-primary">
+            <GlassButtonGroupItem onClick={onDone}>Done</GlassButtonGroupItem>
+          </GlassButtonGroup>
+        </GlassButtonGroup>
+        {problem}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selection"
+      className="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line-strong bg-surface py-2 pr-2 pl-4"
+    >
+      <span className="text-label font-semibold tabular-nums" aria-live="polite">
+        {summary}
+      </span>
+      <div className="flex gap-1">
+        <Button variant="ghost" size="sm" onClick={onSelectAll}>
+          Select all
+        </Button>
+        <Button variant="ghost" size="sm" disabled={none} onClick={onClear}>
+          Clear
+        </Button>
+      </div>
+      <div className="ml-auto flex flex-wrap gap-1">
+        <Button size="sm" disabled={none} onClick={onFavorite}>
+          <StarIcon />
+          Favorite
+        </Button>
+        <Button size="sm" disabled={none || zipProblem !== null} title={zipProblem ?? undefined} onClick={onDownload}>
+          <DownloadIcon />
+          Download
+        </Button>
+        <Button variant="danger" size="sm" disabled={none} onClick={onDelete}>
+          <TrashIcon />
+          Delete
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onDone}>
+          Done
+        </Button>
+      </div>
+      {problem}
+    </div>
+  );
+}

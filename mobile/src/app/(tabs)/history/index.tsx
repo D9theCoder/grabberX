@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
 import { formatCount } from "@/lib/format";
 import type { PhoneAction, PhonePermission } from "@/lib/mobile-actions";
 import { isActiveStatus } from "@/lib/run-copy";
@@ -33,6 +33,7 @@ import { Screen, useTopSpace } from "../../../ui/screen";
 import { SheetHeading, SheetRow } from "../../../ui/sheet";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
+import { Text } from "../../../ui/text";
 
 /** The most failed runs the PC takes in one retry. */
 const RETRY_LIMIT = 200;

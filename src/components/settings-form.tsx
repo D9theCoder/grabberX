@@ -11,9 +11,11 @@ import {
 } from "@/app/actions";
 import { AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
+import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudDownIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
+import { GlassLens } from "@/components/liquid-glass/glass-lens";
+import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { lensRef } from "@/components/ui/lens";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -90,6 +92,7 @@ export function SettingsForm({
   const inShell = desktop || shell !== undefined;
   const { preference, choose } = useTheme();
   const look = useLook();
+  const glass = useGlass();
   const [update, setUpdate] = useState<{ tone: "info" | "danger"; text: string; canUpdate?: boolean } | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
   const [updating, startUpdate] = useTransition();
@@ -223,10 +226,16 @@ export function SettingsForm({
         role="tablist"
         aria-label="Settings"
         onKeyDown={onTabKey}
-        data-tabs
-        ref={lensRef}
-        className="sticky top-0 z-10 flex justify-center gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5"
+        data-glass-host={glass ? "" : undefined}
+        className={cn(
+          "sticky z-10 flex justify-center",
+          glass
+            ? "isolate top-2.5 mx-auto mt-2.5 w-fit gap-1 rounded-full bg-sunken p-1"
+            : "top-0 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
+        )}
       >
+        {/* The kit's travelling lens, on the app's own tabs: they stay tabs, with their panels and keys. */}
+        {glass ? <GlassLens value={tab} /> : null}
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -238,17 +247,21 @@ export function SettingsForm({
             tabIndex={tab === id ? 0 : -1}
             onClick={() => showTab(id)}
             className={cn(
-              "relative flex w-21 flex-col items-center gap-1 rounded-md py-1.5 text-small",
-              tab === id ? "bg-fill text-accent" : "text-ink-2 hover:bg-fill",
+              "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
+              glass ? "rounded-full" : "rounded-md",
+              tab === id ? "text-accent" : "text-ink-2",
+              !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
             )}
           >
-            <Icon className="size-5" />
-            {label}
-            {attention[id] ? (
-              <span className="absolute top-1.5 right-6 size-2 rounded-full bg-danger">
-                <span className="sr-only">needs attention</span>
-              </span>
+            {glass && tab === id ? (
+              <span aria-hidden="true" data-glass-highlight="" className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700" />
             ) : null}
+            <span className="relative z-20 flex flex-col items-center gap-1">
+              <Icon className="size-5" />
+              {label}
+            </span>
+            {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
+            {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
           </button>
         ))}
       </div>
@@ -269,7 +282,7 @@ export function SettingsForm({
                 ]}
               />
             </Row>
-            <Row label="Look" hint={<span data-solid-note>Solid, because transparency effects are off in Windows.</span>}>
+            <Row label="Look">
               {/* Remounted once the saved choice is read, so the thumb is placed there instead of sliding to it. */}
               <Segmented
                 key={look ?? "unread"}
@@ -296,6 +309,8 @@ export function SettingsForm({
               </Row>
             ) : null}
           </Group>
+
+          {glass ? <GlassSettingsGroup /> : null}
 
           <Group
             title="Sign-in"

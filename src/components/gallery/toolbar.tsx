@@ -1,4 +1,8 @@
+"use client";
+
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
+import { useGlass } from "@/components/look-provider";
 import { cn } from "@/lib/cn";
 
 export interface ToolbarProps {
@@ -9,10 +13,31 @@ export interface ToolbarProps {
 
 /** A row of icon buttons. Meant for the lightbox ground (`stage`), where controls use `on-stage`. */
 export function Toolbar({ label, children, className }: ToolbarProps) {
+  if (useGlass()) {
+    // Of `glassGroup`s it only spaces them; of bare buttons it is their one body of glass.
+    return (
+      <GlassButtonGroup material="clear" size="lg" aria-label={label} className={className}>
+        {children}
+      </GlassButtonGroup>
+    );
+  }
   return (
     <div role="toolbar" aria-label={label} className={cn("flex items-center gap-1", className)}>
       {children}
     </div>
+  );
+}
+
+/**
+ * Buttons that share one body of clear glass. A function, not a component: a group of groups tells them apart by
+ * their type, so what it is given has to be the kit's own element.
+ */
+export function glassGroup(glass: boolean, label: string, children: ReactNode, className?: string): ReactNode {
+  if (!glass) return children;
+  return (
+    <GlassButtonGroup material="clear" size="lg" aria-label={label} className={className}>
+      {children}
+    </GlassButtonGroup>
   );
 }
 
@@ -22,7 +47,15 @@ export interface ToolbarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButton
   pressed?: boolean;
 }
 
+/** In Liquid Glass it is one item of the group of glass around it (`glassGroup`). */
 export function ToolbarButton({ label, pressed, className, children, type = "button", ...rest }: ToolbarButtonProps) {
+  if (useGlass()) {
+    return (
+      <GlassButtonGroupItem aria-label={label} title={label} aria-pressed={pressed} type={type} className="aria-pressed:bg-white/25" {...rest}>
+        {children}
+      </GlassButtonGroupItem>
+    );
+  }
   return (
     <button
       type={type}

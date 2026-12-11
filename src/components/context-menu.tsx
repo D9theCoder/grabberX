@@ -3,6 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { SURFACE_CARD } from "@/components/liquid-glass/glass-popup";
+import { useGlass } from "@/components/look-provider";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { requestRefresh } from "@/lib/refresh";
@@ -173,6 +176,38 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
   }
 
   const { shown } = usePresence(current, panel);
+  const glass = useGlass();
+  const items = shown?.menu.entries.map((entry, index) =>
+    entry === "separator" ? (
+      <div key={`separator-${index}`} role="separator" className="mx-2.5 my-1.25 h-px bg-line" />
+    ) : (
+      <button
+        key={entry.label}
+        type="button"
+        role="menuitem"
+        data-menu-item
+        disabled={entry.disabled}
+        onClick={() => {
+          close();
+          entry.onSelect();
+        }}
+        className={cn(
+          "grid h-7 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm px-2 text-left text-label font-normal outline-none",
+          "disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3",
+          "[&_svg]:size-3.5",
+          "enabled:hover:bg-primary enabled:hover:text-on-primary enabled:focus-visible:bg-primary enabled:focus-visible:text-on-primary",
+          "enabled:hover:[&_kbd]:text-on-primary enabled:focus-visible:[&_kbd]:text-on-primary",
+          entry.danger ? "text-danger" : "text-ink",
+        )}
+      >
+        <span className="flex items-center">
+          {entry.icon ?? <span className="hidden glass:flex">{entry.glassIcon}</span>}
+        </span>
+        <span className="truncate">{entry.label}</span>
+        {entry.shortcut ? <kbd className="font-mono text-log text-ink-2">{entry.shortcut}</kbd> : <span />}
+      </button>
+    ),
+  );
 
   return (
     <MenuContext.Provider value={api}>
@@ -181,7 +216,6 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
         <div
           ref={panel}
           role="menu"
-          data-glass="menu"
           aria-label={shown.menu.label}
           onKeyDown={onKeyDown}
           onContextMenu={(event) => event.preventDefault()}
@@ -190,38 +224,18 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
             top: shown.position?.top ?? shown.menu.y,
             visibility: shown.position ? "visible" : "hidden",
           }}
-          className="motion-menu-in fixed z-[60] flex min-w-52 max-w-80 origin-top-left flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float"
+          className={cn(
+            "motion-menu-in fixed z-[60] origin-top-left",
+            !glass && "flex min-w-52 max-w-80 flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float",
+          )}
         >
-          {shown.menu.entries.map((entry, index) =>
-            entry === "separator" ? (
-              <div key={`separator-${index}`} role="separator" className="mx-2.5 my-1.25 h-px bg-line" />
-            ) : (
-              <button
-                key={entry.label}
-                type="button"
-                role="menuitem"
-                data-menu-item
-                disabled={entry.disabled}
-                onClick={() => {
-                  close();
-                  entry.onSelect();
-                }}
-                className={cn(
-                  "grid h-7 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm px-2 text-left text-label font-normal outline-none",
-                  "disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3",
-                  "[&_svg]:size-3.5",
-                  "enabled:hover:bg-primary enabled:hover:text-on-primary enabled:focus-visible:bg-primary enabled:focus-visible:text-on-primary",
-                  "enabled:hover:[&_kbd]:text-on-primary enabled:focus-visible:[&_kbd]:text-on-primary",
-                  entry.danger ? "text-danger" : "text-ink",
-                )}
-              >
-                <span className="flex items-center">
-                  {entry.icon ?? <span className="hidden glass:flex">{entry.glassIcon}</span>}
-                </span>
-                <span className="truncate">{entry.label}</span>
-                {entry.shortcut ? <kbd className="font-mono text-log text-ink-2">{entry.shortcut}</kbd> : <span />}
-              </button>
-            ),
+          {/* The same glass as the kit's menus, which only open from a button. */}
+          {glass ? (
+            <GlassCard {...SURFACE_CARD} className="flex min-w-52 max-w-80 flex-col rounded-[20px] p-1.5">
+              {items}
+            </GlassCard>
+          ) : (
+            items
           )}
         </div>
       ) : null}

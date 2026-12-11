@@ -1,23 +1,25 @@
 import { FlashList } from "@shopify/flash-list";
-import type { FlashListRef } from "@shopify/flash-list";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
+import { BackHandler, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@/components/gallery/sections";
 import { formatBytes, formatCount } from "@/lib/format";
 import type { GalleryFilter, GallerySort } from "@/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
-import { accountView, FILTERS, gridRows } from "../../../../core/library";
-import type { AccountView, GridRow } from "../../../../core/library";
+import { accountView, FILTERS } from "../../../../core/library";
+import type { AccountView } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/pc";
-import { beginSweep, rowTops, sweepTo, tileAt } from "../../../../core/selection";
+import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { AccountMenu } from "../../../../gallery/account-menu";
-import { GAP, MONTH_HEIGHT, Tile, TileRow, tileSize } from "../../../../gallery/tile";
+import { useAlbumFlight } from "../../../../gallery/use-album-flight";
+import { MONTH_HEIGHT, Tile, TileRow } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
+import { useGrid } from "../../../../gallery/use-grid";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
@@ -26,12 +28,14 @@ import { ActionBar } from "../../../../ui/action-bar";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { Portal } from "../../../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/problem-notice";
 import { PromptSheet } from "../../../../ui/sheet";
 import { Screen, useTopSpace } from "../../../../ui/screen";
 import { SectionBar } from "../../../../ui/section-bar";
 import { SelectionBar } from "../../../../ui/selection-bar";
 import { useHideTabs, useTabScroll, useTabSpace } from "../../../../ui/tab-space";
+import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -63,24 +67,21 @@ export default function AccountScreen() {
   const [barHeight, setBarHeight] = useState(0);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
   const [open, setOpen] = useState<{ view: AccountView; index: number; generation: number } | null>(null);
-  const list = useRef<FlashListRef<GridRow>>(null);
-  const scroll = useRef({ offset: 0, header: 0, height: 0 });
   const sweep = useRef<Sweep | null>(null);
   const swept = useRef(-1);
 
   useEffect(() => markOpened(name), [name, markOpened]);
 
   const view = useMemo(() => (listing ? accountView(listing, name, { filter, sort }) : null), [listing, name, filter, sort]);
-  const grid = useMemo(() => gridRows(view?.sections ?? [], columns), [view, columns]);
+  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
+  const { size } = grid;
   const tiles = useMemo(() => view?.sections.flatMap((section) => section.tiles) ?? [], [view]);
   const total = useMemo(() => {
     const own = listing?.files.filter((file) => file.account === name) ?? [];
     return { files: own.length, bytes: own.reduce((sum, file) => sum + file.size, 0) };
   }, [listing, name]);
   const favorites = useMemo(() => new Set(listing?.accounts.find((account) => account.folder === name)?.favorites), [listing, name]);
-  const size = tileSize(width, columns);
-  const metrics = useMemo(() => ({ columns, tile: size, gap: GAP, monthHeight: MONTH_HEIGHT }), [columns, size]);
-  const tops = useMemo(() => rowTops(grid.rows, metrics), [grid, metrics]);
+
   // What a row draws besides its data; the list re-renders rows when this changes.
   const marks = useMemo(() => ({ connection, selecting, selected, holding, favorites }), [connection, selecting, selected, holding, favorites]);
 
@@ -100,8 +101,8 @@ export default function AccountScreen() {
     }, [selecting, stopSelecting]),
   );
 
-  // The action bar takes the tab bar's place while selecting, and the viewer covers everything.
-  useHideTabs(selecting || open !== null);
+  // The action bar takes the tab bar's place while selecting.
+  useHideTabs(selecting);
 
   // A file that left the view leaves the selection too.
   useEffect(() => {
@@ -115,11 +116,11 @@ export default function AccountScreen() {
 
   const select = useSelectGesture({
     selecting,
-    height: () => scroll.current.height,
+    height: () => grid.scroll.current.height,
     topInset: top,
     tileAt: (x, y) => {
-      const inGrid = scroll.current.offset + y - scroll.current.header;
-      return inGrid < 0 ? null : tileAt(grid.rows, tops, metrics, x, inGrid);
+      const inGrid = grid.scroll.current.offset + y - grid.scroll.current.header;
+      return inGrid < 0 ? null : tileAt(grid.rows, grid.tops, grid.metrics, x, inGrid);
     },
     onStart: (index) => {
       sweep.current = beginSweep(tiles, selected, selecting, index);
@@ -135,16 +136,18 @@ export default function AccountScreen() {
     },
     onHolding: setHolding,
     scrollBy: (delta) => {
-      const offset = Math.max(0, scroll.current.offset + delta);
-      scroll.current.offset = offset;
-      list.current?.scrollToOffset({ offset, animated: false });
+      const offset = Math.max(0, grid.scroll.current.offset + delta);
+      grid.scroll.current.offset = offset;
+      grid.list.current?.scrollToOffset({ offset, animated: false });
     },
   });
+  const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
+  useAlbumFlight(name, view, grid, useNavigation());
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {
-    if (!view || select.justDragged()) return;
+    if (!view || select.justDragged() || grid.justPinched()) return;
     if (selecting) {
       const tile = tiles[index];
       if (tile) setSelected((current) => toggleIds(current, tileIds(tile)));
@@ -155,18 +158,7 @@ export default function AccountScreen() {
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
 
-  function closeViewer(index: number) {
-    const id = open?.view.files[index]?.id;
-    setOpen(null);
-    const tile = view?.files.find((file) => file.id === id)?.tile;
-    const row = tile === undefined ? undefined : grid.rowOfTile[tile];
-    if (row === undefined) return;
-    // Leave the grid where it is unless the last file seen has scrolled out of it.
-    const visible = list.current?.computeVisibleIndices();
-    if (visible && (row <= visible.startIndex || row >= visible.endIndex)) {
-      void list.current?.scrollToIndex({ index: row, animated: false, viewPosition: 0.5 });
-    }
-  }
+  const closeViewer = useCallback(() => setOpen(null), []);
 
   /** The viewer moves on to the file after the one deleted, or closes when none are left. */
   function afterViewerDelete(index: number, ids: Set<string>) {
@@ -307,19 +299,20 @@ export default function AccountScreen() {
           </>
         }
       >
-        <GestureDetector gesture={select.gesture}>
-          <View style={{ flex: 1 }} collapsable={false} onLayout={(event) => (scroll.current.height = event.nativeEvent.layout.height)}>
+        <GestureDetector gesture={gesture}>
+          <View {...grid.containerProps} style={styles.grid}>
+            <Animated.View style={[styles.fill, grid.pinchStyle]}>
             <FlashList
-              ref={list}
+              ref={grid.list}
               data={grid.rows}
-              scrollEnabled={!select.dragging}
+              scrollEnabled={!select.dragging && !grid.pinching}
               keyExtractor={(row) => row.key}
               getItemType={(row) => row.type}
               stickyHeaderIndices={grid.sticky}
               extraData={marks}
               drawDistance={size * 6}
               onScroll={(event) => {
-                scroll.current.offset = event.nativeEvent.contentOffset.y;
+                grid.onScroll(event);
                 tabScrolled(event);
               }}
               stickyHeaderConfig={{ offset: top }}
@@ -338,7 +331,8 @@ export default function AccountScreen() {
                 />
               }
               ListHeaderComponent={
-                <View style={{ paddingTop: top }} onLayout={(event) => (scroll.current.header = event.nativeEvent.layout.height)}>
+                // FlashList puts a gap the size of the sticky offset above its items, which the margin takes back.
+                <View style={{ paddingTop: top, marginBottom: -top }} onLayout={grid.onHeaderLayout}>
                   <LargeTitle title={name} subtitle={subtitle} />
                 </View>
               }
@@ -381,6 +375,7 @@ export default function AccountScreen() {
                 )
               }
             />
+            </Animated.View>
           </View>
         </GestureDetector>
       </Screen>
@@ -412,20 +407,26 @@ export default function AccountScreen() {
         onSubmit={(to) => void rename(to)}
       />
       {open ? (
-        <Viewer
-          key={open.generation}
-          view={open.view}
-          startIndex={open.index}
-          actions={actions}
-          onClose={closeViewer}
-          onDeleted={afterViewerDelete}
-        />
+        <Portal>
+          <Viewer
+            key={open.generation}
+            view={open.view}
+            startIndex={open.index}
+            actions={actions}
+            hero={grid.hero}
+            entrance={open.generation === 0}
+            onClose={closeViewer}
+            onDeleted={afterViewerDelete}
+          />
+        </Portal>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  grid: { flex: 1, overflow: "hidden" },
   empty: { padding: space.screen },
   month: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
   numbers: { fontVariant: ["tabular-nums"] },

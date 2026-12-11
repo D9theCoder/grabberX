@@ -1,0 +1,10 @@
+{
+  // What `next build` checks. The vendored Liquid Glass kit (src/components/liquid-glass, copied byte for byte) doesn't
+  // pass noUncheckedIndexedAccess and uses newer regular expressions than ES2017; `npm run typecheck` still holds the
+  // app's own files to both (scripts/typecheck.mjs).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2018",
+    "noUncheckedIndexedAccess": false
+  }
+}

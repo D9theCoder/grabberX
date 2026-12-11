@@ -2,6 +2,8 @@
 
 import { Select as Base } from "@base-ui/react/select";
 import { CheckIcon, UpDownIcon } from "@/components/icons";
+import { useGlass } from "@/components/look-provider";
+import { GlassPicker } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
 
 export interface SelectOption<Value extends string = string> {
@@ -21,7 +23,9 @@ export interface SelectProps<Value extends string> {
 }
 
 /** A pop-up menu button: the current choice, and the others one press away. */
-export function Select<Value extends string>({ label, value, options, onChange, disabled, className }: SelectProps<Value>) {
+export function Select<Value extends string>(props: SelectProps<Value>) {
+  const { label, value, options, onChange, disabled, className } = props;
+  if (useGlass()) return <GlassPicker {...props} />;
   return (
     <Base.Root
       items={options}

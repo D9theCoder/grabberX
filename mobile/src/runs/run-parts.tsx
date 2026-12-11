@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { formatCount } from "@/lib/format";
 import type { MobileRunSummary } from "@/lib/mobile-downloads";
 import { isActiveStatus } from "@/lib/run-copy";
@@ -6,6 +6,7 @@ import type { RunStatus } from "@/lib/spec";
 import { progressLines, runLine, STATUS_WORD } from "../core/runs";
 import { ChevronIcon } from "../ui/icons";
 import { space, type, useColors, useShape } from "../ui/theme";
+import { Text } from "../ui/text";
 
 export function Status({ state, detail }: { state: RunStatus; detail?: string | null }) {
   const colors = useColors();

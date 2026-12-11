@@ -50,7 +50,7 @@ export function LibraryMenu({
         hint={away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload")}
         onPress={choose(onCheckAll)}
       />
-      <SheetRow label="Settings" icon={(color) => <SettingsIcon color={color} size={20} />} onPress={choose(onSettings)} last />
+      <SheetRow label="Settings" icon={(color) => <SettingsIcon color={color} size={20} />} onPress={choose(onSettings)} />
     </Menu>
   );
 }

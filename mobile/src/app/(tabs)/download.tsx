@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { DATE_OPTIONS } from "@/lib/form-helpers";
 import { isActiveStatus } from "@/lib/run-copy";
 import { SITES, siteDef } from "@/lib/sites";
@@ -34,6 +34,7 @@ import { Screen, useDockSpace, useTopSpace } from "../../ui/screen";
 import { SheetHeading, SheetRow } from "../../ui/sheet";
 import { useTabScroll } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
+import { Text, TextInput } from "../../ui/text";
 
 const HINT_DEBOUNCE_MS = 300;
 /** Shown until the PC has said what it uses; nothing can be started before that. */
@@ -299,7 +300,6 @@ export default function DownloadScreen() {
         <SheetRow
           label="Clear the form"
           icon={(color) => <CloseIcon color={color} size={20} />}
-          last
           onPress={() => {
             setMenu(false);
             change((current) => newForm(defaults, current.spec.site));

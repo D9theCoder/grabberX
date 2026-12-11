@@ -61,11 +61,28 @@ interface Library {
   markOpened: (folder: string) => void;
   setColumns: (columns: Columns) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
+  setVideoPrefs: (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => void;
   /** Reads the list again after something was changed on the PC. */
   changed: () => Promise<void>;
 }
 
 const LibraryContext = createContext<Library | null>(null);
+
+/** What a thumbnail needs. Apart from the rest, so a grid doesn't redraw every tile when anything else changes. */
+interface Media {
+  session: Session | null;
+  connection: number;
+  sync: SyncEngine | null;
+  away: boolean;
+}
+
+const MediaContext = createContext<Media | null>(null);
+
+export function useMedia(): Media {
+  const value = use(MediaContext);
+  if (!value) throw new Error("useMedia needs LibraryProvider above it.");
+  return value;
+}
 
 export function useLibrary(): Library {
   const value = use(LibraryContext);
@@ -277,6 +294,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
 
+  const setVideoPrefs = useCallback(
+    (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => changePrefs((current) => ({ ...current, ...change })),
+    [changePrefs],
+  );
+
   const setSyncPaused = useCallback(
     (paused: boolean) => {
       syncRef.current?.setPaused(paused);
@@ -361,6 +383,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       setColumns,
       setHistoryFilter,
+      setVideoPrefs,
       changed: refreshAfterChange,
     }),
     [
@@ -385,8 +408,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       setColumns,
       setHistoryFilter,
+      setVideoPrefs,
       refreshAfterChange,
     ],
   );
-  return <LibraryContext value={value}>{children}</LibraryContext>;
+  const away = problem?.kind === "unreachable";
+  const media = useMemo(() => ({ session, connection, sync, away }), [session, connection, sync, away]);
+  return (
+    <LibraryContext value={value}>
+      <MediaContext value={media}>{children}</MediaContext>
+    </LibraryContext>
+  );
 }

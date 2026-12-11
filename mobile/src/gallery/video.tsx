@@ -2,20 +2,26 @@ import { useEvent } from "expo";
 import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { GestureDetector, usePanGesture, useTapGesture, useCompetingGestures } from "react-native-gesture-handler";
+import type { ReactNode, Ref } from "react";
+import { StyleSheet, View } from "react-native";
+import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
+import Animated, { Keyframe } from "react-native-reanimated";
+import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import { formatDuration } from "@/lib/post-info";
-import { PauseIcon, PlayIcon } from "../ui/icons";
-import { StagePanel } from "../ui/stage";
+import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, SkipIcon, VolumeIcon } from "../ui/icons";
+import { PressScale } from "../ui/motion";
+import { Text } from "../ui/text";
 import { ON_STAGE, TOUCH, type } from "../ui/theme";
 
-export function VideoSurface({ player }: { player: VideoPlayer }) {
+export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<VideoView> }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <VideoView
+        ref={ref}
         player={player}
         nativeControls={false}
         contentFit="contain"
+        fullscreenOptions={{ enable: true }}
         // A surface view ignores the zoom and swipe transforms on Android.
         surfaceType="textureView"
         style={styles.video}
@@ -24,7 +30,25 @@ export function VideoSurface({ player }: { player: VideoPlayer }) {
   );
 }
 
-export function VideoControls({ player, duration }: { player: VideoPlayer; duration?: number }) {
+export function VideoControls({
+  player,
+  duration,
+  muted,
+  speed,
+  onMuted,
+  onSpeed,
+  onSkip,
+  onFullscreen,
+}: {
+  player: VideoPlayer;
+  duration?: number;
+  muted: boolean;
+  speed: number;
+  onMuted: (muted: boolean) => void;
+  onSpeed: (speed: number) => void;
+  onSkip: (direction: -1 | 1) => void;
+  onFullscreen: () => void;
+}) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const time = useEvent(player, "timeUpdate", {
     currentTime: player.currentTime,
@@ -33,77 +57,167 @@ export function VideoControls({ player, duration }: { player: VideoPlayer; durat
     bufferedPosition: 0,
   });
   const { status } = useEvent(player, "statusChange", { status: player.status });
-  const [width, setWidth] = useState(0);
+  const [speeds, setSpeeds] = useState(false);
   const total = player.duration > 0 ? player.duration : (duration ?? 0);
   const fraction = total > 0 ? Math.min(1, time.currentTime / total) : 0;
-
   const lastSeek = useRef(0);
-  function seek(x: number, force: boolean) {
-    if (width <= 0 || total <= 0) return;
+
+  function seek(to: number, done: boolean) {
+    if (total <= 0) return;
     // Every seek asks the PC for another part of the file, so dragging sends only a few a second.
     const now = Date.now();
-    if (!force && now - lastSeek.current < 150) return;
+    if (!done && now - lastSeek.current < 150) return;
     lastSeek.current = now;
-    player.currentTime = Math.min(1, Math.max(0, x / width)) * total;
+    player.currentTime = to * total;
   }
+
+  if (status === "error") return <Text style={[type.small, styles.error]}>This video couldn&apos;t be played.</Text>;
+
+  const now = formatDuration(time.currentTime) || "0:00";
+  const length = formatDuration(total) || "0:00";
+  return (
+    <View style={styles.controls}>
+      <View style={styles.seek}>
+        <Text style={[styles.time, styles.right]}>{now}</Text>
+        <Slider label="Seek" value={fraction} onChange={seek} />
+        <Text style={[styles.time, styles.faint]}>{length}</Text>
+      </View>
+      <View style={styles.buttons}>
+        <Button
+          label={isPlaying ? "Pause" : "Play"}
+          onPress={() => {
+            if (isPlaying) {
+              player.pause();
+              return;
+            }
+            if (fraction >= 0.999) player.currentTime = 0;
+            player.play();
+          }}
+        >
+          {isPlaying ? <PauseIcon color={ON_STAGE} size={22} /> : <PlayIcon color={ON_STAGE} size={22} />}
+        </Button>
+        <Button label={`Back ${SKIP_SECONDS} seconds`} onPress={() => onSkip(-1)}>
+          <SkipIcon direction="back" seconds={SKIP_SECONDS} color={ON_STAGE} size={22} />
+        </Button>
+        <Button label={`Forward ${SKIP_SECONDS} seconds`} onPress={() => onSkip(1)}>
+          <SkipIcon direction="forward" seconds={SKIP_SECONDS} color={ON_STAGE} size={22} />
+        </Button>
+        <View style={styles.fill} />
+        <Button label={muted ? "Unmute" : "Mute"} onPress={() => onMuted(!muted)}>
+          {muted ? <MutedIcon color={ON_STAGE} size={22} /> : <VolumeIcon color={ON_STAGE} size={22} />}
+        </Button>
+        <Button label="Playback speed" pressed={speeds} onPress={() => setSpeeds((open) => !open)}>
+          <Text style={styles.speed}>{formatSpeed(speed)}</Text>
+        </Button>
+        {speeds ? (
+          <View style={styles.speeds}>
+            <Slider
+              label="Playback speed"
+              value={speedIndex(speed) / (PLAYBACK_SPEEDS.length - 1)}
+              onChange={(value) => onSpeed(PLAYBACK_SPEEDS[Math.round(value * (PLAYBACK_SPEEDS.length - 1))]!)}
+            />
+          </View>
+        ) : null}
+        <Button label="Fullscreen" onPress={onFullscreen}>
+          <ExpandIcon color={ON_STAGE} size={22} />
+        </Button>
+      </View>
+    </View>
+  );
+}
+
+function Button({ label, pressed, onPress, children }: { label: string; pressed?: boolean; onPress: () => void; children: ReactNode }) {
+  return (
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: pressed }}
+      to={0.9}
+      onPress={onPress}
+      style={[styles.button, pressed && styles.pressed]}
+    >
+      {children}
+    </PressScale>
+  );
+}
+
+/** A thin track with a round handle. `done` is true when the finger lifts. */
+function Slider({ label, value, onChange }: { label: string; value: number; onChange: (value: number, done: boolean) => void }) {
+  const [width, setWidth] = useState(0);
+  const at = (x: number, done: boolean) => {
+    if (width > 0) onChange(Math.min(1, Math.max(0, x / width)), done);
+  };
   const drag = usePanGesture({
     runOnJS: true,
     minDistance: 2,
-    onUpdate: (event) => seek(event.x, false),
-    onDeactivate: (event) => seek(event.x, true),
+    onUpdate: (event) => at(event.x, false),
+    onDeactivate: (event) => at(event.x, true),
   });
   const press = useTapGesture({
     runOnJS: true,
     onDeactivate: (event) => {
-      if (!event.canceled) seek(event.x, true);
+      if (!event.canceled) at(event.x, true);
     },
   });
-  const scrub = useCompetingGestures(drag, press);
-
-  if (status === "error") return <Text style={[type.small, styles.error]}>This video couldn&apos;t be played.</Text>;
-
+  const gesture = useCompetingGestures(drag, press);
   return (
-    <StagePanel style={styles.bar}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={isPlaying ? "Pause" : "Play"}
-        style={styles.button}
-        onPress={() => {
-          if (isPlaying) {
-            player.pause();
-          } else {
-            if (fraction >= 0.999) player.currentTime = 0;
-            player.play();
-          }
-        }}
+    <GestureDetector gesture={gesture}>
+      <View
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        style={styles.track}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
-        {isPlaying ? <PauseIcon color={ON_STAGE} /> : <PlayIcon color={ON_STAGE} />}
-      </Pressable>
-      <Text style={styles.time}>{formatDuration(time.currentTime)}</Text>
-      <GestureDetector gesture={scrub}>
-        <View
-          accessibilityRole="adjustable"
-          accessibilityLabel="Position in video"
-          style={styles.track}
-          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-        >
-          <View style={styles.rail}>
-            <View style={[styles.played, { width: `${fraction * 100}%` }]} />
-          </View>
+        <View style={styles.rail}>
+          <View style={[styles.played, { width: `${value * 100}%` }]} />
         </View>
-      </GestureDetector>
-      <Text style={styles.time}>{formatDuration(total)}</Text>
-    </StagePanel>
+        <View style={[styles.knob, { left: value * width - 7 }]} />
+      </View>
+    </GestureDetector>
+  );
+}
+
+const flashIn = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 0.6 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }] },
+}).duration(180);
+
+/** The cue shown on the side a skip went to. `id` changes with every skip, so it pops again. */
+export function SkipFlash({ flash }: { flash: { id: number; direction: -1 | 1; seconds: number } | null }) {
+  if (!flash) return null;
+  return (
+    <View pointerEvents="none" style={[styles.flash, flash.direction < 0 ? styles.flashLeft : styles.flashRight]}>
+      <Animated.View key={flash.id} entering={flashIn} style={styles.flashPill}>
+        <Text style={[type.label, styles.flashText]}>
+          {flash.direction < 0 ? "−" : "+"}
+          {flash.seconds}s
+        </Text>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   video: { width: "100%", height: "100%" },
-  bar: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 14, paddingRight: 14 },
-  button: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
-  time: { color: ON_STAGE, fontSize: 13, fontVariant: ["tabular-nums"], minWidth: 36, textAlign: "center" },
-  track: { flex: 1, height: TOUCH, justifyContent: "center" },
+  controls: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(252,252,252,0.2)", paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
+  seek: { flexDirection: "row", alignItems: "center", gap: 12 },
+  time: { color: ON_STAGE, fontSize: 13, fontVariant: ["tabular-nums"], width: 40 },
+  right: { textAlign: "right" },
+  faint: { opacity: 0.8 },
+  buttons: { flexDirection: "row", alignItems: "center" },
+  button: { minWidth: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center", borderRadius: 10 },
+  pressed: { backgroundColor: "rgba(252,252,252,0.15)" },
+  speed: { color: ON_STAGE, fontSize: 13, fontVariant: ["tabular-nums"] },
+  speeds: { width: 96, flexDirection: "row", marginRight: 4 },
+  fill: { flex: 1 },
+  track: { flex: 1, height: 28, justifyContent: "center" },
   rail: { height: 4, borderRadius: 2, backgroundColor: "rgba(252,252,252,0.3)", overflow: "hidden" },
   played: { height: 4, backgroundColor: ON_STAGE },
-  error: { color: ON_STAGE, textAlign: "center", backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 10, padding: 8 },
+  knob: { position: "absolute", width: 14, height: 14, borderRadius: 7, backgroundColor: ON_STAGE },
+  error: { color: ON_STAGE, textAlign: "center", padding: 8 },
+  flash: { position: "absolute", top: 0, bottom: 0, width: "33%", alignItems: "center", justifyContent: "center" },
+  flashLeft: { left: 0 },
+  flashRight: { right: 0 },
+  flashPill: { backgroundColor: "rgba(14,14,14,0.7)", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 },
+  flashText: { color: ON_STAGE },
 });

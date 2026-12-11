@@ -4,10 +4,28 @@ import type { Folder, SyncStore } from "../core/sync-engine";
 // In the app's documents, not its cache, which Android may empty when the phone runs short of space.
 const root = () => new Directory(Paths.document, "offline");
 
+// These calls block the thread that draws the app, so what can be remembered is asked once.
+const made = new Set<Folder>();
+const bases = new Map<Folder, string>();
+
 function folderOf(folder: Folder): Directory {
   const directory = new Directory(root(), folder);
-  if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
+  if (!made.has(folder)) {
+    if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
+    made.add(folder);
+  }
   return directory;
+}
+
+/** Asked for every tile on screen, so it is plain text work. */
+function uriOf(folder: Folder, name: string): string {
+  let base = bases.get(folder);
+  if (!base) {
+    const uri = new Directory(root(), folder).uri;
+    base = uri.endsWith("/") ? uri : `${uri}/`;
+    bases.set(folder, base);
+  }
+  return `${base}${name}`;
 }
 
 const fileOf = (folder: Folder, name: string) => new File(folderOf(folder), name);
@@ -38,11 +56,12 @@ export const phoneStore: SyncStore = {
     const file = fileOf(folder, name);
     if (file.exists) file.delete();
   },
-  uri: (folder, name) => new File(root(), folder, name).uri,
+  uri: uriOf,
   freeBytes: () => Paths.availableDiskSpace,
 };
 
 export function wipeOfflineFiles(): void {
   const directory = root();
   if (directory.exists) directory.delete();
+  made.clear();
 }

@@ -1,11 +1,12 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { rememberAnchor } from "./anchor";
 import { Glass } from "./glass";
 import { useLook } from "./look";
 import { space, TOUCH, useColors } from "./theme";
+import { Text } from "./text";
 
 export interface Action {
   label: string;
@@ -30,7 +31,7 @@ export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; 
       <View accessibilityRole="toolbar" style={styles.groups} pointerEvents="box-none">
         {[together, apart].map((group, index) =>
           group.length > 0 ? (
-            <Glass key={index} radius={GLASS_SIZE / 2} clear={onStage} style={[styles.capsule, index === 1 && styles.end]}>
+            <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[styles.capsule, index === 1 && styles.end]}>
               {group.map((action) => (
                 <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
               ))}

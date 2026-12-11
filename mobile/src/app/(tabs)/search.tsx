@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { formatCount } from "@/lib/format";
 import { albumCards } from "../../core/library";
 import { matchingCards } from "../../core/look";
@@ -13,6 +13,7 @@ import { Screen, useTopSpace } from "../../ui/screen";
 import { SearchBar } from "../../ui/search-bar";
 import { useHideTabs, useTabSpace } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
+import { Text } from "../../ui/text";
 
 /** Liquid Glass only: finds an account by name. The field takes the tab bar's place. */
 export default function SearchScreen() {

@@ -83,6 +83,8 @@ export function useSelectGesture(options: {
   // can't read a config whose keys depend on the mode.
   const config: PanConfig = Object.assign(rules, {
     runOnJS: true,
+    // A second finger means a pinch.
+    maxPointers: 1,
     onBegin: (event: PanEvent) => {
       Object.assign(drag.current, { startX: event.x, startY: event.y, x: event.x, y: event.y, moved: false });
       if (mode.current) return;

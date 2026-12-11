@@ -1,20 +1,23 @@
 import { FlashList } from "@shopify/flash-list";
-import type { FlashListRef } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { fileIdOf } from "@/components/gallery/sections";
 import { formatCount } from "@/lib/format";
-import { favoritesView, gridRows } from "../../core/library";
-import type { AccountView, GridRow } from "../../core/library";
-import { MONTH_HEIGHT, Tile, TileRow, tileSize } from "../../gallery/tile";
+import { favoritesView } from "../../core/library";
+import type { AccountView } from "../../core/library";
+import { MONTH_HEIGHT, Tile, TileRow } from "../../gallery/tile";
 import { useFileActions } from "../../gallery/use-file-actions";
+import { useGrid } from "../../gallery/use-grid";
 import { Viewer } from "../../gallery/viewer";
 import { useLibrary } from "../../state/library-context";
 import { Header, LargeTitle } from "../../ui/header";
+import { PressScale } from "../../ui/motion";
+import { Portal } from "../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/problem-notice";
 import { Screen, useTopSpace } from "../../ui/screen";
-import { useHideTabs, useTabScroll, useTabSpace } from "../../ui/tab-space";
+import { useTabScroll, useTabSpace } from "../../ui/tab-space";
+import { Text } from "../../ui/text";
 import { space, TOUCH, type, useColors } from "../../ui/theme";
 
 const COLUMNS = 3;
@@ -30,12 +33,10 @@ export default function FavoritesScreen() {
   const [pulled, setPulled] = useState(false);
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
   const [open, setOpen] = useState<{ view: AccountView; index: number } | null>(null);
-  const list = useRef<FlashListRef<GridRow>>(null);
-
   const view = useMemo(() => (listing ? favoritesView(listing) : null), [listing]);
-  const grid = useMemo(() => gridRows(view?.sections ?? [], COLUMNS), [view]);
-  const size = tileSize(width, COLUMNS);
-  useHideTabs(open !== null);
+  const grid = useGrid({ view, columns: COLUMNS, width, topInset: top, bottomInset: tabSpace });
+  const { size } = grid;
+  const closeViewer = useCallback(() => setOpen(null), []);
 
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {
@@ -47,10 +48,14 @@ export default function FavoritesScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Screen header={<Header />} floating={<ProblemNotice message={actions.message} />}>
+        <View {...grid.containerProps} style={styles.fill}>
         <FlashList
-          onScroll={onScroll}
+          onScroll={(event) => {
+            grid.onScroll(event);
+            onScroll(event);
+          }}
           scrollEventThrottle={16}
-          ref={list}
+          ref={grid.list}
           data={grid.rows}
           keyExtractor={(row) => row.key}
           getItemType={(row) => row.type}
@@ -69,7 +74,7 @@ export default function FavoritesScreen() {
             />
           }
           ListHeaderComponent={
-            <View style={{ paddingTop: top }}>
+            <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
               <LargeTitle title="Favorites" subtitle="The same list as on the PC" />
             </View>
           }
@@ -83,16 +88,18 @@ export default function FavoritesScreen() {
           renderItem={({ item: row }) =>
             row.type === "month" ? (
               <View style={styles.account}>
-                <Pressable
+                <PressScale
                   accessibilityRole="link"
                   accessibilityLabel={`Open ${row.title}`}
+                  to={1}
+                  dim={0.5}
                   onPress={() => router.push({ pathname: "/account/[name]", params: { name: row.title } }, { withAnchor: true })}
-                  style={({ pressed }) => [styles.name, pressed && { opacity: 0.5 }]}
+                  style={styles.name}
                 >
                   <Text numberOfLines={1} style={[type.title, { color: colors.ink }]}>
                     {row.title}
                   </Text>
-                </Pressable>
+                </PressScale>
                 <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
                   {formatCount(row.posts)} {row.posts === 1 ? "post" : "posts"}
                 </Text>
@@ -114,13 +121,19 @@ export default function FavoritesScreen() {
             )
           }
         />
+        </View>
       </Screen>
-      {open ? <Viewer view={open.view} startIndex={open.index} actions={actions} onClose={() => setOpen(null)} /> : null}
+      {open ? (
+        <Portal>
+          <Viewer view={open.view} startIndex={open.index} actions={actions} hero={grid.hero} onClose={closeViewer} />
+        </Portal>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   empty: { paddingHorizontal: space.screen },
   account: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: space.screen, height: MONTH_HEIGHT },
   name: { flex: 1, minHeight: TOUCH, justifyContent: "center" },

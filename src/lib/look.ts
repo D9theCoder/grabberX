@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LOOK_COOKIE } from "./look-cookie";
 
 export type Look = "classic" | "glass";
 
@@ -45,8 +46,14 @@ export function setLook(look: Look) {
   } catch {
     /* private mode: the choice lasts for this page only */
   }
+  saveLookCookie(look);
   paint(look, true);
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+}
+
+export function saveLookCookie(look: Look) {
+  const age = look === "glass" ? 60 * 60 * 24 * 365 : 0;
+  document.cookie = `${LOOK_COOKIE}=${look}; path=/; max-age=${age}; samesite=lax`;
 }
 
 /** The saved choice. Null on the server and the first client render, so hydration matches. */

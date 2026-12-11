@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@/lib/post-info";
-import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
+import { useGlass } from "@/components/look-provider";
 import { updateVideoPrefs, useCanFullscreen, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
@@ -96,6 +98,7 @@ const SLIDER = "min-w-0 cursor-pointer accent-on-stage disabled:cursor-not-allow
 export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFullscreen, fullscreen, onPointerDone }: VideoControlsProps) {
   const state = useVideoState(video);
   const canFullscreen = useCanFullscreen();
+  const glass = useGlass();
   const [speedOpen, setSpeedOpen] = useState(false);
   const playable = video !== null && state.duration > 0;
   const silent = prefs.muted || prefs.volume === 0;
@@ -112,77 +115,151 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
     if (video) video.currentTime = value;
   }
 
+  const seekBar = (
+    <Slider
+      label="Seek"
+      valueText={`${time} of ${length}`}
+      max={state.duration}
+      step={0.1}
+      value={Math.min(state.time, state.duration)}
+      disabled={!playable}
+      onChange={seek}
+      onPointerDone={onPointerDone}
+      className="flex-1"
+    />
+  );
+  const transport = (
+    <>
+      <ToolbarButton className="shrink-0" label={state.paused ? "Play" : "Pause"} onClick={togglePlay} disabled={!video}>
+        {state.paused ? <PlayIcon /> : <PauseIcon />}
+      </ToolbarButton>
+      <ToolbarButton className="shrink-0" label={`Back ${SKIP_SECONDS} seconds`} onClick={() => onSkip(-SKIP_SECONDS)} disabled={!playable}>
+        <SkipIcon direction="back" />
+      </ToolbarButton>
+      <ToolbarButton className="shrink-0" label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => onSkip(SKIP_SECONDS)} disabled={!playable}>
+        <SkipIcon direction="forward" />
+      </ToolbarButton>
+    </>
+  );
+  const mute = (
+    <ToolbarButton className="shrink-0" label={silent ? "Unmute" : "Mute"} onClick={() => updateVideoPrefs({ muted: !prefs.muted })}>
+      {silent ? <MutedIcon /> : <VolumeIcon />}
+    </ToolbarButton>
+  );
+  const volume = (
+    <Slider
+      label="Volume"
+      max={1}
+      step={0.05}
+      value={prefs.muted ? 0 : prefs.volume}
+      onChange={(next) => updateVideoPrefs({ volume: next, muted: false })}
+      onPointerDone={onPointerDone}
+      className="hidden w-20 sm:block"
+    />
+  );
+  const speedButton = (
+    <ToolbarButton className="shrink-0" label="Playback speed" pressed={speedOpen} onClick={() => setSpeedOpen((open) => !open)}>
+      <span className="text-small tabular-nums">{formatSpeed(speed)}</span>
+    </ToolbarButton>
+  );
+  const speedBar = speedOpen ? (
+    <Slider
+      label="Playback speed"
+      valueText={formatSpeed(speed)}
+      title="Double-click to reset to 1×"
+      max={PLAYBACK_SPEEDS.length - 1}
+      step={1}
+      value={speedIndex(speed)}
+      onChange={(next) => onSpeedChange(PLAYBACK_SPEEDS[next]!)}
+      onDoubleClick={() => onSpeedChange(DEFAULT_SPEED)}
+      onPointerDone={onPointerDone}
+      className="w-24 min-w-10 shrink sm:w-32"
+    />
+  ) : null;
+  const fill = canFullscreen ? (
+    <ToolbarButton className="shrink-0" label={fullscreen ? "Exit fullscreen" : "Fullscreen"} pressed={fullscreen} onClick={onFullscreen}>
+      <ExpandIcon />
+    </ToolbarButton>
+  ) : null;
+
   return (
     <div role="group" aria-label="Video controls" data-video-controls className="flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
       <div className="flex items-center gap-3">
         <span className="w-10 flex-none text-right text-small tabular-nums">{time}</span>
-        <input
-          type="range"
-          aria-label="Seek"
-          aria-valuetext={`${time} of ${length}`}
-          min={0}
-          max={state.duration}
-          step={0.1}
-          value={Math.min(state.time, state.duration)}
-          disabled={!playable}
-          onChange={(event) => seek(Number(event.currentTarget.value))}
-          onPointerUp={onPointerDone}
-          className={cn(SLIDER, "h-6 flex-1")}
-        />
+        {seekBar}
         <span className="w-10 flex-none text-small text-on-stage/80 tabular-nums">{length}</span>
       </div>
 
-      <Toolbar label="Playback">
-        <ToolbarButton className="shrink-0" label={state.paused ? "Play" : "Pause"} onClick={togglePlay} disabled={!video}>
-          {state.paused ? <PlayIcon /> : <PauseIcon />}
-        </ToolbarButton>
-        <ToolbarButton className="shrink-0" label={`Back ${SKIP_SECONDS} seconds`} onClick={() => onSkip(-SKIP_SECONDS)} disabled={!playable}>
-          <SkipIcon direction="back" />
-        </ToolbarButton>
-        <ToolbarButton className="shrink-0" label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => onSkip(SKIP_SECONDS)} disabled={!playable}>
-          <SkipIcon direction="forward" />
-        </ToolbarButton>
-        <span className="flex-1" />
-        <ToolbarButton className="shrink-0" label={silent ? "Unmute" : "Mute"} onClick={() => updateVideoPrefs({ muted: !prefs.muted })}>
-          {silent ? <MutedIcon /> : <VolumeIcon />}
-        </ToolbarButton>
-        <input
-          type="range"
-          aria-label="Volume"
-          min={0}
-          max={1}
-          step={0.05}
-          value={prefs.muted ? 0 : prefs.volume}
-          onChange={(event) => updateVideoPrefs({ volume: Number(event.currentTarget.value), muted: false })}
-          onPointerUp={onPointerDone}
-          className={cn(SLIDER, "hidden h-6 w-20 sm:block")}
-        />
-        <ToolbarButton className="shrink-0" label="Playback speed" pressed={speedOpen} onClick={() => setSpeedOpen((open) => !open)}>
-          <span className="text-small tabular-nums">{formatSpeed(speed)}</span>
-        </ToolbarButton>
-        {speedOpen ? (
-          <input
-            type="range"
-            aria-label="Playback speed"
-            aria-valuetext={formatSpeed(speed)}
-            title="Double-click to reset to 1×"
-            min={0}
-            max={PLAYBACK_SPEEDS.length - 1}
-            step={1}
-            value={speedIndex(speed)}
-            onChange={(event) => onSpeedChange(PLAYBACK_SPEEDS[Number(event.currentTarget.value)]!)}
-            onDoubleClick={() => onSpeedChange(DEFAULT_SPEED)}
-            onPointerUp={onPointerDone}
-            className={cn(SLIDER, "h-6 w-24 min-w-10 shrink sm:w-32")}
-          />
-        ) : null}
-        {canFullscreen ? (
-          <ToolbarButton className="shrink-0" label={fullscreen ? "Exit fullscreen" : "Fullscreen"} pressed={fullscreen} onClick={onFullscreen}>
-            <ExpandIcon />
-          </ToolbarButton>
-        ) : null}
-      </Toolbar>
-
+      {glass ? (
+        // Each cluster is its own body of glass, with the sliders between them.
+        <div className="flex items-center gap-2 pb-1">
+          {glassGroup(true, "Playback", transport)}
+          <span className="flex-1" />
+          {glassGroup(true, "Sound", mute)}
+          {volume}
+          {glassGroup(true, "Speed", speedButton)}
+          {speedBar}
+          {fill ? glassGroup(true, "Screen", fill) : null}
+        </div>
+      ) : (
+        <Toolbar label="Playback">
+          {transport}
+          <span className="flex-1" />
+          {mute}
+          {volume}
+          {speedButton}
+          {speedBar}
+          {fill}
+        </Toolbar>
+      )}
     </div>
+  );
+}
+
+interface SliderProps {
+  label: string;
+  valueText?: string;
+  title?: string;
+  max: number;
+  step: number;
+  value: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+  onDoubleClick?: () => void;
+  onPointerDone?: () => void;
+  className: string;
+}
+
+/** A range from zero: the browser's own in Classic, the kit's glass thumb in Liquid Glass. */
+function Slider({ label, valueText, title, max, step, value, disabled, onChange, onDoubleClick, onPointerDone, className }: SliderProps) {
+  if (useGlass()) {
+    return (
+      <div
+        title={title}
+        onDoubleClick={onDoubleClick}
+        onPointerUp={onPointerDone}
+        // The kit shows a slider's name above it and stops at 28rem; here the name is for screen readers only.
+        className={cn("[&>div]:max-w-none [&>div]:gap-0 [&>div>div:first-child]:sr-only", disabled && "pointer-events-none opacity-40", className)}
+      >
+        <RangeSlider label={label} showValue={false} size="sm" max={max || 1} min={0} step={step} value={value} onChange={onChange} />
+      </div>
+    );
+  }
+  return (
+    <input
+      type="range"
+      aria-label={label}
+      aria-valuetext={valueText}
+      title={title}
+      min={0}
+      max={max}
+      step={step}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(Number(event.currentTarget.value))}
+      onDoubleClick={onDoubleClick}
+      onPointerUp={onPointerDone}
+      className={cn(SLIDER, "h-6", className)}
+    />
   );
 }

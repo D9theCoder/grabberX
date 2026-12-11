@@ -109,7 +109,6 @@ export function AccountMenu({
         disabled={busy || away || !access.canManageFiles}
         hint={why(access.canManageFiles, needs("canManageFiles"))}
         onPress={choose(onRename)}
-        last
       />
     </Menu>
   );

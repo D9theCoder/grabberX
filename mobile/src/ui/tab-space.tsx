@@ -1,43 +1,37 @@
 import { useFocusEffect } from "expo-router";
 import { createContext, use, useCallback, useMemo, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
-import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
+import type { ReactNode } from "react";
+import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tabScroll } from "../core/look";
 import type { TabScroll } from "../core/look";
 import { useLook } from "./look";
 import { bars, space } from "./theme";
 
-type Target = RefObject<ViewInstance | null> | null;
-
 interface TabState {
   hidden: boolean;
   /** The floating bar has shrunk out of the way of a scroll. */
   small: boolean;
-  /** What the floating bar blurs: the screen in front. */
-  front: Target;
 }
 
 interface TabControls {
   hide: () => () => void;
   setSmall: (small: boolean) => void;
-  setFront: (front: Target) => void;
 }
 
 // Two contexts: screens only ever change the bar, so a bar that shrinks mid-scroll redraws no list.
-const StateContext = createContext<TabState>({ hidden: false, small: false, front: null });
-const ControlContext = createContext<TabControls>({ hide: () => () => {}, setSmall: () => {}, setFront: () => {} });
+const StateContext = createContext<TabState>({ hidden: false, small: false });
+const ControlContext = createContext<TabControls>({ hide: () => () => {}, setSmall: () => {} });
 
 export function TabVisibility({ children }: { children: ReactNode }) {
   const [hiders, setHiders] = useState(0);
   const [small, setSmall] = useState(false);
-  const [front, setFront] = useState<Target>(null);
   const hide = useCallback(() => {
     setHiders((count) => count + 1);
     return () => setHiders((count) => count - 1);
   }, []);
-  const state = useMemo(() => ({ hidden: hiders > 0, small, front }), [hiders, small, front]);
-  const controls = useMemo(() => ({ hide, setSmall, setFront }), [hide]);
+  const state = useMemo(() => ({ hidden: hiders > 0, small }), [hiders, small]);
+  const controls = useMemo(() => ({ hide, setSmall }), [hide]);
   return (
     <ControlContext value={controls}>
       <StateContext value={state}>{children}</StateContext>
@@ -48,9 +42,9 @@ export function TabVisibility({ children }: { children: ReactNode }) {
 export const useTabsHidden = () => use(StateContext).hidden;
 
 export function useFloatingTabs() {
-  const { small, front } = use(StateContext);
+  const { small } = use(StateContext);
   const { setSmall } = use(ControlContext);
-  return { small, expand: () => setSmall(false), front };
+  return { small, expand: () => setSmall(false) };
 }
 
 /** Takes the tab bar away while `when` holds on the screen in front. */
@@ -59,16 +53,10 @@ export function useHideTabs(when: boolean) {
   useFocusEffect(useCallback(() => (when ? hide() : undefined), [when, hide]));
 }
 
-/** Says which screen is in front, for the floating bar to blur. A screen starts with the bar at full size. */
-export function useFrontScreen(target: Target) {
-  const { setFront, setSmall } = use(ControlContext);
-  useFocusEffect(
-    useCallback(() => {
-      setSmall(false);
-      setFront(target);
-      return () => setFront(null);
-    }, [target, setFront, setSmall]),
-  );
+/** A screen starts with the floating bar at full size. */
+export function useFullTabs() {
+  const { setSmall } = use(ControlContext);
+  useFocusEffect(useCallback(() => setSmall(false), [setSmall]));
 }
 
 /** For a screen's main list, so the floating tab bar can make room while it is read. Classic ignores it. */

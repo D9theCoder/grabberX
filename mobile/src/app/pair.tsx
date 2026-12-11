@@ -1,12 +1,13 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
-import { BackHandler, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { BackHandler, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
 import { parsePairingLink } from "../core/pairing-link";
 import { useLibrary } from "../state/library-context";
 import { PrimaryButton, TextButton } from "../ui/controls";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";
+import { Text, TextInput } from "../ui/text";
 
 export default function PairScreen() {
   const { pairWith, unpairedReason } = useLibrary();

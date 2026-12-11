@@ -3,6 +3,9 @@
 @import "tailwindcss" source("../");
 @import "./glass.css";
 
+/* The app's theme is data-theme on <html> (a choice that may differ from Windows), and the Liquid Glass kit uses dark:. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --color-paper: #ffffff;
   --color-surface: #ffffff;

@@ -2,8 +2,8 @@ import Link from "next/link";
 import { updateCheckState } from "@/app/library/actions";
 import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
+import { BackToLibrary } from "@/components/back-link";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
-import { BackIcon } from "@/components/icons";
 import { LibraryView } from "@/components/library-view";
 import { listFavorites } from "@/server/gallery-media";
 import { pageVersion } from "@/server/page-version";
@@ -23,10 +23,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     return (
       <main className={PAGE}>
         <AutoSync scope="library" version={version} />
-        <Link href="/library" data-capsule data-back className="flex items-center gap-0.5 self-start text-accent hover:underline">
-          <BackIcon strokeWidth={2.25} className="size-3.5" />
-          <span className="glass:sr-only">Library</span>
-        </Link>
+        <BackToLibrary className="self-start" />
         <h1 className="m-0 text-display">Favorites</h1>
         <FavoritesGallery groups={await listFavorites()} />
       </main>

@@ -5,7 +5,9 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LibraryProvider, useLibrary } from "../state/library-context";
 import { ConfirmHost } from "../ui/confirm";
+import { FlightLayer } from "../ui/flight";
 import { LookProvider } from "../ui/look";
+import { PortalHost } from "../ui/portal";
 import { useColors } from "../ui/theme";
 
 export default function RootLayout() {
@@ -14,8 +16,11 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <LookProvider>
           <LibraryProvider>
-            <Screens />
-            <ConfirmHost />
+            <PortalHost>
+              <Screens />
+              <ConfirmHost />
+            </PortalHost>
+            <FlightLayer />
           </LibraryProvider>
         </LookProvider>
       </SafeAreaProvider>

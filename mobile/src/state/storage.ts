@@ -23,9 +23,19 @@ export interface Prefs {
   /** How many tiles across an album's grid. */
   columns: Columns;
   historyFilter: HistoryFilter;
+  videoAutoplay: boolean;
+  videoMuted: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { sort: "opened", openedAt: {}, syncPaused: false, columns: 3, historyFilter: "all" };
+export const DEFAULT_PREFS: Prefs = {
+  sort: "opened",
+  openedAt: {},
+  syncPaused: false,
+  columns: 3,
+  historyFilter: "all",
+  videoAutoplay: false,
+  videoMuted: false,
+};
 
 export async function loadSession(): Promise<Session | null> {
   try {
@@ -71,6 +81,8 @@ export async function loadPrefs(): Promise<Prefs> {
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
       historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
+      videoAutoplay: value.videoAutoplay === true,
+      videoMuted: value.videoMuted === true,
     };
   } catch {
     return DEFAULT_PREFS;

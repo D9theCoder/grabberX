@@ -4,12 +4,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { solidPng } from "./png";
 
-/**
- * The two desktop looks (docs/DESIGN.md §2.1). Real scrollbars, so a sideways overflow would show. Transparency is
- * forced on: Chromium takes it from Windows, and with it off the glass is solid by design.
- */
+/** The two desktop looks (docs/DESIGN.md §2.1). Real scrollbars, so a sideways overflow would show. */
 test.use({
-  launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--blink-settings=prefersReducedTransparency=false"] },
+  launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
 });
 
 // One worker, so one test's cleanup can't remove the album another is using.
@@ -87,7 +84,18 @@ test("every desktop page works in Liquid Glass without scrolling sideways", asyn
   expect(errors).toEqual([]);
 });
 
-test("toolbar icons keep their names, and a confirmation appears beside the button that asked", async ({ page }) => {
+test("the server's first answer already has the glass controls", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  // The server's own HTML already has them, so nothing is swapped after the page appears.
+  const html = await (await page.request.get("/library")).text();
+  expect(html).toContain("data-glass-host");
+
+  await chooseGlass(page);
+  await page.goto("/library");
+  await expect(page.getByRole("button", { name: "Update all" })).toHaveAttribute("data-glass-host", "");
+});
+
+test("icon buttons keep their names, and removing files still asks first", async ({ page }) => {
   await chooseGlass(page);
   await page.goto("/library");
   await expect(page.getByRole("button", { name: "Update all" })).toBeVisible();
@@ -98,21 +106,74 @@ test("toolbar icons keep their names, and a confirmation appears beside the butt
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.locator("[data-index='0']").click();
   const selection = page.getByRole("toolbar", { name: "Selection" });
-  // The refraction filter is in place on the floating bar.
-  await expect.poll(() => selection.evaluate((bar) => getComputedStyle(bar).backdropFilter)).toContain("url(");
-
-  const ask = selection.getByRole("button", { name: "Delete" });
-  const from = (await ask.boundingBox())!;
-  await ask.click();
+  await selection.getByRole("button", { name: "Delete" }).click();
   const box = page.getByRole("alertdialog");
-  await expect(box).toBeVisible();
-  const to = (await box.boundingBox())!;
-  // Just below the button, or just above it when there is no room below.
-  expect(Math.min(Math.abs(to.y - (from.y + from.height)), Math.abs(to.y + to.height - from.y))).toBeLessThan(24);
-  expect(to.x).toBeLessThan(from.x + from.width);
-  expect(to.x + to.width).toBeGreaterThan(from.x);
+  await expect(box).toContainText("Delete");
   await box.getByRole("button", { name: "Cancel" }).click();
   await expect(box).toHaveCount(0);
+  await expect(selection).toBeVisible();
+});
+
+test("switches and menus in Liquid Glass change the setting they name", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await chooseGlass(page);
+  await page.goto("/settings");
+  await page.waitForLoadState("networkidle");
+
+  const theme = page.getByRole("radiogroup", { name: "Theme" });
+  await theme.getByRole("radio", { name: "Dark" }).click();
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+  await theme.getByRole("radio", { name: "System" }).click();
+
+  await page.getByRole("tab", { name: "Downloads" }).click();
+  await expect(page.getByRole("tab", { name: "Downloads" })).toHaveAttribute("aria-selected", "true");
+  const first = page.getByRole("tabpanel").getByRole("switch").first();
+  const before = await first.getAttribute("aria-checked");
+  await first.click();
+  await expect(first).not.toHaveAttribute("aria-checked", before!);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-checked", before!);
+  expect(errors).toEqual([]);
+});
+
+test("the glass settings are there in Liquid Glass only, and are kept", async ({ page, context, baseURL }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.goto("/settings");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("radiogroup", { name: "Style" })).toHaveCount(0);
+
+  await context.addCookies([{ name: "gather-look", value: "glass", url: baseURL! }]);
+  await chooseGlass(page);
+  await page.goto("/settings");
+  await page.waitForLoadState("networkidle");
+
+  const style = page.getByRole("radiogroup", { name: "Style" });
+  const reset = page.getByRole("button", { name: "Reset" });
+  await expect(style.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect(reset).toBeDisabled();
+
+  await style.getByRole("radio", { name: "Frosted" }).click();
+  const blur = page.getByRole("slider", { name: "Blur", exact: true });
+  await expect(blur).toHaveValue("12");
+  await page.getByRole("radio", { name: "Pink" }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"))).toBe("#ff375f");
+
+  // The server draws the page with the saved values, so no control moves after it appears.
+  const served = await (await page.request.get("/settings")).text();
+  expect(served).toContain('aria-checked="true" aria-label="Pink"');
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(style.getByRole("radio", { name: "Frosted" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
+
+  await reset.click();
+  await expect(style.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect(blur).toHaveValue("0");
+  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--glass-tint"))).toBe("");
+  expect(errors).toEqual([]);
 });
 
 test("the viewer covers the floating sidebar", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { formatCount } from "@/lib/format";
 import { phoneForbiddenMessage } from "@/lib/mobile-actions";
@@ -21,6 +21,7 @@ import { Screen, useTopSpace } from "../../../ui/screen";
 import { SheetHeading, SheetRow } from "../../../ui/sheet";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
+import { Text } from "../../../ui/text";
 
 export default function RunScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -217,7 +218,6 @@ export default function RunScreen() {
             label="Delete from History"
             icon={(color) => <TrashIcon color={color} size={20} />}
             danger
-            last
             disabled={active || !access.canManageRuns || busy || pc.away}
             hint={active ? "Stop it first." : access.canManageRuns ? null : needs("canManageRuns")}
             onPress={choose(remove)}

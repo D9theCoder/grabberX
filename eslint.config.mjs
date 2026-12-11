@@ -84,5 +84,6 @@ export default defineConfig([
     files: ["**/*.cjs"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "release/**", "next-env.d.ts", "electron/node_modules/**", "electron/dist/**"]),
+  // The Liquid Glass kit is vendored and never edited, so linting it could only ever report what we can't change.
+  globalIgnores([".next/**", "out/**", "build/**", "release/**", "next-env.d.ts", "electron/node_modules/**", "electron/dist/**", "src/components/liquid-glass/**"]),
 ]);

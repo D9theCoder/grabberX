@@ -1,0 +1,66 @@
+"use client";
+
+import type { KeyboardEvent, Ref } from "react";
+import { SearchIcon } from "@/components/icons";
+import { GlassInput } from "@/components/liquid-glass/glass-input";
+import { useGlass } from "@/components/look-provider";
+import { cn } from "@/lib/cn";
+
+/** The box that narrows a list as you type. */
+export function SearchField({
+  label,
+  value,
+  onChange,
+  onKeyDown,
+  shortcut,
+  className,
+  ref,
+}: {
+  /** Accessible name; the box itself reads "Search". */
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  shortcut?: string;
+  className?: string;
+  ref?: Ref<HTMLInputElement>;
+}) {
+  if (useGlass()) {
+    return (
+      <GlassInput
+        ref={ref}
+        type="search"
+        aria-label={label}
+        aria-keyshortcuts={shortcut}
+        placeholder="Search"
+        clearLabel="Clear search"
+        material="tinted"
+        // The kit's field throws a wide shadow, made to stand alone on a form; beside buttons it reads as a smudge.
+        optics={{ shadow: 0.6, shadowSoftness: 1, shadowOffset: 0.5 }}
+        start={<SearchIcon />}
+        value={value}
+        onValueChange={(next: string) => onChange(next)}
+        onKeyDown={onKeyDown}
+        // The kit has its own clear button.
+        inputClassName="[&::-webkit-search-cancel-button]:hidden"
+        className={cn("bg-white text-ink dark:bg-[#48484c]", className)}
+      />
+    );
+  }
+  return (
+    <div data-search className={cn("flex h-control items-center gap-1.5 rounded-md bg-fill px-2.5 focus-within:shadow-[0_0_0_3px_var(--color-focus)]", className)}>
+      <SearchIcon className="size-3.5 flex-none text-ink-2" />
+      <input
+        ref={ref}
+        type="search"
+        aria-label={label}
+        aria-keyshortcuts={shortcut}
+        placeholder="Search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
+        className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+      />
+    </div>
+  );
+}
