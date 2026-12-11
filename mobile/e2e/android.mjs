@@ -32,7 +32,15 @@ const results = [];
 const frameResults = [];
 let latency = null;
 
+/** E2E_ONLY="swipe,glass" runs just the tests whose names have one of these in them, after pairing and before the log check. */
+const only = (process.env.E2E_ONLY ?? "")
+  .split(",")
+  .map((part) => part.trim().toLowerCase())
+  .filter(Boolean);
+const wanted = (name) => only.length === 0 || /^(Pairs with|No crashes)/.test(name) || only.some((part) => name.toLowerCase().includes(part));
+
 async function test(name, body) {
+  if (!wanted(name)) return;
   console.log(`\n▶ ${name}`);
   const started = Date.now();
   try {
@@ -521,6 +529,223 @@ async function monthsAndTabBar() {
   return `Pill went ${seen.join(" → ")}; one label, nothing pinned; tab bar shrank, held at the end and came back`;
 }
 
+/** The header's Back button: an icon called "Back to Library" in Liquid Glass, and the previous screen's name in Classic. */
+const backOf = (nodes) =>
+  nodes.find((node) => node.desc && (/^Back to (Library|History)$/.test(node.desc) || (/^(Library|History)$/.test(node.desc) && node.y < device.height * 0.2)));
+
+/** Where the stack is. A screen with a Back button is told apart by what is on it, and one without by its own contents. */
+function stackAt(nodes) {
+  const back = backOf(nodes);
+  if (!back) return matching(nodes, card("aurora")).length > 0 ? "library" : matching(nodes, /^aurora, Done$/).length > 0 ? "history" : "unknown";
+  if (back.desc.endsWith("History")) return "run";
+  return tilesOf(nodes).length > 0 ? "account" : "settings";
+}
+
+/** From inside the stack's own swipe zone but clear of the system's Back gesture at the edge. */
+const SWIPE_FROM_DP = 64;
+
+const waitForBack = () => device.until("the header's Back button", async () => backOf(await device.nodes()), 20_000, 300);
+
+async function swipeBack(look) {
+  const { width, height } = device;
+  const from = Math.round(SWIPE_FROM_DP * device.density);
+  const y = Math.round(height * 0.55);
+  const held = Boolean(await device.touchScreen());
+  const doing = [];
+  let flung = "";
+
+  const screens = [
+    {
+      name: "settings",
+      expected: "settings",
+      under: "library",
+      push: async () => {
+        await openApp();
+        await device.tapOn("Settings");
+        await waitForBack();
+      },
+    },
+    {
+      name: "run",
+      expected: "run",
+      under: "history",
+      push: async () => {
+        await openApp();
+        await device.tapOn("History");
+        await device.tapOn(/^aurora, Done$/);
+        await device.waitFor("Run options");
+      },
+    },
+    {
+      name: "album",
+      expected: "account",
+      under: "library",
+      push: async () => {
+        await openApp();
+        await device.tapOn(card("aurora"));
+        // The album is still fading in around the cover on its way to its tile.
+        await sleep(60);
+        await shot(`28-album-opening-${look}`);
+        await device.waitFor(TILE);
+      },
+    },
+  ];
+
+  for (const { name, expected, under, push } of screens) {
+    await push();
+    await sleep(1500);
+    let nodes = await device.nodes();
+    assert(stackAt(nodes) === expected, `${name}: the screen reads as ${stackAt(nodes)}, not ${expected}.`);
+    const rest = backOf(nodes).left;
+    const at = async (settle = 1300) => {
+      await sleep(settle);
+      return device.nodes();
+    };
+
+    if (held) {
+      // Short of the middle, the screen is where the finger is, and goes back to where it was when the finger lets go.
+      for (const share of [0.25, 0.45]) {
+        await device.down(from, y);
+        await device.slide(from + width * share, y);
+        await sleep(300);
+        const png = await shot(`24-swipe-${look}-${name}-${Math.round(share * 100)}`);
+        nodes = await device.nodes();
+        const moved = backOf(nodes)?.left - rest;
+        assert(Math.abs(moved - width * share) < width * 0.06, `${name}: with the finger ${Math.round(width * share)} px along, the screen was ${moved} px along.`);
+        if (share === 0.45) {
+          // The screen below shows from under it, which the paper-coloured page alone would not.
+          const strip = await sharp(png).extract({ left: 2, top: Math.round(height * 0.3), width: Math.round(width * 0.2), height: Math.round(height * 0.3) }).greyscale().raw().toBuffer();
+          assert(spread(strip) > 4 || under === "history", `${name}: nothing shows from under the screen at ${Math.round(share * 100)} %.`);
+        }
+        await device.up();
+        nodes = await at();
+        assert(stackAt(nodes) === expected, `${name}: letting go at ${Math.round(share * 100)} % left the stack on ${stackAt(nodes)}.`);
+        assert(Math.abs(backOf(nodes).left - rest) <= 3, `${name}: after letting go at ${Math.round(share * 100)} % the screen is ${backOf(nodes).left - rest} px off its place.`);
+      }
+    }
+
+    // Past the middle, or flung, it goes the rest of the way.
+    if (name === "run") {
+      // Short of the middle, but fast. adb's flick lets go with the finger still for a moment about half the time,
+      // which carries no speed, and nothing short of the middle leaves then. Any one that leaves proves the speed counts.
+      let tries = 0;
+      do {
+        await device.swipe(from, y, from + width * 0.3, y, 70);
+        nodes = await at(1000);
+      } while (stackAt(nodes) !== under && ++tries < 8);
+      flung = `; a short fast swipe leaves too (${tries + 1} ${tries === 0 ? "try" : "tries"})`;
+    } else {
+      await device.swipe(from, y, width * 0.85, y, 450);
+      nodes = await at();
+    }
+    assert(stackAt(nodes) === under, `${name}: a swipe back left the stack on ${stackAt(nodes)}, not ${under}.`);
+    assert(tabsShown(nodes).length === 4, `${name}: after the swipe the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+    if (under === "library") {
+      const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
+      assert(covers.every(Boolean), `${name}: not every album's card is back.`);
+      await assertPictures(
+        await shot(`25-after-swipe-${look}-${name}`),
+        covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })),
+      );
+    }
+    doing.push(name);
+  }
+
+  // The system's Back and the header's button take the same slide, one with no finger on it.
+  await openApp();
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1200);
+  await device.back();
+  await sleep(110);
+  await shot(`26-settings-leaving-by-back-${look}`);
+  let nodes = await device.nodes();
+  await sleep(1000);
+  nodes = await device.nodes();
+  assert(stackAt(nodes) === "library", `Back left the stack on ${stackAt(nodes)}.`);
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1200);
+  const button = backOf(await device.nodes());
+  await device.tap(button.x, button.y);
+  await sleep(1300);
+  assert(stackAt(await device.nodes()) === "library", "The header's Back button didn't leave Settings.");
+
+  const { faults } = await device.faults();
+  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+  return `${doing.join(", ")} follow the finger${held ? "" : " (no root: held drags skipped)"}, snap back short of the middle, leave past it${flung}; Back and the header's button leave too`;
+}
+
+async function swipeBackAndTouches() {
+  const { width, height } = device;
+  const from = Math.round(SWIPE_FROM_DP * device.density);
+  await openAlbum("aurora");
+  await device.drag(0.3);
+  await sleep(2000);
+  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  assert(tiles.length >= 6, "Not enough tiles to tap.");
+  const pid = await device.pid();
+
+  // The viewer's own paging, whichever way it goes, never takes the album away.
+  const file = /^\d+_\d+\.\w+$/;
+  // A video in the middle has no name in the tree, so the next file only has to be another one.
+  const current = (nodes) => nodes.filter((node) => node.desc && file.test(node.desc) && node.left < width / 2 && node.right > width / 2).map((node) => node.desc)[0];
+  await device.tap(tiles[3].x, tiles[3].y);
+  await device.waitFor("Close");
+  await sleep(1800);
+  const first = current(await device.nodes());
+  await device.swipe(width * 0.85, height / 2, width * 0.15, height / 2, 250);
+  await sleep(1200);
+  let nodes = await device.nodes();
+  const second = current(nodes);
+  assert(matching(nodes, "Close").length > 0 && stackAt(nodes) !== "library", "A swipe in the viewer left it.");
+  await shot("27-viewer-after-swipe-left");
+  assert(first && second !== first, `A swipe left in the viewer didn't move on from ${first}.`);
+  await device.swipe(from, height / 2, width * 0.85, height / 2, 250);
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(matching(nodes, "Close").length > 0, "A swipe right from the left side closed the viewer.");
+  assert(current(nodes) === first, `A swipe right from the left side didn't go back to ${first} (it shows ${current(nodes)}).`);
+  await device.tapOn("Close");
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(stackAt(nodes) === "account", `After the viewer, the stack is on ${stackAt(nodes)}.`);
+
+  // Drag to select takes sideways touches too, and also leaves the album where it is.
+  await device.tapOn("Select");
+  await device.waitFor("Select items");
+  const row = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"))[0];
+  await device.swipe(from, row.y, width * 0.9, row.y, 700);
+  await sleep(1200);
+  nodes = await device.nodes();
+  assert(matching(nodes, /selected$/).length > 0 || matching(nodes, "Select items").length > 0, "Selecting left the album.");
+  assert(tilesOf(nodes).length > 0 && matching(nodes, "Cancel").length > 0, "A drag to select from the left side took the album away.");
+  await device.tapOn("Cancel");
+  await sleep(1000);
+  assert(stackAt(await device.nodes()) === "account", "Cancel didn't come back to the album.");
+  assert((await device.pid()) === pid, "The app crashed or restarted.");
+
+  // A slider's own drag, begun inside the swipe zone, moves the slider and not the screen.
+  await openApp();
+  const again = await device.pid();
+  await device.tapOn("Settings");
+  await waitForBack();
+  await sleep(1500);
+  const before = await slider("Blur");
+  const begin = Math.round(before.track.left + 16 * device.density);
+  assert(begin < 120 * device.density, `The slider starts at ${begin} px, outside the swipe zone, so it can't test the two together.`);
+  await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
+  await sleep(1000);
+  const after = await slider("Blur");
+  assert(stackAt(await device.nodes()) === "settings", "Dragging a slider from the left side took Settings away.");
+  assert(after.value && after.value !== before.value, `Dragging the slider from the left side left it at ${before.value}.`);
+  const reset = await device.scrollTo("Reset the glass");
+  await device.tap(reset.x, reset.y);
+  await sleep(700);
+  assert((await device.pid()) === again, "The app crashed or restarted.");
+  return "paging the viewer both ways, a drag to select and a slider's drag, from the left side, keep their screens open";
+}
+
 async function rapidOpenClose() {
   await openAlbum("aurora");
   await device.drag(0.3);
@@ -800,9 +1025,12 @@ try {
   await test("Online thumbnails are the PC's 480 px ones", onlineThumbnails);
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
+  await test("Swipe back follows the finger and leaves no cover behind (Classic)", () => swipeBack("classic"));
   await test("Liquid Glass and all of its settings", liquidGlass);
   await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
   await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
+  await test("Swipe back follows the finger and leaves no cover behind (Liquid Glass)", () => swipeBack("glass"));
+  await test("Swipe back keeps out of the viewer and drag to select (Liquid Glass)", swipeBackAndTouches);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
   await test("No crashes or ANRs", noCrashes);

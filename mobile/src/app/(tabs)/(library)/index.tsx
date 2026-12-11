@@ -1,5 +1,5 @@
 import { FlashList } from "@shopify/flash-list";
-import { router, useFocusEffect, useIsFocused } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
@@ -8,15 +8,14 @@ import { albumCards, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
-import { rememberOpen, takeLeave } from "../../../gallery/use-album-flight";
+import { rememberOpen } from "../../../gallery/use-album-flight";
 import { LibraryMenu } from "../../../gallery/menus";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
-import { Thumb, thumbOf } from "../../../gallery/thumb";
+import { Thumb } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { TextButton } from "../../../ui/controls";
-import { fly, holdAway, interruptLandings, useAway, whileLanding, windowRect } from "../../../ui/flight";
-import type { Flight } from "../../../ui/flight";
+import { interruptLandings, useAway, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
 import { PressScale } from "../../../ui/motion";
@@ -31,9 +30,8 @@ const cardKey = (card: AlbumCard) => card.folder;
 const STAY_PUT = { disabled: true };
 
 export default function LibraryScreen() {
-  const { listing, prefs, problem, refreshing, refresh, session, sync } = useLibrary();
+  const { listing, prefs, problem, refreshing, refresh } = useLibrary();
   const covers = useRef(new Map<string, ViewInstance>());
-  const shape = useShape();
   const colors = useColors();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -67,45 +65,6 @@ export default function LibraryScreen() {
       (session) => act(session, { action: "accounts.update" }),
       (done) => updatedAllMessage(done.started, done.skipped),
     );
-
-  // Back from an album: its cover flies from where its tile was into its card.
-  const back = useRef<(() => (() => void) | undefined) | null>(null);
-  back.current = () => {
-    const left = takeLeave();
-    const file = cards.find((card) => card.folder === left?.folder)?.cover;
-    if (!left || !session || file?.id !== left.fileId) return;
-    const release = holdAway(file.id);
-    let flight: Flight | null = null;
-    let cancelled = false;
-    const abort = () => {
-      cancelled = true;
-      flight?.cancel();
-      release();
-    };
-    // The cards may be scrolled while the cover is in the air, which takes its place from under it.
-    const stop = whileLanding(abort);
-    void (async () => {
-      try {
-        const rect = await windowRect(covers.current.get(left.folder) ?? null);
-        if (cancelled || !rect) return;
-        const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
-        flight = fly({ source, from: left.rect, to: rect, radiusTo: shape.cover });
-        await flight.landed;
-        if (cancelled) return;
-        release();
-        flight.end(false);
-      } finally {
-        stop();
-        release();
-      }
-    })();
-    // Leaving again while the cover is in the air.
-    return () => {
-      stop();
-      abort();
-    };
-  };
-  useFocusEffect(useCallback(() => back.current?.(), []));
 
   const open = useCallback(async (card: AlbumCard) => {
     const rect = card.cover ? await windowRect(covers.current.get(card.folder) ?? null) : null;

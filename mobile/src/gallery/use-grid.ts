@@ -431,9 +431,6 @@ export function useGrid({
     transform: [{ scale: veil.value > 0 ? 1 : stretch.value }],
   }));
 
-  /** Where a file's tile is on screen now, without moving anything. Null when it isn't in sight. */
-  const locate = (fileId: string): Rect | null => hero.findSync(fileId)?.rect ?? null;
-
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = event.nativeEvent.contentOffset.y;
     // A picture flying into the grid was aimed at where its tile was.
@@ -461,7 +458,6 @@ export function useGrid({
     metrics,
     scroll,
     hero,
-    locate,
     pinch,
     pinching,
     pinchStyle,

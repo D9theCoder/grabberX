@@ -28,6 +28,8 @@ import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAct, usePc } from "../../../../state/use-pc";
+import { useSwipeBack } from "../../../../ui/apple-stack";
+import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
@@ -163,7 +165,10 @@ export default function AccountScreen() {
     },
   });
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
-  useAlbumFlight(name, view, grid, useNavigation());
+  const navigation = useNavigation<StackNavigation>();
+  const slid = useAlbumFlight(name, view, grid, navigation);
+  // The viewer pages sideways and the grid drags to select, and neither may pull the album away with it.
+  useSwipeBack(slid && !selecting && open === null);
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});

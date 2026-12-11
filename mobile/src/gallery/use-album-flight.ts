@@ -1,17 +1,19 @@
 import type { Rect } from "@/lib/motion-core";
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { albumCards } from "../core/library";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { APPLE_MOTION, FADE_MOTION } from "../ui/apple-stack";
+import type { StackNavigation } from "../ui/apple-stack";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
-import { fly, holdAway, whileLanding } from "../ui/flight";
+import { fly, holdAway, interruptLandings, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { useShape } from "../ui/theme";
 import { thumbOf } from "./thumb";
 import type { useGrid } from "./use-grid";
 
 /**
- * An album opens out of its card: the cover picture travels into its tile while the album fades in around it, and
- * travels back to the card on the way out. One screen leaves a note for the other here.
+ * An album opens out of its card: the cover picture travels into its tile while the album fades in around it. Going
+ * back is the stack's slide, which a finger can drive, so no picture flies on the way out. One screen leaves a note for
+ * the other here.
  */
 
 const FRESH_MS = 2000;
@@ -26,12 +28,16 @@ export interface Handoff {
 }
 
 let opening: Handoff | null = null;
-let leaving: Handoff | null = null;
 
 const fresh = (handoff: Handoff | null) => (handoff && Date.now() - handoff.at <= FRESH_MS ? handoff : null);
 
 export function rememberOpen(folder: string, fileId: string, rect: Rect) {
   opening = { folder, fileId, rect, at: Date.now() };
+}
+
+/** Whether a cover is about to fly into this album, without taking the note. */
+function peekOpen(folder: string): boolean {
+  return fresh(opening)?.folder === folder;
 }
 
 export function takeOpen(folder: string): Handoff | null {
@@ -40,28 +46,31 @@ export function takeOpen(folder: string): Handoff | null {
   return found?.folder === folder ? found : null;
 }
 
-export function rememberLeave(folder: string, fileId: string, rect: Rect) {
-  leaving = { folder, fileId, rect, at: Date.now() };
-}
-
-export function takeLeave(): Handoff | null {
-  const found = fresh(leaving);
-  leaving = null;
-  return found;
-}
-
 const FIND_FRAMES = 12;
 
-/** The album's half of the cover's journey: out of the tapped card on the way in, back to it on the way out. */
-export function useAlbumFlight(
-  folder: string,
-  view: AccountView | null,
-  grid: ReturnType<typeof useGrid>,
-  navigation: { addListener: (type: "beforeRemove", listener: () => void) => () => void },
-) {
-  const { session, sync, listing, problem } = useLibrary();
+/**
+ * The album's half of the cover's journey, out of the tapped card on the way in. An album opened any other way slides
+ * in as every screen does.
+ *
+ * Returns whether the screen is in place and the stack's own slide, and with it the swipe back, is in charge.
+ */
+export function useAlbumFlight(folder: string, view: AccountView | null, grid: ReturnType<typeof useGrid>, navigation: StackNavigation): boolean {
+  const { session, sync, problem } = useLibrary();
   const shape = useShape();
   const from = useRef<Handoff | null | undefined>(undefined);
+  const [flying] = useState(() => peekOpen(folder));
+  const [settled, setSettled] = useState(!flying);
+
+  // The fade only lasts for the way in: a slide with a finger on it takes over once the album is there.
+  useLayoutEffect(() => {
+    if (!flying) return;
+    navigation.setOptions(FADE_MOTION);
+    return navigation.addListener("transitionEnd", (event) => {
+      if (event.data.closing) return;
+      navigation.setOptions(APPLE_MOTION);
+      setSettled(true);
+    });
+  }, []);
 
   useLayoutEffect(() => {
     // Read once: the note is gone after the first look.
@@ -105,11 +114,16 @@ export function useAlbumFlight(
     };
   }, []);
 
-  const leave = useRef(() => {});
-  leave.current = () => {
-    const cover = listing ? albumCards(listing).find((card) => card.folder === folder)?.cover : undefined;
-    const tile = cover ? grid.locate(cover.id) : null;
-    if (cover && tile) rememberLeave(folder, cover.id, tile);
-  };
-  useEffect(() => navigation.addListener("beforeRemove", () => leave.current()), [navigation]);
+  // The screen is about to slide away, and a picture in the air would stay behind in the window.
+  useEffect(() => {
+    const stops = [
+      navigation.addListener("gestureStart", () => interruptLandings()),
+      navigation.addListener("transitionStart", (event) => {
+        if (event.data.closing) interruptLandings();
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [navigation]);
+
+  return settled;
 }

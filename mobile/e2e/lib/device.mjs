@@ -308,6 +308,53 @@ export class Device {
     return true;
   }
 
+  /**
+   * One finger that stays on the screen between calls, so the screen can be looked at while it is being dragged.
+   * `down` is false without root.
+   */
+  async down(x, y) {
+    const screen = await this.touchScreen();
+    if (!screen) return false;
+    this.finger = { x, y };
+    await this.shell([...this.#fingerAt(screen, x, y, { first: true }), this.#send(screen, 1, 330, 1), this.#send(screen, 0, 0, 0)].join("; "));
+    return true;
+  }
+
+  /** Moves the finger that is down to (x, y) in `steps` frames. */
+  async slide(x, y, { steps = 20 } = {}) {
+    const screen = await this.touchScreen();
+    const lines = [];
+    for (let step = 1; step <= steps; step++) {
+      const at = (from, to) => from + ((to - from) * step) / steps;
+      lines.push(...this.#fingerAt(screen, at(this.finger.x, x), at(this.finger.y, y)), this.#send(screen, 0, 0, 0), "sleep 0.016");
+    }
+    this.finger = { x, y };
+    await this.shell(lines.join("; "));
+  }
+
+  /** Lifts the finger, after `rest` seconds with it still, so that it leaves with no speed. */
+  async up(rest = 0.2) {
+    const screen = await this.touchScreen();
+    await this.shell(
+      [`sleep ${rest}`, this.#send(screen, 3, 47, 0), this.#send(screen, 3, 57, -1), this.#send(screen, 1, 330, 0), this.#send(screen, 0, 0, 0)].join("; "),
+    );
+  }
+
+  #send(screen, type, code, value) {
+    return `sendevent ${screen.path} ${type} ${code} ${value}`;
+  }
+
+  #fingerAt(screen, x, y, { first = false } = {}) {
+    const [EV_ABS, SLOT, ID, POSITION_X, POSITION_Y, PRESSURE] = [3, 47, 57, 53, 54, 58];
+    return [
+      this.#send(screen, EV_ABS, SLOT, 0),
+      ...(first ? [this.#send(screen, EV_ABS, ID, 101)] : []),
+      this.#send(screen, EV_ABS, POSITION_X, Math.round((x / this.width) * screen.maxX)),
+      this.#send(screen, EV_ABS, POSITION_Y, Math.round((y / this.height) * screen.maxY)),
+      this.#send(screen, EV_ABS, PRESSURE, 50),
+    ];
+  }
+
   async clearLog() {
     await this.adb("logcat", "-b", "all", "-c").catch(() => {});
   }
