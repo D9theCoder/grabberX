@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@/lib/post-info";
 import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { useGlass } from "@/components/look-provider";
-import { updateVideoPrefs, useCanFullscreen, useVideoState } from "@/components/gallery/video-hooks";
+import { updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import type { VideoPrefs } from "@/components/gallery/video-player";
@@ -96,14 +96,12 @@ const SLIDER = "min-w-0 cursor-pointer accent-on-stage disabled:cursor-not-allow
  * the controls, and fullscreen is always the viewer's (never the video's), so zoom keeps working there.
  */
 export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFullscreen, fullscreen, onPointerDone }: VideoControlsProps) {
-  const state = useVideoState(video);
+  const playback = useVideoPlayback(video);
   const canFullscreen = useCanFullscreen();
   const glass = useGlass();
   const [speedOpen, setSpeedOpen] = useState(false);
-  const playable = video !== null && state.duration > 0;
+  const playable = video !== null && playback.duration > 0;
   const silent = prefs.muted || prefs.volume === 0;
-  const time = formatDuration(state.time) || "0:00";
-  const length = formatDuration(state.duration) || "0:00";
 
   function togglePlay() {
     if (!video) return;
@@ -111,27 +109,10 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
     else video.pause();
   }
 
-  function seek(value: number) {
-    if (video) video.currentTime = value;
-  }
-
-  const seekBar = (
-    <Slider
-      label="Seek"
-      valueText={`${time} of ${length}`}
-      max={state.duration}
-      step={0.1}
-      value={Math.min(state.time, state.duration)}
-      disabled={!playable}
-      onChange={seek}
-      onPointerDone={onPointerDone}
-      className="flex-1"
-    />
-  );
   const transport = (
     <>
-      <ToolbarButton className="shrink-0" label={state.paused ? "Play" : "Pause"} onClick={togglePlay} disabled={!video}>
-        {state.paused ? <PlayIcon /> : <PauseIcon />}
+      <ToolbarButton className="shrink-0" label={playback.paused ? "Play" : "Pause"} onClick={togglePlay} disabled={!video}>
+        {playback.paused ? <PlayIcon /> : <PauseIcon />}
       </ToolbarButton>
       <ToolbarButton className="shrink-0" label={`Back ${SKIP_SECONDS} seconds`} onClick={() => onSkip(-SKIP_SECONDS)} disabled={!playable}>
         <SkipIcon direction="back" />
@@ -184,11 +165,7 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
 
   return (
     <div role="group" aria-label="Video controls" data-video-controls className="flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
-      <div className="flex items-center gap-3">
-        <span className="w-10 flex-none text-right text-small tabular-nums">{time}</span>
-        {seekBar}
-        <span className="w-10 flex-none text-small text-on-stage/80 tabular-nums">{length}</span>
-      </div>
+      <SeekRow video={video} onPointerDone={onPointerDone} />
 
       {glass ? (
         // Each cluster is its own body of glass, with the sliders between them.
@@ -216,6 +193,67 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
   );
 }
 
+/**
+ * Isolated so `timeupdate` never re-renders the volume slider or transport buttons. While playing without a drag,
+ * the glass slider snaps in one frame per `timeupdate` instead of running a continuous spring at display refresh rate.
+ */
+function SeekRow({ video, onPointerDone }: { video: HTMLVideoElement | null; onPointerDone?: () => void }) {
+  const state = useVideoState(video);
+  const [interactive, setInteractive] = useState(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playable = video !== null && state.duration > 0;
+  const time = formatDuration(state.time) || "0:00";
+  const length = formatDuration(state.duration) || "0:00";
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
+  function seek(value: number) {
+    if (video) video.currentTime = value;
+  }
+
+  function startInteract() {
+    if (settleTimer.current) {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
+    setInteractive(true);
+  }
+
+  function endInteract() {
+    onPointerDone?.();
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      setInteractive(false);
+    }, 450);
+  }
+
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-10 flex-none text-right text-small tabular-nums">{time}</span>
+      <Slider
+        label="Seek"
+        valueText={`${time} of ${length}`}
+        max={state.duration}
+        step={0.1}
+        value={Math.min(state.time, state.duration)}
+        disabled={!playable}
+        onChange={seek}
+        onPointerStart={startInteract}
+        onPointerDone={endInteract}
+        motionSmoothing={interactive ? undefined : 3000}
+        className="flex-1"
+      />
+      <span className="w-10 flex-none text-small text-on-stage/80 tabular-nums">{length}</span>
+    </div>
+  );
+}
+
 interface SliderProps {
   label: string;
   valueText?: string;
@@ -226,22 +264,36 @@ interface SliderProps {
   disabled?: boolean;
   onChange: (value: number) => void;
   onDoubleClick?: () => void;
+  onPointerStart?: () => void;
   onPointerDone?: () => void;
+  motionSmoothing?: number;
   className: string;
 }
 
 /** A range from zero: the browser's own in Classic, the kit's glass thumb in Liquid Glass. */
-function Slider({ label, valueText, title, max, step, value, disabled, onChange, onDoubleClick, onPointerDone, className }: SliderProps) {
+function Slider({ label, valueText, title, max, step, value, disabled, onChange, onDoubleClick, onPointerStart, onPointerDone, motionSmoothing, className }: SliderProps) {
   if (useGlass()) {
     return (
       <div
         title={title}
         onDoubleClick={onDoubleClick}
+        onPointerDown={onPointerStart}
         onPointerUp={onPointerDone}
+        onPointerCancel={onPointerDone}
         // The kit shows a slider's name above it and stops at 28rem; here the name is for screen readers only.
         className={cn("[&>div]:max-w-none [&>div]:gap-0 [&>div>div:first-child]:sr-only", disabled && "pointer-events-none opacity-40", className)}
       >
-        <RangeSlider label={label} showValue={false} size="sm" max={max || 1} min={0} step={step} value={value} onChange={onChange} />
+        <RangeSlider
+          label={label}
+          showValue={false}
+          size="sm"
+          max={max || 1}
+          min={0}
+          step={step}
+          value={value}
+          onChange={onChange}
+          motionSmoothing={motionSmoothing}
+        />
       </div>
     );
   }

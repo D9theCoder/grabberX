@@ -69,6 +69,41 @@ export interface VideoState {
 
 const IDLE: VideoState = { paused: true, time: 0, duration: 0 };
 const STATE_EVENTS = ["play", "pause", "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
+const PLAYBACK_EVENTS = ["play", "pause", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
+
+export interface VideoPlayback {
+  paused: boolean;
+  /** 0 until the file's length is known. */
+  duration: number;
+}
+
+const IDLE_PLAYBACK: VideoPlayback = { paused: true, duration: 0 };
+
+/** Play/pause and duration without `timeupdate`, so transport and volume controls stay still while a video plays. */
+export function useVideoPlayback(video: HTMLVideoElement | null): VideoPlayback {
+  const cached = useRef<VideoPlayback>(IDLE_PLAYBACK);
+  const subscribePlayback = useCallback(
+    (listener: () => void) => {
+      if (!video) return () => {};
+      for (const name of PLAYBACK_EVENTS) video.addEventListener(name, listener);
+      return () => {
+        for (const name of PLAYBACK_EVENTS) video.removeEventListener(name, listener);
+      };
+    },
+    [video],
+  );
+  const getPlaybackSnapshot = useCallback((): VideoPlayback => {
+    if (!video) return IDLE_PLAYBACK;
+    const paused = video.paused;
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const prev = cached.current;
+    if (prev.paused === paused && prev.duration === duration) return prev;
+    const next: VideoPlayback = { paused, duration };
+    cached.current = next;
+    return next;
+  }, [video]);
+  return useSyncExternalStore(subscribePlayback, getPlaybackSnapshot, () => IDLE_PLAYBACK);
+}
 
 export function useVideoState(video: HTMLVideoElement | null): VideoState {
   const [state, setState] = useState<VideoState>(IDLE);
