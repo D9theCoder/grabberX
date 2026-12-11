@@ -25,7 +25,7 @@ function streamResponse(request: Request, scope: SyncScope): Response {
       let safetyTimer: ReturnType<typeof setTimeout> | undefined;
 
       const send = (chunk: string) => {
-        if (closed) return;
+        if (closed || request.signal.aborted) return;
         try {
           controller.enqueue(encoder.encode(chunk));
         } catch {
@@ -88,10 +88,12 @@ function streamResponse(request: Request, scope: SyncScope): Response {
         clearInterval(heartbeat);
         unsubscribe();
         request.signal.removeEventListener("abort", close);
-        try {
-          controller.close();
-        } catch {
-          /* already closed */
+        if (!request.signal.aborted) {
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
         }
       };
 
