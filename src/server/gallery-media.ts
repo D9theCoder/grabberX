@@ -6,7 +6,7 @@ import { mediaKindOf } from "@/lib/media-types";
 import { sortPosts, toPosts } from "@/lib/gallery";
 import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@/lib/gallery";
 import type { SiteId } from "@/lib/spec";
-import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { accountSite, getAccountMarks, peekAccountMarks } from "@/server/gallery-state";
 import { listDriveAccountFiles } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
@@ -293,10 +293,9 @@ export async function knownAccountMeta(account: string, items: readonly GalleryI
   const accountDir = await optionalAccountDirOf(account);
   const meta: GalleryMeta = { dimensions: {}, durations: {} };
   if (accountDir) {
-    const localOnly = items.filter((item) => !item.remote);
-    for (const folder of byFolder(accountDir, localOnly)) {
-      addMeta(meta, folder.items, await knownMeta(folder.dir, folder.items));
-    }
+    const folders = byFolder(accountDir, items.filter((item) => !item.remote));
+    const known = await Promise.all(folders.map((folder) => knownMeta(folder.dir, folder.items)));
+    folders.forEach((folder, index) => addMeta(meta, folder.items, known[index]!));
   }
   await addDriveMeta(account, items, meta);
   return meta;
@@ -330,16 +329,25 @@ function postsOf(walk: Walk, site: SiteId | undefined): GalleryPost[] {
   return posts;
 }
 
-/** Counts, sizes, new and favorite counts and cover files for the sidebar and Library cards. */
-export async function getAccountCard(account: string, site?: SiteId, { readOnly = false } = {}): Promise<AccountCard> {
-  const [localDir, marks] = await Promise.all([
-    optionalAccountDirOf(account),
-    readOnly ? peekAccountMarks(account) : getAccountMarks(account),
-  ]);
+/**
+ * An account's files and its posts, newest first. When every file is on this PC, the grouping already done for
+ * the walk is reused. Counts may lag a running download, as in `walkOf`.
+ */
+async function accountPosts(account: string, site: SiteId | undefined) {
+  const localDir = await optionalAccountDirOf(account);
   const walk = localDir ? await walkOf(account, true) : null;
   const items = await mergeDriveItems(account, walk?.items ?? []);
   if (!walk && items.length === 0) throw new MediaPathError("That account doesn't exist.", 404);
   const posts = walk && items.length === walk.items.length ? postsOf(walk, site) : sortPosts(toPosts(items, site), "newest");
+  return { items, posts };
+}
+
+/** Counts, sizes, new and favorite counts and cover files for the sidebar and Library cards. */
+export async function getAccountCard(account: string, site?: SiteId, { readOnly = false } = {}): Promise<AccountCard> {
+  const [{ items, posts }, marks] = await Promise.all([
+    accountPosts(account, site),
+    readOnly ? peekAccountMarks(account) : getAccountMarks(account),
+  ]);
   const favorites = new Set(marks.favorites);
   const card: AccountCard = {
     folder: account,
@@ -369,18 +377,17 @@ export async function getAccountCard(account: string, site?: SiteId, { readOnly 
 /** Favorite posts of every account that has any, grouped by account. */
 export async function listFavorites({ readOnly = false } = {}): Promise<FavoriteGroup[]> {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const history = groupRunsByFolder(runs);
   const groups = await Promise.all(
     accounts.map(async (account): Promise<FavoriteGroup | null> => {
       const marks = await (readOnly ? peekAccountMarks : getAccountMarks)(account.folder);
       const favorites = new Set(marks.favorites);
       if (favorites.size === 0) return null;
       try {
-        const fromHistory = enrichLibraryEntry(account, runs).site;
+        const fromHistory = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site;
         const site = readOnly ? (fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
-        const allItems = await listAccountMedia(account.folder);
-        const items = sortPosts(toPosts(allItems, site), "newest")
-          .filter((post) => favorites.has(post.key))
-          .flatMap((post) => post.items);
+        const { posts } = await accountPosts(account.folder, site);
+        const items = posts.filter((post) => favorites.has(post.key)).flatMap((post) => post.items);
         if (items.length === 0) return null;
         const meta = await knownAccountMeta(account.folder, items);
         const resume = Object.fromEntries(

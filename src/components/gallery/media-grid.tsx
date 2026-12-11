@@ -935,46 +935,55 @@ export function MediaGrid({
             className="relative touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none] [overflow-anchor:none]"
             style={{ height: layout.height }}
           >
-            {blocks.map((block) => (
-              <section key={block.section.id} aria-label={block.section.title}>
-                <div className="absolute inset-x-0 flex h-6 items-center gap-3" style={{ top: block.top }}>
-                  <h2 className="m-0 truncate text-title">
-                    {sectionTitle ? sectionTitle(block.section) : block.section.title}
-                  </h2>
-                  {sectionExtra?.(block.section)}
-                </div>
-                {block.rows
-                  .filter((row) => shown.has(row.start))
-                  .flatMap((row) => drawn.byRow.get(row.start) ?? [])
-                  .map(({ id, index, tile, rect }) => {
-                    const first = tile.post.items[0]!;
-                    const point = resume[id];
-                    return (
-                      <Thumbnail
-                        key={id}
-                        file={first}
-                        account={tile.account}
-                        index={index}
-                        x={rect.left}
-                        y={rect.top}
-                        width={rect.width}
-                        height={rect.height}
-                        active={index === tabbable}
-                        selecting={selecting}
-                        selected={tileIds(tile).every((file) => selected.has(file))}
-                        count={tile.post.items.length}
-                        duration={durations[id]}
-                        progress={point ? Math.min(1, point.position / point.duration) : undefined}
-                        favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
-                        onPress={onPress}
-                        onActivate={setActive}
-                        onMenu={onTileMenu}
-                        onToggleFavorite={onToggleFavorite}
-                      />
-                    );
-                  })}
-              </section>
-            ))}
+            {blocks.map((block) => {
+              const visible = block.rows.filter((row) => shown.has(row.start));
+              // A library of years has dozens of sections; only those near the screen are in the page. Every
+              // block is placed from the layout, so leaving one out moves nothing.
+              const headerNear = block.top + HEADER_HEIGHT >= range.from && block.top <= range.to;
+              if (visible.length === 0 && !headerNear) return null;
+              return (
+                <section key={block.section.id} aria-label={block.section.title}>
+                  <div className="absolute inset-x-0 flex h-6 items-center gap-3" style={{ top: block.top }}>
+                    <h2 className="m-0 truncate text-title">
+                      {sectionTitle ? sectionTitle(block.section) : block.section.title}
+                    </h2>
+                    {sectionExtra?.(block.section)}
+                  </div>
+                  {visible
+                    .flatMap((row) => drawn.byRow.get(row.start) ?? [])
+                    .map(({ id, index, tile, rect }) => {
+                      const first = tile.post.items[0]!;
+                      const point = resume[id];
+                      return (
+                        <Thumbnail
+                          key={id}
+                          file={first}
+                          account={tile.account}
+                          index={index}
+                          x={rect.left}
+                          y={rect.top}
+                          width={rect.width}
+                          height={rect.height}
+                          active={index === tabbable}
+                          selecting={selecting}
+                          selected={
+                            selecting &&
+                            tile.post.items.every((item) => selected.has(fileIdOf(tile.account, item.path)))
+                          }
+                          count={tile.post.items.length}
+                          duration={durations[id]}
+                          progress={point ? Math.min(1, point.position / point.duration) : undefined}
+                          favorite={favorites.has(fileIdOf(tile.account, tile.post.key))}
+                          onPress={onPress}
+                          onActivate={setActive}
+                          onMenu={onTileMenu}
+                          onToggleFavorite={onToggleFavorite}
+                        />
+                      );
+                    })}
+                </section>
+              );
+            })}
             {marquee ? (
               <span
                 aria-hidden="true"

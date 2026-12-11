@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import type { AccountCard } from "@/lib/gallery";
 import type { LibraryEntry } from "@/lib/spec";
-import { enrichLibraryEntry } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
@@ -21,9 +21,10 @@ export interface LibraryRow {
 export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const activeRuns = runQueue.list();
+  const history = groupRunsByFolder(runs);
   return Promise.all(
     accounts.map(async (account) => {
-      const enriched = enrichLibraryEntry(account, runs, activeRuns);
+      const enriched = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], activeRuns);
       const site = await accountSite(enriched.folder, enriched.site);
       const entry = site ? { ...enriched, site } : enriched;
       const { openedAt } = await getAccountMarks(entry.folder);

@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { mediaKindOf } from "@/lib/media-types";
 import type { MediaFile } from "@/lib/media-types";
+import { compareNames } from "@/lib/post-info";
 import { listAccounts } from "@/server/library";
 import { completeMeta, recordDuration } from "@/server/media-index";
 import { resolveAccountDir } from "@/server/paths";
@@ -96,7 +97,7 @@ async function warmTree(dir: string) {
   }
   if (files.length === 0) return;
   await completeMeta(dir, files);
-  const newestFirst = (a: MediaFile, b: MediaFile) => b.name.localeCompare(a.name, undefined, { numeric: true });
+  const newestFirst = (a: MediaFile, b: MediaFile) => compareNames(b.name, a.name);
   const images = files.filter((file) => file.kind === "image").sort(newestFirst);
   for (const file of images) {
     refreshBudget();

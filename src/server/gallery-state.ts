@@ -1,10 +1,11 @@
 import "server-only";
-import { readFile, rename } from "node:fs/promises";
+import { readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccountMarks, ResumePoint } from "@/lib/gallery";
 import type { SiteId } from "@/lib/spec";
 import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
+import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { gatherHome, writeAtomic } from "@/server/store";
 
 /** Favorites, seen markers and video resume points, kept in the app's state folder; never in media folders. */
@@ -33,8 +34,14 @@ type ReadResult = { kind: "ok"; state: State } | { kind: "missing" } | { kind: "
 // Next can load this module in more than one chunk; one chain keeps two copies from overwriting each other.
 const CHAIN = Symbol.for("gather.gallery-state");
 
-function holder(): { chain: Promise<unknown> } {
-  const global = globalThis as unknown as Record<symbol, { chain: Promise<unknown> } | undefined>;
+interface Shared {
+  chain: Promise<unknown>;
+  /** The parsed file, kept until it changes. Readers only: a change always starts from a fresh read. */
+  cached?: { stamp: string; state: State } | null;
+}
+
+function holder(): Shared {
+  const global = globalThis as unknown as Record<symbol, Shared | undefined>;
   return (global[CHAIN] ??= { chain: Promise.resolve() });
 }
 
@@ -105,15 +112,33 @@ async function writeState(state: State): Promise<void> {
       },
     ]),
   );
-  await writeAtomic(stateFile(), `${JSON.stringify({ baseline: state.baseline, accounts }, null, 2)}\n`);
+  const file = stateFile();
+  holder().cached = null;
+  await writeAtomic(file, `${JSON.stringify({ baseline: state.baseline, accounts }, null, 2)}\n`);
   reading = null;
+  const info = await stat(file).catch(() => null);
+  holder().cached = info ? { stamp: fileStamp(file, info), state } : null;
+}
+
+async function readCached(): Promise<ReadResult> {
+  const file = stateFile();
+  const info = await stat(file).catch(() => null);
+  const stamp = info ? fileStamp(file, info) : null;
+  const cached = holder().cached;
+  if (cached && cached.stamp === stamp) return { kind: "ok", state: cached.state };
+  const readAt = Date.now();
+  const read = await readState();
+  if (read.kind === "ok" && info && stamp && isSettled(info.mtimeMs, readAt)) {
+    holder().cached = { stamp, state: read.state };
+  }
+  return read;
 }
 
 // The Library asks about every account at once; they share one read of the file.
 let reading: Promise<ReadResult> | null = null;
 
 function readShared(): Promise<ReadResult> {
-  reading ??= readState().finally(() => {
+  reading ??= readCached().finally(() => {
     reading = null;
   });
   return reading;

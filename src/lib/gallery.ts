@@ -110,7 +110,9 @@ export function toPosts(items: readonly GalleryItem[], site?: SiteId): GalleryPo
       posts.set(key, { key, items: [item], postedAt });
     }
   }
-  for (const post of posts.values()) post.items.sort((a, b) => compareNames(a.name, b.name));
+  for (const post of posts.values()) {
+    if (post.items.length > 1) post.items.sort((a, b) => compareNames(a.name, b.name));
+  }
   return [...posts.values()];
 }
 

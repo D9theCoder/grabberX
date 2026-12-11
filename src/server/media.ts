@@ -3,6 +3,8 @@ import { readdir, realpath, stat, unlink } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { mediaKindOf } from "@/lib/media-types";
 import type { FolderListing, MediaFile, MediaFolder } from "@/lib/media-types";
+import { compareNames } from "@/lib/post-info";
+import { isSettled } from "@/server/fs-stamp";
 import { isDeviceName, isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { getSettings } from "@/server/store";
 
@@ -64,6 +66,48 @@ function isInsideDir(path: string, dir: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.startsWith(sep);
 }
 
+interface RealDir {
+  real: string;
+  mtimeMs: number;
+  ino: number;
+}
+
+const REAL_DIRS = Symbol.for("gather.media.real-dirs");
+const REAL_DIRS_MAX = 512;
+
+function realDirs(): Map<string, RealDir> {
+  const holder = globalThis as unknown as Record<symbol, Map<string, RealDir> | undefined>;
+  return (holder[REAL_DIRS] ??= new Map());
+}
+
+/** Forgets where account folders really are, after one was renamed or files were deleted. */
+export function invalidateMediaPathCache(): void {
+  realDirs().clear();
+}
+
+/**
+ * `realpath` of an account folder, which every file in it is checked against. A stale answer can only refuse a
+ * file, never let one through: the file's own `realpath` is always read fresh.
+ */
+async function realAccountDir(accountDir: string): Promise<string | null> {
+  const cache = realDirs();
+  const info = await stat(accountDir).catch(() => null);
+  const hit = cache.get(accountDir);
+  if (info && hit && hit.mtimeMs === info.mtimeMs && hit.ino === info.ino) return hit.real;
+  cache.delete(accountDir);
+  if (!info) return null;
+  const readAt = Date.now();
+  const real = await realpath(accountDir).catch(() => null);
+  if (real !== null && isSettled(info.mtimeMs, readAt)) {
+    if (cache.size >= REAL_DIRS_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(accountDir, { real, mtimeMs: info.mtimeMs, ino: info.ino });
+  }
+  return real;
+}
+
 /**
  * Turns (account, relative path) into an absolute path that is guaranteed to sit inside that account's
  * folder. Throws instead of returning anything outside it, including through a symlink.
@@ -87,9 +131,11 @@ export async function resolveMediaPath(
   if (segments.length > 0 && !isInsideDir(full, accountDir)) {
     throw new MediaPathError("That path isn't valid.", 400);
   }
-  const real = await realpath(full).catch(() => null);
+  const [real, realAccount] = await Promise.all([
+    realpath(full).catch(() => null),
+    realAccountDir(accountDir),
+  ]);
   if (real === null) throw new MediaPathError("That file doesn't exist.", 404);
-  const realAccount = await realpath(accountDir).catch(() => null);
   if (realAccount === null) throw new MediaPathError("That account doesn't exist.", 404);
   if (segments.length > 0 && !isInsideDir(real, realAccount)) {
     throw new MediaPathError("That path isn't valid.", 400);
@@ -143,7 +189,7 @@ export async function listFolder(account: string, rawPath: string): Promise<Fold
     const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
     if (kind && isValidSegment(entry.name)) candidates.push({ name: entry.name, kind });
   }
-  folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  folders.sort((a, b) => compareNames(a.name, b.name));
 
   const files: MediaFile[] = [];
   for (let index = 0; index < candidates.length; index += 64) {
@@ -174,4 +220,5 @@ export async function statMediaFile(account: string, rawPath: string) {
 export async function deleteMediaFile(account: string, rawPath: string): Promise<void> {
   const { full } = await statMediaFile(account, rawPath);
   await unlink(full);
+  invalidateMediaPathCache();
 }
