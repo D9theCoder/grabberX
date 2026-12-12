@@ -482,7 +482,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 ### ADR-9: Windows installer with Electron
 
 - **Decision:** `electron-builder` (NSIS, per-user) wraps the Next `standalone` output. The Electron main
-  process (`electron/main.cjs`) picks a free loopback port, starts `server.js` as a utility process and
+  process (`electron/main.cjs`) uses loopback port 47821 (any free one if taken; a fixed port keeps `localStorage`), starts `server.js` as a utility process and
   loads it in a window. `gallery-dl.exe` ships as a pinned, SHA-256-checked seed and is copied to
   `%APPDATA%\gatherin` on first run, where `gallery-dl --update` can replace it.
 - **Why:** Users get a double-click install with no Node, no terminal and no `npm run`. The server code is

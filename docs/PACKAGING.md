@@ -112,7 +112,7 @@ amend ADR-7 ("Not deployable; local `next start`"), which this work changes.
   <account>\Image, Video, archive.sqlite3
 ```
 
-Process model: Electron main picks a free port, starts the Next standalone server as a child process
+Process model: Electron main takes port 47821 (any free one if that is taken), starts the Next standalone server as a child process
 bound to `127.0.0.1`, waits until it answers, then loads `http://127.0.0.1:<port>` in a `BrowserWindow`.
 The server still spawns `gallery-dl.exe` exactly as `src/server/runner.ts` does today.
 
@@ -179,7 +179,8 @@ New folder `electron/` (not under `src/`; it must not be bundled by Next). Add `
 `electron-builder` as dev dependencies. Main process responsibilities:
 
 1. `app.requestSingleInstanceLock()`; a second launch focuses the existing window.
-2. Choose a free port (listen on port 0, read it, close, hand it to the server).
+2. Use port 47821, or a free one if it is taken (listen on port 0, read it, close, hand it to the server). It has to
+   stay the same between launches: `localStorage` (look, theme, library view, player volume) belongs to the origin.
 3. Start the server with Electron's bundled Node (`utilityProcess.fork` or `spawn(process.execPath, ["server.js"])` with `ELECTRON_RUN_AS_NODE=1`), so no separate `node.exe` ships.
    Check the Electron Node version satisfies Next's minimum engine.
 4. Env for the server: `GATHER_HOME=%APPDATA%\gather`, `GATHER_PORT`, `GATHER_MEDIA_ROOT` (from saved choice), `GATHER_GALLERY_DL`, `HOSTNAME=127.0.0.1`.

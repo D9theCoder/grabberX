@@ -23,6 +23,8 @@ const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
 const SERVER_START_ATTEMPTS = 3;
+// The same port every launch: localStorage (look, theme, view choices) belongs to the origin, port included.
+const APP_PORT = 47821;
 // grabberX lives in the tray for days; a check at start alone would miss every release after it.
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 // A downloaded update that had to wait (the user was busy) is looked at again this often.
@@ -251,7 +253,7 @@ function startServerProcess(port) {
 async function startServer() {
   let lastError;
   for (let attempt = 1; attempt <= SERVER_START_ATTEMPTS; attempt += 1) {
-    const port = await lib.findFreePort();
+    const port = await lib.findFreePort(attempt === 1 ? APP_PORT : 0);
     log.line(`starting the server on port ${port} (attempt ${attempt})`);
     const forkedAt = Date.now();
     server = startServerProcess(port);
