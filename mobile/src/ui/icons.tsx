@@ -52,13 +52,13 @@ export function SkipIcon({ direction, seconds, color, size = 24 }: IconProps & {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
-        d={direction === "back" ? "M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7" : "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"}
+        d={direction === "back" ? "M12 5a8 8 0 1 1-5.66 2.34M14.5 2.5 12 5l2.5 2.5" : "M12 5a8 8 0 1 0 5.66 2.34M9.5 2.5 12 5 9.5 7.5"}
         stroke={color}
         strokeWidth={1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <SvgText x={12} y={16} textAnchor="middle" fontSize={8} fontWeight="600" fill={color}>
+      <SvgText x={12} y={16} textAnchor="middle" fontSize={8.5} fontWeight="600" fill={color}>
         {seconds}
       </SvgText>
     </Svg>

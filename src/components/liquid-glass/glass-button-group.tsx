@@ -73,6 +73,8 @@ export type GlassButtonGroupProps = {
   /** `quick`: a label or an icon that changes comes in over 250 ms instead of about 400 (Emil Kowalski's timings). Default: the page's tempo (`setGlassTempo`), else `default`. Set on the outermost group. */
   tempo?: GlassTempo
   className?: string
+  /** `false`: no glass is drawn and the group keeps its CSS look. */
+  glass?: boolean
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
 
 export type GlassButtonGroupItemProps = {
@@ -165,6 +167,7 @@ export function GlassButtonGroup({
   loop,
   tempo,
   className = '',
+  glass = true,
   ...rest
 }: GlassButtonGroupProps) {
   const vertical = orientation === 'vertical'
@@ -194,7 +197,7 @@ export function GlassButtonGroup({
       {...rest}
     >
       {/* The glass layer must be the host's first child. */}
-      {popup ? <GlassPopupAnchor popup={popup} /> : <GlassLayer material={material} tint={tint} optics={vertical ? STACKED : undefined} />}
+      {popup ? <GlassPopupAnchor popup={popup} /> : <GlassLayer material={material} tint={tint} optics={vertical ? STACKED : undefined} disabled={!glass} />}
       <GroupContext.Provider value={{ size, vertical }}>{children}</GroupContext.Provider>
     </Frame>
   )

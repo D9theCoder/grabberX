@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@/lib/post-info";
-import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
+import { GlassButtonGroup } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
 import { updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
@@ -49,12 +51,23 @@ function MutedIcon() {
 
 function SkipIcon({ direction }: { direction: "back" | "forward" }) {
   return (
-    <svg {...SVG_PROPS}>
-      <path d={direction === "back" ? "M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7" : "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"} />
-      <text x="12" y="16" textAnchor="middle" fontSize="8" fontWeight="600" fill="currentColor" stroke="none">
+    <svg {...SVG_PROPS} className="!size-6">
+      <path d={direction === "back" ? "M12 5a8 8 0 1 1-5.66 2.34M14.5 2.5 12 5l2.5 2.5" : "M12 5a8 8 0 1 0 5.66 2.34M9.5 2.5 12 5 9.5 7.5"} />
+      <text x="12" y="16" textAnchor="middle" fontSize="8.5" fontWeight="600" fill="currentColor" stroke="none">
         {SKIP_SECONDS}
       </text>
     </svg>
+  );
+}
+
+// The player draws no glass: the video under it would have to be bent again on every frame.
+const FLAT_BAR = "!border-transparent !bg-white/10 !text-white !shadow-none !backdrop-blur-none [&_button:hover]:bg-white/15";
+
+function cluster(label: string, children: ReactNode) {
+  return (
+    <GlassButtonGroup glass={false} material="clear" size="lg" aria-label={label} className={FLAT_BAR}>
+      {children}
+    </GlassButtonGroup>
   );
 }
 
@@ -168,15 +181,15 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
       <SeekRow video={video} onPointerDone={onPointerDone} />
 
       {glass ? (
-        // Each cluster is its own body of glass, with the sliders between them.
+        // Each cluster is its own pill, with the sliders between them.
         <div className="flex items-center gap-2 pb-1">
-          {glassGroup(true, "Playback", transport)}
+          {cluster("Playback", transport)}
           <span className="flex-1" />
-          {glassGroup(true, "Sound", mute)}
+          {cluster("Sound", mute)}
           {volume}
-          {glassGroup(true, "Speed", speedButton)}
+          {cluster("Speed", speedButton)}
           {speedBar}
-          {fill ? glassGroup(true, "Screen", fill) : null}
+          {fill ? cluster("Screen", fill) : null}
         </div>
       ) : (
         <Toolbar label="Playback">
