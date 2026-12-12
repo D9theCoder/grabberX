@@ -1,17 +1,21 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useIsFocused } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
-import type { ViewInstance } from "react-native";
+import { memo, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { formatCount } from "@/lib/format";
-import { albumCards, sortCards } from "../../../core/library";
+import { tileSize } from "../../../core/grid-geometry";
+import { albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
-import { rememberOpen } from "../../../gallery/use-album-flight";
+import { liftOff } from "../../../gallery/use-album-flight";
+import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
-import { Thumb } from "../../../gallery/thumb";
+import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { TextButton } from "../../../ui/controls";
@@ -26,13 +30,20 @@ import { type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 const cardKey = (card: AlbumCard) => card.folder;
+/** How far a card shrinks under the finger, and the room on each side of its cover. */
+const PRESSED = 0.97;
+const CARD_INSET = 7;
+const LIST_INSET = 9;
+const NONE_MOVING: ReadonlySet<string> = new Set();
 // An album that moves to the front must not take the scroll position with it.
 const STAY_PUT = { disabled: true };
 
 export default function LibraryScreen() {
-  const { listing, prefs, problem, refreshing, refresh } = useLibrary();
+  const { listing, prefs, problem, refreshing, refresh, session, sync } = useLibrary();
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
+  const shape = useShape();
+  const { width } = useWindowDimensions();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
   const onScroll = useTabScroll();
@@ -66,15 +77,60 @@ export default function LibraryScreen() {
       (done) => updatedAllMessage(done.started, done.skipped),
     );
 
-  const open = useCallback(async (card: AlbumCard) => {
-    const rect = card.cover ? await windowRect(covers.current.get(card.folder) ?? null) : null;
-    if (rect) rememberOpen(card.folder, card.cover!.id, rect);
+  const media = useRef({ session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover });
+  media.current = { session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover };
+  const open = useCallback(async (card: AlbumCard, pressed: SharedValue<number>) => {
+    const { session, sync, offline, width, radius } = media.current;
+    const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
+    if (box && card.cover && session) {
+      // The card is still shrunk a little under the finger (PressScale, about its middle): the copy starts where the
+      // cover is drawn now, so it lifts off without a jump.
+      const scale = 1 - (1 - PRESSED) * pressed.value;
+      const middleX = box.left + box.width / 2;
+      const middleY = box.top + box.height / 2;
+      const side = box.width - 2 * CARD_INSET;
+      const rect = {
+        left: middleX + (box.left + CARD_INSET - middleX) * scale,
+        top: middleY + (box.top - middleY) * scale,
+        width: side * scale,
+        height: side * scale,
+      };
+      liftOff({
+        folder: card.folder,
+        fileId: card.cover.id,
+        rect,
+        source: thumbOf(card.cover, session, sync, offline),
+        radius: radius * scale,
+        size: tileSize(width, Math.min(...COLUMN_CHOICES)),
+      });
+    }
     router.push({ pathname: "/account/[name]", params: { name: card.folder } });
   }, []);
+  // A new order moves the cards on screen to their new places, as the PC's useCardFlip does.
+  const geometry = useRef({ header: 0, height: 0, offset: 0, view: 0 });
+  const noteHeight = useCallback((height: number) => {
+    geometry.current.height = height;
+  }, []);
   const renderCard = useCallback(
-    ({ item }: { item: AlbumCard }) => <Card card={item} covers={covers.current} onPress={open} />,
-    [open],
+    ({ item }: { item: AlbumCard }) => <Card card={item} covers={covers.current} onPress={open} onHeight={noteHeight} />,
+    [open, noteHeight],
   );
+  const cardWidth = (width - 2 * LIST_INSET) / 2;
+  const flip = useCardFlip(
+    sorted,
+    () => ({ ...geometry.current, width: cardWidth, inset: LIST_INSET, columns: 2 }),
+    focused,
+  );
+  const moving = flip.reflow?.moving ?? NONE_MOVING;
+  const scrolled = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      geometry.current.offset = event.nativeEvent.contentOffset.y;
+      onScroll(event);
+    },
+    [onScroll],
+  );
+  const copies = useRef(new Map<string, ViewInstance>());
+  const drawMoving = useCallback((card: AlbumCard) => <Card card={card} covers={copies.current} onPress={() => {}} />, []);
 
   return (
     <Screen
@@ -87,34 +143,40 @@ export default function LibraryScreen() {
       }
       floating={<ProblemNotice message={pc.message} />}
     >
-      <FlashList
-        data={sorted}
-        numColumns={2}
-        keyExtractor={cardKey}
-        renderItem={renderCard}
-        maintainVisibleContentPosition={STAY_PUT}
-        onTouchStart={interruptLandings}
-        onScrollBeginDrag={interruptLandings}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        contentContainerStyle={{ paddingHorizontal: 9, paddingBottom: tabSpace + NOTICE_SPACE }}
-        refreshControl={pullToRefresh}
-        ListHeaderComponent={
-          <View style={[styles.titleBlock, { paddingTop: top }]}>
-            <LargeTitle title="Library" subtitle={summary} inset={false} />
-          </View>
-        }
-        ListEmptyComponent={
-          !listing && refreshing ? (
-            <View style={styles.empty}>
-              <ActivityIndicator color={colors.accent} />
-              <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
-            </View>
-          ) : listing && !problem ? (
-            <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
-          ) : null
-        }
-      />
+      <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
+        <CardsMoving value={moving}>
+          <FlashList
+            data={sorted}
+            numColumns={2}
+            keyExtractor={cardKey}
+            renderItem={renderCard}
+            extraData={moving}
+            maintainVisibleContentPosition={STAY_PUT}
+            onTouchStart={interruptLandings}
+            onScrollBeginDrag={interruptLandings}
+            onScroll={scrolled}
+            scrollEventThrottle={16}
+            contentContainerStyle={{ paddingHorizontal: LIST_INSET, paddingBottom: tabSpace + NOTICE_SPACE }}
+            refreshControl={pullToRefresh}
+            ListHeaderComponent={
+              <View style={[styles.titleBlock, { paddingTop: top }]} onLayout={(event) => (geometry.current.header = event.nativeEvent.layout.height)}>
+                <LargeTitle title="Library" subtitle={summary} inset={false} />
+              </View>
+            }
+            ListEmptyComponent={
+              !listing && refreshing ? (
+                <View style={styles.empty}>
+                  <ActivityIndicator color={colors.accent} />
+                  <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
+                </View>
+              ) : listing && !problem ? (
+                <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
+              ) : null
+            }
+          />
+        </CardsMoving>
+        <CardReflow reflow={flip.reflow} width={cardWidth} onDone={flip.done} renderCard={drawMoving} />
+      </View>
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onCheckAll={checkAll} onSettings={openSettings} />
       <OfflineSheet open={offline} onClose={() => setOffline(false)} />
     </Screen>
@@ -125,15 +187,19 @@ const Card = memo(function Card({
   card,
   covers,
   onPress,
+  onHeight,
 }: {
   card: AlbumCard;
-  /** Where each mounted card notes its cover, for the flight to and from the album. */
+  /** Where each mounted card is, unscaled by the press, for the flight to the album. */
   covers: Map<string, ViewInstance>;
-  onPress: (card: AlbumCard) => void;
+  onPress: (card: AlbumCard, pressed: SharedValue<number>) => void;
+  onHeight?: (height: number) => void;
 }) {
   const colors = useColors();
   const shape = useShape();
   const away = useAway(card.cover?.id ?? "");
+  const moving = use(CardsMoving).has(card.folder);
+  const pressed = useSharedValue(0);
   const count = `${formatCount(card.files)} ${card.files === 1 ? "file" : "files"}`;
   const cover = useCallback(
     (view: ViewInstance | null) => {
@@ -147,26 +213,36 @@ const Card = memo(function Card({
     [covers, card.folder],
   );
   return (
-    <PressScale accessibilityRole="button" accessibilityLabel={`${card.folder}, ${count}`} onPress={() => onPress(card)} style={styles.card}>
-      <View ref={cover} collapsable={false} style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>
-        {card.cover ? <Thumb file={card.cover} /> : null}
-      </View>
-      <Text numberOfLines={1} style={[type.label, styles.name, { color: colors.ink }]}>
-        {card.folder}
-      </Text>
-      <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-        {count}
-      </Text>
-    </PressScale>
+    <View ref={cover} collapsable={false} style={moving && styles.away} onLayout={onHeight && ((event) => onHeight(event.nativeEvent.layout.height))}>
+      <PressScale
+        to={PRESSED}
+        progress={pressed}
+        accessibilityRole="button"
+        accessibilityLabel={`${card.folder}, ${count}`}
+        onPress={() => onPress(card, pressed)}
+        style={styles.card}
+      >
+        <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>
+          {card.cover ? <Thumb file={card.cover} /> : null}
+        </View>
+        <Text numberOfLines={1} style={[type.label, styles.name, { color: colors.ink }]}>
+          {card.folder}
+        </Text>
+        <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+          {count}
+        </Text>
+      </PressScale>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
   numbers: { fontVariant: ["tabular-nums"] },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
-  card: { paddingHorizontal: 7, paddingBottom: 20 },
+  card: { paddingHorizontal: CARD_INSET, paddingBottom: 20 },
   away: { opacity: 0 },
   cover: { width: "100%", aspectRatio: 1, overflow: "hidden" },
   name: { marginTop: 8 },

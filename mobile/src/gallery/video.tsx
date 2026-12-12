@@ -9,7 +9,9 @@ import Animated, { Keyframe } from "react-native-reanimated";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import { formatDuration } from "@/lib/post-info";
 import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, SkipIcon, VolumeIcon } from "../ui/icons";
+import { useLook } from "../ui/look";
 import { PressScale } from "../ui/motion";
+import { Slider as GlassSlider } from "../ui/slider";
 import { Text } from "../ui/text";
 import { ON_STAGE, TOUCH, type } from "../ui/theme";
 
@@ -65,6 +67,7 @@ export function VideoControls({
     bufferedPosition: 0,
   });
   const { status } = useEvent(player, "statusChange", { status: player.status });
+  const glass = useLook().glass;
   const [speeds, setSpeeds] = useState(false);
   const total = player.duration > 0 ? player.duration : (duration ?? 0);
   const fraction = total > 0 ? Math.min(1, time.currentTime / total) : 0;
@@ -87,7 +90,13 @@ export function VideoControls({
     <View style={styles.controls}>
       <View style={styles.seek}>
         <Text style={[styles.time, styles.right]}>{now}</Text>
-        <Slider label="Seek" value={fraction} onChange={seek} />
+        {glass ? (
+          <View style={styles.track}>
+            <GlassSlider stage label="Seek" value={fraction} max={1} step={0} onChange={(to) => seek(to, false)} onDone={(to) => seek(to, true)} />
+          </View>
+        ) : (
+          <Slider label="Seek" value={fraction} onChange={seek} />
+        )}
         <Text style={[styles.time, styles.faint]}>{length}</Text>
       </View>
       <View style={styles.buttons}>

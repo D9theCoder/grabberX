@@ -33,6 +33,16 @@ class GrabberxGlassModule : Module() {
       Prop("pressed") { view: GlassSurfaceView, value: Boolean? -> view.held = value ?: false }
       Prop("touchX") { view: GlassSurfaceView, value: Float? -> view.touchX = value ?: 0f }
       Prop("touchY") { view: GlassSurfaceView, value: Float? -> view.touchY = value ?: 0f }
+      Prop("glows") { view: GlassSurfaceView, value: Boolean? -> view.glows = value ?: false }
+      Prop("leans") { view: GlassSurfaceView, value: Boolean? -> view.leans = value ?: false }
+      Prop("lens") { view: GlassSurfaceView, value: Boolean? -> view.material.lens = value ?: false }
+      Prop("flash") { view: GlassSurfaceView, value: Int? -> view.flash = value ?: 0 }
+      Prop("drop") { view: GlassSurfaceView, value: Float? -> view.drop = value ?: 0f }
+      Prop("dropSize") { view: GlassSurfaceView, value: Float? -> view.dropSize = value ?: 0f }
+      Prop("bodyInset") { view: GlassSurfaceView, value: Float? -> view.material.bodyInset = value ?: 0f }
+      Prop("still") { view: GlassSurfaceView, value: Boolean? -> view.still = value ?: false }
+      Prop("group") { view: GlassSurfaceView, value: String? -> view.group = value }
+      Prop("merge") { view: GlassSurfaceView, value: Boolean? -> view.merge = value ?: true }
 
       OnViewDidUpdateProps { view: GlassSurfaceView -> view.commit() }
     }

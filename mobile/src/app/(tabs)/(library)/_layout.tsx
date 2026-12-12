@@ -1,6 +1,7 @@
 import { Stack } from "expo-router/js-stack";
 import { useMemo } from "react";
-import { appleStack } from "../../../ui/apple-stack";
+import { opensWithFlight } from "../../../gallery/use-album-flight";
+import { appleStack, FADE_MOTION } from "../../../ui/apple-stack";
 import { useColors } from "../../../ui/theme";
 
 export const unstable_settings = { initialRouteName: "index" };
@@ -11,7 +12,14 @@ export default function LibraryStack() {
   return (
     <Stack screenOptions={options}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="account/[name]" />
+      {/* An album a cover flies into fades in from its first frame; useAlbumFlight hands it to the slide once it is there. */}
+      <Stack.Screen
+        name="account/[name]"
+        options={({ route }: { route: { params?: object } }) => {
+          const name = (route.params as { name?: string } | undefined)?.name;
+          return name && opensWithFlight(name) ? FADE_MOTION : {};
+        }}
+      />
       <Stack.Screen name="settings" />
     </Stack>
   );

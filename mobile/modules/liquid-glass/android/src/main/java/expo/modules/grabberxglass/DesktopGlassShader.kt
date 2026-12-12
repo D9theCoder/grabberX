@@ -7,8 +7,9 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 
 /**
- * The optics of the PC's glass (FRAGMENT in src/components/liquid-glass/engine.ts), for one rounded box. Left out:
- * droplets and melting, the rim's mirror of its neighbours, and the mip-level softening, which AGSL has no mips for.
+ * The optics of the PC's glass (FRAGMENT in src/components/liquid-glass/engine.ts), for one rounded box with an
+ * optional droplet and up to two neighbours melted in. Left out: the rim's mirror of its neighbours, and the mip-level
+ * softening, which AGSL has no mips for.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class DesktopGlassShader {
@@ -52,6 +53,16 @@ internal class DesktopGlassShader {
       setFloatUniform("uLight", lens.lightX, lens.lightY, lens.lightRadius, lens.light)
       setFloatUniform("uLine", Color.red(lens.lineColor) / 255f, Color.green(lens.lineColor) / 255f, Color.blue(lens.lineColor) / 255f, lens.lineAlpha)
       setFloatUniform("uLineWidth", lens.lineWidth)
+      setFloatUniform("uBodyX", lens.bodyX)
+      setFloatUniform("uGlow", lens.glowX, lens.glowY, lens.glowReach, lens.glow)
+      setFloatUniform("uLean", lens.leanX, lens.leanY, lens.leanMix)
+      setFloatUniform("uDrop", lens.dropX, lens.dropR, lens.dropK)
+      val n = lens.near
+      setFloatUniform("uNear0", n[0], n[1], n[2], n[3])
+      setFloatUniform("uNear1", n[5], n[6], n[7], n[8])
+      setFloatUniform("uNearR", n[4], n[9])
+      setFloatUniform("uNearCount", lens.nearCount.toFloat())
+      setFloatUniform("uMelt", lens.melt)
     }
     // The effect keeps its own copy of the uniforms, so it is made again whenever they change.
     return RenderEffect.createRuntimeShaderEffect(shader, "content")
@@ -94,6 +105,15 @@ uniform float uShadowOffset;
 uniform float4 uLight;
 uniform float4 uLine;
 uniform float uLineWidth;
+uniform float uBodyX;
+uniform float4 uGlow;
+uniform float3 uLean;
+uniform float3 uDrop;
+uniform float4 uNear0;
+uniform float4 uNear1;
+uniform float2 uNearR;
+uniform float uNearCount;
+uniform float uMelt;
 
 // What lies behind, at a point in design units from the middle of the glass.
 float3 backdrop(float2 p) {
@@ -111,13 +131,44 @@ float roundRect(float2 p, float2 b, float r) {
   float2 q = abs(p) - b + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
+// The smooth union of two distance fields (engine.ts melt).
+float melt(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
+  return mix(a, b, h) - k * h * (1.0 - h);
+}
+// This glass alone: the body, and a droplet pinching off its end.
+float own(float2 p) {
+  float body = roundRect(p - float2(uBodyX, 0.0), uHalf, uRadius);
+  if (uDrop.y > 0.0) {
+    body = melt(length(p - float2(uDrop.x, 0.0)) - uDrop.y, body, max(uDrop.z, 1e-3));
+  }
+  return body;
+}
+float near0(float2 p) {
+  return roundRect(p - uNear0.xy, uNear0.zw, uNearR.x);
+}
+float near1(float2 p) {
+  return roundRect(p - uNear1.xy, uNear1.zw, uNearR.y);
+}
+// With its neighbours melted in (COHESION): the bridge between two buttons is one surface.
 float shape(float2 p) {
-  return roundRect(p, uHalf, uRadius);
+  float s = own(p);
+  if (uNearCount > 0.5) s = melt(s, near0(p), uMelt);
+  if (uNearCount > 1.5) s = melt(s, near1(p), uMelt);
+  return s;
+}
+// Positive on this glass's side of the line where it and a neighbour are as near: each draws its half of a bridge.
+float side(float2 p) {
+  float o = own(p);
+  float m = 1e6;
+  if (uNearCount > 0.5) m = min(m, near0(p) - o);
+  if (uNearCount > 1.5) m = min(m, near1(p) - o);
+  return m;
 }
 // The same box with corners at least as round as the bend is deep: on square corners the bend's direction would
 // break along the diagonals.
 float field(float2 p) {
-  return roundRect(p, uHalf, uFieldRadius);
+  return roundRect(p - float2(uBodyX, 0.0), uHalf, uFieldRadius);
 }
 // The reference darkens linear colour; on sRGB values the same factor is k^(1/2.2).
 float dim1(float k) {
@@ -135,9 +186,10 @@ half4 main(float2 fragCoord) {
   float2 local = (fragCoord - uCenter) / uUnit;
   float dist = shape(local);
   float ny = local.y / uHalf.y;
-  float nx = local.x / uHalf.x;
+  float nx = (local.x - uBodyX) / uHalf.x;
   float aa = 0.75 / uUnit;
-  float mask = 1.0 - smoothstep(-aa, aa, dist);
+  float ownSide = uNearCount > 0.5 ? smoothstep(-aa, aa, side(local)) : 1.0;
+  float mask = (1.0 - smoothstep(-aa, aa, dist)) * ownSide;
 
   // Drop shadow: tight + ambient, kept near the glass, faded before the layer's edge.
   float shadowAlpha = 0.0;
@@ -148,7 +200,7 @@ half4 main(float2 fragCoord) {
     float far = 1.0 - smoothstep(-10.0, uShadowSoft * 1.5, shape(local - float2(0.0, uShadowOffset * 1.6)));
     float border = min(min(fragCoord.x, fragCoord.y), min(uSize.x - fragCoord.x, uSize.y - fragCoord.y));
     float sh = clamp((near + far) * uShadow * vFade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, border);
-    shadowAlpha = 1.0 - dim1(1.0 - sh);
+    shadowAlpha = (1.0 - dim1(1.0 - sh)) * ownSide;
   }
   float4 outsideCol = float4(0.0, 0.0, 0.0, shadowAlpha);
   if (mask <= 0.0) {
@@ -169,7 +221,8 @@ half4 main(float2 fragCoord) {
     // Radial: towards the middle, strongest at the rim.
     float ratio = clamp(1.0 - abs(dist) / (min(uHalf.x, uHalf.y) * uEdgeBand / 0.35), 0.0, 1.0);
     float k = pow(ratio, uBendCurve) * (1.0 - smoothstep(-0.5 * uCssPx, 1.5 * uCssPx, dist));
-    float2 bend = -local / max(length(local), 1e-4) * k * uRadial;
+    float2 c = local - float2(uBodyX, 0.0);
+    float2 bend = -c / max(length(c), 1e-4) * k * uRadial;
     glass = bent(local, bend, uDisp * 0.35);
   } else if (uMode > 0.5) {
     // Bezel: straight in from the rim, as light bends through a rounded bezel.
@@ -232,14 +285,31 @@ half4 main(float2 fragCoord) {
   float ring = exp(-hx * hx);
   glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * uInner * 1.5);
 
-  // Rim light + fresnel, under a studio light; the far side takes the light that bounces back.
+  // Rim light + fresnel, under a studio light; the far side takes the light that bounces back. While a finger is
+  // down it leans towards it (CURSOR_LIGHT).
   float fresnel = pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0);
   float rimW = max(1.1 / uUnit, 1.0);
   float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
   float fall = exp(-(local.y / 30.0) * (local.y / 30.0));
   float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
-  float3 rimCol = mix(float3(1.0), float3(0.6), left * 0.85);
-  glass += rimCol * (rimLine * studio * uRim + fresnel * right * uFresnel * step(0.001, uRim));
+  float lightCos = dot(dir, uLean.xy);
+  float facing = clamp(lightCos, 0.0, 1.0);
+  float away = clamp(-lightCos, 0.0, 1.0);
+  float aimed = facing * facing * 0.9 + away * away * 0.55;
+  float lean = uLean.z * 0.4;
+  float rimDir = mix(studio, aimed, lean);
+  float front = mix(right, facing, lean);
+  float back = mix(left, away, lean);
+  float3 rimCol = mix(float3(1.0), float3(0.6), back * 0.85);
+  glass += rimCol * (rimLine * rimDir * uRim + fresnel * front * uFresnel * step(0.001, uRim));
+
+  // The flash of a press (GLOW): light let in at one point, lifting the glass's own luminance as L^(1/(1+glow)).
+  if (uGlow.w > 0.0) {
+    float2 gd = (local - uGlow.xy) / max(uGlow.z, 1.0);
+    float g = uGlow.w * exp(-dot(gd, gd));
+    float lum = max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+    glass *= pow(lum, 1.0 / (1.0 + g)) / lum;
+  }
 
   // The light of a press: white, strongest under the finger.
   if (uLight.w > 0.0) {

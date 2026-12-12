@@ -32,6 +32,23 @@ export type GlassSurfaceProps = ViewProps & {
   pressed?: boolean;
   touchX?: number;
   touchY?: number;
+  /** Flashes where it is pressed (GLOW), and stacks up to three presses' worth on quick taps. */
+  glows?: boolean;
+  /** The rim light leans towards the finger while it is down (CURSOR_LIGHT). */
+  leans?: boolean;
+  /** A white pill at rest that turns to clear glass while `pressed` (the PC's switch knob and slider thumb). */
+  lens?: boolean;
+  /** Each change lights it once, briefly, from its middle (GLOW_BRIEF). Starts at 0. */
+  flash?: number;
+  /** A droplet that pinches off the trailing end (1) or melts back in (0), `dropSize` dp across; the body leaves `bodyInset` dp for it. */
+  drop?: number;
+  dropSize?: number;
+  bodyInset?: number;
+  /** Reduced motion: no spring moves. */
+  still?: boolean;
+  /** Glass of one group melts into its neighbours when they come close (COHESION), while `merge` is on. */
+  group?: string;
+  merge?: boolean;
 };
 
 // Absent anywhere but in the Android build, where the views are plain ones.

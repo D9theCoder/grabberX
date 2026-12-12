@@ -2,8 +2,14 @@ import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import type { KeyboardTypeOptions, ViewInstance } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { titleCase } from "../core/look";
 import { rememberAnchor } from "./anchor";
+import { Backdrop, Glass, useRealGlass } from "./glass";
+import { useSlidingLens } from "./glass-lens";
+import type { Spot } from "./glass-lens";
+import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon } from "./icons";
 import { useLook } from "./look";
 import { Menu } from "./overlays";
@@ -124,6 +130,15 @@ export function SwitchRow({
   ...text
 }: RowText & { value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   const colors = useColors();
+  const { glass } = useLook();
+  const real = useRealGlass();
+  if (glass && real) {
+    return (
+      <Row {...text}>
+        <GlassSwitch label={text.label} value={value} disabled={disabled} onChange={onChange} />
+      </Row>
+    );
+  }
   return (
     <Row {...text}>
       <Switch
@@ -206,6 +221,9 @@ export function Segmented<T extends string>({
 }) {
   const colors = useColors();
   const shape = useShape();
+  const { glass } = useLook();
+  const real = useRealGlass();
+  if (glass && real) return <GlassSegmented label={label} value={value} options={options} onChange={onChange} />;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
       {options.map((option) => {
@@ -227,6 +245,95 @@ export function Segmented<T extends string>({
         );
       })}
     </View>
+  );
+}
+
+/** Liquid Glass: the options under a sliding lens (the PC's GlassTabs) that a finger can also drag along them. */
+function GlassSegmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+  onChange: (value: T) => void;
+}) {
+  const colors = useColors();
+  const shape = useShape();
+  const [spots, setSpots] = useState<Spot[]>([]);
+  const index = Math.max(0, options.findIndex((option) => option.value === value));
+  const lens = useSlidingLens({
+    spots: spots.length === options.length ? spots : [],
+    index,
+    onPick: (at) => {
+      const option = options[at];
+      if (option && !option.disabled) onChange(option.value);
+    },
+  });
+  const measured = spots.length === options.length && spots.every(Boolean);
+  const words = (shown: boolean) =>
+    options.map((option) => (
+      <View key={option.value} style={[styles.segment, styles.word]}>
+        <Text numberOfLines={1} style={[type.label, { color: option.disabled ? colors.ink3 : colors.ink, opacity: shown ? 1 : 0 }]}>
+          {option.label}
+        </Text>
+      </View>
+    ));
+  return (
+    <GestureDetector gesture={lens.drag}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { borderRadius: shape.segment }]}>
+        <Backdrop active style={[StyleSheet.absoluteFill, styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
+          {words(true)}
+        </Backdrop>
+        {measured ? (
+          <Animated.View style={[styles.lens, lens.lensStyle]} pointerEvents="none">
+            <Glass lens radius={shape.segment - 2} {...lens.glass} style={StyleSheet.absoluteFill} />
+          </Animated.View>
+        ) : null}
+        {measured ? (
+          <Animated.View
+            style={[styles.lens, styles.front, lens.frontStyle]}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
+              {(options[lens.resting] ?? options[index])?.label}
+            </Text>
+          </Animated.View>
+        ) : null}
+        {options.map((option, at) => {
+          const on = option.value === value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityLabel={option.label}
+              accessibilityState={{ checked: on, disabled: option.disabled }}
+              disabled={option.disabled}
+              onPress={() => onChange(option.value)}
+              onLayout={(event) => {
+                const { x, width } = event.nativeEvent.layout;
+                setSpots((current) => {
+                  const next = [...current];
+                  next.length = options.length;
+                  if (next[at]?.x === x && next[at]?.width === width) return current;
+                  next[at] = { x, width };
+                  return next;
+                });
+              }}
+              style={[styles.segment, { borderRadius: shape.segment - 2 }]}
+            >
+              <Text numberOfLines={1} style={[type.label, { opacity: 0 }]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -339,6 +446,9 @@ const styles = StyleSheet.create({
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
   segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  word: { flexGrow: 0 },
+  lens: { position: "absolute", left: 0, top: 2, bottom: 2 },
+  front: { alignItems: "center", justifyContent: "center" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },

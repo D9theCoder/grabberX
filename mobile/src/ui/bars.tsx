@@ -6,7 +6,7 @@ import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLibrary } from "../state/library-context";
 import { Notice } from "./controls";
-import { Glass } from "./glass";
+import { Glass, GlassRow } from "./glass";
 import { useLook } from "./look";
 import { EASE_OUT } from "./motion";
 import { rememberAnchor } from "./anchor";
@@ -56,17 +56,19 @@ export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; 
     const apart = actions.filter((action) => action.label === "Delete");
     const together = actions.filter((action) => action.label !== "Delete");
     return (
-      <View accessibilityRole="toolbar" style={actionBarStyles.groups} pointerEvents="box-none">
-        {[together, apart].map((group, index) =>
-          group.length > 0 ? (
-            <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, index === 1 && actionBarStyles.end]}>
-              {group.map((action) => (
-                <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
-              ))}
-            </Glass>
-          ) : null,
-        )}
-      </View>
+      <GlassRow>
+        <View accessibilityRole="toolbar" style={actionBarStyles.groups} pointerEvents="box-none">
+          {[together, apart].map((group, index) =>
+            group.length > 0 ? (
+              <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, index === 1 && actionBarStyles.end]}>
+                {group.map((action) => (
+                  <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
+                ))}
+              </Glass>
+            ) : null,
+          )}
+        </View>
+      </GlassRow>
     );
   }
   return (

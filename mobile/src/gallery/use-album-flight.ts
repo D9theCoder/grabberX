@@ -1,49 +1,108 @@
+import type { ImageSource } from "expo-image";
 import type { Rect } from "@/lib/motion-core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { APPLE_MOTION, FADE_MOTION } from "../ui/apple-stack";
+import { APPLE_MOTION } from "../ui/apple-stack";
 import type { StackNavigation } from "../ui/apple-stack";
 import type { AccountView } from "../core/library";
-import { useLibrary } from "../state/library-context";
-import { fly, holdAway, interruptLandings, whileLanding } from "../ui/flight";
-import type { Flight } from "../ui/flight";
-import { useShape } from "../ui/theme";
-import { thumbOf } from "./thumb";
+import { holdAway, interruptLandings, pin, whileLanding } from "../ui/flight";
+import type { PinnedFlight } from "../ui/flight";
 import type { useGrid } from "./use-grid";
 
 /**
  * An album opens out of its card: the cover picture travels into its tile while the album fades in around it. Going
- * back is the stack's slide, which a finger can drive, so no picture flies on the way out. One screen leaves a note for
- * the other here.
+ * back is the stack's slide, which a finger can drive, so no picture flies on the way out.
+ *
+ * As the PC's `flyPictures` does, the copy is made at the tap, exactly over the cover, and the cover is taken away
+ * only once the copy covers it. The copy waits there while the album lays out, then flies; the tile shows again under
+ * it, and the copy goes a couple of frames later, once the tile has been drawn. No frame shows a hole or a double.
  */
 
 const FRESH_MS = 2000;
+/** Frames the copy waits for before taking the cover's place, and before leaving the tile's. */
+const SETTLE_FRAMES = 2;
 
 export interface Handoff {
   folder: string;
   /** The file the cover shows, which is also a tile of the album. */
   fileId: string;
-  /** Where the picture is now, in the window. */
-  rect: Rect;
+  flight: PinnedFlight;
+  /** Gives the cover (and the tile, which shares its key) back. Safe to call more than once. */
+  release: () => void;
   at: number;
 }
 
 let opening: Handoff | null = null;
+// Albums that open around a flying cover: the stack fades them in from their first frame, then slides as usual.
+const fading = new Map<string, number>();
 
-const fresh = (handoff: Handoff | null) => (handoff && Date.now() - handoff.at <= FRESH_MS ? handoff : null);
-
-export function rememberOpen(folder: string, fileId: string, rect: Rect) {
-  opening = { folder, fileId, rect, at: Date.now() };
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+async function frames(count: number) {
+  for (let frame = 0; frame < count; frame++) await nextFrame();
+}
+/** Whether the album about to open is one a cover flies into, so the stack fades it in from its first frame. */
+export function opensWithFlight(folder: string): boolean {
+  const at = fading.get(folder);
+  return at !== undefined && Date.now() - at <= FRESH_MS;
 }
 
-/** Whether a cover is about to fly into this album, without taking the note. */
-function peekOpen(folder: string): boolean {
-  return fresh(opening)?.folder === folder;
+/** The fade is for the way in only: from here on the album slides, and its swipe back works as on every screen. */
+function settleMotion(folder: string) {
+  fading.delete(folder);
 }
 
-export function takeOpen(folder: string): Handoff | null {
-  const found = fresh(opening);
+function abandon(note: Handoff) {
+  if (opening === note) opening = null;
+  settleMotion(note.folder);
+  note.flight.end(true);
+  note.release();
+}
+
+/**
+ * The Library's half, at the tap: a copy of the cover is laid exactly over it (`rect`, where it is drawn now, in the
+ * window), and the cover is hidden under it a couple of frames later. Nothing else flies until the album says where.
+ */
+export function liftOff({
+  folder,
+  fileId,
+  rect,
+  source,
+  radius,
+  size,
+}: {
+  folder: string;
+  fileId: string;
+  rect: Rect;
+  source: ImageSource;
+  radius: number;
+  /** The largest the picture may be on either end, so the copy is laid out at that size and only ever shrinks. */
+  size: number;
+}): void {
+  if (opening) abandon(opening);
+  const flight = pin({ source, placeholder: source, from: rect, radiusFrom: radius, size: Math.max(size, rect.width, rect.height) });
+  let hold: (() => void) | null = null;
+  let released = false;
+  const release = () => {
+    released = true;
+    hold?.();
+    hold = null;
+  };
+  const note: Handoff = { folder, fileId, flight, release, at: Date.now() };
+  opening = note;
+  fading.set(folder, note.at);
+  void frames(SETTLE_FRAMES).then(() => {
+    if (!released) hold = holdAway(fileId);
+  });
+  // An album that never claimed it (it did not open) gives the cover back.
+  setTimeout(() => {
+    if (opening === note) abandon(note);
+  }, FRESH_MS);
+}
+
+function takeOpen(folder: string): Handoff | null {
+  const found = opening;
+  if (!found || found.folder !== folder || Date.now() - found.at > FRESH_MS) return null;
   opening = null;
-  return found?.folder === folder ? found : null;
+  return found;
 }
 
 const FIND_FRAMES = 12;
@@ -55,18 +114,16 @@ const FIND_FRAMES = 12;
  * Returns whether the screen is in place and the stack's own slide, and with it the swipe back, is in charge.
  */
 export function useAlbumFlight(folder: string, view: AccountView | null, grid: ReturnType<typeof useGrid>, navigation: StackNavigation): boolean {
-  const { session, sync, problem } = useLibrary();
-  const shape = useShape();
   const from = useRef<Handoff | null | undefined>(undefined);
-  const [flying] = useState(() => peekOpen(folder));
+  const [flying] = useState(() => opensWithFlight(folder));
   const [settled, setSettled] = useState(!flying);
 
-  // The fade only lasts for the way in: a slide with a finger on it takes over once the album is there.
+  // The stack has faded this album in since its first frame (see the Library's stack); once it is there, it slides.
   useLayoutEffect(() => {
     if (!flying) return;
-    navigation.setOptions(FADE_MOTION);
     return navigation.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
+      settleMotion(folder);
       navigation.setOptions(APPLE_MOTION);
       setSettled(true);
     });
@@ -76,36 +133,44 @@ export function useAlbumFlight(folder: string, view: AccountView | null, grid: R
     // Read once: the note is gone after the first look.
     if (from.current === undefined) from.current = takeOpen(folder);
     const start = from.current;
-    const file = start ? view?.source.get(start.fileId) : undefined;
-    if (!start || !file || !session) return;
-    const release = holdAway(start.fileId);
-    let flight: Flight | null = null;
+    if (!start) return;
+    const file = view?.source.get(start.fileId);
+    if (!file) {
+      abandon(start);
+      return;
+    }
     let cancelled = false;
     const abort = () => {
+      if (cancelled) return;
       cancelled = true;
-      flight?.cancel();
-      release();
+      start.flight.cancel();
+      start.release();
     };
     // A touch on the grid may move the tile the cover is heading for.
     const stop = whileLanding(abort);
     void (async () => {
       try {
         let found = null;
-        // The grid needs a few frames to lay out before its tiles can be found.
+        // The grid needs a few frames to lay out before its tiles can be found; until then the copy waits in place.
         for (let frame = 0; frame < FIND_FRAMES && !found && !cancelled; frame++) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+          await nextFrame();
           if (!cancelled && grid.scroll.current.header > 0) found = await grid.hero.find(start.fileId, false);
         }
-        if (cancelled || !found) return;
-        const source = thumbOf(file, session, sync, problem?.kind === "unreachable");
-        flight = fly({ source, from: start.rect, to: found.rect, radiusFrom: shape.cover });
-        await flight.landed;
         if (cancelled) return;
-        release();
-        flight.end(false);
+        if (!found) {
+          start.flight.end(true);
+          start.release();
+          return;
+        }
+        start.flight.go(found.rect, 0);
+        await start.flight.landed;
+        if (cancelled) return;
+        // The tile comes back under the copy, and the copy leaves once the tile has been drawn.
+        start.release();
+        await frames(SETTLE_FRAMES);
+        if (!cancelled) start.flight.end(false);
       } finally {
         stop();
-        release();
       }
     })();
     return () => {

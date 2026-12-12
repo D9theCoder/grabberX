@@ -2,7 +2,7 @@ import { Children, cloneElement, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { InToolbar, TextButton } from "./controls";
-import { Glass } from "./glass";
+import { Glass, GlassRow } from "./glass";
 import { BackIcon, CloseIcon } from "./icons";
 import { useLook } from "./look";
 import { bars, space, TOUCH, type, useColors } from "./theme";
@@ -23,21 +23,23 @@ export function Header({
   const { glass } = useLook();
   if (glass) {
     return (
-      <View style={styles.floating} pointerEvents="box-none">
-        {back ? (
-          <Capsule>
-            <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} />} onPress={back.onPress} />
-          </Capsule>
-        ) : (
-          <View />
-        )}
-        {middle ? (
-          <View style={styles.middle} pointerEvents="none">
-            {middle}
-          </View>
-        ) : null}
-        <ToolbarGroups>{children}</ToolbarGroups>
-      </View>
+      <GlassRow>
+        <View style={styles.floating} pointerEvents="box-none">
+          {back ? (
+            <Capsule>
+              <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} />} onPress={back.onPress} />
+            </Capsule>
+          ) : (
+            <View />
+          )}
+          {middle ? (
+            <View style={styles.middle} pointerEvents="none">
+              {middle}
+            </View>
+          ) : null}
+          <ToolbarGroups>{children}</ToolbarGroups>
+        </View>
+      </GlassRow>
     );
   }
   return (
@@ -54,23 +56,25 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
   const { glass } = useLook();
   if (glass) {
     return (
-      <View style={styles.floating} pointerEvents="box-none">
-        <View style={styles.side}>
-          <Capsule>
-            <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} />} onPress={onCancel} />
-          </Capsule>
+      <GlassRow>
+        <View style={styles.floating} pointerEvents="box-none">
+          <View style={styles.side}>
+            <Capsule>
+              <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} />} onPress={onCancel} />
+            </Capsule>
+          </View>
+          <Glass radius={TOUCH / 2} style={styles.count}>
+            <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.label, styles.countText, { color: colors.ink }]}>
+              {title}
+            </Text>
+          </Glass>
+          <View style={[styles.side, styles.sideEnd]}>
+            <Capsule>
+              <TextButton label="Select all" onPress={onSelectAll} />
+            </Capsule>
+          </View>
         </View>
-        <Glass radius={TOUCH / 2} style={styles.count}>
-          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.label, styles.countText, { color: colors.ink }]}>
-            {title}
-          </Text>
-        </Glass>
-        <View style={[styles.side, styles.sideEnd]}>
-          <Capsule>
-            <TextButton label="Select all" onPress={onSelectAll} />
-          </Capsule>
-        </View>
-      </View>
+      </GlassRow>
     );
   }
   return (

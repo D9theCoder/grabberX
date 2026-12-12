@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { TextButton } from "./controls";
-import { Backdrop, Glass } from "./glass";
+import { Backdrop, Glass, GlassRow } from "./glass";
 import { Group, Row, Segmented, StackedRow, SwitchRow } from "./group";
 import { SaveIcon, SearchIcon, StarIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
@@ -32,6 +32,7 @@ const SLIDERS = [
 const SWITCHES = [
   { key: "pointerLight", label: "Light follows touch" },
   { key: "stretch", label: "Buttons stretch when pressed" },
+  { key: "merge", label: "Buttons that touch melt together" },
   { key: "shrinkTabs", label: "Shrink the tab bar on scroll" },
 ] as const;
 
@@ -122,16 +123,18 @@ function Preview() {
           <Text style={styles.word}>grabberX</Text>
         </View>
       </Backdrop>
-      <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.buttons}>
-        {[SearchIcon, StarIcon, SaveIcon].map((Icon, index) => (
-          <View key={index} style={styles.button}>
-            <Icon color={colors.ink} />
-          </View>
-        ))}
-      </Glass>
-      <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.pill}>
-        <Text style={[type.label, { color: colors.ink }]}>Preview</Text>
-      </Glass>
+      <GlassRow>
+        <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.buttons}>
+          {[SearchIcon, StarIcon, SaveIcon].map((Icon, index) => (
+            <View key={index} style={styles.button}>
+              <Icon color={colors.ink} />
+            </View>
+          ))}
+        </Glass>
+        <Glass control radius={PREVIEW_HEIGHT / 2} style={styles.pill}>
+          <Text style={[type.label, { color: colors.ink }]}>Preview</Text>
+        </Glass>
+      </GlassRow>
     </View>
   );
 }
@@ -181,7 +184,8 @@ function Swatches({
 const PREVIEW_HEIGHT = TOUCH + 8;
 
 const styles = StyleSheet.create({
-  preview: { height: 128, overflow: "hidden", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16 },
+  // Close enough that pulling one button towards the other melts them together.
+  preview: { height: 128, overflow: "hidden", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   stripes: { flex: 1, flexDirection: "row" },
   stripe: { flex: 1 },
   middle: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },

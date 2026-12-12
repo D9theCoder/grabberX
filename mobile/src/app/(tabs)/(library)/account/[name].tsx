@@ -16,7 +16,7 @@ import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
-import { GridMorph } from "../../../../gallery/grid-morph";
+import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { AccountMenu } from "../../../../gallery/menus";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
@@ -408,6 +408,17 @@ export default function AccountScreen() {
               <GridMorph
                 morph={grid.morph}
                 renderMonth={renderMonth}
+                header={
+                  <View style={{ paddingTop: top }}>
+                    <LargeTitle title={name} subtitle={subtitle} />
+                  </View>
+                }
+              />
+            ) : grid.reflow ? (
+              <GridReflow
+                reflow={grid.reflow}
+                renderMonth={renderMonth}
+                onDone={grid.endReflow}
                 header={
                   <View style={{ paddingTop: top }}>
                     <LargeTitle title={name} subtitle={subtitle} />

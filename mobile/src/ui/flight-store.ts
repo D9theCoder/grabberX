@@ -23,6 +23,8 @@ export interface Flying extends FlightSpec {
   id: number;
   ending: boolean;
   landed: () => void;
+  /** Set for a picture that waits where it is (`pin`) until it is told where to go; then `to` is filled in. */
+  pinned?: { size: number; to: Rect | null };
 }
 
 export interface Flight {
@@ -32,6 +34,59 @@ export interface Flight {
   end: (fade?: boolean) => void;
   /** Takes the copy away at once, wherever it is. */
   cancel: () => void;
+}
+
+export interface PinnedFlight extends Flight {
+  /** Sends the waiting picture on its way. `landed` resolves when it arrives. */
+  go: (to: Rect, radiusTo?: number) => void;
+}
+
+/**
+ * A copy of a picture that stays exactly over it until `go` says where it is going, as the PC's `flyPictures` holds
+ * its copy at `from` while the destination is laid out. It is laid out once, `size` square (at least as large as
+ * either end, so it is only ever scaled down), and only transforms change after that: both ends are squares.
+ */
+export function pin(spec: Omit<FlightSpec, "to"> & { size: number }): PinnedFlight {
+  const id = ++ids;
+  let landed: () => void = () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = new Promise<void>((resolve) => {
+    landed = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  const { size, ...rest } = spec;
+  publish([...flights, { ...rest, to: rest.from, id, ending: false, landed, pinned: { size, to: null } }]);
+  return {
+    landed: done,
+    go: (to, radiusTo) => {
+      // A flight whose screen went away must not leave its caller waiting.
+      timer = setTimeout(landed, 1500);
+      publish(flights.map((flight) => (flight.id === id ? { ...flight, to, radiusTo: radiusTo ?? flight.radiusTo, pinned: { size, to } } : flight)));
+    },
+    end: (fade = true) => {
+      if (!fade) removeFlight(id);
+      else publish(flights.map((flight) => (flight.id === id ? { ...flight, ending: true } : flight)));
+    },
+    cancel: () => {
+      removeFlight(id);
+      landed();
+    },
+  };
+}
+
+/** Where a pinned copy is at `progress`: a square box laid out `size` across around the middle of `from`. */
+export function pinnedFrame(from: Rect, to: Rect, size: number, progress: number) {
+  "worklet";
+  const width = Math.max(1, from.width + (to.width - from.width) * progress);
+  const height = Math.max(1, from.height + (to.height - from.height) * progress);
+  return {
+    x: (to.left + to.width / 2 - (from.left + from.width / 2)) * progress,
+    y: (to.top + to.height / 2 - (from.top + from.height / 2)) * progress,
+    scaleX: width / size,
+    scaleY: height / size,
+  };
 }
 
 let flights: readonly Flying[] = [];

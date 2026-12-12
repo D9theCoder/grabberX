@@ -1,7 +1,7 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { Animated as Eased, Easing as EasedCurve, Pressable, StyleSheet, View } from "react-native";
+import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
 import type { GridTile } from "@/components/gallery/sections";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { formatDuration } from "@/lib/post-info";
@@ -9,12 +9,14 @@ import { GAP } from "../core/grid-geometry";
 import { useAway } from "../ui/flight";
 import { CheckIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { EASE_OUT, Pop, SPRING } from "../ui/motion";
+import { Pop, SPRING } from "../ui/motion";
 import { Text } from "../ui/text";
 import { ON_STAGE, useColors, useShape } from "../ui/theme";
 import { Thumb } from "./thumb";
 
 export { MONTH_HEIGHT } from "../core/grid-geometry";
+
+type EasedValue = InstanceType<typeof Eased.Value>;
 
 /** One line of the grid. */
 export function TileRow({ children }: { children: ReactNode }) {
@@ -27,14 +29,19 @@ export interface TileSkin {
   sunken: string;
   accent: string;
   onAccent: string;
+  ink: string;
+  paper: string;
   badgeRadius: number;
 }
 
 export function useTileSkin(): TileSkin {
-  const { sunken, accent, onAccent } = useColors();
+  const { sunken, accent, onAccent, ink, paper } = useColors();
   const { glass } = useLook();
   const badgeRadius = useShape().badge;
-  return useMemo(() => ({ glass, sunken, accent, onAccent, badgeRadius }), [glass, sunken, accent, onAccent, badgeRadius]);
+  return useMemo(
+    () => ({ glass, sunken, accent, onAccent, ink, paper, badgeRadius }),
+    [glass, sunken, accent, onAccent, ink, paper, badgeRadius],
+  );
 }
 
 /**
@@ -73,6 +80,11 @@ export const Tile = memo(function Tile({
   const pressIn = useCallback(() => onPressIn?.(index), [onPressIn, index]);
   const starred = useJustStarred(file.id, favorite);
   const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
+  // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
+  // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
+  const { still } = useLook();
+  const sink = useEased(file.id, holding && !still ? HELD : 1, holding ? SINK : RISE);
+  const step = useEased(file.id, selected && !skin.glass ? CHOSEN : 1, STEP_BACK);
 
   return (
     <Pressable
@@ -83,11 +95,11 @@ export const Tile = memo(function Tile({
       onPressIn={pressIn}
       style={{ width: size, height: size }}
     >
-      <View style={[styles.picture, { backgroundColor: skin.sunken }, away && styles.away]}>
-        <Thumb file={file} />
-        {selecting || holding ? (
-          <Choosing id={file.id} size={size} skin={skin} selecting={selecting} selected={selected} holding={holding} />
-        ) : null}
+      <Eased.View style={[styles.picture, { backgroundColor: skin.sunken }, away && styles.away, sink !== 1 && { transform: [{ scale: sink }] }]}>
+        <Eased.View style={[StyleSheet.absoluteFill, step !== 1 && { transform: [{ scale: step }] }]}>
+          <Thumb file={file} />
+        </Eased.View>
+        {selecting || holding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={selected} /> : null}
         {parts > 1 ? (
           <View style={[badge, styles.topRight]}>
             <StackIcon color={ON_STAGE} size={12} />
@@ -110,10 +122,47 @@ export const Tile = memo(function Tile({
             </View>
           )
         ) : null}
-      </View>
+      </Eased.View>
     </Pressable>
   );
 });
+
+// Held it sinks slowly, for as long as a hold takes, and comes back quickly; chosen it steps back on an ease-out.
+const HELD = 0.96;
+const CHOSEN = 0.9;
+const SINK = { duration: 400, easing: EasedCurve.linear };
+const RISE = { duration: 120, easing: EasedCurve.bezier(0.4, 0, 0.2, 1) };
+const STEP_BACK = { duration: 200, easing: EasedCurve.bezier(0, 0, 0.2, 1) };
+
+/**
+ * A scale that eases to `target` on the native driver. While it is 1 and still, the tile has a plain style and holds
+ * nothing that moves; a value is made the moment it has somewhere to go and let go once it is back. A recycled tile
+ * (another `id`) takes its value at once.
+ */
+function useEased(id: string, target: number, timing: { duration: number; easing: (t: number) => number }): EasedValue | 1 {
+  const value = useRef<EasedValue | null>(null);
+  const shownFor = useRef(id);
+  const [moving, setMoving] = useState(false);
+  if (target !== 1 && !value.current) value.current = new Eased.Value(1);
+  useLayoutEffect(() => {
+    const current = value.current;
+    if (!current) return;
+    const recycled = shownFor.current !== id;
+    shownFor.current = id;
+    if (recycled) {
+      current.setValue(target);
+      if (target === 1) setMoving(false);
+      return;
+    }
+    if (target !== 1) setMoving(true);
+    const animation = Eased.timing(current, { toValue: target, ...timing, useNativeDriver: true });
+    animation.start(({ finished }) => {
+      if (finished && target === 1) setMoving(false);
+    });
+    return () => animation.stop();
+  }, [id, target]);
+  return value.current && (target !== 1 || moving) ? value.current : 1;
+}
 
 /** Whether the star was set on the file this tile was already showing. One recycled onto a favorite must not pop. */
 function useJustStarred(id: string, favorite: boolean): boolean {
@@ -129,48 +178,23 @@ function popIn() {
   return { initialValues: { transform: [{ scale: 0.6 }] }, animations: { transform: [{ scale: withSpring(1, SPRING.pop) }] } };
 }
 
-// How much of each edge the picture gives up, as a share of the tile: held it sinks a little, chosen it steps back.
-const HELD = 0.02;
-const CHOSEN = 0.05;
-// It sinks slowly, for as long as a hold takes.
-const SINK = { duration: 400, easing: Easing.linear };
-const STEP_BACK = { duration: 200, easing: EASE_OUT };
-
 /**
- * Everything that moves on a tile. It lies over the picture instead of wrapping it, so the picture isn't loaded again
- * when this comes and goes. The edges are a frame in the background colour that scales in from outside the tile.
+ * What a tile shows only while items are being chosen: the mark on a chosen picture (the PC's ink ring with a paper
+ * line inside it in Classic, a wash in Liquid Glass) and the check. It lies over the picture instead of wrapping it,
+ * so the picture isn't loaded again when this comes and goes.
  */
-function Choosing({
-  id,
-  size,
-  skin,
-  selecting,
-  selected,
-  holding,
-}: {
-  id: string;
-  size: number;
-  skin: TileSkin;
-  selecting: boolean;
-  selected: boolean;
-  holding: boolean;
-}) {
-  // Liquid Glass keeps a chosen picture its size and washes it out.
-  const chosen = selected && !skin.glass;
-  const target = chosen ? CHOSEN : holding ? HELD : 0;
-  const edge = useSharedValue(chosen ? CHOSEN : 0);
-  const shownFor = useRef(id);
-  useEffect(() => {
-    const recycled = shownFor.current !== id;
-    shownFor.current = id;
-    edge.value = recycled ? target : withTiming(target, holding ? SINK : STEP_BACK);
-  }, [id, target, holding, edge]);
-  const frame = useAnimatedStyle(() => ({ transform: [{ scale: (1 - 2 * edge.value) / (1 - 2 * CHOSEN) }] }));
-
+function Choosing({ id, skin, selecting, selected }: { id: string; skin: TileSkin; selecting: boolean; selected: boolean }) {
   return (
     <Animated.View exiting={FadeOut.duration(120)} style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Animated.View style={[StyleSheet.absoluteFill, { borderWidth: size * CHOSEN, borderColor: skin.sunken }, frame]} />
-      {selected ? <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(120)} style={[StyleSheet.absoluteFill, styles.washed]} /> : null}
+      {selected ? (
+        <Animated.View
+          entering={FadeIn.duration(120)}
+          exiting={FadeOut.duration(120)}
+          style={[StyleSheet.absoluteFill, skin.glass ? styles.washed : [styles.ring, { borderColor: skin.ink }]]}
+        >
+          {skin.glass ? null : <View style={[styles.paperLine, { borderColor: skin.paper }]} />}
+        </Animated.View>
+      ) : null}
       {selecting ? (
         <Animated.View entering={FadeIn.duration(120)} style={[styles.check, { backgroundColor: selected ? skin.accent : "rgba(14,14,14,0.25)" }]}>
           <Pop key={id} on={selected}>
@@ -192,5 +216,7 @@ const styles = StyleSheet.create({
   bottomRight: { bottom: 4, right: 4 },
   bottomLeft: { bottom: 4, left: 4 },
   washed: { backgroundColor: "rgba(252,252,252,0.25)" },
+  ring: { borderWidth: 2 },
+  paperLine: { ...StyleSheet.absoluteFill, borderWidth: 2 },
   check: { position: "absolute", right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: ON_STAGE },
 });

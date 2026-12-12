@@ -90,6 +90,67 @@ export function pinnedOffset(before: GridShape, after: GridShape, offset: number
   return clamp(wanted, 0, maxOffset(after, frame));
 }
 
+export interface ReflowTile {
+  tile: GridTile;
+  key: string;
+  /** Its corner on screen before and after; `from` is null for a tile that is new to the grid. */
+  from: { x: number; y: number } | null;
+  to: { x: number; y: number };
+}
+
+export interface ReflowMonth {
+  row: Extract<GridRow, { type: "month" }>;
+  from: number | null;
+  to: number;
+}
+
+const tileKey = (tile: GridTile) => `${tile.account}/${tile.post.key}`;
+
+/**
+ * The grid's own FLIP (useFlip in src/components/gallery/use-flip.ts) when its files change at the same column count
+ * (a filter, a sort, a delete): every tile and month title on screen afterwards, with where it was before (null if it
+ * is new). A tile that is gone is not listed: it leaves at once, as on the PC. Empty when nothing moved, so a refresh
+ * that changed nothing in sight costs no animation.
+ */
+export function reflowScene(
+  before: GridShape,
+  after: GridShape,
+  oldOffset: number,
+  newOffset: number,
+  frame: GridFrame,
+): { tiles: ReflowTile[]; months: ReflowMonth[] } {
+  const was = new Map<string, { left: number; top: number }>();
+  const wasMonth = new Map<string, number>();
+  before.rows.forEach((row, at) => {
+    if (row.type === "month") wasMonth.set(row.key, before.tops[at]!);
+    else row.tiles.forEach(({ tile }, column) => was.set(tileKey(tile), { left: column * (before.size + GAP), top: before.tops[at]! }));
+  });
+  const onScreenBefore = (top: number) => frame.header + top - oldOffset;
+  const onScreenAfter = (top: number) => frame.header + top - newOffset;
+  const tiles: ReflowTile[] = [];
+  const months: ReflowMonth[] = [];
+  let moved = false;
+  const start = rowAt(after, newOffset - frame.header);
+  for (const row of rowsInSight(after, newOffset, frame)) {
+    const at = after.rows.indexOf(row, start);
+    const top = after.tops[at]!;
+    if (row.type === "month") {
+      const old = wasMonth.get(row.key);
+      months.push({ row, from: old === undefined ? null : onScreenBefore(old), to: onScreenAfter(top) });
+      continue;
+    }
+    row.tiles.forEach(({ tile }, column) => {
+      const key = tileKey(tile);
+      const old = was.get(key);
+      const to = { x: column * (after.size + GAP), y: onScreenAfter(top) };
+      const from = old ? { x: old.left, y: onScreenBefore(old.top) } : null;
+      if (from && (Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5)) moved = true;
+      tiles.push({ tile, key, from, to });
+    });
+  }
+  return moved ? { tiles, months } : { tiles: [], months: [] };
+}
+
 /**
  * Where to scroll when files come or go, so the first picture in sight stays where it is. At the top of the list
  * nothing is held, so new files show.

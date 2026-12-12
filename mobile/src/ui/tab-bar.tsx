@@ -1,11 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Glass } from "./glass";
+import { Backdrop, Glass, GlassRow, useRealGlass } from "./glass";
+import { useSlidingLens } from "./glass-lens";
 import { SearchIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
 import { BASE, FAST, PressScale, SPRING } from "./motion";
@@ -125,6 +127,85 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const strip = useAnimatedStyle(() => ({ transform: [{ translateX: -at.value * slot * mini.value }] }), [slot]);
   // Shrunk, the capsule is the current tab, and a pill inside it would draw a second ring.
   const pill = useAnimatedStyle(() => ({ opacity: lit.value * (1 - mini.value), transform: [{ translateX: at.value * slot }] }), [slot]);
+  const shownPill = useAnimatedStyle(() => ({ opacity: lit.value * (1 - mini.value) }));
+
+  // With the native glass, the pill is the PC's tab lens: it slides, swells clear on the way, and can be dragged.
+  const real = useRealGlass();
+  const spots = useMemo(() => tabs.map((_, index) => ({ x: index * slot, width: slot })), [tabs.length, slot]);
+  const lens = useSlidingLens({
+    spots,
+    index: shown,
+    enabled: real && !shrunk,
+    onPick: (index) => tabs[index]?.onPress(),
+  });
+  const front = tabs[lens.resting] ?? tabs[shown];
+
+  const items = tabs.map((tab, index) => {
+    const color = tab.current ? selected : colors.ink;
+    const gone = shrunk && index !== shown;
+    return (
+      <Slot key={tab.key} width={slot} keep={index === shown} mini={mini}>
+        <PressScale
+          accessibilityRole="tab"
+          accessibilityLabel={tab.label}
+          accessibilityState={{ selected: tab.current }}
+          accessibilityElementsHidden={gone}
+          importantForAccessibility={gone ? "no-hide-descendants" : "auto"}
+          to={0.94}
+          dim={0.6}
+          disabled={gone}
+          onPress={shrunk ? onExpand : tab.onPress}
+          style={styles.item}
+        >
+          {tab.icon(color)}
+          <Text numberOfLines={1} style={[styles.label, { color }]}>
+            {tab.label}
+          </Text>
+        </PressScale>
+      </Slot>
+    );
+  });
+
+  if (real) {
+    return (
+      <GlassRow>
+        <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
+          <Animated.View style={[styles.capsule, capsule]}>
+            <Glass control radius={HEIGHT / 2} style={styles.fill}>
+              <View style={[styles.window, styles.open]}>
+                <GestureDetector gesture={lens.drag}>
+                  <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
+                    <Backdrop active style={styles.row}>
+                      {items}
+                    </Backdrop>
+                    <Animated.View
+                      style={[StyleSheet.absoluteFill, shownPill]}
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      <Animated.View style={[styles.pill, lens.lensStyle]}>
+                        <Glass lens radius={(HEIGHT - 2 * INSET) / 2} {...lens.glass} style={StyleSheet.absoluteFill} />
+                      </Animated.View>
+                      <Animated.View style={[styles.pill, styles.item, lens.frontStyle]}>
+                        {front ? front.icon(front.current ? selected : colors.ink) : null}
+                        {front ? (
+                          <Text numberOfLines={1} style={[styles.label, { color: front.current ? selected : colors.ink }]}>
+                            {front.label}
+                          </Text>
+                        ) : null}
+                      </Animated.View>
+                    </Animated.View>
+                  </Animated.View>
+                </GestureDetector>
+              </View>
+            </Glass>
+          </Animated.View>
+          <SearchButton searching={searching} selected={selected} onSearch={onSearch} />
+        </View>
+      </GlassRow>
+    );
+  }
 
   return (
     <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
@@ -137,51 +218,34 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
                   {solid ? null : <LinearGradient colors={SHEEN} style={StyleSheet.absoluteFill} />}
                 </View>
               </Animated.View>
-              {tabs.map((tab, index) => {
-                const color = tab.current ? selected : colors.ink;
-                const gone = shrunk && index !== shown;
-                return (
-                  <Slot key={tab.key} width={slot} keep={index === shown} mini={mini}>
-                    <PressScale
-                      accessibilityRole="tab"
-                      accessibilityLabel={tab.label}
-                      accessibilityState={{ selected: tab.current }}
-                      accessibilityElementsHidden={gone}
-                      importantForAccessibility={gone ? "no-hide-descendants" : "auto"}
-                      to={0.94}
-                      dim={0.6}
-                      disabled={gone}
-                      onPress={shrunk ? onExpand : tab.onPress}
-                      style={styles.item}
-                    >
-                      {tab.icon(color)}
-                      <Text numberOfLines={1} style={[styles.label, { color }]}>
-                        {tab.label}
-                      </Text>
-                    </PressScale>
-                  </Slot>
-                );
-              })}
+              {items}
             </Animated.View>
           </View>
         </Glass>
       </Animated.View>
-      <Glass control radius={HEIGHT / 2} style={styles.search}>
-        <PressScale
-          accessibilityRole="tab"
-          accessibilityLabel="Search"
-          accessibilityState={{ selected: searching }}
-          to={0.9}
-          dim={0.6}
-          onPress={onSearch}
-          style={styles.fill}
-        >
-          <View style={styles.middle}>
-            <SearchIcon color={searching ? selected : colors.ink} />
-          </View>
-        </PressScale>
-      </Glass>
+      <SearchButton searching={searching} selected={selected} onSearch={onSearch} />
     </View>
+  );
+}
+
+function SearchButton({ searching, selected, onSearch }: { searching: boolean; selected: string; onSearch: () => void }) {
+  const colors = useColors();
+  return (
+    <Glass control radius={HEIGHT / 2} style={styles.search}>
+      <PressScale
+        accessibilityRole="tab"
+        accessibilityLabel="Search"
+        accessibilityState={{ selected: searching }}
+        to={0.9}
+        dim={0.6}
+        onPress={onSearch}
+        style={styles.fill}
+      >
+        <View style={styles.middle}>
+          <SearchIcon color={searching ? selected : colors.ink} />
+        </View>
+      </PressScale>
+    </Glass>
   );
 }
 
@@ -204,6 +268,9 @@ const styles = StyleSheet.create({
   pill: { position: "absolute", top: 0, bottom: 0, left: 0 },
   well: { flex: 1, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
   item: { height: HEIGHT - 2 * INSET, alignItems: "center", justifyContent: "center", gap: 2 },
+  // The lens swells past the capsule's edge; the tabs that leave as it shrinks fade instead of being cut.
+  open: { overflow: "visible" },
+  row: { flex: 1, flexDirection: "row" },
   search: { width: HEIGHT, height: HEIGHT },
   middle: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

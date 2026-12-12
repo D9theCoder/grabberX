@@ -22,7 +22,46 @@ internal class GlassMaterial {
   var saturation = 100f
   var shine = 100f
   var shadowStrength = 100f
+  /** A resting white pill that turns to a clear lens while held (the PC's Switch knob and slider thumb). */
+  var lens = false
+  /** dp at the trailing end that the body leaves free for a droplet (GlassInput's clear button). */
+  var bodyInset = 0f
 }
+
+/** A neighbour of the same group, in px from the middle of this glass, unscaled by this glass's transform. */
+internal data class Neighbor(val x: Float, val y: Float, val halfX: Float, val halfY: Float, val radius: Float)
+
+/** What moves on one piece of glass, frame by frame. Positions are in px from the middle of the glass. */
+internal data class GlassMotion(
+  /** The light of a press (LIGHT), 0 to 1 with a little overshoot. */
+  val press: Float = 0f,
+  val touchX: Float = 0f,
+  val touchY: Float = 0f,
+  /** A lens's morph from the resting pill (0) to the clear lens (1); PRESS spring, may overshoot. */
+  val clear: Float = 0f,
+  /** The flash of a press (GLOW): where, how far it reaches (px) and how strong. */
+  val glowX: Float = 0f,
+  val glowY: Float = 0f,
+  val glowReach: Float = 0f,
+  val glow: Float = 0f,
+  /** How much the rim leans towards the touch (CURSOR_LIGHT), and the way to it. */
+  val leanMix: Float = 0f,
+  val leanX: Float = 0f,
+  val leanY: Float = -1f,
+  /** The droplet: its centre from the middle of the glass, radius and neck softness, px. */
+  val dropX: Float = 0f,
+  val dropR: Float = 0f,
+  val dropK: Float = 0f,
+  /** How much of `bodyInset` the body has given up to the droplet, 0 to 1. */
+  val bodyPull: Float = 0f,
+  val neighbors: List<Neighbor> = emptyList(),
+  /** The smooth-union softness of a bridge to a neighbour, px (COHESION). */
+  val melt: Float = 0f,
+)
+
+/** The PC's slider optics (controls/glass/physics.ts sliderOptics), in the same 120-unit lens. */
+private const val LENS_REFRACT = 37f
+private const val LENS_REST_REFRACT = 6f
 
 /** The PC kit's own numbers for one kind of glass, before the settings change them. */
 private class Variant(
@@ -111,6 +150,22 @@ internal data class GlassLens(
   val padX: Int,
   val padTop: Int,
   val padBottom: Int,
+  /** The body's middle along x (it moves left of the glass's middle when it leaves room for a droplet). */
+  val bodyX: Float,
+  val glowX: Float,
+  val glowY: Float,
+  val glowReach: Float,
+  val glow: Float,
+  val leanX: Float,
+  val leanY: Float,
+  val leanMix: Float,
+  val dropX: Float,
+  val dropR: Float,
+  val dropK: Float,
+  /** Up to two neighbours, five numbers each (x, y, half width, half height, radius), in units. */
+  val near: List<Float>,
+  val nearCount: Int,
+  val melt: Float,
 )
 
 /**
@@ -124,10 +179,9 @@ internal fun lensOf(
   density: Float,
   screenWidth: Int,
   screenHeight: Int,
-  press: Float,
-  touchX: Float,
-  touchY: Float,
+  motion: GlassMotion,
 ): GlassLens {
+  val press = motion.press.coerceIn(0f, 1f)
   val variant = when (material.variant) {
     "clear" -> CLEAR
     "frosted" -> FROSTED
@@ -144,7 +198,14 @@ internal fun lensOf(
   val fringe = material.fringe / 100f
   val shine = material.shine / 100f
 
-  val pressedBevel = lerp(DESIGN_HEIGHT * 0.42f, 62f, press)
+  // A lens (pressedLens in physics.ts): frosted white at rest, clear while held. The spring may overshoot a little.
+  val lensing = material.lens
+  val morph = motion.clear.coerceIn(-0.12f, 1.15f)
+  val morphed = motion.clear.coerceIn(0f, 1f)
+  val frost = if (lensing) 1f - morphed else 0f
+  val clearness = 1f - frost
+  val bevelPress = if (lensing) morph else press
+  val pressedBevel = lerp(DESIGN_HEIGHT * 0.42f, 62f, bevelPress)
   val bevel = max(2f, if (pill) pressedBevel else min(pressedBevel, radius * 1.2f))
 
   val mode = when (material.bendStyle) {
@@ -185,18 +246,34 @@ internal fun lensOf(
   val lightSpan = (0.9f * longSide).coerceIn(36f * density, 180f * density)
   val lineAlpha = if (material.dark) variant.lineDark else variant.lineLight
 
+  val insetPx = (material.bodyInset * density * motion.bodyPull.coerceIn(0f, 1f)).coerceIn(0f, max(0f, width - height.toFloat()))
+  val near = ArrayList<Float>(10)
+  for (n in motion.neighbors.take(2)) {
+    near.add(n.x / unit)
+    near.add(n.y / unit)
+    near.add(n.halfX / unit)
+    near.add(n.halfY / unit)
+    near.add(n.radius / unit)
+  }
+  while (near.size < 10) near.add(0f)
+  val lensShade = if (lensing) clearness else 1f
+
   return GlassLens(
     unit = unit,
-    halfX = width / 2f / unit,
+    halfX = (width - insetPx) / 2f / unit,
     halfY = height / 2f / unit,
     radius = radius,
     fieldRadius = fieldRadius,
     band = band,
     bevel = bevel,
     mode = mode,
-    refract = lerp(44f, 37f, press) * bend,
-    magnify = material.magnify / 250f,
-    dispersion = variant.dispersion + fringe,
+    refract = if (lensing) {
+      lerp(LENS_REST_REFRACT, LENS_REFRACT, morphed) * lerp(0.06f, 1f, clearness) * bend
+    } else {
+      lerp(44f, 37f, press) * bend
+    },
+    magnify = material.magnify / 250f * (if (lensing) morphed else 1f),
+    dispersion = (variant.dispersion + fringe) * lensShade,
     bendCurve = variant.bendCurve,
     edgeBand = 0.35f * variant.bendDepth,
     bezelDepth = bezelDepth,
@@ -209,18 +286,19 @@ internal fun lensOf(
     saturation = variant.saturation * material.saturation / 100f,
     color = if (tint == null) center else mix(center, tint, strength),
     colorEdge = if (tint == null) edge else mix(edge, tint, strength),
-    cover = cover.coerceIn(0f, 1f),
-    topReflection = 0.3f * light,
-    topBase = 0.02f * light,
-    inner = 0.1f,
-    rim = 0.55f * light,
+    cover = if (lensing) frost else cover.coerceIn(0f, 1f),
+    // A fully frosted pill is flat: no reflection, inner shading or caustic, and only a trace of rim.
+    topReflection = 0.3f * light * lensShade,
+    topBase = 0.02f * light * lensShade,
+    inner = 0.1f * lensShade,
+    rim = 0.55f * light * (if (lensing) lerp(0.04f, 1f, clearness) else 1f),
     fresnel = 0.02f * shine,
-    caustic = 0.08f * light,
-    shadow = 0.12f * lerp(0.55f, 1f, press) * shadow,
-    shadowSoft = 34f * lerp(0.6f, 1f, press),
-    shadowOffset = 22f * lerp(0.5f, 1f, press),
-    lightX = touchX / unit,
-    lightY = touchY / unit,
+    caustic = 0.08f * light * lensShade,
+    shadow = 0.12f * lerp(0.55f, 1f, if (lensing) morphed else press) * shadow * lensShade,
+    shadowSoft = 34f * lerp(0.6f, 1f, if (lensing) morphed else press),
+    shadowOffset = 22f * lerp(0.5f, 1f, if (lensing) morphed else press),
+    lightX = motion.touchX / unit,
+    lightY = motion.touchY / unit,
     lightRadius = lightSpan / unit,
     light = press * if (material.dark) 0.16f else 0.3f,
     lineColor = if (material.dark) Color.WHITE else Color.BLACK,
@@ -232,6 +310,20 @@ internal fun lensOf(
     padX = if (cast) ceil(51f * unit).toInt() + 2 else 2,
     padTop = if (cast) ceil(24f * unit).toInt() + 2 else 2,
     padBottom = if (cast) ceil(86f * unit).toInt() + 2 else 2,
+    bodyX = -insetPx / 2f / unit,
+    glowX = motion.glowX / unit,
+    glowY = motion.glowY / unit,
+    glowReach = motion.glowReach / unit,
+    glow = motion.glow,
+    leanX = motion.leanX,
+    leanY = motion.leanY,
+    leanMix = motion.leanMix,
+    dropX = motion.dropX / unit,
+    dropR = motion.dropR / unit,
+    dropK = motion.dropK / unit,
+    near = near,
+    nearCount = min(2, motion.neighbors.size),
+    melt = motion.melt / unit,
   )
 }
 

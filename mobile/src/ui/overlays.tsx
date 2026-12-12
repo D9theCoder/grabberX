@@ -3,17 +3,17 @@ import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef,
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { titleCase, placeMenu } from "../core/look";
 import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
-import { Glass } from "./glass";
+import { Glass, InGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { useLook } from "./look";
-import { BASE, EASE_OUT, FAST, SPRING } from "./motion";
+import { BASE, EASE_OUT, FAST, glassSpring, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
 import { radius, space, type, useColors, useShape } from "./theme";
@@ -141,7 +141,9 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, children
           {glass ? (
             <Glass surface radius={SHEET_RADIUS} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
               {/* Clips what scrolls, not the glass's shadow. */}
-              <View style={sheetStyles.clipped}>{content}</View>
+              <View style={sheetStyles.clipped}>
+                <InGlass value>{content}</InGlass>
+              </View>
             </Glass>
           ) : (
             <View style={[sheetStyles.panel, { backgroundColor: colors.paper, borderColor: colors.line }]}>{content}</View>
@@ -388,48 +390,183 @@ export function Popover({ open, children, onClose }: PopoverProps) {
   );
 }
 
+/**
+ * MENU in src/components/liquid-glass/engine.ts: the panel pours out of the control on a spring that lands a little
+ * past the menu, the side it lies on leading and the other following, and goes back in on a spring of its own. The
+ * content waits until the glass is most of the way out, and leaves at once when it closes.
+ */
+const MENU = { open: 0.94, openBounce: 0.18, close: 0.56, closeBounce: 0.1, lead: 1.6, follow: 1.4, contentFrom: 0.4, contentTo: 0.9 };
+const POUR_OPEN = glassSpring((2 * Math.PI) / MENU.open, 1 - MENU.openBounce);
+const POUR_CLOSE = glassSpring((2 * Math.PI) / MENU.close, 1 - MENU.closeBounce);
+const CONTENT_GONE = { duration: 90 };
+
 function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: () => void }) {
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { still } = useLook();
   const [anchor] = useState(lastAnchor);
-  const grown = useSharedValue(0);
+  const poured = useSharedValue(0);
+  const gone = useSharedValue(1);
+  const tall = useSharedValue(0);
+  const [measured, setMeasured] = useState(false);
   useBackLayer(open, onClose);
 
   useEffect(() => {
+    if (!measured) return;
     if (open) {
-      grown.value = withSpring(1, SPRING.menu);
+      gone.value = 1;
+      poured.value = still ? 1 : withSpring(1, POUR_OPEN);
       return;
     }
-    grown.value = withTiming(0, { duration: 140 }, (done) => {
+    gone.value = withTiming(0, CONTENT_GONE);
+    const after = (done?: boolean) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
-    });
-  }, [open]);
+    };
+    poured.value = still ? withTiming(0, { duration: 0 }, after) : withSpring(0, POUR_CLOSE, after);
+  }, [open, measured]);
 
-  const growing = useAnimatedStyle(() => ({ opacity: Math.min(1, grown.value * 2), transform: [{ scale: 0.4 + 0.6 * grown.value }] }));
-  const { origin, maxHeight, ...position } = placeMenu(anchor, screen, insets, WIDTH);
+  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, WIDTH);
+  const below = position.top !== undefined;
+  const fromRight = origin.endsWith("right");
+  const screenHeight = screen.height;
+  const from = anchor;
+
+  const box = useAnimatedStyle(() => {
+    const height = tall.value;
+    const top = below ? position.top! : screenHeight - (position.bottom ?? 0) - height;
+    const a = from ?? { x: position.left + WIDTH / 2, y: top + height / 2, width: 0, height: 0 };
+    const p = poured.value;
+    // The side the menu lies on leads, the other follows; past the ends (the spring's overshoot) both go evenly.
+    const lead = p <= 0 ? p : p >= 1 ? p : 1 - (1 - p) ** MENU.lead;
+    const follow = p <= 0 ? p : p >= 1 ? p : p ** MENU.follow;
+    const edge = (start: number, end: number, leads: boolean) => start + (end - start) * (leads ? lead : follow);
+    const left = edge(a.x, position.left, fromRight);
+    const right = edge(a.x + a.width, position.left + WIDTH, !fromRight);
+    const upper = edge(a.y, top, !below);
+    const lower = edge(a.y + a.height, top + height, below);
+    return {
+      left,
+      top: upper,
+      width: Math.max(1, right - left),
+      height: Math.max(1, lower - upper),
+      opacity: p < 0.02 && !open ? 0 : 1,
+    };
+  });
+  // Laid out once, where the menu ends up: only the glass around it moves.
+  const content = useAnimatedStyle(() => {
+    const height = tall.value;
+    const top = below ? position.top! : screenHeight - (position.bottom ?? 0) - height;
+    const a = from ?? { x: position.left + WIDTH / 2, y: top + height / 2, width: 0, height: 0 };
+    const p = poured.value;
+    const lead = p <= 0 ? p : p >= 1 ? p : 1 - (1 - p) ** MENU.lead;
+    const follow = p <= 0 ? p : p >= 1 ? p : p ** MENU.follow;
+    const left = a.x + (position.left - a.x) * (fromRight ? lead : follow);
+    const upper = a.y + (top - a.y) * (below ? follow : lead);
+    const shown = Math.min(1, Math.max(0, (p - MENU.contentFrom) / (MENU.contentTo - MENU.contentFrom)));
+    return {
+      opacity: shown * gone.value,
+      transform: [{ translateX: position.left - left }, { translateY: top - upper }],
+    };
+  });
 
   return (
     <>
       {open ? <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
-      <Animated.View style={[popoverStyles.panel, position, { transformOrigin: origin }, growing]} pointerEvents={open ? "auto" : "none"}>
-        <Glass surface radius={POPOVER_RADIUS}>
-          {/* Clips what scrolls, not the glass's shadow. */}
-          <View style={popoverStyles.clip}>
-            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={popoverStyles.content}>
-              {children}
-            </ScrollView>
-          </View>
-        </Glass>
+      <Animated.View style={[popoverStyles.panel, box]} pointerEvents={open ? "box-none" : "none"}>
+        {measured ? <Glass surface radius={POPOVER_RADIUS} style={StyleSheet.absoluteFill} /> : null}
+        {/* Clips what scrolls, not the glass's shadow. */}
+        <View style={popoverStyles.clip}>
+          <Animated.View
+            style={[popoverStyles.content, content]}
+            onLayout={(event) => {
+              tall.value = event.nativeEvent.layout.height;
+              if (!measured) setMeasured(true);
+            }}
+          >
+            <InGlass value>
+              <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={popoverStyles.padding}>
+                {children}
+              </ScrollView>
+            </InGlass>
+          </Animated.View>
+        </View>
       </Animated.View>
     </>
   );
 }
 
 const popoverStyles = StyleSheet.create({
-  panel: { position: "absolute", width: WIDTH },
-  clip: { borderRadius: POPOVER_RADIUS, overflow: "hidden" },
-  content: { paddingVertical: 8 },
+  panel: { position: "absolute", left: 0, top: 0, width: 1, height: 1 },
+  clip: { ...StyleSheet.absoluteFill, borderRadius: POPOVER_RADIUS, overflow: "hidden" },
+  content: { position: "absolute", left: 0, top: 0, width: WIDTH },
+  padding: { paddingVertical: 8 },
+});
+
+/**
+ * GlassDialog (src/components/liquid-glass/glass-dialog.tsx): a pane of glass in the middle of a dimmed screen. It
+ * springs up from a little smaller, past its size and back, and sinks away quickly when it closes.
+ */
+function Dialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const [present, setPresent] = useState(open);
+  useLayoutEffect(() => {
+    if (open) setPresent(true);
+  }, [open]);
+  const shown = useRef(children);
+  if (open) shown.current = children;
+  if (!present) return null;
+  return (
+    <Portal>
+      <DialogPane open={open} onClose={onClose} onGone={() => setPresent(false)}>
+        {shown.current}
+      </DialogPane>
+    </Portal>
+  );
+}
+
+const DIALOG_IN = { duration: 600, dampingRatio: 0.62, reduceMotion: ReduceMotion.System };
+const DIALOG_OUT = { duration: 150, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
+const DIALOG_WIDTH = 300;
+
+function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClose: () => void; onGone: () => void; children: ReactNode }) {
+  const scale = useSharedValue(0.92);
+  const shown = useSharedValue(0);
+  useBackLayer(open, onClose);
+  useEffect(() => {
+    if (open) {
+      scale.value = 0.92;
+      scale.value = withSpring(1, DIALOG_IN);
+      shown.value = withTiming(1, BASE);
+      return;
+    }
+    scale.value = withTiming(0.97, DIALOG_OUT);
+    shown.value = withTiming(0, DIALOG_OUT, (done) => {
+      "worklet";
+      if (done) scheduleOnRN(onGone);
+    });
+  }, [open]);
+  const dim = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const pane = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: scale.value }] }));
+  return (
+    <View style={[StyleSheet.absoluteFill, dialogStyles.middle]} pointerEvents={open ? "box-none" : "none"}>
+      <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.dim, dim]}>
+        <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
+      </Animated.View>
+      <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
+        <Glass surface radius={SHEET_RADIUS}>
+          <InGlass value>
+            <View style={dialogStyles.inside}>{children}</View>
+          </InGlass>
+        </Glass>
+      </Animated.View>
+    </View>
+  );
+}
+
+const dialogStyles = StyleSheet.create({
+  middle: { alignItems: "center", justifyContent: "center" },
+  pane: { width: DIALOG_WIDTH, maxWidth: "88%" },
+  inside: { padding: space.section, gap: space.screen },
 });
 
 /** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass. */
@@ -496,13 +633,13 @@ export function ConfirmHost() {
 
   if (glass) {
     return (
-      <Popover open={open} onClose={close}>
-        <View style={confirmStyles.popover}>
-          {words}
-          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} />
-          <SecondaryButton plain label="Cancel" onPress={close} />
+      <Dialog open={open} onClose={close}>
+        {words}
+        <View style={confirmStyles.buttons}>
+          <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
         </View>
-      </Popover>
+      </Dialog>
     );
   }
   return (
@@ -521,7 +658,6 @@ export function ConfirmHost() {
 const confirmStyles = StyleSheet.create({
   fill: { flex: 1 },
   words: { gap: space.tight },
-  popover: { paddingHorizontal: space.screen, paddingVertical: space.small, gap: space.small },
   sheet: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   buttons: { flexDirection: "row", gap: space.small },
 });

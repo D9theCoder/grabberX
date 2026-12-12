@@ -20,13 +20,14 @@ import {
   MONTH_HEIGHT,
   morphScene,
   pinnedOffset,
+  reflowScene,
   rowAt,
   shapeOf,
   snapLevel,
   spotOf,
   tileSize,
 } from "../core/grid-geometry";
-import type { GridFrame, GridShape, MorphMonth, MorphTile } from "../core/grid-geometry";
+import type { GridFrame, GridShape, MorphMonth, MorphTile, ReflowMonth, ReflowTile } from "../core/grid-geometry";
 import { COLUMN_CHOICES, gridRows } from "../core/library";
 import type { AccountView, Columns, GridRow } from "../core/library";
 import { rowTops } from "../core/selection";
@@ -69,6 +70,18 @@ export interface Morph {
   pinned: MorphMonth["row"] | null;
 }
 
+/** Tiles moving to where a filter, sort or delete put them: what is drawn over the list until they land. */
+export interface Reflow {
+  id: number;
+  view: AccountView | null;
+  size: number;
+  /** Where the list is scrolled to now. */
+  offset: number;
+  tiles: ReflowTile[];
+  months: ReflowMonth[];
+  pinned: MorphMonth["row"] | null;
+}
+
 /** Where a list that is only now being made starts: a distance, and the row and the way into it that come to that. */
 interface Opening {
   offset: number;
@@ -95,7 +108,7 @@ export function useGrid({
   /** Without it a pinch does nothing. */
   onColumns?: (columns: Columns) => void;
 }) {
-  const { glass } = useLook();
+  const { glass, still } = useLook();
   const size = tileSize(width, columns);
   const grid = useMemo(() => gridRows(view?.sections ?? [], columns), [view, columns]);
   const metrics = useMemo(() => metricsOf(columns, size), [columns, size]);
@@ -180,6 +193,9 @@ export function useGrid({
   const originY = useSharedValue(0);
   const sizes = useMemo(() => COLUMN_CHOICES.map((choice) => tileSize(width, choice)), [width]);
 
+  const [reflow, setReflow] = useState<Reflow | null>(null);
+  const reflows = useRef(0);
+  const endReflow = useCallback((id?: number) => setReflow((current) => (current && (id === undefined || current.id === id) ? null : current)), []);
   const [pinching, setPinching] = useState(false);
   const pinchedAt = useRef(0);
   const [morph, setMorph] = useState<Morph | null>(null);
@@ -220,6 +236,7 @@ export function useGrid({
   function beginPinch(x: number, y: number, start: number) {
     pinchedAt.current = Date.now();
     setPinching(true);
+    endReflow();
     // A pinch that starts before the last one has settled settles it first.
     finish.current?.();
     const now = latest.current.layout;
@@ -365,8 +382,22 @@ export function useGrid({
 
     if (before.columns === layout.columns) {
       const was = scroll.current.offset;
-      const offset = heldOffset(before, layout, was, frameNow());
+      const frame = frameNow();
+      const offset = heldOffset(before, layout, was, frame);
       if (Math.abs(offset - was) > 0.5) place(layout, offset);
+      // The tiles on screen go from where they were to where the change put them (useFlip on the PC).
+      if (!still && !morphing.current && frame.height > 0) {
+        const scene = reflowScene(before, layout, was, offset, frame);
+        if (scene.tiles.length > 0) {
+          let held: MorphMonth["row"] | null = null;
+          const top = offset - frame.header;
+          for (let at = latest.current.pinned > 0 && top > 0 ? rowAt(layout, top) : -1; at >= 0 && !held; at--) {
+            const row = layout.rows[at]!;
+            if (row.type === "month") held = row;
+          }
+          setReflow({ id: ++reflows.current, view: layout.view, size: layout.size, offset, ...scene, pinned: held });
+        }
+      }
       return;
     }
     if (opening) arrive(opening);
@@ -475,9 +506,13 @@ export function useGrid({
       onTouchStart: () => {
         finish.current?.();
         interruptLandings();
+        endReflow();
       },
     },
     onScroll,
     onHeaderLayout,
+    /** To draw over the list with `GridReflow` while tiles move to a new order. */
+    reflow,
+    endReflow,
   };
 }

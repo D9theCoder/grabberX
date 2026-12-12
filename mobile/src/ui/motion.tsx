@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from "react";
 import { Pressable } from "react-native";
 import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
 import { DURATION, SPRINGS, springPhysics } from "@/lib/motion-core";
 
 /**
@@ -31,6 +32,23 @@ export const SPRING = {
   bar: { ...springPhysics({ damping: 1, response: 0.3 }), overshootClamping: true, reduceMotion: ReduceMotion.System },
 };
 
+/** A spring of the PC's glass kit, given as speed (`omega`) and damping ratio (`zeta`), as Reanimated takes it. */
+export function glassSpring(omega: number, zeta: number) {
+  return { mass: 1, stiffness: omega * omega, damping: 2 * zeta * omega, reduceMotion: ReduceMotion.System };
+}
+
+/** The glass kit's springs (`SPRINGS` in src/components/liquid-glass/engine.ts and `PRESS` in its physics.ts). */
+export const GLASS_SPRING = {
+  /** A knob, thumb or lens turning from a resting pill into clear glass, and back. */
+  press: glassSpring(16, 0.6),
+  /** A lens sliding to the newly chosen option. */
+  slide: glassSpring(14, 0.75),
+  /** A dragged lens following the finger. */
+  drag: glassSpring(40, 0.999),
+  dropletOut: glassSpring(5, 0.72),
+  dropletIn: glassSpring(13, 0.7),
+};
+
 export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export const FAST = { duration: DURATION.fast, easing: Easing.linear };
@@ -42,6 +60,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export function PressScale({
   to = 0.97,
   dim,
+  progress,
   style,
   children,
   onPressIn,
@@ -50,11 +69,14 @@ export function PressScale({
 }: Omit<PressableProps, "style" | "children"> & {
   to?: number;
   dim?: number;
+  /** How far it is pressed in, 0 to 1, for an owner that needs to know where it is drawn. */
+  progress?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
   ref?: Ref<ViewInstance>;
 }) {
-  const pressed = useSharedValue(0);
+  const own = useSharedValue(0);
+  const pressed = progress ?? own;
   const shrink = useAnimatedStyle(() => ({
     transform: [{ scale: 1 - (1 - to) * pressed.value }],
     ...(dim === undefined ? null : { opacity: 1 - (1 - dim) * pressed.value }),

@@ -18,7 +18,7 @@ const phoneSchema = z.object({
   shrinkTabs: z.boolean().catch(true),
 });
 
-/** `merge` and `highRefresh` come with the PC's settings and have nothing to do on a phone. */
+/** `highRefresh` comes with the PC's settings and has nothing to do on a phone; `merge` melts nearby buttons together. */
 export type GlassSettings = PcGlassSettings & z.infer<typeof phoneSchema>;
 
 export const STANDARD_GLASS: GlassSettings = { ...PC_STANDARD, ...phoneSchema.parse({}) };

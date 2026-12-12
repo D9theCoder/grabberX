@@ -282,13 +282,17 @@ const pageTitle = (nodes) => nodes.find((node) => node.text === "Download" && no
 /** The top of the tab bar's labels, which is where nothing of the page may reach at rest. */
 const tabsTop = (nodes) => Math.min(...TABS.flatMap((label) => matching(nodes, label).filter((node) => node.y > device.height * 0.85).map((node) => node.top)));
 
+/** A glass lens draws the chosen option's label again, sharp, exactly over the one it bends: one label, not two. */
+const sameLabel = (a, b) =>
+  a.text === b.text && Math.abs(a.left - b.left) <= 2 && Math.abs(a.top - b.top) <= 2 && Math.abs(a.right - b.right) <= 2 && Math.abs(a.bottom - b.bottom) <= 2;
+
 /** Text drawn over other text, or past the screen's edge. The keyboard's keys are off the screen's own tree, so it must be closed. */
 function textProblems(nodes) {
   const texts = nodes.filter((node) => node.text && node.width > 0 && node.height > 0 && node.bottom > 0 && node.top < device.height);
   const problems = [];
   for (const [i, a] of texts.entries()) {
     if (a.left < 0 || a.right > device.width) problems.push(`"${a.text}" runs past the screen's edge (${a.left}..${a.right} of ${device.width})`);
-    for (const b of texts.slice(i + 1)) if (overlap(a, b)) problems.push(`"${a.text}" is drawn over "${b.text}"`);
+    for (const b of texts.slice(i + 1)) if (overlap(a, b) && !sameLabel(a, b)) problems.push(`"${a.text}" is drawn over "${b.text}"`);
   }
   return problems;
 }
