@@ -32,10 +32,12 @@ Differences from the plan below:
   `%APPDATA%\gather\logs\gather.log` (one rotated copy). Settings has an "Open the logs folder" button.
 - **Versions:** the shell sets `GATHER_APP_VERSION`; Settings shows it under About. gallery-dl's version is
   the existing Check button.
+- **gallery-dl's source:** Settings → General → About links to <https://github.com/mikf/gallery-dl>, as its GPL-2.0
+  licence calls for.
 - **Shutdown:** the server runs as an Electron `utilityProcess`; `main.cjs` posts `"shutdown"` and
   `src/server/shutdown-hook.ts` stops every run (taskkill, `.part` sweep) before exiting.
 - **Closing the window** hides grabberX in the tray by default (`closeToTray` in `settings.json`, the
-  "Desktop app" switch in Settings), so automatic runs and `electron-updater` keep working. With the switch
+  "Window" group in Settings → General), so automatic runs and `electron-updater` keep working. With the switch
   off, closing quits (asking first while a run is active). The shell reads the setting at close time.
 - **Shell bridge** (`preload.cjs`): `pickFolder`, `openLogs`, `trashItem`, `showItem`, `openItem`, `setTheme`.
   `trashItem`, `showItem` and `openItem` act only on a media file inside the library folder; `setTheme` keeps
@@ -52,8 +54,8 @@ Differences from the plan below:
   order is `GATHER_FFMPEG`, the fetched copy, then PATH; the packaged app uses only `GATHER_FFMPEG` and never searches PATH.
   The build is **GPL** (it includes libx264 and libx265): its `LICENSE.txt` is installed next to it, and the source offer
   is the gyan.dev release page it comes from. Verified once: the real app, with every folder that holds an ffmpeg removed
-  from PATH, converted an HEVC 10-bit video to H.264 yuv420p. The release workflow no longer starts the packaged app, so
-  try a new installer by hand.
+  from PATH, converted an HEVC 10-bit video to H.264 yuv420p. CI's smoke test does not convert a video, so try that in a
+  new installer by hand.
 - **Auto-update of the app** is on for CI builds and off for local ones. The workflow passes this repository as
   the publish target (`-c.publish.*`), so the build writes `app-update.yml` and `latest.yml`, and a `v*` tag
   uploads the installer, its blockmap and `latest.yml` to the GitHub release. The installed app checks on

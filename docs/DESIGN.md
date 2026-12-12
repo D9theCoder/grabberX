@@ -66,7 +66,7 @@ Settings → General → **Look**: **Classic** (the default; everything else in 
 [Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components drawn with WebGL2 (ADR-20). It
 bends what is behind it whether or not Windows' Transparency effects is on. The choice applies at once and is
 remembered (`localStorage` `gather-look`, copied to a cookie so the server sends the right controls); a second inline
-script in `<head>` sets `data-look="glass"` on `<html>` before the first paint. The web phone pages never get it.
+script in `<head>` sets `data-look="glass"` on `<html>` before the first paint.
 
 - **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
   dialogs and the video sliders. The sidebar, groups, rows, tiles and the filmstrip are plain surfaces. A button on a
@@ -116,7 +116,7 @@ The design system ships live previews of: `Button`, `TextField`, `Segmented`, `S
 /library/[account]        one account's media as a gallery
 /history     History      past runs beside the chosen one
 /history/[id]             one run: counts, settings used, command, log
-/settings    Settings     tabs General · Downloads · Phones · Offline (`?tab=`)
+/settings    Settings     tabs General · Downloads · Phones · Offline · Drive (`?tab=`)
 /welcome     First run    library folder and sign-in browser
 ```
 
@@ -293,7 +293,7 @@ Hover, focus, selected, disabled and loading states for every component are defi
 | < 768 px | The sidebar is a row across the top (§4) |
 | < 640 px | Long `Segmented` sets become even grids; Recent shows three covers per row |
 
-Touch targets are at least 40 × 40 px where the pointer is coarse; phones use their own screens (§8.1).
+Touch targets are at least 40 × 40 px where the pointer is coarse; phones use the Android app (§8.1).
 
 ### 5.10 Edge cases and copy
 
@@ -380,7 +380,9 @@ No folder browsing.
   the server's, not the post's, so the name wins. An Instagram carousel and a TikTok photo post stack into one
   tile. The site that decides how names are read comes from run history and is remembered when history is pruned.
 - **Tiles** are justified rows, one per post. Files of one post stack: the first is the picture, with a badge top
-  right (stack glyph, count). A video has a badge bottom left (play, length) and a 3 px bar along the bottom when
+  right (stack glyph, count). Settings → General → **Group a post's files** (`groupPosts`, on by default) turns
+  stacking off: every file is its own tile, a post's files still side by side, and a favorite still marks the post.
+  The Android app has its own switch. A video has a badge bottom left (play, length) and a 3 px bar along the bottom when
   partly watched. A favorite star bottom right shows on hover and focus and stays when on. In select mode a
   check box top left takes over and the star hides. Only rows near the viewport are rendered.
 - **Month rail** (from 1024 px, 112 px, sticky on the right): years, then months with a bar proportional to the
@@ -466,7 +468,7 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib
 
 | Motion | Behaviour |
 |---|---|
-| Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in (ease-out) and the bars fade and slide 8 px in 120 ms later. It flies from the tile's cached 480 px thumbnail and draws the real file over it as soon as that is decoded, mid-flight, so it lands sharp. Pressing a tile starts that decode. The real tile is hidden for the flight. Videos use their poster. |
+| Open | The tile's square crop unfolds into the full-fit frame (transform plus `clip-path`, no squish) while the backdrop fades in (ease-out) and the bars fade and slide 8 px in 120 ms later. It flies from the tile's cached 480 px thumbnail and draws the real file over it as soon as that is decoded, mid-flight, so it lands sharp. It never overshoots the frame, and everything that takes room around the stage is there from the first frame (a half-watched video's "Resumed" line too). Pressing a tile starts that decode. The real tile is hidden for the flight. Videos use their poster. |
 | Close | Esc, Close, Back (Android gesture or button) and swipe down all take one exit, and every bar (the video bar included) fades out with it: the picture flies to wherever its tile is now, scrolling the tile into view first (its position comes from the layout, so a virtualized tile works). With no tile (reload on `?file=`, a favorite that left the list) it fades with a slight scale. |
 | Drag to dismiss (phone) | The photo follows the finger and shrinks toward 0.8 while the backdrop fades; the bars and the neighbouring files are hidden for the drag. Past 110 px, or 60 px with a fast flick, the close flight starts from that pose; otherwise it springs back. |
 | Swipe between files (phone) | The settle starts at the release speed (180 to 380 ms), measured from the touch events' own times so a busy frame does not drop it. A touch during the settle catches it where it is and commits the file it was heading to. Both ends resist progressively (rubber band). The next file crossfades from its thumbnail to the full image only once the full image is decoded off the main thread; the thumbnail stays under it until the fade ends. A video keeps one source, so landing on it never reloads it. The filmstrip glides. |
@@ -496,13 +498,13 @@ change (at most 120 ms) and otherwise finishes at once. Opening and closing then
 
 ## 8. Settings (`/settings`)
 
-Four tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
+Five tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
 needs attention (unreadable cookies, gallery-dl not found). Each setting saves as it changes, with a quiet "Saved" beside its name.
 Content is one narrow column of groups.
 
 | Tab | Groups |
 |---|---|
-| General | Appearance (Theme: System, Light, Dark) and Library folder · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
+| General | Appearance (Theme: System, Light, Dark), Library folder and Group a post's files · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Offline | Offline copies (below) |
@@ -526,10 +528,11 @@ opens that run in History; the footer opens History. Esc or a click outside clos
 `/api/runs` every 2 s while something runs and every 5 s otherwise, not at all in a hidden tab, and refreshes at
 once when this page starts a run.
 
-**About → Check for updates** (desktop only). Shows the updater's state under the button: "Checking for
-updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or "Couldn't
-check for updates: …". Once an update is downloaded the button becomes "Restart and update" (asks first while
+**About → Check for updates** (desktop only). Shows the updater's state under the row's name, always one line:
+"Checking for updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or
+"Couldn't check for updates: …" (cut short, in full in the tooltip). Once an update is downloaded the button becomes "Restart and update" (asks first while
 downloads run). The tray menu has the same item.
+Under the About group a **gallery-dl source code** link opens its repository, since the installer ships it (GPL-2.0).
 
 `Check cookies` probes x.com with the selected browser, since Settings has no account to check; the row is hidden when
 the browser is **None**. A pressed check always answers, in a line kept under the row's name: "Not checked yet." ·
@@ -541,7 +544,7 @@ for, still speaks only when the cookies are bad.
 **Phones.** One switch, **Share the gallery on my network**, with **Turn off automatically after**. Paired phones
 are rows; a row opens that phone's page: its name, when it was paired and last seen, five switches (all off by
 default) and **Remove**. With every switch off a phone can only browse and save files.
-**Can start downloads** lets it queue downloads onto the PC from `/m/download` and `/m/share`. **Can change
+**Can start downloads** lets it queue downloads onto the PC. **Can change
 favorites** lets it add and remove favorites (§8.1). The other three follow ADR-16: **Can manage runs and
 history** (stop any run, clear the queue, delete runs, clear History), **Can delete and rename** (send files to the
 Recycle Bin, rename an account folder) and **Can change settings** (the phone's Settings page and pausing an
@@ -578,130 +581,107 @@ damaged install and tells the user to reinstall. Grouped into:
 
 The hint notes that anything saved on the phone is visible to anyone who can unlock it.
 
-### 8.1 Mobile screens (`/m`, `/m/download`, `/m/history`, `/m/settings`, `/m/share`, `/m/offline`)
+### 8.1 Phone screens (the Android app)
 
-The same look as the desktop at touch sizes (§2), with iOS conventions: large titles, accent text buttons in the
-header, grouped rows, bottom sheets. Apple Photos is the reference for the gallery's layout and gestures. Surfaces
-are solid, with no translucency. Targets are at least 44 px and fields use 16 px text so the browser never zooms
-into them. Pull to refresh is left on, since the installed app has no reload button.
+The phone side is the native app in `mobile/` (ADR-18); the PC serves no web pages to phones. It follows the desktop's
+look at touch sizes (§2) with iOS conventions: large titles, accent text buttons, grouped rows, bottom sheets. Apple
+Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
-The phone layout marks itself with `data-surface="phone"`, which changes sizes only; the `phone:` Tailwind variant
-styles a shared component for it.
-
-- **Tabs.** A fixed bar at the bottom: **Library**, **Favorites** (`/m?view=favorites`), **Download** and **History**,
-  the current one in accent. The viewer covers it; select mode replaces it.
-- **Folder names.** An account folder named like a phone page (`download`, `history`, `settings`, `offline`, `pair`,
-  `share`) or a file the gateway serves (`api`, `sw.js`, `ca.crt`) opens at `/m?account=<name>` instead of `/m/<name>` (`albumHref`), so no account is hidden.
-- **Back.** The Android Back gesture closes the top layer first (menu, sheet, viewer details, viewer, select mode,
-  and in the offline view the open account) and only then leaves the page.
-- **Library (`/m`).** Two columns of albums (a square cover of the newest post, the folder name, file count and
-  "n new" in accent). Header buttons: **Settings**, **Offline on this phone** and **Library options** (Sort
-  accounts by Last opened, Name or Size, remembered on the phone; **Check all accounts for new files**; Settings).
-- **Account (`/m/<account>`).** One flat stream, as on the desktop; links to a folder inside it land on the account.
-  Square tiles in month sections with sticky headers, 2, 3 or 5 across (menu, or pinch; remembered). Badges: file
-  count for a stacked post, length for a video, a star for a favorite. **Select** and a **⋯** menu (Show All, Photos,
-  Videos, Favorites; Sort by Newest, Oldest; tiles across; and for the account **Check for new files**, **Pause** or
-  **Resume automatic updates** and **Rename folder**) sit in the header. Rename asks for the new name in a bottom-sheet
-  prompt and moves the phone to the new address. There is no "New since your last visit" section, and the phone never
-  marks anything as seen.
+- **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
+- **Tabs.** A bar at the bottom: **Library**, **Favorites**, **Download** and **History**, the current one in accent.
+  The viewer covers it; select mode replaces it.
+- **Back.** Android Back closes the top layer first (menu, sheet, viewer details, viewer, select mode) and only then
+  leaves the screen.
+- **Library.** Two columns of albums (a square cover of the newest post, the folder name, file count and "n new" in
+  accent). A menu sorts the accounts, checks all of them for new files and opens **Settings**; a button shows offline
+  progress.
+- **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (menu, or pinch;
+  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. **Select** and a **⋯**
+  menu (Show All, Photos, Videos, Favorites; Sort by Newest, Oldest; tiles across; **Check for new files**, **Pause**
+  or **Resume automatic updates** and **Rename folder**) sit in the header. There is no "New since your last visit"
+  section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
-  **Favorite** and **Delete** in equal columns, icon over word. A chosen tile has a filled accent check at its
-  bottom right. Delete asks first ("Delete 3 files?", "They go to the Recycle Bin on the PC, so you can restore them there.") and
-  removes the tiles once the PC answers; files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5. Several files come back as one zip (at most 5,000 files, 4 GB).
-- **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down
-  puts them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a
-  photo; double-tap on the left or right third of a video skips 5 s. Header: Close, date and time, "2 of 4" inside a
-  stack, and for a video a **⋯** menu with Loop and Autoplay. A filmstrip that can be swiped to scrub sits above the bar **Download**,
-  **Favorite**, **Details**, and **Delete** when the phone may delete. Details show the date, account, post position, dimensions, size, file name and
-  **Open the post**.
-- **Favorites.** One section per account (name, post count), the same list as on the PC. Empty: "No favorites yet.
-  Press the star on a photo or video to keep it here."
-- **Who may change favorites.** Settings → Phones has **Can change favorites** per phone, off by default.
-  While it is off the star and the select bar's Favorite are disabled and the list is read-only.
-- **Offline on this phone** (a bottom sheet over the Library). One plain sentence about the sync (`Saving offline copies,
-  412 of 840.`, `All 840 offline copies are saved (1.1 GB).`, `Waiting for the PC to prepare 30 more copies.`, `Can't reach
-  your PC.`, `Waiting for a connection.`, `This phone is out of storage.`, `Sync is paused.`) with a second line for the
-  reason or the time left, a progress bar, thumbnail and copy counts (`Offline copies: 412 of 840, 1.1 GB, 30 not made yet,
-  2 can't be converted`), storage used, **Check now** (it spins, then reads "Checked" once the PC has answered), **Pause sync** (**Resume sync** while paused), **Open offline
-  view**, **Clear offline data** and **Forget this phone**. There is no sync button: the phone syncs by itself.
-- **What a sync does.** It runs from the moment any phone page opens and keeps running. It saves the index and the
-  thumbnails, then the copies the PC has finished, newest first, and looks again soon after, so copies finished later are
-  collected without anyone asking. Losing the connection or the PC makes it wait and say so, and it carries on by itself;
-  it never stops at the first batch. A file the PC cannot convert is counted and not asked for again. A removed phone
-  wipes its offline data. **Clear offline data** leaves sync paused until **Resume sync**.
-- **Background download.** On Android Chrome the remaining ready copies are handed to Background Fetch when the app leaves
-  the screen: "Android is saving copies in the background. You can close grabberX." The service worker keeps going while
-  copies are ready; the page takes over if Android's downloads stall. Elsewhere the page downloads them itself.
-- **Offline view (`/m/offline`).** The same Library, Account, viewer and Favorites screens, read from the phone,
-  without the Download tab. A banner says "Offline, last synced <time>" with **Try again** (or "Offline copy" with
-  **Live library**). The viewer shows the saved copy ("Saved offline copy"), else the thumbnail with a note.
-  Download and Favorite are disabled. With nothing synced: "Can’t reach your PC" and **Try again**.
-- **When the PC stops answering.** A PC that is off or out of range never refuses a connection, so the phone gives it
-  3 s. Opening a page then lands on the offline view, which itself opens from the phone at once. With the app already
-  open, a card floats above the tab bar after two missed checks (one every 10 s): "Can’t reach your PC" with
-  **Browse offline**. It leaves by itself when the PC answers again.
-- **Download (`/m/download`).** The desktop Download page's parts at touch size: the account field with its site menu
-  and the same hint (read from `GET /m/api/downloads/hint`; the hint does not link to the run), then Media, Posted
-  and **Options** (the same rows as §5.5). The header's ⋯ menu has **Clear the form**. Pasting an X post link adds
-  an **Only this post** switch (on by default). `Preview files` and `Download` (`Queue` while the account has a run)
-  sit side by side directly under the form, in the page and not in a bar over it, so nothing is drawn on the floating
-  tab bar. What was queued or what the PC answered floats above the tab bar for a few seconds, like every other
-  action's answer; a folder name that isn't allowed is named under the buttons. Below the
-  form, **Running now** (or **Recent runs**) lists the active runs and the latest finished ones with status, counters and
-  progress; each row opens the run, and **See all** opens History. There is no terminal command: the phone never sees
-  PC paths. When **Can start downloads** is off for this phone, one notice takes the form's place, says so once and
-  names the switch to turn on in PC Settings → Phones. There are no buttons to disable; the recent runs stay below it.
-  `?site=&account=` prefill the form (used by the share page's **More options**).
-- **History (`/m/history`, `/m/history/<id>`).** The PC's runs, newest first, grouped by day as on the desktop, as
-  rows with the account, status and counts; a ⋯ menu holds Retry failed, Stop all, Clear queue and Clear History. A
-  run's page shows its outcome, counters, progress, **Stop**/**Cancel** or **Run again**, **Open album**, the
-  settings it used (secrets masked) and the last 400 log lines. Delete from History is in its ⋯ menu.
-- **Settings (`/m/settings`).** The PC settings a phone may change, as grouped rows, saved as they change: Downloads
-  (default media, cookies browser and profile), Runs (runs at the same time, history retention), Automatic updates and
-  Offline on phones. Each section says "Saved" or shows the PC's error. Without **Can change settings** the line
-  under the title says the phone can only view them. A last group lists this phone's switches. The
-  gallery-dl path, the media folder, the folder layout, closing to the tray, pairing and the switches stay on the PC.
+  **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
+  there."); files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5.
+- **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down puts
+  them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a photo;
+  double-tap on a video skips 5 s on the left or right third. The header has Close and, for a video, a **⋯** menu with
+  Loop and Autoplay. A filmstrip that can be swiped to scrub sits above the bar **Download**, **Favorite**,
+  **Details**, and **Delete** when the phone may delete. Full screen keeps the app's own player and turns the screen to
+  landscape for a wide video.
+- **Favorites.** One section per account, the same list as on the PC. Empty: "No favorites yet. Press the star on a
+  photo or video to keep it here." While **Can change favorites** is off for this phone, the list is read-only.
+- **Download.** The desktop form's parts at touch size: the account field with its site menu and hint, then Media,
+  Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
+  a run) under the form. The ⋯ menu has **Clear the form**. **Running now** (or **Recent runs**) follows, and **See
+  all** opens History. There is no terminal command: the phone never sees PC paths. Without **Can start downloads**, one
+  notice takes the form's place and names the switch to turn on in PC Settings → Phones.
+- **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and clearing in
+  the menu. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
+  **Delete from History**.
+- **Settings.** The PC settings a phone may change (default media, cookie browser and profile, runs at the same time,
+  history retention, automatic updates, offline copies, Google Drive), saved as they change, then this phone's
+  permissions and **This app**: **Look**, **Group a post's files**, **Offline on this phone**, **Pause offline saving in
+  Battery Saver** and **Unpair this phone**. Without **Can change settings** the PC's settings are view only. The
+  gallery-dl path, the media folder, closing to the tray, pairing and the permission switches stay on the PC.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
-  Settings → Phones on the PC; it is never hidden. The exception is the Download tab, whose whole form is the action:
-  there one notice names the switch instead of a form with two dead buttons.
-- **Share target (`/m/share`).** Installed PWA share target (`share_target` in `manifest.ts`, GET `title`/`text`/`url`).
-  Takes the best link in `url`, `text` or `title` (an X post first, then any supported site, then any web link). An X post
-  offers **Download this post** and **Download all media from @handle**; another site's link with a readable profile offers
-  **Download all media from @name** (or `name on Bluesky`) and **Download just this link**; any other link offers
-  **Download this link** (runs as Other URL). `Images` / `Videos` / `Both` applies to the account and link buttons. The
-  live `Runs` list sits below.
+  Settings → Phones on the PC; it is never hidden.
+- **Offline copies** (a bottom sheet). One sentence about the sync (`Saving offline copies, 412 of 840.`, `Waiting for
+  the PC to prepare 30 more copies.`, `Waiting for Battery Saver to be off.`, `Sync is paused.`, `Can't reach your
+  PC.`), a second line for the reason or time left, a progress bar and storage used, **Check now**, **Pause sync**
+  (**Resume sync**) and **Clear offline data**. The phone syncs by itself while the app is open.
+- **When the PC stops answering.** The phone gives it 3 s, then shows "Can't reach your PC" with **Try again**. The
+  library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
+  are disabled.
+- **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `src/lib/shared-link.ts`
+  and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
+  and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A
+  profile fills the account. Any other link runs as Other URL. An open viewer closes. A single post of a site other than
+  X runs as that link ("Other URL") into its account's folder; such a run is never what **Update** repeats
+  (`isPostLinkRun`). Windows has no share target without an MSIX package, so the desktop has none.
+- **Battery Saver.** Settings → This app → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
+  is on, the phone collects no copies or thumbnails.
 
 ### 8.2 The Android app's two looks
 
 The native app (`mobile/`) has a **Look** choice under Settings → This app: **Classic**, which follows §8.1, and
 **Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
-phone's version of the desktop choice in §2.1. The web phone pages have neither.
+phone's version of the desktop choice in §2.1.
 
-In both looks the app moves as the web phone pages do, with the same springs and durations (`src/lib/motion-core.ts`):
+In both looks the app moves as the desktop does, with the same springs and durations (`src/lib/motion-core.ts`):
 buttons shrink under the finger, an album opens out of its cover and a file out of its tile, sheets follow the drag.
 Icons are the same drawings (`src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
-  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant.
+  tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Menus, sheets,
+  dialogs and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
+  settings say. The transparency setting can make a panel more solid, never clearer. The
+  Offline on this phone sheet is painted solid, not glass.
 - **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
   glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
   a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
-- **Toolbar.** No header bar. Back, Cancel and the actions float in capsules; icons share one, a word gets its own.
-  Content scrolls under them, with a soft fade at both edges.
+- **Toolbar.** No header bar. Back, Cancel and each action float in a capsule of their own, as the controls of a PC
+  toolbar do. Content scrolls under them, with a soft fade at both edges.
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
 - **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
   whole capsule becomes it, pours down to lie just below (or up, near the bottom) and leaves its place empty until
-  the menu has gone back in. Menu items have icons; lists of values have only the check mark.
+  the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
+  button, and its frosted glass gives way to the button's clear glass only as it gets there. Rows are compact, as in the PC's context menu.
+  Menu items have icons (Lucide); lists of values have only the check mark. Menus over a photo or video are dark.
+- **Holding a menu.** A dragged finger moves and stretches the menu a little, and it wobbles back when let go.
+  Holding a menu button opens its menu under the finger; dragging to a row and letting go chooses it. A tap on the
+  button or a row works as usual, and a menu too long for the screen scrolls instead.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
-  check mark; the actions are icons, with Delete apart.
+  check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in both looks, as on
+  the PC.
 - **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
   Nothing moves except from a touch or scroll (§4.2).
 - **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour,

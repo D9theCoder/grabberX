@@ -3,7 +3,7 @@
 A small desktop app that downloads media from social accounts into tidy per-account folders. It is a local
 front end for [gallery-dl](https://github.com/mikf/gallery-dl): you fill in a form, grabberX builds the
 `gallery-dl` command, runs it, and shows live progress. Everything runs on your own computer; nothing is
-uploaded anywhere.
+uploaded anywhere unless you turn on Google Drive sync.
 
 Windows 10 and 11 (64-bit) only for now.
 
@@ -20,12 +20,15 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
 
 ## Using it
 
-- **Run**: pick a site, enter an account (or paste a profile link), choose images, videos or both, and start.
+- **Download**: pick a site, enter an account (or paste a profile link), choose images, videos or both, and start.
   Runs queue up, and Stop cancels cleanly.
-- **Library**: every account you have downloaded, with sizes and an "update" button that fetches only what is
-  new. Folders can be renamed or moved from here.
+- **Library**: every account you have downloaded, as a photo and video gallery, with favorites and an **Update**
+  button that fetches only what is new. Folders can be renamed from here.
 - **History**: past runs with their full logs.
-- **Settings**: library folder, cookie browser, defaults, and gallery-dl updates.
+- **Settings**: library folder, cookie browser, defaults, the Classic or Liquid Glass look, gallery-dl updates, and
+  experimental Google Drive sync (off by default).
+- **Phone** (optional): turn on phone access to browse the library from the Android app over your own network or
+  Tailscale. See [mobile/README.md](mobile/README.md).
 
 Files are saved as `<account>\Image\` and `<account>\Video\`, with a small `archive.sqlite3` per account so
 nothing is ever downloaded twice. Your settings and logs stay in the app's data folder. Uninstalling never
@@ -33,8 +36,8 @@ deletes either your library or that folder.
 
 ## Updates
 
-grabberX checks for a new version when it starts, downloads it in the background and installs it when you
-quit. gallery-dl is updated separately from **Settings → Look for updates**, because sites change often and
+grabberX checks for a new version, downloads it in the background and installs it when you are not using the
+app. gallery-dl is updated separately from **Settings → Look for updates**, because sites change often and
 its fixes shouldn't wait for an app release.
 
 ## Build from source
@@ -57,7 +60,7 @@ npm run dist           # release\grabberX-Setup-<version>.exe
 ```
 
 How it is packaged is written up in [docs/PACKAGING.md](docs/PACKAGING.md), and the design decisions are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commit message rules are in [docs/COMMITS.md](docs/COMMITS.md). Every push to `main` is built by GitHub Actions, which bumps the patch version and publishes a release (a version in `package.json` that has no release tag yet, such as a new minor set by hand, is published as it is).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commit message rules are in [docs/COMMITS.md](docs/COMMITS.md). Every push to `main` is built by GitHub Actions, which bumps the patch version and publishes a pre-release, which installed apps ignore until it is promoted (a version in `package.json` that has no release tag yet, such as a new minor set by hand, is published as it is).
 
 ## Responsible use
 

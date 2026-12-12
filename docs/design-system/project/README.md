@@ -35,7 +35,7 @@ grabberX is a quiet, local front end for `gallery-dl`, on a PC and on a paired A
 
 - **Desktop:** a 212px sidebar (Download, Library, History; the theme switch and Settings at the bottom), a Refresh button beside the name. Below 768px it becomes a row across the top.
 - **Download:** one centered column, a large account field, then rows for Media, Posted, Options and Terminal command; recent accounts as covers.
-- **Library:** square albums, Favorites first, or a list. **History:** a list by day beside the chosen run. **Settings:** tabs General, Downloads, Phones, Offline.
+- **Library:** square albums, Favorites first, or a list. **History:** a list by day beside the chosen run. **Settings:** tabs General, Downloads, Phones, Offline, Drive.
 - **Phone:** large titles, accent text buttons in the header, a bottom tab bar (Library, Favorites, Download, History), bottom sheets.
 
 ## States

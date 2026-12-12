@@ -8,6 +8,13 @@ Verified against the running system on 2026-11-11: gallery-dl **1.32.19** at
 
 ---
 
+> **How to read this.** §1-7 are the original design and §9-11 its build plan. The ADRs in §8 record what changed
+> since; where an older section disagrees with a later ADR or with the code, the later one wins. In particular there
+> are now more sites, the folder layout is automatic (ADR-14), and **the web phone pages (`/m`, the PWA, its service
+> worker and share target) have been removed**: the Android app (ADR-18) is the only phone client, so what ADR-11,
+> 12, 13, 15 and 16 say about phone pages and browser storage is history. Their gateway, permission and PC-side rules
+> still hold.
+
 ## 1. Requirements
 
 ### Functional
@@ -699,10 +706,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-18: A native phone app in React Native, beside the web one
 
-- **Decision:** `mobile/` is an Expo app (React Native, its own `package.json`) that runs in Expo Go with no native
-  code of its own. It does what the web phone gallery under `/m` does, through the gateway as it is:
-  `/m/api/pair`, `access`, `offline/*`, `favorites`, `downloads` (with `hint` and `stop`), `act`, and `/api/media`
-  for originals. The web version stays until the app has been used on real phones.
+- **Decision:** `mobile/` is an Expo app (React Native, its own `package.json`). It talks to the gateway:
+  `/m/api/pair`, `access`, `offline/*`, `favorites`, `downloads` (with `hint` and `stop`), `history`, `settings`,
+  `account`, `act`, and `/api/media` for originals. It began as a port of the web phone gallery, which has since been
+  removed. It still runs in Expo Go, without its two native modules: `modules/liquid-glass` (ADR-19) and
+  `modules/system` (the share sheet, Battery Saver and reading file names fast).
 - **Why:** The gallery should scroll and zoom like the phone's own. In a browser, thousands of thumbnails, pinch zoom
   and swipe gestures compete with the page; natively the list recycles its cells, images come from a disk cache, and
   gestures run on the UI thread.
@@ -715,17 +723,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
   holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
 - **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
-- **Page data:** no route returns History past the newest 20 runs, one run's log and settings, the PC's settings, or
-  whether an account is paused. The app reads them from the phone's own pages, asked for as data (`RSC: 1`, the
-  `?_rsc` query) and parsed in `mobile/src/core/page-data.ts`. That format is Next's own and the props are the web
-  components', so a PC release that renames a prop of `HistoryScreen`, `RunScreen`, `PhoneSettingsScreen` or
-  `AccountScreen` breaks installed apps. History and a run fall back to the status route; settings say they can't be
-  read. JSON routes for these four should replace it, with the app keeping this as the fallback for older PCs.
+- **History and settings:** JSON routes (`/m/api/history`, `/m/api/history/<id>`, `/m/api/settings`,
+  `/m/api/account`) return them, so the app needs a PC release that has these.
 - **Shared code:** post grouping, sorting and types are imported from `src/lib` and
   `src/components/gallery/sections.ts`. Those files must stay free of DOM and Node APIs.
-- **Consequences:** two phone front ends for a while. "Last opened" is remembered on the phone, since the index does
+- **Consequences:** "Last opened" is remembered on the phone, since the index does
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
-- **Revisit if:** the app ships as an APK (it then needs cleartext traffic allowed, or a certificate the app pins).
+- **Since:** the app ships as an APK (ADR-22), which allows cleartext traffic (`app.json`).
+- **Revisit if:** the APK should use a certificate it pins instead.
 
 ### ADR-19: Two looks in the phone app, with our own glass
 
@@ -752,7 +757,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Context:** the user wants the same choice on the desktop as on the phone (ADR-19), with Classic staying exactly as
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
-  `src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are never edited. Each shared
+  `src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
+  60 fps frame cap that has to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `src/app/glass.css` only places and rounds them.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie

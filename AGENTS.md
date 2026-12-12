@@ -2,7 +2,8 @@
 
 Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is media downloaded
 from X/Twitter and other sites (`src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
-Git versions the app (`src/`, `public/`, `docs/`, config files) and `AGENTS.md`. All media folders are
+Git versions the app (`src/`, `docs/`, `mobile/`, `electron/`, `scripts/`, `e2e/`, `build/`, `.github/`, config
+files) and `AGENTS.md`. All media folders are
 git-ignored via `/*/` in `.gitignore` (the app folders are re-included one by one), so never `git add -A`
 blindly and never assume account folders are tracked.
 
@@ -40,8 +41,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `src/components/liquid-glass` (patched locally for CPU/GPU performance — preserve these patches if updating via
+  `src/components/liquid-glass` (upstream's files except a 60 fps frame cap — keep it when updating via
   `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`), used through `components/ui/glass.tsx`.
+  The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
   A change to a shared control has to work in both looks.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
@@ -106,6 +108,8 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   is a post key.
 - Post keys and dates come from file names (`postInfoOf`, per site). Changing what it returns for a site changes
   stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
+- `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `src/lib/gallery.ts`
+  turns that off. The phone has its own switch.
 - Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
   `src/server/gallery-state.ts`. The desktop reaches it through Server Actions in `src/app/library/`; a phone
   reaches it through the gateway (see Mobile gallery). Renaming an account folder must call `renameAccountState`,
@@ -126,7 +130,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - The phone side is the native app in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and ADR-18). The
   PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are history.
   The app imports `src/lib` and `src/components/gallery`, so keep what it imports free of DOM and Node APIs, and run
-  `npm run typecheck` in `mobile/` after changing them. Installed phones talk to installed PCs: do not change a gateway
+  `npm run typecheck` in `mobile/` after changing them. It has two local native modules, both missing in Expo Go:
+  `mobile/modules/liquid-glass` (the glass) and `mobile/modules/system` (Android's share sheet, Battery Saver, fast
+  file names). A shared link is read by `src/lib/shared-link.ts`; a run of one post is never what Update repeats
+  (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
 
 - A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
@@ -150,7 +157,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
     builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
     deltas) and fills it in an image lane, a video lane and a thumbnail lane. Videos wait while a `gallery-dl` run is
-    active; `pauseImages`/`pauseVideos` hold a lane by hand; both lanes wait on battery when `onlyWhenPluggedIn`. Copies live in `.gather/offline-files/` (`cache.ts`,
+    active; `pauseImages`/`pauseVideos` hold a lane by hand; both lanes wait on battery when `onlyWhenPluggedIn`;
+    `gpuAllVideos` sends every video to the graphics card. Copies live in `.gather/offline-files/` (`cache.ts`,
     keys `sha1(account/path|v|preset)`, `pass` markers for files served as they are). Quality is one of `high`/
     `balanced`/`compact` (`OFFLINE_QUALITY_SPECS`); `images.ts` makes AVIF with a block-SSIM guard, `videos.ts` passes,
     remuxes or encodes H.264 with ffmpeg. A picture the decoder rejects is failed at once; a video is retried 3 times.
