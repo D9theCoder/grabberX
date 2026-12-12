@@ -48,6 +48,14 @@ describe("accountView", () => {
     expect(accountView(list, "nobody").files.length).toBe(0);
   });
 
+  it("hands back the same view until that account's own files change", () => {
+    const list = listing();
+    const view = accountView(list, "a");
+    const other = withoutFiles(list, new Set([list.files[1]!.id]));
+    expect(accountView(other, "a")).toBe(view);
+    expect(accountView(withFavorites(other, "a", ["x"], true), "a")).not.toBe(view);
+  });
+
   it("sees a file taken away, as the cached groups must not keep it", () => {
     const list = listing();
     expect(accountView(list, "a").files.length).toBe(3);

@@ -96,6 +96,8 @@ export class SyncEngine {
   private readonly copies = new Map<string, HeldCopy>();
   /** What `copies` add up to, kept as they come and go rather than summed at every emit. */
   private copiesBytes = 0;
+  /** The rest of the copies folder: half downloads, mostly. */
+  private readonly loose = new Set<string>();
   private readonly thumbs = new Set<string>();
   private files: OfflineIndexFile[] = [];
   /** The list whose leftover thumbnails have been cleared away. */
@@ -125,13 +127,25 @@ export class SyncEngine {
     this.now = options.now ?? Date.now;
   }
 
-  /** Reads what is already on the phone, so it can be shown before the PC is asked anything. */
+  /**
+   * Reads what is already on the phone, so it can be shown before the PC is asked anything. The only time the folders
+   * are listed: from here on the engine knows what it has written and removed, and listing thousands of files blocks
+   * the app.
+   */
   load(): void {
+    const { store } = this.options;
     this.copies.clear();
     this.copiesBytes = 0;
-    for (const [key, copy] of readCopies(this.options.store.list("copies"))) this.holdCopy(key, copy);
+    this.loose.clear();
+    const names = store.list("copies");
+    for (const [key, copy] of readCopies(names)) this.holdCopy(key, copy);
+    for (const name of names) if (this.copies.get(name.slice(0, 16))?.name !== name) this.loose.add(name);
     this.thumbs.clear();
-    for (const name of this.options.store.list("thumbs")) if (!name.endsWith(PART_SUFFIX)) this.thumbs.add(name);
+    for (const name of store.list("thumbs")) {
+      // A thumbnail is never continued, so half of one is only in the way.
+      if (name.endsWith(PART_SUFFIX)) store.remove("thumbs", name);
+      else this.thumbs.add(name);
+    }
     this.emit();
   }
 
@@ -187,6 +201,7 @@ export class SyncEngine {
   }
 
   setFiles(files: OfflineIndexFile[]): void {
+    if (files === this.files) return;
     this.files = files;
     this.thumbSleeper?.();
     this.emit();
@@ -348,8 +363,11 @@ export class SyncEngine {
 
   private removeStale(plan: Plan): void {
     const { store } = this.options;
-    for (const name of staleNames(plan, store.list("copies"))) {
+    const held = [...this.loose];
+    for (const copy of this.copies.values()) held.push(copy.name);
+    for (const name of staleNames(plan, held)) {
       store.remove("copies", name);
+      this.loose.delete(name);
       const key = name.slice(0, 16);
       if (this.copies.get(key)?.name === name) this.dropCopy(key);
     }
@@ -365,6 +383,7 @@ export class SyncEngine {
     const source = copySource(session, entry);
 
     let size: number | null = null;
+    this.loose.add(part);
     try {
       size = await store.transfer("copies", part, source.uri, source.headers, signal);
     } catch {
@@ -379,7 +398,10 @@ export class SyncEngine {
       const arrived = size ?? store.size("copies", part);
       if (status !== "ready" || arrived !== answer.bytes) {
         // A shorter file is the start of the right one; anything else is not worth keeping.
-        if (status !== "ready" || arrived > answer.bytes) store.remove("copies", part);
+        if (status !== "ready" || arrived > answer.bytes) {
+          store.remove("copies", part);
+          this.loose.delete(part);
+        }
         if (status === "never") this.impossible.add(key);
         else {
           const tries = (this.cooling.get(key)?.tries ?? 0) + 1;
@@ -392,6 +414,7 @@ export class SyncEngine {
     }
     const name = copyFileName(key, preset, size);
     store.rename("copies", part, name);
+    this.loose.delete(part);
     const old = this.copies.get(key);
     if (old && old.name !== name) store.remove("copies", old.name);
     this.holdCopy(key, { name, preset, bytes: size });
@@ -406,10 +429,8 @@ export class SyncEngine {
     if (this.disabled || files.length === 0) return WAIT.idle;
 
     const keys = new Map(files.map((file) => [fileKey(file), file]));
-    // Reading a folder of thousands of thumbnails stalls the app, so only a new list pays for it.
     if (this.tidied !== files) {
-      for (const name of store.list("thumbs")) {
-        // Anything that isn't a finished thumbnail of a listed file goes, half downloads included.
+      for (const name of this.thumbs) {
         if (keys.has(name)) continue;
         store.remove("thumbs", name);
         this.thumbs.delete(name);

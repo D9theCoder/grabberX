@@ -110,6 +110,11 @@ const listing = {
   accounts: [{ site: "x", folder: "big", layout: "byType", imageCount: FILES, videoCount: 0, totalBytes: FILES * 400_000 }],
   files,
 };
+// A view already built is kept until its files or favorites change, so a timing has to ask with favorites it has not
+// seen.
+let visit = 0;
+const unseen = (list) => ({ ...list, accounts: list.accounts.map((account) => ({ ...account, favorites: [String(visit++)] })) });
+
 const metrics = { columns: 3, tile: 136, gap: 2, monthHeight: 44 };
 const view = accountView(listing, "big");
 const grid = gridRows(view.sections, metrics.columns);
@@ -178,7 +183,7 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
     const median = at(times, 0.5);
     check(name, `${median.toFixed(2)} ms (p95 ${at(times, 0.95).toFixed(2)} ms)`, `< ${budget} ms`, median < budget);
   };
-  timed(`accountView, ${FILES} files in ${view.sections.length} months`, 100, () => (sink += accountView(listing, "big").files.length));
+  timed(`accountView, ${FILES} files in ${view.sections.length} months`, 100, () => (sink += accountView(unseen(listing), "big").files.length));
   timed(`gridRows, ${grid.rowOfTile.length} tiles`, 10, () => (sink += gridRows(view.sections, 3).rows.length));
   timed(`rowTops, ${grid.rows.length} rows`, 2, () => (sink += rowTops(grid.rows, metrics).length));
   check("every file reaches the viewer", `${view.files.length} files, ${view.sections.length} months`, `${FILES}, ${MONTHS}`, view.files.length === FILES && view.sections.length === MONTHS);
@@ -213,8 +218,11 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
   };
   const library = make(ACCOUNTS);
   const one = make(1);
-  // A listing that has not been seen yet, which is what the first screen after a refresh gets.
-  const fresh = () => ({ ...library, files: [...library.files] });
+  // A listing in which every file is new, which is what the first screen gets.
+  const fresh = () => {
+    visit++;
+    return { ...library, files: library.files.map((file) => ({ ...file, mtime: visit })) };
+  };
   const median = (run, count = 30) => {
     for (let i = 0; i < 5; i++) run();
     const times = [];
@@ -228,8 +236,8 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
   };
 
   accountView(library, "acct7");
-  const ofLibrary = median(() => (sink += accountView(library, "acct7").files.length));
-  const alone = median(() => (sink += accountView(one, "acct0").files.length));
+  const ofLibrary = median(() => (sink += accountView(unseen(library), "acct7").files.length));
+  const alone = median(() => (sink += accountView(unseen(one), "acct0").files.length));
   const ratio = ofLibrary / alone;
   check(
     `accountView of 1 account in ${library.files.length} files over ${ACCOUNTS} accounts`,

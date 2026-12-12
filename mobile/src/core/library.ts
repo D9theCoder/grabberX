@@ -31,7 +31,13 @@ const NO_FILES: readonly OfflineIndexFile[] = [];
 // Keyed by the file array rather than the listing: a favorite changes the listing object but not its files, and
 // those are what costs a pass over thousands of entries.
 const grouped = new WeakMap<readonly OfflineIndexFile[], Map<string, OfflineIndexFile[]>>();
-const covers = new WeakMap<readonly OfflineIndexFile[], Map<string, { site: SiteId | undefined; cover: OfflineIndexFile | undefined }>>();
+// Both keyed by one account's files, which keep their array while they don't change (`filesByAccount`).
+const covers = new WeakMap<readonly OfflineIndexFile[], { site: SiteId | undefined; cover: OfflineIndexFile | undefined }>();
+const views = new WeakMap<readonly OfflineIndexFile[], { key: string; view: AccountView }>();
+let lastGrouped: Map<string, OfflineIndexFile[]> | null = null;
+
+const sameFile = (a: OfflineIndexFile, b: OfflineIndexFile) =>
+  a === b || (a.id === b.id && a.v === b.v && a.size === b.size && a.mtime === b.mtime && a.width === b.width && a.height === b.height && a.duration === b.duration);
 
 /** Every account's files, grouped in one pass per file list. The arrays are shared: don't change them. */
 export function filesByAccount(listing: Listing): ReadonlyMap<string, readonly OfflineIndexFile[]> {
@@ -43,7 +49,13 @@ export function filesByAccount(listing: Listing): ReadonlyMap<string, readonly O
       if (own) own.push(file);
       else map.set(file.account, [file]);
     }
+    // A new list mostly repeats the last one: what was worked out from an unchanged account still holds.
+    for (const [account, own] of map) {
+      const before = lastGrouped?.get(account);
+      if (before && before.length === own.length && before.every((file, i) => sameFile(file, own[i]!))) map.set(account, before);
+    }
     grouped.set(listing.files, map);
+    lastGrouped = map;
   }
   return map;
 }
@@ -80,17 +92,12 @@ function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): 
   return cover;
 }
 
-/** Reading every file name for the newest post is the cost of a cover, so it is paid once per file list. */
-function cachedCover(listing: Listing, folder: string, site: SiteId | undefined, files: readonly OfflineIndexFile[]) {
-  let known = covers.get(listing.files);
-  if (!known) {
-    known = new Map();
-    covers.set(listing.files, known);
-  }
-  const held = known.get(folder);
+/** Reading every file name for the newest post is the cost of a cover, so it is paid once per account's files. */
+function cachedCover(site: SiteId | undefined, files: readonly OfflineIndexFile[]) {
+  const held = covers.get(files);
   if (held && held.site === site) return held.cover;
   const cover = coverOf(files, site);
-  known.set(folder, { site, cover });
+  covers.set(files, { site, cover });
   return cover;
 }
 
@@ -102,7 +109,7 @@ export function albumCards(listing: Listing): AlbumCard[] {
       folder: account.folder,
       files: files.length,
       bytes: account.totalBytes,
-      cover: cachedCover(listing, account.folder, account.site, files),
+      cover: cachedCover(account.site, files),
     };
   });
 }
@@ -143,6 +150,10 @@ export function accountView(
   const account = listing.accounts.find((candidate) => candidate.folder === folder);
   const site = account?.site;
   const own = filesByAccount(listing).get(folder) ?? NO_FILES;
+  // The same object back means the grid has nothing to lay out or draw again.
+  const key = JSON.stringify([folder, site, filter, sort, account?.favorites]);
+  const held = views.get(own);
+  if (held?.key === key) return held.view;
   const source = new Map<string, OfflineIndexFile>();
   const items: GalleryItem[] = [];
   for (const file of own) {
@@ -159,7 +170,9 @@ export function accountView(
     // "New since your last visit" is marked on the PC, and the listing doesn't carry it.
     seenAt: Number.MAX_SAFE_INTEGER,
   });
-  return { sections, files: viewerFiles(sections), source };
+  const view = { sections, files: viewerFiles(sections), source };
+  views.set(own, { key, view });
+  return view;
 }
 
 /** Favorite posts of every account, one section per account, as the PC's own list. */

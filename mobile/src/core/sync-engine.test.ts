@@ -84,6 +84,7 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
   const engine = new SyncEngine({ session, store, pc, onRevoked, onPlanChanged: () => {} });
   return {
     engine,
+    store,
     disk,
     transfers,
     answers,
@@ -155,6 +156,17 @@ describe("SyncEngine copies", () => {
     const before = world.transfers.length;
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(world.transfers).toHaveLength(before);
+  });
+
+  it("lists the folders only when it loads", async () => {
+    const world = run([entry(1), entry(2)]);
+    const listed = vi.spyOn(world.store, "list");
+    await settle();
+    world.setPlan(planOf([entry(1)], { seq: 2 }));
+    world.engine.nudge();
+    await settle();
+    expect(listed).not.toHaveBeenCalled();
+    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
   });
 
   it("removes what leaves the plan and what was deleted", async () => {

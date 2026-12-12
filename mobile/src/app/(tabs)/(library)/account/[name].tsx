@@ -11,7 +11,7 @@ import type { GalleryFilter, GallerySort } from "@/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
-import { accountView, FILTERS } from "../../../../core/library";
+import { accountView, filesByAccount, FILTERS } from "../../../../core/library";
 import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
@@ -45,6 +45,8 @@ import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
 
 const NOTHING: ReadonlySet<string> = new Set();
+/** After the way into an album has played. */
+const OPENED_AFTER_MS = 600;
 
 type MonthRow = Extract<GridRow, { type: "month" }>;
 
@@ -85,7 +87,11 @@ export default function AccountScreen() {
   const sweep = useRef<Sweep | null>(null);
   const swept = useRef(-1);
 
-  useEffect(() => markOpened(name), [name, markOpened]);
+  // Noted once the album is in: it redraws every screen, which would hold up the way in. Not cancelled on the way out,
+  // as an album left at once was still opened.
+  useEffect(() => {
+    setTimeout(() => markOpened(name), OPENED_AFTER_MS);
+  }, [name, markOpened]);
 
   const view = useMemo(() => (listing ? accountView(listing, name, { filter, sort }) : null), [listing, name, filter, sort]);
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
@@ -101,7 +107,7 @@ export default function AccountScreen() {
   );
   const tiles = useMemo(() => view?.sections.flatMap((section) => section.tiles) ?? [], [view]);
   const total = useMemo(() => {
-    const own = listing?.files.filter((file) => file.account === name) ?? [];
+    const own = (listing && filesByAccount(listing).get(name)) ?? [];
     return { files: own.length, bytes: own.reduce((sum, file) => sum + file.size, 0) };
   }, [listing, name]);
   const favorites = useMemo(() => new Set(listing?.accounts.find((account) => account.folder === name)?.favorites), [listing, name]);
@@ -244,8 +250,9 @@ export default function AccountScreen() {
     });
   }
 
-  const chosen: OfflineIndexFile[] = view ? view.files.filter((file) => selected.has(file.id)).map((file) => view.source.get(file.id)!) : [];
-  const chosenTiles = tiles.filter((tile) => tileIds(tile).every((id) => selected.has(id)));
+  // Only while selecting: each is a pass over the whole album.
+  const chosen: OfflineIndexFile[] = view && selecting ? view.files.filter((file) => selected.has(file.id)).map((file) => view.source.get(file.id)!) : [];
+  const chosenTiles = selecting ? tiles.filter((tile) => tileIds(tile).every((id) => selected.has(id))) : [];
   const none = chosen.length === 0;
   const lacking = [
     actions.blocked.favorite ? { action: "Favorite", permission: PHONE_PERMISSION_LABEL.canFavorite } : null,

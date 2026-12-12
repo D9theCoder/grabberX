@@ -51,9 +51,15 @@ function hash(text: string): string {
   return (b >>> 0).toString(16).padStart(8, "0") + (a >>> 0).toString(16).padStart(8, "0");
 }
 
+// The hash is a loop over every character, in an engine with no compiler, and each sync round asks about every file
+// again. A changed file arrives as a new object, so an answer can be kept with the object it was asked about.
+const keys = new WeakMap<object, string>();
+
 /** Names one version of one file on the phone's disk, whatever its path looks like. */
 export function fileKey(file: Pick<OfflineIndexFile, "id" | "v">): string {
-  return hash(`${file.id}|${file.v}`);
+  let key = keys.get(file);
+  if (key === undefined) keys.set(file, (key = hash(`${file.id}|${file.v}`)));
+  return key;
 }
 
 export const PART_SUFFIX = ".part";

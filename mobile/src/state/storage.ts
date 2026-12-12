@@ -175,7 +175,11 @@ function uriOf(folder: Folder, name: string): string {
 const fileOf = (folder: Folder, name: string) => new File(folderOf(folder), name);
 
 export const phoneStore: SyncStore = {
-  list: (folder) => folderOf(folder).list().map((entry) => entry.name),
+  // Not `list()`: it builds a native File object for every entry, which takes seconds for thousands of thumbnails.
+  list: (folder) =>
+    folderOf(folder)
+      .listAsRecords()
+      .map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1)),
   size: (folder, name) => {
     const file = fileOf(folder, name);
     return file.exists ? file.size : 0;
