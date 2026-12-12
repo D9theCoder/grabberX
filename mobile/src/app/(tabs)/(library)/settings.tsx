@@ -15,6 +15,7 @@ import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
+import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
 import { CommitRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
@@ -25,8 +26,11 @@ import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
-type Section = "downloads" | "runs" | "schedule" | "offline";
+type Section = "downloads" | "runs" | "schedule" | "offline" | "drive";
 type Status = { section: Section; text: string; danger?: boolean };
+
+/** While Drive is on, what it says it is doing changes on its own. */
+const DRIVE_POLL_MS = 5000;
 
 // What the PC last said, so the screen opens at its full size the next time and its answer pushes nothing down.
 const remembered = new WeakMap<Session, PcSettings>();
@@ -39,7 +43,7 @@ export default function SettingsScreen() {
   const onScroll = useTabScroll();
   const { look, setLook } = useLook();
   const [offlineSheet, setOfflineSheet] = useState(false);
-  const pc = usePc("settings", fetchSettings, (data) => (data ? null : IDLE_POLL_MS));
+  const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
   /** What the screen shows while changes are on their way. */
   const [pending, setPending] = useState<PcSettings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -53,7 +57,7 @@ export default function SettingsScreen() {
   const locked = !access.canChangeSettings || away || (!pending && !pc.data);
 
   /** One at a time and in order, so a quick second change can't be overtaken by the first. */
-  function save(section: Section, change: SettingsChange) {
+  function save(section: Section, change: SettingsChange, done = "Saved") {
     if (!session || !shown) return;
     setPending(applyChange(shown, change));
     setStatus(null);
@@ -61,7 +65,7 @@ export default function SettingsScreen() {
     queue.current = queue.current.then(async () => {
       try {
         await act(session, changeAction(change));
-        setStatus({ section, text: "Saved" });
+        setStatus({ section, text: done });
       } catch (error) {
         setStatus({ section, text: error instanceof Error ? error.message : "That couldn't be saved.", danger: true });
       }
@@ -92,6 +96,7 @@ export default function SettingsScreen() {
 
   const settings = shown?.settings;
   const offline = shown?.offline;
+  const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
 
   return (
@@ -257,6 +262,18 @@ export default function SettingsScreen() {
                 onChange={(onlyWhenPluggedIn) => save("offline", { offline: { onlyWhenPluggedIn } })}
               />
             </Group>
+
+            {drive ? (
+              <DriveGroup
+                drive={drive}
+                locked={locked}
+                status={statusOf("drive")}
+                onSave={(patch) => save("drive", { drive: patch })}
+                onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
+                onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
+                onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
+              />
+            ) : null}
           </>
         )}
 
