@@ -103,7 +103,7 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
   const [dismissed, setDismissed] = useState(false);
   const [, startTransition] = useTransition();
   const check = useUpdateCheck(rows, initialCheck);
-  const actions = useAccountActions({ busy, onBusy: setBusy, onMessage: setMessage });
+  const actions = useAccountActions({ busy, version: rows, onBusy: setBusy, onMessage: setMessage });
   const search = useSlashToSearch();
 
   useEffect(() => setPrefs(readPrefs()), []);

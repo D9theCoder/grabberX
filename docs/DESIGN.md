@@ -347,6 +347,9 @@ grabberX's job (§5.4); sorting and filtering are done here.
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
   with "n new" in accent. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
   that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
+- **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
+  updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
+  deleted, suspended or taken down, and gets no file at all, pauses it by itself (`src/lib/account-gone.ts`).
 - **List**: checkbox · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
   `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level

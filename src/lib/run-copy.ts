@@ -38,7 +38,12 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
         case "auth":
           return { tone: "danger", text: `${site} asked for a login. Open ${host} in Firefox, sign in, then run again.` };
         case "notFound":
-          return { tone: "danger", text: "This account doesn't exist or its posts are protected." };
+          return {
+            tone: "danger",
+            text: run.pausedAccount
+              ? "This account is gone or was taken down. Updates for it are now paused."
+              : "This account doesn't exist or its posts are protected.",
+          };
         case "rateLimit":
           return {
             tone: "danger",

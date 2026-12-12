@@ -115,6 +115,8 @@ export interface Run {
   endedAt?: string;
   exitCode?: number;
   errorKind?: ErrorKind;
+  /** The run found the account gone and paused its updates. */
+  pausedAccount?: boolean;
   progress?: RunProgress;
   /** Highest stored post id in archive.sqlite3 when this run finished done (cutoff-capable sites). */
   newestPostId?: string;

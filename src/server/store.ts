@@ -371,6 +371,22 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
   return next;
 }
 
+let pauseWrites: Promise<unknown> = Promise.resolve();
+
+/** Pauses or resumes one account's updates. Returns the whole pause list. */
+export function setAccountPaused(folder: string, paused: boolean): Promise<string[]> {
+  // One at a time: two runs that end together would each save a list without the other's account.
+  const write = pauseWrites.then(async () => {
+    const { pausedAccounts } = await getSettings();
+    const key = folder.toLowerCase();
+    const others = pausedAccounts.filter((name) => name.toLowerCase() !== key);
+    const saved = await saveSettings({ pausedAccounts: paused ? [...others, folder] : others });
+    return saved.pausedAccounts;
+  });
+  pauseWrites = write.catch(() => undefined);
+  return write;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

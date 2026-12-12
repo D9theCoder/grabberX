@@ -55,11 +55,14 @@ export async function cancelUpdateCheck(): Promise<UpdateCheckState> {
 export async function updateStale(): Promise<ActionResult<UpdateAllResult>> {
   const folders = staleResults(updateChecker.snapshot()).map((result) => result.folder);
   if (folders.length === 0) return { ok: false, error: "No account is waiting for an update. Check again." };
-  return updateFolders(folders);
+  return updateFolders(folders, { skipPaused: true });
 }
 
-async function updateFolders(only?: readonly string[]): Promise<ActionResult<UpdateAllResult>> {
-  const result = await updateAccountFolders(only);
+async function updateFolders(
+  only?: readonly string[],
+  options?: { skipPaused: boolean },
+): Promise<ActionResult<UpdateAllResult>> {
+  const result = await updateAccountFolders(only, options);
   if (result.ok && result.data.started > 0) revalidatePath("/history");
   return result;
 }

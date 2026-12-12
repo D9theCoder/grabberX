@@ -28,10 +28,13 @@ export interface AccountActions {
 /** What can be done with one account, shared by the Library's grid and list. */
 export function useAccountActions({
   busy,
+  version,
   onBusy: setBusy,
   onMessage: setMessage,
 }: {
   busy: string | null;
+  /** Changes when the page's data is reloaded: a run may have paused an account meanwhile. */
+  version: unknown;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
 }): AccountActions {
@@ -52,7 +55,7 @@ export function useAccountActions({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [version]);
 
   const isPaused = useCallback(
     (folder: string) => (paused ?? []).some((name) => name.toLowerCase() === folder.toLowerCase()),

@@ -2,6 +2,7 @@ import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { buildCommand, stepTargetDir, WORKER_PARTS_DIR } from "@/lib/command";
+import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
 import { pickErrorKind } from "@/lib/error-kind";
 import { classifyError } from "@/lib/parse-line";
 import { postIdOf, ProgressTracker, totalEligible } from "@/lib/progress";
@@ -35,6 +36,7 @@ import {
   claimQueueLock,
   getRun,
   getSettings as loadSettings,
+  setAccountPaused,
   isValidRunId,
   listRuns,
   pruneRuns,
@@ -94,6 +96,7 @@ interface QueueDeps {
   probeTotal?: ProbeTotal;
   readArchiveTip?: typeof defaultReadArchiveTip;
   saveCachedTotal?: typeof defaultSaveCachedTotal;
+  pauseAccount?: (folder: string) => Promise<unknown>;
 }
 
 interface ActiveRun {
@@ -115,6 +118,8 @@ interface ActiveRun {
   settings: Settings;
   /** Kinds seen so far, not the lines: a verbose run can log error lines without end. */
   errorKinds: Set<ErrorKind>;
+  /** A line said the account is deleted, suspended or taken down. */
+  gone?: boolean;
   logBuffer: string[];
   logBytes: number;
   logChain: Promise<void>;
@@ -150,6 +155,7 @@ export class RunQueue {
       probeTotal: deps.probeTotal ?? defaultProbeTotal,
       readArchiveTip: deps.readArchiveTip ?? defaultReadArchiveTip,
       saveCachedTotal: deps.saveCachedTotal ?? defaultSaveCachedTotal,
+      pauseAccount: deps.pauseAccount ?? ((folder) => setAccountPaused(folder, true)),
     };
     this.ready = this.markInterrupted().catch((error: unknown) => {
       console.error("grabberX: could not clean up interrupted runs.", error);
@@ -476,8 +482,9 @@ export class RunQueue {
       }
       if (result.exitCode !== 0) {
         await this.sweep(active.run, settings);
+        const gone = await this.pauseIfGone(active);
         await this.finalize(active, settings, "failed", {
-          errorKind: pickErrorKind(active.errorKinds),
+          errorKind: gone ? "notFound" : pickErrorKind(active.errorKinds),
         });
         return;
       }
@@ -549,6 +556,7 @@ export class RunQueue {
           run.counts.failed += 1;
           const kind = classifyError(event.line);
           if (kind) active.errorKinds.add(kind);
+          if (isAccountGoneLine(event.line, run.spec)) active.gone = true;
         }
         this.buffer(run.id, event);
         this.emit(run.id, event);
@@ -810,6 +818,22 @@ export class RunQueue {
     void pruneRuns(settings.historyRetention).catch((error: unknown) => {
       console.error("grabberX: could not prune run history.", error);
     });
+  }
+
+  /** Pauses an account whose whole listing failed because it no longer exists, so bulk updates leave it out. */
+  private async pauseIfGone(active: ActiveRun): Promise<boolean> {
+    const { run, errorKinds } = active;
+    if (!active.gone || !coversWholeAccount(run.spec)) return false;
+    if (run.counts.saved > 0 || run.counts.skipped > 0 || errorKinds.has("auth") || errorKinds.has("rateLimit")) {
+      return false;
+    }
+    try {
+      await this.deps.pauseAccount(folderNameFor(run.spec));
+      run.pausedAccount = true;
+    } catch (error) {
+      console.warn("grabberX: could not pause the updates of a missing account.", error);
+    }
+    return true;
   }
 
   private async failUnexpected(
