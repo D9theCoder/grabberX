@@ -1,13 +1,13 @@
 /**
- * The grid between two column counts, drawn over the list while a pinch lasts. Only the pictures that are on screen
- * are here, each laid out once at the size it started with, which is the size the phone already has it decoded at,
- * and moved by transforms from one value. Nothing renders again while the fingers move.
+ * The grid between two column counts, drawn over the list while a pinch or a choice from the menu moves it. Only the
+ * pictures that are on screen are here, each laid out once at the size it started with, which is the size the phone
+ * already has it decoded at, and moved by transforms from one value. Nothing renders again while the fingers move.
  */
 import { useEffect, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { fileIdOf } from "@/components/gallery/sections";
@@ -19,42 +19,71 @@ import { useColors } from "../ui/theme";
 import { Thumb } from "./thumb";
 import type { Morph, Reflow } from "./use-grid";
 
+/** How long the morph takes to leave the stretched list's shape for the fingers' own. */
+const CATCH_UP = { duration: 120 };
+
 export function GridMorph({
   morph,
   header,
   renderMonth,
 }: {
-  morph: Morph & { level: SharedValue<number>; veil: SharedValue<number> };
+  morph: Morph & {
+    level: SharedValue<number>;
+    veil: SharedValue<number>;
+    /** How far the list under it was stretched by the pinch, and about which point. */
+    stretch: SharedValue<number>;
+    originX: SharedValue<number>;
+    originY: SharedValue<number>;
+    begin: (id: number) => void;
+  };
   /** What the list has above its first row. */
   header: ReactNode;
   renderMonth: (row: MorphMonth["row"]) => ReactNode;
 }) {
   const { paper, sunken } = useColors();
-  const { level, veil, offsets, sizes, start, view, pinned } = morph;
+  const { veil, offsets, sizes, start, view, pinned, direct, stretch, originX, originY } = morph;
+  // It appears exactly as the stretched list under it looks, and from there catches up with where the fingers are.
+  const caught = useSharedValue(direct ? 1 : 0);
+  const fingers = morph.level;
+  const level = useDerivedValue(() => start + (fingers.value - start) * caught.value);
   const shown = useAnimatedStyle(() => ({ opacity: veil.value }));
+  const stretched = useAnimatedStyle(() => ({
+    transformOrigin: [originX.value, originY.value, 0],
+    transform: [{ scale: 1 + (stretch.value - 1) * (1 - caught.value) }],
+  }));
   const title = useAnimatedStyle(() => ({ transform: [{ translateY: -between(offsets, level.value) }] }));
 
   // Not before the pictures have had a frame to draw themselves; until then the list underneath is stretched.
   useEffect(() => {
+    caught.value = direct ? 1 : 0;
+    let after = 0;
     const frame = requestAnimationFrame(() => {
       veil.value = 1;
+      caught.value = withTiming(1, CATCH_UP);
+      after = requestAnimationFrame(() => morph.begin(morph.id));
     });
-    return () => cancelAnimationFrame(frame);
-  }, [morph.id, veil]);
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(after);
+    };
+  }, [morph.id]);
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper }, shown]} pointerEvents="none">
-      <Animated.View style={[styles.across, title]}>{header}</Animated.View>
-      {morph.months.map((month) => (
-        <Month key={month.row.key} y={month.y} level={level}>
-          {renderMonth(month.row)}
-        </Month>
-      ))}
-      {morph.tiles.map((entry) => {
-        const file = view.source.get(fileIdOf(entry.tile.account, entry.tile.post.items[0]!.path))!;
-        return <Moving key={file.id} entry={entry} file={file} sizes={sizes} base={sizes[start]!} level={level} color={sunken} />;
-      })}
-      {pinned ? <View style={styles.across}>{renderMonth(pinned)}</View> : null}
+    // Faded as one layer: alone, Android gives each child the opacity, and the paper bleaches the pictures on it.
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper }, shown]} pointerEvents="none" needsOffscreenAlphaCompositing>
+      <Animated.View style={[StyleSheet.absoluteFill, stretched]}>
+        <Animated.View style={[styles.across, title]}>{header}</Animated.View>
+        {morph.months.map((month) => (
+          <Month key={month.row.key} y={month.y} level={level}>
+            {renderMonth(month.row)}
+          </Month>
+        ))}
+        {morph.tiles.map((entry) => {
+          const file = view.source.get(fileIdOf(entry.tile.account, entry.tile.post.items[0]!.path))!;
+          return <Moving key={file.id} entry={entry} file={file} sizes={sizes} base={sizes[start]!} level={level} color={sunken} />;
+        })}
+        {pinned ? <View style={styles.across}>{renderMonth(pinned)}</View> : null}
+      </Animated.View>
     </Animated.View>
   );
 }

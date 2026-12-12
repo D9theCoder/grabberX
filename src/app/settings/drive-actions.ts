@@ -11,9 +11,9 @@ import {
   signOutDrive,
   startDriveSignIn,
 } from "@/server/drive/auth";
-import { clearDriveCache, pruneDriveCache } from "@/server/drive/cache";
+import { clearDriveCache } from "@/server/drive/cache";
+import { applyDriveSettings } from "@/server/drive/commands";
 import { getDriveEngine } from "@/server/drive/engine";
-import { saveDriveSettings } from "@/server/drive/settings";
 
 const credentialsSchema = z.object({
   clientId: z.string().trim().max(300),
@@ -47,11 +47,7 @@ export async function saveDriveSettingsAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "That Google Drive setting isn't valid." };
   }
   try {
-    const settings = await saveDriveSettings(parsed.data);
-    if (parsed.data.cacheLimitMB !== undefined) {
-      await pruneDriveCache(settings.cacheLimitMB * 1024 * 1024);
-    }
-    await getDriveEngine().reload();
+    const settings = await applyDriveSettings(parsed.data);
     const status = await getDriveEngine().status();
     revalidatePath("/settings");
     revalidatePath("/library");

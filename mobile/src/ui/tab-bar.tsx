@@ -1,13 +1,12 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
+import { Pressable, processColor, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Backdrop, Glass, GlassRow, useRealGlass } from "./glass";
-import { useSlidingLens } from "./glass-lens";
+import { GlassTrackView } from "../../modules/liquid-glass";
+import { Backdrop, Glass, GlassRow, throughColor, TrackLens, useRealGlass } from "./glass";
 import { SearchIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
 import { BASE, FAST, PressScale, SPRING } from "./motion";
@@ -88,17 +87,19 @@ const INSET = 4;
 const SHEEN = ["rgba(255,255,255,0.14)", "rgba(255,255,255,0)"] as const;
 
 /**
- * Liquid Glass: a floating capsule with a tinted pill that slides to the current tab, and Search in a circle of its
- * own. Shrunk, the capsule keeps only the current tab; a tap brings the others back.
+ * Liquid Glass: a floating capsule with a lens that slides to the current tab, and Search in a circle of its own. Shrunk,
+ * the capsule keeps only the current tab; a tap brings the others back.
  */
 function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const { solid } = useLook();
+  const { solid, still } = useLook();
   const dark = useColorScheme() === "dark";
   const settings = useGlassSettings();
   const selected = settings.tabColor ?? colors.accent;
+  // Darker than a segmented control's: the word on this pill is in the accent, which the lighter grey swallows.
+  const pillColor = dark ? "#3a3a3c" : colors.segment;
 
   const current = tabs.findIndex((tab) => tab.current);
   // While searching no tab is current, so the capsule keeps showing the one it came from.
@@ -127,77 +128,78 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const strip = useAnimatedStyle(() => ({ transform: [{ translateX: -at.value * slot * mini.value }] }), [slot]);
   // Shrunk, the capsule is the current tab, and a pill inside it would draw a second ring.
   const pill = useAnimatedStyle(() => ({ opacity: lit.value * (1 - mini.value), transform: [{ translateX: at.value * slot }] }), [slot]);
-  const shownPill = useAnimatedStyle(() => ({ opacity: lit.value * (1 - mini.value) }));
 
-  // With the native glass, the pill is the PC's tab lens: it slides, swells clear on the way, and can be dragged.
+  // With the native glass, the pill is the PC's tab lens: it slides, turns clear on the way, and can be dragged.
   const real = useRealGlass();
-  const spots = useMemo(() => tabs.map((_, index) => ({ x: index * slot, width: slot })), [tabs.length, slot]);
-  const lens = useSlidingLens({
-    spots,
-    index: shown,
-    enabled: real && !shrunk,
-    onPick: (index) => tabs[index]?.onPress(),
-  });
-  const front = tabs[lens.resting] ?? tabs[shown];
+  const spots = useMemo(() => tabs.flatMap((_, index) => [index * slot, slot]), [tabs.length, slot]);
+  const lensed = real && !shrunk && current >= 0;
 
   const items = tabs.map((tab, index) => {
+    // The chosen tab keeps its colour while the glass is away from it; the lens draws its own copy of what it covers.
     const color = tab.current ? selected : colors.ink;
     const gone = shrunk && index !== shown;
+    const Item = real ? Pressable : PressScale;
     return (
       <Slot key={tab.key} width={slot} keep={index === shown} mini={mini}>
-        <PressScale
+        <Item
           accessibilityRole="tab"
           accessibilityLabel={tab.label}
           accessibilityState={{ selected: tab.current }}
           accessibilityElementsHidden={gone}
           importantForAccessibility={gone ? "no-hide-descendants" : "auto"}
-          to={0.94}
-          dim={0.6}
+          {...(real ? {} : { to: 0.94, dim: 0.6 })}
           disabled={gone}
           onPress={shrunk ? onExpand : tab.onPress}
           style={styles.item}
         >
-          {tab.icon(color)}
-          <Text numberOfLines={1} style={[styles.label, { color }]}>
-            {tab.label}
-          </Text>
-        </PressScale>
+          <Label tab={tab} color={color} />
+        </Item>
       </Slot>
     );
   });
 
   if (real) {
+    // What the lens shows beneath it, and what lies on its frosted pill: the same labels, in other colours.
+    const copies = (colorOf: (tab: Tab) => string, ghost: "back" | "front") => (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.row]}>
+          {tabs.map((tab) => (
+            <View key={tab.key} style={[styles.item, { width: slot }]}>
+              <Label tab={tab} color={colorOf(tab)} />
+            </View>
+          ))}
+        </Backdrop>
+      </View>
+    );
     return (
       <GlassRow>
         <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
           <Animated.View style={[styles.capsule, capsule]}>
-            <Glass control radius={HEIGHT / 2} style={styles.fill}>
+            <Glass radius={HEIGHT / 2} style={styles.fill}>
               <View style={[styles.window, styles.open]}>
-                <GestureDetector gesture={lens.drag}>
-                  <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
-                    <Backdrop active style={styles.row}>
-                      {items}
-                    </Backdrop>
-                    <Animated.View
-                      style={[StyleSheet.absoluteFill, shownPill]}
-                      pointerEvents="none"
-                      accessibilityElementsHidden
-                      importantForAccessibility="no-hide-descendants"
+                <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
+                  {GlassTrackView ? (
+                    <GlassTrackView
+                      style={styles.row}
+                      spots={spots}
+                      index={shown}
+                      optionTop={0}
+                      optionHeight={HEIGHT - 2 * INSET}
+                      highlight={processColor(pillColor) as number}
+                      dragging={!shrunk}
+                      lit={lensed}
+                      still={still}
+                      onPick={(event) => tabs[event.nativeEvent.index]?.onPress()}
                     >
-                      <Animated.View style={[styles.pill, lens.lensStyle]}>
-                        <Glass lens radius={(HEIGHT - 2 * INSET) / 2} {...lens.glass} style={StyleSheet.absoluteFill} />
-                      </Animated.View>
-                      <Animated.View style={[styles.pill, styles.item, lens.frontStyle]}>
-                        {front ? front.icon(front.current ? selected : colors.ink) : null}
-                        {front ? (
-                          <Text numberOfLines={1} style={[styles.label, { color: front.current ? selected : colors.ink }]}>
-                            {front.label}
-                          </Text>
-                        ) : null}
-                      </Animated.View>
-                    </Animated.View>
-                  </Animated.View>
-                </GestureDetector>
+                      <View style={styles.row}>{items}</View>
+                      {copies((tab) => (tab.current ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)), "back")}
+                      {copies(() => selected, "front")}
+                      <TrackLens color={pillColor} />
+                    </GlassTrackView>
+                  ) : (
+                    items
+                  )}
+                </Animated.View>
               </View>
             </Glass>
           </Animated.View>
@@ -228,23 +230,35 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   );
 }
 
+function Label({ tab, color }: { tab: Tab; color: string }) {
+  return (
+    <>
+      {tab.icon(color)}
+      <Text numberOfLines={1} style={[styles.label, { color }]}>
+        {tab.label}
+      </Text>
+    </>
+  );
+}
+
 function SearchButton({ searching, selected, onSearch }: { searching: boolean; selected: string; onSearch: () => void }) {
   const colors = useColors();
+  const real = useRealGlass();
+  const Button = real ? Pressable : PressScale;
   return (
     <Glass control radius={HEIGHT / 2} style={styles.search}>
-      <PressScale
+      <Button
         accessibilityRole="tab"
         accessibilityLabel="Search"
         accessibilityState={{ selected: searching }}
-        to={0.9}
-        dim={0.6}
+        {...(real ? {} : { to: 0.9, dim: 0.6 })}
         onPress={onSearch}
         style={styles.fill}
       >
         <View style={styles.middle}>
           <SearchIcon color={searching ? selected : colors.ink} />
         </View>
-      </PressScale>
+      </Button>
     </Glass>
   );
 }

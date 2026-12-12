@@ -1,11 +1,13 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ComponentType } from "react";
 import { View } from "react-native";
-import type { ViewProps } from "react-native";
+import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
 export type GlassBackdropProps = ViewProps & {
   /** Off, it is a plain view that records nothing. */
   active?: boolean;
+  /** The labels a lens track paints into its lens: recorded and never drawn on screen. */
+  ghost?: "back" | "front";
 };
 
 export type GlassSurfaceProps = ViewProps & {
@@ -15,7 +17,11 @@ export type GlassSurfaceProps = ViewProps & {
   dark: boolean;
   /** From `processColor`. Replaces the glass colour by `tintStrength` (0 to 1). */
   tintColor?: number | null;
+  /** The colour at the rim, where it differs from `tintColor` in the middle. */
+  tintEdge?: number | null;
   tintStrength?: number;
+  /** What shows where nothing is drawn behind the glass: the colour the control sits on. */
+  ground?: number | null;
   shadow?: boolean;
   /** The settings of Settings → Glass, in the PC's units: percentages, and `blur` in px. */
   transparency: number;
@@ -38,8 +44,12 @@ export type GlassSurfaceProps = ViewProps & {
   leans?: boolean;
   /** A white pill at rest that turns to clear glass while `pressed` (the PC's switch knob and slider thumb). */
   lens?: boolean;
-  /** Each change lights it once, briefly, from its middle (GLOW_BRIEF). Starts at 0. */
-  flash?: number;
+  /** The resting pill of a lens laid out at its full size, dp: it grows from this to the view as it opens. */
+  restWidth?: number;
+  restHeight?: number;
+  /** Each change lights a choice made on it, around `touchX`/`touchY`, sized by the control `choiceHeight` dp tall. */
+  choice?: number;
+  choiceHeight?: number;
   /** A droplet that pinches off the trailing end (1) or melts back in (0), `dropSize` dp across; the body leaves `bodyInset` dp for it. */
   drop?: number;
   dropSize?: number;
@@ -51,13 +61,49 @@ export type GlassSurfaceProps = ViewProps & {
   merge?: boolean;
 };
 
+/** A pressed button: it swells, wobbles and follows the finger natively; the glass among its children lights up. */
+export type GlassPressProps = ViewProps & {
+  /** Off, it only lights up. */
+  stretch?: boolean;
+  pull?: boolean;
+  still?: boolean;
+  /** Disabled: it takes no press. */
+  inert?: boolean;
+  /** The opacity of the whole button, its shadow included. */
+  dim?: number;
+};
+
+export type GlassTrackProps = ViewProps & {
+  /** The options as left and width pairs, dp from the track's left. */
+  spots: number[];
+  index: number;
+  optionTop: number;
+  optionHeight: number;
+  /** Corners of the lens, dp; negative for a pill. */
+  pillRadius?: number;
+  /** The colour of the flat pill that stays on the chosen option while glass is away from it. */
+  highlight?: number | null;
+  /** What the track lies on and its own fill, painted under the labels the lens looks at. */
+  under?: number | null;
+  fill?: number | null;
+  fillRadius?: number;
+  fillOutset?: number;
+  /** Off, the lens can't be held or dragged. */
+  dragging?: boolean;
+  lit?: boolean;
+  still?: boolean;
+  /** A drag let go on another option. */
+  onPick?: (event: NativeSyntheticEvent<{ index: number }>) => void;
+};
+
 // Absent anywhere but in the Android build, where the views are plain ones.
 const native = requireOptionalNativeModule("GrabberxGlass") !== null;
 
-export const GlassBackdropView: ComponentType<GlassBackdropProps> = native
-  ? requireNativeView<GlassBackdropProps>("GrabberxGlass", "GlassBackdropView")
-  : View;
+function view<Props>(name: string): ComponentType<Props> | null {
+  return native ? requireNativeView<Props>("GrabberxGlass", name) : null;
+}
 
-export const GlassSurfaceView: ComponentType<GlassSurfaceProps> | null = native
-  ? requireNativeView<GlassSurfaceProps>("GrabberxGlass", "GlassSurfaceView")
-  : null;
+export const GlassBackdropView: ComponentType<GlassBackdropProps> = view<GlassBackdropProps>("GlassBackdropView") ?? View;
+export const GlassSurfaceView = view<GlassSurfaceProps>("GlassSurfaceView");
+export const GlassPressView = view<GlassPressProps>("GlassPressView");
+export const GlassTrackView = view<GlassTrackProps>("GlassTrackView");

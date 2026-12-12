@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { driveSettingsPatchSchema } from "@/lib/drive";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
 
 /** The switches in Settings → Phones that a phone's write needs; mirrors `DevicePermission` on the server. */
@@ -93,6 +94,10 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
   z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
+  // Signing in and the OAuth client stay on the PC: Google sends the sign-in back to the PC itself.
+  z.strictObject({ action: z.literal("drive.save"), patch: driveSettingsPatchSchema.strict() }),
+  z.strictObject({ action: z.literal("drive.sync") }),
+  z.strictObject({ action: z.literal("drive.clearCache") }),
 ]);
 
 export type PhoneAction = z.infer<typeof phoneActionSchema>;
@@ -114,6 +119,9 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneActionName, PhonePermission> =
   "files.delete": "canManageFiles",
   "settings.save": "canChangeSettings",
   "offline.save": "canChangeSettings",
+  "drive.save": "canChangeSettings",
+  "drive.sync": "canChangeSettings",
+  "drive.clearCache": "canChangeSettings",
 };
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {

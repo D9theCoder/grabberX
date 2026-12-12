@@ -128,7 +128,7 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_SERIAL` | Which adb device to use. |
 | `E2E_APK` | Which APK to install instead of `dist\grabberX-x86_64.apk`. |
 | `E2E_WINDOW` | Set it to see the emulator's window. |
-| `E2E_ONLY` | Comma-separated pieces of test names (`swipe back,glass`): only those tests run, after pairing and before the log check. |
+| `E2E_ONLY` | Comma-separated pieces of test names (`sideways,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout
 
@@ -147,13 +147,11 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
   saving to the gallery, and the hooks that read from and act on the PC.
 
 Screens in the Library and History tabs are pushed and popped by the JavaScript stack (`expo-router/js-stack`), set up in
-`src/ui/apple-stack.ts` to move as iOS's navigation controller does: the screen follows the finger, the one under it
-slides back a third of the width behind a dim and a soft edge, and everything settles on the iOS spring. A swipe starts
-anywhere in the left 120 dp, because Android keeps the first ~24 dp for its own Back gesture; that and the header's
-Back button take the same slide with no finger on it. A screen whose own sideways touches would fight it turns the
-swipe off with `useSwipeBack` (the album while a photo is open or items are being selected). An album opened from its
-card fades in around the cover flying into its tile (`use-album-flight.ts`), then hands over to the slide; going back is
-always the slide, so no cover flies back.
+`src/ui/apple-stack.ts` to move as iOS's navigation controller does: the screen under the top one slides back a third of
+the width behind a dim and a soft edge, and everything settles on the iOS spring. There is no swipe back of the app's
+own, so sideways touches belong to the screen; the header's Back button and Android's Back take the slide. An album
+opened from its card fades in around the cover flying into its tile (`use-album-flight.ts`), then hands over to the
+slide; going back is always the slide, so no cover flies back.
 
 The launch screen is the app's "g" on the paper colour of each theme (`expo-splash-screen` in `app.json`, drawn from
 `assets/splash-icon.png` and `splash-icon-dark.png`, the foreground of the launcher icon recoloured). `src/app/_layout.tsx`

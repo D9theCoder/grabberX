@@ -558,6 +558,8 @@ usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` 
 nor Drive files are deleted automatically. Drive-only files appear directly in the Library and account gallery with a
 quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache on demand, and show a
 loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or signed out.
+The phone's Settings has the same **Google Drive** group (switch, two-line status, **Accounts to sync**, **Sync now**,
+cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out stay on the PC.
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
 off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is
@@ -692,8 +694,9 @@ Icons are the same drawings (`src/lib/icon-paths.ts`).
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
-- **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
-  the check mark.
+- **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
+  whole capsule becomes it, pours down to lie just below (or up, near the bottom) and leaves its place empty until
+  the menu has gone back in. Menu items have icons; lists of values have only the check mark.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.

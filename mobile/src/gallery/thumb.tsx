@@ -16,6 +16,32 @@ const found = new Map<string, { step: number; connection: unknown }>();
 
 const keyOf = (file: OfflineIndexFile, away: boolean) => `${file.id}|${file.v}|${away}`;
 
+let drawn: ((id: string) => void) | null = null;
+
+/** Says that something `whenDrawn` may be waiting for is now on screen. */
+export function markDrawn(id: string): void {
+  drawn?.(id);
+}
+
+/** Calls `done` once each of `ids` has been marked drawn, or after `patience` ms. Returns how to give up. */
+export function whenDrawn(ids: Iterable<string>, patience: number, done: () => void): () => void {
+  const left = new Set(ids);
+  const stop = () => {
+    clearTimeout(timer);
+    if (drawn === seen) drawn = null;
+  };
+  const finish = () => {
+    stop();
+    done();
+  };
+  const seen = (id: string) => {
+    if (left.delete(id) && left.size === 0) finish();
+  };
+  const timer = setTimeout(finish, patience);
+  drawn = seen;
+  return stop;
+}
+
 /** The thumbnail a tile of this file is showing. */
 export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
   const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away);
@@ -48,6 +74,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
       cachePolicy="memory-disk"
       contentFit="cover"
       transition={0}
+      onDisplay={() => markDrawn(file.id)}
       onError={() => {
         const next = step + 1;
         if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });

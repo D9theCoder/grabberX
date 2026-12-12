@@ -10,6 +10,7 @@ import { GestureStateManager, usePinchGesture } from "react-native-gesture-handl
 import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { fileIdOf } from "@/components/gallery/sections";
+import type { GridSection } from "@/components/gallery/sections";
 import { clamp } from "@/lib/motion-core";
 import type { Rect } from "@/lib/motion-core";
 import {
@@ -34,14 +35,29 @@ import { rowTops } from "../core/selection";
 import { hasLandings, interruptLandings, windowRect } from "../ui/flight";
 import { useLook } from "../ui/look";
 import { FAST, SPRING } from "../ui/motion";
+import { markDrawn, whenDrawn } from "./thumb";
 import type { ViewerHero } from "./viewer";
 
 const AFTER_PINCH_MS = 400;
 // How far the list itself stretches in the moment before the pictures that will move are drawn over it.
 const STRETCH = 0.18;
-// How long the list gets to draw its new rows before what covers them fades.
-const REDRAW_MS = 150;
+// The longest the new list gets to paint itself and its pictures before what covers them fades anyway.
+const REDRAW_PATIENCE_MS = 800;
+// Waited for along with the pictures, which can be ready before the list shows them. No file id lacks a slash.
+const LIST_PAINTED = "list";
 const LEVELS = COLUMN_CHOICES.map((_, level) => level);
+
+const laid = new WeakMap<readonly GridSection[], Map<string, GridShape>>();
+
+/** `shapeOf`, kept: every change of the column count asks for the same grids of the same files again. */
+function keptShapeOf(sections: readonly GridSection[], columns: number, width: number): GridShape {
+  const known = laid.get(sections) ?? new Map<string, GridShape>();
+  laid.set(sections, known);
+  const key = `${columns}:${width}`;
+  const shape = known.get(key) ?? shapeOf(sections, columns, width);
+  known.set(key, shape);
+  return shape;
+}
 
 /**
  * The list must not keep its own place when its rows change: it moves to where it guesses the old first row went and
@@ -53,13 +69,17 @@ interface Layout extends GridShape {
   view: AccountView | null;
 }
 
-/** A pinch in progress, or settling: what is drawn over the list. */
+/** A change of the column count in progress, or settling: what is drawn over the list. */
 export interface Morph {
   id: number;
   view: AccountView;
-  /** The column choice it began at. */
+  /** A choice from the menu, straight from one column count to the other, rather than a pinch through them all. */
+  direct: boolean;
+  /** The column choice each of `shapes`, `offsets` and `sizes` is for. */
+  choices: number[];
+  /** Which of them it began at. */
   start: number;
-  /** One for each column choice: the grid, where it is scrolled to, and how big a tile is. */
+  /** The grid, where it is scrolled to, and how big a tile is. */
   shapes: GridShape[];
   offsets: number[];
   sizes: number[];
@@ -68,6 +88,14 @@ export interface Morph {
   months: MorphMonth[];
   /** The month title held at the top of the list, where the look has one. */
   pinned: MorphMonth["row"] | null;
+}
+
+/** The files whose tiles are on screen once the morph has reached `columns`. */
+function inSightOf(morph: Morph, columns: number): string[] {
+  const at = morph.choices.indexOf(COLUMN_CHOICES.indexOf(columns as Columns));
+  return morph.tiles
+    .filter(({ y }) => y[at]! < morph.frame.height && y[at]! + morph.sizes[at]! > 0)
+    .map(({ tile }) => fileIdOf(tile.account, tile.post.items[0]!.path));
 }
 
 /** Tiles moving to where a filter, sort or delete put them: what is drawn over the list until they land. */
@@ -191,6 +219,8 @@ export function useGrid({
   const stretch = useSharedValue(1);
   const originX = useSharedValue(0);
   const originY = useSharedValue(0);
+  /** How far a choice from the menu has got, 0 to 1. */
+  const glide = useSharedValue(0);
   const sizes = useMemo(() => COLUMN_CHOICES.map((choice) => tileSize(width, choice)), [width]);
 
   const [reflow, setReflow] = useState<Reflow | null>(null);
@@ -205,7 +235,7 @@ export function useGrid({
   const pending = useRef<{ columns: number; offset: number; morph: number } | null>(null);
   // Set from the moment a pinch is let go until the list has taken over, for a touch that can't wait for that.
   const finish = useRef<(() => void) | null>(null);
-  const redraw = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const redraw = useRef<(() => void) | null>(null);
   const again = useRef(0);
 
   function show(next: Morph | null) {
@@ -219,7 +249,7 @@ export function useGrid({
   function uncover(atOnce = false) {
     const current = morphing.current;
     finish.current = null;
-    if (redraw.current) clearTimeout(redraw.current);
+    redraw.current?.();
     redraw.current = null;
     if (!current) return;
     if (atOnce) {
@@ -233,24 +263,26 @@ export function useGrid({
     });
   }
 
-  function beginPinch(x: number, y: number, start: number) {
-    pinchedAt.current = Date.now();
-    setPinching(true);
+  /** Draws over the list what moves between `choices`, from the one on screen, around (x, y). */
+  function cover(x: number, y: number, chosen: number, choices: number[], direct: boolean): boolean {
     endReflow();
-    // A pinch that starts before the last one has settled settles it first.
+    // A change that starts before the last one has settled settles it first.
     finish.current?.();
     const now = latest.current.layout;
     const shown = now.view;
-    if (!shown || shown.files.length === 0) return;
-    const shapes = COLUMN_CHOICES.map((choice) =>
-      choice === now.columns ? now : shapeOf(shown.sections, choice, latest.current.width),
-    );
+    if (!shown || shown.files.length === 0) return false;
+    const start = choices.indexOf(chosen);
+    const shapes = choices.map((choice) => {
+      const count = COLUMN_CHOICES[choice]!;
+      return count === now.columns ? now : keptShapeOf(shown.sections, count, latest.current.width);
+    });
     const frame = frameNow();
-    // The list may still be on its way to where the last pinch left it.
+    // The list may still be on its way to where the last change left it.
     const waiting = pending.current;
-    const offset = waiting && waiting.columns === COLUMN_CHOICES[start] ? waiting.offset : scroll.current.offset;
+    const offset = waiting && waiting.columns === COLUMN_CHOICES[chosen] ? waiting.offset : scroll.current.offset;
     const offsets = shapes.map((shape, at) => (at === start ? offset : pinnedOffset(shapes[start]!, shape, offset, { x, y }, frame)));
-    const scene = morphScene(shapes, offsets, frame, LEVELS.filter((at) => Math.abs(at - start) <= 1));
+    const near = choices.map((_, at) => at).filter((at) => Math.abs(at - start) <= 1);
+    const scene = morphScene(shapes, offsets, frame, near);
     // The title the list is holding at its top, which the morph has to hold there too.
     let held: MorphMonth["row"] | null = null;
     const top = offset - frame.header;
@@ -261,6 +293,8 @@ export function useGrid({
     show({
       id: ++morphs.current,
       view: shown,
+      direct,
+      choices,
       start,
       shapes,
       offsets,
@@ -269,12 +303,19 @@ export function useGrid({
       ...scene,
       pinned: held,
     });
+    return true;
+  }
+
+  function beginPinch(x: number, y: number, chosen: number) {
+    pinchedAt.current = Date.now();
+    setPinching(true);
+    cover(x, y, chosen, LEVELS, false);
   }
 
   /** The pinch has gone more than one choice from where it began, so more pictures are about to come into sight. */
   function widen() {
     const current = morphing.current;
-    if (current) show({ ...current, ...morphScene(current.shapes, current.offsets, current.frame, LEVELS) });
+    if (current && !current.direct) show({ ...current, ...morphScene(current.shapes, current.offsets, current.frame, LEVELS) });
   }
 
   function releasePinch(target: number) {
@@ -295,7 +336,9 @@ export function useGrid({
       latest.current.onColumns?.(next);
       return;
     }
-    const offset = current.offsets[target]!;
+    const at = current.choices.indexOf(target);
+    if (at < 0) return;
+    const offset = current.offsets[at]!;
     if (next === latest.current.layout.columns) {
       // Takes back a change that was asked for and never drawn.
       if (pending.current) latest.current.onColumns?.(next);
@@ -308,21 +351,44 @@ export function useGrid({
     }
   }
 
-  /** A column count picked from the menu: the move a pinch makes, around the middle of the screen. */
+  /**
+   * A column count picked from the menu: every tile goes from where it is to where it will be on the release spring
+   * (useFlip on the PC), around the middle of the screen. It starts once the tiles that move are on screen (`begin`).
+   */
   function choose(next: Columns) {
-    const start = COLUMN_CHOICES.indexOf(latest.current.layout.columns as Columns);
+    pinchedAt.current = Date.now();
+    finish.current?.();
+    const start = COLUMN_CHOICES.indexOf((pending.current?.columns ?? latest.current.layout.columns) as Columns);
     const target = COLUMN_CHOICES.indexOf(next);
     if (start === target) return;
-    cancelAnimation(level);
-    level.value = start;
+    void Haptics.selectionAsync().catch(() => {});
+    cancelAnimation(glide);
+    glide.value = 0;
     across.value = target;
-    beginPinch(latest.current.width / 2, scroll.current.height / 2, start);
-    widen();
-    releasePinch(target);
-    level.value = withSpring(target, SPRING.pinch, (finished) => {
-      "worklet";
-      if (finished) scheduleOnRN(settle, target);
-    });
+    if (!cover(latest.current.width / 2, scroll.current.height / 2, start, [start, target], true)) {
+      latest.current.onColumns?.(next);
+      return;
+    }
+    finish.current = () => {
+      settle(target);
+      uncover(true);
+    };
+  }
+
+  /** The morph with this id has been drawn. */
+  function begin(id: number) {
+    const current = morphing.current;
+    if (current?.id !== id || !current.direct || !finish.current) return;
+    const target = current.choices[1]!;
+    glide.value = still
+      ? withTiming(1, { duration: 0 }, () => {
+          "worklet";
+          scheduleOnRN(settle, target);
+        })
+      : withSpring(1, SPRING.release, (finished) => {
+          "worklet";
+          if (finished) scheduleOnRN(settle, target);
+        });
   }
 
   /**
@@ -409,7 +475,8 @@ export function useGrid({
     }
     pending.current = null;
     // Unless a newer pinch has drawn its own over the list.
-    if (morphing.current?.id === waited.morph) redraw.current = setTimeout(uncover, REDRAW_MS);
+    const over = morphing.current;
+    if (over?.id === waited.morph) redraw.current = whenDrawn([LIST_PAINTED, ...inSightOf(over, layout.columns)], REDRAW_PATIENCE_MS, uncover);
   }, [layout]);
 
   const claim = (event: { numberOfTouches: number; handlerTag: number }) => {
@@ -451,8 +518,8 @@ export function useGrid({
       const target = snapLevel(began.value, level.value, sizes.length);
       across.value = target;
       scheduleOnRN(releasePinch, target);
-      stretch.value = withSpring(1, SPRING.pinch);
-      level.value = withSpring(target, SPRING.pinch, (finished) => {
+      stretch.value = withSpring(1, SPRING.release);
+      level.value = withSpring(target, SPRING.release, (finished) => {
         if (finished) scheduleOnRN(settle, target);
       });
     },
@@ -467,6 +534,8 @@ export function useGrid({
     // A picture flying into the grid was aimed at where its tile was.
     if (hasLandings() && Math.abs(offset - scroll.current.offset) > 0.5) interruptLandings();
     scroll.current.offset = offset;
+    /** Whether the scroll is the grid's own, on its way to a new column count, rather than a finger's. */
+    return morphing.current !== null;
   }, []);
   const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
     scroll.current.header = event.nativeEvent.layout.height;
@@ -476,6 +545,7 @@ export function useGrid({
     list,
     /** The `key` of the list, and with `startAt` how a fresh one begins where the last one was. */
     listKey: layout.columns,
+    onListLoad: () => markDrawn(LIST_PAINTED),
     startAt: {
       initialScrollIndex: opening?.row,
       initialScrollIndexParams: opening ? { viewOffset: opening.into } : undefined,
@@ -493,7 +563,7 @@ export function useGrid({
     pinching,
     pinchStyle,
     /** To draw over the list with `GridMorph`, while there is one. */
-    morph: morph ? { ...morph, level, veil } : null,
+    morph: morph ? { ...morph, level: morph.direct ? glide : level, veil, stretch, originX, originY, begin } : null,
     /** Fingers leaving a pinch must not count as a tap on whatever is under them. */
     justPinched: () => Date.now() - pinchedAt.current < AFTER_PINCH_MS,
     containerProps: {

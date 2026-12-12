@@ -118,6 +118,35 @@ export function isDriveSyncableFile(name: string): boolean {
   return mediaKindOf(name) !== null;
 }
 
+/** What a phone is told about Google Drive: never the OAuth client, its secret or the sign-in link. */
+export interface PhoneDrive {
+  enabled: boolean;
+  signedIn: boolean;
+  email: string | null;
+  cacheLimitMB: number;
+  cacheBytes: number;
+  headline: string;
+  detail: string | null;
+  accounts: Array<{ folder: string; selected: boolean; summary: string }>;
+}
+
+/** One account's row in the list of accounts to sync. */
+export function describeDriveAccount(account: DriveAccountStatus | undefined, selected: boolean): string {
+  if (!account) return selected ? "Waiting to sync" : "";
+  if (account.state === "syncing") return "Syncing…";
+  if (account.state === "paused") return "Paused";
+  if (account.state === "offline") return "Offline";
+  if (account.state === "rate_limited") return "Rate limited";
+  if (account.state === "expired") return "Sign-in expired";
+  if (account.state === "error") return account.error ?? "Error";
+  const parts: string[] = [];
+  if (account.uploadedFiles > 0) parts.push(`${account.uploadedFiles.toLocaleString()} on Drive`);
+  if (account.remoteOnlyFiles > 0) parts.push(`${account.remoteOnlyFiles.toLocaleString()} Drive-only`);
+  if (account.pendingUploads > 0) parts.push(`${account.pendingUploads.toLocaleString()} waiting`);
+  if (parts.length === 0) return selected ? "Ready" : "";
+  return parts.join(" · ");
+}
+
 /** Plain-spoken status copy for Settings -> Drive. */
 export function describeDriveStatus(status: DriveStatus): { headline: string; detail: string | null } {
   if (!status.enabled) return { headline: "Google Drive sync is off.", detail: null };

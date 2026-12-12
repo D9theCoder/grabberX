@@ -53,6 +53,8 @@ export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export const FAST = { duration: DURATION.fast, easing: Easing.linear };
 export const BASE = { duration: DURATION.base, easing: EASE_OUT };
+/** The PC's buttons: `duration-140 ease-out`. */
+const PRESSING = { duration: 140, easing: EASE_OUT };
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -85,11 +87,11 @@ export function PressScale({
     <AnimatedPressable
       {...props}
       onPressIn={(event) => {
-        pressed.value = withTiming(1, FAST);
+        pressed.value = withTiming(1, PRESSING);
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
-        pressed.value = withTiming(0, FAST);
+        pressed.value = withTiming(0, PRESSING);
         onPressOut?.(event);
       }}
       style={[style, shrink]}

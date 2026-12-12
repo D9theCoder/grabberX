@@ -880,8 +880,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      top-level `grabberX` folder — never unrelated documents on the user's Drive.
 - **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live only in
   `GATHER_HOME/drive-auth.json` (never sent to the browser or logged; `getDriveAuthPublic()` exposes only connection
-  status, email, and a truncated client ID preview), the remote file index lives in `GATHER_HOME/drive-index.json`, and
-  the LRU cache lives in `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`.
+  status, email, and a truncated client ID preview), the remote file index lives in `GATHER_HOME/drive-index.json`,
+  unfinished resumable sessions in `GATHER_HOME/drive-uploads.json`, and the LRU cache in
+  `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`.
+- **Failures:** an upload over 4 MB saves its session URI and, after an interruption or a restart, asks Google how
+  far it got and continues there (same size, modified time and Drive folder; Google keeps a session for a week). A
+  file Drive refuses is skipped, reported (`2 files couldn't be uploaded`) and tried last next pass; five failures in
+  a row end the pass, because that means Drive is in trouble. Sign-in, rate limit, offline and a full Drive
+  (`storageQuotaExceeded`, rechecked hourly) stop the pass at once.
 - **Safety invariants:**
   1. **Strictly additive — never deletes.** The Drive client (`src/server/drive/client.ts`) exposes no delete endpoint,
      and the engine never deletes local files or Drive files. Gallery Delete actions ignore Drive-only (`remote: true`)
@@ -896,8 +902,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   3. **Low impact on downloads and UI.** Uploads stream in 4 MB resumable chunks, skip files already present on Drive by
      `(path, size)`, pause automatically while `RunQueue` has an active `gallery-dl` download, back off on offline /
      `429 Retry-After`, and surface `expired` when refresh returns `invalid_grant`.
-  4. **Mobile gateway isolation.** All Drive routes and Settings actions remain desktop-only and blocked on the mobile
-     gateway; no existing `/m/api/*` route shape changes.
+  4. **Credentials stay on the PC.** A phone adds no gateway route. `GET /m/api/settings` carries a `drive` summary
+     (on or off, signed-in email, status text, account rows, cache) and `POST /m/api/act` takes `drive.save`,
+     `drive.sync` and `drive.clearCache`, all behind "Can change settings". The client ID, secret, tokens and sign-in
+     link are never sent, and signing in and out happen only on the PC, because Google redirects the sign-in to
+     `127.0.0.1` there.
 - **Testability:** `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL` allow automated
   integration tests (`src/server/drive/drive.test.ts`) to run the full PKCE loopback flow, resumable uploads, catalog
   discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local fake Drive HTTP server.

@@ -599,6 +599,33 @@ describe("phone actions on files, accounts and settings", () => {
   const act = (cookie: string, body: unknown) =>
     fetch(url("/m/api/act"), { method: "POST", headers: { ...JSON_HEADERS, cookie }, body: JSON.stringify(body) });
 
+  it("shows and changes Google Drive sync only with \"Can change settings\", and never its credentials", async () => {
+    const { saveDriveCredentials } = await import("@/server/drive/auth");
+    const { stopDriveEngine } = await import("@/server/drive/engine");
+    await saveDriveCredentials({ clientId: "phone-test.apps.googleusercontent.com", clientSecret: "phone-secret" });
+    const cookie = await pairPhone();
+    const read = async () => ((await (await fetch(url("/m/api/settings"), { headers: { cookie } })).json()) as { drive: unknown }).drive;
+    const enable = { action: "drive.save", patch: { enabled: true } };
+    try {
+      expect(await read()).toMatchObject({ enabled: false, signedIn: false, accounts: [] });
+      expect((await act(cookie, enable)).status).toBe(403);
+      expect((await act(cookie, { action: "drive.sync" })).status).toBe(403);
+      expect((await act(cookie, { action: "drive.clearCache" })).status).toBe(403);
+
+      await setDevicePermission(listDevices()[0]!.id, "canChangeSettings", true);
+      expect((await act(cookie, { action: "drive.save", patch: { rootFolderId: "elsewhere" } })).status).toBe(400);
+      expect((await act(cookie, enable)).status).toBe(200);
+      expect((await act(cookie, { action: "drive.sync" })).status).toBe(200);
+
+      const on = await read();
+      expect(on).toMatchObject({ enabled: true, signedIn: false, headline: "Not signed in to Google Drive." });
+      expect(JSON.stringify(on)).not.toMatch(/phone-test|phone-secret/);
+    } finally {
+      await stopDriveEngine();
+    }
+    expect(upstreamHits).toBe(0);
+  });
+
   it("recycles files only with \"Can delete and rename\", and never outside the account", async () => {
     const dir = join(mediaRoot, "files_acct", "Image");
     await mkdir(dir, { recursive: true });

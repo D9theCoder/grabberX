@@ -2,10 +2,13 @@ package expo.modules.grabberxglass
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Path
 import android.os.Build
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
@@ -15,8 +18,10 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -63,14 +68,17 @@ private val LIGHT_RISE = TAU / 0.24f
 private const val LIGHT_RISE_ZETA = 0.8f
 private val LIGHT_FADE = TAU / 0.42f
 
-/** PRESS in controls/glass/physics.ts: the knob or thumb turning from a pill into a lens. */
-private const val PRESS_OMEGA = 16f
-private const val PRESS_ZETA = 0.6f
+/** SPRINGS.press in engine.ts: a button swelling, a knob or lens turning from a pill into clear glass. */
+internal const val PRESS_OMEGA = 16f
+internal const val PRESS_ZETA = 0.6f
 
 /** GLOW, GLOW_SMALL and GLOW_BRIEF in engine.ts. */
 private object Glow {
   const val AMOUNT = 3.55f
   const val STACK = 3f
+  const val SELECT = 0.45f
+  const val SELECT_REACH = 1.6f
+  const val SELECT_SPREAD = 1.2f
   const val HOLD = 0.2f
   const val FADE = 5.5f
   const val SPREAD_SPEED = 5f
@@ -92,8 +100,12 @@ private const val DROP_OUT_ZETA = 0.72f
 private const val DROP_IN_OMEGA = 13f
 private const val DROP_IN_ZETA = 0.7f
 
-/** COHESION in engine.ts: the bridge's softness, dp. */
+/** How much of its own colour glass with nothing behind it to look through shows, at the least. */
+private const val PAGE_COVER = 0.92f
+
+/** COHESION in engine.ts: the bridge's softness (dp), and how much of a press light runs over a bridge. */
 private const val MELT_DP = 6f
+private const val BRIDGE_LIGHT = 0.07f
 
 /** The glass of buttons that melt into each other (COHESION), by group. UI thread only. */
 internal object GlassGroups {
@@ -112,6 +124,37 @@ internal object GlassGroups {
   fun members(name: String): Set<GlassSurfaceView> = groups[name] ?: emptySet()
 }
 
+/** What a tab or segment lens looks at besides the backdrop found behind it, and what lies on it. */
+internal interface LensContent {
+  /** Goes up whenever either picture may have changed. */
+  val revision: Long
+
+  /** Paints what the lens looks at over the backdrop, in the lens view's coordinates. */
+  fun paintBehind(canvas: Canvas)
+
+  /** Paints what lies on the frosted pill, unbent, in the lens view's coordinates. */
+  fun paintFront(canvas: Canvas)
+}
+
+/**
+ * The matrix that takes `from`'s own coordinates into `to`'s, through both views' and their parents' transforms, so
+ * glass sees what is behind it where it is on screen whatever scales or moves either of them.
+ */
+internal class ViewMap {
+  private val source = Matrix()
+  private val target = Matrix()
+  private val inverse = Matrix()
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  fun between(from: View, to: View, into: Matrix) {
+    source.reset()
+    from.transformMatrixToGlobal(source)
+    target.reset()
+    to.transformMatrixToGlobal(target)
+    if (target.invert(inverse)) into.setConcat(inverse, source) else into.reset()
+  }
+}
+
 /**
  * One piece of glass. It has no children: it lies behind what React draws on it. It redraws when what is behind it
  * changes, when it moves over its backdrop, when a neighbour it melts into moves, and while one of its own springs
@@ -128,8 +171,11 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   var glows = false
   /** The rim leans towards the finger while it is down (CURSOR_LIGHT). */
   var leans = false
-  /** Each new value lights the glass once, briefly, from its middle (GLOW_BRIEF: a tab lens landing). */
-  var flash = 0
+  /** Each change lights a choice made on this surface, sized by the control it grew out of, `choiceHeight` dp tall. */
+  var choice = 0
+  var choiceHeight = 0f
+  private var chosenAt = 0
+  private var flashChoice = false
   /** A droplet pinched off the trailing end (1) or melted back in (0), and its diameter, dp. */
   var drop = 0f
   var dropSize = 0f
@@ -144,24 +190,50 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     }
   var merge = true
 
+  /** Held by a GlassPressView or a lens track, which move the glass themselves rather than through props. */
+  private var driven = false
+
+  internal var content: LensContent? = null
+    set(value) {
+      if (field === value) return
+      field = value
+      revision++
+      lens = null
+      invalidate()
+    }
+  private var shape: GlassShape? = null
+  private var growX = 0f
+  private var growY = 0f
+
   private var backdrop: GlassBackdropView? = null
   private var searchedAt = -1
   /** The backdrop changed while this glass couldn't be seen. */
   private var stale = false
-  private var offsetX = 0
-  private var offsetY = 0
+  private val viewMap = ViewMap()
+  private val toBackdrop = Matrix()
+  private val values = FloatArray(9)
+  private val seen = FloatArray(9)
+  private var revision = 0L
   private val here = IntArray(2)
   private val there = IntArray(2)
+  private val flashSeen = FloatArray(4)
+  private val outline = Path()
 
   private var lens: GlassLens? = null
   private var layers: LensLayers? = null
   private val painter = CanvasGlass()
 
+  /** Goes up each time it draws, for glass that draws this glass again (a tab lens over its capsule). */
+  internal var drawn = 0L
+    private set
+
   private val light = Spring()
-  private val clear = Spring()
+  private val press = Spring()
   private val glow = Spring()
   private val spread = Spring()
   private val dropping = Spring()
+  /** How far the droplet is on its way in, 0 to 1: the bridge is held flat then. */
+  private var closing = 0f
   private var leanMix = 0f
   private var lit = false
   private var lightX = 0f
@@ -173,7 +245,6 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   private var flashBrief = false
   private var flashX = 0f
   private var flashY = 0f
-  private var flashedAt = 0
   private var neighbors: List<Neighbor> = emptyList()
 
   private var ticking = false
@@ -210,12 +281,15 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     Choreographer.getInstance().removeFrameCallback(frame)
     ticking = false
     light.snap(0f)
-    clear.snap(0f)
+    press.snap(0f)
     glow.snap(0f)
     spread.snap(0f)
     flashHold = 0f
     leanMix = 0f
     lit = false
+    driven = false
+    growX = 0f
+    growY = 0f
     neighbors = emptyList()
     lens = null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) layers?.release()
@@ -231,34 +305,93 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
 
   /** Called once after React has set the props of one update. */
   fun commit() {
-    val pressing = held
-    if (pressing != lit) {
-      lit = pressing
-      if (pressing) {
-        val (x, y) = local(touchX, touchY)
-        lightX = x
-        lightY = y
-        if (glows) startFlash(x, y, false)
-      }
-    }
-    if (pressing) {
+    if (held) {
       val (x, y) = local(touchX, touchY)
-      val d = sqrt(x * x + y * y)
-      if (d > 0.5f) {
-        val aim = atan2(y, x)
-        aimX = cos(aim)
-        aimY = sin(aim)
-      }
+      if (!lit) pressedAt(x, y) else aim(x, y)
     }
-    // The counter starts at 0 with each mount; every step after that is a landing.
-    if (flash != flashedAt) {
-      startFlash(0f, 0f, true)
-      flashedAt = flash
+    lit = held || driven
+    if (choice != chosenAt) {
+      chosenAt = choice
+      val (x, y) = local(touchX, touchY)
+      startFlash(x, y, false, Glow.SELECT)
+      flashChoice = true
     }
     lens = null
     wake()
     invalidate()
   }
+
+  private fun pressedAt(x: Float, y: Float) {
+    lightX = x
+    lightY = y
+    aim(x, y)
+    if (glows) startFlash(x, y, false)
+  }
+
+  private fun aim(x: Float, y: Float) {
+    if (sqrt(x * x + y * y) <= 0.5f) return
+    val angle = atan2(y, x)
+    aimX = cos(angle)
+    aimY = sin(angle)
+  }
+
+  /** Held down at (x, y), px from the middle of this glass: lights there, and flashes once if it glows. */
+  internal fun drive(x: Float, y: Float) {
+    if (!held && !driven) pressedAt(x, y)
+    driven = true
+    lit = true
+    wake()
+  }
+
+  /** The finger holding it has moved to (x, y): the rim light leans there. */
+  internal fun driveTo(x: Float, y: Float) {
+    if (!driven) return
+    aim(x, y)
+    lens = null
+    invalidate()
+  }
+
+  internal fun letGo() {
+    if (!driven) return
+    driven = false
+    lit = held
+    wake()
+  }
+
+  /** The swell of a press on each side, px (the gel wobble). */
+  internal fun swell(x: Float, y: Float) {
+    if (x == growX && y == growY) return
+    growX = x
+    growY = y
+    lens = null
+    invalidate()
+  }
+
+  internal fun place(next: GlassShape?) {
+    if (next == shape) return
+    shape = next
+    lens = null
+    invalidate()
+  }
+
+  /** A lens track runs the press spring itself, so the shape and the optics move in one frame. */
+  private var pressGiven = false
+
+  internal fun followPress(value: Float) {
+    pressGiven = true
+    if (!press.snap(value)) return
+    lens = null
+    invalidate()
+  }
+
+  /** One brief flash from the middle: a lens landing. */
+  internal fun flashNow() {
+    startFlash(0f, 0f, true)
+    wake()
+  }
+
+  internal val glowing: Boolean
+    get() = glow.x > 0.004f || flashHold > 0f
 
   /** A point in the window, dp, as px from the middle of this glass. */
   private fun local(x: Float, y: Float): Pair<Float, Float> {
@@ -277,13 +410,14 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     return 1f - t * t * (3f - 2f * t)
   }
 
-  private fun startFlash(x: Float, y: Float, brief: Boolean) {
+  private fun startFlash(x: Float, y: Float, brief: Boolean, share: Float = 1f) {
+    flashChoice = false
     // A light that is still bright keeps spreading from where it is: only a fresh one starts small.
     if (glow.x < 0.08f) spread.snap(0f)
     flashX = x.coerceIn(-width / 2f, width / 2f)
     flashY = y.coerceIn(-height / 2f, height / 2f)
     flashBrief = brief
-    flashLevel = min(max(glow.x, 0f) + 1f, Glow.STACK)
+    flashLevel = min(max(glow.x, 0f) + share, Glow.STACK)
     flashHold = if (brief) Glow.BRIEF_HOLD else Glow.HOLD
   }
 
@@ -295,7 +429,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   private fun tick(now: Long) {
-    val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(0f, 1f / 30f)
+    val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(1f / 1000f, 1f / 30f)
     lastFrame = now
     val moving = step(dt)
     lens = null
@@ -309,14 +443,15 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
 
   /** Advances every spring; true while any still moves. */
   private fun step(dt: Float): Boolean {
-    val lightOn = interactive && held
-    val clearOn = material.lens && held
-    val leanOn = leans && held
+    val down = held || driven
+    val lightOn = interactive && down
+    val leanOn = leans && down
     val dropOn = drop
     if (still) {
       var changed = light.snap(if (lightOn) 1f else 0f)
-      changed = clear.snap(if (clearOn) 1f else 0f) || changed
+      if (!pressGiven) changed = press.snap(if (down) 1f else 0f) || changed
       changed = dropping.snap(dropOn) || changed
+      closing = if (dropOn > 0f) 0f else 1f
       changed = glow.snap(0f) || changed
       spread.snap(0f)
       flashHold = 0f
@@ -328,15 +463,16 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     } else {
       light.step(0f, LIGHT_FADE, 1f, dt)
     }
-    moving = clear.step(if (clearOn) 1f else 0f, PRESS_OMEGA, PRESS_ZETA, dt) || moving
+    if (!pressGiven) moving = press.step(if (down) 1f else 0f, PRESS_OMEGA, PRESS_ZETA, dt) || moving
     moving = (if (dropOn > 0f) dropping.step(dropOn, DROP_OUT_OMEGA, DROP_OUT_ZETA, dt) else dropping.step(0f, DROP_IN_OMEGA, DROP_IN_ZETA, dt)) || moving
+    closing = (closing + (if (dropOn > 0f) -12f else 12f) * dt).coerceIn(0f, 1f)
 
     val leanTarget = if (leanOn) 1f else 0f
     leanMix += (leanTarget - leanMix) * min(1f, dt * 6f)
     if (abs(leanMix - leanTarget) < 0.002f) leanMix = leanTarget else moving = true
 
     val small = smallness()
-    val flashLit = (glows && held && !flashBrief) || flashHold > 0f
+    val flashLit = (glows && down && !flashBrief) || flashHold > 0f
     val holding = flashHold > 0f
     flashHold = max(0f, flashHold - dt)
     val rise = if (flashBrief) Glow.BRIEF_RISE else lerp(Glow.RISE, Glow.RISE_SMALL, small)
@@ -348,44 +484,59 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
     return moving
   }
 
-  private fun motion(): GlassMotion {
-    val density = resources.displayMetrics.density
+  private fun flashReach(): Float {
     val small = smallness()
-    val reach = if (flashBrief) {
+    if (flashChoice) return choiceHeight * resources.displayMetrics.density * (Glow.SELECT_REACH + Glow.SELECT_SPREAD * spread.x.coerceIn(0f, 1f))
+    return height * if (flashBrief) {
       Glow.REACH + Glow.SPREAD * spread.x.coerceIn(0f, 1f)
     } else {
       lerp(Glow.REACH, Glow.REACH_SMALL, small) + lerp(Glow.SPREAD, Glow.SPREAD_SMALL, small) * spread.x.coerceIn(0f, 1f)
     }
-    val glowing = glow.x > 0.004f
+  }
+
+  /** The flash on this glass: where, how far and how strong; all 0 when it is dark. */
+  private fun flashState(into: FloatArray) {
+    val on = glow.x > 0.004f
+    into[0] = if (on) flashX else 0f
+    into[1] = if (on) flashY else 0f
+    into[2] = if (on) flashReach() else 0f
+    into[3] = if (on) max(0f, glow.x) * Glow.AMOUNT else 0f
+  }
+
+  private fun motion(): GlassMotion {
+    val density = resources.displayMetrics.density
     val size = dropSize * density
-    val d = dropping.x
-    val showDrop = size > 0f && (d > 0.01f || drop > 0f)
-    // The body pulls back as the droplet leaves its end, which settles at the trailing end of the glass, one gap away.
-    val pulled = d.coerceIn(0f, 1f)
-    val bodyEnd = width / 2f - material.bodyInset * density * pulled
-    val gap = max(0f, material.bodyInset * density - size)
-    val from = bodyEnd - size / 2f
-    val to = width / 2f - size / 2f
-    val separating = ((d - 0.55f) / 0.4f).coerceIn(0f, 1f)
-    val neck = gap * 2.6f * (1f - separating * separating * (3f - 2f * separating)) + 0.5f * density
+    // The droplet rests at the trailing end; the body pulls back from it, and past it as the spring overshoots.
+    val t = if (size > 0f) dropping.x.coerceIn(0f, 1.06f) else 0f
+    val showDrop = t > 0.001f
+    val pull = material.bodyInset * density * t
+    // The gooey bridge opens as the droplet leaves and closes once it has snapped. On its way in it only
+    // fills the dip between the two, or it would swell the body's end.
+    val bridge = size * 0.34f * smooth(0f, 0.15f, t) * (1f - smooth(0.8f, 1f, t))
+    val dip = hypot(size / 2f, pull / 2f) - size / 2f
+    val neck = lerp(bridge, min(bridge, 4f * dip), closing)
+    flashState(flashSeen)
     return GlassMotion(
-      press = light.x,
+      light = light.x,
       touchX = lightX,
       touchY = lightY,
-      clear = clear.x,
-      glowX = flashX,
-      glowY = flashY,
-      glowReach = if (glowing) height * reach else 0f,
-      glow = if (glowing) max(0f, glow.x) * Glow.AMOUNT else 0f,
+      press = press.x,
+      glowX = flashSeen[0],
+      glowY = flashSeen[1],
+      glowReach = flashSeen[2],
+      glow = flashSeen[3],
       leanMix = leanMix,
       leanX = aimX,
       leanY = aimY,
-      dropX = if (showDrop) lerp(from, to, d) else 0f,
-      dropR = if (showDrop) size / 2f * lerp(0.7f, 1f, d.coerceIn(0f, 1f)) else 0f,
+      dropX = if (showDrop) width / 2f - size / 2f else 0f,
+      dropR = if (showDrop) size / 2f else 0f,
       dropK = if (showDrop) neck else 0f,
-      bodyPull = if (size > 0f) pulled else 1f,
+      bodyPull = if (size > 0f) t else 1f,
       neighbors = neighbors,
       melt = MELT_DP * density,
+      growX = growX,
+      growY = growY,
+      shape = shape,
     )
   }
 
@@ -413,18 +564,12 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
       searchedAt = GlassRegistry.version
       found = GlassRegistry.behind(this)
     }
-    var x = 0
-    var y = 0
-    if (found != null) {
-      getLocationInWindow(here)
-      found.getLocationInWindow(there)
-      x = here[0] - there[0]
-      y = here[1] - there[1]
-    }
-    if (found === backdrop && x == offsetX && y == offsetY) return
+    if (found != null) viewMap.between(found, this, toBackdrop) else toBackdrop.reset()
+    toBackdrop.getValues(values)
+    if (found === backdrop && values.indices.all { abs(values[it] - seen[it]) < 0.01f }) return
     watch(found)
-    offsetX = x
-    offsetY = y
+    values.copyInto(seen)
+    revision++
     invalidate()
   }
 
@@ -445,14 +590,25 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
         if (other === this || other.width == 0 || other.height == 0 || !other.isShown || !other.merge) continue
         other.getLocationInWindow(there)
         val (ox, oy) = scaleOf(other)
-        val halfX = other.width * ox / 2f / sx
-        val halfY = other.height * oy / 2f / sy
+        val halfX = (other.width / 2f + other.growX) * ox / sx
+        val halfY = (other.height / 2f + other.growY) * oy / sy
         val x = (there[0] + other.width * ox / 2f - centerX) / sx
         val y = (there[1] + other.height * oy / 2f - centerY) / sy
-        val gap = max(abs(x) - halfX - width / 2f, abs(y) - halfY - height / 2f)
+        val gap = max(abs(x) - halfX - width / 2f - growX, abs(y) - halfY - height / 2f - growY)
         if (gap > melt) continue
         val radius = min(other.material.cornerRadius * density * ox / sx, min(halfX, halfY) - 0.5f).coerceAtLeast(0f)
-        found.add(Neighbor(x, y, halfX, halfY, radius))
+        other.flashState(flashSeen)
+        val apart = ((gap - melt / 4f) / (melt / 4f)).coerceIn(0f, 1f)
+        found.add(
+          Neighbor(
+            x, y, halfX, halfY, radius,
+            glowX = x + flashSeen[0] * ox / sx,
+            glowY = y + flashSeen[1] * oy / sy,
+            glowReach = flashSeen[2] * ox / sx,
+            glow = flashSeen[3],
+            join = (1f - apart * apart * (3f - 2f * apart)) * BRIDGE_LIGHT,
+          ),
+        )
       }
       found.sortBy { abs(it.x) + abs(it.y) }
       found
@@ -465,18 +621,57 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
 
   override fun onDraw(canvas: Canvas) {
     if (width == 0 || height == 0 || alpha == 0f || !isShown) return
+    drawn++
     val current = lens ?: resolve().also { lens = it }
+    val extra = content
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
       val behind = backdrop
       val picture = behind?.picture()
-      if (behind != null && picture != null) {
+      // Only the shader draws a melt. Glass on a page has nothing to look through, so it takes the shader only while a
+      // neighbour is near enough to melt into, and keeps the solid cover it has at rest.
+      val melting = neighbors.isNotEmpty() && material.ground != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+      if (picture != null || extra != null || melting) {
         val into = layers ?: LensLayers().also { layers = it }
-        into.draw(canvas, picture, current, width, height, offsetX, offsetY, behind.backdropVersion)
+        val shown = if (picture == null && extra == null) current.copy(cover = max(current.cover, PAGE_COVER)) else current
+        into.draw(canvas, shown, width, height, picture, behind?.backdropVersion ?: 0L, revision + (extra?.revision ?: 0L)) { recording ->
+          if (picture != null) {
+            recording.save()
+            recording.concat(toBackdrop)
+            recording.drawRenderNode(picture)
+            recording.restore()
+          }
+          extra?.paintBehind(recording)
+        }
+        if (extra != null) drawFront(canvas, current, extra)
         return
       }
     }
     painter.shadow(canvas, current, width, height)
-    painter.material(canvas, current, width, height, max(current.cover, 0.92f))
+    painter.material(canvas, current, width, height, max(current.cover, PAGE_COVER))
+    if (extra != null) drawFront(canvas, current, extra)
+  }
+
+  /** What lies on a frosted lens (the chosen label in the chosen colour), cut to its shape and fading as it clears. */
+  private fun drawFront(canvas: Canvas, lens: GlassLens, content: LensContent) {
+    val frost = 1f - press.x.coerceIn(0f, 1f)
+    if (frost <= 0.01f) return
+    val unit = lens.unit
+    val x = width / 2f + lens.bodyX * unit
+    val y = height / 2f + lens.bodyY * unit
+    val halfX = lens.halfX * unit
+    val halfY = lens.halfY * unit
+    outline.rewind()
+    outline.addRoundRect(x - halfX, y - halfY, x + halfX, y + halfY, lens.radius * unit, lens.radius * unit, Path.Direction.CW)
+    val saved = canvas.save()
+    canvas.clipPath(outline)
+    if (frost < 0.99f) canvas.saveLayerAlpha(x - halfX, y - halfY, x + halfX, y + halfY, (frost * 255).roundToInt())
+    content.paintFront(canvas)
+    canvas.restoreToCount(saved)
+  }
+
+  /** Draws this glass again into `canvas`, at its own place, for glass in front of it that looks through it. */
+  internal fun replay(canvas: Canvas) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) layers?.replay(canvas)
   }
 
   private fun resolve(): GlassLens {
@@ -499,3 +694,8 @@ private fun scaleOf(view: View): Pair<Float, Float> {
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+private fun smooth(from: Float, to: Float, value: Float): Float {
+  val t = ((value - from) / (to - from)).coerceIn(0f, 1f)
+  return t * t * (3f - 2f * t)
+}

@@ -22,6 +22,8 @@ import {
 } from "@/server/mobile/devices";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
+import { clearDriveCache } from "@/server/drive/cache";
+import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
@@ -289,6 +291,17 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
         notifyOfflineSettingsChanged();
         return { ok: true };
       });
+    case "drive.save":
+      return displayable(async () => {
+        await applyDriveSettings(action.patch);
+        return { ok: true };
+      });
+    case "drive.sync":
+      await requestDriveSync();
+      return { status: 200, body: { ok: true } };
+    case "drive.clearCache":
+      await clearDriveCache();
+      return { status: 200, body: { ok: true } };
   }
 }
 
@@ -452,11 +465,17 @@ const onSettings = read("The PC's settings couldn't be read.", async () => {
   const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
   const { cookies, defaultMedia, historyRetention, concurrency, schedule } = settings;
   const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn } = offline;
+  // Drive is experimental: if it can't be read, the rest of the settings still have to load.
+  const drive = await phoneDriveView().catch((error: unknown) => {
+    console.error("grabberX: could not read Google Drive for a phone.", error);
+    return undefined;
+  });
   return {
     body: {
       ok: true,
       settings: { cookies, defaultMedia, historyRetention, concurrency, schedule },
       offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn },
+      drive,
     },
   };
 });

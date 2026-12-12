@@ -1,5 +1,6 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
 import { z } from "zod";
+import type { PhoneDrive } from "@/lib/drive";
 import { FAVORITE_BATCH } from "@/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
@@ -313,6 +314,19 @@ const settingsSchema = z.object({
     pcCacheMB: z.number(),
     onlyWhenPluggedIn: z.boolean(),
   }),
+  // Missing from a PC that predates Google Drive on phones.
+  drive: z
+    .object({
+      enabled: z.boolean(),
+      signedIn: z.boolean(),
+      email: z.string().nullable(),
+      cacheLimitMB: z.number(),
+      cacheBytes: z.number(),
+      headline: z.string(),
+      detail: z.string().nullable(),
+      accounts: z.array(z.object({ folder: z.string(), selected: z.boolean(), summary: z.string() })),
+    })
+    .optional(),
 });
 
 export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule">;
@@ -320,6 +334,7 @@ export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "history
 export interface PcSettings {
   settings: PhoneSettings;
   offline: Pick<OfflineSettings, "enabled" | "quality" | "phoneBudgetMB" | "pcCacheMB" | "onlyWhenPluggedIn">;
+  drive?: PhoneDrive;
 }
 
 export async function fetchSettings(session: Session, fetchImpl: Fetch = fetch): Promise<PcSettings> {

@@ -1,6 +1,7 @@
 import { Children, cloneElement, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton } from "./controls";
 import { Glass, GlassRow } from "./glass";
 import { BackIcon, CloseIcon } from "./icons";
@@ -93,10 +94,14 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
 }
 
 function Capsule({ children }: { children: ReactNode }) {
+  const body = useAnchorBody();
+  const buttons = <InToolbar value>{children}</InToolbar>;
   return (
-    <Glass control radius={TOUCH / 2} style={styles.capsule}>
-      <InToolbar value>{children}</InToolbar>
-    </Glass>
+    <MenuAnchor body={body} label={<View style={styles.capsule}>{buttons}</View>}>
+      <Glass control radius={TOUCH / 2} style={styles.capsule}>
+        {buttons}
+      </Glass>
+    </MenuAnchor>
   );
 }
 

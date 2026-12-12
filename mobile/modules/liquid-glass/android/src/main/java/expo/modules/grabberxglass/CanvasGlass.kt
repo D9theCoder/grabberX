@@ -44,8 +44,11 @@ internal class CanvasGlass {
   fun material(canvas: Canvas, lens: GlassLens, width: Int, height: Int, cover: Float) {
     place(lens, width, height)
     val radius = lens.radius * lens.unit
-    val w = width.toFloat()
-    val h = height.toFloat()
+    val w = box.width()
+    val h = box.height()
+    val saved = canvas.save()
+    canvas.translate(box.left, box.top)
+    box.offsetTo(0f, 0f)
     fill.shader = null
     fill.color = alpha(lens.color, cover)
     canvas.drawRoundRect(box, radius, radius, fill)
@@ -74,13 +77,13 @@ internal class CanvasGlass {
 
     // Inner shading, then the rim light: bright at both ends, as under the studio light of the shader.
     val line = max(1f, 1.1f * lens.cssPx * lens.unit)
-    inset(line * 1.5f, width, height)
+    inset(line * 1.5f, w, h)
     stroke.shader = null
     stroke.strokeWidth = line * 2f
     stroke.color = alpha(Color.BLACK, lens.inner * 0.6f)
     canvas.drawRoundRect(box, radius, radius, stroke)
 
-    inset(line / 2f, width, height)
+    inset(line / 2f, w, h)
     stroke.strokeWidth = line
     stroke.color = Color.WHITE
     stroke.shader = LinearGradient(
@@ -95,16 +98,19 @@ internal class CanvasGlass {
       stroke.color = alpha(lens.lineColor, lens.lineAlpha)
       canvas.drawRoundRect(box, radius, radius, stroke)
     }
+    canvas.restoreToCount(saved)
   }
 
   private fun place(lens: GlassLens, width: Int, height: Int) {
     val radius = lens.radius * lens.unit
-    box.set(0f, 0f, width.toFloat(), height.toFloat())
+    val x = width / 2f + lens.bodyX * lens.unit
+    val y = height / 2f + lens.bodyY * lens.unit
+    box.set(x - lens.halfX * lens.unit, y - lens.halfY * lens.unit, x + lens.halfX * lens.unit, y + lens.halfY * lens.unit)
     outline.rewind()
     outline.addRoundRect(box, radius, radius, Path.Direction.CW)
   }
 
-  private fun inset(by: Float, width: Int, height: Int) {
+  private fun inset(by: Float, width: Float, height: Float) {
     box.set(by, by, width - by, height - by)
   }
 

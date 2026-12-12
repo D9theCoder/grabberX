@@ -1,8 +1,8 @@
-import { createContext, use, useRef } from "react";
-import type { ReactNode } from "react";
+import { createContext, use, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
-import { rememberAnchor } from "./anchor";
+import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { PressScale } from "./motion";
@@ -11,6 +11,13 @@ import { radius, TOUCH, type, useColors, useShape } from "./theme";
 
 /** Set inside a floating toolbar, where buttons are drawn in the text color and not the accent. */
 export const InToolbar = createContext(false);
+
+/** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
+export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof PressScale>) {
+  const { glass } = useLook();
+  const real = useRealGlass();
+  return glass && real ? <Pressable {...props} /> : <PressScale to={to} dim={dim} progress={progress} {...props} />;
+}
 
 export function TextButton({
   label,
@@ -29,9 +36,11 @@ export function TextButton({
 }) {
   const colors = useColors();
   const toolbar = use(InToolbar);
+  const body = use(InAnchor);
   const button = useRef<ViewInstance>(null);
+  const Item = toolbar ? GlassItem : PressScale;
   return (
-    <PressScale
+    <Item
       ref={button}
       to={1}
       dim={0.5}
@@ -40,14 +49,14 @@ export function TextButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={() => {
-        rememberAnchor(button.current);
+        rememberAnchor(button.current, body);
         onPress();
       }}
       style={[styles.textButton, style]}
     >
       {icon}
       {label ? <Text style={[type.body, { color: disabled ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
-    </PressScale>
+    </Item>
   );
 }
 
@@ -66,10 +75,11 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   const { glass } = useLook();
   const inGlass = use(InGlass);
   const real = useRealGlass();
+  const { paper } = useColors();
   if (glass && real && !inGlass) {
     // GlassButton: tinted glass on a page; the glass swells, lights and follows the finger instead of shrinking.
     return (
-      <Glass control radius={shape.button} tint={tint ? { color: tint, strength: 1 } : undefined} style={[styles.glassButton, disabled && styles.off, style]}>
+      <Glass control inert={off} dim={disabled ? styles.off.opacity : 1} radius={shape.button} tint={tint ? { color: tint, strength: 1 } : undefined} ground={paper} style={[styles.glassButton, style]}>
         <Pressable
           ref={button}
           accessibilityRole="button"
@@ -144,10 +154,16 @@ export function Notice({
 }) {
   const colors = useColors();
   const shape = useShape();
+  // The action keeps the widest it has been, so "Try again" turning into "Trying…" moves nothing.
+  const [widest, setWidest] = useState(0);
   return (
     <View accessibilityRole="alert" style={[styles.notice, { borderRadius: shape.field }, !bare && { backgroundColor: colors.sunken }]}>
       <Text style={[type.small, styles.noticeText, { color: danger ? colors.danger : colors.ink2 }]}>{text}</Text>
-      {action && onAction ? <TextButton label={action} onPress={onAction} /> : null}
+      {action && onAction ? (
+        <View style={{ minWidth: widest }} onLayout={(event) => setWidest(Math.max(widest, event.nativeEvent.layout.width))}>
+          <TextButton label={action} onPress={onAction} />
+        </View>
+      ) : null}
     </View>
   );
 }
