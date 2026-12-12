@@ -53,6 +53,22 @@ describe("applyPlan", () => {
     expect(before.entries.size).toBe(3);
   });
 
+  it("keeps the order a full sort would give through many changes", () => {
+    let seed = 7;
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    let current = plan(...[900, 700, 500, 300, 100].map((id) => entry(id)));
+    for (let seq = 2; seq < 300; seq++) {
+      // New ones, ones that only changed state, and ones that left, sometimes all of the same file.
+      const changes = Array.from({ length: next(4) }, () => entry(next(1000), { bytes: next(500), state: "pending" }));
+      const removed = Array.from({ length: next(3) }, () => entry(next(1000)).id);
+      current = applyPlan(current, response({ full: false, seq, entries: changes, removed }));
+      const sorted = [...current.entries.values()].sort((a, b) => Number(b.id.match(/(\d+)_/)![1]) - Number(a.id.match(/(\d+)_/)![1]));
+      expect(ids(current.ordered)).toEqual(ids(sorted));
+      expect(current.ordered.every((item) => current.entries.get(item.id) === item)).toBe(true);
+    }
+    expect(current.entries.size).toBeGreaterThan(100);
+  });
+
   it("replaces everything when the PC restarted and sends a full plan again", () => {
     const after = applyPlan(plan(entry(1), entry(2)), response({ epoch: "e2", entries: [entry(9)] }));
     expect(ids(after.ordered)).toEqual([entry(9).id]);

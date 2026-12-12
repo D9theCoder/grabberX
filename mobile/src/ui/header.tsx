@@ -38,7 +38,7 @@ export function Header({
               {middle}
             </View>
           ) : null}
-          <ToolbarGroups>{children}</ToolbarGroups>
+          <ToolbarButtons>{children}</ToolbarButtons>
         </View>
       </GlassRow>
     );
@@ -105,22 +105,20 @@ function Capsule({ children }: { children: ReactNode }) {
   );
 }
 
-/** A button with a word gets a capsule of its own; the icons share one. */
-function ToolbarGroups({ children }: { children: ReactNode }) {
+/** Each button has glass of its own, as the controls of a PC toolbar do. Words come first, then icons. */
+function ToolbarButtons({ children }: { children: ReactNode }) {
   const colors = useColors();
   const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; icon?: ReactElement<{ color: string }> }>[];
   const words = buttons.filter((button) => button.props.label);
   const icons = buttons.filter((button) => !button.props.label);
   return (
-    <View style={styles.groups} pointerEvents="box-none">
+    <View style={styles.buttons} pointerEvents="box-none">
       {words.map((button) => (
         <Capsule key={button.key}>{button}</Capsule>
       ))}
-      {icons.length > 0 ? (
-        <Capsule>
-          {icons.map((button) => (button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: colors.ink }) }) : button))}
-        </Capsule>
-      ) : null}
+      {icons.map((button) => (
+        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: colors.ink }) }) : button}</Capsule>
+      ))}
     </View>
   );
 }
@@ -146,7 +144,7 @@ const styles = StyleSheet.create({
   floating: { height: bars.header, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.medium, gap: space.small },
   end: { flexDirection: "row" },
   middle: { flex: 1, alignItems: "center" },
-  groups: { flexDirection: "row", gap: space.small },
+  buttons: { flexDirection: "row", gap: space.small },
   capsule: { flexDirection: "row", minHeight: TOUCH, minWidth: TOUCH },
   side: { width: 110, alignItems: "flex-start" },
   sideEnd: { alignItems: "flex-end" },

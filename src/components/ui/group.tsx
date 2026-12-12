@@ -60,13 +60,23 @@ export interface RowProps {
   className?: string;
   /** For a setting that saves as it changes: true shows "Saved" beside the name. The place is kept while false. */
   saved?: boolean;
+  /** The control goes under the name, at the row's width: for what needs the room. */
+  stacked?: boolean;
 }
 
-export function Row({ label, hint, hintTone = "default", htmlFor, children, className, saved }: RowProps) {
+export function Row({ label, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
   const Label = htmlFor ? "label" : "div";
   return (
-    <div data-row className={cn("flex min-h-11.5 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3.5 py-2", className)}>
-      <div className="min-w-0">
+    <div
+      data-row
+      className={cn(
+        "flex min-h-11.5 items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5",
+        stacked ? "flex-col items-stretch justify-center" : "flex-wrap",
+        className,
+      )}
+    >
+      {/* A long hint wraps beside the control; the control drops below only when the name has no room left. */}
+      <div className={cn("min-w-0", !stacked && "grow basis-56")}>
         <div className="flex items-start">
           <Label htmlFor={htmlFor} className="block min-w-0 break-words">
             {label}
@@ -75,7 +85,7 @@ export function Row({ label, hint, hintTone = "default", htmlFor, children, clas
         </div>
         {hint ? <div className={cn("text-small", hintTone === "danger" ? "text-danger" : "text-ink-2")}>{hint}</div> : null}
       </div>
-      {children ? <div className="ml-auto flex min-w-0 max-w-full items-center gap-2.5">{children}</div> : null}
+      {children ? <div className={cn("flex min-w-0 max-w-full items-center gap-2.5", !stacked && "ml-auto")}>{children}</div> : null}
     </div>
   );
 }
@@ -84,19 +94,22 @@ export interface InputRowProps extends Omit<InputHTMLAttributes<HTMLInputElement
   label: string;
   hint?: ReactNode;
   error?: string;
-  /** For paths and addresses, which need the room. */
+  /** For paths and addresses, which need the room: the field goes under the name. */
   wide?: boolean;
   saved?: boolean;
+  /** A button beside a wide field. */
+  after?: ReactNode;
 }
 
 /** A row whose control is one text or number field. */
-export function InputRow({ label, hint, error, wide, saved, type = "text", ...rest }: InputRowProps) {
+export function InputRow({ label, hint, error, wide, saved, after, type = "text", ...rest }: InputRowProps) {
   const id = useId();
   return (
     <Row
       label={label}
       htmlFor={id}
       saved={saved}
+      stacked={wide}
       hint={error ?? hint}
       hintTone={error ? "danger" : "default"}
     >
@@ -109,10 +122,11 @@ export function InputRow({ label, hint, error, wide, saved, type = "text", ...re
         {...rest}
         className={cn(
           "h-control-sm rounded-sm border border-line-strong bg-surface px-2 text-ink placeholder:text-ink-3 disabled:opacity-40",
-          wide ? "w-72 max-w-full" : "w-28 text-right",
+          wide ? "min-w-0 flex-1" : "w-28 text-right",
           error && "border-danger",
         )}
       />
+      {after}
     </Row>
   );
 }

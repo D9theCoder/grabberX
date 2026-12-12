@@ -27,7 +27,9 @@ import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
+import { useShare } from "../../../../state/share";
 import { useAct, usePc } from "../../../../state/use-pc";
+import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
@@ -93,7 +95,11 @@ export default function AccountScreen() {
     setTimeout(() => markOpened(name), OPENED_AFTER_MS);
   }, [name, markOpened]);
 
-  const view = useMemo(() => (listing ? accountView(listing, name, { filter, sort }) : null), [listing, name, filter, sort]);
+  const grouped = prefs.groupPosts;
+  const view = useMemo(
+    () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
+    [listing, name, filter, sort, grouped],
+  );
   const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top);
@@ -171,6 +177,8 @@ export default function AccountScreen() {
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
   const navigation = useNavigation<StackNavigation>();
   useAlbumFlight(name, view, grid, navigation);
+  // Rows off the screen wait for the way in, which the ones on it already make heavy.
+  const settled = useSettled();
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});
@@ -233,6 +241,11 @@ export default function AccountScreen() {
   );
 
   const closeViewer = useCallback(() => setOpen(null), []);
+  // A share goes to the Download tab, which the viewer would cover.
+  const shared = useShare();
+  useEffect(() => {
+    if (shared !== null) setOpen(null);
+  }, [shared]);
 
   /** The viewer moves on to the file after the one deleted, or closes when none are left. */
   function afterViewerDelete(index: number, ids: Set<string>) {
@@ -314,7 +327,7 @@ export default function AccountScreen() {
           ) : (
             <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} middle={month.pill}>
               <TextButton label="Select" disabled={tiles.length === 0} onPress={() => setSelecting(true)} />
-              <TextButton accessibilityLabel="Filter and sort" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+              <TextButton menu accessibilityLabel="Filter and sort" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
           )
         }
@@ -353,7 +366,7 @@ export default function AccountScreen() {
                       onPress: () => {
                         void actions.favorite(
                           name,
-                          chosenTiles.map((tile) => tile.post.key),
+                          [...new Set(chosenTiles.map((tile) => tile.post.key))],
                           true,
                         );
                         stopSelecting();
@@ -389,7 +402,7 @@ export default function AccountScreen() {
                 getItemType={rowType}
                 // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
                 stickyHeaderIndices={glass ? undefined : grid.sticky}
-                drawDistance={size * 3}
+                drawDistance={settled ? size * 3 : 0}
                 maintainVisibleContentPosition={KEEPS_NO_PLACE}
                 onScroll={onScroll}
                 scrollEventThrottle={16}

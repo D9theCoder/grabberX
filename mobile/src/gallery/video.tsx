@@ -2,20 +2,20 @@ import { useEvent } from "expo";
 import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
 import { useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Keyframe } from "react-native-reanimated";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import { formatDuration } from "@/lib/post-info";
-import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, SkipIcon, VolumeIcon } from "../ui/icons";
+import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, VolumeIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { PressScale } from "../ui/motion";
 import { Slider as GlassSlider } from "../ui/slider";
 import { Text } from "../ui/text";
 import { ON_STAGE, TOUCH, type } from "../ui/theme";
 
-export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<VideoView> }) {
+export function VideoSurface({ player }: { player: VideoPlayer }) {
   // Keeps the poster underneath showing until the first frame is painted, so buffering never shows black.
   const [readyPlayer, setReadyPlayer] = useState<VideoPlayer | null>(null);
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
@@ -23,12 +23,10 @@ export function VideoSurface({ player, ref }: { player: VideoPlayer; ref?: Ref<V
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <VideoView
-        ref={ref}
         player={player}
         onFirstFrameRender={() => setReadyPlayer(player)}
         nativeControls={false}
         contentFit="contain"
-        fullscreenOptions={{ enable: true }}
         // A surface view ignores the zoom and swipe transforms on Android.
         surfaceType="textureView"
         style={[styles.video, !ready && styles.hidden]}
@@ -48,6 +46,7 @@ export function VideoControls({
   onMuted,
   onSpeed,
   onSkip,
+  full,
   onFullscreen,
 }: {
   player: VideoPlayer;
@@ -57,6 +56,8 @@ export function VideoControls({
   onMuted: (muted: boolean) => void;
   onSpeed: (speed: number) => void;
   onSkip: (direction: -1 | 1) => void;
+  /** The video has the whole screen, and the last button gives it back. */
+  full: boolean;
   onFullscreen: () => void;
 }) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
@@ -135,8 +136,8 @@ export function VideoControls({
             />
           </View>
         ) : null}
-        <Button label="Fullscreen" onPress={onFullscreen}>
-          <ExpandIcon color={ON_STAGE} size={22} />
+        <Button label={full ? "Exit fullscreen" : "Fullscreen"} onPress={onFullscreen}>
+          {full ? <ShrinkIcon color={ON_STAGE} size={22} /> : <ExpandIcon color={ON_STAGE} size={22} />}
         </Button>
       </View>
     </View>

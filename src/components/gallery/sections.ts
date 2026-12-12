@@ -1,6 +1,6 @@
 import { visibleRows, justify } from "@/components/gallery/layout";
 import type { Row } from "@/components/gallery/layout";
-import { filterItems, groupByMonth, sortPosts, toPosts } from "@/lib/gallery";
+import { filterItems, groupByMonth, sortPosts, splitPosts, toPosts } from "@/lib/gallery";
 import type {
   FavoriteGroup,
   GalleryFilter,
@@ -69,6 +69,7 @@ export function accountSections({
   sort,
   favorites,
   seenAt,
+  grouped = true,
 }: {
   account: string;
   site?: SiteId;
@@ -78,9 +79,12 @@ export function accountSections({
   /** Post keys. */
   favorites: ReadonlySet<string>;
   seenAt: number;
+  /** A post with several files is one tile. */
+  grouped?: boolean;
 }): GridSection[] {
   const tileOf = (post: GalleryPost): GridTile => ({ account, site, post });
   let posts = sortPosts(toPosts(filterItems(items, filter, favorites, site), site), sort);
+  if (!grouped) posts = splitPosts(posts);
   const sections: GridSection[] = [];
 
   if (filter === "all" && sort === "newest") {
@@ -104,11 +108,17 @@ export function accountSections({
 }
 
 /** One section per account, holding only the posts still in `favorites` (ids of account and post key). */
-export function favoriteSections(groups: readonly FavoriteGroup[], favorites: ReadonlySet<string>): GridSection[] {
+export function favoriteSections(
+  groups: readonly FavoriteGroup[],
+  favorites: ReadonlySet<string>,
+  grouped = true,
+): GridSection[] {
   return groups.flatMap(({ account, site, items }) => {
     const posts = toPosts(items, site).filter((post) => favorites.has(fileIdOf(account, post.key)));
     if (posts.length === 0) return [];
-    return [{ id: account, title: account, tiles: sortPosts(posts, "newest").map((post) => ({ account, site, post })) }];
+    const sorted = sortPosts(posts, "newest");
+    const tiles = (grouped ? sorted : splitPosts(sorted)).map((post) => ({ account, site, post }));
+    return [{ id: account, title: account, tiles }];
   });
 }
 

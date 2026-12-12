@@ -109,14 +109,18 @@ private class Variant(
   /** A hairline inside the rim. */
   val lineLight: Float,
   val lineDark: Float,
+  /** Frost, colour and hairline only: nothing bends and no light plays on it, whatever the settings say. */
+  val flat: Boolean = false,
 )
 
 // GlassButton (glass-layer.tsx): sharp, 60% tint.
 private val REGULAR = Variant(0.6f, 0f, 1f, 0.12f, 1.6f, 1f, 1f, 0f, 0f)
 // Over photos and video: the same lens under a thinner tint.
 private val CLEAR = Variant(0.3f, 0f, 1f, 0.12f, 1.6f, 1f, 1f, 0f, 0f)
-// Menus and dialogs (CARD in glass-popup.tsx): frosted, vivid, the bend tight to the edge.
+// Floating fields (CARD in glass-popup.tsx): frosted, vivid, the bend tight to the edge.
 private val FROSTED = Variant(0.6f, 10.25f, 1.5f, 0f, 12f, 0.7f, 0.5f, 0.08f, 0.45f)
+// Menus, sheets, dialogs and notices: the same frost and colour as a plain blurred panel.
+private val PANEL = Variant(0.82f, 10.25f, 1.5f, 0f, 12f, 0.7f, 0f, 0.08f, 0.45f, flat = true)
 
 /** The lens is designed 120 units tall; every optic is in those units (engine.ts). */
 internal const val DESIGN_HEIGHT = 120f
@@ -221,6 +225,7 @@ internal fun lensOf(
   val variant = when (material.variant) {
     "clear" -> CLEAR
     "frosted" -> FROSTED
+    "panel" -> PANEL
     else -> REGULAR
   }
   val lensing = material.lens
@@ -276,13 +281,20 @@ internal fun lensOf(
   val pressedBevel = lerp(restBevel, 62f, if (lensing) press else pressed)
   val bevel = max(2f, if (pill) pressedBevel else min(pressedBevel, radius * 1.2f))
 
-  val mode = when (material.bendStyle) {
+  val flat = variant.flat
+  val mode = if (flat) BEND_RIM else when (material.bendStyle) {
     "bezel" -> BEND_BEZEL
     "radial" -> BEND_RADIAL
     else -> BEND_RIM
   }
   val halfShortDp = halfShort / density
-  val bezelDepth = if (mode == BEND_BEZEL) min(0.8f * halfShortDp, 36f) * density / unit else 0f
+  val bezelDepth = when {
+    mode != BEND_BEZEL -> 0f
+    // The PC draws a knob or lens in its own design units, so its limit of 36 is in those, not dp. A deeper bevel
+    // bends light past the middle of so small a lens and folds what is under it back on itself.
+    lensing -> min(0.8f * halfShort / unit, 36f)
+    else -> min(0.8f * halfShortDp, 36f) * density / unit
+  }
   val band = when {
     mode == BEND_BEZEL -> bezelDepth
     pill -> 0f
@@ -352,13 +364,15 @@ internal fun lensOf(
     band = band,
     bevel = bevel,
     mode = mode,
-    refract = if (lensing) {
+    refract = if (flat) {
+      0f
+    } else if (lensing) {
       lerp(LENS_REST_REFRACT, LENS_REFRACT, pressed) * lerp(0.06f, 1f, clearness) * bend
     } else {
       lerp(44f, 37f, press) * bend
     },
-    magnify = material.magnify / 250f + if (shape != null) 0.12f * pressed else 0f,
-    dispersion = (variant.dispersion + fringe) * lensShade,
+    magnify = if (flat) 0f else material.magnify / 250f + if (shape != null) 0.12f * pressed else 0f,
+    dispersion = if (flat) 0f else (variant.dispersion + fringe) * lensShade,
     bendCurve = variant.bendCurve,
     edgeBand = 0.35f * variant.bendDepth,
     bezelDepth = bezelDepth,
@@ -371,13 +385,14 @@ internal fun lensOf(
     saturation = variant.saturation * material.saturation / 100f,
     color = if (tint == null) center else mix(center, tint, strength),
     colorEdge = if (tintEdge == null) edge else mix(edge, tintEdge, strength),
-    cover = if (lensing) frost else cover.coerceIn(0f, 1f),
+    // A panel holds words: the transparency setting only ever fills it in.
+    cover = if (lensing) frost else cover.coerceIn(if (variant.flat) variant.cover else 0f, 1f),
     // A fully frosted pill is flat: no reflection, inner shading or caustic, and only a trace of rim.
     topReflection = 0.3f * light * lensShade,
     topBase = 0.02f * light * lensShade,
-    inner = 0.1f * lensShade,
+    inner = if (flat) 0f else 0.1f * lensShade,
     rim = 0.55f * light * (if (lensing) lerp(0.04f, 1f, clearness) else 1f),
-    fresnel = 0.02f * shine,
+    fresnel = if (flat) 0f else 0.02f * shine,
     caustic = 0.08f * light * lensShade,
     shadow = 0.12f * lerp(0.55f, 1f, pressed) * shadow * lensShade,
     shadowSoft = 34f * lerp(0.6f, 1f, pressed),

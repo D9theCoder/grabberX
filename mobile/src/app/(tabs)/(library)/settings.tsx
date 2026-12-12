@@ -14,6 +14,7 @@ import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
+import { useSettled } from "../../../ui/apple-stack";
 import { Notice, TextButton } from "../../../ui/controls";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
@@ -36,7 +37,7 @@ const DRIVE_POLL_MS = 5000;
 const remembered = new WeakMap<Session, PcSettings>();
 
 export default function SettingsScreen() {
-  const { session, access, problem, unpair, changed } = useLibrary();
+  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPauseOnBatterySaver } = useLibrary();
   const colors = useColors();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -98,6 +99,9 @@ export default function SettingsScreen() {
   const offline = shown?.offline;
   const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
+  // With the PC's settings shown, what follows them is far below the screen: it is built once the slide is over.
+  const settled = useSettled();
+  const below = settled || !settings;
 
   return (
     <Screen
@@ -272,7 +276,7 @@ export default function SettingsScreen() {
               ) : null}
             </Group>
 
-            {drive ? (
+            {drive && below ? (
               <DriveGroup
                 drive={drive}
                 locked={locked}
@@ -286,30 +290,46 @@ export default function SettingsScreen() {
           </>
         )}
 
-        <Group
-          title="This phone"
-          footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
-        >
-          {DEVICE_PERMISSION_ORDER.map((permission) => (
-            <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
-              <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
-            </Row>
-          ))}
-        </Group>
+        {below ? (
+          <>
+            <Group
+              title="This phone"
+              footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
+            >
+              {DEVICE_PERMISSION_ORDER.map((permission) => (
+                <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
+                  <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
+                </Row>
+              ))}
+            </Group>
 
-        <Group title="This app" footer={`Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`}>
-          <Row label="Look">
-            <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} />
-          </Row>
-          <Row label="Offline on this phone">
-            <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
-          </Row>
-          <Row label="Unpair this phone">
-            <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
-          </Row>
-        </Group>
+            <Group title="This app" footer={`Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`}>
+              <Row label="Look">
+                <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} />
+              </Row>
+              <SwitchRow
+                label="Group a post's files"
+                hint="Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."
+                value={prefs.groupPosts}
+                onChange={setGroupPosts}
+              />
+              <Row label="Offline on this phone">
+                <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
+              </Row>
+              <SwitchRow
+                label="Pause offline saving in Battery Saver"
+                hint="Copies and thumbnails wait while Android's Battery Saver is on."
+                value={prefs.pauseOnBatterySaver}
+                onChange={setPauseOnBatterySaver}
+              />
+              <Row label="Unpair this phone">
+                <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
+              </Row>
+            </Group>
 
-        {look === "glass" ? <GlassOptions /> : null}
+            {look === "glass" ? <GlassOptions /> : null}
+          </>
+        ) : null}
       </ScrollView>
       <OfflineSheet open={offlineSheet} onClose={() => setOfflineSheet(false)} />
     </Screen>

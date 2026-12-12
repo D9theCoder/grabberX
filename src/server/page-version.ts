@@ -46,10 +46,11 @@ async function libraryParts(): Promise<unknown> {
   const folders = await mapLimit(accounts, 8, (account) => accountFingerprint(account.folder));
   const queue = runQueue.list().map((run) => [run.id, run.status]);
   const driveTag = driveEnabled ? await getDriveCatalogVersion() : null;
-  return [folders, queue, runs.length, settings.pausedAccounts, driveTag];
+  return [folders, queue, runs.length, settings.pausedAccounts, settings.groupPosts, driveTag];
 }
 
 async function accountParts(folder: string): Promise<unknown> {
   const active = runQueue.findActive(folder);
-  return [await accountFingerprint(folder), active ? [active.id, active.status] : null];
+  const [fingerprint, settings] = await Promise.all([accountFingerprint(folder), getSettings()]);
+  return [fingerprint, active ? [active.id, active.status] : null, settings.groupPosts];
 }

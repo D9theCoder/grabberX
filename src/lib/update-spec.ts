@@ -12,7 +12,8 @@ import { createDefaultSpec } from "@/lib/spec";
 import { isActiveStatus } from "@/lib/run-copy";
 import { compareRunIds } from "@/lib/run-order";
 import { parseJobSpec } from "@/lib/spec-schema";
-import { folderNameFor, validateAccount } from "@/lib/sites";
+import { isPostLinkRun } from "@/lib/shared-link";
+import { folderNameFor, siteForUrl, validateAccount } from "@/lib/sites";
 import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@/lib/twitter-id";
 import type { ArchiveTip } from "@/lib/twitter-id";
 
@@ -96,6 +97,10 @@ export function enrichLibraryEntry(
   const history = runsForFolder(entry.folder, runs);
   const latestReal = history.find((run) => !run.spec.simulate);
   const latestAny = latestReal ?? history[0];
+  // A single post's link says nothing about the account, so its site counts only when there is nothing else.
+  const sited =
+    history.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec)) ?? history.find((run) => !isPostLinkRun(run.spec));
+  const site = sited?.spec.site ?? (latestAny ? (siteForUrl(latestAny.spec.account)?.id ?? "url") : undefined);
   const runTime = latestReal?.endedAt ?? latestReal?.startedAt;
   const lastRunAt = newerIso(entry.lastRunAt, runTime);
   const upToDate =
@@ -104,6 +109,7 @@ export function enrichLibraryEntry(
     latestReal.status === "done" &&
     latestReal.counts.failed === 0 &&
     latestReal.spec.postId === undefined &&
+    !isPostLinkRun(latestReal.spec) &&
     latestReal.spec.advanced.range === undefined &&
     latestReal.spec.dateFrom === undefined &&
     latestReal.spec.dateTo === undefined;
@@ -113,7 +119,7 @@ export function enrichLibraryEntry(
   return {
     ...entry,
     ...(lastRunAt ? { lastRunAt } : {}),
-    ...(latestAny ? { site: latestAny.spec.site } : {}),
+    ...(site ? { site } : {}),
     ...(latestReal ? { lastRunStatus: latestReal.status } : {}),
     lastRunFailed,
     upToDate,
@@ -132,7 +138,7 @@ function newerIso(a: string | undefined, b: string | undefined): string | undefi
 
 /** True when `run` walked the whole feed for everything `target` wants, leaving no older backlog. */
 function isCompleteRun(run: Run, target: JobSpec): boolean {
-  if (run.spec.simulate || run.spec.postId || run.status !== "done") return false;
+  if (run.spec.simulate || run.spec.postId || isPostLinkRun(run.spec) || run.status !== "done") return false;
   if (run.spec.advanced.range !== undefined) return false;
   if (run.spec.dateFrom !== undefined || run.spec.dateTo !== undefined) return false;
   if (run.spec.media !== "all" && run.spec.media !== target.media) return false;
@@ -155,7 +161,12 @@ export function buildUpdateSpec(
   settings: Settings,
   options: BuildUpdateOptions = {},
 ): ActionResult<UpdatePlan> {
-  const history = runsForFolder(folder, runs);
+  const all = runsForFolder(folder, runs);
+  const history = all.filter((run) => !isPostLinkRun(run.spec));
+  // Without this, a folder such as instagram_posts would be guessed to be an X account of that name.
+  if (all.length > 0 && history.length === 0) {
+    return { ok: false, error: `Only single posts are saved in ${folder}, so there is nothing to update.` };
+  }
   const realRuns = history.filter((run) => !run.spec.simulate);
   // A preview never downloads, but it is still the best record of where the account lives.
   const previous = realRuns[0] ?? history[0];

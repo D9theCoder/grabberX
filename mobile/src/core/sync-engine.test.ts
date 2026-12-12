@@ -195,6 +195,21 @@ describe("SyncEngine copies", () => {
     expect(made.disk.copies.size).toBe(1);
   });
 
+  it("waits out Battery Saver, saying so", async () => {
+    vi.useFakeTimers();
+    const made = world([entry(1)]);
+    engines.push(made.engine);
+    made.engine.setBatterySaving(true);
+    made.engine.load();
+    made.engine.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(made.transfers).toHaveLength(0);
+    expect(made.engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "battery" });
+    made.engine.setBatterySaving(false);
+    await settle();
+    expect(made.disk.copies.size).toBe(1);
+  });
+
   it("waits for the PC, then carries on without being asked", async () => {
     vi.useFakeTimers();
     const made = world([entry(1)]);

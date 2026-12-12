@@ -4,6 +4,7 @@ import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
+import { fileNames } from "../../modules/system";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings, STANDARD_GLASS } from "../core/glass-settings";
@@ -33,6 +34,10 @@ export interface Prefs {
   historyFilter: HistoryFilter;
   videoAutoplay: boolean;
   videoMuted: boolean;
+  /** A post with several files is one tile. */
+  groupPosts: boolean;
+  /** Offline saving waits while Android's Battery Saver is on. */
+  pauseOnBatterySaver: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -43,6 +48,8 @@ export const DEFAULT_PREFS: Prefs = {
   historyFilter: "all",
   videoAutoplay: false,
   videoMuted: false,
+  groupPosts: true,
+  pauseOnBatterySaver: true,
 };
 
 export async function loadSession(): Promise<Session | null> {
@@ -91,6 +98,8 @@ export async function loadPrefs(): Promise<Prefs> {
       historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
       videoAutoplay: value.videoAutoplay === true,
       videoMuted: value.videoMuted === true,
+      groupPosts: value.groupPosts !== false,
+      pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -149,14 +158,15 @@ export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON
 const root = () => new Directory(Paths.document, "offline");
 
 // These calls block the thread that draws the app, so what can be remembered is asked once.
-const made = new Set<Folder>();
+const made = new Map<Folder, Directory>();
 const bases = new Map<Folder, string>();
 
 function folderOf(folder: Folder): Directory {
-  const directory = new Directory(root(), folder);
-  if (!made.has(folder)) {
+  let directory = made.get(folder);
+  if (!directory) {
+    directory = new Directory(root(), folder);
     if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
-    made.add(folder);
+    made.set(folder, directory);
   }
   return directory;
 }
@@ -176,10 +186,13 @@ const fileOf = (folder: Folder, name: string) => new File(folderOf(folder), name
 
 export const phoneStore: SyncStore = {
   // Not `list()`: it builds a native File object for every entry, which takes seconds for thousands of thumbnails.
-  list: (folder) =>
-    folderOf(folder)
-      .listAsRecords()
-      .map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1)),
+  list: (folder) => {
+    const directory = folderOf(folder);
+    return (
+      fileNames(directory.uri) ??
+      directory.listAsRecords().map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1))
+    );
+  },
   size: (folder, name) => {
     const file = fileOf(folder, name);
     return file.exists ? file.size : 0;

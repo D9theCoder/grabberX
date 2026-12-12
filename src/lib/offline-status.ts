@@ -2,7 +2,7 @@ import { formatBytes, formatCount } from "@/lib/format";
 import type { OfflineEngineStatus, OfflinePause } from "@/lib/offline";
 
 export type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
-export type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error";
+export type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error" | "battery";
 
 /** Everything a screen shows about a phone's sync. A new object is made for every change. */
 export interface OfflineSyncSnapshot {
@@ -86,6 +86,8 @@ export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string
           return { headline: "Can't reach your PC.", detail: "It keeps trying, and carries on once the PC is on and reachable." };
         case "storage":
           return { headline: "This phone is out of storage.", detail: "Free some space and it carries on by itself." };
+        case "battery":
+          return { headline: "Waiting for Battery Saver to be off.", detail: "It carries on by itself afterwards." };
         case "error":
           return {
             headline: "Offline sync ran into a problem on this phone.",

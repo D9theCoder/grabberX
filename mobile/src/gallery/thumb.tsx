@@ -16,6 +16,11 @@ const found = new Map<string, { step: number; connection: unknown }>();
 
 const keyOf = (file: OfflineIndexFile, away: boolean) => `${file.id}|${file.v}|${away}`;
 
+// Width over height of each thumbnail that has loaded, which is that of its file.
+const shapes = new Map<string, number>();
+
+export const shapeOf = (id: string): number | undefined => shapes.get(id);
+
 let drawn: ((id: string) => void) | null = null;
 
 /** Says that something `whenDrawn` may be waiting for is now on screen. */
@@ -45,7 +50,7 @@ export function whenDrawn(ids: Iterable<string>, patience: number, done: () => v
 /** The thumbnail a tile of this file is showing. */
 export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
   const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away);
-  return sources[Math.min(found.get(keyOf(file, away))?.step ?? 0, sources.length - 1)]!;
+  return sources[Math.min(found.get(keyOf(file, away))?.step ?? 0, sources.length - 1)]!();
 }
 
 /** Fills its parent with the file's thumbnail. */
@@ -61,7 +66,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const usable = away || step > 0 ? saved : null;
   // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
   const source = useMemo(
-    () => (session ? thumbSources(session, file, usable, away)[step] : undefined),
+    () => (session ? thumbSources(session, file, usable, away)[step]?.() : undefined),
     [session, file.id, file.v, usable, away, step],
   );
 
@@ -74,6 +79,9 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
       cachePolicy="memory-disk"
       contentFit="cover"
       transition={0}
+      onLoad={({ source: { width, height } }) => {
+        if (width && height) shapes.set(file.id, width / height);
+      }}
       onDisplay={() => markDrawn(file.id)}
       onError={() => {
         const next = step + 1;

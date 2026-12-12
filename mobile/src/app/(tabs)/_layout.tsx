@@ -1,6 +1,8 @@
 import { router } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
+import { useEffect } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { useShare } from "../../state/share";
 import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
@@ -53,6 +55,11 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
 
 export default function TabsLayout() {
   const colors = useColors();
+  // What another app shared goes to the Download form. These tabs exist only once the phone is paired.
+  const shared = useShare();
+  useEffect(() => {
+    if (shared !== null) router.navigate("/download");
+  }, [shared]);
   return (
     <TabVisibility>
       <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>

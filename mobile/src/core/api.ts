@@ -380,15 +380,18 @@ export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "acco
  * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
  * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, and the PC's URL
  * still finds what the image cache kept from when it was there.
+ *
+ * Each place is made only when asked for: a tile uses one, and there are dozens of tiles to a flick.
  */
 export function thumbSources(
   session: Session,
   file: FileRef & Pick<OfflineIndexFile, "kind">,
   saved: string | null,
   away: boolean,
-): (MediaSource | { uri: string })[] {
-  const kept = saved ? [{ uri: saved }] : [];
-  const sharp = onlineThumbSource(session, file);
-  if (away) return [...kept, sharp, offlineThumbSource(session, file)];
-  return [sharp, ...kept, file.kind === "video" ? offlineThumbSource(session, file) : originalSource(session, file)];
+): (() => MediaSource | { uri: string })[] {
+  const kept = saved ? [() => ({ uri: saved })] : [];
+  const sharp = () => onlineThumbSource(session, file);
+  const small = () => offlineThumbSource(session, file);
+  if (away) return [...kept, sharp, small];
+  return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
 }

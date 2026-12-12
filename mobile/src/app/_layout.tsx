@@ -6,6 +6,7 @@ import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LibraryProvider, useLibrary } from "../state/library-context";
+import { watchShares } from "../state/share";
 import { ConfirmHost } from "../ui/overlays";
 import { FlightLayer } from "../ui/flight";
 import { LookProvider } from "../ui/look";
@@ -20,6 +21,7 @@ SplashScreen.setOptions({ duration: 220, fade: true });
 const SPLASH_LIMIT_MS = 8000;
 
 export default function RootLayout() {
+  useEffect(watchShares, []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

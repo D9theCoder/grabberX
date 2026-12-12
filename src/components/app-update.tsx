@@ -4,8 +4,15 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Row } from "@/components/ui/group";
 import type { GrabberXShell, UpdateState } from "@/lib/shell";
-import { cn } from "@/lib/cn";
 import { updateCopy } from "@/lib/update-copy";
+
+export function AppName({ version }: { version: string }) {
+  return (
+    <>
+      grabberX <span className="text-ink-2">Version {version}</span>
+    </>
+  );
+}
 
 /** Settings → About: a manual update check for the desktop app, live while it downloads. */
 export function AppUpdate({ shell, version }: { shell: GrabberXShell | undefined; version: string }) {
@@ -32,13 +39,7 @@ export function AppUpdate({ shell, version }: { shell: GrabberXShell | undefined
     };
   }, [shell]);
 
-  if (shell && !shell.checkForUpdate) {
-    return (
-      <Row label="grabberX">
-        <span className="text-ink-2">Version {version}</span>
-      </Row>
-    );
-  }
+  if (shell && !shell.checkForUpdate) return <Row label={<AppName version={version} />} />;
 
   const copy = state ? updateCopy(state, now) : null;
   const busy = state?.state === "checking" || state?.state === "downloading";
@@ -55,23 +56,25 @@ export function AppUpdate({ shell, version }: { shell: GrabberXShell | undefined
   }
 
   return (
-    <div>
-      <Row label="grabberX">
-        <span className="text-ink-2">Version {version}</span>
-        {state?.state === "ready" ? (
-          <Button variant="primary" className="min-w-37" loading={installing} onClick={() => void install()}>
-            Restart and update
-          </Button>
-        ) : (
-          <Button className="min-w-37" loading={busy} disabled={state?.state === "unavailable"} onClick={() => void check()}>
-            Check for update
-          </Button>
-        )}
-      </Row>
-      {/* Its own line at full width, two lines high from the start: no state of the updater moves anything. */}
-      <p role="status" className={cn("m-0 -mt-1 min-h-10 px-3.5 pb-2 text-small", copy?.tone === "danger" ? "text-danger" : "text-ink-2")}>
-        {copy?.text}
-      </p>
-    </div>
+    <Row
+      label={<AppName version={version} />}
+      hintTone={copy?.tone === "danger" ? "danger" : "default"}
+      // One line, kept from the start: no state of the updater moves anything. A long error is in the tooltip.
+      hint={
+        <span role="status" title={copy?.text} className="block min-h-[1lh] truncate">
+          {copy?.text}
+        </span>
+      }
+    >
+      {state?.state === "ready" ? (
+        <Button variant="primary" className="min-w-37" loading={installing} onClick={() => void install()}>
+          Restart and update
+        </Button>
+      ) : (
+        <Button className="min-w-37" loading={busy} disabled={state?.state === "unavailable"} onClick={() => void check()}>
+          Check for update
+        </Button>
+      )}
+    </Row>
   );
 }

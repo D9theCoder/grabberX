@@ -2,12 +2,17 @@ import { createContext, use, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { scheduleOnRN } from "react-native-worklets";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
 import { useLook } from "./look";
+import { menuFinger } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
 import { radius, TOUCH, type, useColors, useShape } from "./theme";
+
+const HOLD_MS = 220;
 
 /** Set inside a floating toolbar, where buttons are drawn in the text color and not the accent. */
 export const InToolbar = createContext(false);
@@ -19,6 +24,33 @@ export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof
   return glass && real ? <Pressable {...props} /> : <PressScale to={to} dim={dim} progress={progress} {...props} />;
 }
 
+/**
+ * A button that opens a menu: held, it opens it under the finger, which drags to a row and lets go to choose it, as
+ * iOS menus work. A tap opens it as any button does.
+ */
+export function HoldMenu({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
+  const { glass } = useLook();
+  const hold = usePanGesture({
+    enabled: glass,
+    activateAfterLongPress: HOLD_MS,
+    onActivate: (event) => {
+      menuFinger.value = { down: true, x: event.absoluteX, y: event.absoluteY, startX: event.absoluteX, startY: event.absoluteY };
+      scheduleOnRN(onOpen);
+    },
+    onUpdate: (event) => {
+      menuFinger.value = { ...menuFinger.value, x: event.absoluteX, y: event.absoluteY };
+    },
+    onFinalize: () => {
+      if (menuFinger.value.down) menuFinger.value = { ...menuFinger.value, down: false };
+    },
+  });
+  return (
+    <GestureDetector gesture={hold}>
+      <View collapsable={false}>{children}</View>
+    </GestureDetector>
+  );
+}
+
 export function TextButton({
   label,
   onPress,
@@ -26,7 +58,10 @@ export function TextButton({
   disabled,
   accessibilityLabel,
   style,
+  menu,
 }: {
+  /** It opens a menu. */
+  menu?: boolean;
   label?: string;
   onPress: () => void;
   icon?: ReactNode;
@@ -39,7 +74,11 @@ export function TextButton({
   const body = use(InAnchor);
   const button = useRef<ViewInstance>(null);
   const Item = toolbar ? GlassItem : PressScale;
-  return (
+  const press = () => {
+    rememberAnchor(button.current, body);
+    onPress();
+  };
+  const item = (
     <Item
       ref={button}
       to={1}
@@ -48,16 +87,14 @@ export function TextButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={() => {
-        rememberAnchor(button.current, body);
-        onPress();
-      }}
+      onPress={press}
       style={[styles.textButton, style]}
     >
       {icon}
       {label ? <Text style={[type.body, { color: disabled ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
     </Item>
   );
+  return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;
 }
 
 interface ButtonProps {

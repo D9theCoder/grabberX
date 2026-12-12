@@ -1,5 +1,7 @@
+import { useNavigation } from "expo-router";
 import { CardStyleInterpolators, TransitionPresets } from "expo-router/js-stack";
 import type { StackCardStyleInterpolator, StackNavigationOptions, StackNavigationProp } from "expo-router/js-stack";
+import { useEffect, useState } from "react";
 import { Easing } from "react-native";
 
 /**
@@ -48,3 +50,22 @@ export function appleStack(paper: string): StackNavigationOptions {
 }
 
 export type StackNavigation = StackNavigationProp<Record<string, object | undefined>>;
+
+/** Longer than any way in. A screen that came in without one says nothing about it. */
+const SETTLED_AFTER_MS = 800;
+
+/** False while the screen is still on its way in, for what can wait to be built until it is there. */
+export function useSettled(): boolean {
+  const navigation = useNavigation<StackNavigation>();
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const settle = () => setSettled(true);
+    const stop = navigation.addListener("transitionEnd", settle);
+    const timer = setTimeout(settle, SETTLED_AFTER_MS);
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [navigation]);
+  return settled;
+}

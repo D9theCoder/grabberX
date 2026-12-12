@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import { useColorScheme } from "react-native";
 import type { TextStyle } from "react-native";
 import { useLook } from "./look";
@@ -42,8 +43,12 @@ const dark: Colors = {
 export const STAGE = "#0e0e0e";
 export const ON_STAGE = "#fcfcfc";
 
+/** Set on what lies on the viewer's stage, which takes the dark colors in either theme. */
+export const OnStage = createContext(false);
+
 export function useColors(): Colors {
-  return useColorScheme() === "dark" ? dark : light;
+  const scheme = useColorScheme();
+  return use(OnStage) || scheme === "dark" ? dark : light;
 }
 
 // The phone's type scale.

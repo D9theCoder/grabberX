@@ -9,7 +9,9 @@ import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors } from "../ui/theme";
 
 const dateOf = (file: ViewerFile) => postInfoOf(file.item.name, file.site)?.date ?? new Date(file.item.mtimeMs);
-const timeOf = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const two = (value: number) => String(value).padStart(2, "0");
+// By hand, not `toLocaleTimeString`: on Android that goes through Java, and the title is made on every redraw.
+const timeOf = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 const dayOf = (date: Date) => `${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`;
 
 export function viewerTitle(file: ViewerFile): { day: string; sub: string } {

@@ -14,7 +14,7 @@ import { Text } from "../ui/text";
 export function OfflineSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { sync } = useLibrary();
   return (
-    <Sheet open={open} onClose={onClose}>
+    <Sheet solid open={open} onClose={onClose}>
       {open && sync ? <Contents sync={sync} onClose={onClose} /> : null}
     </Sheet>
   );
@@ -40,6 +40,7 @@ function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) 
   const enabled = state.phase !== "disabled";
   const fraction = copies.planned > 0 ? Math.min(1, copies.done / copies.planned) : 0;
   const paused = state.phase === "paused";
+  const saving = state.waiting === "battery";
 
   function confirmClear() {
     confirm({
@@ -89,14 +90,16 @@ function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) 
           <Button label="Resume sync" onPress={() => setSyncPaused(false)} />
         ) : (
           <>
-            <Button
-              label={answered ? "Checked" : askedAt !== null ? "Checking…" : "Check now"}
-              onPress={() => {
-                setAskedAt(Date.now());
-                sync.nudge();
-                void refresh();
-              }}
-            />
+            {saving ? null : (
+              <Button
+                label={answered ? "Checked" : askedAt !== null ? "Checking…" : "Check now"}
+                onPress={() => {
+                  setAskedAt(Date.now());
+                  sync.nudge();
+                  void refresh();
+                }}
+              />
+            )}
             <Button label="Pause sync" onPress={() => setSyncPaused(true)} />
           </>
         )}

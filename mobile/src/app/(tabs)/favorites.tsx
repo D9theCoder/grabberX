@@ -1,6 +1,6 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { fileIdOf } from "@/components/gallery/sections";
@@ -13,6 +13,7 @@ import { KEEPS_NO_PLACE, useGrid } from "../../gallery/use-grid";
 import { usePrepareTile } from "../../gallery/use-prepare-tile";
 import { Viewer } from "../../gallery/viewer";
 import { useLibrary } from "../../state/library-context";
+import { useShare } from "../../state/share";
 import { Header, LargeTitle } from "../../ui/header";
 import { PressScale } from "../../ui/motion";
 import { Portal } from "../../ui/portal";
@@ -28,7 +29,7 @@ const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;
 
 export default function FavoritesScreen() {
-  const { listing, refresh } = useLibrary();
+  const { listing, refresh, prefs } = useLibrary();
   const colors = useColors();
   const skin = useTileSkin();
   const tabSpace = useTabSpace();
@@ -41,7 +42,8 @@ export default function FavoritesScreen() {
   const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number } | null>(null);
   // A tile tapped while the last viewer is still leaving gets a viewer of its own.
   const visits = useRef(0);
-  const view = useMemo(() => (listing ? favoritesView(listing) : null), [listing]);
+  const grouped = prefs.groupPosts;
+  const view = useMemo(() => (listing ? favoritesView(listing, grouped) : null), [listing, grouped]);
   const grid = useGrid({ view, columns: COLUMNS, width, topInset: top, bottomInset: tabSpace });
   const { size, onScroll: gridScrolled } = grid;
   const onScroll = useCallback(
@@ -52,6 +54,11 @@ export default function FavoritesScreen() {
     [gridScrolled, tabScrolled],
   );
   const closeViewer = useCallback(() => setOpen(null), []);
+  // A share goes to the Download tab, which the viewer would cover.
+  const shared = useShare();
+  useEffect(() => {
+    if (shared !== null) setOpen(null);
+  }, [shared]);
 
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {

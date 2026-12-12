@@ -1,5 +1,6 @@
 import { accountSections, favoriteSections, fileIdOf, viewerFiles } from "@/components/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
+import { postKeyOf } from "@/lib/gallery";
 import type { GalleryFilter, GalleryItem, GallerySort } from "@/lib/gallery";
 import { offlineRelPath } from "@/lib/offline";
 import type { OfflineIndexFile } from "@/lib/offline";
@@ -145,13 +146,13 @@ export const SORTS: { value: GallerySort; label: string }[] = [
 export function accountView(
   listing: Listing,
   folder: string,
-  { filter = "all", sort = "newest" }: { filter?: GalleryFilter; sort?: GallerySort } = {},
+  { filter = "all", sort = "newest", grouped = true }: { filter?: GalleryFilter; sort?: GallerySort; grouped?: boolean } = {},
 ): AccountView {
   const account = listing.accounts.find((candidate) => candidate.folder === folder);
   const site = account?.site;
   const own = filesByAccount(listing).get(folder) ?? NO_FILES;
   // The same object back means the grid has nothing to lay out or draw again.
-  const key = JSON.stringify([folder, site, filter, sort, account?.favorites]);
+  const key = JSON.stringify([folder, site, filter, sort, grouped, account?.favorites]);
   const held = views.get(own);
   if (held?.key === key) return held.view;
   const source = new Map<string, OfflineIndexFile>();
@@ -169,6 +170,7 @@ export function accountView(
     favorites: new Set(account?.favorites),
     // "New since your last visit" is marked on the PC, and the listing doesn't carry it.
     seenAt: Number.MAX_SAFE_INTEGER,
+    grouped,
   });
   const view = { sections, files: viewerFiles(sections), source };
   views.set(own, { key, view });
@@ -176,7 +178,7 @@ export function accountView(
 }
 
 /** Favorite posts of every account, one section per account, as the PC's own list. */
-export function favoritesView(listing: Listing): AccountView {
+export function favoritesView(listing: Listing, grouped = true): AccountView {
   const byAccount = filesByAccount(listing);
   const source = new Map<string, OfflineIndexFile>();
   const favorites = new Set<string>();
@@ -184,12 +186,19 @@ export function favoritesView(listing: Listing): AccountView {
     .filter((account) => account.favorites?.length)
     .map((account) => {
       for (const key of account.favorites!) favorites.add(fileIdOf(account.folder, key));
-      const files = byAccount.get(account.folder) ?? NO_FILES;
-      for (const file of files) source.set(file.id, file);
-      return { account: account.folder, site: account.site, items: files.map(galleryItem), meta: { dimensions: {}, durations: {} }, resume: {} };
+      // Only the favorite posts' files go on to be grouped and sorted: a few stars in a big album is the usual case.
+      const wanted = new Set(account.favorites);
+      const items: GalleryItem[] = [];
+      for (const file of byAccount.get(account.folder) ?? NO_FILES) {
+        const item = galleryItem(file);
+        if (!wanted.has(postKeyOf(item, account.site))) continue;
+        source.set(file.id, file);
+        items.push(item);
+      }
+      return { account: account.folder, site: account.site, items, meta: { dimensions: {}, durations: {} }, resume: {} };
     })
     .sort((a, b) => compareNames(a.account, b.account));
-  const sections = favoriteSections(groups, favorites);
+  const sections = favoriteSections(groups, favorites, grouped);
   return { sections, files: viewerFiles(sections), source };
 }
 
@@ -217,7 +226,7 @@ export function gridRows(sections: readonly GridSection[], columns: number): Gri
       type: "month",
       key: section.id,
       title: section.title,
-      posts: section.tiles.length,
+      posts: new Set(section.tiles.map((tile) => tile.post.key)).size,
       count: section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0),
     });
     for (let start = 0; start < section.tiles.length; start += columns) {

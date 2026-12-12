@@ -102,6 +102,7 @@ const settingsShape = z.object({
   schedule: scheduleSchema,
   pausedAccounts: pausedAccountsSchema,
   closeToTray: z.boolean(),
+  groupPosts: z.boolean(),
 });
 
 const settingsPatchSchema = settingsShape.partial().strict();
@@ -202,6 +203,7 @@ function defaults(): Settings {
     schedule: { ...DEFAULT_SCHEDULE, frequency: { ...DEFAULT_SCHEDULE.frequency } },
     pausedAccounts: [],
     closeToTray: true,
+    groupPosts: true,
   };
 }
 
@@ -293,6 +295,7 @@ export async function getSettings(): Promise<Settings> {
     schedule: saved.schedule ?? fallback.schedule,
     pausedAccounts: saved.pausedAccounts ?? fallback.pausedAccounts,
     closeToTray: saved.closeToTray ?? fallback.closeToTray,
+    groupPosts: saved.groupPosts ?? fallback.groupPosts,
   };
 }
 
@@ -348,6 +351,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
       ? normalizePausedAccounts(saved.pausedAccounts)
       : current.pausedAccounts,
     closeToTray: saved.closeToTray ?? current.closeToTray,
+    groupPosts: saved.groupPosts ?? current.groupPosts,
   };
   const root = await stat(next.mediaRoot).catch(() => null);
   if (!root?.isDirectory()) {

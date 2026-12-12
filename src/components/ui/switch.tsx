@@ -48,7 +48,7 @@ export function Switch({
   }
 
   return (
-    <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2", className)}>
+    <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2.5", className)}>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-start">
           {glass ? (

@@ -21,7 +21,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
 
-const SWITCH_ROW = "min-h-11.5 px-3.5 py-2";
+const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
 
 const AUTO_OFF_OPTIONS = [
   { value: "0", label: "Never" },

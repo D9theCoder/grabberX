@@ -25,7 +25,8 @@ import { useAct, usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
 import { Header, LargeTitle } from "../../../ui/header";
-import { CloseIcon, ClockIcon, ListIcon, MoreIcon, RefreshIcon, StopIcon, TrashIcon } from "../../../ui/icons";
+import { MoreIcon } from "../../../ui/icons";
+import { AllRunsIcon, BinIcon, DequeueIcon, FailedIcon, FinishedIcon, HaltIcon, ReloadIcon, RunningIcon } from "../../../ui/menu-icons";
 import type { IconProps } from "../../../ui/icons";
 import { useHeadingCase } from "../../../ui/look";
 import { Menu } from "../../../ui/overlays";
@@ -39,7 +40,7 @@ import { Text } from "../../../ui/text";
 /** The most failed runs the PC takes in one retry. */
 const RETRY_LIMIT = 200;
 
-const FILTER_ICONS = { all: ListIcon, active: ClockIcon, failed: CloseIcon, finished: StopIcon };
+const FILTER_ICONS = { all: AllRunsIcon, active: RunningIcon, failed: FailedIcon, finished: FinishedIcon };
 
 export default function HistoryScreen() {
   const { access, prefs, setHistoryFilter } = useLibrary();
@@ -94,7 +95,7 @@ export default function HistoryScreen() {
     <Screen
       header={
         <Header>
-          <TextButton accessibilityLabel="History options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+          <TextButton menu accessibilityLabel="History options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
       floating={<ProblemNotice message={pc.message ?? (history.data && history.error ? { text: history.error, danger: true } : null)} />}
@@ -171,21 +172,21 @@ export default function HistoryScreen() {
             void perform({ action: "runs.retryFailed", runIds: failed.slice(0, RETRY_LIMIT).map((run) => run.id) }, (done) =>
               retriedMessage(done.started, done.skipped),
             ),
-          { icon: RefreshIcon },
+          { icon: ReloadIcon },
         )}
         {row(
           "Stop all runs",
           "canManageRuns",
           active.length === 0,
           () => void perform({ action: "runs.stopAll" }, (done) => stoppedMessage(done.count)),
-          { danger: true, icon: StopIcon },
+          { danger: true, icon: HaltIcon },
         )}
         {row(
           "Clear the queue",
           "canManageRuns",
           queued.length === 0,
           () => void perform({ action: "runs.clearQueue" }, (done) => unqueuedMessage(done.count)),
-          { icon: CloseIcon },
+          { icon: DequeueIcon },
         )}
         {row(
           "Clear finished runs",
@@ -198,7 +199,7 @@ export default function HistoryScreen() {
               action: "Clear",
               onConfirm: () => void perform({ action: "runs.clearHistory" }, (done) => clearedMessage(done.count)),
             }),
-          { danger: true, last: true, icon: TrashIcon },
+          { danger: true, last: true, icon: BinIcon },
         )}
       </Menu>
     </Screen>

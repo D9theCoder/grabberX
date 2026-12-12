@@ -18,7 +18,8 @@ export interface SpringSpec {
 }
 
 export const SPRINGS = {
-  hero: { damping: 0.82, response: 0.46 },
+  // No overshoot: a picture that fills the window visibly shrinks back from even 1%.
+  hero: { damping: 1, response: 0.46 },
   pop: { damping: 0.58, response: 0.34 },
   zoom: { damping: 0.86, response: 0.4 },
   sheet: { damping: 0.9, response: 0.42 },

@@ -98,6 +98,7 @@ function settings(mediaRoot: string, overrides: Partial<Settings> = {}): Setting
     schedule: { enabled: false, frequency: { kind: "daily", time: "03:00" } },
     pausedAccounts: [],
     closeToTray: true,
+    groupPosts: true,
     ...overrides,
   };
 }

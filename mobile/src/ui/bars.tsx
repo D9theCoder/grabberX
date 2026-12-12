@@ -154,7 +154,7 @@ export function SelectionBar({ note, onLayout, children }: { note: string | null
         pointerEvents="box-none"
       >
         {note ? (
-          <Glass surface radius={shape.field}>
+          <Glass panel radius={shape.field}>
             <Text style={[type.small, selectionBarStyles.floatingNote, { color: colors.ink }]}>{note}</Text>
           </Glass>
         ) : null}
@@ -216,7 +216,7 @@ export function ProblemNotice({ message, above }: { message?: { text: string; da
   const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
   if (glass) {
     return (
-      <Glass surface radius={shape.field} style={place}>
+      <Glass panel radius={shape.field} style={place}>
         {content}
       </Glass>
     );

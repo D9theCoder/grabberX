@@ -12,7 +12,7 @@ import type { FavoriteGroup, ThumbSize } from "@/lib/gallery";
 const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
 
 /** Favorite posts of every account, one section each, with the account gallery's tiles, viewer and menus. */
-export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
+export function FavoritesGallery({ groups, grouped }: { groups: FavoriteGroup[]; grouped?: boolean }) {
   const [viewing, setViewing] = useState(false);
   const [size, setSize] = useThumbSize();
   const stepSize = useCallback(
@@ -45,7 +45,7 @@ export function FavoritesGallery({ groups }: { groups: FavoriteGroup[] }) {
   const { dimensions, durations } = useGalleryMeta(
     useMemo(() => held.map(({ account, meta }) => ({ account, meta })), [held]),
   );
-  const sections = useMemo(() => favoriteSections(held, filtered), [held, filtered]);
+  const sections = useMemo(() => favoriteSections(held, filtered, grouped), [held, filtered, grouped]);
 
   return (
     <MediaGrid

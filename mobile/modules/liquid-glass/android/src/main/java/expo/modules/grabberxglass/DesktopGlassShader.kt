@@ -12,9 +12,10 @@ import androidx.annotation.RequiresApi
  * softening, which AGSL has no mips for.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal class DesktopGlassShader {
-  // Compiled once for each piece of glass; a change of look only sets uniforms.
-  private val shader = RuntimeShader(SOURCE)
+internal object DesktopGlassShader {
+  // One for every piece of glass, on the UI thread only: compiling this much AGSL again for each menu, sheet and
+  // switch held up their first frame. Each effect takes its own copy of the uniforms, so they cannot mix.
+  private val shader by lazy { RuntimeShader(SOURCE) }
 
   /** `centerX`/`centerY` is the middle of the glass in the layer the effect is laid on, which is `width`×`height`. */
   fun effect(lens: GlassLens, centerX: Float, centerY: Float, width: Float, height: Float): RenderEffect {
@@ -72,8 +73,7 @@ internal class DesktopGlassShader {
     return RenderEffect.createRuntimeShaderEffect(shader, "content")
   }
 
-  private companion object {
-    const val SOURCE = """
+  private const val SOURCE = """
 uniform shader content;
 uniform float2 uSize;
 uniform float2 uCenter;
@@ -374,5 +374,4 @@ half4 main(float2 fragCoord) {
   return half4(mix(outsideCol, float4(clamp(glass, 0.0, 1.0), 1.0), mask));
 }
 """
-  }
 }

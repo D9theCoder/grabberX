@@ -22,7 +22,7 @@ export const SPRING = {
   open: flying(0.24),
   close: flying(0.28),
   /** A grid's tiles settling into the size the pinch let go at. */
-  pinch: { ...springPhysics({ damping: 1, response: 0.28 }), overshootClamping: true, energyThreshold: 2e-5, reduceMotion: ReduceMotion.System },
+  pinch: { ...springPhysics({ damping: 1, response: 0.22 }), overshootClamping: true, energyThreshold: 2e-5, reduceMotion: ReduceMotion.System },
   pop: { ...springPhysics(SPRINGS.pop), reduceMotion: ReduceMotion.System },
   zoom: { ...springPhysics(SPRINGS.zoom), reduceMotion: ReduceMotion.System },
   sheet: { ...springPhysics(SPRINGS.sheet), reduceMotion: ReduceMotion.System },

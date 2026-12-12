@@ -104,7 +104,8 @@ export interface ReflowMonth {
   to: number;
 }
 
-const tileKey = (tile: GridTile) => `${tile.account}/${tile.post.key}`;
+// The first file, not the post key: with grouping off a post has several tiles.
+const tileKey = (tile: GridTile) => `${tile.account}/${tile.post.items[0]!.path}`;
 
 /**
  * The grid's own FLIP (useFlip in src/components/gallery/use-flip.ts) when its files change at the same column count
@@ -164,8 +165,9 @@ export function heldOffset(before: GridShape, after: GridShape, offset: number, 
     if (!was) break;
     for (let at = 0; at < after.rows.length; at++) {
       const row = after.rows[at]!;
-      if (row.type !== "tiles" || !row.tiles.some(({ tile }) => tile.post.key === was.tile.post.key && tile.account === was.tile.account))
-        continue;
+      const first = was.tile.post.items[0]!.path;
+      const holds = ({ tile }: { tile: GridTile }) => tile.account === was.tile.account && tile.post.items.some((item) => item.path === first);
+      if (row.type !== "tiles" || !row.tiles.some(holds)) continue;
       return clamp(offset + after.tops[at]! - was.top, 0, maxOffset(after, frame));
     }
   }

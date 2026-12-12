@@ -12,8 +12,8 @@ export type GlassBackdropProps = ViewProps & {
 
 export type GlassSurfaceProps = ViewProps & {
   cornerRadius: number;
-  /** `regular` for controls, `clear` over photos and video, `frosted` for menus, sheets and other surfaces. */
-  variant: "regular" | "clear" | "frosted";
+  /** `regular` for controls, `clear` over photos and video, `frosted` for floating fields, `panel` for menus, sheets and other boxes of content: frost with no lens. */
+  variant: "regular" | "clear" | "frosted" | "panel";
   dark: boolean;
   /** From `processColor`. Replaces the glass colour by `tintStrength` (0 to 1). */
   tintColor?: number | null;
@@ -97,7 +97,7 @@ export type GlassTrackProps = ViewProps & {
 };
 
 // Absent anywhere but in the Android build, where the views are plain ones.
-const native = requireOptionalNativeModule("GrabberxGlass") !== null;
+const native = requireOptionalNativeModule("GrabberxGlass");
 
 function view<Props>(name: string): ComponentType<Props> | null {
   return native ? requireNativeView<Props>("GrabberxGlass", name) : null;

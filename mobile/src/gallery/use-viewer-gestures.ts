@@ -56,6 +56,7 @@ export function useViewerGestures({
   onIndex,
   onTap,
   onSkip,
+  onToggle,
   onDismiss,
   onSwipeUp,
   onZoomSettled,
@@ -65,11 +66,12 @@ export function useViewerGestures({
   size: { width: number; height: number };
   /** Width over height of the active file, which decides how far it can be panned. */
   aspect: number;
-  /** A double tap on a video skips instead of zooming. */
+  /** A double tap on a video skips at the sides and plays or pauses in the middle, instead of zooming. */
   video: boolean;
   onIndex: (index: number) => void;
   onTap: () => void;
   onSkip: (direction: -1 | 1) => void;
+  onToggle: () => void;
   onDismiss: () => void;
   onSwipeUp: () => void;
   /** A pinch or double tap has come to rest at this scale. */
@@ -221,6 +223,7 @@ export function useViewerGestures({
       if (video) {
         if (event.x < width / 3) scheduleOnRN(onSkip, -1);
         else if (event.x > (width * 2) / 3) scheduleOnRN(onSkip, 1);
+        else scheduleOnRN(onToggle);
         return;
       }
       zoomTo(

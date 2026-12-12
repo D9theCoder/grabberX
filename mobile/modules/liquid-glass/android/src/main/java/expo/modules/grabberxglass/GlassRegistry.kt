@@ -20,6 +20,35 @@ internal object GlassRegistry {
   var version = 0
     private set
 
+  private var lookedAt = -1L
+  private var placed = 0
+
+  /**
+   * Screens slide and fade as one replaces another, which changes the backdrop a piece of glass is over without any
+   * coming or going. Looked at once a frame; a change counts as one, so all glass searches again.
+   */
+  fun follow(frame: Long) {
+    if (frame == lookedAt) return
+    lookedAt = frame
+    var now = 1
+    for (backdrop in backdrops) {
+      var shown = backdrop.isShown
+      var view: View? = backdrop
+      while (shown && view != null) {
+        shown = view.alpha >= 0.01f
+        view = view.parent as? View
+      }
+      backdrop.getLocationInWindow(backdropAt)
+      now = 31 * now + backdropAt[0]
+      now = 31 * now + backdropAt[1]
+      now = 31 * now + if (shown) 1 else 0
+      now = 31 * now + ((backdrop.parent as? ViewGroup)?.indexOfChild(backdrop) ?: -1)
+    }
+    if (now == placed) return
+    placed = now
+    version++
+  }
+
   fun add(backdrop: GlassBackdropView) {
     backdrops.add(backdrop)
     version++
@@ -50,7 +79,7 @@ internal object GlassRegistry {
     var bestNesting = Int.MAX_VALUE
     for (backdrop in backdrops) {
       if (!backdrop.active || backdrop.rootView !== surface.rootView || !backdrop.isShown) continue
-      if (!overlaps(backdrop, surface) || chain.contains(backdrop)) continue
+      if (!holdsMiddle(backdrop, surface) || chain.contains(backdrop)) continue
 
       var branch: View = backdrop
       var parent = branch.parent as? View
@@ -62,7 +91,7 @@ internal object GlassRegistry {
       }
       val shared = parent as? ViewGroup ?: continue
       val at = chain.indexOf(shared)
-      if (at <= 0 || !visible(backdrop)) continue
+      if (at <= 0 || !visible(backdrop, shared)) continue
       val position = drawPosition(shared, branch)
       if (position >= drawPosition(shared, chain[at - 1])) continue
 
@@ -79,15 +108,21 @@ internal object GlassRegistry {
     return best
   }
 
-  private fun overlaps(backdrop: View, surface: View): Boolean {
+  /** A screen part way in counts once it is under the middle of the glass. */
+  private fun holdsMiddle(backdrop: View, surface: View): Boolean {
     backdrop.getLocationInWindow(backdropAt)
-    return surfaceAt[0] < backdropAt[0] + backdrop.width && surfaceAt[0] + surface.width > backdropAt[0] &&
-      surfaceAt[1] < backdropAt[1] + backdrop.height && surfaceAt[1] + surface.height > backdropAt[1]
+    val x = surfaceAt[0] + surface.width / 2
+    val y = surfaceAt[1] + surface.height / 2
+    return x >= backdropAt[0] && x < backdropAt[0] + backdrop.width && y >= backdropAt[1] && y < backdropAt[1] + backdrop.height
   }
 
-  private fun visible(view: View): Boolean {
+  /**
+   * Whether nothing below `shared` fades `view` away. A fade on `shared` or above takes the glass along with it, and
+   * glass that first looks while its controls are still fading in must not pass over its own backdrop for good.
+   */
+  private fun visible(view: View, shared: View): Boolean {
     var current: View? = view
-    while (current != null) {
+    while (current != null && current !== shared) {
       if (current.alpha < 0.01f) return false
       current = current.parent as? View
     }

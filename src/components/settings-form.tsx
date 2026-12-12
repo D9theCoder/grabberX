@@ -9,7 +9,7 @@ import {
   saveSettingsAction,
   updateGalleryDl,
 } from "@/app/actions";
-import { AppUpdate } from "@/components/app-update";
+import { AppName, AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
@@ -41,7 +41,8 @@ type FieldKey =
   | "defaultMedia"
   | "historyRetention"
   | "concurrency"
-  | "closeToTray";
+  | "closeToTray"
+  | "groupPosts";
 
 /** The verdict beside Check cookies. A pressed button always answers, a pass included. */
 const COOKIE_STATUS = [
@@ -305,12 +306,16 @@ export function SettingsForm({
               saved={saved === "mediaRoot"}
               onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
               onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
+              after={inShell ? <Button onClick={browseMediaRoot}>Browse…</Button> : null}
             />
-            {inShell ? (
-              <Row label="Pick the folder">
-                <Button onClick={browseMediaRoot}>Browse…</Button>
-              </Row>
-            ) : null}
+            <Switch
+              className="min-h-11.5 px-3.5 py-2.5"
+              label="Group a post's files"
+              checked={settings.groupPosts}
+              onChange={(next) => void save("groupPosts", { groupPosts: next })}
+              saved={saved === "groupPosts"}
+              hint={errors.groupPosts ?? "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."}
+            />
           </Group>
 
           {glass ? <GlassSettingsGroup /> : null}
@@ -383,7 +388,7 @@ export function SettingsForm({
           {inShell ? (
             <Group title="Window">
               <Switch
-                className="min-h-11.5 px-3.5 py-2"
+                className="min-h-11.5 px-3.5 py-2.5"
                 label="Keep grabberX in the tray when the window closes"
                 checked={settings.closeToTray}
                 onChange={(next) => void save("closeToTray", { closeToTray: next })}
@@ -400,14 +405,17 @@ export function SettingsForm({
 
           <Group
             title="About"
-            foot="gallery-dl is a separate program by Mike Fährmann, licensed GPL-2.0 (github.com/mikf/gallery-dl). grabberX runs it for you and does not change it."
+            foot={
+              // The installer ships gallery-dl (GPL-2.0), so its source is linked here (docs/PACKAGING.md).
+              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                gallery-dl source code
+              </a>
+            }
           >
             {inShell ? (
               <AppUpdate shell={shell} version={appVersion} />
             ) : (
-              <Row label="grabberX">
-                <span className="text-ink-2">Version {appVersion}</span>
-              </Row>
+              <Row label={<AppName version={appVersion} />} />
             )}
             {inShell ? (
               <Row label="Logs">

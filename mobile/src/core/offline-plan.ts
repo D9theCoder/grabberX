@@ -34,7 +34,35 @@ export function applyPlan(previous: Plan | null, response: OfflinePlanResponse):
   const next = new Map(previous.entries);
   for (const entry of entries) next.set(entry.id, entry);
   for (const id of removed) next.delete(id);
-  return { epoch, seq, info, entries: next, ordered: [...next.values()].sort(newestFirst) };
+  // Most changes are a copy becoming ready, which leaves its entry where it was. Sorting thousands again for each
+  // held up the app every few seconds while the PC was preparing.
+  const kept: OfflinePlanEntry[] = [];
+  for (const old of previous.ordered) {
+    const entry = next.get(old.id);
+    if (entry && entry.path === old.path) kept.push(entry);
+  }
+  const added = entries.filter((entry) => next.get(entry.id) === entry && previous.entries.get(entry.id)?.path !== entry.path);
+  return { epoch, seq, info, entries: next, ordered: insert(kept, added.sort(newestFirst)) };
+}
+
+/** `added` put into `kept`, both newest first. Each place is found by halving, as few are new at a time. */
+function insert(kept: OfflinePlanEntry[], added: readonly OfflinePlanEntry[]): OfflinePlanEntry[] {
+  if (added.length === 0) return kept;
+  const ordered: OfflinePlanEntry[] = [];
+  let from = 0;
+  for (const entry of added) {
+    let low = from;
+    let high = kept.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (newestFirst(kept[middle]!, entry) < 0) low = middle + 1;
+      else high = middle;
+    }
+    for (; from < low; from++) ordered.push(kept[from]!);
+    ordered.push(entry);
+  }
+  for (; from < kept.length; from++) ordered.push(kept[from]!);
+  return ordered;
 }
 
 /** 53 bits from two FNV-style lanes: plenty to keep tens of thousands of files apart. */

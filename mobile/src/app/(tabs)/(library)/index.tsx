@@ -7,7 +7,7 @@ import { useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { formatCount } from "@/lib/format";
 import { tileSize } from "../../../core/grid-geometry";
-import { albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
+import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
@@ -77,8 +77,15 @@ export default function LibraryScreen() {
       (done) => updatedAllMessage(done.started, done.skipped),
     );
 
-  const media = useRef({ session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover });
-  media.current = { session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover };
+  const grouped = prefs.groupPosts;
+  const media = useRef({ session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped });
+  media.current = { session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped };
+  // Sorting a big album into months takes a moment, so it starts while the finger is still down. The album gets the
+  // same answer back.
+  const ready = useCallback((card: AlbumCard) => {
+    const { listing, grouped } = media.current;
+    if (listing) accountView(listing, card.folder, { grouped });
+  }, []);
   const open = useCallback(async (card: AlbumCard, pressed: SharedValue<number>) => {
     const { session, sync, offline, width, radius } = media.current;
     const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
@@ -112,8 +119,8 @@ export default function LibraryScreen() {
     geometry.current.height = height;
   }, []);
   const renderCard = useCallback(
-    ({ item }: { item: AlbumCard }) => <Card card={item} covers={covers.current} onPress={open} onHeight={noteHeight} />,
-    [open, noteHeight],
+    ({ item }: { item: AlbumCard }) => <Card card={item} covers={covers.current} onPress={open} onPressIn={ready} onHeight={noteHeight} />,
+    [open, ready, noteHeight],
   );
   const cardWidth = (width - 2 * LIST_INSET) / 2;
   const flip = useCardFlip(
@@ -138,7 +145,7 @@ export default function LibraryScreen() {
         <Header>
           <TextButton accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={openSettings} />
           <TextButton accessibilityLabel="Offline on this phone" icon={<OfflineIcon color={colors.accent} />} onPress={() => setOffline(true)} />
-          <TextButton accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+          <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
       floating={<ProblemNotice message={pc.message} />}
@@ -187,12 +194,14 @@ const Card = memo(function Card({
   card,
   covers,
   onPress,
+  onPressIn,
   onHeight,
 }: {
   card: AlbumCard;
   /** Where each mounted card is, unscaled by the press, for the flight to the album. */
   covers: Map<string, ViewInstance>;
   onPress: (card: AlbumCard, pressed: SharedValue<number>) => void;
+  onPressIn?: (card: AlbumCard) => void;
   onHeight?: (height: number) => void;
 }) {
   const colors = useColors();
@@ -220,6 +229,7 @@ const Card = memo(function Card({
         accessibilityRole="button"
         accessibilityLabel={`${card.folder}, ${count}`}
         onPress={() => onPress(card, pressed)}
+        onPressIn={onPressIn && (() => onPressIn(card))}
         style={styles.card}
       >
         <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>

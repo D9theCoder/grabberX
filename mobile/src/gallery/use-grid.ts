@@ -235,6 +235,13 @@ export function useGrid({
   const pending = useRef<{ columns: number; offset: number; morph: number } | null>(null);
   // Set from the moment a pinch is let go until the list has taken over, for a touch that can't wait for that.
   const finish = useRef<(() => void) | null>(null);
+  /** The column choice that was let go of or picked. */
+  const going = useRef(0);
+  /** The morph whose new list is in, painting under it or already shown: it has nothing left to settle. */
+  const handed = useRef(0);
+  /** The morph whose list is ready under it, and the one whose cover is no longer wanted: landed, or touched. */
+  const ready = useRef(0);
+  const done = useRef(0);
   const redraw = useRef<(() => void) | null>(null);
   const again = useRef(0);
 
@@ -261,6 +268,17 @@ export function useGrid({
       "worklet";
       scheduleOnRN(clearMorph, current.id);
     });
+  }
+
+  /** The cover goes once it isn't wanted and the list under it can be seen. Both together, the two look the same. */
+  function lift() {
+    const id = morphing.current?.id;
+    if (id !== undefined && ready.current === id && done.current === id) uncover(true);
+  }
+  /** The tiles have arrived where they were going. */
+  function landed() {
+    done.current = morphing.current?.id ?? 0;
+    lift();
   }
 
   /** Draws over the list what moves between `choices`, from the one on screen, around (x, y). */
@@ -322,13 +340,16 @@ export function useGrid({
     pinchedAt.current = Date.now();
     setPinching(false);
     if (COLUMN_CHOICES[target] !== latest.current.layout.columns) void Haptics.selectionAsync().catch(() => {});
+    going.current = target;
     finish.current = () => {
       settle(target);
       uncover(true);
     };
+    // Asked for now, while the tiles are still on their way, so it is there to scroll as soon as they are let go.
+    settle(target);
   }
 
-  /** The tiles are where they are going: the list is laid out that way and takes over. */
+  /** The list is laid out the way the tiles are going, under the cover. */
   function settle(target: number) {
     const next = COLUMN_CHOICES[target]!;
     const current = morphing.current;
@@ -337,14 +358,16 @@ export function useGrid({
       return;
     }
     const at = current.choices.indexOf(target);
-    if (at < 0) return;
+    // Once the new list is in, it may have been scrolled since, and must not be sent back.
+    if (at < 0 || (current.id === handed.current && next === latest.current.layout.columns)) return;
     const offset = current.offsets[at]!;
     if (next === latest.current.layout.columns) {
       // Takes back a change that was asked for and never drawn.
       if (pending.current) latest.current.onColumns?.(next);
       pending.current = null;
       if (Math.abs(offset - scroll.current.offset) > 1) place(latest.current.layout, offset);
-      uncover();
+      ready.current = current.id;
+      lift();
     } else if (pending.current?.columns !== next) {
       pending.current = { columns: next, offset, morph: current.id };
       latest.current.onColumns?.(next);
@@ -369,6 +392,7 @@ export function useGrid({
       latest.current.onColumns?.(next);
       return;
     }
+    going.current = target;
     finish.current = () => {
       settle(target);
       uncover(true);
@@ -383,12 +407,13 @@ export function useGrid({
     glide.value = still
       ? withTiming(1, { duration: 0 }, () => {
           "worklet";
-          scheduleOnRN(settle, target);
+          scheduleOnRN(landed);
         })
-      : withSpring(1, SPRING.release, (finished) => {
+      : withSpring(1, SPRING.pinch, (finished) => {
           "worklet";
-          if (finished) scheduleOnRN(settle, target);
+          if (finished) scheduleOnRN(landed);
         });
+    settle(target);
   }
 
   /**
@@ -474,9 +499,14 @@ export function useGrid({
       return;
     }
     pending.current = null;
+    handed.current = waited.morph;
     // Unless a newer pinch has drawn its own over the list.
     const over = morphing.current;
-    if (over?.id === waited.morph) redraw.current = whenDrawn([LIST_PAINTED, ...inSightOf(over, layout.columns)], REDRAW_PATIENCE_MS, uncover);
+    if (over?.id !== waited.morph) return;
+    redraw.current = whenDrawn([LIST_PAINTED, ...inSightOf(over, layout.columns)], REDRAW_PATIENCE_MS, () => {
+      ready.current = waited.morph;
+      lift();
+    });
   }, [layout]);
 
   const claim = (event: { numberOfTouches: number; handlerTag: number }) => {
@@ -518,9 +548,9 @@ export function useGrid({
       const target = snapLevel(began.value, level.value, sizes.length);
       across.value = target;
       scheduleOnRN(releasePinch, target);
-      stretch.value = withSpring(1, SPRING.release);
-      level.value = withSpring(target, SPRING.release, (finished) => {
-        if (finished) scheduleOnRN(settle, target);
+      stretch.value = withSpring(1, SPRING.pinch);
+      level.value = withSpring(target, SPRING.pinch, (finished) => {
+        if (finished) scheduleOnRN(landed);
       });
     },
   });
@@ -545,7 +575,12 @@ export function useGrid({
     list,
     /** The `key` of the list, and with `startAt` how a fresh one begins where the last one was. */
     listKey: layout.columns,
-    onListLoad: () => markDrawn(LIST_PAINTED),
+    onListLoad: () => {
+      markDrawn(LIST_PAINTED);
+      // A finger already waiting takes the list as it is: its pictures are decoded and follow at once.
+      const id = morphing.current?.id;
+      if (id !== undefined && handed.current === id && done.current === id) uncover(true);
+    },
     startAt: {
       initialScrollIndex: opening?.row,
       initialScrollIndexParams: opening ? { viewOffset: opening.into } : undefined,
@@ -574,7 +609,14 @@ export function useGrid({
         void windowRect(container.current).then((rect) => (box.current = rect));
       },
       onTouchStart: () => {
-        finish.current?.();
+        // A finger doesn't wait for the tiles to land. The cover goes at once if the list under it can be seen, and as
+        // soon as it can otherwise: never to a blank screen, and never left lying over a list that scrolls.
+        const current = morphing.current;
+        if (finish.current && current) {
+          if (current.id !== handed.current) settle(going.current);
+          done.current = current.id;
+          lift();
+        }
         interruptLandings();
         endReflow();
       },

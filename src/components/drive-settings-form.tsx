@@ -12,6 +12,7 @@ import {
   syncDriveNowAction,
 } from "@/app/settings/drive-actions";
 import { Button } from "@/components/ui/button";
+import { CheckList } from "@/components/ui/check-list";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
@@ -21,7 +22,7 @@ import type { DriveAccountStatus, DriveSettings, DriveSettingsPatch, DriveStatus
 import { formatBytes } from "@/lib/format";
 
 const STATUS_POLL_MS = 3000;
-const SWITCH_ROW = "min-h-11.5 px-3.5 py-2";
+const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
 
 /** Settings -> Drive: experimental Google Drive sync and on-demand cache. */
 export function DriveSettingsForm({
@@ -210,7 +211,7 @@ export function DriveSettingsForm({
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="drive-title">
-      <div className="flex items-center justify-between gap-3 px-3.5">
+      <div className="flex items-center justify-between gap-3 px-3.5 glass:px-4.5">
         <div className="flex items-baseline gap-2">
           <h2 id="drive-title" className="m-0 text-title">
             Google Drive
@@ -231,7 +232,7 @@ export function DriveSettingsForm({
         />
         {settings.enabled ? (
           // Reserve height so polling status lines never push controls down.
-          <div className="flex min-h-16 flex-col gap-0.5 px-3.5 py-2.5 text-small text-ink-2" aria-live="polite">
+          <div data-group-text className="flex min-h-16 flex-col gap-0.5 px-3.5 py-3 text-small text-ink-2" aria-live="polite">
             <span className="text-ink tabular-nums">{summary.headline}</span>
             {summary.detail ? <span className="truncate tabular-nums">{summary.detail}</span> : null}
           </div>
@@ -323,7 +324,7 @@ export function DriveSettingsForm({
               </>
             )}
 
-            <details className="px-3.5 py-2.5 text-small text-ink-2">
+            <details data-group-text className="px-3.5 py-3 text-small text-ink-2">
               <summary className="cursor-pointer select-none text-ink">How to create a Google Client ID</summary>
               <ol className="mt-2 mb-0 flex flex-col gap-1.5 pl-5 leading-relaxed">
                 <li>Open Google Cloud Console and create (or select) a project.</li>
@@ -340,35 +341,14 @@ export function DriveSettingsForm({
             title="Accounts to sync"
             foot="Only photos and videos are uploaded. archive.sqlite3 is never uploaded, and local or Drive files are never deleted automatically."
           >
-            <div className="px-3.5 py-2">
-              {accountList.length === 0 ? (
-                <span className="text-small text-ink-2">No accounts in the library yet.</span>
-              ) : (
-                <ul className="m-0 flex max-h-60 list-none flex-col divide-y divide-line overflow-y-auto rounded-md bg-surface p-0">
-                  {accountList.map((folder) => {
-                    const checked = selectedSet.has(folder.toLowerCase());
-                    const info = describeDriveAccount(statusByAccount.get(folder.toLowerCase()), checked);
-                    return (
-                      <li key={folder}>
-                        <label className="flex min-h-9.5 cursor-pointer items-center justify-between gap-3 px-3 py-1.5">
-                          <span className="min-w-0 truncate">{folder}</span>
-                          <span className="flex flex-none items-center gap-3">
-                            {info ? <span className="text-small text-ink-2 tabular-nums">{info}</span> : null}
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={busy}
-                              onChange={(event) => toggleAccount(folder, event.target.checked)}
-                              className="size-3.5 accent-primary"
-                            />
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+            <CheckList
+              items={accountList}
+              checked={(folder) => selectedSet.has(folder.toLowerCase())}
+              note={(folder) => describeDriveAccount(statusByAccount.get(folder.toLowerCase()), selectedSet.has(folder.toLowerCase()))}
+              onToggle={toggleAccount}
+              disabled={busy}
+              empty="No accounts in the library yet."
+            />
           </Group>
 
           <Group title="Local cache">

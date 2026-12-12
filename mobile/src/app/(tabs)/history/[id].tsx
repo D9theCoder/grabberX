@@ -15,7 +15,8 @@ import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/
 import { GlassRow } from "../../../ui/glass";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
-import { MoreIcon, PhotosIcon, RefreshIcon, StopIcon, TrashIcon } from "../../../ui/icons";
+import { MoreIcon } from "../../../ui/icons";
+import { AlbumIcon, BinIcon, HaltIcon, ReloadIcon } from "../../../ui/menu-icons";
 import { Menu } from "../../../ui/overlays";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
@@ -85,7 +86,7 @@ export default function RunScreen() {
     <Screen
       header={
         <Header back={{ label: "History", onPress: back }}>
-          {run ? <TextButton accessibilityLabel="Run options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} /> : null}
+          {run ? <TextButton menu accessibilityLabel="Run options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} /> : null}
         </Header>
       }
       floating={<ProblemNotice message={pc.message ?? (run && detail.error ? { text: detail.error, danger: true } : null)} />}
@@ -201,7 +202,7 @@ export default function RunScreen() {
           {active ? (
             <SheetRow
               label={stopLabel(run)}
-              icon={StopIcon}
+              icon={HaltIcon}
               danger
               disabled={!method || busy || pc.away}
               hint={method || run.status === "stopping" ? null : needs("canManageRuns")}
@@ -210,16 +211,16 @@ export default function RunScreen() {
           ) : (
             <SheetRow
               label="Run again"
-              icon={RefreshIcon}
+              icon={ReloadIcon}
               disabled={!access.canDownload || busy || pc.away}
               hint={access.canDownload ? null : needs("canDownload")}
               onPress={choose(() => void again())}
             />
           )}
-          {canOpen ? <SheetRow label="Open album" icon={PhotosIcon} onPress={choose(openAlbum)} /> : null}
+          {canOpen ? <SheetRow label="Open album" icon={AlbumIcon} onPress={choose(openAlbum)} /> : null}
           <SheetRow
             label="Delete from History"
-            icon={TrashIcon}
+            icon={BinIcon}
             danger
             disabled={active || !access.canManageRuns || busy || pc.away}
             hint={active ? "Stop it first." : access.canManageRuns ? null : needs("canManageRuns")}

@@ -116,6 +116,14 @@ export function toPosts(items: readonly GalleryItem[], site?: SiteId): GalleryPo
   return [...posts.values()];
 }
 
+/**
+ * Every file as a tile of its own, for when grouping is off. Each keeps its post's key and date, so a favorite stays
+ * the post's and the files of a post stay side by side.
+ */
+export function splitPosts(posts: readonly GalleryPost[]): GalleryPost[] {
+  return posts.flatMap((post) => (post.items.length === 1 ? [post] : post.items.map((item) => ({ ...post, items: [item] }))));
+}
+
 export function sortPosts(posts: readonly GalleryPost[], sort: GallerySort): GalleryPost[] {
   const direction = sort === "newest" ? -1 : 1;
   return [...posts].sort((a, b) => (a.postedAt - b.postedAt || compareNames(a.key, b.key)) * direction);

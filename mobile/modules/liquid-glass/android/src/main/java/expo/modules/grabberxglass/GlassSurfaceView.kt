@@ -548,17 +548,28 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun backdropChanged() {
-    if (!isShown || alpha == 0f) stale = true else invalidate()
+    if (!isShown || alpha == 0f || outOfSight()) stale = true else invalidate()
+  }
+
+  /** Well clear of the window, as most of a long page is, or a screen that has yet to slide in. */
+  private fun outOfSight(): Boolean {
+    getLocationInWindow(here)
+    val window = rootView
+    val reach = 2 * max(width, height)
+    return here[0] > window.width || here[1] > window.height || here[0] < -reach || here[1] < -reach
   }
 
   private fun followBackdrop() {
     // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0 || height == 0 || alpha == 0f || !isShown) return
+    // A screen sliding makes all glass search again on every frame, so glass off the window waits until it comes near.
+    if (outOfSight()) return
     if (stale) {
       stale = false
       invalidate()
     }
     // Searching walks the view tree, too much for every frame of a scroll while the last answer still holds.
+    GlassRegistry.follow(drawingTime)
     var found = backdrop
     if (found == null || !found.isShown || !found.active || searchedAt != GlassRegistry.version) {
       searchedAt = GlassRegistry.version

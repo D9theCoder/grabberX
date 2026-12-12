@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { offlineStatusAction, saveOfflineCacheDirAction, saveOfflineSettingsAction } from "@/app/settings/mobile-actions";
 import { CheckIcon } from "@/components/icons";
+import { CheckList } from "@/components/ui/check-list";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
@@ -14,7 +15,7 @@ import { describeOfflineStatus } from "@/lib/offline-status";
 import type { OfflineEngineStatus, OfflineQuality, OfflineSettings, OfflineSettingsPatch } from "@/lib/offline";
 
 const STATUS_POLL_MS = 4000;
-const SWITCH_ROW = "min-h-11.5 px-3.5 py-2";
+const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
 
 function Saved() {
   return (
@@ -161,7 +162,7 @@ export function OfflineSettingsForm({
   return (
     <section className="flex flex-col gap-5" aria-labelledby="offline-title">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="offline-title" className="m-0 px-3.5 text-title">
+        <h2 id="offline-title" className="m-0 px-3.5 text-title glass:px-4.5">
           Offline on phone
         </h2>
         {saved ? (
@@ -183,7 +184,8 @@ export function OfflineSettingsForm({
         {settings.enabled ? (
           // Four lines are kept from the start: the status arrives late, and its lines come and go with every poll.
           <div
-            className="flex min-h-22.5 flex-col gap-0.5 px-3.5 py-2.5 text-small text-ink-2 max-sm:min-h-26.5"
+            data-group-text
+            className="flex min-h-24 flex-col gap-0.5 px-3.5 py-3 text-small text-ink-2 max-sm:min-h-28"
             aria-live="polite"
           >
             <span className="text-ink tabular-nums">{summary.headline}</span>
@@ -263,28 +265,13 @@ export function OfflineSettingsForm({
           />
         </Row>
         {accountMode === "selected" ? (
-          <div className="px-3.5 py-2">
-            {availableAccounts.length === 0 ? (
-              <span className="text-small text-ink-2">No accounts in the library yet.</span>
-            ) : (
-              <ul className="m-0 flex max-h-52 list-none flex-col divide-y divide-line overflow-y-auto rounded-md bg-surface p-0">
-                {availableAccounts.map((folder) => (
-                  <li key={folder}>
-                    <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 px-3 py-1.5">
-                      <span className="min-w-0 truncate">{folder}</span>
-                      <input
-                        type="checkbox"
-                        checked={selectedSet.has(folder.toLowerCase())}
-                        disabled={busy}
-                        onChange={(event) => toggleAccount(folder, event.target.checked)}
-                        className="size-3.5 accent-primary"
-                      />
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <CheckList
+            items={availableAccounts}
+            checked={(folder) => selectedSet.has(folder.toLowerCase())}
+            onToggle={toggleAccount}
+            disabled={busy}
+            empty="No accounts in the library yet."
+          />
         ) : null}
         <Row label="Files per account" hint="The newest posts of each account.">
           <Segmented

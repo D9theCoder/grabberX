@@ -37,10 +37,13 @@ export function parseGlassSettings(text: string | null): GlassSettings {
   return { ...pc, ...phoneSchema.parse(saved) };
 }
 
-/** What a piece of glass is for: a control, a control over a photo or video, or a surface that holds content. */
-export type GlassKind = "control" | "media" | "surface";
+/**
+ * What a piece of glass is for: a control, a control over a photo or video, a frosted field that floats, or a panel
+ * that holds content (a menu, sheet, dialog or notice), which only blurs and never bends.
+ */
+export type GlassKind = "control" | "media" | "surface" | "panel";
 
-const VARIANTS = { control: "regular", media: "clear", surface: "frosted" } as const;
+const VARIANTS = { control: "regular", media: "clear", surface: "frosted", panel: "panel" } as const;
 
 /** What one piece of glass is told. */
 export function glassMaterial(settings: GlassSettings, kind: GlassKind) {

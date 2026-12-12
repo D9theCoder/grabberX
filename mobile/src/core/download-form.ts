@@ -4,10 +4,11 @@ import { formatBytes, formatCount, formatRelative, truncateMiddle } from "@/lib/
 import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
 import type { DatePreset } from "@/lib/form-helpers";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
+import { postFolderOf, readSharedLink } from "@/lib/shared-link";
+import type { SharedLink } from "@/lib/shared-link";
 import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@/lib/sites";
 import { createDefaultSpec } from "@/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
-import { parseXPostUrl } from "@/lib/x-url";
 
 export const CAUGHT_UP_AFTER = 20;
 
@@ -16,8 +17,8 @@ export type RunDefaults = Pick<Settings, "defaultMedia" | "cookies">;
 export interface DownloadForm {
   spec: JobSpec;
   accountInput: string;
-  /** Set when what was typed or pasted is one X post. */
-  postId: string | null;
+  /** Set when what was pasted or shared is one post's link. */
+  link: SharedLink | null;
   onlyPost: boolean;
   datePreset: DatePreset;
   folder: string;
@@ -29,7 +30,7 @@ export function newForm(defaults: RunDefaults, site: SiteId = "x"): DownloadForm
   return {
     spec: { ...createDefaultSpec(defaults), site },
     accountInput: "",
-    postId: null,
+    link: null,
     onlyPost: true,
     datePreset: "all",
     folder: "",
@@ -51,23 +52,61 @@ export function adoptDefaults(form: DownloadForm, previous: RunDefaults, next: R
   };
 }
 
-function xPostOf(raw: string) {
-  const trimmed = raw.trim();
-  return parseXPostUrl(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+export function chooseSite(form: DownloadForm, site: SiteId): DownloadForm {
+  return { ...form, link: null, spec: { ...form.spec, site } };
 }
 
-export function chooseSite(form: DownloadForm, site: SiteId): DownloadForm {
-  return { ...form, postId: null, spec: { ...form.spec, site } };
+/** Fills the form from a link: its account where it names one, else the link itself as "Other URL". */
+export function takeLink(form: DownloadForm, link: SharedLink): DownloadForm {
+  return {
+    ...form,
+    link: link.post ? link : null,
+    onlyPost: true,
+    accountInput: link.account?.input ?? link.post?.url ?? link.url,
+    spec: { ...form.spec, site: link.account?.site ?? "url" },
+  };
 }
 
 export function typeAccount(form: DownloadForm, raw: string): DownloadForm {
   const { site } = form.spec;
   // A paste arrives all at once; typing a link letter by letter must not switch sites halfway.
-  const followed = raw.length - form.accountInput.length > 1 ? followLink(site, raw) : null;
-  const postId = (followed?.site ?? site) === "x" ? (xPostOf(raw)?.postId ?? null) : null;
-  if (followed) return { ...form, postId, accountInput: followed.account, spec: { ...form.spec, site: followed.site } };
+  const pasted = raw.length - form.accountInput.length > 1;
+  const link = pasted && site !== "url" ? readSharedLink(raw) : null;
+  if (link?.post) return takeLink(form, link);
+  const followed = pasted ? followLink(site, raw) : null;
+  if (followed) return { ...form, link: null, accountInput: followed.account, spec: { ...form.spec, site: followed.site } };
   const parsed = site !== "url" && /[/.]/.test(raw) ? validateAccount(site, raw) : null;
-  return { ...form, postId, accountInput: parsed?.ok ? parsed.account : raw };
+  return { ...form, link: null, accountInput: parsed?.ok ? parsed.account : raw };
+}
+
+/** The post this run is of, when it is of one post and not of the account behind it. */
+function postRun(form: DownloadForm): SharedLink | null {
+  const { link } = form;
+  return link?.post && (form.onlyPost || !link.account) ? link : null;
+}
+
+/** An X post with its handle is asked for by id; any other post by its own address. */
+function byId(form: DownloadForm, link: SharedLink): string | null {
+  return form.spec.site === "x" ? (link.post?.id ?? null) : null;
+}
+
+/** What to ask the PC about: the run's account and folder, which for one post's address are not what the field shows. */
+export function hintTarget(form: DownloadForm): { site: SiteId; account: string; folder?: string } | null {
+  const { account } = readAccount(form);
+  if (!account) return null;
+  const folder = form.folder.trim() || undefined;
+  const post = postRun(form);
+  if (post && !byId(form, post)) return { site: "url", account: post.post!.url, folder: folder ?? postFolderOf(post) };
+  return { site: form.spec.site, account, folder };
+}
+
+/** The account behind a post, as a person would write it. */
+export function accountName(link: SharedLink): string {
+  const { site, input } = link.account!;
+  // A TikTok account is its page's address, which ends in @name.
+  if (site === "url") return input.slice(input.lastIndexOf("/") + 1);
+  const { prefix } = siteDef(site);
+  return prefix === "@" || prefix === "u/" ? `${prefix}${input}` : input;
 }
 
 export function chooseDates(form: DownloadForm, preset: DatePreset, today: Date): DownloadForm {
@@ -124,18 +163,22 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
   const { account, error } = readAccount(form);
   const badFolder = folderError(form.folder);
   const folder = form.folder.trim();
-  const singlePost = form.spec.site === "x" && form.postId !== null && form.onlyPost;
+  const post = postRun(form);
+  const singlePost = post !== null;
+  const postId = post ? byId(form, post) : null;
   const defaultCaughtUp = hint?.kind === "exists";
   const caughtUp = form.caughtUpChoice ?? defaultCaughtUp;
   const layout: Layout = hint && "resolvedLayout" in hint ? hint.resolvedLayout : { kind: "byType" };
   const blocked = parallelBlock({ ...form.spec, account, layout });
-  const parallel = blocked === null ? form.spec.advanced.parallel : undefined;
+  const parallel = blocked === null && !singlePost ? form.spec.advanced.parallel : undefined;
+  const target = post && !postId ? { site: "url" as const, account: post.post!.url } : { site: form.spec.site, account };
   const spec: JobSpec = {
     ...form.spec,
-    account,
+    ...target,
     layout,
-    ...(singlePost ? { postId: form.postId! } : {}),
-    folder: badFolder ? undefined : folder || undefined,
+    ...(postId ? { postId } : {}),
+    // One post's address says nothing about where it belongs, so its folder is named for the account or the site.
+    folder: badFolder ? undefined : folder || (post && !postId ? postFolderOf(post) : undefined),
     advanced: { ...form.spec.advanced, parallel, abortAfterSkipped: caughtUp && !singlePost ? CAUGHT_UP_AFTER : undefined },
   };
   const named = account || (form.spec.site === "url" ? "https://example.com/" : siteDef(form.spec.site).placeholder);
@@ -198,6 +241,7 @@ export function hintLine(hint: AccountHint | null, accountError: string | undefi
 }
 
 export function queuedMessage(derived: DerivedForm, simulate: boolean): string {
-  const what = derived.singlePost ? `post ${derived.spec.postId} from ${derived.folderName}` : derived.folderName;
+  let what = derived.folderName;
+  if (derived.singlePost) what = derived.spec.postId ? `post ${derived.spec.postId} from ${what}` : `one post into ${what}/`;
   return simulate ? `Queued a preview of ${what}.` : `Queued ${what}.`;
 }

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
@@ -42,7 +43,7 @@ function valueText(key: (typeof SLIDERS)[number]["key"], value: number): string 
 }
 
 /** The settings of the Liquid Glass look: the PC's (`src/components/glass-settings-group.tsx`) and the tab bar's. */
-export function GlassOptions() {
+export const GlassOptions = memo(function GlassOptions() {
   const colors = useColors();
   const settings = useGlassSettings();
   const { setGlassSettings } = useLook();
@@ -90,7 +91,7 @@ export function GlassOptions() {
       </Row>
     </Group>
   );
-}
+});
 
 function SliderRow({ label, max, value, text, onChange }: { label: string; max: number; value: number; text: string; onChange: (value: number) => void }) {
   const colors = useColors();

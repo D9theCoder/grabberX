@@ -28,12 +28,14 @@ export interface GalleryProps {
   initialFile?: string;
   maxZipFiles?: number;
   maxZipBytes?: number;
+  /** A post with several files is one tile (Settings). */
+  grouped?: boolean;
 }
 
 const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
-export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes }: GalleryProps) {
+export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize] = useThumbSize();
@@ -70,8 +72,9 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
         sort,
         favorites: new Set([...filtered].map((id) => id.slice(account.length + 1))),
         seenAt,
+        grouped,
       }),
-    [account, site, items, filter, sort, filtered, seenAt],
+    [account, site, items, filter, sort, filtered, seenAt, grouped],
   );
 
   // From an effect, never during render, and once per visit: a refresh must not count as another one.

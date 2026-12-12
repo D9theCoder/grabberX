@@ -132,7 +132,17 @@
   & [data-row],
   & [data-group-box] > :has(> [data-switch]) {
     min-height: 54px;
-    padding: 10px 18px;
+    padding: 12px 18px;
+  }
+  & [data-group-box] > [data-group-text] {
+    padding: 14px 18px;
+  }
+  /* The box's corners are wider than a row's own padding: its first and last lines stand a little further in. */
+  & [data-group-box] > :not(ul):first-child {
+    padding-top: 15px;
+  }
+  & [data-group-box] > :not(ul):last-child {
+    padding-bottom: 15px;
   }
   & [data-group-box] > * + *::before {
     left: 18px;

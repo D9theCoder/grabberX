@@ -57,7 +57,7 @@ test("the desktop app's Settings rows are in the first paint", async ({ browser,
   });
   const page = await context.newPage();
   await page.goto("/settings");
-  await expect(page.getByText("Pick the folder")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Browse…" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Window" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open the logs folder" })).toBeVisible();
   await context.close();

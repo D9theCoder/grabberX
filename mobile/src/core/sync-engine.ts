@@ -102,9 +102,13 @@ export class SyncEngine {
   private files: OfflineIndexFile[] = [];
   /** The list whose leftover thumbnails have been cleared away. */
   private tidied: OfflineIndexFile[] | null = null;
+  /** The list with no thumbnail left to fetch before `until`, so the idle minutes needn't walk it again. */
+  private rested: { files: OfflineIndexFile[]; until: number } | null = null;
   private plan: Plan | null = null;
   private stopped = true;
   private paused = false;
+  /** Android's Battery Saver is on and saving is to wait for it. */
+  private saving = false;
   private foreground = true;
   private abort = new AbortController();
   private loops: Promise<unknown> = Promise.resolve();
@@ -181,8 +185,18 @@ export class SyncEngine {
     this.interrupt();
   }
 
+  setBatterySaving(saving: boolean): void {
+    if (this.saving === saving) return;
+    this.saving = saving;
+    this.interrupt();
+  }
+
+  private get held(): boolean {
+    return this.paused || this.saving || !this.foreground;
+  }
+
   private interrupt(): void {
-    if (this.paused || !this.foreground) {
+    if (this.held) {
       this.abort.abort();
       this.abort = new AbortController();
     }
@@ -271,7 +285,7 @@ export class SyncEngine {
   private async loop(round: () => Promise<number>, thumbs: boolean): Promise<void> {
     let failures = 0;
     while (!this.stopped) {
-      if (this.paused || !this.foreground) {
+      if (this.held) {
         await this.sleep(null);
         continue;
       }
@@ -427,6 +441,7 @@ export class SyncEngine {
     const { store } = this.options;
     const files = this.files;
     if (this.disabled || files.length === 0) return WAIT.idle;
+    if (this.rested?.files === files && this.now() < this.rested.until) return WAIT.idle;
 
     const keys = new Map(files.map((file) => [fileKey(file), file]));
     if (this.tidied !== files) {
@@ -439,6 +454,9 @@ export class SyncEngine {
     }
     const missing = [...keys].filter(([key]) => !this.thumbs.has(key) && (this.thumbSkip.get(key) ?? 0) <= this.now());
     if (missing.length === 0) {
+      let until = Infinity;
+      for (const at of this.thumbSkip.values()) if (at > this.now()) until = Math.min(until, at);
+      this.rested = { files, until };
       this.emit();
       return WAIT.idle;
     }
@@ -476,7 +494,9 @@ export class SyncEngine {
     const info = this.plan?.info;
     const pending = info?.totals.pending ?? 0;
     let waiting: OfflineSyncSnapshot["waiting"] = null;
-    if (!this.paused && !this.disabled) waiting = this.trouble?.kind ?? (this.working === 0 && pending > 0 ? "preparing" : null);
+    if (!this.paused && !this.disabled) {
+      waiting = this.saving ? "battery" : (this.trouble?.kind ?? (this.working === 0 && pending > 0 ? "preparing" : null));
+    }
     let phase: OfflineSyncSnapshot["phase"] = this.working > 0 ? "syncing" : "idle";
     if (waiting) phase = "waiting";
     if (this.disabled) phase = "disabled";

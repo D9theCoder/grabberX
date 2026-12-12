@@ -6,12 +6,12 @@
 import { Image } from "expo-image";
 import type { ImageLoadEventData, ImageSource } from "expo-image";
 import { setStatusBarStyle } from "expo-status-bar";
-import type { VideoPlayer, VideoView } from "expo-video";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { VideoPlayer } from "expo-video";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@/components/gallery/video-player";
@@ -25,12 +25,13 @@ import { useLibrary } from "../state/library-context";
 import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
-import { GlassItem } from "../ui/controls";
+import { GlassItem, HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
-import { BackIcon, InfoIcon, MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { BackIcon, InfoIcon, MoreIcon, SaveIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
+import { AutoplayIcon, LoopIcon, SendIcon } from "../ui/menu-icons";
 import { Menu } from "../ui/overlays";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { useBackLayer } from "../ui/portal";
@@ -38,8 +39,9 @@ import { Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
-import { thumbOf } from "./thumb";
+import { shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
+import { useFullscreen } from "./use-fullscreen";
 import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
 import type { ViewerMotion } from "./use-viewer-gestures";
 import { SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
@@ -105,6 +107,11 @@ export function Viewer({
   // Zoomed in far enough to be worth decoding every pixel.
   const [sharp, setSharp] = useState(false);
   const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
+  // Mounted a moment after the flight in has set off, to come up with the bars.
+  const [stripped, setStripped] = useState(!entrance);
+  const [full, setFull] = useState(false);
+  // Goes up with every touch of the controls in full screen, which keeps them up a while longer.
+  const [touched, setTouched] = useState(0);
   // While the picture is in flight, the pages hold back their own copy of it.
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(entrance ? "opening" : "open");
   // Width over height learned from loaded pictures, for files the PC's listing has no size for.
@@ -112,7 +119,6 @@ export function Viewer({
   // Pictures that arrived in full, from the PC, the phone's cache or a saved copy.
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const [clip, setClip] = useState<{ uri: string; player: VideoPlayer } | null>(null);
-  const video = useRef<VideoView>(null);
   const more = useAnchorBody();
   const stageBox = useRef<Rect | null>(null);
   const entered = useRef(false);
@@ -133,7 +139,12 @@ export function Viewer({
   const file = view.files[index]!;
   const data = view.source.get(file.id)!;
   const isVideo = data.kind === "video";
-  const known = data.width && data.height ? data.width / data.height : measured[file.id];
+  // The PC lists no size for most videos; their thumbnail has the right shape.
+  const known = data.width && data.height ? data.width / data.height : (measured[file.id] ?? (isVideo ? shapeOf(data.id) : undefined));
+  const fullOn = full && isVideo;
+  // Videos passing by under a scrubbing finger are not loaded: only the one it started from stays.
+  const scrubbedFrom = useRef(index);
+  if (!scrubbing) scrubbedFrom.current = index;
 
   // The backdrop's strength, and the bars', as the viewer comes and goes.
   const shown = useSharedValue(entrance ? 0 : 1);
@@ -149,17 +160,24 @@ export function Viewer({
     video: isVideo,
     onIndex: setIndex,
     onTap: () => {
+      if (fullOn) {
+        setBars((on) => !on);
+        return;
+      }
       if (isVideo) {
-        if (player?.playing) player.pause();
-        else player?.play();
+        togglePlay();
         return;
       }
       setDetails(false);
       setBars((on) => !on);
     },
     onSkip: skip,
+    onToggle: () => togglePlay(),
     onDismiss: () => {
-      if (details) {
+      if (fullOn) {
+        leaveFull();
+        motion.restore();
+      } else if (details) {
         setDetails(false);
         motion.restore();
       } else {
@@ -167,6 +185,7 @@ export function Viewer({
       }
     },
     onSwipeUp: () => {
+      if (fullOn) return;
       setBars(true);
       setDetails(true);
     },
@@ -185,6 +204,13 @@ export function Viewer({
   );
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && clip.uri === videoSource?.uri ? clip.player : null;
+  // The PC's listing may have no size for a video; the player knows it once it has loaded.
+  const track = player?.videoTrack?.size;
+  const shape = known ?? (track ? track.width / track.height : undefined);
+  // Kept from the last video that had one, so the screen doesn't turn back and forth while the next one loads.
+  const wide = useRef(false);
+  if (shape !== undefined) wide.current = shape > 1;
+  useFullscreen(fullOn, wide.current);
 
   // Before the first render of the page, so it finds its photo on the way instead of asking for it a second time.
   useState(() => {
@@ -203,6 +229,32 @@ export function Viewer({
       prepare(session, next, sync?.copyUri(next) ?? null, away);
     }
   }, [index, scrubbing, opening, away, session]);
+
+  function leaveFull() {
+    setFull(false);
+    setBars(true);
+  }
+
+  useEffect(() => {
+    if (full && !isVideo) leaveFull();
+  }, [full, isVideo]);
+  useEffect(() => {
+    if (!fullOn || !bars) return;
+    const timer = setTimeout(() => {
+      if (player?.playing) setBars(false);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [fullOn, bars, touched, player]);
+
+  function openMenu() {
+    rememberAnchor(null, more);
+    setMenu(true);
+  }
+
+  function togglePlay() {
+    if (player?.playing) player.pause();
+    else player?.play();
+  }
 
   function skip(direction: -1 | 1) {
     if (!player) return;
@@ -258,7 +310,7 @@ export function Viewer({
 
   // The tile of the file on screen stays empty, as if the picture had come out of it.
   useEffect(() => {
-    if (phase !== "open") return;
+    if (phase !== "open" || scrubbing) return;
     let current = true;
     const take = (found: HeroSpot | null) => {
       if (current && mounted.current && !leaving.current) claimAway(found?.key ?? null);
@@ -269,7 +321,7 @@ export function Viewer({
     return () => {
       current = false;
     };
-  }, [file.id, phase]);
+  }, [file.id, phase, scrubbing]);
 
   // Light over the black while the viewer is up; the screens underneath take it back as it starts to leave.
   useEffect(() => {
@@ -291,6 +343,7 @@ export function Viewer({
       if (!mounted.current || leaving.current) return;
       shown.value = withTiming(1, BASE);
       arrived.value = withDelay(60, withTiming(1, BARS));
+      requestAnimationFrame(() => requestAnimationFrame(() => mounted.current && setStripped(true)));
       if (!found || !session) {
         opened.current = true;
         setPhase("open");
@@ -374,7 +427,7 @@ export function Viewer({
     onClose();
   }
 
-  useBackLayer(phase !== "closing", () => void close());
+  useBackLayer(phase !== "closing", () => (fullOn ? leaveFull() : void close()));
 
   const backdrop = useAnimatedStyle(() => ({ opacity: shown.value * (1 - pulled.value * 0.9) }));
   const fromTop = useAnimatedStyle(() => {
@@ -390,10 +443,18 @@ export function Viewer({
     transform: [{ translateX: dragX.value }, { translateY: dragY.value + lift.value }, { scale: 1 - pulled.value * DISMISS_SHRINK }],
   }));
 
+  // The same function for as long as the viewer lives, or the strip draws itself again with every change here.
+  const picking = useRef((_next: number) => {});
+  picking.current = (next) => {
+    motion.show(next);
+    setIndex(next);
+  };
+  const pick = useCallback((next: number) => picking.current(next), []);
+
   if (!session) return null;
   const title = viewerTitle(file);
   // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
-  const pages = (opened.current ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
+  const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
   if (away) {
@@ -445,7 +506,8 @@ export function Viewer({
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }, backdrop]} />
       </Backdrop>
       <View style={styles.fill}>
-        <Animated.View style={[styles.header, { paddingTop: insets.top }, fromTop]} pointerEvents={bars ? "auto" : "none"}>
+        {/* Full screen keeps the header's place in the tree, so the stage under it is not mounted again. */}
+        <Animated.View style={[styles.header, { paddingTop: insets.top }, fullOn && styles.gone, fromTop]} pointerEvents={bars ? "auto" : "none"}>
           <Round label="Close" onPress={() => void close()}>
             <BackIcon color={ON_STAGE} />
           </Round>
@@ -465,15 +527,11 @@ export function Viewer({
               </View>
             }
           >
-            <Round
-              label="More options"
-              onPress={() => {
-                rememberAnchor(null, more);
-                setMenu(true);
-              }}
-            >
-              <MoreIcon color={ON_STAGE} strokeWidth={3} />
-            </Round>
+            <HoldMenu onOpen={openMenu}>
+              <Round label="More options" onPress={openMenu}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </Round>
+            </HoldMenu>
           </MenuAnchor>
         </Animated.View>
 
@@ -517,10 +575,9 @@ export function Viewer({
                         onFailed={() => void refresh()}
                       />
                       {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
-                      {page === index && videoSource ? (
+                      {page === index && videoSource && (!scrubbing || index === scrubbedFrom.current) ? (
                         <ViewerVideo
                           key={videoSource.uri}
-                          ref={video}
                           source={videoSource}
                           onBroken={videoCopy ? () => setBadCopy(videoCopy) : undefined}
                           autoplay={prefs.videoAutoplay}
@@ -547,7 +604,11 @@ export function Viewer({
         </Animated.View>
 
         {videoSource && !details ? (
-          <Animated.View style={[styles.videoControls, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
+          <Animated.View
+            style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
+            pointerEvents={bars ? "auto" : "none"}
+            onTouchStart={fullOn ? () => setTouched((count) => count + 1) : undefined}
+          >
             {player ? (
               <VideoControls
                 key={videoSource.uri}
@@ -558,30 +619,26 @@ export function Viewer({
                 onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
                 onSpeed={setSpeed}
                 onSkip={skip}
-                onFullscreen={() => void video.current?.enterFullscreen()}
+                full={fullOn}
+                onFullscreen={() => {
+                  if (fullOn) return leaveFull();
+                  setDetails(false);
+                  setBars(true);
+                  setFull(true);
+                }}
               />
             ) : null}
           </Animated.View>
         ) : null}
 
-        <Animated.View style={[styles.filmstrip, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
-          {opened.current ? (
-            <Animated.View entering={entrance ? FadeIn.duration(FAST.duration) : undefined}>
-              <Filmstrip
-                view={view}
-                index={index}
-                onScrub={setScrubbing}
-                onPick={(next) => {
-                  motion.show(next);
-                  setIndex(next);
-                }}
-              />
-            </Animated.View>
+        <Animated.View style={[styles.filmstrip, fullOn && styles.aside, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
+          {stripped ? (
+            <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
           ) : null}
         </Animated.View>
         <Animated.View
           accessibilityRole="toolbar"
-          style={[styles.toolbar, { paddingBottom: Math.max(16, insets.bottom) }, fromBottom]}
+          style={[styles.toolbar, { paddingBottom: Math.max(16, insets.bottom) }, fullOn && styles.aside, fromBottom]}
           pointerEvents={bars ? "auto" : "none"}
           onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
         >
@@ -597,17 +654,17 @@ export function Viewer({
 
       {detailsUsed.current ? (
         <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
-          <Sheet inline scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
+          <Sheet inline onStage scrim={false} open={details}onClose={() => setDetails(false)} onHeight={setSheetHeight}>
             <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
           </Sheet>
         </View>
       ) : null}
 
       {menuUsed.current ? (
-        <Menu open={menu} onClose={() => setMenu(false)}>
+        <Menu onStage open={menu} onClose={() => setMenu(false)}>
           <SheetRow
             label="Share"
-            icon={ShareIcon}
+            icon={SendIcon}
             disabled={actions.busy || Boolean(actions.blocked.transfer)}
             hint={actions.blocked.transfer}
             onPress={() => {
@@ -619,6 +676,7 @@ export function Viewer({
           {isVideo ? (
             <SheetRow
               label="Loop"
+              icon={LoopIcon}
               checked={loop}
               onPress={() => {
                 setMenu(false);
@@ -629,6 +687,7 @@ export function Viewer({
           {isVideo ? (
             <SheetRow
               label="Autoplay"
+              icon={AutoplayIcon}
               checked={prefs.videoAutoplay}
               onPress={() => {
                 setMenu(false);
@@ -654,7 +713,6 @@ function ViewerVideo({
   speed,
   onPlayer,
   onBroken,
-  ref,
 }: {
   source: VideoClip;
   autoplay: boolean;
@@ -664,7 +722,6 @@ function ViewerVideo({
   onPlayer: (clip: { uri: string; player: VideoPlayer } | null) => void;
   /** Given when there is something else to try if this source won't play. */
   onBroken?: () => void;
-  ref: Ref<VideoView>;
 }) {
   const [player, setPlayer] = useState<VideoPlayer | null>(null);
   useLayoutEffect(() => {
@@ -693,7 +750,7 @@ function ViewerVideo({
     player.loop = loop;
     player.playbackRate = speed;
   }, [player, muted, loop, speed]);
-  return player ? <VideoSurface ref={ref} player={player} /> : null;
+  return player ? <VideoSurface player={player} /> : null;
 }
 
 /** A button in the header: plain in Classic, on a circle of glass in Liquid Glass. */
@@ -891,5 +948,9 @@ const styles = StyleSheet.create({
   details: { position: "absolute", left: 0, right: 0 },
   // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
   videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
+  overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+  gone: { display: "none" },
+  // Out of sight at its own size, so the filmstrip keeps its place.
+  aside: { position: "absolute", left: 0, right: 0, bottom: -1000 },
   filmstrip: { height: FILMSTRIP_HEIGHT },
 });

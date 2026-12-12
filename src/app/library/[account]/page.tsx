@@ -48,7 +48,7 @@ async function loadAccount(account: string) {
   // Only what the on-disk index already has: no file is opened here, so the page renders at once.
   const meta = await knownAccountMeta(account, items);
   const site = await accountSite(account, entry.site);
-  return { items, marks, meta, site, lastRunAt: entry.lastRunAt, hasLocalFolder: localDir !== null };
+  return { items, marks, meta, site, lastRunAt: entry.lastRunAt, hasLocalFolder: localDir !== null, grouped: settings.groupPosts };
 }
 
 export default async function AccountGalleryPage({ params, searchParams }: PageProps<"/library/[account]">) {
@@ -116,6 +116,7 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
             initialFile={file === "" ? undefined : file}
             maxZipFiles={ZIP_MAX_FILES}
             maxZipBytes={ZIP_MAX_BYTES}
+            grouped={data.grouped}
           />
         ) : (
           <p className="px-5 text-body text-ink-2 sm:px-7">

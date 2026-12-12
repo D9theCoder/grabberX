@@ -8,6 +8,7 @@ import { LibraryView } from "@/components/library-view";
 import { listFavorites } from "@/server/gallery-media";
 import { pageVersion } from "@/server/page-version";
 import { requireSetup } from "@/server/setup";
+import { getSettings } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
         <AutoSync scope="library" version={version} />
         <BackToLibrary className="self-start" />
         <h1 className="m-0 text-display">Favorites</h1>
-        <FavoritesGallery groups={await listFavorites()} />
+        <FavoritesGallery groups={await listFavorites()} grouped={(await getSettings()).groupPosts} />
       </main>
     );
   }

@@ -12,6 +12,7 @@ import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
+import { isPowerSaving, onPowerSaving } from "../../modules/system";
 import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
 import { phoneStore, wipeOfflineFiles } from "./storage";
@@ -51,6 +52,9 @@ interface Library {
   /** Keeps the offline copies; null until the phone is paired. */
   sync: SyncEngine | null;
   setSyncPaused: (paused: boolean) => void;
+  /** Whether offline saving waits while Android's Battery Saver is on. */
+  setPauseOnBatterySaver: (on: boolean) => void;
+  setGroupPosts: (on: boolean) => void;
   /** Deletes everything saved for offline use, and leaves the sync paused. */
   clearOffline: () => Promise<void>;
   /** Rejects with the PC's reason when it couldn't save the change. */
@@ -110,7 +114,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const listingRef = useRef<Listing | null>(null);
   const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
   const wasUnreachable = useRef(false);
+  const problemRef = useRef<Problem | null>(null);
+  problemRef.current = problem;
   const syncRef = useRef<SyncEngine | null>(null);
+  /** The phone's own choice, read where the sync engine is started and when Battery Saver changes. */
+  const batteryPause = useRef(DEFAULT_PREFS.pauseOnBatterySaver);
   const refreshedAt = useRef(0);
   /** The newest list still to be written, and the idle callback that will write it. */
   const unsaved = useRef<{ listing: Listing; idle: number | null } | null>(null);
@@ -173,7 +181,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!current) return Promise.resolve();
     // One at a time, but a request still waiting on an earlier pairing doesn't count.
     if (inFlight.current?.session === current) return inFlight.current.job;
-    setRefreshing(true);
+    // Said only where it is shown, on an empty library or a problem's notice. Otherwise every screen in the app drew
+    // itself twice for each background read, one that found nothing new included.
+    if (!listingRef.current || problemRef.current) setRefreshing(true);
     refreshedAt.current = Date.now();
     const job = (async () => {
       try {
@@ -231,6 +241,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         onRevoked: () => void forget("This phone was unpaired on the PC. Pair it again."),
       });
       engine.setPaused(paused);
+      engine.setBatterySaving(batteryPause.current && isPowerSaving());
       engine.setForeground(AppState.currentState !== "background");
       try {
         engine.load();
@@ -262,6 +273,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSession(savedSession);
       setListing(listingRef.current);
       setPrefs(savedPrefs);
+      batteryPause.current = savedPrefs.pauseOnBatterySaver;
       if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
       // Left over if the app was closed while unpairing.
       else {
@@ -284,11 +296,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (state === "background") flushListing();
       if (state === "active") {
         void refresh();
+        syncRef.current?.setBatterySaving(batteryPause.current && isPowerSaving());
         syncRef.current?.nudge();
       }
     });
     return () => subscription.remove();
   }, [refresh, flushListing]);
+
+  useEffect(() => onPowerSaving((saving) => syncRef.current?.setBatterySaving(saving && batteryPause.current)), []);
 
   const unreachable = problem?.kind === "unreachable";
   useEffect(() => {
@@ -351,6 +366,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
 
+  const setPauseOnBatterySaver = useCallback(
+    (pauseOnBatterySaver: boolean) => {
+      batteryPause.current = pauseOnBatterySaver;
+      syncRef.current?.setBatterySaving(pauseOnBatterySaver && isPowerSaving());
+      changePrefs((current) => ({ ...current, pauseOnBatterySaver }));
+    },
+    [changePrefs],
+  );
+  const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
+
   const clearOffline = useCallback(async () => {
     const current = sessionRef.current;
     const engine = syncRef.current;
@@ -409,6 +434,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       access,
       sync,
       setSyncPaused,
+      setPauseOnBatterySaver,
+      setGroupPosts,
       clearOffline,
       setFavorite,
       removeFiles,
@@ -442,6 +469,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       access,
       sync,
       setSyncPaused,
+      setPauseOnBatterySaver,
+      setGroupPosts,
       clearOffline,
       setFavorite,
       removeFiles,

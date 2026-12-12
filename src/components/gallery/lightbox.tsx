@@ -200,7 +200,8 @@ export function Lightbox({
   const panning = useRef(false);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
-  const [resumed, setResumed] = useState(false);
+  // Its line takes room under the stage, so it has to be there before the opening flight measures the stage.
+  const [resumed, setResumed] = useState(() => current !== undefined && resumeOf(current) !== undefined);
   const deletedId = useRef("");
   // The playback and slideshow effects outlive many renders; they read the latest props from here.
   const latest = useRef({ current, resumeOf, onResume, onIndexChange });
@@ -242,7 +243,8 @@ export function Lightbox({
     getOpenTarget: () => (latest.current.current ? (heroRef.current?.open(latest.current.current) ?? null) : null),
     getCloseTarget: async () => (latest.current.current ? ((await heroRef.current?.close(latest.current.current)) ?? null) : null),
     ready: size !== null,
-    getNaturalSize: () => dimensions[id],
+    // A video fills the stage however small the file is; only a picture stays at its own size.
+    getNaturalSize: () => (file?.kind === "video" ? null : dimensions[id]),
   });
 
   const frameWidth = useCallback(
@@ -284,7 +286,7 @@ export function Lightbox({
     setDetails(null);
     setConfirming(false);
     setStatus("");
-    setResumed(false);
+    setResumed(current !== undefined && resumeOf(current) !== undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- zoom is stable and only a new file resets
   }, [id]);
 
@@ -325,10 +327,9 @@ export function Lightbox({
     const start = () => {
       ready = true;
       const point = latest.current.resumeOf(shown);
-      if (point && resumePointFor(point.position, element.duration)) {
-        element.currentTime = point.position;
-        setResumed(true);
-      }
+      const resumable = point !== undefined && resumePointFor(point.position, element.duration) !== null;
+      if (resumable) element.currentTime = point.position;
+      setResumed(resumable);
       if (!element.paused) watched = true;
     };
     const touch = () => {

@@ -8,7 +8,7 @@ export interface IconProps {
   filled?: boolean;
 }
 
-function createIcon(path: string, defaultWidth = 1.75) {
+export function createIcon(path: string, defaultWidth = 1.75) {
   return function Icon({ color, size = 24, strokeWidth = defaultWidth, filled }: IconProps) {
     return (
       <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -43,6 +43,7 @@ export const SettingsIcon = createIcon(ICON_PATHS.sliders);
 export const InfoIcon = createIcon(ICON_PATHS.info);
 export const ExternalIcon = createIcon(ICON_PATHS.external);
 export const ExpandIcon = createIcon(ICON_PATHS.expand);
+export const ShrinkIcon = createIcon("M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3");
 
 // The PC's video controls draw these themselves (`src/components/gallery/video-controls.tsx`).
 export const VolumeIcon = createIcon("M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11");

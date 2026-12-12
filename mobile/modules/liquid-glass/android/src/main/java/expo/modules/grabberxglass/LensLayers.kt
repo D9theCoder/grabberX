@@ -23,7 +23,7 @@ internal class LensLayers {
   private val lensNode = RenderNode("GlassLens")
   private val blurNode = RenderNode("GlassFrost")
   private val painter = CanvasGlass()
-  private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) DesktopGlassShader() else null
+  private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) DesktopGlassShader else null
 
   // What the layers were last recorded for.
   private var applied: GlassLens? = null

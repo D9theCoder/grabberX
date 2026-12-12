@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { DATE_OPTIONS } from "@/lib/form-helpers";
 import { isActiveStatus } from "@/lib/run-copy";
+import { findSharedLink } from "@/lib/shared-link";
 import { SITES, siteDef } from "@/lib/sites";
 import type { AccountHint } from "@/lib/spec";
 import {
+  accountName,
   adoptDefaults,
   blockedReason,
   chooseDates,
@@ -14,9 +16,10 @@ import {
   DOWNLOADS_OFF,
   DOWNLOADS_OFF_HOW,
   hintLine,
+  hintTarget,
   newForm,
   queuedMessage,
-  readAccount,
+  takeLink,
   typeAccount,
 } from "../../core/download-form";
 import type { RunDefaults } from "../../core/download-form";
@@ -25,13 +28,15 @@ import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../../core/runs";
 import { DownloadOptions } from "../../download/options";
 import { RunRow } from "../../runs/run-parts";
 import { useLibrary } from "../../state/library-context";
+import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton } from "../../ui/controls";
 import { GlassRow } from "../../ui/glass";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
-import { CloseIcon, MoreIcon, SearchIcon } from "../../ui/icons";
+import { MoreIcon, SearchIcon } from "../../ui/icons";
+import { EraseIcon } from "../../ui/menu-icons";
 import { useHeadingCase } from "../../ui/look";
 import { Menu } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
@@ -58,6 +63,9 @@ export default function DownloadScreen() {
   const [remoteHint, setRemoteHint] = useState<{ key: string; hint: AccountHint } | null>(null);
   /** How the last press of Preview or Download went, until the form changes. */
   const [said, setSaid] = useState(false);
+  /** What was shared had no link in it; said until the form changes. */
+  const [unread, setUnread] = useState(false);
+  const shared = useShare();
 
   const settings = usePc("settings", fetchSettings, (data) => (data ? null : IDLE_POLL_MS));
   const downloads = usePc("downloads", fetchDownloads, (data) =>
@@ -74,19 +82,28 @@ export default function DownloadScreen() {
     setForm((current) => adoptDefaults(current, previous, known));
   }, [settings.data]);
 
-  const { account } = readAccount(form);
+  // A share starts a fresh form; nothing is downloaded until Download is pressed.
+  useEffect(() => {
+    if (shared === null) return;
+    shareTaken();
+    const link = findSharedLink(shared);
+    setSaid(false);
+    setUnread(link === null);
+    if (link) setForm(takeLink(newForm(defaults), link));
+  }, [shared]);
+
   const site = siteDef(form.spec.site);
-  const folder = form.folder.trim();
-  const hintKey = `${form.spec.site}|${account}|${folder}`;
-  const hint = account && remoteHint?.key === hintKey ? remoteHint.hint : null;
+  const target = hintTarget(form);
+  const hintKey = target ? `${target.site}|${target.account}|${target.folder ?? ""}` : "";
+  const hint = target && remoteHint?.key === hintKey ? remoteHint.hint : null;
   const runsChanged = downloads.data?.runs.map((run) => `${run.id}${run.status}`).join();
 
   useEffect(() => {
-    if (!account || !session) return;
+    if (!target || !session) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       // The hint is a convenience; the PC checks the run again when it starts.
-      void fetchHint(session, { site: form.spec.site, account, folder: folder || undefined }).then(
+      void fetchHint(session, target).then(
         (value) => !cancelled && setRemoteHint({ key: hintKey, hint: value }),
         () => {},
       );
@@ -95,8 +112,8 @@ export default function DownloadScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-    // A run starting or ending changes what the PC says about its account.
-  }, [session, form.spec.site, account, folder, hintKey, runsChanged]);
+    // The key says what `target` holds. A run starting or ending changes what the PC says about its account.
+  }, [session, hintKey, runsChanged]);
 
   const derived = deriveForm(form, hint, defaults);
   const canDownload = downloads.data?.canDownload ?? access.canDownload;
@@ -107,12 +124,14 @@ export default function DownloadScreen() {
   const off = reason !== null || loadError !== null || pc.busy !== null;
   const found = hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
   const recent = recentRuns(downloads.data?.runs ?? []);
-  const notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
+  let notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
+  if (unread) notice = { text: "Nothing in what was shared looks like a link.", danger: true };
   // What the form's own lines don't say while Options is closed.
   const folderProblem = derived.folderError ? `Folder name: ${derived.folderError}` : null;
 
   const change = (next: (current: typeof form) => typeof form) => {
     setSaid(false);
+    setUnread(false);
     setForm(next);
   };
 
@@ -132,7 +151,7 @@ export default function DownloadScreen() {
       keyboard
       header={
         <Header>
-          <TextButton accessibilityLabel="Download options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+          <TextButton menu accessibilityLabel="Download options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
       floating={<ProblemNotice message={notice} />}
@@ -244,18 +263,22 @@ export default function DownloadScreen() {
               <DownloadOptions form={form} derived={derived} defaults={defaults} onChange={change} />
             </Group>
 
-            {form.spec.site === "x" && form.postId ? (
+            {form.link ? (
               <Group>
-                <SwitchRow
-                  label="Only this post"
-                  hint={
-                    form.onlyPost
-                      ? `Downloads post ${form.postId} only, into ${derived.folderName}/.`
-                      : `Downloads every post from @${derived.account || "this account"}.`
-                  }
-                  value={form.onlyPost}
-                  onChange={(onlyPost) => change((current) => ({ ...current, onlyPost }))}
-                />
+                {form.link.account ? (
+                  <SwitchRow
+                    label="Only this post"
+                    hint={
+                      form.onlyPost
+                        ? `Downloads this post only, into ${derived.folderName}/.`
+                        : `Downloads every post from ${accountName(form.link)}.`
+                    }
+                    value={form.onlyPost}
+                    onChange={(onlyPost) => change((current) => ({ ...current, onlyPost }))}
+                  />
+                ) : (
+                  <Row label="One post" hint={`Downloads this post only, into ${derived.folderName}/.`} />
+                )}
               </Group>
             ) : null}
 
@@ -315,7 +338,7 @@ export default function DownloadScreen() {
         <SheetHeading>Form</SheetHeading>
         <SheetRow
           label="Clear the form"
-          icon={CloseIcon}
+          icon={EraseIcon}
           onPress={() => {
             setMenu(false);
             change((current) => newForm(defaults, current.spec.site));

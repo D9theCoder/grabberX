@@ -13,6 +13,7 @@ const SETTINGS: Settings = {
   schedule: { enabled: false, frequency: { kind: "daily", time: "03:00" } },
   pausedAccounts: [],
   closeToTray: true,
+  groupPosts: true,
 };
 
 const ENTRY: LibraryEntry = { folder: "username", layout: "byType" };
@@ -527,5 +528,30 @@ describe("buildUpdateSpec", () => {
     expect(result.error).toBe(
       "grabberX doesn't know which site john.doe came from. Download it once from the Download page first.",
     );
+  });
+});
+
+describe("runs of one post's link", () => {
+  const post = (id: string, folder: string) =>
+    run(id, spec({ site: "url", account: "https://www.instagram.com/p/abc/", folder }));
+
+  it("are never what an update repeats", () => {
+    const profile = run("2026-11-01T09-00-00_username", spec({ site: "instagram" }));
+    const runs = [post("2026-11-02T09-00-00_username", "username"), profile];
+
+    const plan = expectOk(buildUpdateSpec("username", ENTRY, runs, SETTINGS));
+
+    expect(plan.spec).toMatchObject({ site: "instagram", account: "username" });
+    expect(enrichLibraryEntry(ENTRY, runs)).toMatchObject({ site: "instagram", upToDate: false });
+  });
+
+  it("leave a folder of posts with nothing to update, read as the site they came from", () => {
+    const entry: LibraryEntry = { folder: "instagram_posts", layout: "byType" };
+    const runs = [post("2026-11-02T09-00-00_instagram_posts", "instagram_posts")];
+
+    const result = buildUpdateSpec("instagram_posts", entry, runs, SETTINGS);
+
+    expect(result).toEqual({ ok: false, error: "Only single posts are saved in instagram_posts, so there is nothing to update." });
+    expect(enrichLibraryEntry(entry, runs).site).toBe("instagram");
   });
 });

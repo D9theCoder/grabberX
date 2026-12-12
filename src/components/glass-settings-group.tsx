@@ -82,7 +82,7 @@ export function GlassSettingsGroup() {
         <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
       </Row>
       {SWITCHES.map(({ key, label, hint }) => (
-        <Switch key={key} className="min-h-11.5 px-3.5 py-2" label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
+        <Switch key={key} className="min-h-11.5 px-3.5 py-2.5" label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
       ))}
       <Row label="Standard glass">
         <Button disabled={!changed} onClick={() => change(STANDARD_GLASS)}>

@@ -56,6 +56,8 @@ export interface Settings {
   pausedAccounts: string[];
   /** Desktop app: closing the window hides it in the tray, so scheduled runs and updates keep working. */
   closeToTray: boolean;
+  /** Library: a post with several files is one tile. */
+  groupPosts: boolean;
 }
 
 export type RunStatus =

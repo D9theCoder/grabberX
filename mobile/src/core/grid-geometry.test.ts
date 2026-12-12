@@ -114,7 +114,12 @@ describe("where a pinch leaves the list", () => {
 
   it("holds the first picture in sight when files arrive above it", () => {
     const before = shapeOf(library, 3, WIDTH);
-    const grown = shapeOf([...sections(9).map((section) => ({ ...section, id: "new", tiles: section.tiles.map((tile, i) => ({ ...tile, post: { ...tile.post, key: `new-${i}` } })) })), ...library], 3, WIDTH);
+    const arrived = sections(9).map((section) => ({
+      ...section,
+      id: "new",
+      tiles: section.tiles.map((tile, i) => ({ ...tile, post: { ...tile.post, key: `new-${i}`, items: [{ ...tile.post.items[0]!, path: `new-${i}.jpg` }] } })),
+    }));
+    const grown = shapeOf([...arrived, ...library], 3, WIDTH);
     const offset = frame.header + spotOf(before, 40)!.top + 10;
     const held = heldOffset(before, grown, offset, frame);
     expect(held - offset).toBeCloseTo(MONTH_HEIGHT + 3 * (before.size + GAP));

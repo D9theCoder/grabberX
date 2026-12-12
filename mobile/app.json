@@ -12,7 +12,8 @@
         "foregroundImage": "./assets/icon-foreground.png",
         "backgroundColor": "#161616"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [{ "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] }]
     },
     "plugins": [
       "expo-router",
