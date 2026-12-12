@@ -558,6 +558,8 @@ usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` 
 nor Drive files are deleted automatically. Drive-only files appear directly in the Library and account gallery with a
 quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache on demand, and show a
 loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or signed out.
+The phone's Settings has the same **Google Drive** group (switch, two-line status, **Accounts to sync**, **Sync now**,
+cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out stay on the PC.
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
 off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is

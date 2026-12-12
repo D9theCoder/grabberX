@@ -16,28 +16,12 @@ import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { Switch } from "@/components/ui/switch";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveStatus } from "@/lib/drive";
+import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@/lib/drive";
 import type { DriveAccountStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@/lib/drive";
 import { formatBytes } from "@/lib/format";
 
 const STATUS_POLL_MS = 3000;
 const SWITCH_ROW = "min-h-11.5 px-3.5 py-2";
-
-function accountSummary(account: DriveAccountStatus | undefined, selected: boolean): string {
-  if (!account) return selected ? "Waiting to sync" : "";
-  if (account.state === "syncing") return "Syncing…";
-  if (account.state === "paused") return "Paused";
-  if (account.state === "offline") return "Offline";
-  if (account.state === "rate_limited") return "Rate limited";
-  if (account.state === "expired") return "Sign-in expired";
-  if (account.state === "error") return account.error ?? "Error";
-  const parts: string[] = [];
-  if (account.uploadedFiles > 0) parts.push(`${account.uploadedFiles.toLocaleString()} on Drive`);
-  if (account.remoteOnlyFiles > 0) parts.push(`${account.remoteOnlyFiles.toLocaleString()} Drive-only`);
-  if (account.pendingUploads > 0) parts.push(`${account.pendingUploads.toLocaleString()} waiting`);
-  if (parts.length === 0) return selected ? "Ready" : "";
-  return parts.join(" · ");
-}
 
 /** Settings -> Drive: experimental Google Drive sync and on-demand cache. */
 export function DriveSettingsForm({
@@ -344,7 +328,8 @@ export function DriveSettingsForm({
               <ol className="mt-2 mb-0 flex flex-col gap-1.5 pl-5 leading-relaxed">
                 <li>Open Google Cloud Console and create (or select) a project.</li>
                 <li>Enable the Google Drive API under APIs &amp; Services → Library.</li>
-                <li>Configure OAuth consent screen as External, add yourself under Test users, and save.</li>
+                <li>Set up the OAuth consent screen with the user type External.</li>
+                <li>On its Audience page, press Publish app. While the app stays in Testing, Google signs you out after 7 days.</li>
                 <li>Go to Credentials → Create Credentials → OAuth client ID → Application type: Desktop app.</li>
                 <li>Copy the Client ID and Client secret into the fields above, then press Sign in with Google.</li>
               </ol>
@@ -362,7 +347,7 @@ export function DriveSettingsForm({
                 <ul className="m-0 flex max-h-60 list-none flex-col divide-y divide-line overflow-y-auto rounded-md bg-surface p-0">
                   {accountList.map((folder) => {
                     const checked = selectedSet.has(folder.toLowerCase());
-                    const info = accountSummary(statusByAccount.get(folder.toLowerCase()), checked);
+                    const info = describeDriveAccount(statusByAccount.get(folder.toLowerCase()), checked);
                     return (
                       <li key={folder}>
                         <label className="flex min-h-9.5 cursor-pointer items-center justify-between gap-3 px-3 py-1.5">

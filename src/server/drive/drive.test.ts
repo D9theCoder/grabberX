@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -65,6 +65,10 @@ class FakeDriveServer {
   mediaDownloadCount = 0;
   lastPkceChallenge: string | null = null;
   forceMode: "normal" | "rate_limit" | "expired" = "normal";
+  rejectNames = new Set<string>();
+  storageFull = false;
+  /** Answers 503 once to the chunk that starts at this byte, keeping what came before it. */
+  failChunkAt: number | null = null;
   validToken = "access-token-1";
 
   constructor() {
@@ -179,6 +183,15 @@ class FakeDriveServer {
     // 3. Resumable upload initiation
     if (url.pathname === "/upload/drive/v3/files" && method === "POST" && url.searchParams.get("uploadType") === "resumable") {
       const metadata = JSON.parse((await this.readBody(req)).toString("utf8")) as FakeUploadSession["metadata"];
+      if (this.storageFull) {
+        const errors = [{ reason: "storageQuotaExceeded" }];
+        this.json(res, 403, { error: { code: 403, message: "The user's Drive storage quota has been exceeded.", errors } });
+        return;
+      }
+      if (this.rejectNames.has(metadata.name ?? "")) {
+        this.json(res, 400, { error: { code: 400, message: "Bad Request" } });
+        return;
+      }
       const sessionId = `up-${this.nextId++}`;
       this.sessions.set(sessionId, { id: sessionId, metadata, chunks: [] });
       res.writeHead(200, { location: `${this.baseUrl}/upload/session/${sessionId}` });
@@ -195,9 +208,20 @@ class FakeDriveServer {
         return;
       }
       const chunk = await this.readBody(req);
-      session.chunks.push(chunk);
       const range = req.headers["content-range"] ?? "";
+      if (range.startsWith("bytes */")) {
+        const kept = session.chunks.reduce((sum, part) => sum + part.length, 0);
+        res.writeHead(308, kept > 0 ? { range: `bytes=0-${kept - 1}` } : {});
+        res.end();
+        return;
+      }
       const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range);
+      if (match && Number(match[1]) === this.failChunkAt) {
+        this.failChunkAt = null;
+        this.json(res, 503, { error: { code: 503, message: "Backend Error" } });
+        return;
+      }
+      session.chunks.push(chunk);
       const end = match ? Number(match[2]) : chunk.length - 1;
       const total = match ? Number(match[3]) : chunk.length;
       if (end + 1 < total) {
@@ -405,6 +429,9 @@ beforeEach(async () => {
   fakeDrive.uploadCount = 0;
   fakeDrive.mediaDownloadCount = 0;
   fakeDrive.forceMode = "normal";
+  fakeDrive.rejectNames.clear();
+  fakeDrive.storageFull = false;
+  fakeDrive.failChunkAt = null;
   fakeDrive.validToken = "access-token-1";
   fakeDrive.lastPkceChallenge = null;
 
@@ -642,6 +669,90 @@ describe("Google Drive sync (experimental)", () => {
     await clearDriveCache();
     expect(await getDriveCacheBytes()).toBe(0);
     expect(fakeDrive.deleteCount).toBe(0);
+  });
+
+  const uploadsStarted = () => fakeDrive.requests.filter((r) => r.method === "POST" && r.url.includes("uploadType=resumable")).length;
+
+  async function addFile(account: string, folder: string, name: string, data: Buffer): Promise<void> {
+    await mkdir(join(mediaRoot, account, folder), { recursive: true });
+    await writeFile(join(mediaRoot, account, folder, name), data);
+  }
+
+  async function restartWith(accounts: string[]): Promise<void> {
+    await stopDriveEngine();
+    clearGlobalDriveSingletons();
+    await saveDriveSettings({ enabled: true, accounts });
+  }
+
+  it("keeps going when one file is refused, and says how many failed", async () => {
+    await addFile("acct_a", "Image", "100_1.png", samplePng);
+    await addFile("acct_b", "Image", "200_1.png", samplePng);
+    await addFile("acct_a", "Image", "101_1.png", samplePng);
+    fakeDrive.rejectNames.add("101_1.png");
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_a", "acct_b"] });
+
+    const partial = await getDriveEngine().syncNow();
+    expect(partial.state).toBe("error");
+    expect(partial.error).toContain("1 file couldn't be uploaded");
+    expect(partial.accounts.find((a) => a.account === "acct_a")).toMatchObject({ state: "error", pendingUploads: 1 });
+    expect(fakeDrive.uploadCount).toBe(2);
+
+    fakeDrive.rejectNames.clear();
+    const complete = await getDriveEngine().syncNow();
+    expect(complete.state).toBe("idle");
+    expect(complete.error).toBeNull();
+    expect(fakeDrive.uploadCount).toBe(3);
+  });
+
+  it("stops at the first refusal when Drive is full", async () => {
+    await addFile("acct_a", "Image", "100_1.png", samplePng);
+    await addFile("acct_a", "Image", "101_1.png", samplePng);
+    fakeDrive.storageFull = true;
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
+
+    const status = await getDriveEngine().syncNow();
+    expect(status.state).toBe("error");
+    expect(status.error).toContain("Google Drive is full");
+    expect(status.retryAt).not.toBeNull();
+    expect(uploadsStarted()).toBe(1);
+  });
+
+  it("continues an interrupted upload after a restart instead of starting again", async () => {
+    const video = randomBytes(9 * 1024 * 1024);
+    await addFile("acct_a", "Video", "300_1.mp4", video);
+    fakeDrive.failChunkAt = 4 * 1024 * 1024;
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
+    expect((await getDriveEngine().syncNow()).state).toBe("error");
+
+    await restartWith(["acct_a"]);
+    fakeDrive.requests = [];
+    expect((await getDriveEngine().syncNow()).state).toBe("idle");
+
+    expect(uploadsStarted()).toBe(0);
+    expect(fakeDrive.requests.filter((r) => r.method === "PUT")).toHaveLength(3);
+    const uploaded = [...fakeDrive.nodes.values()].find((n) => n.name === "300_1.mp4");
+    expect(uploaded?.data.equals(video)).toBe(true);
+    expect(JSON.parse(await readFile(join(homeDir, "drive-uploads.json"), "utf8"))).toEqual({});
+  });
+
+  it("starts an upload over when Google no longer has its session", async () => {
+    const video = randomBytes(5 * 1024 * 1024);
+    await addFile("acct_a", "Video", "400_1.mp4", video);
+    fakeDrive.failChunkAt = 4 * 1024 * 1024;
+    await signInViaLoopback();
+    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
+    await getDriveEngine().syncNow();
+
+    fakeDrive.sessions.clear();
+    fakeDrive.requests = [];
+    expect((await getDriveEngine().syncNow()).state).toBe("idle");
+
+    expect(uploadsStarted()).toBe(1);
+    const uploaded = [...fakeDrive.nodes.values()].find((n) => n.name === "400_1.mp4");
+    expect(uploaded?.data.equals(video)).toBe(true);
   });
 
   it("handles rate limits, expired sign-in, and offline state cleanly", async () => {

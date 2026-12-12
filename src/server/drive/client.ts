@@ -13,7 +13,7 @@ const FOLDER_MIME = "application/vnd.google-apps.folder";
 /** Resumable upload chunk size (must be a multiple of 256 KB per Google Drive spec). */
 const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
-export type DriveApiErrorKind = "auth" | "rate_limit" | "offline" | "not_found" | "other";
+export type DriveApiErrorKind = "auth" | "rate_limit" | "offline" | "not_found" | "storage_full" | "other";
 
 export class DriveApiError extends Error {
   constructor(
@@ -68,6 +68,9 @@ async function classifyFailure(response: Response): Promise<DriveApiError> {
   }
   if (response.status === 404) {
     return new DriveApiError("not_found", message || "File not found on Google Drive.", 404);
+  }
+  if (response.status === 403 && reason === "storageQuotaExceeded") {
+    return new DriveApiError("storage_full", "Google Drive is full.", 403);
   }
   if (
     response.status === 429 ||
@@ -208,20 +211,46 @@ export interface UploadDriveFileOptions {
   size: number;
   mtimeMs: number;
   appProperties: Record<string, string>;
+  /** A resumable session saved from an earlier, interrupted attempt at this same file. */
+  sessionUri?: string;
+  /** Told when a session worth resuming opens, and with `null` when Google has dropped one. */
+  onSession?: (uri: string | null) => Promise<void>;
   onProgress?: (uploadedBytes: number, totalBytes: number) => void;
   signal?: AbortSignal;
 }
 
-/**
- * Uploads one media file to Google Drive via resumable upload, streaming chunks from disk.
- * Hard-refuses `archive.sqlite3` and any non-media file. Never modifies or deletes local or Drive files.
- */
-export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<DriveRemoteItem> {
-  const fileBase = basename(options.filePath);
-  if (!isDriveSyncableFile(options.name) || !isDriveSyncableFile(fileBase)) {
-    throw new Error(`Refusing to upload non-media file "${options.name}" to Google Drive.`);
-  }
+/** The offset a 308 answer asks to continue from. No `Range` header means Google holds nothing yet. */
+function receivedBytes(response: Response): number {
+  const match = /^bytes=0-(\d+)$/.exec(response.headers.get("range") ?? "");
+  return match ? Number(match[1]) + 1 : 0;
+}
 
+/** Google wants a new session after a 4xx, but not after one that only says to wait, sign in or free up space. */
+function sessionIsGone(failure: DriveApiError): boolean {
+  if (failure.kind === "rate_limit" || failure.kind === "storage_full" || failure.kind === "auth") return false;
+  return failure.status >= 400 && failure.status < 500;
+}
+
+/** Asks a saved session how far it got. Null when Google no longer has it. */
+async function queryUploadSession(
+  uri: string,
+  size: number,
+  signal?: AbortSignal,
+): Promise<{ item: DriveRemoteItem } | { offset: number } | null> {
+  const res = await driveFetch(uri, {
+    method: "PUT",
+    headers: { "content-range": `bytes */${size}`, "content-length": "0" },
+    body: new Uint8Array(0),
+    signal,
+  });
+  if (res.status === 308) return { offset: receivedBytes(res) };
+  if (res.ok) return { item: (await res.json()) as DriveRemoteItem };
+  const failure = await classifyFailure(res);
+  if (sessionIsGone(failure)) return null;
+  throw failure;
+}
+
+async function openUploadSession(options: UploadDriveFileOptions): Promise<string> {
   const initUrl = `${driveApiBase()}/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,modifiedTime,thumbnailLink,appProperties,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)`;
   const initRes = await driveFetch(initUrl, {
     method: "POST",
@@ -241,6 +270,26 @@ export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<
   if (!initRes.ok) throw await classifyFailure(initRes);
   const uploadUri = initRes.headers.get("location");
   if (!uploadUri) throw new DriveApiError("other", "Google Drive did not return an upload session URL.");
+  // A file that fits in one chunk has nothing to resume.
+  if (options.size > UPLOAD_CHUNK_BYTES) await options.onSession?.(uploadUri);
+  return uploadUri;
+}
+
+/**
+ * Uploads one media file to Google Drive via resumable upload, streaming chunks from disk and continuing an
+ * earlier session where Google left off.
+ * Hard-refuses `archive.sqlite3` and any non-media file. Never modifies or deletes local or Drive files.
+ */
+export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<DriveRemoteItem> {
+  const fileBase = basename(options.filePath);
+  if (!isDriveSyncableFile(options.name) || !isDriveSyncableFile(fileBase)) {
+    throw new Error(`Refusing to upload non-media file "${options.name}" to Google Drive.`);
+  }
+
+  const resumed = options.sessionUri ? await queryUploadSession(options.sessionUri, options.size, options.signal) : null;
+  if (resumed && "item" in resumed) return resumed.item;
+  if (options.sessionUri && !resumed) await options.onSession?.(null);
+  const uploadUri = resumed && options.sessionUri ? options.sessionUri : await openUploadSession(options);
 
   const handle = await open(options.filePath, "r");
   try {
@@ -255,7 +304,9 @@ export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<
       return (await emptyRes.json()) as DriveRemoteItem;
     }
 
-    let offset = 0;
+    let offset = resumed?.offset ?? 0;
+    let stalled = 0;
+    if (offset > 0) options.onProgress?.(offset, options.size);
     const buffer = Buffer.allocUnsafe(Math.min(UPLOAD_CHUNK_BYTES, options.size));
     while (offset < options.size) {
       const toRead = Math.min(buffer.length, options.size - offset);
@@ -273,11 +324,21 @@ export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<
         body: chunk,
         signal: options.signal,
       });
-      offset += bytesRead;
-      options.onProgress?.(offset, options.size);
-      if (putRes.status === 308) continue;
-      if (putRes.ok) return (await putRes.json()) as DriveRemoteItem;
-      throw await classifyFailure(putRes);
+      if (putRes.status === 308) {
+        const received = receivedBytes(putRes);
+        stalled = received > offset ? 0 : stalled + 1;
+        if (stalled >= 3) throw new DriveApiError("other", "Google Drive stopped accepting this file.");
+        offset = received;
+        options.onProgress?.(offset, options.size);
+        continue;
+      }
+      if (putRes.ok) {
+        options.onProgress?.(options.size, options.size);
+        return (await putRes.json()) as DriveRemoteItem;
+      }
+      const failure = await classifyFailure(putRes);
+      if (sessionIsGone(failure)) await options.onSession?.(null);
+      throw failure;
     }
     throw new DriveApiError("other", "Upload ended before Google Drive confirmed the file.");
   } finally {

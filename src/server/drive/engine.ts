@@ -24,6 +24,7 @@ import {
   verifyDriveFolder,
 } from "@/server/drive/client";
 import { getDriveSettings, saveDriveRootFolderId } from "@/server/drive/settings";
+import { findUploadSession, forgetUploadSession, saveUploadSession } from "@/server/drive/upload-sessions";
 import { mimeTypeOf, parseRelativePath } from "@/server/media";
 import { knownMeta } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
@@ -35,6 +36,20 @@ const PERIODIC_SYNC_MS = 5 * 60 * 1000;
 const BASE_BACKOFF_MS = 15_000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const PAUSE_RECHECK_MS = 4_000;
+const STORAGE_FULL_RECHECK_MS = 60 * 60 * 1000;
+/** A run of failures this long means Drive itself is in trouble, not one file. */
+const MAX_FAILURES_IN_A_ROW = 5;
+
+/** Errors that would fail every file the same way, so the pass stops instead of trying the rest. */
+function stopsThePass(error: unknown): boolean {
+  if (error instanceof DriveAuthError) return true;
+  if (!(error instanceof DriveApiError)) return false;
+  return error.kind === "auth" || error.kind === "rate_limit" || error.kind === "offline" || error.kind === "storage_full";
+}
+
+function countFiles(count: number): string {
+  return count === 1 ? "1 file" : `${count.toLocaleString()} files`;
+}
 
 interface LocalMediaFile {
   path: string;
@@ -160,6 +175,7 @@ export class DriveSyncEngine {
   private retryAt: number | null = null;
   private error: string | null = null;
   private accountStatuses = new Map<string, DriveAccountStatus>();
+  private failedUploads = new Set<string>();
   private readonly onFolderChanged = () => {
     void this.nudge();
   };
@@ -352,6 +368,8 @@ export class DriveSyncEngine {
       }
 
       // 3. For each selected account, compare local media against remote catalog and upload missing files.
+      let failedFiles = 0;
+      let failuresInARow = 0;
       for (const account of settings.accounts) {
         if (signal.aborted) return;
         const key = account.toLowerCase();
@@ -444,7 +462,12 @@ export class DriveSyncEngine {
           return meta;
         };
 
+        const uploadId = (file: LocalMediaFile) => `${key}/${file.path}|${file.size}|${Math.floor(file.mtimeMs)}`;
+        // Files that failed last time go last, so a bad one can't hold up the rest.
+        toUpload.sort((a, b) => Number(this.failedUploads.has(uploadId(a))) - Number(this.failedUploads.has(uploadId(b))));
+
         let uploadedThisPass = 0;
+        let failedHere = 0;
         for (const file of toUpload) {
           if (signal.aborted) return;
           if (hasActiveDownload()) {
@@ -453,74 +476,95 @@ export class DriveSyncEngine {
             this.schedule(PAUSE_RECHECK_MS);
             return;
           }
-          const relDir = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
-          const parentId = await ensureSubfolder(relDir);
-          const meta = await getFolderMeta(relDir);
-          const dims = meta.dimensions[file.name];
-          const duration = meta.durations[file.name];
+          try {
+            const relDir = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
+            const parentId = await ensureSubfolder(relDir);
+            const meta = await getFolderMeta(relDir);
+            const dims = meta.dimensions[file.name];
+            const duration = meta.durations[file.name];
 
-          this.working = {
-            account,
-            path: file.path,
-            name: file.name,
-            done: uploadedThisPass,
-            total: toUpload.length,
-            percent: 0,
-          };
+            this.working = {
+              account,
+              path: file.path,
+              name: file.name,
+              done: uploadedThisPass,
+              total: toUpload.length,
+              percent: 0,
+            };
 
-          const appProperties: Record<string, string> = {
-            gatherAccount: account,
-            gatherPath: file.path,
-            gatherSize: String(file.size),
-            gatherMtime: String(Math.floor(file.mtimeMs)),
-            ...(dims ? { gatherWidth: String(dims[0]), gatherHeight: String(dims[1]) } : {}),
-            ...(duration !== undefined ? { gatherDuration: String(duration) } : {}),
-          };
+            const appProperties: Record<string, string> = {
+              gatherAccount: account,
+              gatherPath: file.path,
+              gatherSize: String(file.size),
+              gatherMtime: String(Math.floor(file.mtimeMs)),
+              ...(dims ? { gatherWidth: String(dims[0]), gatherHeight: String(dims[1]) } : {}),
+              ...(duration !== undefined ? { gatherDuration: String(duration) } : {}),
+            };
 
-          const remote = await uploadDriveFile({
-            parentId,
-            name: file.name,
-            mimeType: mimeTypeOf(file.name) ?? "application/octet-stream",
-            filePath: file.full,
-            size: file.size,
-            mtimeMs: file.mtimeMs,
-            appProperties,
-            onProgress: (sent, total) => {
-              if (this.working) {
-                this.working = { ...this.working, percent: total > 0 ? sent / total : 1 };
-              }
-            },
-            signal,
-          });
+            const sessionKey = `${key}/${file.path}`;
+            const target = { size: file.size, mtimeMs: Math.floor(file.mtimeMs), parentId };
+            const remote = await uploadDriveFile({
+              parentId,
+              name: file.name,
+              mimeType: mimeTypeOf(file.name) ?? "application/octet-stream",
+              filePath: file.full,
+              size: file.size,
+              mtimeMs: file.mtimeMs,
+              appProperties,
+              sessionUri: await findUploadSession(sessionKey, target),
+              onSession: (uri) => (uri ? saveUploadSession(sessionKey, uri, target) : forgetUploadSession(sessionKey)),
+              onProgress: (sent, total) => {
+                if (this.working) {
+                  this.working = { ...this.working, percent: total > 0 ? sent / total : 1 };
+                }
+              },
+              signal,
+            });
 
-          const entry: DriveFileEntry = {
-            fileId: remote.id,
-            account,
-            path: file.path,
-            name: file.name,
-            size: file.size,
-            mtimeMs: file.mtimeMs,
-            kind: file.kind,
-            ...(dims ? { width: dims[0], height: dims[1] } : {}),
-            ...(duration !== undefined ? { duration } : {}),
-            ...(remote.thumbnailLink ? { thumbnailLink: remote.thumbnailLink } : {}),
-            syncedAt: Date.now(),
-          };
-          await recordDriveUploadedFile(entry);
-          uploadedThisPass += 1;
-          acctStatus.uploadedFiles += 1;
-          acctStatus.pendingUploads = Math.max(0, toUpload.length - uploadedThisPass);
+            const entry: DriveFileEntry = {
+              fileId: remote.id,
+              account,
+              path: file.path,
+              name: file.name,
+              size: file.size,
+              mtimeMs: file.mtimeMs,
+              kind: file.kind,
+              ...(dims ? { width: dims[0], height: dims[1] } : {}),
+              ...(duration !== undefined ? { duration } : {}),
+              ...(remote.thumbnailLink ? { thumbnailLink: remote.thumbnailLink } : {}),
+              syncedAt: Date.now(),
+            };
+            await recordDriveUploadedFile(entry);
+            await forgetUploadSession(sessionKey);
+            this.failedUploads.delete(uploadId(file));
+            failuresInARow = 0;
+            uploadedThisPass += 1;
+            acctStatus.uploadedFiles += 1;
+            acctStatus.pendingUploads = Math.max(0, toUpload.length - uploadedThisPass);
+          } catch (caught) {
+            if (signal.aborted) return;
+            if (stopsThePass(caught)) throw caught;
+            // Deleted or moved since the scan, so there is nothing left to upload.
+            if ((caught as NodeJS.ErrnoException).code === "ENOENT") continue;
+            console.warn(`grabberX: ${account}/${file.path} couldn't be uploaded to Google Drive.`, caught);
+            this.failedUploads.add(uploadId(file));
+            failedHere += 1;
+            failuresInARow += 1;
+            if (failuresInARow >= MAX_FAILURES_IN_A_ROW) throw caught;
+          }
         }
 
-        acctStatus.state = "synced";
-        acctStatus.pendingUploads = 0;
-        acctStatus.lastSyncedAt = Date.now();
-        acctStatus.error = undefined;
+        acctStatus.state = failedHere > 0 ? "error" : "synced";
+        acctStatus.pendingUploads = failedHere;
+        if (failedHere === 0) acctStatus.lastSyncedAt = Date.now();
+        acctStatus.error = failedHere > 0 ? `${countFiles(failedHere)} couldn't be uploaded` : undefined;
+        failedFiles += failedHere;
       }
 
       this.backoffMs = BASE_BACKOFF_MS;
       this.lastSyncedAt = Date.now();
-      this.state = "idle";
+      this.state = failedFiles > 0 ? "error" : "idle";
+      this.error = failedFiles > 0 ? `${countFiles(failedFiles)} couldn't be uploaded. grabberX tries again later.` : null;
       this.schedule(PERIODIC_SYNC_MS);
     } catch (caught) {
       if (signal.aborted) return;
@@ -545,6 +589,18 @@ export class DriveSyncEngine {
           this.schedule(delay);
           return;
         }
+        if (caught.kind === "storage_full") {
+          this.state = "error";
+          this.error = "Google Drive is full. Free up space, then press Sync now.";
+          this.retryAt = Date.now() + STORAGE_FULL_RECHECK_MS;
+          for (const acct of this.accountStatuses.values()) {
+            if (acct.state !== "syncing") continue;
+            acct.state = "error";
+            acct.error = "Drive is full";
+          }
+          this.schedule(STORAGE_FULL_RECHECK_MS);
+          return;
+        }
         if (caught.kind === "offline") {
           const delay = this.backoffMs;
           this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
@@ -562,6 +618,9 @@ export class DriveSyncEngine {
         const delay = this.backoffMs;
         this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
         this.retryAt = Date.now() + delay;
+        for (const acct of this.accountStatuses.values()) {
+          if (acct.state === "syncing") acct.state = "error";
+        }
         this.schedule(delay);
         return;
       }
