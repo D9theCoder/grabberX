@@ -11,6 +11,10 @@ const CORNERS = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'] as const
  * each corner's own two radii, which the canvas fits to the box as CSS does.
  */
 function radiusOf(style: CSSStyleDeclaration, w: number, h: number): Radius {
+  // Four corners alike, each a circle's: the shorthand says so in one read (it is one length then).
+  // Anything else, and a browser that gives no shorthand, is read corner by corner as before.
+  const all = style.borderRadius
+  if (all && !all.includes('%') && !all.includes(' ') && !all.includes('/')) return Math.min(parseFloat(all) || 0, w / 2, h / 2)
   const first = style.borderTopLeftRadius
   if (!first.includes('%') && !first.includes(' ') && first === style.borderTopRightRadius && first === style.borderBottomRightRadius && first === style.borderBottomLeftRadius)
     return Math.min(parseFloat(first) || 0, w / 2, h / 2)
@@ -760,65 +764,6 @@ function localeOf(lang: string) {
   return is
 }
 
-let frameStyles: WeakMap<Element, CSSStyleDeclaration> | null = null
-let frameRects: WeakMap<Element, DOMRect> | null = null
-let frameDepth = 0
-
-/** Begins a per-frame cache shared across all `drawDom` walks in the same animation frame. */
-export function beginSnapshotFrame() {
-  if (frameDepth++ === 0) {
-    frameStyles = new WeakMap()
-    frameRects = new WeakMap()
-  }
-}
-
-/** Ends the per-frame cache started by `beginSnapshotFrame`. */
-export function endSnapshotFrame() {
-  if (--frameDepth <= 0) {
-    frameDepth = 0
-    frameStyles = null
-    frameRects = null
-  }
-}
-
-let pinnedCache = new WeakMap<Element, { cls: string; sty: string | null; pinned: boolean }>()
-
-/** Clears cached element position-kind verdicts (call on viewport resize or theme change). */
-export function resetSnapshotPinnedCache() {
-  pinnedCache = new WeakMap()
-}
-
-function isPinnedElement(el: Element): boolean {
-  const cls = typeof el.className === 'string' ? el.className : ''
-  const sty = el.getAttribute('style')
-  const known = pinnedCache.get(el)
-  if (known && known.cls === cls && known.sty === sty) return known.pinned
-  const pos = cachedStyle(el).position
-  const pinned = pos === 'fixed' || pos === 'sticky'
-  pinnedCache.set(el, { cls, sty, pinned })
-  return pinned
-}
-
-function cachedStyle(el: Element): CSSStyleDeclaration {
-  if (!frameStyles) return getComputedStyle(el)
-  let s = frameStyles.get(el)
-  if (!s) {
-    s = getComputedStyle(el)
-    frameStyles.set(el, s)
-  }
-  return s
-}
-
-function cachedRect(el: Element): DOMRect {
-  if (!frameRects) return el.getBoundingClientRect()
-  let r = frameRects.get(el)
-  if (!r) {
-    r = el.getBoundingClientRect()
-    frameRects.set(el, r)
-  }
-  return r
-}
-
 export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) {
   const { origin, region, pinnedIn, skip, onStale, cacheKey = document.documentElement.className, found } = options
   const originX = origin.left
@@ -829,18 +774,21 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
   const lang = localeOf(document.documentElement.lang)
   const range = document.createRange()
 
-  const walk = (element: Element, parentOpacity: number, isDeferred = false, style = cachedStyle(element), measured?: DOMRect) => {
+  const walk = (element: Element, parentOpacity: number, isDeferred = false, style = getComputedStyle(element), measured?: DOMRect) => {
     if (skip?.(element)) return
-    if (style.display === 'none' || style.visibility === 'hidden') return
+    // (Each of these is read once: a computed value is worked out again on every read.)
+    const display = style.display
+    if (display === 'none' || style.visibility === 'hidden') return
     const opacity = parentOpacity * Number(style.opacity)
     if (opacity < 0.01) return
-    if (!isDeferred && element !== root && (style.position === 'fixed' || style.position === 'sticky')) {
+    const position = isDeferred || element === root ? '' : style.position
+    if (position === 'fixed' || position === 'sticky') {
       deferred.push({ element, opacity: parentOpacity })
       found?.pinned.push(element)
       return
     }
     const drawChildren = () => {
-      const inFlexOrGrid = /flex|grid/.test(style.display)
+      const inFlexOrGrid = /flex|grid/.test(display)
       const children: { node: ChildNode; childStyle: CSSStyleDeclaration | null; layer: number; z: number; rect?: DOMRect }[] = []
       // What `content-visibility: hidden` or a closed <details> keeps out of sight still has its boxes:
       // none of it is painted (of a closed <details>, only its summary shows).
@@ -852,22 +800,20 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
           children.push({ node, childStyle: null, layer: 1, z: 0 })
           continue
         }
+        const childStyle = getComputedStyle(node)
         // Most siblings on the way down to the region lie outside it, and nothing of such a box is
-        // painted (see `walk`): check bounding rect first to avoid getComputedStyle on off-region
-        // elements. `display: contents` has an empty rect (0x0), and pinned elements are cached.
-        const rect = cachedRect(node)
-        if (!isEmpty(rect) && !intersects(rect)) {
-          if (!found || !isPinnedElement(node)) continue
-        }
-        const childStyle = cachedStyle(node)
-        let keptRect: DOMRect | undefined = rect
-        if (childStyle.position === 'fixed' || childStyle.position === 'sticky' || childStyle.display === 'contents') {
-          keptRect = undefined
-        } else if (isEmpty(rect) || !intersects(rect)) {
-          continue
+        // painted (see `walk`): it is left out here, before its place among its siblings is worked
+        // out, which takes most of what is read of an element. Kept whatever its box: an element
+        // pinned to the viewport (it is met again at the end, and reported in `found`) and one
+        // without a box of its own (`display: contents`).
+        let rect: DOMRect | undefined
+        const position = childStyle.position
+        if (position !== 'fixed' && position !== 'sticky' && childStyle.display !== 'contents') {
+          rect = node.getBoundingClientRect()
+          if (isEmpty(rect) || !intersects(rect)) continue
         }
         const [layer, z] = layerOf(childStyle, inFlexOrGrid)
-        children.push({ node, childStyle, layer, z, rect: keptRect })
+        children.push({ node, childStyle, layer, z, rect })
       }
       // The sort is stable: within a layer, document order.
       children.sort((a, b) => a.layer - b.layer || a.z - b.z)
@@ -879,12 +825,12 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
         }
       }
     }
-    if (style.display === 'contents') {
+    if (display === 'contents') {
       drawChildren()
       return
     }
     // (Nothing on the page moves during a walk: a box measured among its siblings is still right.)
-    const rect = measured ?? cachedRect(element)
+    const rect = measured ?? element.getBoundingClientRect()
     // Screen-reader-only text (a 1 px square) and empty boxes are not painted, a hairline is;
     // nothing outside the region is visited.
     if (isEmpty(rect) || !intersects(rect)) return
@@ -916,18 +862,22 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
     }
   }
   const paintBox = (element: Element, style: CSSStyleDeclaration, rect: DOMRect, box: Box, opacity: number, drawChildren: () => void) => {
-    const radius = radiusOf(style, rect.width, rect.height)
+    // The corners are read when something is first drawn to them: most boxes on the way down to
+    // the region have no fill, no border and nothing to cut, and their corners were read for nothing.
+    let corners: Radius | undefined
+    const rounded = () => (corners ??= radiusOf(style, rect.width, rect.height))
     // Frosted veil (backdrop-filter: blur): blur what is already painted beneath it first,
     // otherwise text behind a translucent veil shows up sharp in the glass.
     const backdropBlur = /blur\(([\d.]+)px\)/.exec(style.backdropFilter)
-    if (backdropBlur) blurBackdrop(ctx, box, radius, Number(backdropBlur[1]))
+    if (backdropBlur) blurBackdrop(ctx, box, rounded(), Number(backdropBlur[1]))
     ctx.globalAlpha = opacity
     // `background-clip: text` paints the background inside the letters only: no box.
     const hasBox = style.backgroundClip !== 'text'
-    if (hasBox && isVisibleColor(style.backgroundColor)) {
+    const fill = hasBox ? style.backgroundColor : ''
+    if (hasBox && isVisibleColor(fill)) {
       ctx.beginPath()
-      ctx.roundRect(box.x, box.y, box.w, box.h, radius)
-      ctx.fillStyle = style.backgroundColor
+      ctx.roundRect(box.x, box.y, box.w, box.h, rounded())
+      ctx.fillStyle = fill
       ctx.fill()
     }
     if (hasBox && style.backgroundImage !== 'none') {
@@ -943,7 +893,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       const area: Box = style.backgroundAttachment.includes('fixed') ? { x: -originX, y: -originY, w: innerWidth, h: innerHeight } : box
       ctx.save()
       ctx.beginPath()
-      ctx.roundRect(box.x, box.y, box.w, box.h, radius)
+      ctx.roundRect(box.x, box.y, box.w, box.h, rounded())
       ctx.clip()
       paintBackgrounds(ctx, style, area, bounds, onStale)
       ctx.restore()
@@ -962,14 +912,14 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
         if (!(width > 0) || line === 'none' || !isVisibleColor(color) || (even && i > 0)) return
         ctx.save()
         ctx.beginPath()
-        if (even) ctx.roundRect(box.x + width / 2, box.y + width / 2, box.w - width, box.h - width, insetRadius(radius, width / 2))
+        if (even) ctx.roundRect(box.x + width / 2, box.y + width / 2, box.w - width, box.h - width, insetRadius(rounded(), width / 2))
         else {
           // A side of its own is a line down the middle of its band, longer than the band, cut where
           // the band ends: on a mitre where it meets a neighbour, square where it has none. The cut is
           // the band stretched to three times its depth, so that it takes nothing off the line's long edges.
           const [a, b, c, d] = [outer[i], outer[(i + 1) % 4], inner[(i + 1) % 4], inner[i]]
-          if (isRounded(radius)) {
-            ctx.roundRect(box.x, box.y, box.w, box.h, radius)
+          if (isRounded(rounded())) {
+            ctx.roundRect(box.x, box.y, box.w, box.h, rounded())
             ctx.clip()
             ctx.beginPath()
           }
@@ -1001,19 +951,19 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       if (!src) return
       // The element itself when the canvas stays readable, otherwise our own CORS copy.
       const image = element.complete && element.naturalWidth && isClean(element, src) ? element : imageCopy(src)
-      if (isLoaded(image, onStale) && isClean(image, src)) drawFitted(ctx, image, image.naturalWidth, image.naturalHeight, box, radius, style)
+      if (isLoaded(image, onStale) && isClean(image, src)) drawFitted(ctx, image, image.naturalWidth, image.naturalHeight, box, rounded(), style)
       return
     }
     if (element instanceof HTMLVideoElement) {
       // The current frame; `live` glass follows the playback.
-      if (element.readyState >= 2 && element.videoWidth && isClean(element, element.currentSrc)) drawFitted(ctx, element, element.videoWidth, element.videoHeight, box, radius, style)
+      if (element.readyState >= 2 && element.videoWidth && isClean(element, element.currentSrc)) drawFitted(ctx, element, element.videoWidth, element.videoHeight, box, rounded(), style)
       return
     }
     const clips = element !== root && style.overflow !== 'visible' && element !== document.body && element !== document.documentElement
     if (clips) {
       ctx.save()
       ctx.beginPath()
-      ctx.roundRect(box.x, box.y, box.w, box.h, radius)
+      ctx.roundRect(box.x, box.y, box.w, box.h, rounded())
       ctx.clip()
     }
     drawChildren()
@@ -1022,7 +972,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
   walk(root, 1)
   for (let i = 0; i < deferred.length; i++) {
     if (pinnedIn) {
-      const rect = cachedRect(deferred[i].element)
+      const rect = deferred[i].element.getBoundingClientRect()
       if (!(rect.right > pinnedIn.left && rect.left < pinnedIn.right && rect.bottom > pinnedIn.top && rect.top < pinnedIn.bottom)) continue
     }
     walk(deferred[i].element, deferred[i].opacity, true)

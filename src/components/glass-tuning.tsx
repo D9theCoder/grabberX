@@ -1,8 +1,7 @@
 "use client";
 
 import { useLayoutEffect } from "react";
-import { COHESION, CURSOR_LIGHT, DEFAULT_GLASS_FRAME_MIN, FRAME_CAP, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
-import { invalidateGlassRuntime } from "@/components/liquid-glass/controls/glass/runtime";
+import { COHESION, DEFAULT_GLASS_FRAME_MIN, FRAME_CAP, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
 import { STANDARD_GLASS, tuneGlass } from "@/lib/glass-settings";
 import type { GlassSettings } from "@/lib/glass-settings";
@@ -39,14 +38,12 @@ function hookedEngine() {
 
 function apply(settings: GlassSettings) {
   current = settings;
-  CURSOR_LIGHT.on = settings.pointerLight;
   PULL.on = settings.stretch;
   COHESION.on = settings.merge;
   FRAME_CAP.minMs = settings.highRefresh ? 0 : DEFAULT_GLASS_FRAME_MIN;
   // The kit's own way to colour its glass. The viewer sets its own, so it stays dark.
   if (settings.tint) document.documentElement.style.setProperty("--glass-tint", settings.tint);
   else document.documentElement.style.removeProperty("--glass-tint");
-  invalidateGlassRuntime();
   const engine = hookedEngine();
   if (!engine) return;
   views.forEach((view) => (view.dirty = true));

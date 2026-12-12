@@ -726,19 +726,8 @@ export function GlassLayer({
         const down = pressed || (swell && view.held === true) || greeting
         const target = down ? Math.min(PRESS_SCALE, maxScale()) : hov ? Math.min(HOVER_SCALE, maxScale()) : 1
         const a = stepSpring(press, down ? 1 : 0, SPRINGS.press, dt)
-        let b = stepSpring(growX, hov, SPRINGS.hoverX, dt)
-        let c = stepSpring(growY, hov, SPRINGS.hoverY, dt)
-        // Settle hover wobble once under ~0.01 px so low-damped springs don't burn a second of invisible tail frames.
-        if (b && Math.abs(growX.x - hov) < 0.003 && Math.abs(growX.v) < 0.03) {
-          growX.x = hov
-          growX.v = 0
-          b = false
-        }
-        if (c && Math.abs(growY.x - hov) < 0.003 && Math.abs(growY.v) < 0.03) {
-          growY.x = hov
-          growY.v = 0
-          c = false
-        }
+        const b = stepSpring(growX, hov, SPRINGS.hoverX, dt)
+        const c = stepSpring(growY, hov, SPRINGS.hoverY, dt)
         const d = stepSpring(scale, target, SPRINGS.press, dt)
         const apart = dropletRef.current === 'apart' && view.visible && !pressed
         const row = buds.length > 0
@@ -904,14 +893,19 @@ export function GlassLayer({
         const bezel = bevelWidth > 0 ? { depth: bevelWidth, bend: (tuned?.refraction ?? 2) * 0.5 * bevelWidth, zoom: tuned?.zoom, split: 0.2 * Math.max(0, tuned?.dispersion ?? 0.6), shine: tuned?.rimShine } : undefined
         // (One that bends the other way reads the page past its own edge: room for that.)
         const outward = bezel && bezel.bend < 0 ? Math.ceil(-bezel.bend) + 2 : 0
-        const padX = Math.max(8, Math.ceil(reach * (1 + most) - w / 2 + 2), melt, swing, beside, outward, budSide ? Math.ceil(Math.abs(budSide)) + 10 : 0)
-        const above = Math.max(10, Math.ceil(hy * (1 + most) - h / 2 + 2), melt, Math.ceil(beside / 3), outward, budRise ? Math.ceil(budRise) + 10 : 0)
+        const besideFor = (stretch: number) => Math.max(8, Math.ceil(reach * (1 + stretch) - w / 2 + 2), melt, swing, beside, outward, budSide ? Math.ceil(Math.abs(budSide)) + 10 : 0)
+        const aboveFor = (stretch: number) => Math.max(10, Math.ceil(hy * (1 + stretch) - h / 2 + 2), melt, Math.ceil(beside / 3), outward, budRise ? Math.ceil(budRise) + 10 : 0)
+        const padX = besideFor(most)
+        const above = aboveFor(most)
         // Below the glass the canvas keeps room for its drop shadow. Glass that casts none (a card:
         // its shadow is CSS) needs no more there than above it, and a canvas that much smaller is
         // that much less to paint, upload, shade and copy on every frame.
         const padBottom = Math.max(!cast ? above : Math.round(sh * Math.max(0.8, below + 0.08) + 4) + (beside ? 8 : 0), outward)
         // Glass that grows keeps its canvas to steps of GROW: the rest of a step is spare room above it.
         const padTop = above + (roomX > 0 || roomY > 0 ? (GROW - ((Math.ceil(h) + above + padBottom) % GROW)) % GROW : 0)
+        // The room a pull takes is for the glass alone: the shadow ends where it did before the
+        // pull (it fades out before the canvas's edge, and would jump with that edge otherwise).
+        const pullRoom = most ? { x: padX - besideFor(0), top: above - aboveFor(0) } : undefined
         // Glass that grows sideways keeps its canvas's width to steps of GROW_WIDE: the rest of a step is spare room past its right edge.
         const spare = roomX > 0 && !fixedWidth ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0
         const origin = `${padX + w / 2}px ${padTop + h / 2}px`
@@ -956,6 +950,7 @@ export function GlassLayer({
           top: -padTop - host.clientTop,
           width: w + 2 * padX + spare,
           height: h + padTop + padBottom,
+          room: pullRoom,
           unit,
           cx: padX + w / 2,
           cy: padTop + h / 2 - rise / 2,
@@ -1024,6 +1019,8 @@ export function GlassLayer({
                   const fill = rgbCss(surface)
                   const recoloured = fill !== page.fill
                   page.fill = fill
+                  back.fillStyle = fill
+                  back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
                   const root = (backdrop ? host.closest(backdrop) : null) ?? document.body
                   const r = host.getBoundingClientRect()
                   const lx = r.left + (r.width - w) / 2
@@ -1051,7 +1048,7 @@ export function GlassLayer({
                     scrollX === page.sx && scrollY === page.sy
                       ? touching.every((el) => page.painted.includes(el))
                       : page.rigid && !touching.length && !page.pins.some((b) => b.right > dx - padX && b.left < dx + w + padX && b.bottom > dy - padTop && b.top < dy + h + padBottom)
-                  const rides = !live && still && page.size === `${target.width}:${target.height}` && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5
+                  const rides = !live && still && page.size === `${target.width}:${target.height}` && Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05
                   // A picture taken with room to spare (`slack`) still holds the page behind glass that
                   // has moved or grown since, as long as all the glass reads lies inside it: the same
                   // picture is read from where the glass now is. Under the same terms as a scroll.
@@ -1089,27 +1086,6 @@ export function GlassLayer({
                   const again = !!page.ctx && (page.stale || (holds ? recoloured : (moved && !rides) || (aged && !carried)))
                   clearTimeout(page.timer)
                   page.timer = 0
-                  const kept = holds && !again
-                  const ox = kept ? -Math.round(page.ex + page.a * dx + page.e - at.e) : -page.ex
-                  const oy = kept ? -Math.round(page.ey + page.d * dy + page.f - at.f) : -page.ey
-                  const read = `${target.width}:${target.height}:${ox}:${oy}`
-                  const shifted = read !== page.read
-                  // Nothing changed and the read window matches: skip canvas fill & copy completely.
-                  if (!again && !recoloured && !shifted) {
-                    if (kept ? !rides || (!byScroll && now - page.at > SETTLE.after) : carried && aged) {
-                      whenSettled(
-                        (timer) => (page.timer = timer),
-                        () => {
-                          page.stale = true
-                          view.repaint = true
-                          engine.wake()
-                        },
-                      )
-                    }
-                    return false
-                  }
-                  back.fillStyle = fill
-                  back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
                   if (page.ctx && again) {
                     page.stale = false
                     page.key = key
@@ -1167,9 +1143,10 @@ export function GlassLayer({
                   back.save()
                   back.setTransform(1, 0, 0, 1, 0, 0)
                   // Whole device pixels: the picture is not resampled on the way.
-                  const finalOx = kept ? ox : -page.ex
-                  const finalOy = kept ? oy : -page.ey
-                  back.drawImage(page.canvas, finalOx, finalOy)
+                  const kept = holds && !again
+                  const ox = kept ? -Math.round(page.ex + page.a * dx + page.e - at.e) : -page.ex
+                  const oy = kept ? -Math.round(page.ey + page.d * dy + page.f - at.f) : -page.ey
+                  back.drawImage(page.canvas, ox, oy)
                   back.restore()
                   // Away from where the picture was taken, or asked to draw again with one that has
                   // aged: once the glass has been still for a moment it takes a picture of its own,
@@ -1187,9 +1164,11 @@ export function GlassLayer({
                     )
                   }
                   // The same picture of the page, read from the same place as last time: the engine keeps its texture.
-                  page.read = `${target.width}:${target.height}:${finalOx}:${finalOy}`
+                  const read = `${target.width}:${target.height}:${ox}:${oy}`
+                  const shifted = read !== page.read
+                  page.read = read
                   if (kept && shifted) movedAt = now
-                  return true
+                  return again || recoloured || shifted
                 },
                 refract: lerp(44, 37, pc) * Math.max(0, o?.refraction ?? 1),
                 magnify: Math.max(0, o?.magnify ?? 0),
@@ -1265,16 +1244,12 @@ export function GlassLayer({
     const onEnter = (e: PointerEvent) => {
       if (!swell || e.pointerType !== 'mouse' || isDisabled()) return
       hovered = true
-      // Clear glass takes its colour from the surface/tint, not CSS :hover background; waking avoids
-      // re-running drawAround / MIRROR.fade and style reads on every hover.
-      if (clear) engine.wake()
-      else dirty()
+      dirty()
     }
     const onLeave = () => {
       pressed = false
       hovered = false
-      if (clear) engine.wake()
-      else dirty()
+      dirty()
     }
     const target: HTMLElement = (trigger ? host.closest<HTMLElement>(trigger) : null) ?? host
     if (target !== host) view.pressArea = target
@@ -1291,11 +1266,7 @@ export function GlassLayer({
     const ro = new ResizeObserver(dirty)
     ro.observe(host)
     // The host's owner resized it by hand and says so (see the top of this file).
-    const onMeasure = () => {
-      page.stale = true
-      dirty()
-    }
-    host.addEventListener('glass-measure', onMeasure)
+    host.addEventListener('glass-measure', dirty)
     // Content changes (label, selected state) re-check the droplet and colours.
     const mo = new MutationObserver(dirty)
     mo.observe(host, {
@@ -1311,11 +1282,7 @@ export function GlassLayer({
     // scrolls under the glass is read as the page behind still glass is, and one that scrolls
     // elsewhere on the page is nothing to the glass: it draws nothing. (What the rim mirrors of a
     // box that scrolls beside it is the engine's to take again: see `around` on GlassView.)
-    let scrollAt = 0
-    let scrollTimer = 0
-    const SCROLL_EVERY = 80
     const onScroll = (e: Event) => {
-      if (!view.visible) return
       const box = e.target instanceof Element ? e.target : null
       if (!box) page.scrolled = true
       else if (box.contains(host)) page.stale = true
@@ -1324,24 +1291,8 @@ export function GlassLayer({
         const b = canvas.getBoundingClientRect()
         if (!(a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom)) return
       }
-      const now = performance.now()
-      if (now - scrollAt >= SCROLL_EVERY) {
-        scrollAt = now
-        if (scrollTimer) {
-          clearTimeout(scrollTimer)
-          scrollTimer = 0
-        }
-        view.repaint = true
-        engine.wake()
-      } else if (!scrollTimer) {
-        scrollTimer = window.setTimeout(() => {
-          scrollTimer = 0
-          scrollAt = performance.now()
-          if (!view.visible) return
-          view.repaint = true
-          engine.wake()
-        }, SCROLL_EVERY - (now - scrollAt) + 16)
-      }
+      view.repaint = true
+      engine.wake()
     }
     if (clear) addEventListener('scroll', onScroll, { passive: true, capture: true })
     engine.add(view)
@@ -1349,11 +1300,10 @@ export function GlassLayer({
     return () => {
       engine.remove(view)
       clearTimeout(page.timer)
-      clearTimeout(scrollTimer)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       io.disconnect()
       ro.disconnect()
-      host.removeEventListener('glass-measure', onMeasure)
+      host.removeEventListener('glass-measure', dirty)
       mo.disconnect()
       removeEventListener('scroll', onScroll, { capture: true })
       target.removeEventListener('pointerdown', onDown)
