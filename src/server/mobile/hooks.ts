@@ -464,7 +464,7 @@ const onRun = read("That run couldn't be read.", async (url) => {
 const onSettings = read("The PC's settings couldn't be read.", async () => {
   const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
   const { cookies, defaultMedia, historyRetention, concurrency, schedule } = settings;
-  const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn } = offline;
+  const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos } = offline;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
@@ -474,7 +474,7 @@ const onSettings = read("The PC's settings couldn't be read.", async () => {
     body: {
       ok: true,
       settings: { cookies, defaultMedia, historyRetention, concurrency, schedule },
-      offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn },
+      offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos },
       drive,
     },
   };

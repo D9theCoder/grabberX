@@ -261,6 +261,15 @@ export default function SettingsScreen() {
                 disabled={locked}
                 onChange={(onlyWhenPluggedIn) => save("offline", { offline: { onlyWhenPluggedIn } })}
               />
+              {offline.gpuAllVideos !== undefined ? (
+                <SwitchRow
+                  label="Use the graphics card for all videos"
+                  hint="Off, only videos over 4 minutes use it. On is easier on the PC's processor, but copies may be larger."
+                  value={offline.gpuAllVideos}
+                  disabled={locked}
+                  onChange={(gpuAllVideos) => save("offline", { offline: { gpuAllVideos } })}
+                />
+              ) : null}
             </Group>
 
             {drive ? (

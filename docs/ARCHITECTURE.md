@@ -564,7 +564,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** Paired phones can opt into a browsable offline copy of the PC library when enabled in PC Settings →
   **Offline on phone** (`.gather/offline.json`, version 2, `enabled: false` by default: `accounts: "all" | string[]`,
   `includeImages`, `includeVideos`, `selection: "all" | "newest"` with `newestCount`, `quality: "high" | "balanced" | "compact"`,
-  `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`, `cacheDir`). A file written by the first version still loads; its
+  `phoneBudgetMB`, `pcCacheMB`, `onlyWhenPluggedIn`, `pauseImages`, `pauseVideos`, `gpuAllVideos`, `cacheDir`). A file written by the first version still loads; its
   `image`, `video` and `prepareInBackground` keys are ignored. The **PC prepares, the phone collects**, and neither side
   waits for a button:
   1. **Library index** (`GET /m/api/offline/index`, session-protected, allowlisted in `classifyRoute`): included accounts and
@@ -591,7 +591,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        independently; ffmpeg (videos and thumbnails) runs at below-normal priority, picture encoding inside the app process.
        It looks at the library again every 30 s and on every folder change or
        settings change; a phone's request for a missing copy moves that file to the front of its lane. The video lane
-       waits while a `gallery-dl` run is active; both lanes wait on battery when `onlyWhenPluggedIn` is on
+       waits while a `gallery-dl` run is active or `pauseVideos` is on; `pauseImages` holds the image lane the same way (both abort the work in progress); both lanes wait on battery when `onlyWhenPluggedIn` is on
        (`Win32_Battery`, cached 60 s; a PC without a battery counts as plugged in). Changing the quality aborts the
        conversion in progress and starts over; copies of another quality stay on disk until `pcCacheMB` needs the room
        (`DerivativeCache.prune`, oldest first, never a file the plan still wants). Switching the feature off empties the plan
@@ -608,7 +608,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
        video, the engine reads the stream details from ffmpeg's own output and decides: pass an H.264 yuv420p MP4 that is
        small enough, remux the same streams into an MP4 when only the container is wrong, otherwise encode H.264 with
        `+faststart`, CRF by quality, short-edge scaling (never up), fps capped at 60, and AAC audio copied when it is
-       already AAC at 192 kbps or less in stereo. The graphics card encodes only videos over 240 s, where waiting matters
+       already AAC at 192 kbps or less in stereo. The graphics card encodes only videos over 240 s unless `gpuAllVideos` is on, where waiting matters
        more than the extra size. Measured on a 4K 20 Mbps clip: 1080p at CRF 23 came out at about 27% of the source (VMAF
        about 96), CRF 25 at about 22% (VMAF 94). Re-encoding a clip that was already small could make it bigger, which is
        why the pass and remux paths exist.

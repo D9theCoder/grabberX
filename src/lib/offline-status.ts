@@ -55,6 +55,9 @@ export function describeOfflineStatus(status: OfflineEngineStatus): { headline: 
     return { headline: `All ${formatCount(totals.ready)} files are ready (${formatBytes(totals.readyBytes)}).${over}${skipped}`, detail: null };
   }
   const eta = formatEta(status.etaSeconds);
+  if (status.paused === "all") return { headline: `${done}.`, detail: "Preparing is paused." };
+  if (status.paused === "images") return { headline: `${done}.`, detail: "Picture preparing is paused." };
+  if (status.paused === "videos") return { headline: `${done}.`, detail: "Video converting is paused." };
   if (status.paused === "download") {
     return { headline: `${done}.`, detail: "Preparing videos is paused while a download runs, and carries on afterwards." };
   }
@@ -91,9 +94,15 @@ export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string
         case "preparing": {
           const eta = formatEta(sync.etaSeconds);
           const why =
-            sync.pcPaused === "battery"
-              ? "The PC is on battery, so it is paused."
-              : sync.pcPaused === "download"
+            sync.pcPaused === "all"
+              ? "Preparing is paused on the PC."
+              : sync.pcPaused === "images"
+              ? "Picture preparing is paused on the PC."
+              : sync.pcPaused === "videos"
+              ? "Video converting is paused on the PC."
+              : sync.pcPaused === "battery"
+                ? "The PC is on battery, so it is paused."
+                : sync.pcPaused === "download"
                 ? "The PC is busy downloading and will carry on after."
                 : eta
                   ? `About ${eta.replace(/^about /, "")} to go.`

@@ -313,6 +313,8 @@ const settingsSchema = z.object({
     phoneBudgetMB: z.number(),
     pcCacheMB: z.number(),
     onlyWhenPluggedIn: z.boolean(),
+    // Missing from a PC that predates the setting.
+    gpuAllVideos: z.boolean().optional(),
   }),
   // Missing from a PC that predates Google Drive on phones.
   drive: z
@@ -333,7 +335,7 @@ export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "history
 
 export interface PcSettings {
   settings: PhoneSettings;
-  offline: Pick<OfflineSettings, "enabled" | "quality" | "phoneBudgetMB" | "pcCacheMB" | "onlyWhenPluggedIn">;
+  offline: Pick<OfflineSettings, "enabled" | "quality" | "phoneBudgetMB" | "pcCacheMB" | "onlyWhenPluggedIn"> & Partial<Pick<OfflineSettings, "gpuAllVideos">>;
   drive?: PhoneDrive;
 }
 

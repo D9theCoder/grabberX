@@ -715,7 +715,7 @@ describe("reads a phone's screens ask for", () => {
 
     const settings = (await (await get("/m/api/settings")).json()) as { settings: object; offline: object };
     expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "schedule"]);
-    expect(Object.keys(settings.offline).sort()).toEqual(["enabled", "onlyWhenPluggedIn", "pcCacheMB", "phoneBudgetMB", "quality"]);
+    expect(Object.keys(settings.offline).sort()).toEqual(["enabled", "gpuAllVideos", "onlyWhenPluggedIn", "pcCacheMB", "phoneBudgetMB", "quality"]);
 
     await mkdir(join(mediaRoot, "read_acct"), { recursive: true });
     expect(await (await get("/m/api/account?account=read_acct")).json()).toEqual({ ok: true, account: "read_acct", paused: false });

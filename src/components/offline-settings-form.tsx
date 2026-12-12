@@ -201,6 +201,26 @@ export function OfflineSettingsForm({
             ) : null}
           </div>
         ) : null}
+        {settings.enabled ? (
+          <Switch
+            className={SWITCH_ROW}
+            label="Pause picture preparing"
+            checked={settings.pauseImages}
+            disabled={busy}
+            onChange={(pauseImages) => save({ pauseImages })}
+            hint="Stops making picture copies until you turn this off. Copies already made still sync."
+          />
+        ) : null}
+        {settings.enabled ? (
+          <Switch
+            className={SWITCH_ROW}
+            label="Pause video converting"
+            checked={settings.pauseVideos}
+            disabled={busy}
+            onChange={(pauseVideos) => save({ pauseVideos })}
+            hint="Stops the video converter until you turn this off. Copies already made still sync."
+          />
+        ) : null}
       </Group>
 
       {converterMissing ? (
@@ -359,6 +379,14 @@ export function OfflineSettingsForm({
           disabled={busy}
           onChange={(onlyWhenPluggedIn) => save({ onlyWhenPluggedIn })}
           hint="Pauses on battery. Desktop PCs always count as plugged in."
+        />
+        <Switch
+          className={SWITCH_ROW}
+          label="Use the graphics card for all videos"
+          checked={settings.gpuAllVideos}
+          disabled={busy}
+          onChange={(gpuAllVideos) => save({ gpuAllVideos })}
+          hint="Off, only videos over 4 minutes use it. On is easier on the processor, but copies may be larger."
         />
       </Group>
 

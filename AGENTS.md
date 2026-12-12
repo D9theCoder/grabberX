@@ -150,7 +150,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
     builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
     deltas) and fills it in an image lane, a video lane and a thumbnail lane. Videos wait while a `gallery-dl` run is
-    active; both lanes wait on battery when `onlyWhenPluggedIn`. Copies live in `.gather/offline-files/` (`cache.ts`,
+    active; `pauseImages`/`pauseVideos` hold a lane by hand; both lanes wait on battery when `onlyWhenPluggedIn`. Copies live in `.gather/offline-files/` (`cache.ts`,
     keys `sha1(account/path|v|preset)`, `pass` markers for files served as they are). Quality is one of `high`/
     `balanced`/`compact` (`OFFLINE_QUALITY_SPECS`); `images.ts` makes AVIF with a block-SSIM guard, `videos.ts` passes,
     remuxes or encodes H.264 with ffmpeg. A picture the decoder rejects is failed at once; a video is retried 3 times.

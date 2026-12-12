@@ -55,6 +55,9 @@ function mergeSettings(base: OfflineSettings, patch: OfflineSettingsPatch & { ca
     phoneBudgetMB: patch.phoneBudgetMB ?? base.phoneBudgetMB,
     pcCacheMB: patch.pcCacheMB ?? base.pcCacheMB,
     onlyWhenPluggedIn: patch.onlyWhenPluggedIn ?? base.onlyWhenPluggedIn,
+    pauseImages: patch.pauseImages ?? base.pauseImages,
+    pauseVideos: patch.pauseVideos ?? base.pauseVideos,
+    gpuAllVideos: patch.gpuAllVideos ?? base.gpuAllVideos,
     cacheDir: patch.cacheDir ?? base.cacheDir,
   };
 }

@@ -574,7 +574,7 @@ damaged install and tells the user to reinstall. Grouped into:
 - **What to save:** `All accounts` or `Selected` account checkboxes, `Files per account` (`All`, `50 newest`, `200 newest`,
   `500 newest`, or a custom count), `Include images` and `Include videos`.
 - **Limits and behaviour:** `Phone storage limit (MB)` (the phone keeps the newest files that fit), `PC cache limit (MB)`
-  (shows what the prepared copies take now) and `Only prepare while plugged in`.
+  (shows what the prepared copies take now), `Only prepare while plugged in` and `Use the graphics card for all videos` (off by default; the phone's Settings has it too). `Pause picture preparing` and `Pause video converting` sit under the status: each stops the work in progress and new thumbnails for its kind until turned off.
 
 The hint notes that anything saved on the phone is visible to anyone who can unlock it.
 

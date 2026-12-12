@@ -88,6 +88,10 @@ interface Job {
 
 const NO_FILES: OfflineIndexFile[] = [];
 
+function isHeld(kind: MediaKind, settings: OfflineSettings): boolean {
+  return kind === "image" ? settings.pauseImages : settings.pauseVideos;
+}
+
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
@@ -120,7 +124,7 @@ export class OfflineEngine {
   /** A copy changed: rebuild the plan from the files already listed. */
   private entriesDirty = true;
   private filesGeneration = 0;
-  private thumbsScannedGeneration = -1;
+  private thumbsScanned = "";
   private planKey = "";
   private refreshing: Promise<void> | null = null;
   private listed: readonly OfflineIndexFile[] | null = null;
@@ -234,6 +238,8 @@ export class OfflineEngine {
       settings.quality,
       settings.phoneBudgetMB,
       settings.pcCacheMB,
+      settings.pauseImages,
+      settings.pauseVideos,
     ]);
   }
 
@@ -281,7 +287,7 @@ export class OfflineEngine {
 
     for (const job of this.inFlight.values()) {
       const kindOn = job.file.kind === "image" ? settings.includeImages : settings.includeVideos;
-      if (!settings.enabled || !kindOn || job.quality !== settings.quality) job.controller.abort();
+      if (!settings.enabled || !kindOn || isHeld(job.file.kind, settings) || job.quality !== settings.quality) job.controller.abort();
     }
 
     const entries = settings.enabled
@@ -338,6 +344,7 @@ export class OfflineEngine {
   }
 
   private async pauseReason(kind: MediaKind, settings: OfflineSettings): Promise<OfflinePause | null> {
+    if (isHeld(kind, settings)) return kind === "image" ? "images" : "videos";
     if (settings.onlyWhenPluggedIn && !(await this.deps.isPluggedIn().catch(() => true))) return "battery";
     if (kind === "video" && this.deps.isDownloadActive()) return "download";
     return null;
@@ -441,6 +448,7 @@ export class OfflineEngine {
         outputPath: this.deps.cache.pathFor(key, "mp4"),
         spec,
         gpu: await this.deps.gpu(exe),
+        gpuAllVideos: settings.gpuAllVideos,
         threads: Math.max(1, Math.floor(this.deps.cpuCount / 2)),
         signal: controller.signal,
         onChild: (child: ChildProcess | null) => {
@@ -493,7 +501,9 @@ export class OfflineEngine {
       try {
         const settings = await this.deps.settings();
         await this.refreshPlan(settings);
-        if (!settings.enabled || this.thumbsScannedGeneration === this.filesGeneration) {
+        // A pass leaves out what is paused, so pausing or resuming calls for a new one.
+        const scan = `${this.filesGeneration}:${settings.pauseImages}:${settings.pauseVideos}`;
+        if (!settings.enabled || this.thumbsScanned === scan) {
           await this.sleepOrWake(this.deps.idleMs ?? IDLE_MS);
           continue;
         }
@@ -504,6 +514,7 @@ export class OfflineEngine {
             completed = false;
             break;
           }
+          if (isHeld(file.kind, settings)) continue;
           const path = await this.deps.resolvePath(file.account, pathInAccount(file));
           if (!path || (await this.deps.thumbs.has(path, file))) continue;
           if (settings.onlyWhenPluggedIn && !(await this.deps.isPluggedIn().catch(() => true))) {
@@ -513,7 +524,7 @@ export class OfflineEngine {
           await this.deps.thumbs.make(path, file);
           await new Promise((resolve) => setImmediate(resolve));
         }
-        if (completed) this.thumbsScannedGeneration = generation;
+        if (completed) this.thumbsScanned = scan;
         else await this.sleepOrWake(BATTERY_THUMB_RECHECK_MS);
       } catch (error) {
         console.error("grabberX: the offline thumbnail lane hit a problem and carries on.", error);
@@ -544,6 +555,7 @@ export class OfflineEngine {
   }
 
   pause(): OfflinePause | null {
+    if (this.lanePause.image === "images" && this.lanePause.video === "videos") return "all";
     return this.lanePause.image ?? this.lanePause.video;
   }
 

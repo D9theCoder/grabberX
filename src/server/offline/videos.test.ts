@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OFFLINE_QUALITY_SPECS } from "@/lib/offline";
-import { isFastStartMp4, prepareVideo } from "@/server/offline/videos";
+import { chooseCodec, isFastStartMp4, prepareVideo } from "@/server/offline/videos";
 
 vi.mock("@/server/offline/ffmpeg", () => ({
   probeVideo: async () => ({ videoCodec: "hevc", pixFmt: "yuv420p", audio: null, width: 640, height: 360, fps: 30, videoKbps: 500, durationSec: 2 }),
@@ -59,5 +59,16 @@ describe("isFastStartMp4", () => {
     await writeFile(slow, Buffer.concat([box("ftyp", 12), box("mdat", 32), box("moov", 16)]));
     expect(await isFastStartMp4(fast)).toBe(true);
     expect(await isFastStartMp4(slow)).toBe(false);
+  });
+});
+
+describe("chooseCodec", () => {
+  const clip = (durationSec: number) => ({ durationSec }) as Parameters<typeof chooseCodec>[0];
+
+  it("keeps short videos on the processor unless the graphics card is chosen for all", () => {
+    expect(chooseCodec(clip(30), "h264_nvenc")).toBe("libx264");
+    expect(chooseCodec(clip(300), "h264_nvenc")).toBe("h264_nvenc");
+    expect(chooseCodec(clip(30), "h264_nvenc", true)).toBe("h264_nvenc");
+    expect(chooseCodec(clip(30), null, true)).toBe("libx264");
   });
 });

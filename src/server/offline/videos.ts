@@ -46,8 +46,8 @@ export function decideVideo(probe: VideoProbe, fileName: string, spec: OfflineQu
   return ext === "mp4" || ext === "m4v" ? { action: "pass" } : { action: "remux" };
 }
 
-export function chooseCodec(probe: VideoProbe, gpu: GpuCodec | null): VideoCodec {
-  return gpu !== null && (probe.durationSec ?? 0) > GPU_MIN_SECONDS ? gpu : "libx264";
+export function chooseCodec(probe: VideoProbe, gpu: GpuCodec | null, allVideos = false): VideoCodec {
+  return gpu !== null && (allVideos || (probe.durationSec ?? 0) > GPU_MIN_SECONDS) ? gpu : "libx264";
 }
 
 export function transcodeTimeoutMs(probe: VideoProbe): number {
@@ -71,6 +71,7 @@ export interface PrepareVideoOptions {
   outputPath: string;
   spec: OfflineQualitySpec;
   gpu: GpuCodec | null;
+  gpuAllVideos?: boolean;
   threads: number;
   signal: AbortSignal;
   onChild?: (child: ChildProcess | null) => void;
@@ -160,7 +161,7 @@ export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoR
     }
 
     const timeoutMs = transcodeTimeoutMs(probe);
-    let codec = chooseCodec(probe, options.gpu);
+    let codec = chooseCodec(probe, options.gpu, options.gpuAllVideos);
     let result = await run(buildTranscodeArgs({ source: sourcePath, output: temp, probe, spec, codec, threads: options.threads }), timeoutMs, true);
     if (!result.ok && !result.aborted && !result.timedOut && codec !== "libx264") {
       // A hardware encoder can refuse an unusual clip; the CPU encoder takes anything.
