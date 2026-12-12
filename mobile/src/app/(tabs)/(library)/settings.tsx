@@ -5,7 +5,7 @@ import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-ac
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
 import { LOOKS } from "../../../core/look";
 import { act, fetchSettings } from "../../../core/api";
-import type { PcSettings } from "../../../core/api";
+import type { PcSettings, Session } from "../../../core/api";
 import { IDLE_POLL_MS } from "../../../core/runs";
 import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber } from "../../../core/settings";
 import type { SettingsChange } from "../../../core/settings";
@@ -28,6 +28,9 @@ import { Text } from "../../../ui/text";
 type Section = "downloads" | "runs" | "schedule" | "offline";
 type Status = { section: Section; text: string; danger?: boolean };
 
+// What the PC last said, so the screen opens at its full size the next time and its answer pushes nothing down.
+const remembered = new WeakMap<Session, PcSettings>();
+
 export default function SettingsScreen() {
   const { session, access, problem, unpair, changed } = useLibrary();
   const colors = useColors();
@@ -43,9 +46,11 @@ export default function SettingsScreen() {
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
 
-  const shown = pending ?? pc.data;
+  if (session && pc.data) remembered.set(session, pc.data);
+  const shown = pending ?? pc.data ?? (session ? remembered.get(session) : undefined);
   const away = problem?.kind === "unreachable";
-  const locked = !access.canChangeSettings || away;
+  // A remembered answer may be out of date, so nothing is changed from it.
+  const locked = !access.canChangeSettings || away || (!pending && !pc.data);
 
   /** One at a time and in order, so a quick second change can't be overtaken by the first. */
   function save(section: Section, change: SettingsChange) {

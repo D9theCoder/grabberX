@@ -10,7 +10,7 @@ import type { useGrid } from "./use-grid";
 
 /**
  * An album opens out of its card: the cover picture travels into its tile while the album fades in around it. Going
- * back is the stack's slide, which a finger can drive, so no picture flies on the way out.
+ * back is the stack's slide, so no picture flies on the way out.
  *
  * As the PC's `flyPictures` does, the copy is made at the tap, exactly over the cover, and the cover is taken away
  * only once the copy covers it. The copy waits there while the album lays out, then flies; the tile shows again under
@@ -45,7 +45,7 @@ export function opensWithFlight(folder: string): boolean {
   return at !== undefined && Date.now() - at <= FRESH_MS;
 }
 
-/** The fade is for the way in only: from here on the album slides, and its swipe back works as on every screen. */
+/** The fade is for the way in only: from here on the album slides, as every screen does. */
 function settleMotion(folder: string) {
   fading.delete(folder);
 }
@@ -110,13 +110,10 @@ const FIND_FRAMES = 12;
 /**
  * The album's half of the cover's journey, out of the tapped card on the way in. An album opened any other way slides
  * in as every screen does.
- *
- * Returns whether the screen is in place and the stack's own slide, and with it the swipe back, is in charge.
  */
-export function useAlbumFlight(folder: string, view: AccountView | null, grid: ReturnType<typeof useGrid>, navigation: StackNavigation): boolean {
+export function useAlbumFlight(folder: string, view: AccountView | null, grid: ReturnType<typeof useGrid>, navigation: StackNavigation): void {
   const from = useRef<Handoff | null | undefined>(undefined);
   const [flying] = useState(() => opensWithFlight(folder));
-  const [settled, setSettled] = useState(!flying);
 
   // The stack has faded this album in since its first frame (see the Library's stack); once it is there, it slides.
   useLayoutEffect(() => {
@@ -125,7 +122,6 @@ export function useAlbumFlight(folder: string, view: AccountView | null, grid: R
       if (event.data.closing) return;
       settleMotion(folder);
       navigation.setOptions(APPLE_MOTION);
-      setSettled(true);
     });
   }, []);
 
@@ -180,15 +176,11 @@ export function useAlbumFlight(folder: string, view: AccountView | null, grid: R
   }, []);
 
   // The screen is about to slide away, and a picture in the air would stay behind in the window.
-  useEffect(() => {
-    const stops = [
-      navigation.addListener("gestureStart", () => interruptLandings()),
+  useEffect(
+    () =>
       navigation.addListener("transitionStart", (event) => {
         if (event.data.closing) interruptLandings();
       }),
-    ];
-    return () => stops.forEach((stop) => stop());
-  }, [navigation]);
-
-  return settled;
+    [navigation],
+  );
 }

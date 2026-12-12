@@ -10,7 +10,6 @@ import type { VideoPlayer, VideoView } from "expo-video";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,14 +24,15 @@ import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
 import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
-import { rememberAnchor } from "../ui/anchor";
+import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
+import { GlassItem } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { Menu } from "../ui/overlays";
-import { BASE, EASE_OUT, FAST, Pop, PressScale } from "../ui/motion";
+import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { useBackLayer } from "../ui/portal";
 import { Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { Text } from "../ui/text";
@@ -113,7 +113,7 @@ export function Viewer({
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   const [clip, setClip] = useState<{ uri: string; player: VideoPlayer } | null>(null);
   const video = useRef<VideoView>(null);
-  const more = useRef<ViewInstance>(null);
+  const more = useAnchorBody();
   const stageBox = useRef<Rect | null>(null);
   const entered = useRef(false);
   // Whether it has finished opening. Until then only what the flight needs is mounted.
@@ -457,17 +457,24 @@ export function Viewer({
               {title.sub}
             </Text>
           </View>
-          <View ref={more} collapsable={false}>
+          <MenuAnchor
+            body={more}
+            label={
+              <View style={styles.tool}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </View>
+            }
+          >
             <Round
               label="More options"
               onPress={() => {
-                rememberAnchor(more.current);
+                rememberAnchor(null, more);
                 setMenu(true);
               }}
             >
               <MoreIcon color={ON_STAGE} strokeWidth={3} />
             </Round>
-          </View>
+          </MenuAnchor>
         </Animated.View>
 
         <Animated.View
@@ -693,9 +700,9 @@ function ViewerVideo({
 function Round({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
   const { glass } = useLook();
   const button = (
-    <PressScale accessibilityRole="button" accessibilityLabel={label} to={0.9} dim={0.6} onPress={onPress} style={styles.tool}>
+    <GlassItem accessibilityRole="button" accessibilityLabel={label} to={0.9} dim={0.6} onPress={onPress} style={styles.tool}>
       {children}
-    </PressScale>
+    </GlassItem>
   );
   return glass ? (
     <Glass clear control radius={TOUCH / 2}>
@@ -737,7 +744,7 @@ function Tool({
   onBlocked: (why: string) => void;
 }) {
   return (
-    <PressScale
+    <GlassItem
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: off || Boolean(blocked), selected: pressed }}
@@ -747,7 +754,7 @@ function Tool({
       style={styles.tool}
     >
       <View style={(off || blocked) && styles.off}>{icon}</View>
-    </PressScale>
+    </GlassItem>
   );
 }
 

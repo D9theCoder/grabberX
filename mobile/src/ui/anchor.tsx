@@ -1,0 +1,52 @@
+import { createContext, useMemo, useRef } from "react";
+import type { ReactNode, RefObject } from "react";
+import { View } from "react-native";
+import type { ViewInstance } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
+import type { Rect } from "../core/look";
+
+/** The body a menu's button sits in, such as a capsule of glass: the whole of it turns into the menu. */
+export interface AnchorBody {
+  node: RefObject<ViewInstance | null>;
+  /** 1 while the menu's glass stands in for the body, which then draws nothing. */
+  away: SharedValue<number>;
+  /** What lies on the body, for the menu's glass to carry while it leaves and comes back. */
+  label: ReactNode;
+}
+
+export type Anchor = Rect & { body?: AnchorBody };
+
+export const InAnchor = createContext<AnchorBody | null>(null);
+
+export function useAnchorBody(): AnchorBody {
+  const node = useRef<ViewInstance>(null);
+  const away = useSharedValue(0);
+  return useMemo(() => ({ node, away, label: null as ReactNode }), [away]);
+}
+
+/** What a menu button inside is part of. It becomes its menu, so `label` is what it shows, drawn without its glass. */
+export function MenuAnchor({ body, label, children }: { body: AnchorBody; label: ReactNode; children: ReactNode }) {
+  body.label = label;
+  // The worklet takes the value alone: `body` also holds elements, which can't be copied to the UI thread.
+  const { away } = body;
+  const gone = useAnimatedStyle(() => ({ opacity: 1 - away.value }));
+  return (
+    <Animated.View style={gone}>
+      <View ref={body.node} collapsable={false}>
+        <InAnchor value={body}>{children}</InAnchor>
+      </View>
+    </Animated.View>
+  );
+}
+
+let last: Anchor | null = null;
+
+/** Where the control just pressed is, for the menu or question it opens to grow out of. */
+export function rememberAnchor(node: ViewInstance | null, body?: AnchorBody | null): void {
+  (body?.node.current ?? node)?.measureInWindow((x, y, width, height) => {
+    last = { x, y, width, height, body: body ?? undefined };
+  });
+}
+
+export const lastAnchor = (): Anchor | null => last;

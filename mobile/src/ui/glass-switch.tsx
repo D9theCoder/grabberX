@@ -10,7 +10,7 @@ import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withSp
 import { scheduleOnRN } from "react-native-worklets";
 import { Backdrop, Glass } from "./glass";
 import { useLook } from "./look";
-import { GLASS_SPRING, glassSpring } from "./motion";
+import { glassSpring } from "./motion";
 import { useColors } from "./theme";
 
 // Design units: a 60-unit-tall track with a 51-unit knob (iOS proportions), drawn 31 dp tall.
@@ -21,12 +21,13 @@ const PAD = (TRACK.height - KNOB.height) / 2;
 const TRAVEL = TRACK.width - KNOB.width - 2 * PAD;
 /** The held lens is this much larger than the knob at rest. */
 const LENS_SCALE = 1.55;
+const LENS = { width: KNOB.width * LENS_SCALE, height: KNOB.height * LENS_SCALE };
 /** Let go while moving at least this fast (dp per s) and it goes the way it was flicked (FLICK in Switch.tsx). */
 const FLICK = 110;
 const KNOB_BOUNCE = 0.3;
 const SETTLE = glassSpring(15, 1 - KNOB_BOUNCE);
 const FOLLOW = glassSpring(40, 1);
-const WHITE = { color: "#ffffff", strength: 1 };
+const WHITE = { color: "#ffffff", strength: 1, edge: "#e9ebef" };
 
 export function GlassSwitch({
   label,
@@ -42,7 +43,6 @@ export function GlassSwitch({
   const colors = useColors();
   const { still } = useLook();
   const pos = useSharedValue(value ? 1 : 0);
-  const open = useSharedValue(0);
   const start = useSharedValue(0);
   const moved = useSharedValue(false);
   const speed = useSharedValue(0);
@@ -67,14 +67,9 @@ export function GlassSwitch({
   useAnimatedReaction(
     () => !moved.value && Math.abs(pos.value - goal.value) > 0.08,
     (now, before) => {
-      if (now !== before) scheduleOnRN(setCrossing, now);
+      if (before !== null && now !== before) scheduleOnRN(setCrossing, now);
     },
   );
-
-  const lensOpen = held || crossing;
-  useEffect(() => {
-    open.value = still ? (lensOpen ? 1 : 0) : withSpring(lensOpen ? 1 : 0, GLASS_SPRING.press);
-  }, [lensOpen, still, open]);
 
   const toggle = (next: boolean) => {
     if (next !== current.current) change.current(next);
@@ -126,9 +121,8 @@ export function GlassSwitch({
   const gesture = useCompetingGestures(drag, tap);
 
   const fill = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, pos.value)) }));
-  const knob = useAnimatedStyle(() => ({
-    transform: [{ translateX: PAD + pos.value * TRAVEL }, { scale: 1 + (LENS_SCALE - 1) * open.value }],
-  }));
+  // The view is the lens's size, centred on the knob; the glass inside it grows from the knob to fill it.
+  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: PAD + pos.value * TRAVEL - (LENS.width - KNOB.width) / 2 }] }));
 
   return (
     <GestureDetector gesture={gesture}>
@@ -148,7 +142,16 @@ export function GlassSwitch({
           <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.accent }, fill]} />
         </Backdrop>
         <Animated.View style={[styles.knob, knob]} pointerEvents="none">
-          <Glass lens radius={KNOB.height / 2} tint={WHITE} pressed={lensOpen} touch={touch} style={StyleSheet.absoluteFill} />
+          <Glass
+            lens
+            radius={LENS.height / 2}
+            rest={KNOB}
+            tint={WHITE}
+            ground={colors.sunken}
+            pressed={held || crossing}
+            touch={touch}
+            style={StyleSheet.absoluteFill}
+          />
         </Animated.View>
       </View>
     </GestureDetector>
@@ -158,6 +161,6 @@ export function GlassSwitch({
 const styles = StyleSheet.create({
   track: { width: TRACK.width, height: TRACK.height },
   rounded: { borderRadius: TRACK.height / 2, overflow: "hidden" },
-  knob: { position: "absolute", left: 0, top: PAD, width: KNOB.width, height: KNOB.height },
+  knob: { position: "absolute", left: 0, top: PAD - (LENS.height - KNOB.height) / 2, width: LENS.width, height: LENS.height },
   off: { opacity: 0.4 },
 });

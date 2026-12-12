@@ -73,11 +73,16 @@ export function useTabScroll() {
   const { setSmall, isSmall } = use(ControlContext);
   const last = useRef<TabScroll>({ y: 0, small: false });
   return useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    /** `placed`: the screen moved the list itself, which says nothing about where the reader is going. */
+    (event: NativeSyntheticEvent<NativeScrollEvent>, placed = false) => {
       if (!glass) return;
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const y = contentOffset.y;
       const small = isSmall();
+      if (placed) {
+        last.current = { y, small };
+        return;
+      }
       // A tap or another screen has moved the bar since this list did, so travel is measured from here.
       const from = last.current.small === small ? last.current : { y, small };
       last.current = tabScroll(from, { y, contentHeight: contentSize.height, layoutHeight: layoutMeasurement.height });

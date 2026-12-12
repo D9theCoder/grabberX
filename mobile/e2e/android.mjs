@@ -545,18 +545,16 @@ function stackAt(nodes) {
   return tilesOf(nodes).length > 0 ? "account" : "settings";
 }
 
-/** From inside the stack's own swipe zone but clear of the system's Back gesture at the edge. */
+/** Near the left side but clear of the system's Back gesture at the edge: where the app once had a swipe back. */
 const SWIPE_FROM_DP = 64;
 
 const waitForBack = () => device.until("the header's Back button", async () => backOf(await device.nodes()), 20_000, 300);
 
-async function swipeBack(look) {
+async function noSwipeBack(look) {
   const { width, height } = device;
   const from = Math.round(SWIPE_FROM_DP * device.density);
   const y = Math.round(height * 0.55);
   const held = Boolean(await device.touchScreen());
-  const doing = [];
-  let flung = "";
 
   const screens = [
     {
@@ -596,91 +594,57 @@ async function swipeBack(look) {
   ];
 
   for (const { name, expected, under, push } of screens) {
-    await push();
-    await sleep(1500);
-    let nodes = await device.nodes();
-    assert(stackAt(nodes) === expected, `${name}: the screen reads as ${stackAt(nodes)}, not ${expected}.`);
-    const rest = backOf(nodes).left;
     const at = async (settle = 1300) => {
       await sleep(settle);
       return device.nodes();
     };
+    const leave = async (how, act) => {
+      await push();
+      await sleep(1500);
+      let nodes = await device.nodes();
+      assert(stackAt(nodes) === expected, `${name}: the screen reads as ${stackAt(nodes)}, not ${expected}.`);
+      const rest = backOf(nodes).left;
 
-    if (held) {
-      // Short of the middle, the screen is where the finger is, and goes back to where it was when the finger lets go.
-      for (const share of [0.25, 0.45]) {
+      if (held) {
         await device.down(from, y);
-        await device.slide(from + width * share, y);
+        await device.slide(from + width * 0.6, y);
         await sleep(300);
-        const png = await shot(`24-swipe-${look}-${name}-${Math.round(share * 100)}`);
+        await shot(`24-no-swipe-${look}-${name}`);
         nodes = await device.nodes();
-        const moved = backOf(nodes)?.left - rest;
-        assert(Math.abs(moved - width * share) < width * 0.06, `${name}: with the finger ${Math.round(width * share)} px along, the screen was ${moved} px along.`);
-        if (share === 0.45) {
-          // The screen below shows from under it, which the paper-coloured page alone would not.
-          const strip = await sharp(png).extract({ left: 2, top: Math.round(height * 0.3), width: Math.round(width * 0.2), height: Math.round(height * 0.3) }).greyscale().raw().toBuffer();
-          assert(spread(strip) > 4 || under === "history", `${name}: nothing shows from under the screen at ${Math.round(share * 100)} %.`);
-        }
+        assert(Math.abs(backOf(nodes).left - rest) <= 3, `${name}: a sideways drag moved the screen ${backOf(nodes).left - rest} px.`);
         await device.up();
-        nodes = await at();
-        assert(stackAt(nodes) === expected, `${name}: letting go at ${Math.round(share * 100)} % left the stack on ${stackAt(nodes)}.`);
-        assert(Math.abs(backOf(nodes).left - rest) <= 3, `${name}: after letting go at ${Math.round(share * 100)} % the screen is ${backOf(nodes).left - rest} px off its place.`);
       }
-    }
-
-    // Past the middle, or flung, it goes the rest of the way.
-    if (name === "run") {
-      // Short of the middle, but fast. adb's flick lets go with the finger still for a moment about half the time,
-      // which carries no speed, and nothing short of the middle leaves then. Any one that leaves proves the speed counts.
-      let tries = 0;
-      do {
-        await device.swipe(from, y, from + width * 0.3, y, 70);
-        nodes = await at(1000);
-      } while (stackAt(nodes) !== under && ++tries < 8);
-      flung = `; a short fast swipe leaves too (${tries + 1} ${tries === 0 ? "try" : "tries"})`;
-    } else {
-      await device.swipe(from, y, width * 0.85, y, 450);
+      await device.swipe(from, y, width * 0.85, y, 200);
       nodes = await at();
-    }
-    assert(stackAt(nodes) === under, `${name}: a swipe back left the stack on ${stackAt(nodes)}, not ${under}.`);
-    assert(tabsShown(nodes).length === 4, `${name}: after the swipe the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
-    if (under === "library") {
-      const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
-      assert(covers.every(Boolean), `${name}: not every album's card is back.`);
-      await assertPictures(
-        await shot(`25-after-swipe-${look}-${name}`),
-        covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })),
-      );
-    }
-    doing.push(name);
-  }
+      assert(stackAt(nodes) === expected, `${name}: a swipe from the left side left the screen for ${stackAt(nodes)}.`);
 
-  // The system's Back and the header's button take the same slide, one with no finger on it.
-  await openApp();
-  await device.tapOn("Settings");
-  await waitForBack();
-  await sleep(1200);
-  await device.back();
-  await sleep(110);
-  await shot(`26-settings-leaving-by-back-${look}`);
-  let nodes = await device.nodes();
-  await sleep(1000);
-  nodes = await device.nodes();
-  assert(stackAt(nodes) === "library", `Back left the stack on ${stackAt(nodes)}.`);
-  await device.tapOn("Settings");
-  await waitForBack();
-  await sleep(1200);
-  const button = backOf(await device.nodes());
-  await device.tap(button.x, button.y);
-  await sleep(1300);
-  assert(stackAt(await device.nodes()) === "library", "The header's Back button didn't leave Settings.");
+      await act(backOf(nodes));
+      nodes = await at();
+      assert(stackAt(nodes) === under, `${name}: ${how} left the stack on ${stackAt(nodes)}, not ${under}.`);
+      assert(tabsShown(nodes).length === 4, `${name}: after ${how} the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
+      if (under === "library") {
+        const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
+        assert(covers.every(Boolean), `${name}: not every album's card is back.`);
+        await assertPictures(
+          await shot(`25-after-back-${look}-${name}`),
+          covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })),
+        );
+      }
+    };
+    await leave("Android's Back", async () => {
+      await device.back();
+      await sleep(110);
+      await shot(`26-${name}-leaving-by-back-${look}`);
+    });
+    await leave("the header's Back button", (button) => device.tap(button.x, button.y));
+  }
 
   const { faults } = await device.faults();
   assert(faults.length === 0, `The log has errors: ${faults[0]}`);
-  return `${doing.join(", ")} follow the finger${held ? "" : " (no root: held drags skipped)"}, snap back short of the middle, leave past it${flung}; Back and the header's button leave too`;
+  return `settings, run and album stay under a swipe from the left side${held ? "" : " (no root: held drags skipped)"}; Android's Back and the header's button leave them`;
 }
 
-async function swipeBackAndTouches() {
+async function sidewaysTouches() {
   const { width, height } = device;
   const from = Math.round(SWIPE_FROM_DP * device.density);
   await openAlbum("aurora");
@@ -729,7 +693,7 @@ async function swipeBackAndTouches() {
   assert(stackAt(await device.nodes()) === "account", "Cancel didn't come back to the album.");
   assert((await device.pid()) === pid, "The app crashed or restarted.");
 
-  // A slider's own drag, begun inside the swipe zone, moves the slider and not the screen.
+  // A slider's own drag, begun at the left side, moves the slider and not the screen.
   await openApp();
   const again = await device.pid();
   await device.tapOn("Settings");
@@ -737,7 +701,6 @@ async function swipeBackAndTouches() {
   await sleep(1500);
   const before = await slider("Blur");
   const begin = Math.round(before.track.left + 16 * device.density);
-  assert(begin < 120 * device.density, `The slider starts at ${begin} px, outside the swipe zone, so it can't test the two together.`);
   await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
   await sleep(1000);
   const after = await slider("Blur");
@@ -1029,12 +992,12 @@ try {
   await test("Online thumbnails are the PC's 480 px ones", onlineThumbnails);
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
-  await test("Swipe back follows the finger and leaves no cover behind (Classic)", () => swipeBack("classic"));
+  await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
   await test("Liquid Glass and all of its settings", liquidGlass);
   await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
   await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
-  await test("Swipe back follows the finger and leaves no cover behind (Liquid Glass)", () => swipeBack("glass"));
-  await test("Swipe back keeps out of the viewer and drag to select (Liquid Glass)", swipeBackAndTouches);
+  await test("No swipe back; Android's Back and the header's button slide back (Liquid Glass)", () => noSwipeBack("glass"));
+  await test("Sideways touches from the left side stay with the screen (Liquid Glass)", sidewaysTouches);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
   await test("No crashes or ANRs", noCrashes);

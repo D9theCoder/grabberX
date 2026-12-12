@@ -28,7 +28,6 @@ import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAct, usePc } from "../../../../state/use-pc";
-import { useSwipeBack } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
@@ -95,8 +94,7 @@ export default function AccountScreen() {
   const { follow } = month;
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      gridScrolled(event);
-      tabScrolled(event);
+      tabScrolled(event, gridScrolled(event));
       follow();
     },
     [gridScrolled, tabScrolled, follow],
@@ -166,9 +164,7 @@ export default function AccountScreen() {
   });
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
   const navigation = useNavigation<StackNavigation>();
-  const slid = useAlbumFlight(name, view, grid, navigation);
-  // The viewer pages sideways and the grid drags to select, and neither may pull the album away with it.
-  useSwipeBack(slid && !selecting && open === null);
+  useAlbumFlight(name, view, grid, navigation);
 
   // Tiles are memoized, so what they call must not change from one render to the next.
   const press = useRef<(index: number) => void>(() => {});
@@ -378,6 +374,7 @@ export default function AccountScreen() {
               <FlashList
                 key={grid.listKey}
                 ref={grid.list}
+                onLoad={grid.onListLoad}
                 {...grid.startAt}
                 data={grid.rows}
                 scrollEnabled={!select.dragging && !grid.pinching}

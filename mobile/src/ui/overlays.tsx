@@ -1,15 +1,16 @@
 import { rubberBand } from "@/lib/motion-core";
-import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { titleCase, placeMenu } from "../core/look";
+import type { Rect } from "../core/look";
 import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
-import { Glass, InGlass } from "./glass";
+import { Glass, InGlass, MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { useLook } from "./look";
@@ -228,12 +229,14 @@ export function SheetRow({
   const colors = useColors();
   const { glass } = useLook();
   const shape = useShape();
+  const choose = use(ChoiceLight);
   const color = disabled ? colors.ink3 : danger ? colors.danger : colors.ink;
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "radio"}
       accessibilityState={checked === undefined ? { disabled } : { checked, disabled }}
       disabled={disabled}
+      onPressIn={choose ? (event) => choose(event.nativeEvent.pageX, event.nativeEvent.pageY) : undefined}
       onPress={onPress}
       style={({ pressed }) => [sheetStyles.row, glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: colors.fill }]}
     >
@@ -372,7 +375,7 @@ interface PopoverProps {
   children: ReactNode;
 }
 
-/** A glass panel that grows out of the control that opened it, and shrinks back into it. */
+/** A glass panel the control that opened it turns into, and back. */
 export function Popover({ open, children, onClose }: PopoverProps) {
   const [present, setPresent] = useState(open);
   useLayoutEffect(() => {
@@ -391,24 +394,58 @@ export function Popover({ open, children, onClose }: PopoverProps) {
 }
 
 /**
- * MENU in src/components/liquid-glass/engine.ts: the panel pours out of the control on a spring that lands a little
- * past the menu, the side it lies on leading and the other following, and goes back in on a spring of its own. The
- * content waits until the glass is most of the way out, and leaves at once when it closes.
+ * MENU in src/components/liquid-glass/engine.ts, as its `grow` opening plays it (glass-popup.tsx): one shape, from the
+ * control's outline to the menu's, on a spring that lands a little past it, pouring down (or up) ahead of spreading
+ * sideways, and back in on a spring of its own. Its corners stay round on the way. The control's glass is the menu's
+ * glass, so there is one shape: what lay on the control stays in its place and goes as the glass leaves it (labelFrom
+ * to labelTo). The content lies where it will rest and shows as the glass opens over it, out of a blur; closing, it
+ * goes ahead of the glass.
  */
-const MENU = { open: 0.94, openBounce: 0.18, close: 0.56, closeBounce: 0.1, lead: 1.6, follow: 1.4, contentFrom: 0.4, contentTo: 0.9 };
+const MENU = { open: 0.94, openBounce: 0.18, close: 0.56, closeBounce: 0.1, lead: 1.6, follow: 1.4, round: 0.34, roundFrom: 0.35, roundUntil: 0.8, labelFrom: 0.02, labelTo: 0.3, labelBlur: 3, contentFrom: 0.4, contentTo: 0.9, contentBlur: 6 };
 const POUR_OPEN = glassSpring((2 * Math.PI) / MENU.open, 1 - MENU.openBounce);
 const POUR_CLOSE = glassSpring((2 * Math.PI) / MENU.close, 1 - MENU.closeBounce);
-const CONTENT_GONE = { duration: 90 };
+const CONTENT_GONE = { duration: 120, easing: Easing.linear };
+
+function smooth(from: number, to: number, value: number): number {
+  "worklet";
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
+/** The shape `p` of the way from the control to the menu. */
+function pour(p: number, control: Rect, menu: Rect) {
+  "worklet";
+  const spread = p >= 1 ? p : Math.max(p, 0) ** MENU.follow;
+  const fall = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** MENU.lead;
+  const mix = (from: number, to: number, t: number) => from + (to - from) * t;
+  const halfX = Math.max(mix(control.width / 2, menu.width / 2, spread), 0.5);
+  const halfY = Math.max(mix(control.height / 2, menu.height / 2, fall), 0.5);
+  const x = mix(control.x + control.width / 2, menu.x + menu.width / 2, spread);
+  const y = mix(control.y + control.height / 2, menu.y + menu.height / 2, fall);
+  const half = Math.min(halfX, halfY);
+  const far = Math.min(1, Math.max(0, p));
+  const own = mix(Math.min(control.width, control.height) / 2, Math.min(POPOVER_RADIUS, half), far);
+  const round = Math.min(half, Math.max(own, 2 * MENU.round * half));
+  const corner = Math.min(half, mix(own, round, 1 - smooth(MENU.roundFrom, MENU.roundUntil, far)));
+  return { left: x - halfX, top: y - halfY, width: Math.max(1, 2 * halfX), height: Math.max(1, 2 * halfY), corner };
+}
+
+/** A row of a menu says where it was pressed, for the light around a choice. */
+const ChoiceLight = createContext<((x: number, y: number) => void) | null>(null);
 
 function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: () => void }) {
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { still } = useLook();
   const [anchor] = useState(lastAnchor);
+  // Where the glass goes back to: the control as it is by then, which a new value may have made wider.
+  const [home, setHome] = useState(anchor);
   const poured = useSharedValue(0);
   const gone = useSharedValue(1);
   const tall = useSharedValue(0);
   const [measured, setMeasured] = useState(false);
+  const [choice, setChoice] = useState({ count: 0, x: 0, y: 0 });
+  const choose = useCallback((x: number, y: number) => setChoice((last) => ({ count: last.count + 1, x, y })), []);
   useBackLayer(open, onClose);
 
   useEffect(() => {
@@ -418,7 +455,8 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
       poured.value = still ? 1 : withSpring(1, POUR_OPEN);
       return;
     }
-    gone.value = withTiming(0, CONTENT_GONE);
+    anchor?.body?.node.current?.measureInWindow((x, y, width, height) => setHome({ ...anchor, x, y, width, height }));
+    gone.value = still ? 0 : withTiming(0, CONTENT_GONE);
     const after = (done?: boolean) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
@@ -426,57 +464,81 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
     poured.value = still ? withTiming(0, { duration: 0 }, after) : withSpring(0, POUR_CLOSE, after);
   }, [open, measured]);
 
-  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, WIDTH);
-  const below = position.top !== undefined;
-  const fromRight = origin.endsWith("right");
+  const { maxHeight, origin: _origin, ...position } = placeMenu(anchor, screen, insets, WIDTH);
   const screenHeight = screen.height;
-  const from = anchor;
+  // Worklets copy what they capture: numbers only, never the body, whose elements can't be copied.
+  const from = home && { x: home.x, y: home.y, width: home.width, height: home.height };
+  const body = anchor?.body;
 
-  const box = useAnimatedStyle(() => {
+  // The control stands aside once the menu's glass has its place, and takes it back as that glass goes.
+  const away = body?.away;
+  const over = useSharedValue(1);
+  useAnimatedReaction(
+    () => (open ? poured.value > 0.001 : poured.value >= 0.02),
+    (covered, before) => {
+      if (away) away.value = covered ? 1 : 0;
+      if (covered) over.value = 1;
+      // The glass goes a frame after the control is back under it: in one frame there could be one with neither.
+      else if (before) requestAnimationFrame(() => (over.value = 0));
+    },
+  );
+  // A menu taken off the screen while open must still give its control back.
+  useEffect(
+    () => () => {
+      if (away) away.value = 0;
+    },
+    [],
+  );
+
+  const shape = useDerivedValue(() => {
     const height = tall.value;
-    const top = below ? position.top! : screenHeight - (position.bottom ?? 0) - height;
-    const a = from ?? { x: position.left + WIDTH / 2, y: top + height / 2, width: 0, height: 0 };
-    const p = poured.value;
-    // The side the menu lies on leads, the other follows; past the ends (the spring's overshoot) both go evenly.
-    const lead = p <= 0 ? p : p >= 1 ? p : 1 - (1 - p) ** MENU.lead;
-    const follow = p <= 0 ? p : p >= 1 ? p : p ** MENU.follow;
-    const edge = (start: number, end: number, leads: boolean) => start + (end - start) * (leads ? lead : follow);
-    const left = edge(a.x, position.left, fromRight);
-    const right = edge(a.x + a.width, position.left + WIDTH, !fromRight);
-    const upper = edge(a.y, top, !below);
-    const lower = edge(a.y + a.height, top + height, below);
+    const top = position.top ?? screenHeight - (position.bottom ?? 0) - height;
+    const control = from ?? { x: position.left + WIDTH / 2, y: top + height / 2, width: 0, height: 0 };
+    return { ...pour(poured.value, control, { x: position.left, y: top, width: WIDTH, height }), menuTop: top };
+  });
+  const corner = useDerivedValue(() => shape.value.corner);
+  const label = useAnimatedStyle(() => {
+    const left = smooth(MENU.labelFrom, MENU.labelTo, poured.value);
     return {
-      left,
-      top: upper,
-      width: Math.max(1, right - left),
-      height: Math.max(1, lower - upper),
-      opacity: p < 0.02 && !open ? 0 : 1,
+      opacity: 1 - left,
+      filter: left > 0 ? [{ blur: MENU.labelBlur * left }] : [],
+      transform: [{ translateX: (from?.x ?? 0) - shape.value.left }, { translateY: (from?.y ?? 0) - shape.value.top }],
     };
   });
+  const box = useAnimatedStyle(() => ({
+    left: shape.value.left,
+    top: shape.value.top,
+    width: shape.value.width,
+    height: shape.value.height,
+    opacity: !open && over.value === 0 ? 0 : 1,
+  }));
+  const clip = useAnimatedStyle(() => ({ borderRadius: shape.value.corner }));
   // Laid out once, where the menu ends up: only the glass around it moves.
   const content = useAnimatedStyle(() => {
-    const height = tall.value;
-    const top = below ? position.top! : screenHeight - (position.bottom ?? 0) - height;
-    const a = from ?? { x: position.left + WIDTH / 2, y: top + height / 2, width: 0, height: 0 };
-    const p = poured.value;
-    const lead = p <= 0 ? p : p >= 1 ? p : 1 - (1 - p) ** MENU.lead;
-    const follow = p <= 0 ? p : p >= 1 ? p : p ** MENU.follow;
-    const left = a.x + (position.left - a.x) * (fromRight ? lead : follow);
-    const upper = a.y + (top - a.y) * (below ? follow : lead);
-    const shown = Math.min(1, Math.max(0, (p - MENU.contentFrom) / (MENU.contentTo - MENU.contentFrom)));
+    const shown = Math.min(smooth(MENU.contentFrom, MENU.contentTo, poured.value), gone.value);
     return {
-      opacity: shown * gone.value,
-      transform: [{ translateX: position.left - left }, { translateY: top - upper }],
+      opacity: shown,
+      filter: [{ blur: MENU.contentBlur * (1 - shown) }],
+      transform: [{ translateX: position.left - shape.value.left }, { translateY: shape.value.menuTop - shape.value.top }],
     };
   });
 
   return (
     <>
-      {open ? <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} /> : null}
+      {open ? <Pressable accessibilityLabel="Close" style={popoverStyles.outside} onPress={onClose} /> : null}
       <Animated.View style={[popoverStyles.panel, box]} pointerEvents={open ? "box-none" : "none"}>
-        {measured ? <Glass surface radius={POPOVER_RADIUS} style={StyleSheet.absoluteFill} /> : null}
+        {measured ? <MorphGlass corner={corner} choice={choice} control={from?.height ?? POPOVER_RADIUS * 2} style={StyleSheet.absoluteFill} /> : null}
+        {from && body ? (
+          <Animated.View
+            style={[popoverStyles.label, { width: from.width, height: from.height }, label]}
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+          >
+            {body.label}
+          </Animated.View>
+        ) : null}
         {/* Clips what scrolls, not the glass's shadow. */}
-        <View style={popoverStyles.clip}>
+        <Animated.View style={[popoverStyles.clip, clip]}>
           <Animated.View
             style={[popoverStyles.content, content]}
             onLayout={(event) => {
@@ -485,12 +547,14 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
             }}
           >
             <InGlass value>
-              <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={popoverStyles.padding}>
-                {children}
-              </ScrollView>
+              <ChoiceLight value={choose}>
+                <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={popoverStyles.padding}>
+                  {children}
+                </ScrollView>
+              </ChoiceLight>
             </InGlass>
           </Animated.View>
-        </View>
+        </Animated.View>
       </Animated.View>
     </>
   );
@@ -498,7 +562,10 @@ function Bubble({ open, onClose, onGone, children }: PopoverProps & { onGone: ()
 
 const popoverStyles = StyleSheet.create({
   panel: { position: "absolute", left: 0, top: 0, width: 1, height: 1 },
-  clip: { ...StyleSheet.absoluteFill, borderRadius: POPOVER_RADIUS, overflow: "hidden" },
+  label: { position: "absolute", left: 0, top: 0 },
+  // Barely there: a gesture reaches past a view with no background, to the photo or the grid under it.
+  outside: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.004)" },
+  clip: { ...StyleSheet.absoluteFill, overflow: "hidden" },
   content: { position: "absolute", left: 0, top: 0, width: WIDTH },
   padding: { paddingVertical: 8 },
 });
@@ -524,9 +591,10 @@ function Dialog({ open, onClose, children }: { open: boolean; onClose: () => voi
   );
 }
 
-const DIALOG_IN = { duration: 600, dampingRatio: 0.62, reduceMotion: ReduceMotion.System };
-const DIALOG_OUT = { duration: 150, easing: EASE_OUT, reduceMotion: ReduceMotion.System };
-const DIALOG_WIDTH = 300;
+const DIALOG_IN = glassSpring(16, 0.6);
+const DIALOG_FADE = { duration: 200, easing: Easing.bezier(0, 0, 0.58, 1), reduceMotion: ReduceMotion.System };
+const DIALOG_OUT = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1), reduceMotion: ReduceMotion.System };
+const DIALOG_WIDTH = 320;
 
 function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClose: () => void; onGone: () => void; children: ReactNode }) {
   const scale = useSharedValue(0.92);
@@ -536,7 +604,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
     if (open) {
       scale.value = 0.92;
       scale.value = withSpring(1, DIALOG_IN);
-      shown.value = withTiming(1, BASE);
+      shown.value = withTiming(1, DIALOG_FADE);
       return;
     }
     scale.value = withTiming(0.97, DIALOG_OUT);
@@ -549,7 +617,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
   const pane = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: scale.value }] }));
   return (
     <View style={[StyleSheet.absoluteFill, dialogStyles.middle]} pointerEvents={open ? "box-none" : "none"}>
-      <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.dim, dim]}>
+      <Animated.View style={[StyleSheet.absoluteFill, dialogStyles.dim, dim]}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
@@ -565,6 +633,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
 
 const dialogStyles = StyleSheet.create({
   middle: { alignItems: "center", justifyContent: "center" },
+  dim: { backgroundColor: "rgba(0,0,0,0.3)" },
   pane: { width: DIALOG_WIDTH, maxWidth: "88%" },
   inside: { padding: space.section, gap: space.screen },
 });

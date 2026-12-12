@@ -6,7 +6,7 @@ import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLibrary } from "../state/library-context";
 import { Notice } from "./controls";
-import { Glass, GlassRow } from "./glass";
+import { Glass, GlassRow, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { EASE_OUT } from "./motion";
 import { rememberAnchor } from "./anchor";
@@ -93,6 +93,8 @@ function ActionButton({
 }) {
   const colors = useColors();
   const button = useRef<ViewInstance>(null);
+  // On a capsule of glass the capsule answers the press.
+  const onGlass = useRealGlass() && iconOnly;
   const off = action.disabled || Boolean(action.blocked);
   const plain = iconOnly ? colors.ink : colors.accent;
   const color = off ? (onStage ? "rgba(252,252,252,0.4)" : colors.ink3) : onStage ? "#fcfcfc" : action.danger ? colors.danger : plain;
@@ -108,7 +110,7 @@ function ActionButton({
         if (action.blocked) onBlocked(action.blocked);
         else action.onPress();
       }}
-      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && { opacity: 0.5 }]}
+      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && !onGlass && { opacity: 0.5 }]}
     >
       {action.icon(color)}
       {iconOnly ? null : (

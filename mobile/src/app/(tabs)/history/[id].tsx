@@ -12,6 +12,7 @@ import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
+import { GlassRow } from "../../../ui/glass";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon, PhotosIcon, RefreshIcon, StopIcon, TrashIcon } from "../../../ui/icons";
@@ -120,25 +121,27 @@ export default function RunScreen() {
           </View>
           <Progress run={run} />
 
-          <View style={styles.buttons}>
-            {active ? (
-              <SecondaryButton
-                danger
-                label={pc.busy === "stop" || run.status === "stopping" ? "Stopping…" : stopLabel(run)}
-                disabled={!method || busy || pc.away}
-                onPress={() => void stop()}
-                style={styles.button}
-              />
-            ) : (
-              <PrimaryButton
-                label={pc.busy === "again" ? "Queuing…" : "Run again"}
-                disabled={!access.canDownload || busy}
-                onPress={() => void again()}
-                style={styles.button}
-              />
-            )}
-            {canOpen ? <SecondaryButton label="Open album" onPress={openAlbum} style={styles.button} /> : null}
-          </View>
+          <GlassRow>
+            <View style={styles.buttons}>
+              {active ? (
+                <SecondaryButton
+                  danger
+                  label={pc.busy === "stop" || run.status === "stopping" ? "Stopping…" : stopLabel(run)}
+                  disabled={!method || busy || pc.away}
+                  onPress={() => void stop()}
+                  style={styles.button}
+                />
+              ) : (
+                <PrimaryButton
+                  label={pc.busy === "again" ? "Queuing…" : "Run again"}
+                  disabled={!access.canDownload || busy}
+                  onPress={() => void again()}
+                  style={styles.button}
+                />
+              )}
+              {canOpen ? <SecondaryButton label="Open album" onPress={openAlbum} style={styles.button} /> : null}
+            </View>
+          </GlassRow>
           {/* Two lines are kept, with or without something to say. */}
           <Text numberOfLines={3} style={[type.small, styles.why, { color: colors.ink2 }]}>
             {pc.away

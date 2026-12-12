@@ -34,11 +34,33 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
     set(value) {
       if (field == value) return
       field = value
-      if (value && isAttachedToWindow) GlassRegistry.add(this) else GlassRegistry.remove(this)
+      register()
       if (!value) node = null
       behindChanged()
       invalidate()
     }
+
+  /**
+   * "back" or "front" for the labels a lens track paints into its lens: recorded but never drawn on screen, and no
+   * backdrop for glass to find. Null for an ordinary backdrop.
+   */
+  var ghost: String? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      register()
+      invalidate()
+    }
+
+  private fun register() {
+    if (active && ghost == null && isAttachedToWindow) GlassRegistry.add(this) else GlassRegistry.remove(this)
+  }
+
+  /** Draws what this backdrop holds into `canvas`, at its own coordinates. */
+  fun paint(canvas: Canvas) {
+    val picture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) picture() else null
+    if (picture != null) canvas.drawRenderNode(picture) else super.draw(canvas)
+  }
 
   init {
     setWillNotDraw(false)
@@ -58,7 +80,7 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    if (active) GlassRegistry.add(this)
+    register()
   }
 
   override fun onDetachedFromWindow() {
@@ -86,7 +108,7 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
     if (!active || watchers.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
       !canvas.isHardwareAccelerated || width == 0 || height == 0
     ) {
-      super.draw(canvas)
+      if (ghost == null) super.draw(canvas)
       return
     }
     val into = node ?: RenderNode("GlassBackdrop").also { node = it }
@@ -98,7 +120,7 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
       into.endRecording()
     }
     backdropVersion++
-    canvas.drawRenderNode(into)
+    if (ghost == null) canvas.drawRenderNode(into)
     // A scroll has told the glass before this frame; telling it again from inside the draw only asks for one more.
     if (!heard) redrawWatchers()
   }

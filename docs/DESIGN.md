@@ -692,8 +692,9 @@ Icons are the same drawings (`src/lib/icon-paths.ts`).
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
-- **Menus and questions** grow out of the control that was pressed. Menu items have icons; lists of values have only
-  the check mark.
+- **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
+  whole capsule becomes it, pours down to lie just below (or up, near the bottom) and leaves its place empty until
+  the menu has gone back in. Menu items have icons; lists of values have only the check mark.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.

@@ -1,14 +1,11 @@
-import { Children, isValidElement, useEffect, useRef, useState } from "react";
+import { Children, createContext, isValidElement, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Switch, View } from "react-native";
-import type { KeyboardTypeOptions, ViewInstance } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
-import Animated from "react-native-reanimated";
+import { Pressable, processColor, StyleSheet, Switch, View } from "react-native";
+import type { KeyboardTypeOptions } from "react-native";
+import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
-import { rememberAnchor } from "./anchor";
-import { Backdrop, Glass, useRealGlass } from "./glass";
-import { useSlidingLens } from "./glass-lens";
-import type { Spot } from "./glass-lens";
+import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
+import { Backdrop, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon } from "./icons";
 import { useLook } from "./look";
@@ -18,6 +15,10 @@ import { space, TOUCH, type, useColors, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
+
+// The box must not clip, or it would cut the glass lens that reaches past a control. So a row that fills itself
+// while pressed rounds the corners it sits in.
+const Edges = createContext({ top: 0, bottom: 0 });
 
 /** Rows in one rounded box. `status` sits at the end of the title's line, which is there with or without it. */
 export function Group({
@@ -47,11 +48,11 @@ export function Group({
           </Text>
         </View>
       ) : null}
-      <View style={[styles.box, { backgroundColor: colors.sunken, borderRadius: shape.group }]}>
+      <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
         {rows.map((row, index) => (
-          <View key={row.key} style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>
-            {row}
-          </View>
+          <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
+            <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
+          </Edges.Provider>
         ))}
       </View>
       {footer ? <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{footer}</Text> : null}
@@ -106,7 +107,15 @@ export function Row({ children, ...text }: RowText & { children?: ReactNode }) {
 
 function useRowShape() {
   const shape = useShape();
-  return { minHeight: shape.row, paddingHorizontal: shape.rowPadding };
+  const { top, bottom } = useContext(Edges);
+  return {
+    minHeight: shape.row,
+    paddingHorizontal: shape.rowPadding,
+    borderTopLeftRadius: top,
+    borderTopRightRadius: top,
+    borderBottomLeftRadius: bottom,
+    borderBottomRightRadius: bottom,
+  };
 }
 
 /** A label with its control on the line below, for controls that need the width. */
@@ -168,9 +177,10 @@ export function SelectRow<T extends string>({
 }) {
   const colors = useColors();
   const rowShape = useRowShape();
-  const chosen = useRef<ViewInstance>(null);
+  const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
+  const shown = <Text style={[type.body, { color: disabled ? colors.ink3 : colors.accent }]}>{current}</Text>;
   return (
     <>
       <Pressable
@@ -179,15 +189,15 @@ export function SelectRow<T extends string>({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => {
-          rememberAnchor(chosen.current);
+          rememberAnchor(null, chosen);
           setOpen(true);
         }}
         style={({ pressed }) => [styles.row, rowShape, pressed && { backgroundColor: colors.fill }]}
       >
         <Labels {...text} />
-        <View ref={chosen} collapsable={false}>
-          <Text style={[type.body, { color: disabled ? colors.ink3 : colors.accent }]}>{current}</Text>
-        </View>
+        <MenuAnchor body={chosen} label={shown}>
+          {shown}
+        </MenuAnchor>
       </Pressable>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
@@ -262,78 +272,83 @@ function GlassSegmented<T extends string>({
 }) {
   const colors = useColors();
   const shape = useShape();
-  const [spots, setSpots] = useState<Spot[]>([]);
+  const { still } = useLook();
+  const [spots, setSpots] = useState<number[]>([]);
+  const [height, setHeight] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
-  const lens = useSlidingLens({
-    spots: spots.length === options.length ? spots : [],
-    index,
-    onPick: (at) => {
-      const option = options[at];
-      if (option && !option.disabled) onChange(option.value);
-    },
-  });
-  const measured = spots.length === options.length && spots.every(Boolean);
-  const words = (shown: boolean) =>
-    options.map((option) => (
-      <View key={option.value} style={[styles.segment, styles.word]}>
-        <Text numberOfLines={1} style={[type.label, { color: option.disabled ? colors.ink3 : colors.ink, opacity: shown ? 1 : 0 }]}>
-          {option.label}
-        </Text>
-      </View>
-    ));
-  return (
-    <GestureDetector gesture={lens.drag}>
-      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { borderRadius: shape.segment }]}>
-        <Backdrop active style={[StyleSheet.absoluteFill, styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
-          {words(true)}
-        </Backdrop>
-        {measured ? (
-          <Animated.View style={[styles.lens, lens.lensStyle]} pointerEvents="none">
-            <Glass lens radius={shape.segment - 2} {...lens.glass} style={StyleSheet.absoluteFill} />
-          </Animated.View>
-        ) : null}
-        {measured ? (
-          <Animated.View
-            style={[styles.lens, styles.front, lens.frontStyle]}
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
-              {(options[lens.resting] ?? options[index])?.label}
+  const measured = spots.length === 2 * options.length && !spots.includes(undefined as unknown as number) && height > 0;
+  // What the lens looks at beneath it, and what lies on its frosted pill: the same words, in other colours.
+  const copies = (color: (disabled: boolean) => string, ghost: "back" | "front") => (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.words]}>
+        {options.map((option) => (
+          <View key={option.value} style={styles.segment}>
+            <Text numberOfLines={1} style={[type.label, { color: color(Boolean(option.disabled)) }]}>
+              {option.label}
             </Text>
-          </Animated.View>
-        ) : null}
-        {options.map((option, at) => {
-          const on = option.value === value;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityLabel={option.label}
-              accessibilityState={{ checked: on, disabled: option.disabled }}
-              disabled={option.disabled}
-              onPress={() => onChange(option.value)}
-              onLayout={(event) => {
-                const { x, width } = event.nativeEvent.layout;
-                setSpots((current) => {
-                  const next = [...current];
-                  next.length = options.length;
-                  if (next[at]?.x === x && next[at]?.width === width) return current;
-                  next[at] = { x, width };
-                  return next;
-                });
-              }}
-              style={[styles.segment, { borderRadius: shape.segment - 2 }]}
-            >
-              <Text numberOfLines={1} style={[type.label, { opacity: 0 }]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </GestureDetector>
+          </View>
+        ))}
+      </Backdrop>
+    </View>
+  );
+  const through = throughColor(colors.ink2, colors.ink, colors.fill, colors.sunken);
+  const words = options.map((option, at) => (
+    <Pressable
+      key={option.value}
+      accessibilityRole="radio"
+      accessibilityLabel={option.label}
+      accessibilityState={{ checked: option.value === value, disabled: option.disabled }}
+      disabled={option.disabled}
+      onPress={() => onChange(option.value)}
+      onLayout={(event) => {
+        const { x, width, height } = event.nativeEvent.layout;
+        setHeight(height);
+        setSpots((current) => {
+          const next = current.slice(0, 2 * options.length);
+          next.length = 2 * options.length;
+          if (next[2 * at] === x && next[2 * at + 1] === width) return current;
+          next[2 * at] = x;
+          next[2 * at + 1] = width;
+          return next;
+        });
+      }}
+      style={[styles.segment, { borderRadius: shape.segment - 2 }]}
+    >
+      <Text numberOfLines={1} style={[type.label, { color: option.disabled ? colors.ink3 : colors.ink2 }]}>
+        {option.label}
+      </Text>
+    </Pressable>
+  ));
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
+      {GlassTrackView ? (
+        <GlassTrackView
+          style={styles.words}
+          spots={measured ? spots : []}
+          index={index}
+          optionTop={0}
+          optionHeight={height}
+          pillRadius={shape.segment - 2}
+          highlight={processColor(colors.segment) as number}
+          under={processColor(colors.sunken) as number}
+          fill={processColor(colors.fill) as number}
+          fillRadius={shape.segment}
+          fillOutset={2}
+          still={still}
+          onPick={(event) => {
+            const option = options[event.nativeEvent.index];
+            if (option && !option.disabled) onChange(option.value);
+          }}
+        >
+          <View style={styles.words}>{words}</View>
+          {copies((disabled) => (disabled ? colors.ink3 : through), "back")}
+          {copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
+          <TrackLens color={colors.segment} />
+        </GlassTrackView>
+      ) : (
+        words
+      )}
+    </View>
   );
 }
 
@@ -407,6 +422,7 @@ export function Disclosure({ label, summary, children }: { label: string; summar
   const rowShape = useRowShape();
   const [open, setOpen] = useState(false);
   const rows = Children.toArray(children).filter(isValidElement);
+  const { bottom } = useContext(Edges);
   return (
     <View>
       <Pressable
@@ -414,7 +430,7 @@ export function Disclosure({ label, summary, children }: { label: string; summar
         accessibilityLabel={summary ? `${label}, ${summary}` : label}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
-        style={({ pressed }) => [styles.row, rowShape, pressed && { backgroundColor: colors.fill }]}
+        style={({ pressed }) => [styles.row, rowShape, open && styles.opened, pressed && { backgroundColor: colors.fill }]}
       >
         <Text style={[type.body, styles.labels, { color: colors.ink }]}>{label}</Text>
         {summary ? <Text style={[type.small, { color: colors.ink2 }]}>{summary}</Text> : null}
@@ -423,10 +439,10 @@ export function Disclosure({ label, summary, children }: { label: string; summar
         </View>
       </Pressable>
       {open
-        ? rows.map((row) => (
-            <View key={row.key} style={[styles.line, { borderTopColor: colors.line }]}>
-              {row}
-            </View>
+        ? rows.map((row, index) => (
+            <Edges.Provider key={row.key} value={{ top: 0, bottom: index === rows.length - 1 ? bottom : 0 }}>
+              <View style={[styles.line, { borderTopColor: colors.line }]}>{row}</View>
+            </Edges.Provider>
           ))
         : null}
     </View>
@@ -438,7 +454,7 @@ const styles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: space.medium },
   title: { fontWeight: "600" },
   status: { flex: 1, textAlign: "right" },
-  box: { overflow: "hidden" },
+  opened: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   line: { borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
   stacked: { gap: 6, paddingVertical: 10 },
@@ -446,9 +462,7 @@ const styles = StyleSheet.create({
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
   segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-  word: { flexGrow: 0 },
-  lens: { position: "absolute", left: 0, top: 2, bottom: 2 },
-  front: { alignItems: "center", justifyContent: "center" },
+  words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },

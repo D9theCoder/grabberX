@@ -235,14 +235,14 @@ export function morphScene(
     }
   }
   const onScreen = (top: number, level: number) => frame.header + top - offsets[level]!;
+  const monthTops = shapes.map(
+    (shape) => new Map(shape.rows.flatMap((row, at) => (row.type === "month" ? [[row.key, shape.tops[at]!] as const] : []))),
+  );
   return {
     tiles: [...tiles].map((index) => {
       const spots = shapes.map((shape) => spotOf(shape, index)!);
       return { tile: spots[0]!.tile, x: spots.map((spot) => spot.left), y: spots.map((spot, level) => onScreen(spot.top, level)) };
     }),
-    months: [...months.values()].map((row) => ({
-      row,
-      y: shapes.map((shape, level) => onScreen(shape.tops[shape.rows.findIndex((other) => other.key === row.key)]!, level)),
-    })),
+    months: [...months.values()].map((row) => ({ row, y: monthTops.map((tops, level) => onScreen(tops.get(row.key)!, level)) })),
   };
 }

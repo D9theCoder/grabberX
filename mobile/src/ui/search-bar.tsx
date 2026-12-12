@@ -2,18 +2,18 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import type { TextInputInstance } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass, useRealGlass } from "./glass";
 import { CloseIcon, PhotosIcon, SearchIcon } from "./icons";
 import { useLook } from "./look";
-import { GLASS_SPRING } from "./motion";
 import { bars, space, type, useColors } from "./theme";
 import { TextInput } from "./text";
 
 const SIZE = bars.floatingTabs - 8;
-/** What the field's end gives up to the clear droplet: the droplet and the gap before it. */
-const ROOM = SIZE + space.small;
+/** What the field's end gives up to the clear droplet: the droplet and the gap before it (APART in glass-input.tsx). */
+const ROOM = SIZE * 1.25;
+const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 
 /** Takes the tab bar's place on the search screen: a way back, and the field, which rides up with the keyboard. */
 export function SearchBar({ value, onChange, onClose }: { value: string; onChange: (value: string) => void; onClose: () => void }) {
@@ -24,15 +24,25 @@ export function SearchBar({ value, onChange, onClose }: { value: string; onChang
   const droplet = useRealGlass();
   const typed = value.length > 0;
   const { still } = useLook();
-  const out = useSharedValue(typed ? 1 : 0);
+  // The cross comes in out of a blur once the droplet has pinched off, and the text's room closes as the body pulls back.
+  const cross = useSharedValue(typed ? 1 : 0);
+  const room = useSharedValue(typed ? 1 : 0);
   useEffect(() => {
     const target = typed ? 1 : 0;
-    out.value = still ? target : withSpring(target, typed ? GLASS_SPRING.dropletOut : GLASS_SPRING.dropletIn);
-  }, [typed, still, out]);
+    if (still) {
+      cross.value = target;
+      room.value = target;
+      return;
+    }
+    cross.value = typed ? withDelay(150, withTiming(1, { duration: 300, easing: EASE })) : withTiming(0, { duration: 150, easing: EASE });
+    room.value = withTiming(target, { duration: 300, easing: EASE });
+  }, [typed, still, cross, room]);
   const clearing = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, (out.value - 0.5) / 0.4)),
-    transform: [{ translateX: (1 - Math.min(1, out.value)) * -ROOM }, { scale: 0.7 + 0.3 * Math.min(1, Math.max(0, out.value)) }],
+    opacity: 0.7 * cross.value,
+    filter: [{ blur: 6 * (1 - cross.value) }],
+    transform: [{ scale: 0.4 + 0.6 * cross.value }],
   }));
+  const parted = useAnimatedStyle(() => ({ marginRight: droplet ? (ROOM - space.screen / 2) * room.value : 0 }));
   useFocusEffect(
     useCallback(() => {
       // The field takes focus once the screen is there; asked sooner, Android ignores it.
@@ -50,20 +60,22 @@ export function SearchBar({ value, onChange, onClose }: { value: string; onChang
         </Glass>
         <Glass surface radius={SIZE / 2} drop={droplet ? { out: typed ? 1 : 0, size: SIZE, room: ROOM } : undefined} style={styles.field}>
           <SearchIcon color={colors.ink2} size={20} />
-          <TextInput
-            ref={input}
-            accessibilityLabel="Search accounts"
-            placeholder="Search accounts"
-            placeholderTextColor={colors.ink2}
-            value={value}
-            onChangeText={onChange}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            style={[type.body, styles.input, { color: colors.ink }, droplet && typed && { marginRight: ROOM }]}
-          />
+          <Animated.View style={[styles.words, parted]}>
+            <TextInput
+              ref={input}
+              accessibilityLabel="Search accounts"
+              placeholder="Search accounts"
+              placeholderTextColor={colors.ink2}
+              value={value}
+              onChangeText={onChange}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              style={[type.body, styles.input, { color: colors.ink }]}
+            />
+          </Animated.View>
           {droplet ? (
-            <Animated.View style={[styles.clear, clearing]} pointerEvents={typed ? "auto" : "none"}>
+            <View style={styles.clear} pointerEvents={typed ? "auto" : "none"} importantForAccessibility={typed ? "auto" : "no-hide-descendants"}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
@@ -73,9 +85,11 @@ export function SearchBar({ value, onChange, onClose }: { value: string; onChang
                 }}
                 style={styles.round}
               >
-                <CloseIcon color={colors.ink} size={18} />
+                <Animated.View style={clearing}>
+                  <CloseIcon color={colors.ink} size={18} />
+                </Animated.View>
               </Pressable>
-            </Animated.View>
+            </View>
           ) : null}
         </Glass>
       </View>
@@ -88,6 +102,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: space.medium, paddingHorizontal: space.screen },
   round: { width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" },
   field: { flex: 1, height: SIZE, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.screen },
-  input: { flex: 1, height: "100%", padding: 0 },
+  words: { flex: 1, height: "100%" },
+  input: { flex: 1, padding: 0 },
   clear: { position: "absolute", right: 0, top: 0 },
 });
