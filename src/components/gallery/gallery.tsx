@@ -33,6 +33,7 @@ export interface GalleryProps {
 }
 
 const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
+const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped }: GalleryProps) {
@@ -62,6 +63,8 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
   const { dimensions, durations } = useGalleryMeta(useMemo(() => [{ account, meta }], [account, meta]));
 
   const seenAt = Math.max(marks.seenAt, seenHere);
+  // Only the Favorites filter reads them: elsewhere a star must not re-sort and re-lay-out the whole account.
+  const filterFavorites = filter === "favorites" ? filtered : NO_FAVORITES;
   const sections = useMemo(
     () =>
       accountSections({
@@ -70,11 +73,11 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
         items,
         filter,
         sort,
-        favorites: new Set([...filtered].map((id) => id.slice(account.length + 1))),
+        favorites: new Set([...filterFavorites].map((id) => id.slice(account.length + 1))),
         seenAt,
         grouped,
       }),
-    [account, site, items, filter, sort, filtered, seenAt, grouped],
+    [account, site, items, filter, sort, filterFavorites, seenAt, grouped],
   );
 
   // From an effect, never during render, and once per visit: a refresh must not count as another one.

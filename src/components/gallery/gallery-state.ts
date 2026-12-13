@@ -36,7 +36,11 @@ export function useFavorites(base: ReadonlySet<string>) {
       return next;
     });
     const byAccount = new Map<string, string[]>();
-    for (const ref of refs) byAccount.set(ref.account, [...(byAccount.get(ref.account) ?? []), ref.key]);
+    for (const ref of refs) {
+      let keys = byAccount.get(ref.account);
+      if (!keys) byAccount.set(ref.account, (keys = []));
+      keys.push(ref.key);
+    }
     for (const [account, all] of byAccount) {
       for (let from = 0; from < all.length; from += FAVORITE_BATCH) {
         const keys = all.slice(from, from + FAVORITE_BATCH);
