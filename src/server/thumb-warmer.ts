@@ -7,6 +7,7 @@ import { compareNames } from "@/lib/post-info";
 import { listAccounts } from "@/server/library";
 import { completeMeta, recordDuration } from "@/server/media-index";
 import { resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
 import { getSettings } from "@/server/store";
 import { getThumbnail, hasThumbnail, thumbnailsAvailable, thumbnailsBusy } from "@/server/thumbs";
 import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
@@ -23,6 +24,7 @@ const START_DELAY_MS = 5_000;
 const IMAGE_CONCURRENCY = 3;
 const VIDEO_CONCURRENCY = 2;
 const BUSY_WAIT_MS = 300;
+const STAT_CONCURRENCY = 64;
 const BUDGET_WINDOW_BYTES = 768 * 1024 * 1024;
 /** Reset the warm-up byte budget every 24 hours so long-lived tray sessions keep warming new downloads. */
 const BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +87,7 @@ async function drain() {
 
 async function warmTree(dir: string) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const files: MediaFile[] = [];
+  const candidates: { name: string; kind: NonNullable<ReturnType<typeof mediaKindOf>> }[] = [];
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
     if (entry.isDirectory()) {
@@ -93,9 +95,14 @@ async function warmTree(dir: string) {
       continue;
     }
     const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
-    if (!kind) continue;
-    const info = await stat(join(dir, entry.name)).catch(() => null);
-    if (info) files.push({ name: entry.name, size: info.size, mtimeMs: info.mtimeMs, kind });
+    if (kind) candidates.push({ name: entry.name, kind });
+  }
+  // A few at a time, like the gallery's own walk: one by one, a big account's folder took thousands of round trips.
+  const stats = await mapLimit(candidates, STAT_CONCURRENCY, ({ name }) => stat(join(dir, name)).catch(() => null));
+  const files: MediaFile[] = [];
+  for (const [index, { name, kind }] of candidates.entries()) {
+    const info = stats[index];
+    if (info) files.push({ name, size: info.size, mtimeMs: info.mtimeMs, kind });
   }
   if (files.length === 0) return;
   await completeMeta(dir, files);
