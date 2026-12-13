@@ -42,6 +42,20 @@ const storeHooks = vi.hoisted(() => ({
     | ((run: { id: string; status: string; stepIndex: number }) => Promise<void> | void),
 }));
 
+const fsHooks = vi.hoisted(() => ({
+  /** Runs inside the mocked `mkdir` before the real one. Tests use it to hold the queue's mkdir open. */
+  beforeMkdir: undefined as undefined | ((path: string) => Promise<void> | void),
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const mkdir = (async (...args: Parameters<typeof actual.mkdir>) => {
+    await fsHooks.beforeMkdir?.(String(args[0]));
+    return actual.mkdir(...args);
+  }) as typeof actual.mkdir;
+  return { ...actual, default: { ...actual, mkdir }, mkdir };
+});
+
 vi.mock("@/server/store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/store")>();
   return {
@@ -71,6 +85,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.mocked(storeModule.pruneRuns).mockClear();
   storeHooks.beforeSave = undefined;
+  fsHooks.beforeMkdir = undefined;
 });
 
 afterAll(async () => {
@@ -612,6 +627,42 @@ describe("RunQueue", () => {
     expect(controlled.calls).toHaveLength(0);
     expect(queue.get(run.id)?.status).toBe("stopped");
     expect((await storeModule.getRun(run.id))?.status).toBe("stopped");
+  });
+
+  it("starts no run whose Stop lands while the queue is still creating the media folder", async () => {
+    isolationHome();
+    const media = await tempDir();
+    const controlled = controlledProcess();
+    const queue = makeQueue(media, controlled.start);
+
+    let releaseMkdir: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseMkdir = resolve;
+    });
+    let mkdirStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      mkdirStarted = resolve;
+    });
+    fsHooks.beforeMkdir = async (path) => {
+      if (path !== media) return;
+      fsHooks.beforeMkdir = undefined;
+      mkdirStarted();
+      await held;
+    };
+
+    const enqueued = queue.enqueue(spec("username"));
+    await started;
+    // The pump has picked the run (it was still queued) and waits on the media root's mkdir.
+    const [waiting] = queue.list().filter((run) => run.status === "queued");
+    expect(waiting).toBeDefined();
+    expect(await queue.stop(waiting.id)).toBe(true);
+    releaseMkdir();
+    await enqueued;
+    await delay(50);
+
+    expect(controlled.calls).toHaveLength(0);
+    expect(queue.get(waiting.id)?.status).toBe("stopped");
+    expect((await storeModule.getRun(waiting.id))?.status).toBe("stopped");
   });
 
   it("leaves no run in memory when its record cannot be saved", async () => {
