@@ -2,16 +2,17 @@ const UNITS = ["KB", "MB", "GB", "TB"] as const;
 
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0 B";
-  if (n < 1024) return `${Math.round(n)} B`;
+  if (Math.round(n) < 1024) return `${Math.round(n)} B`;
 
+  // The unit follows the rounded value, so 1,048,575 B reads "1 MB", not "1024 KB".
+  const digitsOf = (unit: number) => (unit === 0 ? 0 : 1);
   let value = n / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
+  while (Number(value.toFixed(digitsOf(unit))) >= 1024 && unit < UNITS.length - 1) {
     value /= 1024;
     unit++;
   }
-  const digits = unit === 0 ? 0 : 1;
-  return `${value.toFixed(digits).replace(/\.0$/, "")} ${UNITS[unit]}`;
+  return `${value.toFixed(digitsOf(unit)).replace(/\.0$/, "")} ${UNITS[unit]}`;
 }
 
 export function formatCount(n: number): string {

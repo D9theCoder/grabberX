@@ -81,7 +81,13 @@ function createLog(dir, maxBytes = 1024 * 1024) {
     }
   };
   rotate();
+  // Counted from what the file already holds, so a log carried over from the last start still rotates at the cap.
   let written = 0;
+  try {
+    written = fs.statSync(file).size;
+  } catch {
+    /* no log yet */
+  }
   return {
     file,
     write(text) {
