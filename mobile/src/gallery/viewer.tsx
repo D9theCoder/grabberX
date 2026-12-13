@@ -15,21 +15,24 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@/components/gallery/video-player";
+import { ALGORITHMS, methodOf, withMethod } from "@/lib/interpolation";
 import { containRect } from "@/lib/motion-core";
 import type { Rect } from "@/lib/motion-core";
 import type { OfflineIndexFile } from "@/lib/offline";
+import { canSmooth } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
 import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
+import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
 import { GlassItem, HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
-import { BackIcon, InfoIcon, MoreIcon, SaveIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { AutoplayIcon, LoopIcon, SendIcon } from "../ui/menu-icons";
 import { Menu } from "../ui/overlays";
@@ -52,6 +55,11 @@ const PAGE_GAP = 16;
 const BARS = { duration: 200, easing: EASE_OUT };
 /** Zoomed past this, the screen-sized picture starts to look soft. */
 const SHARP_AT = 1.8;
+const SHARPEN_MS = 80;
+// How long the filmstrip has to rest on a photo before it is decoded. A finger passing by loads nothing.
+const REST_MS = 100;
+/** A speed change settles before remaking the smoothed player for it. */
+const SPEED_SETTLE_MS = 400;
 
 export interface HeroSpot {
   /** Where the tile is, in the window. */
@@ -101,8 +109,10 @@ export function Viewer({
   const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
+  const [menuView, setMenuView] = useState<"main" | "method">("main");
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
+  const [smoothSpeed, setSmoothSpeedState] = useState<number>(DEFAULT_SPEED);
   const [scrubbing, setScrubbing] = useState(false);
   // Zoomed in far enough to be worth decoding every pixel.
   const [sharp, setSharp] = useState(false);
@@ -193,6 +203,11 @@ export function Viewer({
   });
 
   const away = problem?.kind === "unreachable";
+  const smooth = useSmooth();
+  const method = methodOf(smooth.settings);
+  const matchingSpeed = smooth.on && smooth.settings.matchSpeed;
+  const smoothKey = smooth.on ? `1 ${method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const resume = useRef<Resume | null>(null);
   const copy = sync?.copyUri(data) ?? null;
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
@@ -229,6 +244,12 @@ export function Viewer({
       prepare(session, next, sync?.copyUri(next) ?? null, away);
     }
   }, [index, scrubbing, opening, away, session]);
+  // So a photo the strip stopped on is there already when the finger lifts.
+  useEffect(() => {
+    if (!session || !scrubbing || isVideo) return;
+    const rest = setTimeout(() => prepare(session, data, copy, away), REST_MS);
+    return () => clearTimeout(rest);
+  }, [index, scrubbing, away, session]);
 
   function leaveFull() {
     setFull(false);
@@ -246,9 +267,43 @@ export function Viewer({
     return () => clearTimeout(timer);
   }, [fullOn, bars, touched, player]);
 
+  const playerRef = useRef<VideoPlayer | null>(null);
+  playerRef.current = player;
+  const videoSourceRef = useRef<VideoClip | null>(null);
+  videoSourceRef.current = videoSource;
+
+  useEffect(() => {
+    if (speed === smoothSpeed) return;
+    const timer = setTimeout(() => {
+      if (matchingSpeed && playerRef.current && videoSourceRef.current) {
+        resume.current = { uri: videoSourceRef.current.uri, at: playerRef.current.currentTime, playing: playerRef.current.playing };
+      }
+      setSmoothSpeed(speed);
+      if (matchingSpeed) videoPlayers.drain();
+      setSmoothSpeedState(speed);
+    }, SPEED_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [speed, smoothSpeed, matchingSpeed]);
+
+  useEffect(
+    () => () => {
+      if (setSmoothSpeed(DEFAULT_SPEED)) videoPlayers.drain();
+    },
+    [],
+  );
+
   function openMenu() {
     rememberAnchor(null, more);
+    setMenuView("main");
     setMenu(true);
+  }
+
+  function changeSmooth(next: Parameters<typeof setSmooth>[0]) {
+    if (player && videoSource) resume.current = { uri: videoSource.uri, at: player.currentTime, playing: player.playing };
+    setSmoothSpeed(speed);
+    setSmoothSpeedState(speed);
+    setSmooth(next);
+    videoPlayers.drain();
   }
 
   function togglePlay() {
@@ -577,8 +632,9 @@ export function Viewer({
                       {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
                       {page === index && videoSource && (!scrubbing || index === scrubbedFrom.current) ? (
                         <ViewerVideo
-                          key={videoSource.uri}
+                          key={`${videoSource.uri} ${smoothKey}`}
                           source={videoSource}
+                          resume={resume}
                           onBroken={videoCopy ? () => setBadCopy(videoCopy) : undefined}
                           autoplay={prefs.videoAutoplay}
                           muted={prefs.videoMuted}
@@ -662,43 +718,89 @@ export function Viewer({
 
       {menuUsed.current ? (
         <Menu onStage open={menu} onClose={() => setMenu(false)}>
-          <SheetRow
-            label="Share"
-            icon={SendIcon}
-            disabled={actions.busy || Boolean(actions.blocked.transfer)}
-            hint={actions.blocked.transfer}
-            onPress={() => {
-              setMenu(false);
-              void actions.share(data);
-            }}
-          />
-          {isVideo ? <SheetHeading>Video</SheetHeading> : null}
-          {isVideo ? (
-            <SheetRow
-              label="Loop"
-              icon={LoopIcon}
-              checked={loop}
-              onPress={() => {
-                setMenu(false);
-                setLoop((on) => !on);
-              }}
-            />
-          ) : null}
-          {isVideo ? (
-            <SheetRow
-              label="Autoplay"
-              icon={AutoplayIcon}
-              checked={prefs.videoAutoplay}
-              onPress={() => {
-                setMenu(false);
-                setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
-              }}
-            />
-          ) : null}
+          {menuView === "method" ? (
+            <>
+              <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
+              <SheetHeading>Method</SheetHeading>
+              {ALGORITHMS.map((entry) => (
+                <SheetRow
+                  key={entry.value}
+                  label={entry.label}
+                  hint={entry.hint}
+                  checked={method === entry.value}
+                  onPress={() => {
+                    setMenu(false);
+                    changeSmooth({ on: true, settings: withMethod(smooth.settings, entry.value) });
+                  }}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              <SheetRow
+                label="Share"
+                icon={SendIcon}
+                disabled={actions.busy || Boolean(actions.blocked.transfer)}
+                hint={actions.blocked.transfer}
+                onPress={() => {
+                  setMenu(false);
+                  void actions.share(data);
+                }}
+              />
+              {isVideo ? <SheetHeading>Video</SheetHeading> : null}
+              {isVideo ? (
+                <SheetRow
+                  label="Loop"
+                  icon={LoopIcon}
+                  checked={loop}
+                  onPress={() => {
+                    setMenu(false);
+                    setLoop((on) => !on);
+                  }}
+                />
+              ) : null}
+              {isVideo && canSmooth ? (
+                <SheetRow
+                  label="Smooth motion"
+                  icon={SmoothIcon}
+                  checked={smooth.on}
+                  onPress={() => {
+                    setMenu(false);
+                    changeSmooth({ on: !smooth.on });
+                  }}
+                />
+              ) : null}
+              {isVideo && canSmooth ? (
+                <SheetRow
+                  label="Method"
+                  hint={ALGORITHMS.find((entry) => entry.value === method)?.label}
+                  icon={SmoothIcon}
+                  onPress={() => setMenuView("method")}
+                />
+              ) : null}
+              {isVideo ? (
+                <SheetRow
+                  label="Autoplay"
+                  icon={AutoplayIcon}
+                  checked={prefs.videoAutoplay}
+                  onPress={() => {
+                    setMenu(false);
+                    setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
+                  }}
+                />
+              ) : null}
+            </>
+          )}
         </Menu>
       ) : null}
     </View>
   );
+}
+
+interface Resume {
+  uri: string;
+  at: number;
+  playing: boolean;
 }
 
 /**
@@ -713,8 +815,10 @@ function ViewerVideo({
   speed,
   onPlayer,
   onBroken,
+  resume,
 }: {
   source: VideoClip;
+  resume: { current: Resume | null };
   autoplay: boolean;
   muted: boolean;
   loop: boolean;
@@ -732,9 +836,15 @@ function ViewerVideo({
     taken.muted = muted;
     taken.loop = loop;
     taken.playbackRate = speed;
-    if (autoplay) taken.play();
+    let from = resume.current?.uri === source.uri ? resume.current : null;
+    resume.current = null;
+    if (autoplay || from?.playing) taken.play();
     const watching = taken.addListener("statusChange", ({ status }) => {
       if (status === "error") onBroken?.();
+      if (status === "readyToPlay" && from) {
+        taken.currentTime = from.at;
+        from = null;
+      }
     });
     setPlayer(taken);
     onPlayer({ uri: source.uri, player: taken });
@@ -860,10 +970,11 @@ const PageContent = memo(
   }) {
     const [failed, setFailed] = useState(-1);
     const original = originalSource(session, data);
-    const prepared = usePreparedPicture(original.uri);
-    if (data.kind === "video" || preview) {
-      return <Image source={thumb} cachePolicy="memory-disk" contentFit="contain" transition={0} style={StyleSheet.absoluteFill} />;
-    }
+    const prepared = usePreparedPicture(original.uri, preview);
+    const still = data.kind === "video" || preview;
+    // A photo already decoded when it is first wanted shows at once; one that arrives later fades in.
+    const fade = useRef<number | null>(null);
+    if (!still) fade.current ??= prepared !== null && prepared !== "coming" ? 0 : SHARPEN_MS;
     // Only the copy: the PC is away, or its file wouldn't load.
     const local = copy !== null && (away || failed === connection);
     // Null while the decoded photo is on its way: asking for it here too would fetch it twice.
@@ -872,34 +983,28 @@ const PageContent = memo(
       onLoaded(event.source.width && event.source.height ? event.source.width / event.source.height : null);
     return (
       <>
-        {/* The copy on the phone shows at once, and the PC's own file comes in over it. */}
-        {copy ? (
-          <Image
-            accessibilityLabel={local ? file.item.name : undefined}
-            source={{ uri: copy }}
-            placeholder={thumb}
-            placeholderContentFit="contain"
-            contentFit="contain"
-            cachePolicy="memory-disk"
-            transition={0}
-            onLoad={arrived}
-            style={StyleSheet.absoluteFill}
-          />
+        {/* Always underneath and never given another source: a view that swaps its picture shows black for a frame. */}
+        <Image
+          accessibilityLabel={data.kind === "video" ? undefined : file.item.name}
+          source={thumb}
+          cachePolicy="memory-disk"
+          contentFit="contain"
+          transition={0}
+          style={StyleSheet.absoluteFill}
+        />
+        {/* The copy on the phone comes first, and the PC's own file comes in over it. */}
+        {!still && copy ? (
+          <Image source={{ uri: copy }} contentFit="contain" cachePolicy="memory-disk" transition={fade.current} onLoad={arrived} style={StyleSheet.absoluteFill} />
         ) : null}
-        {!local && (full || !copy) ? (
+        {!still && !local && full ? (
           <Image
             key={connection}
-            accessibilityLabel={file.item.name}
-            source={full ?? thumb}
-            // The thumbnail shows at once, and stays if there is nothing better.
-            placeholder={copy ? null : thumb}
-            placeholderContentFit="contain"
+            source={full}
             contentFit="contain"
             cachePolicy="memory-disk"
-            transition={0}
-            onLoad={full ? arrived : undefined}
+            transition={fade.current}
+            onLoad={arrived}
             onError={() => {
-              if (!full) return;
               setFailed(connection);
               if (!away) onFailed();
             }}
@@ -907,7 +1012,7 @@ const PageContent = memo(
           />
         ) : null}
         {/* Decoding at full size is slow, so it waits until a zoom asks for the detail. */}
-        {sharp ? (
+        {!still && sharp ? (
           <Image
             source={local ? { uri: copy } : original}
             contentFit="contain"

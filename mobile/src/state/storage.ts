@@ -1,3 +1,5 @@
+import { DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@/lib/interpolation";
+import type { InterpolationSettings } from "@/lib/interpolation";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
@@ -130,7 +132,7 @@ function writeNow(file: File, text: string): void {
     if (!file.exists) file.create();
     file.writeSync(text);
   } catch (error) {
-    console.warn("Couldn't keep the look.", error);
+    console.warn(`Couldn't keep ${file.name}.`, error);
   }
 }
 
@@ -153,6 +155,24 @@ export function loadGlass(): GlassSettings {
 }
 
 export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON.stringify(settings));
+
+const smoothFile = () => new File(Paths.document, "smooth.json");
+
+export interface Smooth {
+  on: boolean;
+  settings: InterpolationSettings;
+}
+
+export function loadSmooth(): Smooth {
+  try {
+    const value = JSON.parse(readNow(smoothFile()) ?? "{}") as Partial<Smooth>;
+    return { on: value.on === true, settings: interpolationSettingsSchema.parse(value.settings ?? {}) };
+  } catch {
+    return { on: false, settings: DEFAULT_INTERPOLATION };
+  }
+}
+
+export const saveSmooth = (smooth: Smooth) => writeNow(smoothFile(), JSON.stringify(smooth));
 
 // In the app's documents, not its cache, which Android may empty when the phone runs short of space.
 const root = () => new Directory(Paths.document, "offline");

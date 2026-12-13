@@ -32,6 +32,7 @@ export const AlertIcon = createIcon("alert");
 export const InfoIcon = createIcon("info");
 export const StopIcon = createIcon("stop");
 export const PlayIcon = createIcon("play");
+export const SmoothIcon = createIcon("smooth");
 export const ExternalIcon = createIcon("external");
 export const GearIcon = createIcon("gear");
 export const MoreIcon = createIcon("more");

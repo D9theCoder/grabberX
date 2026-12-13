@@ -47,6 +47,10 @@ Differences from the plan below:
 - **gallery-dl:** the standalone exe is published at `gdl-org/builds`, not the main repo. `scripts/fetch-gallery-dl.mjs`
   pins a tag and SHA-256 and refuses a mismatch. Settings has "Look for updates" / "Update now" (`gallery-dl
   --update-check` and `--update`), refused while a run is active.
+- **Smooth motion ships in the installer** (`resources\smooth`, ADR-23): `npm run pack` and `npm run dist` build it
+  with `npm run build:svpflow`, which needs Rust and git. RIFE and EMA-VFI add only their worker and two lists
+  (`resources\smooth\ai`, ADR-24); Python, PyTorch and the weights are downloaded from Settings into the state folder.
+  Changing `manifest.json` or `requirements.lock` makes installed apps ask to set the engine up again.
 - **ffmpeg ships in the installer** (`resources\ffmpeg\ffmpeg.exe`, about 30 MB more in the installer, 110 MB on disk).
   Offline video copies need it, and a person who has never heard of ffmpeg must not have to install it.
   `scripts/fetch-ffmpeg.mjs` downloads the gyan.dev 9.1 "essentials" build into `build/ffmpeg/`, pinned by SHA-256 like

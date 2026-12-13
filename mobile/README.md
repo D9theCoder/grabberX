@@ -69,6 +69,8 @@ npm run apk        # writes dist\grabberX.apk
 Copy `dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks. A newer build
 installs over the old one and keeps the pairing and offline copies.
 
+It builds smooth motion's libraries first (`scripts/svpflow/build.mjs`), which needs Rust, git and the Android NDK.
+
 It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk`) and Java 17 (taken from
 `%LOCALAPPDATA%\Android\jdk-17` if it is there). Gradle downloads what else it needs on the first run. The build runs in
 `C:\gx`, because Windows paths get too long from anywhere deeper; set `GRABBERX_APK_DIR` to use another short folder.

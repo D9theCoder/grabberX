@@ -37,6 +37,7 @@ export const ListIcon = createIcon(ICON_PATHS.list);
 export const ChevronIcon = createIcon(ICON_PATHS.chevron);
 export const SearchIcon = createIcon(ICON_PATHS.search);
 export const PhotosIcon = createIcon(ICON_PATHS.photos);
+export const SmoothIcon = createIcon(ICON_PATHS.smooth);
 export const DownloadCircleIcon = createIcon(ICON_PATHS.downloadCircle);
 export const ClockIcon = createIcon(ICON_PATHS.clock);
 export const SettingsIcon = createIcon(ICON_PATHS.sliders);

@@ -12,7 +12,7 @@ import {
 import { AppName, AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
-import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon } from "@/components/icons";
+import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,7 @@ const COOKIE_STATUS = [
 const TABS = [
   { id: "general", label: "General", Icon: SlidersIcon },
   { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
+  { id: "motion", label: "Motion", Icon: SmoothIcon },
   { id: "phones", label: "Phones", Icon: PhoneIcon },
   { id: "offline", label: "Offline", Icon: CloudDownIcon },
   { id: "drive", label: "Drive", Icon: CloudIcon },
@@ -77,6 +78,7 @@ export function SettingsForm({
   appVersion,
   versionPromise,
   initialTab = "general",
+  motionSlot,
   mobileSlot,
   offlineSlot,
   driveSlot,
@@ -88,6 +90,7 @@ export function SettingsForm({
   /** The installed gallery-dl version, shown once the page's server render has found it. */
   versionPromise?: Promise<string | null>;
   initialTab?: SettingsTab;
+  motionSlot?: ReactNode;
   mobileSlot?: ReactNode;
   offlineSlot?: ReactNode;
   driveSlot?: ReactNode;
@@ -513,6 +516,10 @@ export function SettingsForm({
               </Notice>
             ) : null}
           </div>
+        </Panel>
+
+        <Panel id="motion" current={tab}>
+          {motionSlot}
         </Panel>
 
         <Panel id="phones" current={tab}>

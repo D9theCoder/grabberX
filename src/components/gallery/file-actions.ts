@@ -5,6 +5,16 @@ import { baseName } from "@/components/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
 import { FILE_BATCH } from "@/lib/gallery";
 
+/** A saved smoothed video, as a file of the person's own that no cache limit removes. The server names it. */
+export function downloadSmoothed(address: string) {
+  const link = document.createElement("a");
+  link.href = `${address}&download=1`;
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 /** One file downloads as itself; several stream from the server as one zip, straight to disk. */
 export function downloadFiles(account: string, folder: string, names: readonly string[]) {
   if (names.length === 0) return;

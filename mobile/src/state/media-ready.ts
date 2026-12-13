@@ -10,6 +10,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { createPlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
+import { applySmooth } from "./smooth";
 
 export interface VideoClip {
   uri: string;
@@ -25,6 +26,7 @@ export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
   () => {
     // No builder options: expo-video applies `videoChangeFrameRateStrategy` off the main thread, which crashes.
     const player = createVideoPlayer(null);
+    applySmooth(player);
     // Android waits for two seconds of video before it starts. From a PC on the same network a tenth is plenty.
     player.bufferOptions = { minBufferForPlayback: 0.1, preferredForwardBufferDuration: 10, prioritizeTimeOverSizeThreshold: true };
     return player;
@@ -74,9 +76,10 @@ export function readyPicture(session: Session, file: OfflineIndexFile): ImageRef
  * The photo decoded ahead of time: at once if it has arrived, "coming" while it is on its way, and null when it was
  * never asked for or failed, which leaves the view to load it itself.
  */
-export function usePreparedPicture(uri: string): ImageRef | "coming" | null {
-  // Looked up once, so what a view shows doesn't change because other files have since pushed this one out.
-  const entry = useMemo(() => pictures.find(uri), [uri]);
+export function usePreparedPicture(uri: string, passing: boolean): ImageRef | "coming" | null {
+  // Looked up once, so what a view shows doesn't change because other files have since pushed this one out. Looked
+  // up again when the filmstrip lets go, which is after a photo it rested on was asked for.
+  const entry = useMemo(() => pictures.find(uri), [uri, passing]);
   const [late, setLate] = useState<{ of: typeof entry; value: ImageRef | null } | null>(null);
   useEffect(() => {
     if (!entry || entry.value) return;

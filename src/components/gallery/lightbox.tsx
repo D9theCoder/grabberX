@@ -10,7 +10,7 @@ import type {
 } from "react";
 import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
 import type { FileDetails } from "@/app/library/[account]/actions";
-import { downloadFiles, showInFolder } from "@/components/gallery/file-actions";
+import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@/lib/post-info";
@@ -18,6 +18,8 @@ import { lockPageScroll } from "@/components/gallery/scroll-lock";
 import { resumePointFor } from "@/components/gallery/sections";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
+import { SmoothNotice } from "@/components/gallery/smooth-notice";
+import { useSmoothVideo } from "@/components/gallery/use-smooth-video";
 import { isWarm, warmImage } from "@/components/gallery/warm";
 import { useJustOn } from "@/components/gallery/use-just-on";
 import { useZoom } from "@/components/gallery/use-zoom";
@@ -49,6 +51,7 @@ import {
   FolderIcon,
   InfoIcon,
   PlayIcon,
+  SmoothIcon,
   StarIcon,
   StopIcon,
 } from "@/components/icons";
@@ -258,6 +261,9 @@ export function Lightbox({
 
   useVideoSettings(videoEl, { speed, volume: prefs.volume, muted: prefs.muted });
   useAutoplay(videoEl, prefs.autoplay);
+  // Counts the picks made in the player, each of which makes the video again.
+  const [algorithmPicks, setAlgorithmPicks] = useState(0);
+  const smooth = useSmoothVideo(videoEl, prefs.smooth && file?.kind === "video" && !file.remote, account, file?.path ?? "", speed, algorithmPicks);
 
   function cancelPendingClick() {
     if (clickTimer.current) {
@@ -339,7 +345,7 @@ export function Lightbox({
       if (Date.now() - savedAt >= RESUME_SAVE_MS) save();
     };
     if (element.readyState >= 1) start();
-    else element.addEventListener("loadedmetadata", start);
+    else element.addEventListener("loadedmetadata", start, { once: true });
     element.addEventListener("playing", touch);
     element.addEventListener("seeking", touch);
     element.addEventListener("timeupdate", tick);
@@ -749,6 +755,8 @@ export function Lightbox({
   const post = postInfoOf(file.name, current.site);
   const postDate = post?.date ?? null;
   const source = viewUrl(account, file);
+  /** The saved smoothed copy while it is what plays; a stream that is still being made has nothing to download. */
+  const smoothed = smooth.url?.startsWith("/api/smooth/file") ? smooth.url : null;
   const recycle = details?.ok ? details.recycle : false;
   const zoomed = scale > 1.01;
   const loadFailed = loadFailedId === id;
@@ -812,7 +820,18 @@ export function Lightbox({
                 >
                   <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
                 </ToolbarButton>
-                <ToolbarButton label="Download" onClick={() => downloadFiles(account, "", [file.path])}>
+                <ToolbarButton
+                  label="Download"
+                  onClick={(event) => {
+                    // With a smoothed copy on screen there are two files to choose from.
+                    if (smoothed === null) downloadFiles(account, "", [file.path]);
+                    else
+                      menu.open(event, file.name, [
+                        { label: "Download smoothed video", onSelect: () => downloadSmoothed(smoothed) },
+                        { label: "Download original video", onSelect: () => downloadFiles(account, "", [file.path]) },
+                      ]);
+                  }}
+                >
                   <DownloadIcon />
                 </ToolbarButton>
               </>,
@@ -881,6 +900,10 @@ export function Lightbox({
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
+        {/* Beside the stage, not in it, so pressing its button isn't taken for a press on the picture. */}
+        {file.kind === "video" && !scrubbing ? (
+          <SmoothNotice key={id} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
+        ) : null}
         <div
           ref={stage}
           onPointerDown={onPointerDown}
@@ -901,6 +924,7 @@ export function Lightbox({
             event.stopPropagation();
             menu.open(event, file.name, [
               ...(menuEntries?.(current) ?? []),
+              ...(smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }]),
               ...(file.remote
                 ? []
                 : [
@@ -959,8 +983,8 @@ export function Lightbox({
             <video
               key={id}
               ref={setVideo}
-              src={source}
-              poster={thumbOf(current)}
+              src={smooth.url ?? source}
+              poster={smooth.still ?? thumbOf(current)}
               playsInline
               loop={loop}
               onLoadedMetadata={(event) => {
@@ -969,7 +993,7 @@ export function Lightbox({
                 setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight]);
                 setShownId(id);
               }}
-              onError={() => setLoadFailedId(id)}
+              onError={() => (smooth.url ? smooth.fail() : setLoadFailedId(id))}
               style={mediaStyle}
               // Fills the stage, so the poster, the first frame and the flight into them are all one size.
               className="size-full object-contain"
@@ -1020,6 +1044,8 @@ export function Lightbox({
             <VideoControls
               video={videoEl}
               prefs={prefs}
+              smooth={file.remote ? "unavailable" : smooth.state}
+              onAlgorithm={() => setAlgorithmPicks((count) => count + 1)}
               speed={speed}
               onSpeedChange={setSpeed}
               onSkip={(delta) => skip(video.current, delta)}

@@ -918,3 +918,76 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local fake Drive HTTP server.
 - **Revisit if:** grabberX ever publishes a verified Google OAuth app so users no longer need to create their own
   Desktop client ID, or if multi-PC conflict resolution is needed.
+
+### ADR-23: Smooth motion is open-svpflow, run as the video plays
+
+- **Context:** the user wants frame interpolation on the PC and the phone, with every open-svpflow method and setting,
+  and without preparing interpolated files first.
+- **Decision:** [open-svpflow](https://github.com/Z1xus/open-svpflow) at a pinned commit (`scripts/svpflow/build.mjs`,
+  which also adds NVIDIA Optical Flow to its C API and builds it for Android) with a small Rust driver
+  (`scripts/svpflow/smooth`). Both apps turn the settings into the library's parameters through
+  `src/lib/interpolation.ts`.
+  - **PC:** `GET /api/smooth` starts `grabberx-smooth`, which runs ffmpeg to decode and a second ffmpeg to encode
+    (H.264, on the graphics card when it can) with pipes of its own, and streams that one's fragmented MP4, which the
+    player feeds to its `<video>` through Media Source Extensions. A seek outside what has arrived starts a new
+    stream. At most three run (the one playing, the one replacing it, and one closing).
+    - Raw frames never pass through the server. They run to gigabytes a second, and piping them through Node held
+      1080p to 1.7 times real time and kept the server's one thread busy.
+    - Fragments are a quarter of a second and the bitrate is capped (30 Mbit/s at 1080p, scaled up in slow motion): a
+      player waits for a whole fragment, and grain at a fixed quality overflows the browser's video buffer.
+  - **Phone:** a Media3 effect (`mobile/modules/smooth-motion`) reads each decoded frame back, hands it to the library
+    and draws the frames it returns. It is attached to expo-video's player as the player is made, so expo-video is not
+    patched; switching it on or off, changing the method, or settling on another playback speed makes a new player.
+- **Playback speed (`matchSpeed`, on by default):** when open-svpflow (block search or NVIDIA Optical Flow) runs, the
+  frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, 240 fps on the phone) so slow
+  motion stays smooth on screen and sped-up playback skips unneeded work. Speed changes are debounced (~400 ms); on the
+  PC, the current smoothed stream keeps playing until its replacement is ready. RIFE and EMA-VFI ignore playback speed.
+- **Size limit:** a video larger than the limit (1080p unless changed, `workingSize` in `src/lib/interpolation.ts`)
+  is scaled down before smoothing, on both apps. On the PC measured (RTX 4060 Laptop, 4K at 120 fps) the full size
+  ran at 0.55 times real time, 1080p at 2.
+- **Screen rate (PC):** the `screen` frame rate makes as many frames as the screen the window is on refreshes. The
+  shell reads it (`screen.getDisplayMatching`) and tells the page when the window reaches a screen with another rate,
+  which starts a new stream; a browser without the shell times its own drawing. Chromium draws on one clock for all
+  screens (measured: about 164 fps on a 144 Hz screen beside a 165 Hz main one), so the other screen is not perfectly
+  even. At 165 fps the PC above ran 1080p at 2.1 times real time and 1440p at 1.3.
+- **Reading ahead (phone):** open-svpflow draws frames ahead of the one asked for. A player that has only part of the
+  source must bound that with `osvp_clip_set_end`, or the frames drawn ahead use whatever source frame is newest and
+  are kept: nearly every frame came out wrong. The PC's source blocks until the frame is decoded, so it needs none.
+- **Why not a shader written for the player** (WebGPU on the PC, a port in GLES on the phone): neither runs
+  open-svpflow, so neither could offer its methods or settings.
+- **Fallbacks:** without the build, the PC offers nothing (`501`). A phone without OpenCL draws on the processor, and
+  anything that fails or HDR video plays as it is.
+- **Consequences:** building the installer or the APK needs Rust, and the APK the Android NDK. The phone side has no
+  automated tests and is proven only on a device. The gateway does not serve `/api/smooth`: a phone does its own.
+- **Revisit if:** open-svpflow moves (the patches fail loudly), or phones struggle: the read-back to memory is the
+  first cost to remove.
+
+### ADR-24: Smoothed videos are kept, and RIFE and EMA-VFI process them first (PC only)
+
+- **Context:** a video watched twice should not be smoothed twice, and the user wants the heavier neural engines,
+  which are too slow to run while a video plays.
+- **Saved copies** (`src/server/smooth/cache.ts`): a finished MP4 with sound in `smooth-cache/` in the state folder,
+  one per video version, settings and frame rate, with a JSON file beside it. `smooth-cache.json` holds the limits: 1 GB
+  and 7 days since last watched unless changed (0 days means no time limit). Past the limit the longest unwatched goes;
+  the one watched last stays even if it alone is over, or it could never be played. A copy of a deleted video goes too.
+  With the `screen` frame rate a copy with more frames than asked for serves. Downloading a copy makes an ordinary file
+  that no limit touches.
+  - open-svpflow's live stream is written to the cache as it is read, then given an index. A stream left after 5 s is
+    made again in the background once nothing plays. Streams made for a playback speed other than 1× are not kept by
+    default (`keepSpeeds: false` in `smooth-cache.json`).
+- **RIFE and EMA-VFI** (`scripts/ai-interp/worker.py`): RIFE 4.26, 4.25, 4.25 lite and 4.26 heavy with vs-rife's
+  network and weights; EMA-VFI's arbitrary-time models (`ours_small_t`, `ours_t`). The player shows the original until
+  the copy is made, one video at a time (`jobs.ts`). The worker runs both ffmpegs itself and converts colours on the
+  card, so no raw frame passes through the server.
+- **The AI engine is downloaded, not shipped** (`ai-runtime.ts`): Python 3.12, PyTorch 2.14 (CUDA 13.0), TensorRT 11.1,
+  Torch-TensorRT and the weights, about 5.6 GB on disk in `ai/` in the state folder. Packages are pinned by hash in
+  `requirements.lock`, everything else by SHA-256 in `manifest.json`. Files are fetched with Windows' `curl`, not
+  `fetch`: Next's `fetch` kept a whole 250 MB model in memory and the server ran out.
+- **TensorRT** builds an engine once per video size and card, kept in `ai/engines`. EMA-VFI's is built in a process of
+  its own: its network has to be patched, and building needs the graphics memory the network would hold. If it fails,
+  PyTorch runs the model.
+- **Measured** (RTX 4060 Laptop 8 GB, 1080p): RIFE 4.26 takes 21 to 27 ms per new frame. EMA-VFI small takes 117 ms for
+  one new frame between two (296 ms without TensorRT), and full 319 ms (861 ms).
+- **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone neither sees
+  the PC's copies nor runs these engines.
+- **Revisit if:** people want the queue to survive a restart, or the copies on their phone.

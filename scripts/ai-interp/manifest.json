@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "uv": {
+    "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
+    "size": 16060919,
+    "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+  },
+  "python": "3.12",
+  "files": [
+    {
+      "path": "models/rife/flownet_v4.26.pkl",
+      "url": "https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.26.pkl",
+      "size": 24636301,
+      "sha256": "45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f"
+    },
+    {
+      "path": "models/rife/flownet_v4.25.pkl",
+      "url": "https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.25.pkl",
+      "size": 24636301,
+      "sha256": "6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2"
+    },
+    {
+      "path": "models/rife/flownet_v4.25.lite.pkl",
+      "url": "https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.25.lite.pkl",
+      "size": 24467405,
+      "sha256": "81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1"
+    },
+    {
+      "path": "models/rife/flownet_v4.26.heavy.pkl",
+      "url": "https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.26.heavy.pkl",
+      "size": 24925133,
+      "sha256": "4cc518e172156ad6207b9c7a43364f518832d83a4325d484240493a9e2980537"
+    },
+    {
+      "path": "models/ema/ours_small_t.safetensors",
+      "url": "https://huggingface.co/WAS/EMA-VFI/resolve/472227a3f98e0e3618beb42c995bd0693da4e005/ours_small_t.safetensors",
+      "size": 57978300,
+      "sha256": "b1e1a5d5a16e881cc104aef762c539a83a5515bb4143b6fd0ce94b0dfe5ced51"
+    },
+    {
+      "path": "models/ema/ours_t.safetensors",
+      "url": "https://huggingface.co/WAS/EMA-VFI/resolve/472227a3f98e0e3618beb42c995bd0693da4e005/ours_t.safetensors",
+      "size": 262677348,
+      "sha256": "473044050e891ab640bf32be5adcccc8e55ad02ce12fda68c1cf5cb2a9f5aa92"
+    },
+    {
+      "path": "code/vsrife/IFNet_HDv3_v4_26.py",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/vsrife/IFNet_HDv3_v4_26.py",
+      "size": 4599,
+      "sha256": "822e04b96fcb121a742eeedc848488279eb93ae7658d958c8275293bf6358b60"
+    },
+    {
+      "path": "code/vsrife/IFNet_HDv3_v4_25.py",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/vsrife/IFNet_HDv3_v4_25.py",
+      "size": 4599,
+      "sha256": "faf8e6ef4579b1049011a8e4139fb4e790ec220bd6ecab75f5acb8d01d1456b2"
+    },
+    {
+      "path": "code/vsrife/IFNet_HDv3_v4_25_lite.py",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/vsrife/IFNet_HDv3_v4_25_lite.py",
+      "size": 4605,
+      "sha256": "ed017cc4dca920050f1a24a7efbf42eaf3c9647cc0094aacdf52e64c7b1be77e"
+    },
+    {
+      "path": "code/vsrife/IFNet_HDv3_v4_26_heavy.py",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/vsrife/IFNet_HDv3_v4_26_heavy.py",
+      "size": 4611,
+      "sha256": "576fd74b2d17a89fe93cf5d00e54498e2e83c47bf786739f515ad3d2338fff77"
+    },
+    {
+      "path": "code/vsrife/warplayer.py",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/vsrife/warplayer.py",
+      "size": 486,
+      "sha256": "f17b5aea73676c059b4c155852217c954d5b4eb19cc08eff40b43edd6055ab73"
+    },
+    {
+      "path": "code/vsrife/LICENSE",
+      "url": "https://raw.githubusercontent.com/HolyWu/vs-rife/3488617283db7c428a83ba4a19382285da698b6a/LICENSE",
+      "size": 1063,
+      "sha256": "aea942caf766b16e6ef0b26e033fa92c0dea3124f6f7ad4a18ca1fb43e010d40"
+    },
+    {
+      "path": "code/ema/model/feature_extractor.py",
+      "url": "https://raw.githubusercontent.com/MCG-NJU/EMA-VFI/75b6f6a889e695df875e103374040d47a4cfac7c/model/feature_extractor.py",
+      "size": 20958,
+      "sha256": "216dc3df34ac906570e1c7c0660aa1499c930b22003e8f26453430bc93a7dcf3"
+    },
+    {
+      "path": "code/ema/model/flow_estimation.py",
+      "url": "https://raw.githubusercontent.com/MCG-NJU/EMA-VFI/75b6f6a889e695df875e103374040d47a4cfac7c/model/flow_estimation.py",
+      "size": 6046,
+      "sha256": "a6d327d5182adc7fd95e147e33411f956fa1af3c429a9893a39826abe42e0ef0"
+    },
+    {
+      "path": "code/ema/model/refine.py",
+      "url": "https://raw.githubusercontent.com/MCG-NJU/EMA-VFI/75b6f6a889e695df875e103374040d47a4cfac7c/model/refine.py",
+      "size": 2788,
+      "sha256": "ce396735f284a4482000d8bb23a27d214187a1a89be0ae0e854ac75616ec9041"
+    },
+    {
+      "path": "code/ema/model/warplayer.py",
+      "url": "https://raw.githubusercontent.com/MCG-NJU/EMA-VFI/75b6f6a889e695df875e103374040d47a4cfac7c/model/warplayer.py",
+      "size": 1035,
+      "sha256": "eea148b712ad1f19d781663dd1c23bea2d69e104dd0084ff21a9708374535d3b"
+    },
+    {
+      "path": "code/ema/LICENSE",
+      "url": "https://raw.githubusercontent.com/MCG-NJU/EMA-VFI/75b6f6a889e695df875e103374040d47a4cfac7c/LICENSE",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    }
+  ]
+}

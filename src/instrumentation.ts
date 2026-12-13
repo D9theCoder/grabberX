@@ -25,6 +25,10 @@ export async function register(): Promise<void> {
     void import("@/server/offline/engine").then(({ startOfflineEngine }) => startOfflineEngine());
   }, OFFLINE_DELAY_MS).unref();
   setTimeout(() => {
+    // Removes saved smoothed videos once their time is up.
+    void import("@/server/smooth/cache").then(({ startCacheSweeper }) => startCacheSweeper());
+  }, OFFLINE_DELAY_MS).unref();
+  setTimeout(() => {
     // Experimental Google Drive sync: off by default; does nothing unless enabled in Settings -> Drive.
     void import("@/server/drive/engine").then(({ startDriveEngineIfEnabled }) => startDriveEngineIfEnabled());
   }, OFFLINE_DELAY_MS).unref();

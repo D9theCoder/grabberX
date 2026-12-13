@@ -110,6 +110,18 @@ function copyKey(account: string, relPath: string, v: string, kind: MediaKind, q
   return offlineCopyKey(account, relPath, v, offlinePresetId(kind, quality));
 }
 
+// The plan is rebuilt after every copy and asks for each listed file's key; hashing them all again holds up the
+// server for as long as the copies keep finishing.
+const listedKeys = new WeakMap<OfflineIndexFile, { quality: OfflineQuality; key: string }>();
+
+function listedKey(file: OfflineIndexFile, quality: OfflineQuality): string {
+  const known = listedKeys.get(file);
+  if (known?.quality === quality) return known.key;
+  const key = copyKey(file.account, pathInAccount(file), file.v, file.kind, quality);
+  listedKeys.set(file, { quality, key });
+  return key;
+}
+
 /**
  * Makes the offline copies for as long as the feature is on, without anyone asking: the files the plan lists
  * (newest first, within the phone's budget) that have no copy yet. Images and videos run in separate lanes, so a long
@@ -125,6 +137,8 @@ export class OfflineEngine {
   private entriesDirty = true;
   private filesGeneration = 0;
   private thumbsScanned = "";
+  /** Files whose thumbnail was seen, so a new listing only looks up what it added or changed. */
+  private readonly thumbed = new Set<string>();
   private planKey = "";
   private refreshing: Promise<void> | null = null;
   private listed: readonly OfflineIndexFile[] | null = null;
@@ -219,7 +233,7 @@ export class OfflineEngine {
   }
 
   private copyOf(file: OfflineIndexFile, quality: OfflineQuality): CopyOutcome {
-    const key = copyKey(file.account, pathInAccount(file), file.v, file.kind, quality);
+    const key = listedKey(file, quality);
     const copy = this.deps.cache.get(key);
     if (copy) return { state: "ready", bytes: copy.size };
     if (file.kind === "video" && this.noFfmpeg) return { state: "failed" };
@@ -307,7 +321,7 @@ export class OfflineEngine {
     if (relist || this.deps.cache.bytes > limit) {
       const keep = new Set<string>();
       for (const entry of entries) {
-        keep.add(copyKey(entry.account, entry.path, entry.v, entry.kind, settings.quality));
+        keep.add(listedKey(this.files.get(entry.id)!, settings.quality));
       }
       await this.deps.cache.prune(limit, keep);
     }
@@ -514,9 +528,14 @@ export class OfflineEngine {
             completed = false;
             break;
           }
-          if (isHeld(file.kind, settings)) continue;
+          const stamp = `${file.id}|${file.v}`;
+          if (isHeld(file.kind, settings) || this.thumbed.has(stamp)) continue;
           const path = await this.deps.resolvePath(file.account, pathInAccount(file));
-          if (!path || (await this.deps.thumbs.has(path, file))) continue;
+          if (!path) continue;
+          if (await this.deps.thumbs.has(path, file)) {
+            this.thumbed.add(stamp);
+            continue;
+          }
           if (settings.onlyWhenPluggedIn && !(await this.deps.isPluggedIn().catch(() => true))) {
             completed = false;
             break;

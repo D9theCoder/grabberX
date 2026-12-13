@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@/lib/post-info";
@@ -12,7 +12,11 @@ import { updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } f
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import type { VideoPrefs } from "@/components/gallery/video-player";
-import { PlayIcon } from "@/components/icons";
+import type { SmoothState } from "@/components/gallery/use-smooth-video";
+import { chooseSmoothAction, getSmoothChoiceAction } from "@/app/settings/smooth-actions";
+import type { SmoothChoice } from "@/app/settings/smooth-actions";
+import { AlgorithmPicker } from "@/components/gallery/algorithm-picker";
+import { PlayIcon, SmoothIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
 
 const SVG_PROPS = {
@@ -60,6 +64,18 @@ function SkipIcon({ direction }: { direction: "back" | "forward" }) {
   );
 }
 
+const SMOOTH_LABELS: Record<SmoothState | "unavailable", string> = {
+  off: "Smooth motion",
+  starting: "Smooth motion, starting",
+  on: "Smooth motion",
+  unneeded: "Smooth motion: this video is already smooth",
+  failed: "Smooth motion couldn't run on this video",
+  unprocessed: "Smooth motion: this video isn't processed yet",
+  processing: "Smooth motion, processing",
+  setup: "Smooth motion needs the AI engine",
+  unavailable: "Smooth motion needs the file on this PC",
+};
+
 // The player draws no glass: the video under it would have to be bent again on every frame.
 const FLAT_BAR = "!border-transparent !bg-white/10 !text-white !shadow-none !backdrop-blur-none [&_button:hover]:bg-white/15";
 
@@ -93,6 +109,10 @@ export function SkipFlash({ flash }: { flash: SkipFlashState | null }) {
 export interface VideoControlsProps {
   video: HTMLVideoElement | null;
   prefs: VideoPrefs;
+  /** What smooth motion is doing with this video. */
+  smooth: SmoothState | "unavailable";
+  /** Called after another algorithm is saved, so the video is made again with it. */
+  onAlgorithm: () => void;
   speed: number;
   onSpeedChange: (speed: number) => void;
   onSkip: (delta: number) => void;
@@ -108,11 +128,29 @@ const SLIDER = "min-w-0 cursor-pointer accent-on-stage disabled:cursor-not-allow
  * The player's own control bar. It sits next to the stage, not inside it, so zooming the picture never scales
  * the controls, and fullscreen is always the viewer's (never the video's), so zoom keeps working there.
  */
-export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFullscreen, fullscreen, onPointerDone }: VideoControlsProps) {
+export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpeedChange, onSkip, onFullscreen, fullscreen, onPointerDone }: VideoControlsProps) {
   const playback = useVideoPlayback(video);
   const canFullscreen = useCanFullscreen();
   const glass = useGlass();
   const [speedOpen, setSpeedOpen] = useState(false);
+  /** The saved choice while the picker is open. */
+  const [choice, setChoice] = useState<SmoothChoice | null>(null);
+  const closePicker = useCallback(() => setChoice(null), []);
+
+  async function togglePicker() {
+    if (choice) return closePicker();
+    const result = await getSmoothChoiceAction();
+    if (result.ok) setChoice(result.data);
+  }
+
+  async function choose(change: Partial<SmoothChoice>) {
+    const result = await chooseSmoothAction(change);
+    if (!result.ok) return;
+    setChoice(result.data);
+    onAlgorithm();
+    // Picking one is asking for it.
+    if (!prefs.smooth) updateVideoPrefs({ smooth: true });
+  }
   const playable = video !== null && playback.duration > 0;
   const silent = prefs.muted || prefs.volume === 0;
 
@@ -151,6 +189,37 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
       className="hidden w-20 sm:block"
     />
   );
+  const smoothButton = (
+    <ToolbarButton
+      className="shrink-0"
+      label={SMOOTH_LABELS[smooth]}
+      pressed={prefs.smooth && smooth !== "unavailable"}
+      onClick={() => updateVideoPrefs({ smooth: !prefs.smooth })}
+      disabled={smooth === "unavailable"}
+    >
+      <SmoothIcon />
+    </ToolbarButton>
+  );
+  const algorithmButton = (
+    <ToolbarButton
+      className="shrink-0 !w-7 min-w-0"
+      label="Interpolation algorithm"
+      data-algorithm-button=""
+      aria-expanded={choice !== null}
+      onClick={() => void togglePicker()}
+      disabled={smooth === "unavailable"}
+    >
+      <svg {...SVG_PROPS} aria-hidden="true">
+        <path d="m7 14 5-5 5 5" />
+      </svg>
+    </ToolbarButton>
+  );
+  const motion = (
+    <>
+      {smoothButton}
+      {algorithmButton}
+    </>
+  );
   const speedButton = (
     <ToolbarButton className="shrink-0" label="Playback speed" pressed={speedOpen} onClick={() => setSpeedOpen((open) => !open)}>
       <span className="text-small tabular-nums">{formatSpeed(speed)}</span>
@@ -177,7 +246,8 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
   ) : null;
 
   return (
-    <div role="group" aria-label="Video controls" data-video-controls className="flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
+    <div role="group" aria-label="Video controls" data-video-controls className="relative flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
+      {choice ? <AlgorithmPicker choice={choice} onChoose={(change) => void choose(change)} onClose={closePicker} /> : null}
       <SeekRow video={video} onPointerDone={onPointerDone} />
 
       {glass ? (
@@ -187,6 +257,7 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
           <span className="flex-1" />
           {cluster("Sound", mute)}
           {volume}
+          {cluster("Motion", motion)}
           {cluster("Speed", speedButton)}
           {speedBar}
           {fill ? cluster("Screen", fill) : null}
@@ -197,6 +268,7 @@ export function VideoControls({ video, prefs, speed, onSpeedChange, onSkip, onFu
           <span className="flex-1" />
           {mute}
           {volume}
+          {motion}
           {speedButton}
           {speedBar}
           {fill}

@@ -1,0 +1,56 @@
+package expo.modules.grabberxsmooth
+
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import expo.modules.video.player.VideoPlayer
+
+class SmoothOptions : Record {
+  @Field var superOpt: String = "{}"
+  @Field var analyseOpt: String = "{}"
+  @Field var smoothOpt: String = "{}"
+  @Field var halfSearch: Boolean = false
+  /** The shorter side a video is scaled down to before smoothing; 0 keeps its own size. */
+  @Field var maxShort: Int = 1080
+  /** Frames a second to reach; 0 doubles the video's own. */
+  @Field var target: Int = 60
+  /** Playback speed the rate in `smoothOpt` was chosen for; 1 when speed matching is off. */
+  @Field var speed: Double = 1.0
+}
+
+class GrabberxSmoothModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+
+  override fun definition() = ModuleDefinition {
+    Name("GrabberxSmooth")
+
+    Function("screenFps") { screenFps() }
+
+    Function("attach") { player: VideoPlayer, options: SmoothOptions ->
+      attach(player, options)
+    }
+  }
+
+  private fun screenFps(): Float {
+    val manager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    return manager.getDisplay(Display.DEFAULT_DISPLAY)?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+  }
+
+  /** Effects only reach a player that hasn't shown video yet, so this is called as it is made. */
+  @OptIn(UnstableApi::class)
+  private fun attach(player: VideoPlayer, options: SmoothOptions) {
+    val effect = SmoothEffect(options, screenFps())
+    // After the player's own first `prepare`, which was posted to the same thread when it was made.
+    Handler(Looper.getMainLooper()).post { player.player.setVideoEffects(listOf(effect)) }
+  }
+}
