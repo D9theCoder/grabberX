@@ -97,7 +97,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
   journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
-  Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`.
+  Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`
+  (fake server in `src/test/fake-drive.ts`).
+- **Drive encryption** (ADR-21, `src/server/drive/{crypto,keys,sealed}.ts`): uploads are encrypted by default and wait
+  until there is a key; never fall back to a plain copy. Keys live only in `GATHER_HOME/drive-key.json`, are only ever
+  added, and a damaged file is never rewritten; no phone route may carry one. The file format and the `appProperties`
+  names are what existing copies on Drive are made of: change them only with a new format version that still reads the
+  old one. Plain copies already on Drive must keep reading. Drive must learn no name or path of an encrypted file.
 
 ## Smooth motion (frame interpolation)
 

@@ -7,10 +7,12 @@ import {
   driveStatusAction,
   saveDriveCredentialsAction,
   saveDriveSettingsAction,
+  setDriveEncryptionAction,
   signOutDriveAction,
   startDriveSignInAction,
   syncDriveNowAction,
 } from "@/app/settings/drive-actions";
+import { DriveEncryptionGroup } from "@/components/drive-encryption-group";
 import { Button } from "@/components/ui/button";
 import { CheckList } from "@/components/ui/check-list";
 import { Group, InputRow, Row } from "@/components/ui/group";
@@ -18,7 +20,7 @@ import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { Switch } from "@/components/ui/switch";
 import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@/lib/drive";
-import type { DriveAccountStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@/lib/drive";
+import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@/lib/drive";
 import { formatBytes } from "@/lib/format";
 
 const STATUS_POLL_MS = 3000;
@@ -27,10 +29,13 @@ const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
 /** Settings -> Drive: experimental Google Drive sync and on-demand cache. */
 export function DriveSettingsForm({
   initial,
+  initialKey,
   statusPromise,
   availableAccounts,
 }: {
   initial: DriveSettings;
+  /** Known when the page is served, so the encryption rows don't change shape once the status arrives. */
+  initialKey: DriveKeyStatus;
   statusPromise: Promise<DriveStatus | null>;
   availableAccounts: string[];
 }) {
@@ -87,6 +92,20 @@ export function DriveSettingsForm({
       setSettings(result.data.settings);
       setStatus(result.data.status);
       setCacheDraft(String(result.data.settings.cacheLimitMB));
+      setSaved(true);
+    });
+  }
+
+  function setEncryption(encrypt: boolean) {
+    setError(null);
+    startBusy(async () => {
+      const result = await setDriveEncryptionAction(encrypt);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setSettings(result.data.settings);
+      setStatus(result.data.status);
       setSaved(true);
     });
   }
@@ -336,6 +355,19 @@ export function DriveSettingsForm({
               </ol>
             </details>
           </Group>
+
+          <DriveEncryptionGroup
+            encrypt={settings.encrypt}
+            // A status fetched while Drive was still off knows nothing about the key.
+            keys={status?.enabled ? status.encryption : initialKey}
+            disabled={busy}
+            onEncrypt={setEncryption}
+            onStatus={(next) => {
+              setStatus(next);
+              setSaved(true);
+            }}
+            onError={setError}
+          />
 
           <Group
             title="Accounts to sync"
