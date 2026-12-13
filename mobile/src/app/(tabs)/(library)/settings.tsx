@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
+import type { ReactNode } from "react";
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
 import { canSmooth } from "../../../../modules/smooth-motion";
@@ -12,6 +13,9 @@ import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber }
 import type { SettingsChange } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
+import { SmoothSettings } from "../../../settings/smooth-settings";
+import { SettingsTabs } from "../../../settings/tabs";
+import type { SettingsTab } from "../../../settings/tabs";
 import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
@@ -20,7 +24,8 @@ import { Notice, TextButton } from "../../../ui/controls";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
 import { CommitRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../../ui/group";
-import { Header, LargeTitle } from "../../../ui/header";
+import { Header } from "../../../ui/header";
+import { CloudIcon, DownloadCircleIcon, OfflineIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
 import { useLook } from "../../../ui/look";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
@@ -28,22 +33,53 @@ import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
-type Section = "downloads" | "runs" | "schedule" | "offline" | "drive";
+type TabId = "general" | "downloads" | "motion" | "phone" | "offline" | "drive";
+type Section = "signin" | "downloads" | "schedule" | "offline" | "drive";
 type Status = { section: Section; text: string; danger?: boolean };
+
+/** The PC's tabs, in its order. */
+const ALL_TABS: ReadonlyArray<SettingsTab<TabId>> = [
+  { id: "general", label: "General", Icon: SettingsIcon },
+  { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
+  { id: "motion", label: "Motion", Icon: SmoothIcon },
+  { id: "phone", label: "Phone", Icon: PhoneIcon },
+  { id: "offline", label: "Offline", Icon: OfflineIcon },
+  { id: "drive", label: "Drive", Icon: CloudIcon },
+];
+const TABS = ALL_TABS.filter((tab) => tab.id !== "motion" || canSmooth);
 
 /** While Drive is on, what it says it is doing changes on its own. */
 const DRIVE_POLL_MS = 5000;
 
 // What the PC last said, so the screen opens at its full size the next time and its answer pushes nothing down.
 const remembered = new WeakMap<Session, PcSettings>();
+let lastTab: TabId = "general";
+
+/** One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. */
+function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const tabSpace = useTabSpace();
+  const onScroll = useTabScroll();
+  return (
+    <View style={[styles.fill, !shown && styles.hidden]}>
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingBottom: tabSpace + NOTICE_SPACE }]}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+      >
+        {children}
+      </ScrollView>
+    </View>
+  );
+}
 
 export default function SettingsScreen() {
   const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPauseOnBatterySaver } = useLibrary();
   const colors = useColors();
-  const tabSpace = useTabSpace();
   const top = useTopSpace();
-  const onScroll = useTabScroll();
   const { look, setLook } = useLook();
+  const [tab, setTab] = useState<TabId>(lastTab);
+  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([lastTab]));
   const [offlineSheet, setOfflineSheet] = useState(false);
   const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
   /** What the screen shows while changes are on their way. */
@@ -51,12 +87,22 @@ export default function SettingsScreen() {
   const [status, setStatus] = useState<Status | null>(null);
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
+  // The long parts are built once the slide into the screen is over.
+  const settled = useSettled();
 
   if (session && pc.data) remembered.set(session, pc.data);
   const shown = pending ?? pc.data ?? (session ? remembered.get(session) : undefined);
   const away = problem?.kind === "unreachable";
   // A remembered answer may be out of date, so nothing is changed from it.
   const locked = !access.canChangeSettings || away || (!pending && !pc.data);
+
+  function choose(next: TabId) {
+    // Leaves a field being typed in, so it is saved.
+    Keyboard.dismiss();
+    lastTab = next;
+    setTab(next);
+    setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
+  }
 
   /** One at a time and in order, so a quick second change can't be overtaken by the first. */
   function save(section: Section, change: SettingsChange, done = "Saved") {
@@ -100,248 +146,284 @@ export default function SettingsScreen() {
   const offline = shown?.offline;
   const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
-  // With the PC's settings shown, what follows them is far below the screen: it is built once the slide is over.
-  const settled = useSettled();
-  const below = settled || !settings;
+  const read = settings && offline && frequency ? { settings, offline, frequency } : null;
+
+  /** What stands where the PC's settings go until it has answered. */
+  const unread = pc.error ? (
+    <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} />
+  ) : (
+    <ActivityIndicator color={colors.accent} />
+  );
+  const viewOnly = access.canChangeSettings ? null : (
+    <Text style={[type.small, { color: colors.ink2 }]}>
+      This phone can only view the PC&apos;s settings. To change them, turn on &quot;{PHONE_PERMISSION_LABEL.canChangeSettings}&quot; for it on the
+      PC in Settings → Phones.
+    </Text>
+  );
+
+  const panels: Record<TabId, () => ReactNode> = {
+    general: () => (
+      <>
+        <Group title="This app">
+          <Row label="Look">
+            <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} />
+          </Row>
+          <SwitchRow
+            label="Group a post's files"
+            hint="Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."
+            value={prefs.groupPosts}
+            onChange={setGroupPosts}
+          />
+        </Group>
+        {viewOnly}
+        {read ? (
+          <Group title="Sign-in on the PC" status={statusOf("signin")}>
+            <SelectRow
+              label="Cookies from"
+              value={read.settings.cookies.browser}
+              options={BROWSERS}
+              disabled={locked}
+              onChange={(browser) => save("signin", { settings: cookiesPatch(browser, read.settings.cookies.profile ?? "") })}
+            />
+            <CommitRow
+              wide
+              label="Browser profile"
+              hint="Optional. Leave empty for the default profile."
+              value={read.settings.cookies.profile ?? ""}
+              disabled={locked}
+              onCommit={(profile) => save("signin", { settings: cookiesPatch(read.settings.cookies.browser, profile) })}
+            />
+          </Group>
+        ) : (
+          unread
+        )}
+        {look === "glass" && settled ? <GlassOptions /> : null}
+      </>
+    ),
+
+    downloads: () =>
+      read ? (
+        <>
+          {viewOnly}
+          <Group title="New downloads" status={statusOf("downloads")}>
+            <Row label="Default media">
+              <Segmented
+                label="Default media"
+                value={read.settings.defaultMedia}
+                options={[
+                  { value: "images", label: "Images", disabled: locked },
+                  { value: "videos", label: "Videos", disabled: locked },
+                  { value: "all", label: "All", disabled: locked },
+                ]}
+                onChange={(defaultMedia) => save("downloads", { settings: { defaultMedia } })}
+              />
+            </Row>
+            <Row label="Runs at the same time">
+              <Segmented
+                label="Runs at the same time"
+                value={String(read.settings.concurrency)}
+                options={["1", "2", "3"].map((value) => ({ value, label: value, disabled: locked }))}
+                onChange={(value) => save("downloads", { settings: { concurrency: Number(value) } })}
+              />
+            </Row>
+            <CommitRow
+              label="History retention (runs)"
+              hint="Older run records and logs are deleted. Downloaded files are never touched."
+              keyboard="number-pad"
+              value={String(read.settings.historyRetention)}
+              disabled={locked}
+              onCommit={(raw) => saveNumber("downloads", raw, (historyRetention) => ({ settings: { historyRetention } }))}
+            />
+          </Group>
+
+          <Group
+            title="Automatic updates"
+            status={statusOf("schedule")}
+            footer="To pause one account, open it and choose Pause automatic updates in its ⋯ menu."
+          >
+            <SwitchRow
+              label="Update on a schedule"
+              hint="Checks every account that isn't paused for new files, while grabberX runs on the PC."
+              value={read.settings.schedule.enabled}
+              disabled={locked}
+              onChange={(enabled) => save("schedule", { settings: { schedule: { ...read.settings.schedule, enabled } } })}
+            />
+            {read.settings.schedule.enabled ? (
+              <SelectRow
+                label="Frequency"
+                value={read.frequency.kind}
+                options={[
+                  { value: "daily", label: "Every day" },
+                  { value: "everyHours", label: "Every few hours" },
+                ]}
+                disabled={locked}
+                onChange={(kind) => save("schedule", { settings: { schedule: { enabled: true, frequency: frequencyOfKind(kind) } } })}
+              />
+            ) : null}
+            {read.settings.schedule.enabled && read.frequency.kind === "daily" ? (
+              <CommitRow
+                label="Time"
+                hint="24-hour, like 03:00."
+                keyboard="numbers-and-punctuation"
+                value={read.frequency.time}
+                disabled={locked}
+                onCommit={(time) => save("schedule", { settings: { schedule: { enabled: true, frequency: { kind: "daily", time: time.trim() } } } })}
+              />
+            ) : null}
+            {read.settings.schedule.enabled && read.frequency.kind === "everyHours" ? (
+              <CommitRow
+                label="Hours between updates"
+                hint="1 to 168."
+                keyboard="number-pad"
+                value={String(read.frequency.hours)}
+                disabled={locked}
+                onCommit={(raw) =>
+                  saveNumber("schedule", raw, (hours) => ({ settings: { schedule: { enabled: true, frequency: { kind: "everyHours", hours } } } }))
+                }
+              />
+            ) : null}
+          </Group>
+        </>
+      ) : (
+        unread
+      ),
+
+    motion: () => <SmoothSettings />,
+
+    phone: () => (
+      <>
+        <Group
+          title="What this phone may do"
+          footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
+        >
+          {DEVICE_PERMISSION_ORDER.map((permission) => (
+            <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
+              <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
+            </Row>
+          ))}
+        </Group>
+        <Group title="Connection" footer={`Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`}>
+          <Row label="Unpair this phone">
+            <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
+          </Row>
+        </Group>
+      </>
+    ),
+
+    offline: () => (
+      <>
+        <Group title="On this phone">
+          <Row label="Offline on this phone">
+            <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
+          </Row>
+          <SwitchRow
+            label="Pause offline saving in Battery Saver"
+            hint="Copies and thumbnails wait while Android's Battery Saver is on."
+            value={prefs.pauseOnBatterySaver}
+            onChange={setPauseOnBatterySaver}
+          />
+        </Group>
+        {viewOnly}
+        {read ? (
+          <Group title="Copies made by the PC" status={statusOf("offline")}>
+            <SwitchRow
+              label="Allow offline sync on paired phones"
+              hint="The PC prepares smaller copies of your library, newest first, and paired phones collect them when online."
+              value={read.offline.enabled}
+              disabled={locked}
+              onChange={(enabled) => save("offline", { offline: { enabled } })}
+            />
+            <SelectRow
+              label="Offline copy quality"
+              hint={OFFLINE_QUALITY_SPECS[read.offline.quality].blurb}
+              value={read.offline.quality}
+              options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label, hint: OFFLINE_QUALITY_SPECS[value].blurb }))}
+              disabled={locked}
+              onChange={(quality) => save("offline", { offline: { quality } })}
+            />
+            <CommitRow
+              label="Phone storage limit (MB)"
+              hint="500–50,000 MB. The phone keeps the newest files that fit."
+              keyboard="number-pad"
+              value={String(read.offline.phoneBudgetMB)}
+              disabled={locked}
+              onCommit={(raw) => saveNumber("offline", raw, (phoneBudgetMB) => ({ offline: { phoneBudgetMB } }))}
+            />
+            <CommitRow
+              label="PC cache limit (MB)"
+              hint="256–100,000 MB. Copies stop at the smaller of this and the phone limit."
+              keyboard="number-pad"
+              value={String(read.offline.pcCacheMB)}
+              disabled={locked}
+              onCommit={(raw) => saveNumber("offline", raw, (pcCacheMB) => ({ offline: { pcCacheMB } }))}
+            />
+            <SwitchRow
+              label="Only prepare while plugged in"
+              hint="Pauses preparing while a laptop is on battery. Desktop PCs always count as plugged in."
+              value={read.offline.onlyWhenPluggedIn}
+              disabled={locked}
+              onChange={(onlyWhenPluggedIn) => save("offline", { offline: { onlyWhenPluggedIn } })}
+            />
+            {read.offline.gpuAllVideos !== undefined ? (
+              <SwitchRow
+                label="Use the graphics card for all videos"
+                hint="Off, only videos over 4 minutes use it. On is easier on the PC's processor, but copies may be larger."
+                value={read.offline.gpuAllVideos}
+                disabled={locked}
+                onChange={(gpuAllVideos) => save("offline", { offline: { gpuAllVideos } })}
+              />
+            ) : null}
+          </Group>
+        ) : (
+          unread
+        )}
+      </>
+    ),
+
+    drive: () =>
+      !read ? (
+        unread
+      ) : drive ? (
+        <>
+          {viewOnly}
+          <DriveGroup
+            drive={drive}
+            locked={locked}
+            status={statusOf("drive")}
+            onSave={(patch) => save("drive", { drive: patch })}
+            onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
+            onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
+            onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
+          />
+        </>
+      ) : (
+        <Notice text="Update grabberX on the PC to set up Google Drive from here." />
+      ),
+  };
 
   return (
     <Screen
       keyboard
-      header={<Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
+      header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={<ProblemNotice />}
     >
-      <ScrollView
-        contentContainerStyle={[styles.page, { paddingTop: top, paddingBottom: tabSpace + NOTICE_SPACE }]}
-        keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-      >
-        <LargeTitle
-          title="Settings"
-          subtitle={access.canChangeSettings ? "The PC's settings. A change applies on the PC at once." : "The PC's settings. This phone can only view them."}
-          inset={false}
-        />
-
-        {!settings || !offline || !frequency ? (
-          pc.error ? (
-            <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} />
-          ) : (
-            <ActivityIndicator color={colors.accent} />
-          )
-        ) : (
-          <>
-            <Group title="Downloads" status={statusOf("downloads")}>
-              <Row label="Default media">
-                <Segmented
-                  label="Default media"
-                  value={settings.defaultMedia}
-                  options={[
-                    { value: "images", label: "Images", disabled: locked },
-                    { value: "videos", label: "Videos", disabled: locked },
-                    { value: "all", label: "All", disabled: locked },
-                  ]}
-                  onChange={(defaultMedia) => save("downloads", { settings: { defaultMedia } })}
-                />
-              </Row>
-              <SelectRow
-                label="Cookies from"
-                value={settings.cookies.browser}
-                options={BROWSERS}
-                disabled={locked}
-                onChange={(browser) => save("downloads", { settings: cookiesPatch(browser, settings.cookies.profile ?? "") })}
-              />
-              <CommitRow
-                wide
-                label="Browser profile"
-                hint="Optional. Leave empty for the default profile."
-                value={settings.cookies.profile ?? ""}
-                disabled={locked}
-                onCommit={(profile) => save("downloads", { settings: cookiesPatch(settings.cookies.browser, profile) })}
-              />
-            </Group>
-
-            <Group title="Runs" status={statusOf("runs")}>
-              <Row label="Runs at the same time">
-                <Segmented
-                  label="Runs at the same time"
-                  value={String(settings.concurrency)}
-                  options={["1", "2", "3"].map((value) => ({ value, label: value, disabled: locked }))}
-                  onChange={(value) => save("runs", { settings: { concurrency: Number(value) } })}
-                />
-              </Row>
-              <CommitRow
-                label="History retention (runs)"
-                hint="Older run records and logs are deleted. Downloaded files are never touched."
-                keyboard="number-pad"
-                value={String(settings.historyRetention)}
-                disabled={locked}
-                onCommit={(raw) => saveNumber("runs", raw, (historyRetention) => ({ settings: { historyRetention } }))}
-              />
-            </Group>
-
-            <Group
-              title="Automatic updates"
-              status={statusOf("schedule")}
-              footer="To pause one account, open it and choose Pause automatic updates in its ⋯ menu."
-            >
-              <SwitchRow
-                label="Update on a schedule"
-                hint="Checks every account that isn't paused for new files, while grabberX runs on the PC."
-                value={settings.schedule.enabled}
-                disabled={locked}
-                onChange={(enabled) => save("schedule", { settings: { schedule: { ...settings.schedule, enabled } } })}
-              />
-              {settings.schedule.enabled ? (
-                <SelectRow
-                  label="Frequency"
-                  value={frequency.kind}
-                  options={[
-                    { value: "daily", label: "Every day" },
-                    { value: "everyHours", label: "Every few hours" },
-                  ]}
-                  disabled={locked}
-                  onChange={(kind) => save("schedule", { settings: { schedule: { enabled: true, frequency: frequencyOfKind(kind) } } })}
-                />
-              ) : null}
-              {settings.schedule.enabled && frequency.kind === "daily" ? (
-                <CommitRow
-                  label="Time"
-                  hint="24-hour, like 03:00."
-                  keyboard="numbers-and-punctuation"
-                  value={frequency.time}
-                  disabled={locked}
-                  onCommit={(time) => save("schedule", { settings: { schedule: { enabled: true, frequency: { kind: "daily", time: time.trim() } } } })}
-                />
-              ) : null}
-              {settings.schedule.enabled && frequency.kind === "everyHours" ? (
-                <CommitRow
-                  label="Hours between updates"
-                  hint="1 to 168."
-                  keyboard="number-pad"
-                  value={String(frequency.hours)}
-                  disabled={locked}
-                  onCommit={(raw) =>
-                    saveNumber("schedule", raw, (hours) => ({ settings: { schedule: { enabled: true, frequency: { kind: "everyHours", hours } } } }))
-                  }
-                />
-              ) : null}
-            </Group>
-
-            <Group title="Offline on phones" status={statusOf("offline")}>
-              <SwitchRow
-                label="Allow offline sync on paired phones"
-                hint="The PC prepares smaller copies of your library, newest first, and paired phones collect them when online."
-                value={offline.enabled}
-                disabled={locked}
-                onChange={(enabled) => save("offline", { offline: { enabled } })}
-              />
-              <SelectRow
-                label="Offline copy quality"
-                hint={OFFLINE_QUALITY_SPECS[offline.quality].blurb}
-                value={offline.quality}
-                options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label, hint: OFFLINE_QUALITY_SPECS[value].blurb }))}
-                disabled={locked}
-                onChange={(quality) => save("offline", { offline: { quality } })}
-              />
-              <CommitRow
-                label="Phone storage limit (MB)"
-                hint="500–50,000 MB. The phone keeps the newest files that fit."
-                keyboard="number-pad"
-                value={String(offline.phoneBudgetMB)}
-                disabled={locked}
-                onCommit={(raw) => saveNumber("offline", raw, (phoneBudgetMB) => ({ offline: { phoneBudgetMB } }))}
-              />
-              <CommitRow
-                label="PC cache limit (MB)"
-                hint="256–100,000 MB. Copies stop at the smaller of this and the phone limit."
-                keyboard="number-pad"
-                value={String(offline.pcCacheMB)}
-                disabled={locked}
-                onCommit={(raw) => saveNumber("offline", raw, (pcCacheMB) => ({ offline: { pcCacheMB } }))}
-              />
-              <SwitchRow
-                label="Only prepare while plugged in"
-                hint="Pauses preparing while a laptop is on battery. Desktop PCs always count as plugged in."
-                value={offline.onlyWhenPluggedIn}
-                disabled={locked}
-                onChange={(onlyWhenPluggedIn) => save("offline", { offline: { onlyWhenPluggedIn } })}
-              />
-              {offline.gpuAllVideos !== undefined ? (
-                <SwitchRow
-                  label="Use the graphics card for all videos"
-                  hint="Off, only videos over 4 minutes use it. On is easier on the PC's processor, but copies may be larger."
-                  value={offline.gpuAllVideos}
-                  disabled={locked}
-                  onChange={(gpuAllVideos) => save("offline", { offline: { gpuAllVideos } })}
-                />
-              ) : null}
-            </Group>
-
-            {drive && below ? (
-              <DriveGroup
-                drive={drive}
-                locked={locked}
-                status={statusOf("drive")}
-                onSave={(patch) => save("drive", { drive: patch })}
-                onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
-                onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
-                onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
-              />
-            ) : null}
-          </>
+      <View style={[styles.fill, { paddingTop: top }]}>
+        <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
+        {TABS.map(({ id }) =>
+          visited.has(id) ? (
+            <Panel key={id} shown={id === tab}>
+              {panels[id]()}
+            </Panel>
+          ) : null,
         )}
-
-        {below ? (
-          <>
-            <Group
-              title="This phone"
-              footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
-            >
-              {DEVICE_PERMISSION_ORDER.map((permission) => (
-                <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
-                  <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
-                </Row>
-              ))}
-            </Group>
-
-            <Group title="This app" footer={`Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`}>
-              <Row label="Look">
-                <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} />
-              </Row>
-              <SwitchRow
-                label="Group a post's files"
-                hint="Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."
-                value={prefs.groupPosts}
-                onChange={setGroupPosts}
-              />
-              {canSmooth ? (
-                <Row label="Smooth motion" hint="Adds frames to videos played on this phone.">
-                  <TextButton label="Open" accessibilityLabel="Open smooth motion settings" onPress={() => router.push("/smooth")} />
-                </Row>
-              ) : null}
-              <Row label="Offline on this phone">
-                <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
-              </Row>
-              <SwitchRow
-                label="Pause offline saving in Battery Saver"
-                hint="Copies and thumbnails wait while Android's Battery Saver is on."
-                value={prefs.pauseOnBatterySaver}
-                onChange={setPauseOnBatterySaver}
-              />
-              <Row label="Unpair this phone">
-                <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
-              </Row>
-            </Group>
-
-            {look === "glass" ? <GlassOptions /> : null}
-          </>
-        ) : null}
-      </ScrollView>
+      </View>
       <OfflineSheet open={offlineSheet} onClose={() => setOfflineSheet(false)} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: space.screen, gap: space.section },
+  fill: { flex: 1 },
+  hidden: { display: "none" },
+  page: { paddingHorizontal: space.screen, paddingTop: space.medium, gap: space.section },
 });
