@@ -629,6 +629,8 @@ export function Lightbox({
       return;
     }
     if (immersive) idle.reveal();
+    // An open menu in the viewer takes arrows and Escape for itself.
+    if ((event.target as Element).closest("[role=menu]")) return;
     if (event.key === "Tab") {
       const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       if (items.length === 0) {

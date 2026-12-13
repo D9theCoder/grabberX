@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@/lib/post-info";
@@ -133,14 +133,17 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
   const canFullscreen = useCanFullscreen();
   const glass = useGlass();
   const [speedOpen, setSpeedOpen] = useState(false);
-  /** The saved choice while the picker is open. */
+  /** Kept after the picker closes, so it leaves with its rows still in it. */
   const [choice, setChoice] = useState<SmoothChoice | null>(null);
-  const closePicker = useCallback(() => setChoice(null), []);
+  const [picking, setPicking] = useState(false);
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
 
-  async function togglePicker() {
-    if (choice) return closePicker();
+  async function pick(open: boolean) {
+    if (!open) return setPicking(false);
     const result = await getSmoothChoiceAction();
-    if (result.ok) setChoice(result.data);
+    if (!result.ok) return;
+    setChoice(result.data);
+    setPicking(true);
   }
 
   async function choose(change: Partial<SmoothChoice>) {
@@ -201,18 +204,13 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
     </ToolbarButton>
   );
   const algorithmButton = (
-    <ToolbarButton
-      className="shrink-0 !w-7 min-w-0"
-      label="Interpolation algorithm"
-      data-algorithm-button=""
-      aria-expanded={choice !== null}
-      onClick={() => void togglePicker()}
-      disabled={smooth === "unavailable"}
-    >
-      <svg {...SVG_PROPS} aria-hidden="true">
-        <path d="m7 14 5-5 5 5" />
-      </svg>
-    </ToolbarButton>
+    <AlgorithmPicker choice={choice} open={picking} onOpenChange={(open) => void pick(open)} onChoose={(change) => void choose(change)} container={bar}>
+      <ToolbarButton className="shrink-0 !w-7 min-w-0" label="Interpolation algorithm" disabled={smooth === "unavailable"}>
+        <svg {...SVG_PROPS} aria-hidden="true">
+          <path d="m7 14 5-5 5 5" />
+        </svg>
+      </ToolbarButton>
+    </AlgorithmPicker>
   );
   const motion = (
     <>
@@ -246,8 +244,7 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
   ) : null;
 
   return (
-    <div role="group" aria-label="Video controls" data-video-controls className="relative flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
-      {choice ? <AlgorithmPicker choice={choice} onChoose={(change) => void choose(change)} onClose={closePicker} /> : null}
+    <div ref={setBar} role="group" aria-label="Video controls" data-video-controls className="relative flex flex-none flex-col border-t border-on-stage/20 px-3 pt-2 pb-1 text-on-stage">
       <SeekRow video={video} onPointerDone={onPointerDone} />
 
       {glass ? (
