@@ -14,11 +14,15 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONException
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -71,12 +75,74 @@ private class RateMeter {
   }
 }
 
-/** One opened open-svpflow, for one size and source rate. */
-private class Engine(val handle: Long, val source: Rate, val width: Int, val height: Int, output: Rate) {
+/**
+ * One opened open-svpflow, for one size and source rate. The program's thread holds it from opening to [close], and each
+ * frame being drawn on a worker holds it too, so the library is freed only once nothing is using it any more: a frame
+ * still being drawn when the program lets go would otherwise read freed memory and take the app down with it.
+ */
+private class Engine(private val handle: Long, val source: Rate, val width: Int, val height: Int, output: Rate) {
   /** How many source frames one smoothed frame advances. */
   val step: Double = source.fps / output.fps
   val bytes: Int = width * height + 2 * (width / 2) * (height / 2)
   val spare = ConcurrentLinkedQueue<ByteBuffer>()
+
+  /** The program's own hold, plus one for each frame being drawn. */
+  private val holds = AtomicInteger(1)
+  private val closed = AtomicBoolean(false)
+
+  /** Hands in a source frame. Only on the program's thread, which holds the engine until it closes it. */
+  fun push(index: Long, rgba: ByteBuffer) = SmoothNative.push(handle, index, rgba)
+
+  /** Draws smoothed frame `n` into `into`, on a worker. False when the engine has already been let go. */
+  fun render(n: Int, into: ByteBuffer): Boolean {
+    while (true) {
+      val count = holds.get()
+      if (count == 0) return false
+      if (holds.compareAndSet(count, count + 1)) break
+    }
+    try {
+      SmoothNative.render(handle, n, into)
+    } finally {
+      letGo()
+    }
+    return true
+  }
+
+  /** The program lets go. The library closes now, or when the last frame being drawn finishes. */
+  fun close() {
+    if (closed.compareAndSet(false, true)) letGo()
+  }
+
+  private fun letGo() {
+    if (holds.decrementAndGet() == 0) SmoothNative.close(handle)
+  }
+}
+
+/** An engine being opened on a worker. Abandoned, it closes what it opens instead of handing it over. */
+private class Opening {
+  lateinit var future: Future<Engine>
+  private var opened: Engine? = null
+  private var abandoned = false
+
+  /** On the worker, once it has opened: false when nobody wants it any more, and then it is closed. */
+  @Synchronized
+  fun keep(engine: Engine): Boolean {
+    if (abandoned) {
+      engine.close()
+      return false
+    }
+    opened = engine
+    return true
+  }
+
+  /** On the program's thread. Never waits: what is still opening is closed by the worker when it is done. */
+  @Synchronized
+  fun abandon() {
+    abandoned = true
+    future.cancel(false)
+    opened?.close()
+    opened = null
+  }
 }
 
 private class Kept(val index: Long, val timeUs: Long, val texture: GlTextureInfo)
@@ -97,8 +163,7 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
 
   private val workers = Executors.newFixedThreadPool(WORKERS)
   private val meter = RateMeter()
-  private var opening: Future<Engine>? = null
-  private var openingRate: Rate? = null
+  private var opening: Opening? = null
   private var engine: Engine? = null
   private var broken = false
 
@@ -219,14 +284,19 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
       close()
     }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
-    val pending = opening ?: workers.submit<Engine> { open(rate, workWidth, workHeight) }.also {
-      opening = it
-      openingRate = rate
+    val pending = opening ?: Opening().also { slot ->
+      val (width, height) = workWidth to workHeight
+      slot.future = workers.submit<Engine> {
+        val opened = open(rate, width, height)
+        if (!slot.keep(opened)) throw CancellationException("no longer wanted")
+        opened
+      }
+      opening = slot
     }
-    if (!pending.isDone) return null
+    if (!pending.future.isDone) return null
     opening = null
     return try {
-      pending.get().also {
+      pending.future.get().also {
         engine = it
         restart()
       }
@@ -237,9 +307,32 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
   }
 
   private fun open(rate: Rate, width: Int, height: Int): Engine {
-    val handle = SmoothNative.open(width, height, rate.num, rate.den, options.superOpt, options.analyseOpt, options.smoothOpt, options.halfSearch, false)
-    val (outWidth, outHeight, num, den) = SmoothNative.describe(handle)
+    val handle = SmoothNative.open(width, height, rate.num, rate.den, options.superOpt, options.analyseOpt, smoothOpt(rate), options.halfSearch, false)
+    val described = try {
+      SmoothNative.describe(handle)
+    } catch (e: Throwable) {
+      SmoothNative.close(handle)
+      throw e
+    }
+    val (outWidth, outHeight, num, den) = described
     return Engine(handle, rate, outWidth.toInt(), outHeight.toInt(), Rate(num, den))
+  }
+
+  /**
+   * "Double" asks for a rate relative to the video's, 2 / speed, which in slow motion is up to 20 smoothed frames for
+   * each source frame, each drawn into a frame-sized buffer of its own. Capped like the other targets, so slow motion
+   * never asks for more than a phone can keep in memory.
+   */
+  private fun smoothOpt(rate: Rate): String {
+    if (options.target != 0) return options.smoothOpt
+    val speed = if (options.speed > 0) options.speed else 1.0
+    if (rate.fps * 2 / speed <= MAX_SPEED_FPS) return options.smoothOpt
+    return try {
+      val capped = JSONObject().put("num", MAX_SPEED_FPS.toLong()).put("den", 1).put("abs", true)
+      JSONObject(options.smoothOpt).put("rate", capped).toString()
+    } catch (e: JSONException) {
+      options.smoothOpt
+    }
   }
 
   private fun feed(engine: Engine, input: GlTextureInfo, timeUs: Long) {
@@ -254,7 +347,7 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, texture.fboId)
     GLES20.glReadPixels(0, 0, workWidth, workHeight, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
     GlUtil.checkGlError()
-    SmoothNative.push(engine.handle, index, pixels)
+    engine.push(index, pixels)
 
     // The first frame after a start or a seek shows at once; the clock runs on from it.
     if (starting) {
@@ -284,7 +377,8 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
       val job = if (!drawn) null else workers.submit<ByteBuffer> {
         val into = engine.spare.poll() ?: ByteBuffer.allocateDirect(engine.bytes).order(ByteOrder.nativeOrder())
         into.clear()
-        SmoothNative.render(engine.handle, (frame % Int.MAX_VALUE).toInt(), into)
+        // Thrown away by `drop`, so nobody waits for a frame of an engine that is gone.
+        if (!engine.render((frame % Int.MAX_VALUE).toInt(), into)) throw CancellationException("the engine was closed")
         into
       }
       ticks.addLast(Tick(source, timeUs, job))
@@ -398,28 +492,19 @@ internal class SmoothShaderProgram(private val options: SmoothOptions, private v
     lastEmittedUs = Long.MIN_VALUE
   }
 
-  /** Waits out the frames being computed, so the engine may be closed. */
+  /**
+   * Forgets the frames being computed. Those not started never are; one already being drawn finishes on its worker,
+   * which holds the engine until then, so nothing here waits and the engine may be closed straight after.
+   */
   private fun drop() {
-    for (tick in ticks) {
-      try {
-        tick.job?.get(2, TimeUnit.SECONDS)
-      } catch (e: Exception) {
-        Log.w(TAG, "A frame didn't finish: ${e.message}")
-      }
-    }
+    for (tick in ticks) tick.job?.cancel(false)
     ticks.clear()
   }
 
   private fun close() {
-    opening?.let {
-      try {
-        SmoothNative.close(it.get(10, TimeUnit.SECONDS).handle)
-      } catch (e: Exception) {
-        Log.w(TAG, "open-svpflow didn't finish opening: ${e.message}")
-      }
-    }
+    opening?.abandon()
     opening = null
-    engine?.let { SmoothNative.close(it.handle) }
+    engine?.close()
     engine = null
   }
 
