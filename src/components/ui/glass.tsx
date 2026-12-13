@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { UpDownIcon } from "@/components/icons";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/button";
 import type { ButtonProps } from "@/components/ui/button";
 import type { SegmentedOption } from "@/components/ui/segmented";
 import type { SelectProps } from "@/components/ui/select";
+import { useKitValue } from "@/components/ui/use-kit-value";
 import { cn } from "@/lib/cn";
 
 /*
@@ -120,27 +121,11 @@ export function GlassPicker<Value extends string>({ label, value, options, onCha
 }
 
 export function GlassSwitch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
-  // The kit's switch keeps its own state. When a change was refused, it is drawn again from the real one.
-  const asked = useRef<boolean | null>(null);
-  const [drawing, setDrawing] = useState(0);
-  useEffect(() => {
-    if (disabled || asked.current === null) return;
-    if (asked.current !== checked) setDrawing((count) => count + 1);
-    asked.current = null;
-  }, [checked, disabled]);
+  const kit = useKitValue(checked, onChange, disabled);
   return (
     <label data-switch className="inline-flex flex-none">
       <span className="sr-only">{label}</span>
-      <KitSwitch
-        key={drawing}
-        label=""
-        checked={checked}
-        disabled={disabled}
-        onChange={(next) => {
-          asked.current = next;
-          onChange(next);
-        }}
-      />
+      <KitSwitch key={kit.drawing} label="" checked={checked} disabled={disabled} onChange={kit.change} />
     </label>
   );
 }
