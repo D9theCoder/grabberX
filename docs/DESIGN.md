@@ -350,7 +350,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
 - **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
   updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
   deleted, suspended or taken down, and gets no file at all, pauses it by itself (`src/lib/account-gone.ts`).
-- **List**: checkbox · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
+- **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
   `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
   cutoff at the newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at
@@ -442,7 +442,8 @@ points live in `gallery.json` in the state folder, never in media folders or the
   work, and a photo keeps the full viewer. The phone viewer does the same with its header, filmstrip and action bar,
   and swipe up does not open details there.
 - **Smooth motion** is a toggle in the control bar, remembered with the player's other choices, alongside an algorithm
-  picker (engine/motion source and open-svpflow method) inside the bar so it works in fullscreen too. It adds frames so
+  picker (engine/motion source and open-svpflow method) inside the bar so it works in fullscreen too: a solid dark
+  menu drawn by the kit's `GlassMenu` parts, with no glass, in both looks. It adds frames so
   a video moves more evenly, keeps the position and play state, and holds the current picture (or smoothed stream, when
   changing speed or algorithm) until the replacement is ready. With open-svpflow and **Match playback speed** on, slow
   motion gets more frames and sped-up video fewer. A video already at the chosen rate plays as it is, and one larger
@@ -621,14 +622,20 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   The viewer covers it; select mode replaces it.
 - **Back.** Android Back closes the top layer first (menu, sheet, viewer details, viewer, select mode) and only then
   leaves the screen.
-- **Library.** Two columns of albums (a square cover of the newest post, the folder name, file count and "n new" in
-  accent). A menu sorts the accounts, checks all of them for new files and opens **Settings**; a button shows offline
-  progress.
+- **Library.** A **Grid** / **List** switch leads the header, remembered. **Grid** is two columns of albums (a square
+  cover of the newest post, the folder name, file count and "n new" in accent). **List** is the PC's table with one
+  account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
+  `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Download with options).
+  Above the rows: the sort, Status and Site filters, **Update all** and `Update stale (n)`, or `Update selected (n)`
+  and **Clear**, then select all. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
+  offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
+  account's updates came to leaves the status line empty and offers no Status filter.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (menu, or pinch;
-  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. **Select** and a **⋯**
-  menu (Show All, Photos, Videos, Favorites; Sort by Newest, Oldest; tiles across; **Check for new files**, **Pause**
-  or **Resume automatic updates** and **Rename folder**) sit in the header. There is no "New since your last visit"
-  section, and the phone never marks anything as seen.
+  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. The header has
+  **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
+  or **Resume automatic updates**, **Rename folder**). Under the title, the PC's toolbar: Show (All, Photos, Videos,
+  Favorites), Sort by (Newest, Oldest) and tiles across (2, 3, 5); it scrolls away with the title. There is no "New since
+  your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
   there."); files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5.
@@ -648,11 +655,16 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and clearing in
   the menu. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
   **Delete from History**.
-- **Settings.** The PC settings a phone may change (default media, cookie browser and profile, runs at the same time,
-  history retention, automatic updates, offline copies, Google Drive), saved as they change, then this phone's
-  permissions and **This app**: **Look**, **Group a post's files**, **Offline on this phone**, **Pause offline saving in
-  Battery Saver** and **Unpair this phone**. Without **Can change settings** the PC's settings are view only. The
-  gallery-dl path, the media folder, closing to the tray, pairing and the permission switches stay on the PC.
+- **Settings.** Tabs across the top, as the PC's, each keeping its own place; the current one is remembered while the
+  app runs. **General**: Look, Group a post's files, the PC's sign-in cookies, and in Liquid Glass the **Glass** group
+  (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
+  at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone. **Phone**: what this
+  phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
+  Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
+  **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
+  tray, pairing and the permission switches stay on the PC.
+- **Checkbox.** The PC's (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
+  phone the cap is drawn, not refracted.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.
 - **Offline copies** (a bottom sheet). One sentence about the sync (`Saving offline copies, 412 of 840.`, `Waiting for
@@ -669,15 +681,15 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   X runs as that link ("Other URL") into its account's folder; such a run is never what **Update** repeats
   (`isPostLinkRun`). Windows has no share target without an MSIX package, so the desktop has none.
 - **Smooth motion.** The viewer's menu has **Smooth motion** and **Method** under Video (picking a method turns smooth
-  motion on). Settings → This app → **Smooth motion** opens its own screen with the PC's open-svpflow choices (including
+  motion on). Settings → **Motion** has the PC's open-svpflow choices (including
   **Match playback speed**, capped at 240 fps in video time, nothing cached), each option group folded under **All
   settings**. The phone keeps its own settings and has no NVIDIA Optical Flow.
-- **Battery Saver.** Settings → This app → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
+- **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
 ### 8.2 The Android app's two looks
 
-The native app (`mobile/`) has a **Look** choice under Settings → This app: **Classic**, which follows §8.1, and
+The native app (`mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1, and
 **Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
 phone's version of the desktop choice in §2.1.

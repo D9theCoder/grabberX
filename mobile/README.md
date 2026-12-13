@@ -166,9 +166,9 @@ durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@
 
 ## Looks
 
-Settings → **This app** → **Group a post's files** (on by default) shows a post's photos and videos as one tile.
+Settings → **General** → **Group a post's files** (on by default) shows a post's photos and videos as one tile.
 
-Settings → **This app** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
+Settings → **General** → **Look** switches between **Classic** (the default) and **Liquid Glass**, Apple's current
 design language. It applies at once and is kept on the phone, through unpairing too.
 
 Liquid Glass changes more than the material: a floating tab bar with search that shrinks as you scroll down, toolbar
@@ -195,7 +195,7 @@ With offline sync on, the app collects the PC's plan by itself while it is open:
 copies of the newest files up to the size set on the PC. They live in the app's own storage, survive restarts and an
 interrupted download continues where it stopped. The button at the top of the library shows progress and pauses it.
 Unpairing, or removing the phone on the PC, deletes everything. It waits while Android's Battery Saver is on, unless
-Settings → This app says otherwise.
+Settings → Offline says otherwise.
 
 ## Share to grabberX
 
