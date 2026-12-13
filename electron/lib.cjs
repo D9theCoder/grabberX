@@ -4,13 +4,19 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 
-/** Asks the OS for a free loopback port. Another process could grab it before the server does, so callers retry. */
-function findFreePort() {
+/**
+ * `preferred` if it is free, otherwise any free loopback port. Another process could grab it before the server does,
+ * so callers retry.
+ */
+function findFreePort(preferred = 0) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.on("error", (error) => {
+      if (preferred) findFreePort().then(resolve, reject);
+      else reject(error);
+    });
+    server.listen(preferred, "127.0.0.1", () => {
       const { port } = server.address();
       server.close(() => resolve(port));
     });

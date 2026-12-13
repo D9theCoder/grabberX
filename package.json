@@ -14,9 +14,10 @@
     "electron:install": "npm install --prefix electron",
     "fetch:gallery-dl": "node scripts/fetch-gallery-dl.mjs",
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
+    "build:svpflow": "node scripts/svpflow/build.mjs",
     "electron": "electron electron/main.cjs",
-    "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && electron-builder --win --dir",
-    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && electron-builder --win"
+    "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run build:svpflow && electron-builder --win --dir",
+    "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run build:svpflow && electron-builder --win"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

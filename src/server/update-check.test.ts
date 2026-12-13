@@ -40,6 +40,9 @@ function checker(
     listRuns: async () => [],
     getSettings: async () => settings,
     isActive: (folder) => active.includes(folder),
+    pauseAccount: async (folder) => {
+      settings = { ...settings, pausedAccounts: [...settings.pausedAccounts, folder] };
+    },
   });
   return { instance, calls };
 }
@@ -59,7 +62,8 @@ beforeEach(async () => {
     galleryDlPath: "gallery-dl",
     cookies: { browser: "none" },
     defaultMedia: "all",
-  } as Settings;
+    pausedAccounts: [],
+  } as unknown as Settings;
   await mkdir(join(root, "acct"));
   await writeFile(join(root, "acct", "archive.sqlite3"), "the real archive");
   checkStore.state = { status: "idle" };
@@ -145,5 +149,19 @@ describe("UpdateChecker", () => {
     dropCheckResult("acct");
     const state = instance.snapshot();
     expect(state.status === "done" && state.results).toEqual([]);
+  });
+
+  it("pauses an account that is gone, and leaves it out of the next check", async () => {
+    const { instance, calls } = checker(["acct"], () => ({
+      events: [{ t: "log", level: "error", line: "[twitter][error] NotFoundError: Requested user could not be found" }],
+      exitCode: 4,
+    }));
+    expect(await resultsAfter(instance)).toEqual([
+      { folder: "acct", state: "unknown", reason: "The account is gone or was taken down. Its updates are now paused." },
+    ]);
+    expect(settings.pausedAccounts).toEqual(["acct"]);
+    const asked = calls.length;
+    expect(await resultsAfter(instance)).toEqual([]);
+    expect(calls).toHaveLength(asked);
   });
 });

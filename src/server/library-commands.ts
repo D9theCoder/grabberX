@@ -27,6 +27,8 @@ interface UpdateContext {
 export interface QueueOptions {
   /** A phone asked for it, so the phone may stop it again. */
   remote?: boolean;
+  /** Leave out paused accounts. On by default when every folder is asked for. */
+  skipPaused?: boolean;
 }
 
 /** Folders with an enqueue in flight: the queue does not see a run until enqueue has created it. */
@@ -115,6 +117,8 @@ export async function updateAccountFolders(
   }
 
   const wanted = only ? new Set(only.map((folder) => folderKey(folder.trim()))) : null;
+  const skipPaused = options.skipPaused ?? !only;
+  const paused = new Set(skipPaused ? context.settings.pausedAccounts.map(folderKey) : []);
   let started = 0;
   const skipped: UpdateSkip[] = [];
   const assumed: string[] = [];
@@ -130,6 +134,7 @@ export async function updateAccountFolders(
       if (wanted) skipped.push({ folder: entry.folder, reason: "This account is only on Google Drive." });
       continue;
     }
+    if (paused.has(folderKey(entry.folder))) continue;
     // Before the spec is built: a folder that is already running is a harmless skip, even when grabberX
     // could not rebuild its spec.
     const running = runQueue.findActive(entry.folder);
@@ -145,7 +150,7 @@ export async function updateAccountFolders(
       continue;
     }
 
-    const queued = await queueUpdate(entry.folder, built.data, options);
+    const queued = await queueUpdate(entry.folder, built.data, { remote: options.remote });
     if (!queued.ok) {
       skipped.push({ folder: entry.folder, reason: queued.active ? activeSkipReason(queued.active) : "The update couldn't be started." });
       continue;

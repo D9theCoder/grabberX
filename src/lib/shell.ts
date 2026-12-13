@@ -24,6 +24,10 @@ export interface GrabberXShell {
   openItem?(path: string): Promise<boolean>;
   /** Keeps the window background in step with the page theme. */
   setTheme?(theme: "light" | "dark"): Promise<void>;
+  /** The refresh rate of the screen the window is on. */
+  getScreenRate?(): Promise<number | null>;
+  /** Told when the window reaches a screen with another rate. Returns the function that stops listening. */
+  onScreenRate?(listener: (rate: number) => void): () => void;
   getUpdateState?(): Promise<UpdateState | null>;
   /** Starts a check unless one is already running or an update is downloading or waiting. */
   checkForUpdate?(): Promise<UpdateState | null>;

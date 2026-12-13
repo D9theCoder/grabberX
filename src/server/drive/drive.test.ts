@@ -1046,6 +1046,7 @@ describe("Google Drive sync (experimental)", () => {
       listRuns: async () => [],
       getSettings,
       isActive: () => false,
+      pauseAccount: async () => {},
     });
     checker.start();
     await checker.idle();

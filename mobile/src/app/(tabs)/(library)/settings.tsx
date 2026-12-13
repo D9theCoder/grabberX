@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
+import { canSmooth } from "../../../../modules/smooth-motion";
 import { LOOKS } from "../../../core/look";
 import { act, fetchSettings } from "../../../core/api";
 import type { PcSettings, Session } from "../../../core/api";
@@ -313,6 +314,11 @@ export default function SettingsScreen() {
                 value={prefs.groupPosts}
                 onChange={setGroupPosts}
               />
+              {canSmooth ? (
+                <Row label="Smooth motion" hint="Adds frames to videos played on this phone.">
+                  <TextButton label="Open" accessibilityLabel="Open smooth motion settings" onPress={() => router.push("/smooth")} />
+                </Row>
+              ) : null}
               <Row label="Offline on this phone">
                 <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
               </Row>

@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, utilityProcess } = require("electron");
 const lib = require("./lib.cjs");
 
 const repoRoot = path.join(__dirname, "..");
@@ -19,10 +19,14 @@ const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "g
 const ffmpegPath =
   process.env.GATHER_FFMPEG ||
   path.join(app.isPackaged ? process.resourcesPath : path.join(repoRoot, "build"), "ffmpeg", "ffmpeg.exe");
+const smoothPath =
+  process.env.GATHER_SMOOTH || (app.isPackaged ? path.join(process.resourcesPath, "smooth") : path.join(repoRoot, "build", "svpflow", "bin"));
 const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
 const SERVER_START_ATTEMPTS = 3;
+// The same port every launch: localStorage (look, theme, view choices) belongs to the origin, port included.
+const APP_PORT = 47821;
 // grabberX lives in the tray for days; a check at start alone would miss every release after it.
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 // A downloaded update that had to wait (the user was busy) is looked at again this often.
@@ -30,6 +34,7 @@ const UPDATE_RETRY_MS = 5 * 60 * 1000;
 // The installer restarts grabberX; a marker this fresh means "come back in the tray, not as a window".
 const START_HIDDEN_MS = 10 * 60 * 1000;
 const INSTALL_STUCK_MS = 30 * 1000;
+const SCREEN_SETTLE_MS = 400;
 const bootedAt = Date.now();
 
 let log;
@@ -134,6 +139,30 @@ function showWindow() {
   win.focus();
 }
 
+// The screen the window is on, which on a PC with two is not always the main one.
+function windowScreenRate() {
+  return win ? screen.getDisplayMatching(win.getBounds()).displayFrequency || null : null;
+}
+
+/** Tells the page when a drag, a snap or a display change leaves the window on a screen with another rate. */
+function watchScreenRate() {
+  let told = windowScreenRate();
+  let timer = null;
+  const check = () => {
+    // A window dragged along the border between two screens would otherwise flip back and forth.
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const rate = windowScreenRate();
+      if (rate === null || rate === told) return;
+      told = rate;
+      win.webContents.send("gather:screen-rate", rate);
+    }, SCREEN_SETTLE_MS);
+  };
+  win.on("move", check);
+  win.on("resize", check);
+  for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, check);
+}
+
 /** The scheduled pass that just finished, as the server described it. Clicking opens History. */
 function showScheduledNotice(body) {
   log.line(`automatic updates: ${body}`);
@@ -192,6 +221,7 @@ function createWindow() {
   win.on("closed", () => {
     win = null;
   });
+  watchScreenRate();
 }
 
 function guardNavigation() {
@@ -219,6 +249,7 @@ function startServerProcess(port) {
     GATHER_MEDIA_ROOT: process.env.GATHER_MEDIA_ROOT || path.join(app.getPath("pictures"), "grabberX"),
     GATHER_GALLERY_DL: galleryDlPath,
     ...(fs.existsSync(ffmpegPath) ? { GATHER_FFMPEG: ffmpegPath } : {}),
+    ...(fs.existsSync(smoothPath) ? { GATHER_SMOOTH: smoothPath } : {}),
     GATHER_APP_VERSION: app.getVersion(),
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,
     // Thumbnails, image headers and file reads all share libuv's pool; the default 4 lets a big folder starve page loads.
@@ -251,7 +282,7 @@ function startServerProcess(port) {
 async function startServer() {
   let lastError;
   for (let attempt = 1; attempt <= SERVER_START_ATTEMPTS; attempt += 1) {
-    const port = await lib.findFreePort();
+    const port = await lib.findFreePort(attempt === 1 ? APP_PORT : 0);
     log.line(`starting the server on port ${port} (attempt ${attempt})`);
     const forkedAt = Date.now();
     server = startServerProcess(port);
@@ -540,6 +571,8 @@ function registerIpc() {
     // openPath resolves to an error message, empty on success.
     return (await shell.openPath(target)) === "";
   });
+
+  ipcMain.handle("gather:screen-rate", (event) => (fromApp(event) ? windowScreenRate() : null));
 
   ipcMain.handle("gather:update-state", (event) => (fromApp(event) ? updateState : null));
 

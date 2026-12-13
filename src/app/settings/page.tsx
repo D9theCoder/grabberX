@@ -2,6 +2,7 @@ import { DriveSettingsForm } from "@/components/drive-settings-form";
 import { MobileAccessForm } from "@/components/mobile-access-form";
 import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
+import { SmoothSettingsForm } from "@/components/smooth-settings-form";
 import type { DriveStatus } from "@/lib/drive";
 import { settingsTabOf } from "@/lib/settings-tabs";
 import { inDesktopShell } from "@/server/desktop-shell";
@@ -13,6 +14,11 @@ import { listAccounts } from "@/server/library";
 import { getMobileStatus } from "@/server/mobile/service";
 import { getOfflineEngine } from "@/server/offline/engine";
 import { getOfflineSettings } from "@/server/offline/settings";
+import { aiEngineReady } from "@/server/smooth/ai-runtime";
+import { getCacheSettings } from "@/server/smooth/cache";
+import { smoothLibrary } from "@/server/smooth/overview";
+import { getSmoothSettings } from "@/server/smooth/settings";
+import { smoothToolsDir } from "@/server/smooth/stream";
 import { getSettings } from "@/server/store";
 
 export const dynamic = "force-dynamic";
@@ -34,13 +40,16 @@ function disabledDriveStatus(cacheLimitMB: number): DriveStatus {
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { tab } = await searchParams;
-  const [desktop, settings, mobile, offline, drive, accounts] = await Promise.all([
+  const [desktop, settings, mobile, offline, drive, accounts, smooth, smoothCache, smoothVideos] = await Promise.all([
     inDesktopShell(),
     getSettings(),
     getMobileStatus(),
     getOfflineSettings(),
     getDriveSettings(),
     listAccounts(),
+    getSmoothSettings(),
+    getCacheSettings(),
+    smoothLibrary(),
   ]);
   const offlineStatus = getOfflineEngine()
     .status()
@@ -70,6 +79,15 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         appVersion={appVersion()}
         versionPromise={galleryDlVersion}
         mobileSlot={<MobileAccessForm initial={mobile} />}
+        motionSlot={
+          <SmoothSettingsForm
+            initial={smooth}
+            available={smoothToolsDir() !== null}
+            initialCache={smoothCache}
+            initialLibrary={smoothVideos}
+            aiInstalled={aiEngineReady()}
+          />
+        }
         offlineSlot={
           <OfflineSettingsForm
             initial={offline}

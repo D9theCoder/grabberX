@@ -1,0 +1,9 @@
+# What the RIFE and EMA-VFI engine runs on. After changing this, rebuild requirements.lock:
+#   uv pip compile requirements.in -o requirements.lock --generate-hashes --emit-index-url --python-version 3.12 \
+#     --python-platform x86_64-pc-windows-msvc --index-url https://pypi.org/simple \
+#     --extra-index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.nvidia.com \
+#     --index-strategy unsafe-best-match
+torch==2.14.1+cu130
+torch-tensorrt==2.14.0+cu130
+numpy
+safetensors

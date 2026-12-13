@@ -99,6 +99,33 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
   Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`.
 
+## Smooth motion (frame interpolation)
+
+Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is in git.
+
+- `npm run build:svpflow` builds `build/svpflow/bin` (needs Rust and git); `node scripts/svpflow/build.mjs --android`
+  builds the phone's libraries into `mobile/modules/smooth-motion` (needs the NDK; `npm run apk` runs it). `npm run
+  dist` and `pack` build the PC's and install it as `resources\smooth` (`GATHER_SMOOTH`).
+- On the PC, `grabberx-smooth` runs both ffmpegs itself. Never pipe raw frames through Node: they are gigabytes a second.
+- The library reads ahead of the frame asked for. A source that can't block until a frame exists (the phone's) must
+  bound it with `set_end`, or wrong frames are drawn and cached.
+- Settings are `src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
+  it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, 240 fps on
+  phone; RIFE/EMA-VFI ignore speed; `keepSpeeds` in `smooth-cache.ts` defaults off). Both players have an algorithm /
+  method picker (`algorithm-picker.tsx` on PC, **Method** in `mobile/src/gallery/viewer.tsx`).
+  `SMOOTH_FULL=1 npx vitest run src/server/smooth` runs every option through the real library.
+- The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
+- `scripts/svpflow/smooth/src/android.rs` and `mobile/modules/smooth-motion` share the JNI names; change both together.
+- The phone side has no tests and no emulator runs it: check it on a device.
+- Saved copies and the RIFE and EMA-VFI engines are PC only (ADR-24). From source the engine is set up in `ai/` in the
+  state folder, or wherever `GATHER_SMOOTH_AI` points. Keep that folder out of the project root (or in `build/`): Python
+  and PyTorch are tens of thousands of files.
+- `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
+  `src/server/smooth/render.ts` reads. Change both together.
+- Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
+- Changing what shapes a smoothed picture means changing `baseOf` in `src/server/smooth/request.ts`, or an old copy is
+  served for the new settings.
+
 ## Library gallery
 
 Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs put files.

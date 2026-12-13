@@ -27,6 +27,10 @@ export function listenForShutdown(): void {
       await stopOfflineEngine();
       const { stopDriveEngine } = await import("@/server/drive/engine");
       await stopDriveEngine();
+      const { cancelAllJobs } = await import("@/server/smooth/jobs");
+      cancelAllJobs();
+      const { stopAiInstall } = await import("@/server/smooth/ai-runtime");
+      stopAiInstall();
       const { flushMediaIndex } = await import("@/server/media-index");
       await flushMediaIndex();
     } catch (error) {

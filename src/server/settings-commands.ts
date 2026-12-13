@@ -2,21 +2,14 @@ import "server-only";
 import type { Settings } from "@/lib/spec";
 import { runQueue } from "@/server/run-queue";
 import { refreshScheduler } from "@/server/scheduler";
-import { getSettings, saveSettings } from "@/server/store";
+import { saveSettings, setAccountPaused } from "@/server/store";
 
 /**
  * Settings changes the desktop Server Actions and the phone's gateway share. They never call `revalidatePath`; the
  * desktop actions do that around them.
  */
 
-/** Pauses or resumes one account for automatic updates. Returns the whole pause list. */
-export async function setAccountPaused(folder: string, paused: boolean): Promise<string[]> {
-  const settings = await getSettings();
-  const key = folder.toLowerCase();
-  const others = settings.pausedAccounts.filter((name) => name.toLowerCase() !== key);
-  const saved = await saveSettings({ pausedAccounts: paused ? [...others, folder] : others });
-  return saved.pausedAccounts;
-}
+export { setAccountPaused };
 
 /**
  * Saves a settings patch and applies it at once: a higher run limit starts queued runs, a new schedule is planned

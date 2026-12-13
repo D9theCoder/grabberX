@@ -1109,4 +1109,34 @@ describe("RunQueue", () => {
     await waitFor(() => queue.get(first.id)?.status === "stopped");
     expect(queue.get(fourth.id)?.status).toBe("stopped");
   });
+
+  it.each([
+    { name: "pauses an account that is gone", events: [] as RunEvent[], paused: ["gone"] },
+    {
+      name: "keeps updating an account that still listed files",
+      events: [{ t: "file", kind: "skipped", path: "Image/1_1.jpg" }] as RunEvent[],
+      paused: [],
+    },
+  ])("$name", async ({ events, paused }) => {
+    isolationHome();
+    const media = await tempDir();
+    const pausedFolders: string[] = [];
+    const queue = new queueModule.RunQueue({
+      getSettings: async () => settings(media),
+      probeTotal: async () => undefined,
+      pauseAccount: async (folder) => {
+        pausedFolders.push(folder);
+      },
+      startProcess: (options) => {
+        for (const event of events) options.onEvent(event);
+        options.onEvent({ t: "log", level: "error", line: "[twitter][error] NotFoundError: Requested user could not be found" });
+        return { pid: 1, done: Promise.resolve({ exitCode: 4 }), stop: async () => {} };
+      },
+    });
+
+    const run = await queue.enqueue(spec("gone"));
+    await waitFor(() => queue.get(run.id)?.status === "failed");
+    expect(pausedFolders).toEqual(paused);
+    expect(queue.get(run.id)?.pausedAccount ?? false).toBe(paused.length > 0);
+  });
 });

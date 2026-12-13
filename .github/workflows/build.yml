@@ -181,6 +181,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Smooth motion's native libraries, with the NDK the runner has (ADR-23).
+      - name: Build open-svpflow for the phone
+        run: node scripts/svpflow/build.mjs --android
+
       - name: Build the APK
         working-directory: mobile
         shell: bash

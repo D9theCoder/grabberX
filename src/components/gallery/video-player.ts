@@ -41,9 +41,11 @@ export interface VideoPrefs {
   autoplay: boolean;
   volume: number;
   muted: boolean;
+  /** Extra frames are made while the video plays. */
+  smooth: boolean;
 }
 
-export const DEFAULT_PREFS: VideoPrefs = { autoplay: false, volume: 1, muted: false };
+export const DEFAULT_PREFS: VideoPrefs = { autoplay: false, volume: 1, muted: false, smooth: false };
 
 /** Reads what the player stored; anything missing or malformed falls back to the default, so a bad value never breaks playback. */
 export function parsePrefs(raw: string | null): VideoPrefs {
@@ -61,5 +63,6 @@ export function parsePrefs(raw: string | null): VideoPrefs {
     autoplay: record.autoplay === true,
     volume: Math.min(1, Math.max(0, volume)),
     muted: record.muted === true,
+    smooth: record.smooth === true,
   };
 }

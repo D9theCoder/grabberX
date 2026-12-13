@@ -347,6 +347,9 @@ grabberX's job (§5.4); sorting and filtering are done here.
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
   with "n new" in accent. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
   that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
+- **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
+  updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
+  deleted, suspended or taken down, and gets no file at all, pauses it by itself (`src/lib/account-gone.ts`).
 - **List**: checkbox · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
   `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
@@ -438,6 +441,19 @@ points live in `gallery.json` in the state folder, never in media folders or the
   panel, resume line or status row (the row returns only to report an action). Previous, Next and the keyboard still
   work, and a photo keeps the full viewer. The phone viewer does the same with its header, filmstrip and action bar,
   and swipe up does not open details there.
+- **Smooth motion** is a toggle in the control bar, remembered with the player's other choices, alongside an algorithm
+  picker (engine/motion source and open-svpflow method) inside the bar so it works in fullscreen too. It adds frames so
+  a video moves more evenly, keeps the position and play state, and holds the current picture (or smoothed stream, when
+  changing speed or algorithm) until the replacement is ready. With open-svpflow and **Match playback speed** on, slow
+  motion gets more frames and sped-up video fewer. A video already at the chosen rate plays as it is, and one larger
+  than **Picture size** is scaled down to it first. A file that is only on Drive can't be smoothed. On the PC, the
+  frame rate **VSync (screen rate)** matches the screen the window is on, and follows the window to a screen with
+  another rate.
+- **Saved and processed videos** (PC, ADR-24). A smoothed video is kept, so it plays at once the next time. With RIFE or
+  EMA-VFI the original plays while a copy is made: a notice over the top of the picture says where it is (**Process**,
+  **Stop**, **Try again**, or **Set up** when the engine is missing) and keeps one width. Turning smooth motion on asks
+  for the video on screen; other videos wait for **Process**. While a saved copy plays, **Download** asks which file:
+  the smoothed video or the original.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
   percent. A resumed video says "Resumed where you left off" with **Start over**.
 - **Details:** posted, account, dimensions, size, file, path, link to the post.
@@ -498,7 +514,7 @@ change (at most 120 ms) and otherwise finishes at once. Opening and closing then
 
 ## 8. Settings (`/settings`)
 
-Five tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
+Six tabs across the top, kept in the address (`?tab=`), moved between with arrow keys. A red dot marks a tab that
 needs attention (unreadable cookies, gallery-dl not found). Each setting saves as it changes, with a quiet "Saved" beside its name.
 Content is one narrow column of groups.
 
@@ -506,6 +522,7 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder and Group a post's files · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
+| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Offline | Offline copies (below) |
 | Drive | **Google Drive (Experimental)** (below) |
@@ -639,6 +656,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   profile fills the account. Any other link runs as Other URL. An open viewer closes. A single post of a site other than
   X runs as that link ("Other URL") into its account's folder; such a run is never what **Update** repeats
   (`isPostLinkRun`). Windows has no share target without an MSIX package, so the desktop has none.
+- **Smooth motion.** The viewer's menu has **Smooth motion** and **Method** under Video (picking a method turns smooth
+  motion on). Settings → This app → **Smooth motion** opens its own screen with the PC's open-svpflow choices (including
+  **Match playback speed**, capped at 240 fps in video time, nothing cached), each option group folded under **All
+  settings**. The phone keeps its own settings and has no NVIDIA Optical Flow.
 - **Battery Saver.** Settings → This app → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

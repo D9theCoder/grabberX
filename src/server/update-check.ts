@@ -3,11 +3,12 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSteps } from "@/lib/command";
+import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
 import { classifyError } from "@/lib/parse-line";
 import type { ErrorKind, JobSpec, LibraryEntry, Run, Settings } from "@/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { CheckOutcome, CheckResult, UpdateCheckState } from "@/lib/update-check";
-import { buildUpdateSpec } from "@/lib/update-spec";
+import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { listAccounts } from "@/server/library";
 import { resolveAccountDir } from "@/server/paths";
@@ -15,7 +16,7 @@ import { runQueue } from "@/server/run-queue";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
-import { getSettings, listRuns } from "@/server/store";
+import { getSettings, listRuns, setAccountPaused } from "@/server/store";
 import { checkStore } from "@/server/update-check-store";
 
 const ACCOUNT_TIMEOUT_MS = 3 * 60_000;
@@ -26,6 +27,7 @@ export interface CheckerDeps {
   listRuns: () => Promise<Run[]>;
   getSettings: () => Promise<Settings>;
   isActive: (folder: string) => boolean;
+  pauseAccount: (folder: string) => Promise<unknown>;
 }
 
 const DEFAULT_DEPS: CheckerDeps = {
@@ -34,6 +36,7 @@ const DEFAULT_DEPS: CheckerDeps = {
   listRuns: () => listRuns(Number.MAX_SAFE_INTEGER),
   getSettings,
   isActive: (folder) => runQueue.findActive(folder) !== undefined,
+  pauseAccount: (folder) => setAccountPaused(folder, true),
 };
 
 interface StepReport {
@@ -42,6 +45,7 @@ interface StepReport {
   timedOut: boolean;
   failed: boolean;
   errorKind?: ErrorKind;
+  gone?: boolean;
 }
 
 const REASONS: Partial<Record<ErrorKind, string>> = {
@@ -103,7 +107,8 @@ export class UpdateChecker {
       this.deps.listAccounts(),
       this.deps.listRuns(),
     ]);
-    const entries = accounts.filter((a) => !a.remote).sort((a, b) => a.folder.localeCompare(b.folder));
+    const paused = new Set(settings.pausedAccounts.map(folderKey));
+    const entries = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder))).sort((a, b) => a.folder.localeCompare(b.folder));
     this.progress({ total: entries.length });
 
     const limitedSites = new Set<string>();
@@ -150,13 +155,17 @@ export class UpdateChecker {
 
       let newFiles = 0;
       for (const step of checkSteps(spec, settings, archiveCopy)) {
-        const report = await this.runStep(step.argv, settings, NEW_FILES_CAP - newFiles);
+        const report = await this.runStep(step.argv, spec, settings, NEW_FILES_CAP - newFiles);
         newFiles += report.newFiles;
         if (report.rateLimited) limitedSites.add(siteKey(spec));
         const incomplete = report.rateLimited || report.timedOut || report.failed;
         if (newFiles >= NEW_FILES_CAP || (incomplete && newFiles > 0)) return { state: "stale", newFiles, more: true };
         if (report.rateLimited) return { state: "unknown", reason: REASONS.rateLimit! };
         if (report.timedOut) return { state: "unknown", reason: "The site took too long to answer." };
+        if (report.failed && report.gone && newFiles === 0 && report.errorKind !== "auth" && coversWholeAccount(spec)) {
+          await this.deps.pauseAccount(entry.folder);
+          return { state: "unknown", reason: "The account is gone or was taken down. Its updates are now paused." };
+        }
         if (report.failed) {
           return { state: "unknown", reason: REASONS[report.errorKind ?? "unknown"] ?? "The check didn't finish." };
         }
@@ -168,7 +177,7 @@ export class UpdateChecker {
     }
   }
 
-  private async runStep(argv: string[], settings: Settings, room: number): Promise<StepReport> {
+  private async runStep(argv: string[], spec: JobSpec, settings: Settings, room: number): Promise<StepReport> {
     const report: StepReport = { newFiles: 0, rateLimited: false, timedOut: false, failed: false };
     let stopped = false;
     let handle: ProcessHandle | undefined;
@@ -191,6 +200,7 @@ export class UpdateChecker {
           stop();
         } else if (event.t === "log" && event.level === "error") {
           report.errorKind = classifyError(event.line) ?? report.errorKind;
+          report.gone ||= isAccountGoneLine(event.line, spec);
         }
       },
     });

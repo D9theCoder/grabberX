@@ -44,9 +44,17 @@ interface RawAccountFile {
   duration?: number;
 }
 
+interface RawFolder {
+  relFolder: string;
+  dir: string;
+  /** Newest first. */
+  files: MediaFile[];
+}
+
+/** What reading the disk found. Sizes and lengths are looked up each time, as they arrive after the files do. */
 interface RawAccountCacheEntry {
   dirSig: string;
-  files: RawAccountFile[];
+  folders: RawFolder[];
 }
 
 export interface OfflineIndexSnapshot {
@@ -84,10 +92,11 @@ function cacheState(): OfflineIndexCacheState {
   state.subfolders ??= new Map();
   if (!state.subscribed) {
     state.subscribed = true;
-    folderChanges.on("changed", () => {
+    folderChanges.on("changed", (dir: string) => {
       state.generation += 1;
       state.current = null;
-      state.rawAccounts.clear();
+      // Only the account a run wrote into: reading every other one again stats the whole library.
+      state.rawAccounts.delete(dir);
       state.subfolders.clear();
     });
   }
@@ -140,12 +149,7 @@ function fileFingerprint(file: OfflineIndexFile): string {
   return `${file.v}|${file.width ?? ""}|${file.height ?? ""}|${file.duration ?? ""}`;
 }
 
-async function walkRawFolderFiles(
-  account: string,
-  baseDir: string,
-  relFolder: string,
-  out: RawAccountFile[],
-): Promise<void> {
+async function walkRawFolderFiles(baseDir: string, relFolder: string, out: RawFolder[]): Promise<void> {
   const dir = relFolder ? join(/*turbopackIgnore: true*/ baseDir, ...relFolder.split("/")) : baseDir;
   const entries = await readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true }).catch(() => []);
   const subdirs: string[] = [];
@@ -181,10 +185,21 @@ async function walkRawFolderFiles(
   }
 
   if (mediaFiles.length > 0) {
-    // Reuse the existing `.gather/index/` metadata cache without opening any media file.
-    const meta = await knownMeta(dir, mediaFiles);
     mediaFiles.sort((a, b) => compareNames(b.name, a.name));
-    for (const file of mediaFiles) {
+    out.push({ relFolder, dir, files: mediaFiles });
+  }
+
+  for (const sub of subdirs) {
+    await walkRawFolderFiles(baseDir, relFolder ? `${relFolder}/${sub}` : sub, out);
+  }
+}
+
+async function describeFiles(account: string, folders: readonly RawFolder[]): Promise<RawAccountFile[]> {
+  const out: RawAccountFile[] = [];
+  for (const { relFolder, dir, files } of folders) {
+    // Reuse the existing `.gather/index/` metadata cache without opening any media file.
+    const meta = await knownMeta(dir, files);
+    for (const file of files) {
       const mtime = Math.floor(file.mtimeMs);
       const dims = meta.dimensions[file.name];
       const duration = meta.durations[file.name];
@@ -202,11 +217,7 @@ async function walkRawFolderFiles(
       });
     }
   }
-
-  for (const sub of subdirs) {
-    const nextRel = relFolder ? `${relFolder}/${sub}` : sub;
-    await walkRawFolderFiles(account, baseDir, nextRel, out);
-  }
+  return out;
 }
 
 async function getRawAccountFiles(
@@ -215,14 +226,14 @@ async function getRawAccountFiles(
   dirSig: string,
 ): Promise<RawAccountFile[]> {
   const state = cacheState();
-  const cached = state.rawAccounts.get(dir);
-  if (cached && cached.dirSig === dirSig) {
-    return cached.files;
+  let cached = state.rawAccounts.get(dir);
+  if (!cached || cached.dirSig !== dirSig) {
+    const folders: RawFolder[] = [];
+    await walkRawFolderFiles(dir, "", folders);
+    cached = { dirSig, folders };
+    state.rawAccounts.set(dir, cached);
   }
-  const files: RawAccountFile[] = [];
-  await walkRawFolderFiles(account, dir, "", files);
-  state.rawAccounts.set(dir, { dirSig, files });
-  return files;
+  return describeFiles(account, cached.folders);
 }
 
 /** The settings that decide which files the index lists. Quality and the phone's budget shape the plan, not the index. */
