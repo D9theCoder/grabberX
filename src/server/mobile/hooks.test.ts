@@ -641,8 +641,9 @@ describe("phone actions on files, accounts and settings", () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({
       ok: true,
-      deleted: ["Image/1800000001_1.png"],
-      failed: ["../files_acct/Image/1800000002_1.png", "Image/nope.png"],
+      // A path that is already gone counts as deleted, so the phone drops it from its list.
+      deleted: ["Image/nope.png", "Image/1800000001_1.png"],
+      failed: ["../files_acct/Image/1800000002_1.png"],
     });
     expect(await readdir(dir)).toEqual(["1800000002_1.png"]);
     expect(recycled).toHaveLength(1);
