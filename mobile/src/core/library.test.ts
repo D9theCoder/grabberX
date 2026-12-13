@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@/lib/offline";
-import { accountView, albumCards, filesByAccount } from "./library";
+import { accountView, albumCards, filesByAccount, sortCards } from "./library";
 import type { Listing } from "./listing";
 import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
 
@@ -106,5 +106,24 @@ describe("albumCards", () => {
     expect(compact.length).toBeLessThan(plain.length);
     expect(parseListing(compact)).toEqual(list);
     expect(parseListing(plain)).toEqual(list);
+  });
+});
+
+describe("sortCards", () => {
+  const cards = [
+    { folder: "b", files: 1, bytes: 5, updatedAt: "2026-02-01T00:00:00.000Z" },
+    { folder: "a", files: 3, bytes: 1 },
+    { folder: "c", files: 2, bytes: 9, updatedAt: "2026-03-01T00:00:00.000Z" },
+  ];
+  const order = (sort: Parameters<typeof sortCards>[1], openedAt: Record<string, number> = {}) =>
+    sortCards(cards, sort, openedAt).map((card) => card.folder);
+
+  it("orders as the PC's Library does", () => {
+    expect(order("name")).toEqual(["a", "b", "c"]);
+    expect(order("size")).toEqual(["c", "b", "a"]);
+    expect(order("files")).toEqual(["a", "c", "b"]);
+    expect(order("updated")).toEqual(["c", "b", "a"]);
+    // Never opened here: the last downloaded comes first.
+    expect(order("opened", { a: 1 })).toEqual(["a", "c", "b"]);
   });
 });

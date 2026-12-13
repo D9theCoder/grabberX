@@ -173,13 +173,14 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   );
 }
 
-export function SheetHeading({ children }: { children: string }) {
+export function SheetHeading({ children, exact }: { children: string; exact?: boolean }) {
   const colors = useColors();
   const { glass } = useLook();
   const menu = use(InMenu);
   return (
     <Text style={[type.small, menu ? sheetStyles.menuHeading : glass ? sheetStyles.glassHeading : sheetStyles.heading, { color: colors.ink2 }]} numberOfLines={1}>
-      {glass ? titleCase(children) : children}
+      {/* A name is shown as it is written. */}
+      {glass && !exact ? titleCase(children) : children}
     </Text>
   );
 }

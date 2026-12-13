@@ -12,17 +12,22 @@ export interface AlbumCard {
   folder: string;
   files: number;
   bytes: number;
+  /** When the PC last downloaded into it. */
+  updatedAt?: string;
   /** The first file of the newest post. */
   cover?: OfflineIndexFile;
 }
 
-export type LibrarySort = "opened" | "name" | "size";
+export type LibrarySort = "opened" | "updated" | "name" | "size" | "files";
 
 export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
   { value: "opened", label: "Last opened" },
+  { value: "updated", label: "Last updated" },
   { value: "name", label: "Name" },
   { value: "size", label: "Size" },
 ];
+/** The list can also order by file count, as the PC's. */
+export const LIST_SORTS: { value: LibrarySort; label: string }[] = [...LIBRARY_SORTS, { value: "files", label: "Files" }];
 
 export const COLUMN_CHOICES = [2, 3, 5] as const;
 export type Columns = (typeof COLUMN_CHOICES)[number];
@@ -110,6 +115,7 @@ export function albumCards(listing: Listing): AlbumCard[] {
       folder: account.folder,
       files: files.length,
       bytes: account.totalBytes,
+      ...(account.lastRunAt ? { updatedAt: account.lastRunAt } : {}),
       cover: cachedCover(account.site, files),
     };
   });
@@ -117,9 +123,12 @@ export function albumCards(listing: Listing): AlbumCard[] {
 
 export function sortCards(cards: readonly AlbumCard[], sort: LibrarySort, openedAt: Readonly<Record<string, number>>): AlbumCard[] {
   const byName = (a: AlbumCard, b: AlbumCard) => compareNames(a.folder, b.folder);
+  const updated = (a: AlbumCard, b: AlbumCard) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
   return [...cards].sort((a, b) => {
     if (sort === "size") return b.bytes - a.bytes || byName(a, b);
-    if (sort === "opened") return (openedAt[b.folder] ?? 0) - (openedAt[a.folder] ?? 0) || byName(a, b);
+    if (sort === "files") return b.files - a.files || byName(a, b);
+    if (sort === "updated") return updated(a, b) || byName(a, b);
+    if (sort === "opened") return (openedAt[b.folder] ?? 0) - (openedAt[a.folder] ?? 0) || updated(a, b) || byName(a, b);
     return byName(a, b);
   });
 }

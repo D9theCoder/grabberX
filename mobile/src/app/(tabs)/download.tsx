@@ -1,4 +1,5 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
+import type { SiteId } from "@/lib/spec";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { DATE_OPTIONS } from "@/lib/form-helpers";
@@ -81,6 +82,15 @@ export default function DownloadScreen() {
     adopted.current = known;
     setForm((current) => adoptDefaults(current, previous, known));
   }, [settings.data]);
+
+  // "Download with options" from the Library's list starts the form for that account, as the PC's does.
+  const { account: wanted, site: wantedSite, asked } = useLocalSearchParams<{ account?: string; site?: SiteId; asked?: string }>();
+  useEffect(() => {
+    if (!asked || !wanted) return;
+    setSaid(false);
+    setUnread(false);
+    setForm({ ...newForm(defaults, wantedSite), accountInput: wanted });
+  }, [asked]);
 
   // A share starts a fresh form; nothing is downloaded until Download is pressed.
   useEffect(() => {

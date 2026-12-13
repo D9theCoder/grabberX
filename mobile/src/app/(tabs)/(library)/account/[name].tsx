@@ -11,9 +11,10 @@ import type { GalleryFilter, GallerySort } from "@/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
-import { accountView, filesByAccount, FILTERS } from "../../../../core/library";
-import type { AccountView, GridRow } from "../../../../core/library";
+import { accountView, COLUMN_CHOICES, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
+import type { AccountView, Columns, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
+import { needs } from "../../../../core/runs";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
@@ -28,13 +29,15 @@ import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useShare } from "../../../../state/share";
+import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
 import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
+import { Segmented } from "../../../../ui/group";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
-import { MoreIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
+import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
 import { Portal } from "../../../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/bars";
@@ -63,6 +66,9 @@ export default function AccountScreen() {
   const top = useTopSpace();
   const tabScrolled = useTabScroll();
   const pc = useAct();
+  const { runs, reload: reloadRuns } = useAccountRuns();
+  const running = runs.get(name);
+  const updateLabel = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
   const paused = usePc(
     `paused:${name}`,
     (session) => fetchPaused(session, name),
@@ -278,24 +284,29 @@ export default function AccountScreen() {
       : chosen.length > 1
         ? "Share sends one file at a time."
         : null;
-  const shownFilter = FILTERS.find((item) => item.value === filter)!.label.toLowerCase();
   const account = listing?.accounts.find((item) => item.folder === name);
   const subtitle = [
     account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     `${formatCount(total.files)} ${total.files === 1 ? "file" : "files"}`,
     formatBytes(total.bytes),
-    filter === "all" ? null : `showing ${shownFilter}`,
     paused.data ? "Automatic updates paused" : null,
   ]
     .filter(Boolean)
     .join(" · ");
 
-  function checkForNew() {
-    void pc.perform(
+  /** Why Update can't be used now, or null when it can. */
+  const updateBlocked = pc.away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload");
+  async function update() {
+    if (updateBlocked) {
+      actions.say(updateBlocked, true);
+      return;
+    }
+    await pc.perform(
       "update",
       (session) => act(session, { action: "account.update", account: name }),
       () => "Queued an update. Follow it in History.",
     );
+    void reloadRuns();
   }
 
   async function setPaused(value: boolean) {
@@ -314,6 +325,29 @@ export default function AccountScreen() {
     router.setParams({ name: done.folder });
   }
 
+  // The PC's header and toolbar. It scrolls away with the title, as the month titles need the room.
+  const albumHeader = (
+    <View style={{ paddingTop: top }}>
+      <LargeTitle title={name} subtitle={subtitle} />
+      {total.files > 0 ? (
+        <View style={styles.toolbar}>
+          <View style={styles.tools}>
+            <Segmented<GalleryFilter> label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+          </View>
+          <View style={styles.tools}>
+            <Segmented<GallerySort> label="Sort by" value={sort} options={SORTS} onChange={setSort} />
+            <Segmented
+              label="Across the screen"
+              value={String(columns)}
+              options={COLUMN_CHOICES.map((value) => ({ value: String(value), label: String(value), spoken: `${value} across` }))}
+              onChange={(value) => grid.choose(Number(value) as Columns)}
+            />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
     <View style={{ flex: 1 }}>
       <Screen
@@ -326,8 +360,17 @@ export default function AccountScreen() {
             />
           ) : (
             <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} middle={month.pill}>
+              {/* The glass toolbar has the month in its middle, so it has room for the icon only. */}
+              <TextButton
+                label={glass ? undefined : updateLabel}
+                accessibilityLabel={updateLabel}
+                icon={glass ? <RefreshIcon color={colors.accent} /> : undefined}
+                off={updateBlocked !== null}
+                disabled={pc.busy !== null || running !== undefined}
+                onPress={() => void update()}
+              />
               <TextButton label="Select" disabled={tiles.length === 0} onPress={() => setSelecting(true)} />
-              <TextButton menu accessibilityLabel="Filter and sort" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+              <TextButton menu accessibilityLabel="Account options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
           )
         }
@@ -408,11 +451,7 @@ export default function AccountScreen() {
                 scrollEventThrottle={16}
                 contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
                 refreshControl={pullToRefresh}
-                ListHeaderComponent={
-                  <View style={{ paddingTop: top }} onLayout={grid.onHeaderLayout}>
-                    <LargeTitle title={name} subtitle={subtitle} />
-                  </View>
-                }
+                ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{albumHeader}</View>}
                 ListEmptyComponent={
                   <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
                     {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
@@ -422,26 +461,9 @@ export default function AccountScreen() {
               />
             </Animated.View>
             {grid.morph ? (
-              <GridMorph
-                morph={grid.morph}
-                renderMonth={renderMonth}
-                header={
-                  <View style={{ paddingTop: top }}>
-                    <LargeTitle title={name} subtitle={subtitle} />
-                  </View>
-                }
-              />
+              <GridMorph morph={grid.morph} renderMonth={renderMonth} header={albumHeader} />
             ) : grid.reflow ? (
-              <GridReflow
-                reflow={grid.reflow}
-                renderMonth={renderMonth}
-                onDone={grid.endReflow}
-                header={
-                  <View style={{ paddingTop: top }}>
-                    <LargeTitle title={name} subtitle={subtitle} />
-                  </View>
-                }
-              />
+              <GridReflow reflow={grid.reflow} renderMonth={renderMonth} onDone={grid.endReflow} header={albumHeader} />
             ) : null}
           </View>
         </GestureDetector>
@@ -449,17 +471,10 @@ export default function AccountScreen() {
       <AccountMenu
         open={menu}
         onClose={() => setMenu(false)}
-        filter={filter}
-        sort={sort}
-        columns={columns}
-        onFilter={setFilter}
-        onSort={setSort}
-        onColumns={grid.choose}
         access={access}
         away={pc.away}
         busy={pc.busy !== null}
         paused={paused.data ?? null}
-        onCheck={checkForNew}
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
       />
@@ -496,5 +511,7 @@ const styles = StyleSheet.create({
   grid: { flex: 1, overflow: "hidden" },
   empty: { padding: space.screen },
   month: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
+  toolbar: { paddingHorizontal: space.screen, paddingBottom: space.medium, gap: space.small },
+  tools: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: space.small },
   numbers: { fontVariant: ["tabular-nums"] },
 });
