@@ -654,7 +654,7 @@ describe("RunQueue", () => {
     await started;
     // The pump has picked the run (it was still queued) and waits on the media root's mkdir.
     const [waiting] = queue.list().filter((run) => run.status === "queued");
-    expect(waiting).toBeDefined();
+    if (!waiting) throw new Error("expected a queued run while the media folder is being made");
     expect(await queue.stop(waiting.id)).toBe(true);
     releaseMkdir();
     await enqueued;
