@@ -721,6 +721,17 @@ describe("reads a phone's screens ask for", () => {
     expect(await (await get("/m/api/account?account=read_acct")).json()).toEqual({ ok: true, account: "read_acct", paused: false });
     expect((await get("/m/api/account?account=missing_acct")).status).toBe(404);
     expect((await get("/m/api/account?account=..")).status).toBe(400);
+
+    // Without a name, the phone's list: every account that has been downloaded.
+    await writeFile(join(mediaRoot, "read_acct", "archive.sqlite3"), "");
+    const all = (await (await get("/m/api/account")).json()) as { accounts: { folder: string }[] };
+    expect(all.accounts.find((account) => account.folder === "read_acct")).toEqual({
+      folder: "read_acct",
+      upToDate: false,
+      lastRunFailed: false,
+      lastRunAt: expect.any(String),
+      paused: false,
+    });
     expect(upstreamHits).toBe(0);
   });
 });

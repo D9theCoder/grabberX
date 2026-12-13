@@ -184,7 +184,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
   (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
-  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`).
+  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`;
+  without `account` it lists every account's state, for the phone's List view).
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
