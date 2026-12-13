@@ -628,8 +628,9 @@ export class DriveSyncEngine {
             const relDir = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
             const parentId = await ensureSubfolder(relDir);
             const meta = await getFolderMeta(relDir);
-            let dims = meta.dimensions[file.name];
-            let duration = meta.durations[file.name];
+            // Typed as maybe missing: the build's tsconfig turns off noUncheckedIndexedAccess.
+            let dims: [number, number] | undefined = meta.dimensions[file.name];
+            let duration: number | undefined = meta.durations[file.name];
 
             this.working = {
               account,
