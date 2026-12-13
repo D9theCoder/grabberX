@@ -34,6 +34,8 @@ export const Filmstrip = memo(function Filmstrip({
   const { width } = useWindowDimensions();
   const strip = useRef<ScrollViewInstance>(null);
   const byHand = useRef(false);
+  /** A finger is on the strip: a still finger is no reason to settle. */
+  const touching = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = useRef(index);
   const [middle, setMiddle] = useState(index);
@@ -88,6 +90,7 @@ export const Filmstrip = memo(function Filmstrip({
       scrollEventThrottle={16}
       onScrollBeginDrag={() => {
         byHand.current = true;
+        touching.current = true;
         if (settle.current) clearTimeout(settle.current);
         onScrub(true);
       }}
@@ -100,10 +103,15 @@ export const Filmstrip = memo(function Filmstrip({
           current.current = found;
           onPick(found);
         }
-        // A fling reports no end of its own on every phone: quiet scrolling means it stopped.
-        if (settle.current) clearTimeout(settle.current);
+        // A fling reports no end of its own on every phone: quiet scrolling means it stopped. So each scroll after the
+        // finger lifts starts the wait again, and a scroll that arrives after the drag's end can't cancel it for good.
+        if (touching.current) return;
+        settleSoon();
       }}
-      onScrollEndDrag={settleSoon}
+      onScrollEndDrag={() => {
+        touching.current = false;
+        settleSoon();
+      }}
       onMomentumScrollBegin={() => {
         if (settle.current) clearTimeout(settle.current);
       }}

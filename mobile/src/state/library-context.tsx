@@ -187,9 +187,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     refreshedAt.current = Date.now();
     const job = (async () => {
       try {
+        const base = listingRef.current;
         // Asked together, answered in the old order: a refused or unreachable access wins over whatever the list did.
         const accessJob = fetchAccess(current);
-        const listingJob = fetchListing(current, listingRef.current);
+        const listingJob = fetchListing(current, base);
         // The one not being waited for yet must not end up an unhandled rejection.
         accessJob.catch(() => {});
         listingJob.catch(() => {});
@@ -198,7 +199,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
         const result = await listingJob;
         if (sessionRef.current !== current) return;
-        if (result.kind === "listing") {
+        // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
+        // would undo it on screen until the next read. That change always asks for a read of its own, which is applied.
+        if (result.kind === "listing" && listingRef.current === base) {
           listingRef.current = result.listing;
           setListing(result.listing);
           keepListing(result.listing);

@@ -587,6 +587,8 @@ export function useGrid({
     },
     choose,
     rows: grid.rows,
+    /** The furthest the list scrolls, with `bottom` the room the list keeps under its last row. */
+    maxScroll: (bottom: number) => maxOffset(latest.current.layout, { ...frameNow(), bottom }),
     sticky: grid.sticky,
     rowOfTile: grid.rowOfTile,
     size,
