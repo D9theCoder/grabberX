@@ -32,12 +32,21 @@ export async function phoneDriveView(): Promise<PhoneDrive> {
 
   const status = await getDriveEngine().status();
   const signedIn = status.auth.connected && !status.auth.expired;
-  const text = signedIn
-    ? describeDriveStatus(status)
-    : {
-        headline: status.auth.expired ? "Google sign-in expired." : "Not signed in to Google Drive.",
-        detail: "Sign in on the PC, in Settings → Drive.",
-      };
+  const { encryption } = status;
+  let text: { headline: string; detail: string | null };
+  if (!signedIn) {
+    text = {
+      headline: status.auth.expired ? "Google sign-in expired." : "Not signed in to Google Drive.",
+      detail: "Sign in on the PC, in Settings → Drive.",
+    };
+  } else if (encryption.on && !encryption.keyId) {
+    // Keys, like signing in, are only ever handled on the PC.
+    text = { headline: "Uploads are waiting for an encryption key.", detail: "Set it up on the PC, in Settings → Drive." };
+  } else if (encryption.lockedFolders > 0) {
+    text = { headline: "Some files on Drive need another key.", detail: "Add it on the PC, in Settings → Drive." };
+  } else {
+    text = describeDriveStatus(status);
+  }
 
   const selected = new Set(settings.accounts.map((name) => name.toLowerCase()));
   const byKey = new Map(status.accounts.map((account) => [account.account.toLowerCase(), account]));

@@ -572,14 +572,26 @@ and offline cache at home and away.
 **Google Drive (Experimental).** Off by default (`Sync selected accounts to Google Drive`); while off, no Drive code
 runs and no network calls happen. Turning it on shows a fixed-height status line, **Google account** (OAuth Client ID,
 optional Client secret, **Sign in with Google** via browser loopback, **Sync now**, **Sign out**, and a collapsible
-setup guide), **Accounts to sync** (per-account checkboxes with inline status such as `42 on Drive · 12 Drive-only`,
-`Syncing…`, `Paused`, `Offline`, `Rate limited`, `Sign-in expired`), and **Local cache** (cache limit in MB, current
-usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` is never uploaded, and neither local
-nor Drive files are deleted automatically. Drive-only files appear directly in the Library and account gallery with a
-quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache on demand, and show a
-loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or signed out.
+setup guide), **Encryption** (below), **Accounts to sync** (per-account checkboxes with inline status such as
+`42 on Drive · 12 Drive-only`, `Syncing…`, `Paused`, `Offline`, `Rate limited`, `Sign-in expired`), and **Local cache**
+(cache limit in MB, current usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` is never
+uploaded, and neither local nor Drive files are deleted automatically. Drive-only files appear directly in the Library
+and account gallery with a quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache
+on demand, and show a loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or
+signed out.
 The phone's Settings has the same **Google Drive** group (switch, two-line status, **Accounts to sync**, **Sync now**,
-cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out stay on the PC.
+cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out and everything about the
+encryption key stay on the PC.
+
+**Encryption.** One switch, **Encrypt uploads** (on by default), and one row, **Recovery key**. With no key the row
+offers **Create key** and **Enter a key**, its line says to enter the old one if another PC used encryption, and the
+status line says `Set up encryption to start uploading.` Nothing uploads, encrypted or not, until there is a key.
+Creating one shows it at once, with **Copy**, **Save file** and **I saved it**; until that last one is pressed the row's
+line is in the danger tone: `Not saved yet. Without it, your encrypted files can't be opened if this PC's data is lost.`
+Afterwards **Show** and **Hide** reveal it again. **Enter a key** opens a field under the row for a key from another PC;
+a mistyped one is refused under the field. When Drive holds files under a key this PC doesn't have, the status line says
+so. The group's foot: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
+already on Drive stay as they are.`
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
 off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is

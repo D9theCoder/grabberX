@@ -7,6 +7,10 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { DriveFileEntry } from "@/lib/drive";
 import { downloadDriveRange, downloadDriveToFile, fetchDriveThumbnail } from "@/server/drive/client";
+import { decryptStream, DriveKeyError, fileCipher, HEADER_BYTES } from "@/server/drive/crypto";
+import type { FileCipher } from "@/server/drive/crypto";
+import { loadDriveKeyring } from "@/server/drive/keys";
+import { SEALED_THUMB_SIZE } from "@/server/drive/sealed";
 import { getDriveSettings } from "@/server/drive/settings";
 import { mapLimit } from "@/server/pool";
 import { gatherHome } from "@/server/store";
@@ -153,7 +157,8 @@ export async function getCachedOrFetchDriveFile(entry: DriveFileEntry): Promise<
   const task = (async () => {
     await mkdir(filesDir(), { recursive: true });
     const dest = cachedFilePath(entry);
-    await downloadDriveToFile(entry.fileId, dest);
+    const through = entry.sealed ? decryptStream(await cipherOf(entry)) : undefined;
+    await downloadDriveToFile(entry.fileId, dest, through);
     noteWrite();
     return dest;
   })().finally(() => {
@@ -161,6 +166,28 @@ export async function getCachedOrFetchDriveFile(entry: DriveFileEntry): Promise<
   });
   rt.inFlightFiles.set(entry.fileId, task);
   return task;
+}
+
+/** The cache holds files as they are, so only what comes from Drive is ever decrypted. */
+async function cipherOf(entry: DriveFileEntry): Promise<FileCipher> {
+  const sealed = entry.sealed!;
+  const key = (await loadDriveKeyring()).find(sealed.keyId);
+  if (!key) throw new DriveKeyError();
+  return fileCipher(key, Buffer.from(sealed.salt, "base64url"), {
+    size: entry.size,
+    thumbBytes: sealed.thumbBytes,
+    blockBytes: sealed.blockBytes,
+  });
+}
+
+/** Bytes `start..end` of the file itself, from one ranged request whether the copy on Drive is encrypted or not. */
+async function downloadFileRange(entry: DriveFileEntry, start: number, end: number): Promise<Buffer> {
+  if (!entry.sealed) return downloadDriveRange(entry.fileId, start, end);
+  const cipher = await cipherOf(entry);
+  const { first, last, from, to } = cipher.span(start, end);
+  const plain = cipher.openBlocks(first, last, await downloadDriveRange(entry.fileId, from, to));
+  const skip = start - first * entry.sealed.blockBytes;
+  return plain.subarray(skip, skip + end - start + 1);
 }
 
 async function getOrFetchChunk(entry: DriveFileEntry, chunkIndex: number): Promise<string> {
@@ -181,7 +208,7 @@ async function getOrFetchChunk(entry: DriveFileEntry, chunkIndex: number): Promi
 
   const task = (async () => {
     await mkdir(chunksDir(), { recursive: true });
-    const bytes = await downloadDriveRange(entry.fileId, cStart, cEnd);
+    const bytes = await downloadFileRange(entry, cStart, cEnd);
     const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await writeFile(temp, bytes);
     await rename(temp, file).catch(() => rm(temp, { force: true }));
@@ -318,6 +345,15 @@ async function encodeWebpThumb(input: Buffer | string, size: ThumbSize): Promise
   }
 }
 
+/** Drive can't draw a preview of an encrypted copy, so it carries its own right after the header: one small request. */
+async function sealedThumbnail(entry: DriveFileEntry, size: ThumbSize): Promise<Buffer | null> {
+  const { thumbBytes } = entry.sealed!;
+  if (thumbBytes === 0) return null;
+  const cipher = await cipherOf(entry);
+  const stored = cipher.openThumbnail(await downloadDriveRange(entry.fileId, HEADER_BYTES, HEADER_BYTES + thumbBytes - 1));
+  return size === SEALED_THUMB_SIZE ? stored : encodeWebpThumb(stored, size);
+}
+
 /** Returns a cached or freshly-built WebP thumbnail for a Drive-only image or video. */
 export async function getDriveThumbnail(entry: DriveFileEntry, size: ThumbSize): Promise<Buffer | null> {
   const dest = thumbPath(entry.fileId, size);
@@ -334,7 +370,9 @@ export async function getDriveThumbnail(entry: DriveFileEntry, size: ThumbSize):
 
   const task = (async (): Promise<Buffer | null> => {
     let webp: Buffer | null = null;
-    if (entry.thumbnailLink) {
+    if (entry.sealed) {
+      webp = await sealedThumbnail(entry, size);
+    } else if (entry.thumbnailLink) {
       const remoteThumb = await fetchDriveThumbnail(entry.thumbnailLink);
       if (remoteThumb) webp = await encodeWebpThumb(remoteThumb, size);
     }

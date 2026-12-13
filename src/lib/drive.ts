@@ -17,6 +17,11 @@ export const driveSettingsSchema = z.object({
   rootFolderName: z.string().min(1).max(64).default(DRIVE_DEFAULT_ROOT_FOLDER),
   /** Remembered Google Drive folder ID for the root folder, if created/discovered. */
   rootFolderId: z.string().min(1).nullable().default(null),
+  /**
+   * New uploads are encrypted on this PC first, and wait until there is a key. Changed only on the PC, so it is not
+   * part of the patch a phone may send.
+   */
+  encrypt: z.boolean().default(true),
 });
 
 export type DriveSettings = z.infer<typeof driveSettingsSchema>;
@@ -76,10 +81,26 @@ export interface DriveWorking {
   percent: number | null;
 }
 
+/** What the PC knows about its encryption key. Never the key itself. */
+export interface DriveKeyStatus {
+  /** Names the key new uploads use; null while there is none. */
+  keyId: string | null;
+  /** The user has a copy of it outside this PC. */
+  saved: boolean;
+  error: string | null;
+}
+
+export interface DriveEncryptionStatus extends DriveKeyStatus {
+  on: boolean;
+  /** Encrypted folders on Drive whose key this PC doesn't have, as of the last pass. */
+  lockedFolders: number;
+}
+
 export interface DriveStatus {
   enabled: boolean;
   state: DriveSyncState;
   auth: DriveAuthPublic;
+  encryption: DriveEncryptionStatus;
   working: DriveWorking | null;
   accounts: DriveAccountStatus[];
   cacheBytes: number;
@@ -102,7 +123,18 @@ export interface DriveFileEntry {
   height?: number;
   duration?: number;
   thumbnailLink?: string;
+  /** Present when the copy on Drive is encrypted. `size` stays the file's own size, not that of the copy. */
+  sealed?: DriveSealedFile;
   syncedAt: number;
+}
+
+/** What is needed to open an encrypted copy without asking Drive for its header first. */
+export interface DriveSealedFile {
+  keyId: string;
+  salt: string;
+  blockBytes: number;
+  /** Length of the sealed thumbnail after the header; 0 when there is none. */
+  thumbBytes: number;
 }
 
 /**
@@ -194,6 +226,18 @@ export function describeDriveStatus(status: DriveStatus): { headline: string; de
   }
   if (status.state === "error" && status.error) {
     return { headline: "Sync ran into an error.", detail: status.error };
+  }
+  const { encryption } = status;
+  if (encryption.error) {
+    return { headline: "The encryption key can't be read.", detail: encryption.error };
+  }
+  if (encryption.on && !encryption.keyId) {
+    return encryption.lockedFolders > 0
+      ? { headline: "Encrypted files on Drive need their key.", detail: "Enter the recovery key below to keep syncing." }
+      : { headline: "Set up encryption to start uploading.", detail: "Create a key below, or enter one you saved." };
+  }
+  if (encryption.lockedFolders > 0) {
+    return { headline: "Some files on Drive need another key.", detail: "Enter the recovery key they were encrypted with." };
   }
   if (status.accounts.length === 0) {
     return { headline: "No accounts selected for Drive sync.", detail: "Choose accounts below to start syncing." };

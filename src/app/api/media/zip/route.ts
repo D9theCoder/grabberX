@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { getCachedOrFetchDriveFile } from "@/server/drive/cache";
 import { findDriveFile } from "@/server/drive/catalog";
+import { DriveIntegrityError, DriveKeyError } from "@/server/drive/crypto";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isAllowedOrigin } from "@/server/hosts";
 import { MediaPathError, parseRelativePath, statMediaFile } from "@/server/media";
@@ -60,6 +61,8 @@ export async function POST(request: Request): Promise<Response> {
     }
   } catch (error) {
     if (error instanceof MediaPathError) return fail(error.message, error.status);
+    if (error instanceof DriveKeyError) return fail(error.message, 403);
+    if (error instanceof DriveIntegrityError) return fail(error.message, 502);
     return fail("Those files couldn't be read.", 500);
   }
   if (total > ZIP_MAX_BYTES) return fail("Those files are over 4 GB together. Choose fewer.", 413);

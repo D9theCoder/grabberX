@@ -118,7 +118,7 @@ test("the experimental Google Drive tab saves in both Classic and Liquid Glass w
   page.on("pageerror", (error) => errors.push(error));
 
   for (const look of ["classic", "glass"] as const) {
-    await page.addInitScript((choice) => localStorage.setItem("grabberx.look", choice), look);
+    await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
     await page.goto("/settings?tab=drive");
     await expect(page.getByRole("heading", { level: 2, name: "Google Drive" })).toBeVisible();
     await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
@@ -131,6 +131,18 @@ test("the experimental Google Drive tab saves in both Classic and Liquid Glass w
     await expect(page.getByRole("heading", { level: 2, name: /Accounts to sync/i })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: /Local cache/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+
+    await expect(page.getByRole("heading", { level: 2, name: /Encryption/i })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Encrypt uploads" })).toHaveAttribute("aria-checked", "true");
+    // The key is made once; the second look finds it and only shows it.
+    const create = page.getByRole("button", { name: "Create key" });
+    if (await create.isVisible()) await create.click();
+    else await page.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(page.locator("[data-recovery-key]")).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
+    await page.getByRole("button", { name: "Enter a key" }).click();
+    await page.getByRole("textbox", { name: "Key to add" }).fill("not a key");
+    await page.getByRole("button", { name: "Add key" }).click();
+    await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
 
     // Restore off by default so other tests never run Drive code.
     await toggle.click();

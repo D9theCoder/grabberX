@@ -26,7 +26,8 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
   button that fetches only what is new. Folders can be renamed from here.
 - **History**: past runs with their full logs.
 - **Settings**: library folder, cookie browser, defaults, the Classic or Liquid Glass look, gallery-dl updates, and
-  experimental Google Drive sync (off by default).
+  experimental Google Drive sync (off by default). Uploads are encrypted on your PC with a key only you hold; save its
+  recovery key, because without it the files on Drive can't be opened.
 - **Phone** (optional): turn on phone access to browse the library from the Android app over your own network or
   Tailscale. See [mobile/README.md](mobile/README.md).
 
