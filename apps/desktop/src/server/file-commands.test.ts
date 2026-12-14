@@ -1,13 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({
-  forgotten: [] as string[],
-  hidden: [] as string[],
-  recycled: [] as string[],
-  invalidated: [] as string[],
-}));
+const calls = vi.hoisted(() => ({ forgotten: [] as string[], hidden: [] as string[], recycled: [] as string[], invalidated: [] as string[] }));
 
-vi.mock("@/server/media", async () => {
+vi.mock("@/server/media", () => {
   class MediaPathError extends Error {
     constructor(
       message: string,
@@ -26,53 +21,28 @@ vi.mock("@/server/media", async () => {
   };
 });
 vi.mock("@/server/recycle", () => ({
-  sendToRecycleBin: async (paths: string[]) => {
-    calls.recycled.push(...paths);
-    return paths.map(() => true);
-  },
+  sendToRecycleBin: async (paths: string[]) => paths.map((path) => calls.recycled.push(path) > 0),
 }));
-vi.mock("@/server/gallery-state", () => ({
-  forgetFile: async (_account: string, path: string) => {
-    calls.forgotten.push(path);
-  },
-}));
-vi.mock("@/server/drive/catalog", () => ({
-  hideDriveFile: async (_account: string, path: string) => {
-    calls.hidden.push(path);
-  },
-}));
+vi.mock("@/server/gallery-state", () => ({ forgetFile: async (_account: string, path: string) => void calls.forgotten.push(path) }));
+vi.mock("@/server/drive/catalog", () => ({ hideDriveFile: async (_account: string, path: string) => void calls.hidden.push(path) }));
 vi.mock("@/server/drive/settings", () => ({ isDriveEnabled: async () => true }));
-vi.mock("@/server/library", () => ({
-  invalidateAccountStats: (account: string) => {
-    calls.invalidated.push(account);
-  },
-}));
+vi.mock("@/server/library", () => ({ invalidateAccountStats: (account: string) => void calls.invalidated.push(account) }));
 
 const { recycleAccountFiles } = await import("@/server/file-commands");
 
 beforeEach(() => {
-  calls.forgotten.length = 0;
-  calls.hidden.length = 0;
-  calls.recycled.length = 0;
-  calls.invalidated.length = 0;
+  for (const list of Object.values(calls)) list.length = 0;
 });
 
 describe("recycleAccountFiles", () => {
   it("counts a file that is already gone as deleted and forgets it", async () => {
-    const result = await recycleAccountFiles("alice", ["Image/1.jpg", "gone/2.jpg"]);
-
-    expect(result).toEqual({ deleted: ["gone/2.jpg", "Image/1.jpg"], failed: [] });
-    expect(calls.recycled).toEqual(["/media/Image/1.jpg"]);
-    expect(calls.forgotten).toEqual(["gone/2.jpg", "Image/1.jpg"]);
-    expect(calls.hidden).toEqual(["gone/2.jpg", "Image/1.jpg"]);
-    expect(calls.invalidated).toEqual(["alice"]);
+    const deleted = ["gone/2.jpg", "Image/1.jpg"];
+    expect(await recycleAccountFiles("alice", ["Image/1.jpg", "gone/2.jpg"])).toEqual({ deleted, failed: [] });
+    expect(calls).toEqual({ recycled: ["/media/Image/1.jpg"], forgotten: deleted, hidden: deleted, invalidated: ["alice"] });
   });
 
   it("still reports an invalid path as failed", async () => {
-    const result = await recycleAccountFiles("alice", ["bad/x.jpg"]);
-
-    expect(result).toEqual({ deleted: [], failed: ["bad/x.jpg"] });
-    expect(calls.forgotten).toEqual([]);
-    expect(calls.invalidated).toEqual([]);
+    expect(await recycleAccountFiles("alice", ["bad/x.jpg"])).toEqual({ deleted: [], failed: ["bad/x.jpg"] });
+    expect([calls.forgotten, calls.invalidated]).toEqual([[], []]);
   });
 });

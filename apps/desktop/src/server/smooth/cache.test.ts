@@ -1,28 +1,17 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import { clearCopies, copyKey, findCopy, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
-import type { CopyMeta } from "@/server/smooth/cache";
 import { saveSettings } from "@/server/store";
+import { put, fileSandbox } from "@/test/kit";
 
-let sandbox = "";
-
+const box = fileSandbox();
 const DAY = 86_400_000;
+const MB = 1024 * 1024;
 
 beforeAll(async () => {
-  sandbox = await mkdtemp(join(tmpdir(), "gather-smooth-cache-"));
-  process.env.GATHER_HOME = join(sandbox, "home");
-  const media = join(sandbox, "library");
-  await mkdir(join(media, "someone", "Video"), { recursive: true });
-  for (const name of ["a.mp4", "b.mp4", "c.mp4"]) await writeFile(join(media, "someone", "Video", name), "video");
-  await saveSettings({ mediaRoot: media });
-});
-
-afterAll(async () => {
-  delete process.env.GATHER_HOME;
-  await rm(sandbox, { recursive: true, force: true });
+  for (const name of ["a.mp4", "b.mp4", "c.mp4"]) await put(box.media, `someone/Video/${name}`, "video");
+  await saveSettings({ mediaRoot: box.media });
 });
 
 beforeEach(async () => {
@@ -31,15 +20,13 @@ beforeEach(async () => {
 });
 
 /** Saves a copy of `name` of `bytes` bytes, last watched `ago` milliseconds back. */
-async function keep(name: string, bytes: number, ago = 0, more: Partial<CopyMeta> = {}): Promise<string> {
-  const base = more.base ?? name;
-  const fps = more.fps ?? 60;
-  const key = copyKey(base.charCodeAt(0).toString(16).padStart(40, "0"), fps);
+async function keep(name: string, bytes = 10, ago = 0, fps = 60): Promise<void> {
+  const key = copyKey(name.charCodeAt(0).toString(16).padStart(40, "0"), fps);
   const part = await partPath(key);
   await writeFile(part, Buffer.alloc(bytes));
   const at = Date.now() - ago;
-  await publishCopy(part, key, { account: "someone", path: `Video/${name}`, version: "1", madeWith: "RIFE 4.26, 60 fps", createdAt: at, watchedAt: at, ...more, base: key.slice(0, 40), fps });
-  return key;
+  const meta = { account: "someone", path: `Video/${name}`, version: "1", madeWith: "RIFE 4.26, 60 fps" };
+  await publishCopy(part, key, { ...meta, createdAt: at, watchedAt: at, base: key.slice(0, 40), fps });
 }
 
 const paths = async () => (await listCopies()).map((copy) => copy.path).sort();
@@ -55,25 +42,25 @@ describe("saved smoothed videos", () => {
   });
 
   it("over the limit, lose the longest unwatched, never the one watched last", async () => {
-    await keep("a.mp4", 70 * 1024 * 1024, 2 * DAY);
-    await keep("b.mp4", 70 * 1024 * 1024, DAY);
+    await keep("a.mp4", 70 * MB, 2 * DAY);
+    await keep("b.mp4", 70 * MB, DAY);
     // 0.1 GB, the smallest limit there is, holds one of the two.
     await saveCacheSettings({ limitGB: 0.1, days: 0 });
     expect(await paths()).toEqual(["Video/b.mp4"]);
     // Alone over the limit, a video still stays, or it could never be played.
-    await keep("c.mp4", 120 * 1024 * 1024);
+    await keep("c.mp4", 120 * MB);
     expect(await paths()).toEqual(["Video/c.mp4"]);
   });
 
   it("go when their video is deleted", async () => {
-    await keep("gone.mp4", 10);
-    await keep("a.mp4", 10);
+    await keep("gone.mp4");
+    await keep("a.mp4");
     await sweepCopies();
     expect(await paths()).toEqual(["Video/a.mp4"]);
   });
 
   it("with more frames serve a rate that only follows the screen", async () => {
-    await keep("a.mp4", 10, 0, { fps: 165 });
+    await keep("a.mp4", 10, 0, 165);
     const [copy] = await listCopies();
     expect(await findCopy(copy!.base, 144, false)).toBeNull();
     expect((await findCopy(copy!.base, 144, true))?.fps).toBe(165);

@@ -11,15 +11,8 @@ function random(seed: number): (below: number) => number {
   };
 }
 
-const entry = (id: string, bytes: number, state: OfflinePlanEntry["state"]): OfflinePlanEntry => ({
-  id,
-  account: "a",
-  path: id,
-  v: "1",
-  kind: "image",
-  bytes,
-  state,
-});
+const entry = (id: string, bytes: number, state: OfflinePlanEntry["state"]): OfflinePlanEntry =>
+  ({ id, account: "a", path: id, v: "1", kind: "image", bytes, state });
 
 /** What the phone does with an answer (`OfflineSyncEngine`): replace, or add the entries and then drop the removed. */
 function apply(plan: Map<string, OfflinePlanEntry>, answer: ReturnType<PlanTracker["since"]>) {

@@ -1,30 +1,29 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DerivativeCache, moveOfflineCopies } from "@/server/offline/cache";
+import { makeSandbox, put } from "@/test/kit";
+import type { Sandbox } from "@/test/kit";
 
 const KEY = "a".repeat(40);
 /** Files a user might keep in a folder they chose for the copies, with names grabberX's own leftovers could look like. */
 const THEIRS = ["draft.tmp", "holiday.jpg", "notes.jpeg.pass", "photo.png"];
 
-let root = "";
+let box: Sandbox;
 let dir = "";
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "gather-copies-"));
-  dir = join(root, "from");
+  box = await makeSandbox();
+  dir = join(box.root, "from");
   await new DerivativeCache(() => dir).writeBytes(KEY, "avif", Buffer.from("copy"));
-  for (const name of THEIRS) await writeFile(join(dir, name), "theirs");
+  for (const name of THEIRS) await put(dir, name, "theirs");
 });
 
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
-});
+afterEach(() => box.remove());
 
 describe("a copies folder the user also keeps files in", () => {
   it("only ever deletes what grabberX made", async () => {
-    await writeFile(join(dir, `${KEY}.jpg`), "a copy of the first version");
+    await put(dir, `${KEY}.jpg`, "a copy of the first version");
     const cache = new DerivativeCache(() => dir);
     await cache.load();
     expect(cache.bytes).toBe(4);
@@ -33,7 +32,7 @@ describe("a copies folder the user also keeps files in", () => {
   });
 
   it("only moves what grabberX made", async () => {
-    const to = join(root, "to");
+    const to = join(box.root, "to");
     expect(await moveOfflineCopies(dir, to)).toBe(1);
     expect((await readdir(dir)).sort()).toEqual(THEIRS);
     expect(await readdir(to)).toEqual([`${KEY}.avif`]);

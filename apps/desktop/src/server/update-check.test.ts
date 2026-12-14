@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
@@ -9,18 +8,19 @@ import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { UpdateChecker } from "@/server/update-check";
 import { checkStore, dropCheckResult } from "@/server/update-check-store";
+import { makeSandbox, put, settingsOf } from "@/test/kit";
+import type { Sandbox } from "@/test/kit";
 
-let root: string;
+let box: Sandbox;
 let settings: Settings;
-
-const entry = (folder: string): LibraryEntry => ({ folder, layout: "byType" }) as LibraryEntry;
 
 const saved: RunEvent = { t: "file", kind: "saved", path: "a.jpg" };
 const skipped: RunEvent = { t: "file", kind: "skipped", path: "b.jpg" };
+const error = (line: string): RunEvent => ({ t: "log", level: "error", line });
 
 function checker(
   folders: string[],
-  script: (options: StartProcessOptions) => { events?: RunEvent[]; exitCode?: number },
+  script: (options: StartProcessOptions) => { events?: RunEvent[]; exitCode?: number } = () => ({}),
   active: string[] = [],
 ) {
   const calls: StartProcessOptions[] = [];
@@ -36,7 +36,7 @@ function checker(
       });
       return { pid: 1, done, stop: async () => {} };
     },
-    listAccounts: async () => folders.map(entry),
+    listAccounts: async () => folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
     listRuns: async () => [],
     getSettings: async () => settings,
     isActive: (folder) => active.includes(folder),
@@ -55,23 +55,16 @@ async function resultsAfter(instance: UpdateChecker) {
   return state.results;
 }
 
+const realArchive = () => join(box.media, "acct", "archive.sqlite3");
+
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "check-test-"));
-  settings = {
-    mediaRoot: root,
-    galleryDlPath: "gallery-dl",
-    cookies: { browser: "none" },
-    defaultMedia: "all",
-    pausedAccounts: [],
-  } as unknown as Settings;
-  await mkdir(join(root, "acct"));
-  await writeFile(join(root, "acct", "archive.sqlite3"), "the real archive");
+  box = await makeSandbox();
+  settings = settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" } });
+  await put(box.media, "acct/archive.sqlite3", "the real archive");
   checkStore.state = { status: "idle" };
 });
 
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
-});
+afterEach(() => box.remove());
 
 describe("checkSteps", () => {
   it("never points --no-download at the account's own archive", () => {
@@ -96,12 +89,12 @@ describe("UpdateChecker", () => {
     });
     await resultsAfter(instance);
     expect(calls.length).toBeGreaterThan(0);
-    for (const copy of copies) expect(copy.startsWith(root)).toBe(false);
-    expect(await readFile(join(root, "acct", "archive.sqlite3"), "utf8")).toBe("the real archive");
+    for (const copy of copies) expect(copy.startsWith(box.media)).toBe(false);
+    expect(await readFile(realArchive(), "utf8")).toBe("the real archive");
   });
 
   it("calls an account stale only for files it does not have", async () => {
-    await mkdir(join(root, "old"));
+    await mkdir(join(box.media, "old"));
     const { instance } = checker(["acct", "old"], (options) => ({
       events: options.argv.at(-1)?.includes("acct") ? [saved, skipped] : [skipped],
     }));
@@ -118,27 +111,23 @@ describe("UpdateChecker", () => {
   });
 
   it("does not call a failed check up to date", async () => {
-    const { instance } = checker(["acct"], () => ({
-      events: [{ t: "log", level: "error", line: "[twitter][error] AuthRequired: authentication required" }],
-      exitCode: 16,
-    }));
-    expect(await resultsAfter(instance)).toEqual([
-      { folder: "acct", state: "unknown", reason: "The site asked you to sign in again." },
-    ]);
+    const events = [error("[twitter][error] AuthRequired: authentication required")];
+    const { instance } = checker(["acct"], () => ({ events, exitCode: 16 }));
+    const reason = "The site asked you to sign in again.";
+    expect(await resultsAfter(instance)).toEqual([{ folder: "acct", state: "unknown", reason }]);
   });
 
   it("stops asking a site that is limiting requests", async () => {
-    await mkdir(join(root, "other"));
+    await mkdir(join(box.media, "other"));
     const { instance, calls } = checker(["acct", "other"], () => ({
       events: [{ t: "wait", reason: "rateLimit", seconds: 60, attempt: 0, of: 0 }],
     }));
-    const results = await resultsAfter(instance);
-    expect(results.map((result) => result.state)).toEqual(["unknown", "unknown"]);
+    expect((await resultsAfter(instance)).map((result) => result.state)).toEqual(["unknown", "unknown"]);
     expect(calls).toHaveLength(1);
   });
 
   it("leaves a downloading account alone", async () => {
-    const { instance, calls } = checker(["acct"], () => ({}), ["acct"]);
+    const { instance, calls } = checker(["acct"], undefined, ["acct"]);
     await resultsAfter(instance);
     expect(calls).toHaveLength(0);
   });
@@ -152,13 +141,10 @@ describe("UpdateChecker", () => {
   });
 
   it("pauses an account that is gone, and leaves it out of the next check", async () => {
-    const { instance, calls } = checker(["acct"], () => ({
-      events: [{ t: "log", level: "error", line: "[twitter][error] NotFoundError: Requested user could not be found" }],
-      exitCode: 4,
-    }));
-    expect(await resultsAfter(instance)).toEqual([
-      { folder: "acct", state: "unknown", reason: "The account is gone or was taken down. Its updates are now paused." },
-    ]);
+    const events = [error("[twitter][error] NotFoundError: Requested user could not be found")];
+    const { instance, calls } = checker(["acct"], () => ({ events, exitCode: 4 }));
+    const reason = "The account is gone or was taken down. Its updates are now paused.";
+    expect(await resultsAfter(instance)).toEqual([{ folder: "acct", state: "unknown", reason }]);
     expect(settings.pausedAccounts).toEqual(["acct"]);
     const asked = calls.length;
     expect(await resultsAfter(instance)).toEqual([]);

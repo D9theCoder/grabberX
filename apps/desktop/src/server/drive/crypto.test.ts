@@ -20,13 +20,12 @@ import type { FileCipher } from "@/server/drive/crypto";
 
 /** Small blocks keep the cases quick; the block size is part of every file's layout. */
 const BLOCK = 1024;
-const SIZES = [0, 1, BLOCK - 1, BLOCK, BLOCK + 1, 3 * BLOCK + 5];
-
+const STRIDE = BLOCK + 16;
 const key = newDriveKey();
 
-function cipherFor(size: number, options: { thumbBytes?: number; blockBytes?: number; salt?: Buffer; by?: typeof key } = {}) {
-  const { thumbBytes = 0, blockBytes = BLOCK, salt = randomBytes(SALT_BYTES), by = key } = options;
-  return fileCipher(by, salt, { size, thumbBytes, blockBytes });
+function cipherFor(size: number, options: { thumbBytes?: number; salt?: Buffer; by?: typeof key } = {}) {
+  const { thumbBytes = 0, salt = randomBytes(SALT_BYTES), by = key } = options;
+  return fileCipher(by, salt, { size, thumbBytes, blockBytes: BLOCK });
 }
 
 function encrypt(cipher: FileCipher, plain: Buffer, thumbnail: Buffer = Buffer.alloc(0)): Buffer {
@@ -41,18 +40,20 @@ function encrypt(cipher: FileCipher, plain: Buffer, thumbnail: Buffer = Buffer.a
 async function decrypt(cipher: FileCipher, sealed: Buffer, piece = 4096): Promise<Buffer> {
   const pieces = Array.from({ length: Math.ceil(sealed.length / piece) }, (_, i) => sealed.subarray(i * piece, (i + 1) * piece));
   const out: Buffer[] = [];
-  await pipeline(
-    Readable.from(pieces),
-    decryptStream(cipher),
-    new Writable({
-      write(chunk: Buffer, _encoding, callback) {
-        out.push(chunk);
-        callback();
-      },
-    }),
-  );
+  const sink = new Writable({
+    write(chunk: Buffer, _encoding, callback) {
+      out.push(chunk);
+      callback();
+    },
+  });
+  await pipeline(Readable.from(pieces), decryptStream(cipher), sink);
   return Buffer.concat(out);
 }
+
+const refused = (promise: Promise<unknown>) => expect(promise).rejects.toThrow(DriveIntegrityError);
+const throwsIntegrity = (run: () => unknown) => expect(run).toThrow(DriveIntegrityError);
+/** The nth sealed block of an encrypted file without a thumbnail. */
+const blockOf = (sealed: Buffer, index: number) => sealed.subarray(HEADER_BYTES + index * STRIDE, HEADER_BYTES + (index + 1) * STRIDE);
 
 function flipped(data: Buffer, at: number): Buffer {
   const copy = Buffer.from(data);
@@ -62,14 +63,12 @@ function flipped(data: Buffer, at: number): Buffer {
 
 describe("encrypted Drive file format", () => {
   it("round-trips files around every block boundary, however the bytes arrive", async () => {
-    for (const size of SIZES) {
+    for (const size of [0, 1, BLOCK - 1, BLOCK, BLOCK + 1, 3 * BLOCK + 5]) {
       const plain = randomBytes(size);
       const cipher = cipherFor(size);
       const sealed = encrypt(cipher, plain);
       expect(sealed.length).toBe(sealedSize(cipher.layout));
-      for (const piece of [1, 7, BLOCK + 16, 100_000]) {
-        expect((await decrypt(cipher, sealed, piece)).equals(plain)).toBe(true);
-      }
+      for (const piece of [1, 7, STRIDE, 100_000]) expect((await decrypt(cipher, sealed, piece)).equals(plain)).toBe(true);
     }
   });
 
@@ -77,22 +76,15 @@ describe("encrypted Drive file format", () => {
     const plain = randomBytes(5 * BLOCK + 300);
     const cipher = cipherFor(plain.length, { thumbBytes: 77 });
     const sealed = encrypt(cipher, plain, randomBytes(77));
-    const ranges = [
-      [0, 0],
-      [0, BLOCK - 1],
-      [BLOCK - 1, BLOCK],
-      [BLOCK, 3 * BLOCK - 1],
-      [2 * BLOCK + 10, 4 * BLOCK + 10],
-      [plain.length - 1, plain.length - 1],
-      [5 * BLOCK - 1, plain.length - 1],
-    ] as const;
-    for (const [start, end] of ranges) {
-      const { first, last, from, to } = cipher.span(start, end);
+    const end = plain.length - 1;
+    for (const [from_, to_] of [[0, 0], [0, BLOCK - 1], [BLOCK - 1, BLOCK], [BLOCK, 3 * BLOCK - 1],
+      [2 * BLOCK + 10, 4 * BLOCK + 10], [end, end], [5 * BLOCK - 1, end]] as const) {
+      const { first, last, from, to } = cipher.span(from_, to_);
       const opened = cipher.openBlocks(first, last, sealed.subarray(from, to + 1));
-      const skip = start - first * BLOCK;
-      expect(opened.subarray(skip, skip + end - start + 1).equals(plain.subarray(start, end + 1))).toBe(true);
+      const skip = from_ - first * BLOCK;
+      expect(opened.subarray(skip, skip + to_ - from_ + 1).equals(plain.subarray(from_, to_ + 1))).toBe(true);
       // No more than the blocks the range touches.
-      expect(to - from + 1).toBeLessThanOrEqual((last - first + 1) * (BLOCK + 16));
+      expect(to - from + 1).toBeLessThanOrEqual((last - first + 1) * STRIDE);
     }
   });
 
@@ -108,41 +100,30 @@ describe("encrypted Drive file format", () => {
     const plain = randomBytes(3 * BLOCK);
     const cipher = cipherFor(plain.length);
     const sealed = encrypt(cipher, plain);
-    const stride = BLOCK + 16;
-    const block = (index: number) => sealed.subarray(HEADER_BYTES + index * stride, HEADER_BYTES + (index + 1) * stride);
-
-    const changed = flipped(sealed, HEADER_BYTES + stride + 5);
-    expect(cipher.openBlocks(0, 0, changed.subarray(HEADER_BYTES, HEADER_BYTES + stride))).toEqual(plain.subarray(0, BLOCK));
-    expect(() => cipher.openBlock(1, changed.subarray(HEADER_BYTES + stride, HEADER_BYTES + 2 * stride))).toThrow(
-      DriveIntegrityError,
-    );
-    await expect(decrypt(cipher, changed)).rejects.toThrow(DriveIntegrityError);
-
-    await expect(decrypt(cipher, sealed.subarray(0, sealed.length - stride))).rejects.toThrow(DriveIntegrityError);
-    await expect(decrypt(cipher, sealed.subarray(0, sealed.length - 1))).rejects.toThrow(DriveIntegrityError);
-    await expect(decrypt(cipher, Buffer.concat([sealed, block(0)]))).rejects.toThrow(DriveIntegrityError);
-    expect(() => cipher.openBlock(0, block(1))).toThrow(DriveIntegrityError);
-
-    const other = encrypt(cipherFor(plain.length), plain);
-    expect(() => cipher.openBlock(0, other.subarray(HEADER_BYTES, HEADER_BYTES + stride))).toThrow(DriveIntegrityError);
+    const changed = flipped(sealed, HEADER_BYTES + STRIDE + 5);
+    expect(cipher.openBlocks(0, 0, blockOf(changed, 0))).toEqual(plain.subarray(0, BLOCK));
+    throwsIntegrity(() => cipher.openBlock(1, blockOf(changed, 1)));
+    for (const damaged of [
+      changed,
+      sealed.subarray(0, sealed.length - STRIDE),
+      sealed.subarray(0, sealed.length - 1),
+      Buffer.concat([sealed, blockOf(sealed, 0)]),
+    ]) {
+      await refused(decrypt(cipher, damaged));
+    }
+    throwsIntegrity(() => cipher.openBlock(0, blockOf(sealed, 1)));
+    throwsIntegrity(() => cipher.openBlock(0, blockOf(encrypt(cipherFor(plain.length), plain), 0)));
   });
 
-  it("authenticates the header, so the stated size can't be changed", async () => {
+  it("authenticates the header, so the stated size can't be changed, and opens only with the right key", async () => {
     const plain = randomBytes(2 * BLOCK);
     const salt = randomBytes(SALT_BYTES);
     const cipher = cipherFor(plain.length, { salt });
     const sealed = encrypt(cipher, plain);
-    await expect(decrypt(cipher, flipped(sealed, 16))).rejects.toThrow(DriveIntegrityError);
+    await refused(decrypt(cipher, flipped(sealed, 16)));
     // Even a reader told the file is shorter can't open the first block.
-    const shorter = cipherFor(BLOCK, { salt });
-    expect(() => shorter.openBlock(0, sealed.subarray(HEADER_BYTES, HEADER_BYTES + BLOCK + 16))).toThrow(DriveIntegrityError);
-  });
-
-  it("opens only with the right key", async () => {
-    const plain = randomBytes(BLOCK + 1);
-    const salt = randomBytes(SALT_BYTES);
-    const sealed = encrypt(cipherFor(plain.length, { salt }), plain);
-    await expect(decrypt(cipherFor(plain.length, { salt, by: newDriveKey() }), sealed)).rejects.toThrow(DriveIntegrityError);
+    throwsIntegrity(() => cipherFor(BLOCK, { salt }).openBlock(0, blockOf(sealed, 0)));
+    await refused(decrypt(cipherFor(plain.length, { salt, by: newDriveKey() }), sealed));
   });
 
   it("seals the thumbnail and records with fresh nonces", () => {
@@ -152,14 +133,14 @@ describe("encrypted Drive file format", () => {
     expect(first.length).toBe(528);
     expect(cipher.sealThumbnail(thumbnail).equals(first)).toBe(false);
     expect(cipher.openThumbnail(first).equals(thumbnail)).toBe(true);
-    expect(() => cipher.openThumbnail(flipped(first, 40))).toThrow(DriveIntegrityError);
+    throwsIntegrity(() => cipher.openThumbnail(flipped(first, 40)));
 
     const salt = randomBytes(SALT_BYTES);
     const record = sealRecord(key, salt, "file", { p: "Image/1.png" });
     expect(record.includes("Image")).toBe(false);
     expect(openRecord(key, salt, "file", record)).toEqual({ p: "Image/1.png" });
-    expect(() => openRecord(key, salt, "folder", record)).toThrow(DriveIntegrityError);
-    expect(() => openRecord(newDriveKey(), salt, "file", record)).toThrow(DriveIntegrityError);
+    throwsIntegrity(() => openRecord(key, salt, "folder", record));
+    throwsIntegrity(() => openRecord(newDriveKey(), salt, "file", record));
   });
 });
 
@@ -167,17 +148,15 @@ describe("recovery key", () => {
   it("is 14 groups of 4 and stands for exactly its key, however it is typed back", () => {
     const code = recoveryCodeOf(key.secret);
     expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){13}[0-9A-HJKMNP-TV-Z]{4}$/);
-    expect(parseRecoveryCode(code)?.equals(key.secret)).toBe(true);
     const sloppy = ` ${code.toLowerCase().replaceAll("-", " ").replaceAll("1", "l").replaceAll("0", "o")} `;
-    expect(parseRecoveryCode(sloppy)?.equals(key.secret)).toBe(true);
+    for (const typed of [code, sloppy]) expect(parseRecoveryCode(typed)?.equals(key.secret)).toBe(true);
   });
 
   it("is refused when mistyped", () => {
     const code = recoveryCodeOf(key.secret);
-    const last = code.at(-1) === "2" ? "3" : "2";
-    expect(parseRecoveryCode(`${code.slice(0, -1)}${last}`)).toBeNull();
-    expect(parseRecoveryCode(`${code[0] === "2" ? "3" : "2"}${code.slice(1)}`)).toBeNull();
-    expect(parseRecoveryCode(code.slice(0, -1))).toBeNull();
-    expect(parseRecoveryCode("")).toBeNull();
+    const other = (char: string) => (char === "2" ? "3" : "2");
+    for (const typed of [`${code.slice(0, -1)}${other(code.at(-1)!)}`, `${other(code[0]!)}${code.slice(1)}`, code.slice(0, -1), ""]) {
+      expect(parseRecoveryCode(typed), typed).toBeNull();
+    }
   });
 });

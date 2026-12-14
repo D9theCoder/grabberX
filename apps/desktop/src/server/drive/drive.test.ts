@@ -1,17 +1,17 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import type { ServerResponse } from "node:http";
 import { join } from "node:path";
 import sharp from "sharp";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { GET as mediaGet } from "@/app/api/media/route";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deleteFile } from "@/app/library/[account]/actions";
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
-import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
+import { getDriveAuthPublic, getValidDriveAccessToken, signOutDrive } from "@/server/drive/auth";
 import { clearDriveCache, getDriveCacheBytes } from "@/server/drive/cache";
-import { listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
+import { getDriveCatalogVersion, listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
 import { uploadDriveFile } from "@/server/drive/client";
-import { getDriveEngine, startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
+import { startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
 import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
 import { recycleAccountFiles } from "@/server/file-commands";
 import { listAccountMedia } from "@/server/gallery-media";
@@ -22,77 +22,66 @@ import { Scheduler } from "@/server/scheduler";
 import { getSettings } from "@/server/store";
 import { UpdateChecker } from "@/server/update-check";
 import {
+  bytesOf,
   clearDriveSingletons,
-  createDriveSandbox,
-  FakeDriveServer,
-  removeDriveSandbox,
+  connect,
+  media,
   signInViaLoopback,
+  sync,
+  uploadsStarted,
+  driveSandbox,
 } from "@/test/fake-drive";
-import type { DriveSandbox } from "@/test/fake-drive";
+import { deferred, listen, put, until } from "@/test/kit";
 
-let sandbox: DriveSandbox | null = null;
-let mediaRoot = "";
-let homeDir = "";
-let fakeDrive: FakeDriveServer;
-let samplePng: Buffer;
+const MB = 1024 * 1024;
+const box = driveSandbox();
+let png: Buffer;
 
 beforeAll(async () => {
-  samplePng = await sharp({
-    create: { width: 32, height: 24, channels: 4, background: { r: 60, g: 120, b: 220, alpha: 1 } },
-  })
+  png = await sharp({ create: { width: 32, height: 24, channels: 4, background: { r: 60, g: 120, b: 220, alpha: 1 } } })
     .png()
     .toBuffer();
-
-  fakeDrive = new FakeDriveServer();
-  await fakeDrive.start();
 });
 
-afterAll(async () => {
+// Plain uploads are what Drive already holds from before; encrypted.test.ts covers the encrypted ones.
+beforeEach(() => saveDriveEncryption(false).then(() => {}));
+
+const local = (path: string, data: Buffer | string = png) => put(box.media, path, data);
+const uploaded = (name: string) => [...box.drive.nodes.values()].find((node) => node.name === name);
+const restartWith = async (accounts: string[]) => {
   await stopDriveEngine();
-  cancelDriveSignIn();
-  await fakeDrive.stop();
-  await removeDriveSandbox(sandbox);
-});
+  clearDriveSingletons();
+  await saveDriveSettings({ enabled: true, accounts });
+};
+const driveAccounts = async () => (await listDriveAccounts()).map((a) => a.account);
+const folders = async () => (await listAccounts()).map((a) => a.folder);
+const drivePaths = async (account: string) => (await listDriveAccountFiles(account)).map((f) => f.path).sort();
 
-beforeEach(async () => {
-  await stopDriveEngine();
-  cancelDriveSignIn();
-  await removeDriveSandbox(sandbox);
-  sandbox = await createDriveSandbox(fakeDrive);
-  ({ mediaRoot, homeDir } = sandbox);
-  // Plain uploads are what Drive already holds from before; encrypted.test.ts covers the encrypted ones.
-  await saveDriveEncryption(false);
-});
+/** A video whose bytes say where they are, so any sought range can be checked. */
+function markedVideo(size: number): Buffer {
+  const video = Buffer.alloc(size);
+  for (let i = 0; i < size; i += 4096) video.writeUInt32BE(i, i);
+  return video;
+}
 
 describe("Google Drive sync (experimental)", () => {
   it("is off by default and makes zero network requests while disabled", async () => {
-    const settings = await getDriveSettings();
-    expect(settings.enabled).toBe(false);
-    expect(settings.accounts).toEqual([]);
-
+    expect(await getDriveSettings()).toMatchObject({ enabled: false, accounts: [] });
     await startDriveEngineIfEnabled();
     await listAccounts();
-    const res = await mediaGet(new Request("http://127.0.0.1/api/media?account=remote_only&path=Image/1.png"));
-    expect(res.status).toBe(404);
-    expect(fakeDrive.requests).toHaveLength(0);
+    expect((await media("remote_only", "Image/1.png")).status).toBe(404);
+    expect(box.drive.requests).toHaveLength(0);
   });
 
   it("refuses archive.sqlite3, journals, .part files, and non-media files everywhere", async () => {
-    expect(isDriveSyncableFile("archive.sqlite3")).toBe(false);
-    expect(isDriveSyncableFile("ARCHIVE.SQLITE3")).toBe(false);
-    expect(isDriveSyncableFile("archive.sqlite3-wal")).toBe(false);
-    expect(isDriveSyncableFile("archive.sqlite3-shm")).toBe(false);
-    expect(isDriveSyncableFile("12345_1.jpg.part")).toBe(false);
-    expect(isDriveSyncableFile(".hidden.jpg")).toBe(false);
-    expect(isDriveSyncableFile("metadata.json")).toBe(false);
-    expect(isDriveSyncableFile("12345_1.jpg")).toBe(true);
-    expect(isDriveSyncableFile("12345_1.mp4")).toBe(true);
-
-    const dbPath = join(mediaRoot, "archive.sqlite3");
-    await writeFile(dbPath, "sqlite-header");
+    for (const name of ["archive.sqlite3", "ARCHIVE.SQLITE3", "archive.sqlite3-wal", "archive.sqlite3-shm", "12345_1.jpg.part",
+      ".hidden.jpg", "metadata.json"]) {
+      expect(isDriveSyncableFile(name), name).toBe(false);
+    }
+    expect([isDriveSyncableFile("12345_1.jpg"), isDriveSyncableFile("12345_1.mp4")]).toEqual([true, true]);
     await expect(
       uploadDriveFile({
-        filePath: dbPath,
+        filePath: await local("archive.sqlite3", "sqlite-header"),
         name: "archive.sqlite3",
         parentId: "folder-1",
         mimeType: "application/octet-stream",
@@ -104,517 +93,280 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("completes OAuth 2.0 + PKCE loopback sign-in and stores tokens only in GATHER_HOME", async () => {
-    await signInViaLoopback(fakeDrive);
+    await signInViaLoopback(box.drive);
     const pub = await getDriveAuthPublic();
-    expect(pub.connected).toBe(true);
-    expect(pub.email).toBe("owner@example.com");
-    expect(pub.hasClientId).toBe(true);
-    expect(pub.hasClientSecret).toBe(true);
-    expect(pub.signingIn).toBe(false);
+    const signedIn = { connected: true, email: "owner@example.com", hasClientId: true, hasClientSecret: true, signingIn: false };
+    expect(pub).toMatchObject(signedIn);
     // Tokens/secrets are never exposed in public auth summary.
-    expect(JSON.stringify(pub)).not.toContain("access-token-1");
-    expect(JSON.stringify(pub)).not.toContain("refresh-token-1");
-    expect(JSON.stringify(pub)).not.toContain("test-secret");
-
-    const authJson = await readFile(join(homeDir, "drive-auth.json"), "utf8");
-    expect(authJson).toContain("refresh-token-1");
+    expect(JSON.stringify(pub)).not.toMatch(/access-token-1|refresh-token-1|test-secret/);
+    expect(await readFile(join(box.home, "drive-auth.json"), "utf8")).toContain("refresh-token-1");
   });
 
   it("uploads only selected accounts, skips archive.sqlite3 and already-uploaded files, resumes after restart, and never deletes", async () => {
-    await mkdir(join(mediaRoot, "acct_sync", "Image"), { recursive: true });
-    await mkdir(join(mediaRoot, "acct_skip", "Image"), { recursive: true });
-    const archiveOriginal = Buffer.from("SQLite format 3\0important-archive-data");
-    await writeFile(join(mediaRoot, "acct_sync", "archive.sqlite3"), archiveOriginal);
-    await writeFile(join(mediaRoot, "acct_sync", "Image", "100_1.png"), samplePng);
-    await writeFile(join(mediaRoot, "acct_sync", "Image", "100_2.jpg.part"), "partial");
-    await writeFile(join(mediaRoot, "acct_skip", "Image", "200_1.png"), samplePng);
+    const archive = "SQLite format 3\0important-archive-data";
+    await local("acct_sync/archive.sqlite3", archive);
+    await local("acct_sync/Image/100_1.png");
+    await local("acct_sync/Image/100_2.jpg.part", "partial");
+    await local("acct_skip/Image/200_1.png");
+    await connect(box.drive, ["acct_sync"]);
 
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_sync"] });
-
-    const status1 = await getDriveEngine().syncNow();
-    expect(status1.state).toBe("idle");
-    expect(fakeDrive.uploadCount).toBe(1);
-    expect(fakeDrive.deleteCount).toBe(0);
-
-    // Verify archive.sqlite3 was never uploaded and was not modified on disk.
-    const uploadedNames = [...fakeDrive.nodes.values()].map((n) => n.name);
-    expect(uploadedNames).toContain("100_1.png");
-    expect(uploadedNames).not.toContain("archive.sqlite3");
-    expect(uploadedNames).not.toContain("100_2.jpg.part");
-    expect(uploadedNames).not.toContain("200_1.png");
-    expect(await readFile(join(mediaRoot, "acct_sync", "archive.sqlite3"))).toEqual(archiveOriginal);
+    expect((await sync()).state).toBe("idle");
+    expect([box.drive.uploadCount, box.drive.deleteCount]).toEqual([1, 0]);
+    const names = [...box.drive.nodes.values()].map((n) => n.name);
+    expect(names).toContain("100_1.png");
+    for (const name of ["archive.sqlite3", "100_2.jpg.part", "200_1.png"]) expect(names).not.toContain(name);
+    expect(await readFile(join(box.media, "acct_sync", "archive.sqlite3"), "utf8")).toBe(archive);
 
     // Second sync pass skips what is already uploaded.
-    await getDriveEngine().syncNow();
-    expect(fakeDrive.uploadCount).toBe(1);
+    await sync();
+    expect(box.drive.uploadCount).toBe(1);
 
     // Simulate process restart: wipe in-memory singletons, add one new file, sync again.
-    await stopDriveEngine();
-    clearDriveSingletons();
-    await writeFile(join(mediaRoot, "acct_sync", "Image", "101_1.png"), samplePng);
-    const statusAfterRestart = await getDriveEngine().syncNow();
-    expect(statusAfterRestart.state).toBe("idle");
-    expect(fakeDrive.uploadCount).toBe(2);
-    expect(fakeDrive.deleteCount).toBe(0);
-
-    const catalogFiles = await listDriveAccountFiles("acct_sync");
-    expect(catalogFiles.map((f) => f.path).sort()).toEqual(["Image/100_1.png", "Image/101_1.png"]);
+    await restartWith(["acct_sync"]);
+    await local("acct_sync/Image/101_1.png");
+    expect((await sync()).state).toBe("idle");
+    expect([box.drive.uploadCount, box.drive.deleteCount]).toEqual([2, 0]);
+    expect(await drivePaths("acct_sync")).toEqual(["Image/100_1.png", "Image/101_1.png"]);
   });
 
   it("shows Drive-only accounts and files seamlessly with thumbnails, full viewing, chunk-cached video Range seeking, and cache clearing", async () => {
-    await signInViaLoopback(fakeDrive);
-
-    // Seed a remote-only account on Drive with a photo and a 5 MB synthetic video (spans 3 x 2 MB cache chunks).
-    const rootFolder = fakeDrive.seedNode({
-      name: "grabberX",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: ["root"],
-      data: Buffer.alloc(0),
+    await signInViaLoopback(box.drive);
+    // A remote-only account with a photo and a 5 MB video (spans 3 x 2 MB cache chunks).
+    const size = 5 * MB;
+    const video = markedVideo(size);
+    const photo = box.drive.seed("grabberX/cloud_artist/Image/500_1.png", png, {
+      gatherPath: "Image/500_1.png",
+      gatherWidth: "32",
+      gatherHeight: "24",
     });
-    const remoteAcctFolder = fakeDrive.seedNode({
-      name: "cloud_artist",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [rootFolder.id],
-      data: Buffer.alloc(0),
-    });
-    const imageFolder = fakeDrive.seedNode({
-      name: "Image",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [remoteAcctFolder.id],
-      data: Buffer.alloc(0),
-    });
-    const videoFolder = fakeDrive.seedNode({
-      name: "Video",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [remoteAcctFolder.id],
-      data: Buffer.alloc(0),
-    });
-
-    const photoNode = fakeDrive.seedNode({
-      name: "500_1.png",
-      mimeType: "image/png",
-      parents: [imageFolder.id],
-      data: samplePng,
-      appProperties: { gatherPath: "Image/500_1.png", gatherWidth: "32", gatherHeight: "24" },
-    });
-    photoNode.thumbnailLink = `${fakeDrive.baseUrl}/thumb/${photoNode.id}`;
-
-    // Build deterministic 5 MB video payload so any sought byte range can be verified exactly.
-    const videoSize = 5 * 1024 * 1024;
-    const videoPayload = Buffer.alloc(videoSize);
-    for (let i = 0; i < videoSize; i += 4096) {
-      videoPayload.writeUInt32BE(i, i);
-    }
-    fakeDrive.seedNode({
-      name: "501_1.mp4",
-      mimeType: "video/mp4",
-      parents: [videoFolder.id],
-      data: videoPayload,
-      appProperties: { gatherPath: "Video/501_1.mp4", gatherWidth: "1280", gatherHeight: "720", gatherDuration: "12.5" },
-    });
-
+    photo.thumbnailLink = `${box.drive.baseUrl}/thumb/${photo.id}`;
+    const props = { gatherPath: "Video/501_1.mp4", gatherWidth: "1280", gatherHeight: "720", gatherDuration: "12.5" };
+    box.drive.seed("grabberX/cloud_artist/Video/501_1.mp4", video, props);
     await saveDriveSettings({ enabled: true, accounts: [] });
-    await getDriveEngine().syncNow();
+    await sync();
 
-    // 1. Account appears in Library even with no local folder on disk.
-    const accounts = await listAccounts();
-    expect(accounts.some((a) => a.folder === "cloud_artist")).toBe(true);
-
-    // 2. Gallery items appear marked `remote: true`.
+    // The account is in the Library with no local folder, its items marked remote.
+    expect(await folders()).toContain("cloud_artist");
     const items = await listAccountMedia("cloud_artist", true);
-    expect(items).toHaveLength(2);
-    expect(items.every((item) => item.remote === true)).toBe(true);
+    expect(items.map((item) => item.remote)).toEqual([true, true]);
 
-    // 3. Thumbnail request returns WebP and caches on disk.
-    const thumbRes1 = await mediaGet(new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Image/500_1.png&thumb=480"));
-    expect(thumbRes1.status).toBe(200);
-    expect(thumbRes1.headers.get("content-type")).toBe("image/webp");
-    const reqsAfterThumb1 = fakeDrive.requests.length;
-    const thumbRes2 = await mediaGet(new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Image/500_1.png&thumb=480"));
-    expect(thumbRes2.status).toBe(200);
-    expect(fakeDrive.requests.length).toBe(reqsAfterThumb1);
+    // Thumbnail and full photo are cached on disk after the first request.
+    const thumb = () => media("cloud_artist", "Image/500_1.png", { thumb: 480 });
+    const first = await thumb();
+    expect([first.status, first.headers.get("content-type")]).toEqual([200, "image/webp"]);
+    const requests = box.drive.requests.length;
+    expect((await thumb()).status).toBe(200);
+    expect(box.drive.requests.length).toBe(requests);
+    const full = await media("cloud_artist", "Image/500_1.png");
+    expect(full.status).toBe(200);
+    expect(await bytesOf(full)).toEqual(png);
+    let downloads = box.drive.mediaDownloadCount;
+    expect((await media("cloud_artist", "Image/500_1.png")).status).toBe(200);
+    expect(box.drive.mediaDownloadCount).toBe(downloads);
 
-    // 4. Full photo returns exact PNG bytes and caches on disk.
-    const photoRes1 = await mediaGet(new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Image/500_1.png"));
-    expect(photoRes1.status).toBe(200);
-    expect(Buffer.from(await photoRes1.arrayBuffer())).toEqual(samplePng);
-    const downloadsAfterPhoto1 = fakeDrive.mediaDownloadCount;
-    const photoRes2 = await mediaGet(new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Image/500_1.png"));
-    expect(photoRes2.status).toBe(200);
-    expect(fakeDrive.mediaDownloadCount).toBe(downloadsAfterPhoto1);
+    // Video seeking by HTTP Range: the start, then past the 2 MB boundary.
+    const read = async (start: number) => {
+      const res = await media("cloud_artist", "Video/501_1.mp4", { range: `bytes=${start}-${start + 4095}` });
+      expect(res.status).toBe(206);
+      expect(res.headers.get("content-range")).toBe(`bytes ${start}-${start + 4095}/${size}`);
+      expect(await bytesOf(res)).toEqual(video.subarray(start, start + 4096));
+    };
+    await read(0);
+    await read(2_500_000);
+    // Seeking again inside the same 2 MB chunk hits the local chunk cache with no new Drive request.
+    downloads = box.drive.mediaDownloadCount;
+    await read(2_500_000 + 8192);
+    expect(box.drive.mediaDownloadCount).toBe(downloads);
 
-    // 5. Video playback & seeking via HTTP Range (start + mid-file seek + cached re-seek).
-    const rangeStart = await mediaGet(
-      new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Video/501_1.mp4", {
-        headers: { range: "bytes=0-4095" },
-      }),
-    );
-    expect(rangeStart.status).toBe(206);
-    expect(rangeStart.headers.get("content-range")).toBe(`bytes 0-4095/${videoSize}`);
-    expect(Buffer.from(await rangeStart.arrayBuffer())).toEqual(videoPayload.subarray(0, 4096));
-
-    // Seek past 2 MB boundary into chunk #1 (2,500,000..2,504,095).
-    const seekOffset = 2_500_000;
-    const seekEnd = seekOffset + 4095;
-    const rangeSeek = await mediaGet(
-      new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Video/501_1.mp4", {
-        headers: { range: `bytes=${seekOffset}-${seekEnd}` },
-      }),
-    );
-    expect(rangeSeek.status).toBe(206);
-    expect(rangeSeek.headers.get("content-range")).toBe(`bytes ${seekOffset}-${seekEnd}/${videoSize}`);
-    expect(Buffer.from(await rangeSeek.arrayBuffer())).toEqual(videoPayload.subarray(seekOffset, seekEnd + 1));
-
-    // Seeking again inside the same 2 MB chunk hits local chunk cache with ZERO new Drive requests!
-    const downloadsAfterSeek = fakeDrive.mediaDownloadCount;
-    const rangeCached = await mediaGet(
-      new Request("http://127.0.0.1/api/media?account=cloud_artist&path=Video/501_1.mp4", {
-        headers: { range: `bytes=${seekOffset + 8192}-${seekOffset + 12287}` },
-      }),
-    );
-    expect(rangeCached.status).toBe(206);
-    expect(Buffer.from(await rangeCached.arrayBuffer())).toEqual(videoPayload.subarray(seekOffset + 8192, seekOffset + 12288));
-    expect(fakeDrive.mediaDownloadCount).toBe(downloadsAfterSeek);
-
-    // 6. Local cache reports non-zero bytes and clears cleanly without touching Drive.
+    // The local cache clears cleanly without touching Drive.
     expect(await getDriveCacheBytes()).toBeGreaterThan(0);
     await clearDriveCache();
     expect(await getDriveCacheBytes()).toBe(0);
-    expect(fakeDrive.deleteCount).toBe(0);
+    expect(box.drive.deleteCount).toBe(0);
   });
 
-  const uploadsStarted = () => fakeDrive.requests.filter((r) => r.method === "POST" && r.url.includes("uploadType=resumable")).length;
-
-  async function addFile(account: string, folder: string, name: string, data: Buffer): Promise<void> {
-    await mkdir(join(mediaRoot, account, folder), { recursive: true });
-    await writeFile(join(mediaRoot, account, folder, name), data);
-  }
-
-  async function restartWith(accounts: string[]): Promise<void> {
-    await stopDriveEngine();
-    clearDriveSingletons();
-    await saveDriveSettings({ enabled: true, accounts });
-  }
-
   it("keeps going when one file is refused, and says how many failed", async () => {
-    await addFile("acct_a", "Image", "100_1.png", samplePng);
-    await addFile("acct_b", "Image", "200_1.png", samplePng);
-    await addFile("acct_a", "Image", "101_1.png", samplePng);
-    fakeDrive.rejectNames.add("101_1.png");
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_a", "acct_b"] });
-
-    const partial = await getDriveEngine().syncNow();
+    for (const path of ["acct_a/Image/100_1.png", "acct_b/Image/200_1.png", "acct_a/Image/101_1.png"]) await local(path);
+    box.drive.rejectNames.add("101_1.png");
+    await connect(box.drive, ["acct_a", "acct_b"]);
+    const partial = await sync();
     expect(partial.state).toBe("error");
     expect(partial.error).toContain("1 file couldn't be uploaded");
     expect(partial.accounts.find((a) => a.account === "acct_a")).toMatchObject({ state: "error", pendingUploads: 1 });
-    expect(fakeDrive.uploadCount).toBe(2);
+    expect(box.drive.uploadCount).toBe(2);
 
-    fakeDrive.rejectNames.clear();
-    const complete = await getDriveEngine().syncNow();
-    expect(complete.state).toBe("idle");
-    expect(complete.error).toBeNull();
-    expect(fakeDrive.uploadCount).toBe(3);
+    box.drive.rejectNames.clear();
+    expect(await sync()).toMatchObject({ state: "idle", error: null });
+    expect(box.drive.uploadCount).toBe(3);
   });
 
   it("stops at the first refusal when Drive is full", async () => {
-    await addFile("acct_a", "Image", "100_1.png", samplePng);
-    await addFile("acct_a", "Image", "101_1.png", samplePng);
-    fakeDrive.storageFull = true;
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
-
-    const status = await getDriveEngine().syncNow();
+    await local("acct_a/Image/100_1.png");
+    await local("acct_a/Image/101_1.png");
+    box.drive.storageFull = true;
+    await connect(box.drive, ["acct_a"]);
+    const status = await sync();
     expect(status.state).toBe("error");
     expect(status.error).toContain("Google Drive is full");
     expect(status.retryAt).not.toBeNull();
-    expect(uploadsStarted()).toBe(1);
+    expect(uploadsStarted(box.drive)).toBe(1);
   });
 
+  async function interrupted(path: string, size: number) {
+    const video = randomBytes(size);
+    await local(path, video);
+    box.drive.failChunkAt = 4 * MB;
+    await connect(box.drive, ["acct_a"]);
+    expect((await sync()).state).toBe("error");
+    box.drive.requests = [];
+    return video;
+  }
+
   it("continues an interrupted upload after a restart instead of starting again", async () => {
-    const video = randomBytes(9 * 1024 * 1024);
-    await addFile("acct_a", "Video", "300_1.mp4", video);
-    fakeDrive.failChunkAt = 4 * 1024 * 1024;
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
-    expect((await getDriveEngine().syncNow()).state).toBe("error");
-
+    const video = await interrupted("acct_a/Video/300_1.mp4", 9 * MB);
     await restartWith(["acct_a"]);
-    fakeDrive.requests = [];
-    expect((await getDriveEngine().syncNow()).state).toBe("idle");
-
-    expect(uploadsStarted()).toBe(0);
-    expect(fakeDrive.requests.filter((r) => r.method === "PUT")).toHaveLength(3);
-    const uploaded = [...fakeDrive.nodes.values()].find((n) => n.name === "300_1.mp4");
-    expect(uploaded?.data.equals(video)).toBe(true);
-    expect(JSON.parse(await readFile(join(homeDir, "drive-uploads.json"), "utf8"))).toEqual({});
+    expect((await sync()).state).toBe("idle");
+    expect(uploadsStarted(box.drive)).toBe(0);
+    expect(box.drive.requests.filter((r) => r.method === "PUT")).toHaveLength(3);
+    expect(uploaded("300_1.mp4")?.data.equals(video)).toBe(true);
+    expect(JSON.parse(await readFile(join(box.home, "drive-uploads.json"), "utf8"))).toEqual({});
   });
 
   it("starts an upload over when Google no longer has its session", async () => {
-    const video = randomBytes(5 * 1024 * 1024);
-    await addFile("acct_a", "Video", "400_1.mp4", video);
-    fakeDrive.failChunkAt = 4 * 1024 * 1024;
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
-    await getDriveEngine().syncNow();
-
-    fakeDrive.sessions.clear();
-    fakeDrive.requests = [];
-    expect((await getDriveEngine().syncNow()).state).toBe("idle");
-
-    expect(uploadsStarted()).toBe(1);
-    const uploaded = [...fakeDrive.nodes.values()].find((n) => n.name === "400_1.mp4");
-    expect(uploaded?.data.equals(video)).toBe(true);
+    const video = await interrupted("acct_a/Video/400_1.mp4", 5 * MB);
+    box.drive.sessions.clear();
+    expect((await sync()).state).toBe("idle");
+    expect(uploadsStarted(box.drive)).toBe(1);
+    expect(uploaded("400_1.mp4")?.data.equals(video)).toBe(true);
   });
 
   it("handles rate limits, expired sign-in, and offline state cleanly", async () => {
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: [] });
-
-    // Rate limit (429 Retry-After)
-    fakeDrive.forceMode = "rate_limit";
-    const rateLimited = await getDriveEngine().syncNow();
-    expect(rateLimited.state).toBe("rate_limited");
-    expect(rateLimited.retryAt).not.toBeNull();
-
+    await connect(box.drive);
+    box.drive.forceMode = "rate_limit";
+    const limited = await sync();
+    expect(limited.state).toBe("rate_limited");
+    expect(limited.retryAt).not.toBeNull();
     // Expired token (401 + invalid_grant on refresh)
-    fakeDrive.forceMode = "expired";
-    const expired = await getDriveEngine().syncNow();
-    expect(expired.state).toBe("expired");
-    expect(expired.auth.expired).toBe(true);
-
-    // Re-sign in and test offline (unreachable loopback port)
-    fakeDrive.forceMode = "normal";
-    await signInViaLoopback(fakeDrive);
+    box.drive.forceMode = "expired";
+    expect(await sync()).toMatchObject({ state: "expired", auth: { expired: true } });
+    box.drive.forceMode = "normal";
+    await signInViaLoopback(box.drive);
     process.env.GATHER_DRIVE_API_BASE = "http://127.0.0.1:1";
-    const offline = await getDriveEngine().syncNow();
-    expect(offline.state).toBe("offline");
+    expect((await sync()).state).toBe("offline");
   });
 
   it("streams open-ended Range (bytes=0-) and non-range large Drive videos one chunk at a time without buffering the whole file", async () => {
-    await signInViaLoopback(fakeDrive);
-
-    const rootFolder = fakeDrive.seedNode({
-      name: "grabberX",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: ["root"],
-      data: Buffer.alloc(0),
-    });
-    const acctFolder = fakeDrive.seedNode({
-      name: "stream_artist",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [rootFolder.id],
-      data: Buffer.alloc(0),
-    });
-    const videoFolder = fakeDrive.seedNode({
-      name: "Video",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [acctFolder.id],
-      data: Buffer.alloc(0),
-    });
-
-    // 6 MB video = 3 x 2 MB chunks.
-    const videoSize = 6 * 1024 * 1024;
-    const videoPayload = Buffer.alloc(videoSize);
-    for (let i = 0; i < videoSize; i += 4096) videoPayload.writeUInt32BE(i, i);
-    fakeDrive.seedNode({
-      name: "700_1.mp4",
-      mimeType: "video/mp4",
-      parents: [videoFolder.id],
-      data: videoPayload,
-      appProperties: { gatherPath: "Video/700_1.mp4" },
-    });
-
+    await signInViaLoopback(box.drive);
+    const size = 6 * MB;
+    const video = markedVideo(size);
+    box.drive.seed("grabberX/stream_artist/Video/700_1.mp4", video, { gatherPath: "Video/700_1.mp4" });
     await saveDriveSettings({ enabled: true, accounts: [] });
-    await getDriveEngine().syncNow();
+    await sync();
+    const get = (range?: string) => media("stream_artist", "Video/700_1.mp4", { range });
+    /** Reads the first piece and hangs up: only chunk 0 may have been fetched. */
+    const peek = async (res: Response) => {
+      expect(res.headers.get("content-length")).toBe(String(size));
+      expect(box.drive.mediaDownloadCount).toBe(1);
+      const reader = res.body!.getReader();
+      const piece = await reader.read();
+      expect(piece.done).toBe(false);
+      expect(piece.value!.length).toBeGreaterThan(0);
+      expect(Buffer.from(piece.value!)).toEqual(video.subarray(0, piece.value!.length));
+      await reader.cancel();
+      expect(box.drive.mediaDownloadCount).toBe(1);
+    };
 
-    // 1. Open-ended `Range: bytes=0-` (what browsers send on <video> load): must fetch ONLY chunk 0
-    // before streaming begins, and cancelling early must NOT download chunks 1 or 2.
-    fakeDrive.mediaDownloadCount = 0;
-    const rangeRes = await mediaGet(
-      new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4", {
-        headers: { range: "bytes=0-" },
-      }),
-    );
-    expect(rangeRes.status).toBe(206);
-    expect(rangeRes.headers.get("content-range")).toBe(`bytes 0-${videoSize - 1}/${videoSize}`);
-    expect(rangeRes.headers.get("content-length")).toBe(String(videoSize));
-    expect(fakeDrive.mediaDownloadCount).toBe(1);
-
-    const reader1 = rangeRes.body!.getReader();
-    const firstPiece = await reader1.read();
-    expect(firstPiece.done).toBe(false);
-    expect(firstPiece.value!.length).toBeGreaterThan(0);
-    expect(Buffer.from(firstPiece.value!)).toEqual(videoPayload.subarray(0, firstPiece.value!.length));
-    await reader1.cancel();
-    expect(fakeDrive.mediaDownloadCount).toBe(1);
-
-    // 2. Non-range GET on a large video must also stream chunk-by-chunk instead of downloading the whole file first.
+    // What browsers send on <video> load.
+    box.drive.mediaDownloadCount = 0;
+    const ranged = await get("bytes=0-");
+    expect([ranged.status, ranged.headers.get("content-range")]).toEqual([206, `bytes 0-${size - 1}/${size}`]);
+    await peek(ranged);
+    // A non-range GET on a large video streams chunk by chunk too.
     await clearDriveCache();
-    fakeDrive.mediaDownloadCount = 0;
-    const fullResEarly = await mediaGet(new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4"));
-    expect(fullResEarly.status).toBe(200);
-    expect(fullResEarly.headers.get("content-length")).toBe(String(videoSize));
-    expect(fakeDrive.mediaDownloadCount).toBe(1);
-    const reader2 = fullResEarly.body!.getReader();
-    const firstFullPiece = await reader2.read();
-    expect(firstFullPiece.done).toBe(false);
-    expect(Buffer.from(firstFullPiece.value!)).toEqual(videoPayload.subarray(0, firstFullPiece.value!.length));
-    await reader2.cancel();
-    expect(fakeDrive.mediaDownloadCount).toBe(1);
-
-    // 3. Reading the full stream to completion delivers all 6 MB identically across all 3 chunks.
-    const fullRes = await mediaGet(new Request("http://127.0.0.1/api/media?account=stream_artist&path=Video/700_1.mp4"));
-    expect(fullRes.status).toBe(200);
-    expect(Buffer.from(await fullRes.arrayBuffer())).toEqual(videoPayload);
-    // Chunk 0 was already cached; chunks 1 and 2 were fetched lazily on demand.
-    expect(fakeDrive.mediaDownloadCount).toBe(3);
+    box.drive.mediaDownloadCount = 0;
+    const whole = await get();
+    expect(whole.status).toBe(200);
+    await peek(whole);
+    // Read to the end: chunk 0 was cached, chunks 1 and 2 are fetched on demand.
+    const complete = await get();
+    expect(complete.status).toBe(200);
+    expect(await bytesOf(complete)).toEqual(video);
+    expect(box.drive.mediaDownloadCount).toBe(3);
   });
 
   it("keeps files deleted via desktop or phone hidden from the gallery while externally removed files still show, and never deletes on Drive", async () => {
-    await mkdir(join(mediaRoot, "acct_del", "Image"), { recursive: true });
-    await writeFile(join(mediaRoot, "acct_del", "archive.sqlite3"), "sqlite");
-    await writeFile(join(mediaRoot, "acct_del", "Image", "100_1.png"), samplePng);
-    await writeFile(join(mediaRoot, "acct_del", "Image", "100_2.png"), samplePng);
-    await writeFile(join(mediaRoot, "acct_del", "Image", "100_3.png"), samplePng);
+    await local("acct_del/archive.sqlite3", "sqlite");
+    for (const n of [1, 2, 3]) await local(`acct_del/Image/100_${n}.png`);
+    await connect(box.drive, ["acct_del"]);
+    await sync();
+    expect(box.drive.uploadCount).toBe(3);
 
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_del"] });
-    await getDriveEngine().syncNow();
-    expect(fakeDrive.uploadCount).toBe(3);
-
-    // 1. Delete via desktop action.
-    const desktopDel = await deleteFile("acct_del", "Image/100_1.png", false);
-    expect(desktopDel).toEqual({ ok: true });
-
-    // 2. Delete via phone recycle command (directed to temp recycle dir).
-    const recycleDir = join(homeDir, "recycle");
-    const prevRecycle = process.env.GATHER_TEST_RECYCLE_DIR;
-    process.env.GATHER_TEST_RECYCLE_DIR = recycleDir;
+    // Delete one on the desktop, one as a phone does (into a temporary recycle folder), one outside the app.
+    expect(await deleteFile("acct_del", "Image/100_1.png", false)).toEqual({ ok: true });
+    const previous = process.env.GATHER_TEST_RECYCLE_DIR;
+    process.env.GATHER_TEST_RECYCLE_DIR = join(box.home, "recycle");
     try {
-      const phoneDel = await recycleAccountFiles("acct_del", ["Image/100_2.png"]);
-      expect(phoneDel.deleted).toEqual(["Image/100_2.png"]);
-      expect(phoneDel.failed).toEqual([]);
+      const phone = await recycleAccountFiles("acct_del", ["Image/100_2.png"]);
+      expect(phone).toEqual({ deleted: ["Image/100_2.png"], failed: [] });
     } finally {
-      if (prevRecycle === undefined) delete process.env.GATHER_TEST_RECYCLE_DIR;
-      else process.env.GATHER_TEST_RECYCLE_DIR = prevRecycle;
+      if (previous === undefined) delete process.env.GATHER_TEST_RECYCLE_DIR;
+      else process.env.GATHER_TEST_RECYCLE_DIR = previous;
     }
+    await rm(join(box.media, "acct_del", "Image", "100_3.png"));
 
-    // 3. Remove third file outside the app (e.g. freed local space / new PC).
-    await rm(join(mediaRoot, "acct_del", "Image", "100_3.png"));
-
-    // Deleted files stay gone; externally removed file still appears as Drive-only.
-    const itemsBeforeSync = await listAccountMedia("acct_del", false);
-    expect(itemsBeforeSync.map((i) => ({ path: i.path, remote: i.remote }))).toEqual([
-      { path: "Image/100_3.png", remote: true },
-    ]);
-
-    // Survives another Drive sync pass and /api/media refuses the deleted files.
-    await getDriveEngine().syncNow();
-    const itemsAfterSync = await listAccountMedia("acct_del", false);
-    expect(itemsAfterSync.map((i) => ({ path: i.path, remote: i.remote }))).toEqual([
-      { path: "Image/100_3.png", remote: true },
-    ]);
-    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_1.png"))).status).toBe(404);
-    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_2.png"))).status).toBe(404);
-    expect((await mediaGet(new Request("http://127.0.0.1/api/media?account=acct_del&path=Image/100_3.png"))).status).toBe(200);
-    expect(fakeDrive.deleteCount).toBe(0);
+    // Deleted files stay gone; the externally removed file still appears as Drive-only, also after another pass.
+    const shown = async () => (await listAccountMedia("acct_del", false)).map((i) => [i.path, i.remote]);
+    expect(await shown()).toEqual([["Image/100_3.png", true]]);
+    await sync();
+    expect(await shown()).toEqual([["Image/100_3.png", true]]);
+    for (const [n, status] of [[1, 404], [2, 404], [3, 200]]) {
+      expect((await media("acct_del", `Image/100_${n}.png`)).status).toBe(status);
+    }
+    expect(box.drive.deleteCount).toBe(0);
   });
 
   it("renames a synced account without duplicating it, keeps syncing under the new name, and renames the Drive folder without re-uploading", async () => {
-    await mkdir(join(mediaRoot, "acct_old", "Image"), { recursive: true });
-    await writeFile(join(mediaRoot, "acct_old", "archive.sqlite3"), "sqlite");
-    await writeFile(join(mediaRoot, "acct_old", "Image", "100_1.png"), samplePng);
-
-    await signInViaLoopback(fakeDrive);
-    await saveDriveSettings({ enabled: true, accounts: ["acct_old"] });
-    await getDriveEngine().syncNow();
-    expect(fakeDrive.uploadCount).toBe(1);
+    await local("acct_old/archive.sqlite3", "sqlite");
+    await local("acct_old/Image/100_1.png");
+    await connect(box.drive, ["acct_old"]);
+    await sync();
+    expect(box.drive.uploadCount).toBe(1);
 
     await moveAccountFolder("acct_old", "acct_new");
-
-    // Immediately after rename: no duplicate old account, settings and catalog moved to new name.
-    const accountsImmediate = await listAccounts();
-    expect(accountsImmediate.map((a) => a.folder)).toEqual(["acct_new"]);
+    // No duplicate old account at once: settings and catalog moved to the new name.
+    expect(await folders()).toEqual(["acct_new"]);
     expect((await getDriveSettings()).accounts).toEqual(["acct_new"]);
-    expect((await listDriveAccounts()).map((a) => a.account)).toEqual(["acct_new"]);
+    expect(await driveAccounts()).toEqual(["acct_new"]);
 
-    // Syncing applies the remote folder rename without re-uploading or recreating acct_old.
-    await getDriveEngine().syncNow();
-    expect(fakeDrive.uploadCount).toBe(1);
-    expect(fakeDrive.deleteCount).toBe(0);
-    expect((await listAccounts()).map((a) => a.folder)).toEqual(["acct_new"]);
-    expect((await listDriveAccounts()).map((a) => a.account)).toEqual(["acct_new"]);
-
-    // New files under the renamed folder continue syncing to Drive.
-    await writeFile(join(mediaRoot, "acct_new", "Image", "101_1.png"), samplePng);
-    await getDriveEngine().syncNow();
-    expect(fakeDrive.uploadCount).toBe(2);
-    expect((await listDriveAccountFiles("acct_new")).map((f) => f.path).sort()).toEqual([
-      "Image/100_1.png",
-      "Image/101_1.png",
-    ]);
+    // Syncing renames the remote folder without re-uploading or recreating acct_old.
+    await sync();
+    expect([box.drive.uploadCount, box.drive.deleteCount]).toEqual([1, 0]);
+    expect([await folders(), await driveAccounts()]).toEqual([["acct_new"], ["acct_new"]]);
+    await local("acct_new/Image/101_1.png");
+    await sync();
+    expect(box.drive.uploadCount).toBe(2);
+    expect(await drivePaths("acct_new")).toEqual(["Image/100_1.png", "Image/101_1.png"]);
   });
 
   it("skips Drive-only accounts in scheduler, update commands, update check, and offline index", async () => {
-    await signInViaLoopback(fakeDrive);
-
-    const rootFolder = fakeDrive.seedNode({
-      name: "grabberX",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: ["root"],
-      data: Buffer.alloc(0),
-    });
-    const remoteAcctFolder = fakeDrive.seedNode({
-      name: "cloud_only",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [rootFolder.id],
-      data: Buffer.alloc(0),
-    });
-    const imageFolder = fakeDrive.seedNode({
-      name: "Image",
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [remoteAcctFolder.id],
-      data: Buffer.alloc(0),
-    });
-    fakeDrive.seedNode({
-      name: "900_1.png",
-      mimeType: "image/png",
-      parents: [imageFolder.id],
-      data: samplePng,
-      appProperties: { gatherPath: "Image/900_1.png" },
-    });
-
+    await signInViaLoopback(box.drive);
+    box.drive.seed("grabberX/cloud_only/Image/900_1.png", png, { gatherPath: "Image/900_1.png" });
     await saveDriveSettings({ enabled: true, accounts: [] });
-    await getDriveEngine().syncNow();
+    await sync();
+    expect(await listAccounts()).toEqual([expect.objectContaining({ folder: "cloud_only", remote: true })]);
 
-    // listAccounts() marks Drive-only accounts with `remote: true`.
-    const accounts = await listAccounts();
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]!.folder).toBe("cloud_only");
-    expect(accounts[0]!.remote).toBe(true);
+    // Single update refuses a Drive-only account; Update all skips it without enqueueing.
+    expect((await updateAccountFolder("cloud_only")).ok).toBe(false);
+    expect(await updateAccountFolders(undefined)).toEqual({ ok: true, data: { started: 0, skipped: [], assumed: [] } });
 
-    // 1. Single update refuses Drive-only account; Update all skips it without enqueueing.
-    const single = await updateAccountFolder("cloud_only");
-    expect(single.ok).toBe(false);
-    const all = await updateAccountFolders(undefined);
-    expect(all).toEqual({ ok: true, data: { started: 0, skipped: [], assumed: [] } });
-
-    // 2. Scheduler enqueues local accounts, never Drive-only accounts.
-    await mkdir(join(mediaRoot, "local_acct", "Image"), { recursive: true });
-    await writeFile(join(mediaRoot, "local_acct", "archive.sqlite3"), "sqlite");
+    // The scheduler enqueues local accounts, never Drive-only ones.
+    await local("local_acct/Image/1.png");
+    await local("local_acct/archive.sqlite3", "sqlite");
     const enqueued: string[] = [];
-    const baseSettings = await getSettings();
-    let passDone!: () => void;
-    const waitPass = new Promise<void>((resolve) => {
-      passDone = resolve;
-    });
+    const passed = deferred();
+    const base = await getSettings();
     const scheduler = new Scheduler({
-      getSettings: async () => ({
-        ...baseSettings,
-        schedule: { enabled: true, frequency: { kind: "daily", time: "09:00" } },
-      }),
+      getSettings: async () => ({ ...base, schedule: { enabled: true, frequency: { kind: "daily", time: "09:00" } } }),
       getState: async () => ({ nextDueAt: new Date(Date.now() - 1000).toISOString(), frequency: "daily:09:00" }),
       saveState: async () => {},
       listAccounts,
@@ -623,37 +375,27 @@ describe("Google Drive sync (experimental)", () => {
       findActive: () => undefined,
       enqueue: async (spec) => {
         enqueued.push(spec.account);
-        return {
-          id: `run-${spec.account}`,
-          spec,
-          steps: [],
-          status: "done",
-          stepIndex: 0,
-          counts: { saved: 0, skipped: 0, failed: 0 },
-        };
+        const counts = { saved: 0, skipped: 0, failed: 0 };
+        return { id: `run-${spec.account}`, spec, steps: [], status: "done", stepIndex: 0, counts };
       },
       waitFor: async () => {
-        passDone();
+        passed.resolve();
         return undefined;
       },
       notify: () => {},
       now: () => new Date(),
     });
     scheduler.start();
-    await waitPass;
+    await passed.promise;
     scheduler.stop();
     expect(enqueued).toEqual(["local_acct"]);
 
-    // 3. UpdateChecker checks local accounts only (never spawns gallery-dl for Drive-only).
-    const checkedArgs: string[][] = [];
+    // The update check never spawns gallery-dl for a Drive-only account.
+    const checked: string[][] = [];
     const checker = new UpdateChecker({
       startProcess: ({ argv }) => {
-        checkedArgs.push(argv);
-        return {
-          pid: 1,
-          stop: async () => {},
-          done: Promise.resolve({ exitCode: 0, stopped: false }),
-        };
+        checked.push(argv);
+        return { pid: 1, stop: async () => {}, done: Promise.resolve({ exitCode: 0, stopped: false }) };
       },
       listAccounts,
       listRuns: async () => [],
@@ -663,11 +405,78 @@ describe("Google Drive sync (experimental)", () => {
     });
     checker.start();
     await checker.idle();
-    expect(checkedArgs.length).toBeGreaterThan(0);
-    expect(checkedArgs.every((argv) => !argv.some((arg) => arg.includes("cloud_only")))).toBe(true);
+    expect(checked.length).toBeGreaterThan(0);
+    expect(checked.flat().filter((arg) => arg.includes("cloud_only"))).toEqual([]);
 
-    // 4. Offline index includes local accounts only, excluding Drive-only accounts.
-    const offlineSnap = await getOfflineIndexSnapshot({ ...DEFAULT_OFFLINE_SETTINGS, enabled: true });
-    expect(offlineSnap.accounts.map((a) => a.folder)).toEqual(["local_acct"]);
+    const offline = await getOfflineIndexSnapshot({ ...DEFAULT_OFFLINE_SETTINGS, enabled: true });
+    expect(offline.accounts.map((a) => a.folder)).toEqual(["local_acct"]);
+  });
+});
+
+describe("Drive sync regressions", () => {
+  async function syncOneFile(): Promise<void> {
+    await local("acct/Image/100_1.jpg", "picture");
+    await connect(box.drive, ["acct"]);
+    await sync();
+  }
+
+  /** Points the app at a token endpoint that holds every request until the test answers it. */
+  async function heldTokens() {
+    const waiting: ServerResponse[] = [];
+    const server = await listen((_req, res) => void waiting.push(res));
+    process.env.GATHER_DRIVE_TOKEN_URL = `http://127.0.0.1:${server.port}/token`;
+    const request = async () => {
+      await until(() => waiting.length);
+      return waiting.shift()!;
+    };
+    return { request, close: server.close };
+  }
+
+  it("answers every caller with the whole catalog while it is still loading", async () => {
+    await syncOneFile();
+    clearDriveSingletons();
+    const [, accounts, files] = await Promise.all([getDriveCatalogVersion(), listDriveAccounts(), listDriveAccountFiles("acct")]);
+    expect([accounts.length, files.length]).toEqual([1, 1]);
+  });
+
+  it("keeps the catalog version through a sync that changes nothing", async () => {
+    await syncOneFile();
+    await sync();
+    const version = await getDriveCatalogVersion();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await sync();
+    expect(await getDriveCatalogVersion()).toBe(version);
+  });
+
+  it("uploads an account again after its folder was removed from Drive", async () => {
+    await syncOneFile();
+    expect(box.drive.uploadCount).toBe(1);
+    box.drive.nodes.clear();
+    await sync();
+    expect(box.drive.uploadCount).toBe(2);
+  });
+
+  it("does not call the sign-in expired when Google fails to refresh it", async () => {
+    await connect(box.drive);
+    box.drive.validToken = "no longer the one on file";
+    const tokens = await heldTokens();
+    const pass = sync();
+    (await tokens.request()).writeHead(500).end();
+    const status = await pass;
+    expect(status).toMatchObject({ state: "error", auth: { expired: false } });
+    expect(status.retryAt).not.toBeNull();
+    await tokens.close();
+  });
+
+  it("stays signed out when a token refresh finishes after signing out", async () => {
+    await signInViaLoopback(box.drive);
+    const tokens = await heldTokens();
+    const refresh = getValidDriveAccessToken(true);
+    const response = await tokens.request();
+    await signOutDrive();
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: "late", expires_in: 3600 }));
+    await refresh;
+    expect((await getDriveAuthPublic()).connected).toBe(false);
+    await tokens.close();
   });
 });

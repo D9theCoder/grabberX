@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { chooseCodec, isFastStartMp4, prepareVideo } from "@/server/offline/videos";
+import { put, fileSandbox } from "@/test/kit";
 
 vi.mock("@/server/offline/ffmpeg", () => ({
   probeVideo: async () => ({ videoCodec: "hevc", pixFmt: "yuv420p", audio: null, width: 640, height: 360, fps: 30, videoKbps: 500, durationSec: 2 }),
@@ -19,21 +19,16 @@ vi.mock("@/server/offline/ffmpeg", () => ({
   },
 }));
 
-let folder: string | null = null;
-
-afterEach(async () => {
-  if (folder) await rm(folder, { recursive: true, force: true });
-});
+const box = fileSandbox();
 
 describe("prepareVideo", () => {
   it("makes the copies folder when no other copy has yet", async () => {
-    folder = await mkdtemp(join(tmpdir(), "gather-video-"));
     const result = await prepareVideo({
       exe: "ffmpeg",
-      sourcePath: join(folder, "clip.mp4"),
+      sourcePath: join(box.root, "clip.mp4"),
       sourceSize: 10,
       fileName: "clip.mp4",
-      outputPath: join(folder, "offline-files", "copy.mp4"),
+      outputPath: join(box.root, "offline-files", "copy.mp4"),
       spec: OFFLINE_QUALITY_SPECS.balanced,
       gpu: null,
       threads: 1,
@@ -43,7 +38,7 @@ describe("prepareVideo", () => {
   });
 });
 
-function box(type: string, bodyBytes: number): Buffer {
+function mp4Box(type: string, bodyBytes: number): Buffer {
   const buf = Buffer.alloc(8 + bodyBytes);
   buf.writeUInt32BE(8 + bodyBytes, 0);
   buf.write(type, 4, 4, "latin1");
@@ -51,21 +46,18 @@ function box(type: string, bodyBytes: number): Buffer {
 }
 
 describe("isFastStartMp4", () => {
-  it("detects moov before mdat vs mdat before moov", async () => {
-    folder = await mkdtemp(join(tmpdir(), "gather-faststart-"));
-    const fast = join(folder, "fast.mp4");
-    const slow = join(folder, "slow.mp4");
-    await writeFile(fast, Buffer.concat([box("ftyp", 12), box("moov", 16), box("mdat", 32)]));
-    await writeFile(slow, Buffer.concat([box("ftyp", 12), box("mdat", 32), box("moov", 16)]));
-    expect(await isFastStartMp4(fast)).toBe(true);
-    expect(await isFastStartMp4(slow)).toBe(false);
+  it.each([
+    ["moov before mdat", ["ftyp", "moov", "mdat"], true],
+    ["mdat before moov", ["ftyp", "mdat", "moov"], false],
+  ])("tells %s", async (name, types, expected) => {
+    const file = await put(box.root, `${name}.mp4`, Buffer.concat(types.map((type) => mp4Box(type, 16))));
+    expect(await isFastStartMp4(file)).toBe(expected);
   });
 });
 
 describe("chooseCodec", () => {
-  const clip = (durationSec: number) => ({ durationSec }) as Parameters<typeof chooseCodec>[0];
-
   it("keeps short videos on the processor unless the graphics card is chosen for all", () => {
+    const clip = (durationSec: number) => ({ durationSec }) as Parameters<typeof chooseCodec>[0];
     expect(chooseCodec(clip(30), "h264_nvenc")).toBe("libx264");
     expect(chooseCodec(clip(300), "h264_nvenc")).toBe("h264_nvenc");
     expect(chooseCodec(clip(30), "h264_nvenc", true)).toBe("h264_nvenc");

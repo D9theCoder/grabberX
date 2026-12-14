@@ -1,24 +1,13 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { expect, test } from "@playwright/test";
-import { solidPng } from "./png";
+import { expect, solidPng, test, accountFor } from "./helpers";
 
 // Headless Chromium hides scrollbars by default, and the bug this guards only exists when the page has one.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] }, reducedMotion: "no-preference" });
 
 const account = "example_viewer_e2e";
-
-test.beforeAll(async () => {
-  const dir = join(process.env.GATHER_MEDIA_ROOT!, account, "Image");
-  await mkdir(dir, { recursive: true });
+accountFor(account, async () => {
   const picture = solidPng(1600, 1200, [90, 120, 90]);
-  for (let index = 0; index < 80; index++) {
-    await writeFile(join(dir, `18000000000000000${String(index).padStart(2, "0")}_1.png`), picture);
-  }
-});
-
-test.afterAll(async () => {
-  await rm(join(process.env.GATHER_MEDIA_ROOT!, account), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  const name = (index: number) => `Image/18000000000000000${String(index).padStart(2, "0")}_1.png`;
+  return Object.fromEntries(Array.from({ length: 80 }, (_, index) => [name(index), picture]));
 });
 
 test("the picture lands where the viewer then shows it", async ({ page }) => {
