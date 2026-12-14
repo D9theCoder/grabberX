@@ -29,6 +29,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 REPORT_SECONDS = 0.5
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 def say(*words):
@@ -287,8 +288,7 @@ def built_apart(args, width, height):
     """
     command = [sys.executable, "-I", os.path.abspath(__file__), "--build", "--model", args.model, "--code", args.code]
     command += ["--models", args.models, "--engines", args.engines, "--size", f"{width}x{height}"]
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-    return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, **flags).returncode == 0
+    return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, **NO_WINDOW).returncode == 0
 
 
 class Ema:
@@ -382,7 +382,9 @@ def write_frames(stream, frames, staging, failed):
         if not failed.is_set():
             try:
                 stream.write(frame if slot is None else staging.arrived(slot))
-            except OSError:
+            except Exception:
+                # Anything that ended this thread would leave the other waiting for ever for a slot.
+                traceback.print_exc()
                 failed.set()
         if slot is not None:
             staging.free.put(slot)
@@ -409,18 +411,28 @@ def process(args, ffmpeg, decode, encode):
     width, height = args.size
     if width % 2 or height % 2:
         raise RuntimeError("frames must have even sides")
-    size = width * height * 3 // 2
     torch.backends.cudnn.benchmark = True
     say("stage Loading the model")
     colour = Colour(args.matrix, width, height, "cuda")
     engine = Rife(args, width, height) if args.engine == "rife" else Ema(args, width, height)
 
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-    decoder = subprocess.Popen([ffmpeg, *decode], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0, **flags)
-    encoder = subprocess.Popen([ffmpeg, *[f"{width}x{height}" if a == "{size}" else a for a in encode]], stdin=subprocess.PIPE, bufsize=0, **flags)
+    decoder = subprocess.Popen([ffmpeg, *decode], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0, **NO_WINDOW)
+    sized = [f"{width}x{height}" if a == "{size}" else a for a in encode]
+    encoder = subprocess.Popen([ffmpeg, *sized], stdin=subprocess.PIPE, bufsize=0, **NO_WINDOW)
+    try:
+        draw(args, colour, engine, decoder.stdout, encoder)
+    finally:
+        # Left running, the encoder would go on writing a cut-short file after the failure was reported.
+        for child in (encoder, decoder):
+            child.kill()
+            child.wait()
+
+
+def draw(args, colour, engine, source, encoder):
+    size = args.size[0] * args.size[1] * 3 // 2
     incoming, outgoing, broken = queue.Queue(6), queue.Queue(12), threading.Event()
     staging = Staging(size, 8)
-    reader = threading.Thread(target=read_frames, args=(decoder.stdout, size, incoming), daemon=True)
+    reader = threading.Thread(target=read_frames, args=(source, size, incoming), daemon=True)
     writer = threading.Thread(target=write_frames, args=(encoder.stdin, outgoing, staging, broken), daemon=True)
     reader.start()
     writer.start()
@@ -474,8 +486,6 @@ def process(args, ffmpeg, decode, encode):
 
     outgoing.put(None)
     writer.join()
-    decoder.kill()
-    decoder.wait()
     if encoder.wait() != 0 or broken.is_set():
         raise RuntimeError("the video couldn't be written")
     say("progress", total, total)
@@ -484,6 +494,14 @@ def process(args, ffmpeg, decode, encode):
 def pair(text):
     first, second = text.replace("x", "/").split("/")
     return int(first), int(second)
+
+
+def engine_parser():
+    parser = argparse.ArgumentParser()
+    for name in ("--model", "--code", "--models", "--engines"):
+        parser.add_argument(name, required=True)
+    parser.add_argument("--size", type=pair, required=True)
+    return parser
 
 
 def main():
@@ -509,11 +527,7 @@ def main():
         )
         return
     if argv[:1] == ["--build"]:
-        parser = argparse.ArgumentParser()
-        for name in ("--model", "--code", "--models", "--engines"):
-            parser.add_argument(name, required=True)
-        parser.add_argument("--size", type=pair, required=True)
-        args = parser.parse_args(argv[1:])
+        args = engine_parser().parse_args(argv[1:])
         say("stage Building the TensorRT engine. This happens once for a video size.")
         # Caught here so the process that asked for this, which carries on without it, isn't told it failed.
         try:
@@ -528,13 +542,8 @@ def main():
     split = argv.index("--")
     ffmpeg, rest = argv[split + 1], argv[split + 2 :]
     encode_at = rest.index("--encode")
-    parser = argparse.ArgumentParser()
+    parser = engine_parser()
     parser.add_argument("--engine", choices=["rife", "ema"], required=True)
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--code", required=True)
-    parser.add_argument("--models", required=True)
-    parser.add_argument("--engines", required=True)
-    parser.add_argument("--size", type=pair, required=True)
     parser.add_argument("--fps", type=pair, required=True)
     parser.add_argument("--out-fps", type=pair, required=True)
     parser.add_argument("--frames", type=int, required=True)

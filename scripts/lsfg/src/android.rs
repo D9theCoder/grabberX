@@ -7,6 +7,7 @@ mod cut;
 mod egl;
 mod phone;
 mod plan;
+mod vulkan;
 
 use std::path::PathBuf;
 

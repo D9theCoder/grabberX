@@ -1,9 +1,13 @@
 // Copies the assets `next build` leaves out of apps/desktop/.next/standalone, so server.js can serve them itself.
 import { execFileSync, spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { existsSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+
+// The shell's own way of starting a server and waiting for it.
+const { findFreePort, waitForHealth } = createRequire(import.meta.url)("../electron/lib.cjs");
 
 const root = process.cwd();
 const app = join(root, "apps", "desktop");
@@ -11,11 +15,7 @@ const standalone = join(app, ".next", "standalone");
 // Next mirrors the workspace in its output: server.js and the app sit here, node_modules stays at the top.
 const served = join(standalone, "apps", "desktop");
 
-async function exists(path) {
-  return stat(path).then(() => true, () => false);
-}
-
-if (!(await exists(join(served, "server.js")))) {
+if (!existsSync(join(served, "server.js"))) {
   console.error(`No ${join(served, "server.js")}. Run \`npm run build\` first.`);
   process.exit(1);
 }
@@ -28,7 +28,7 @@ for (const folder of [".gather", "src", "packages", "docs", "e2e", "scripts", "e
 
 await mkdir(join(served, ".next"), { recursive: true });
 await cp(join(app, ".next", "static"), join(served, ".next", "static"), { recursive: true });
-if (await exists(join(app, "public"))) {
+if (existsSync(join(app, "public"))) {
   await cp(join(app, "public"), join(served, "public"), { recursive: true });
 }
 
@@ -38,7 +38,7 @@ if (process.platform === "win32") {
   const images = join(root, "node_modules", "@img");
   for (const name of (await readdir(images)).filter((entry) => entry.startsWith("sharp-"))) {
     const lib = join(images, name, "lib");
-    if (!(await exists(lib))) continue;
+    if (!existsSync(lib)) continue;
     const target = join(standalone, "node_modules", "@img", name, "lib");
     await mkdir(target, { recursive: true });
     for (const file of (await readdir(lib)).filter((entry) => entry.endsWith(".dll"))) {
@@ -67,12 +67,7 @@ async function recordBootFiles() {
   await writeFile(join(account, "1_1.png"), Buffer.from(pixel, "base64"));
   await writeFile(join(scratch, "home", "settings.json"), JSON.stringify({ mediaRoot: media }));
 
-  const port = await new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port: free } = probe.address();
-      probe.close(() => resolve(free));
-    });
-  });
+  const port = await findFreePort();
   const server = spawn(process.execPath, ["--require", join(root, "scripts", "boot-recorder.cjs"), join("apps", "desktop", "server.js")], {
     cwd: standalone,
     env: {
@@ -88,12 +83,9 @@ async function recordBootFiles() {
     stdio: ["ignore", "ignore", "inherit", "ipc"],
   });
   try {
-    const get = (url) => fetch(`http://127.0.0.1:${port}${url}`).then((response) => response.arrayBuffer());
-    const deadline = Date.now() + 60_000;
-    while (!(await get("/api/health").then(() => true, () => false))) {
-      if (Date.now() > deadline || server.exitCode !== null) throw new Error("The built server did not start.");
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    const base = `http://127.0.0.1:${port}`;
+    await waitForHealth(base, { shouldGiveUp: () => server.exitCode !== null });
+    const get = (url) => fetch(`${base}${url}`).then((response) => response.arrayBuffer());
     const thumb = "/api/media?account=sample&path=Image%2F1_1.png&thumb=480";
     for (const url of ["/", "/library", "/library/sample", "/history", "/settings", thumb]) await get(url);
     const read = await new Promise((resolve, reject) => {

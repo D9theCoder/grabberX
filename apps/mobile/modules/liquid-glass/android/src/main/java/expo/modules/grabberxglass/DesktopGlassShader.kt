@@ -39,8 +39,8 @@ internal object DesktopGlassShader {
       setFloatUniform("uRadial", lens.radialX, lens.radialY)
       setFloatUniform("uCssPx", lens.cssPx)
       setFloatUniform("uSaturation", lens.saturation)
-      setFloatUniform("uColor", Color.red(lens.color) / 255f, Color.green(lens.color) / 255f, Color.blue(lens.color) / 255f)
-      setFloatUniform("uColorEdge", Color.red(lens.colorEdge) / 255f, Color.green(lens.colorEdge) / 255f, Color.blue(lens.colorEdge) / 255f)
+      setRgb("uColor", lens.color)
+      setRgb("uColorEdge", lens.colorEdge)
       setFloatUniform("uFrost", lens.cover)
       setFloatUniform("uTopRefl", lens.topReflection)
       setFloatUniform("uTopBase", lens.topBase)
@@ -72,6 +72,10 @@ internal object DesktopGlassShader {
     // The effect keeps its own copy of the uniforms, so it is made again whenever they change.
     return RenderEffect.createRuntimeShaderEffect(shader, "content")
   }
+
+  // Not setColorUniform: that converts into the layer's colour space, and the PC works on the sRGB values as they are.
+  private fun RuntimeShader.setRgb(name: String, color: Int) =
+    setFloatUniform(name, Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f)
 
   private const val SOURCE = """
 uniform shader content;

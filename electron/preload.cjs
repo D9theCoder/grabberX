@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+/** Calls `listener` with what main.cjs sends on `channel`; returns the unsubscribe. */
+const on = (channel) => (listener) => {
+  const handler = (_event, value) => listener(value);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
+
 // The only things the page may ask the shell for. main.cjs checks the sender's origin again.
 contextBridge.exposeInMainWorld("gatherShell", {
   pickFolder: (defaultPath) => ipcRenderer.invoke("gather:pick-folder", defaultPath),
@@ -9,17 +16,9 @@ contextBridge.exposeInMainWorld("gatherShell", {
   openItem: (filePath) => ipcRenderer.invoke("gather:open-item", filePath),
   setTheme: (theme) => ipcRenderer.invoke("gather:set-theme", theme),
   getScreenRate: () => ipcRenderer.invoke("gather:screen-rate"),
-  onScreenRate: (listener) => {
-    const handler = (_event, rate) => listener(rate);
-    ipcRenderer.on("gather:screen-rate", handler);
-    return () => ipcRenderer.removeListener("gather:screen-rate", handler);
-  },
+  onScreenRate: on("gather:screen-rate"),
   getUpdateState: () => ipcRenderer.invoke("gather:update-state"),
   checkForUpdate: () => ipcRenderer.invoke("gather:check-update"),
   installUpdate: () => ipcRenderer.invoke("gather:install-update"),
-  onUpdateState: (listener) => {
-    const handler = (_event, state) => listener(state);
-    ipcRenderer.on("gather:update-state", handler);
-    return () => ipcRenderer.removeListener("gather:update-state", handler);
-  },
+  onUpdateState: on("gather:update-state"),
 });

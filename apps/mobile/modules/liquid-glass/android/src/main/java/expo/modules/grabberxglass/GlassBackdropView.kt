@@ -7,7 +7,6 @@ import android.os.Build
 import android.view.View
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
-import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -15,7 +14,7 @@ import java.util.WeakHashMap
  * What glass in front of it can see. While it is active and some glass is looking, its children are drawn through one
  * RenderNode that the glass draws again. Otherwise it is a plain view and costs nothing.
  */
-class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+class GlassBackdropView(context: Context, appContext: AppContext) : PlacedView(context, appContext) {
   private val watchers: MutableSet<GlassSurfaceView> = Collections.newSetFromMap(WeakHashMap())
   private var node: RenderNode? = null
 
@@ -65,13 +64,6 @@ class GlassBackdropView(context: Context, appContext: AppContext) : ExpoView(con
   init {
     setWillNotDraw(false)
   }
-
-  // React Native places the children; the LinearLayout underneath must not.
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
-  }
-
-  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)

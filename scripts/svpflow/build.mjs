@@ -1,22 +1,17 @@
 // Builds open-svpflow and grabberX's small driver for it from a pinned commit.
 //   node scripts/svpflow/build.mjs             the PC's build, into build/svpflow/bin
 //   node scripts/svpflow/build.mjs --android   the phone's libraries, into the smooth-motion module
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ANDROID_TARGET, androidEnv, fetchPinned, installJniLibs, root, run, windows } from "../native/build.mjs";
 
 const REPOSITORY = "https://github.com/Z1xus/open-svpflow.git";
 const COMMIT = "badc0debd33fe4034d0557bc736b9e0b7cfaf784";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..", "..");
 const work = join(root, "build", "svpflow");
 const source = join(work, "src");
-const windows = process.platform === "win32";
-
-const run = (command, args, options = {}) => execFileSync(command, args, { stdio: "inherit", ...options });
 
 /** Each edit must still match: a new commit that moved the code has to be looked at, not silently skipped. */
 const PATCHES = [
@@ -58,23 +53,7 @@ const PATCHES = [
 ];
 
 function fetchSource() {
-  if (!existsSync(join(source, ".git"))) {
-    mkdirSync(source, { recursive: true });
-    run("git", ["init", "-q"], { cwd: source });
-    run("git", ["remote", "add", "origin", REPOSITORY], { cwd: source });
-  }
-  const head = () => {
-    try {
-      return execFileSync("git", ["rev-parse", "HEAD"], { cwd: source, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
-    } catch {
-      return "";
-    }
-  };
-  if (head() !== COMMIT) {
-    run("git", ["fetch", "-q", "--depth", "1", "origin", COMMIT], { cwd: source });
-    run("git", ["checkout", "-q", "--force", "FETCH_HEAD"], { cwd: source });
-  }
-  if (head() !== COMMIT) throw new Error("open-svpflow is not at the pinned commit");
+  fetchPinned(source, REPOSITORY, COMMIT);
   run("git", ["checkout", "-q", "--force", "--", "."], { cwd: source });
   for (const { file, edits } of PATCHES) {
     const path = join(source, file);
@@ -108,37 +87,20 @@ function buildDesktop() {
   console.log(`open-svpflow built into ${bin}`);
 }
 
-function androidLinker() {
-  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || (windows ? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk") : join(homedir(), "Android", "Sdk"));
-  const ndks = process.env.ANDROID_NDK_HOME ? [process.env.ANDROID_NDK_HOME] : readdirSync(join(sdk, "ndk")).sort().reverse().map((version) => join(sdk, "ndk", version));
-  const host = windows ? "windows-x86_64" : process.platform === "darwin" ? "darwin-x86_64" : "linux-x86_64";
-  for (const ndk of ndks) {
-    const linker = join(ndk, "toolchains", "llvm", "prebuilt", host, "bin", `aarch64-linux-android29-clang${windows ? ".cmd" : ""}`);
-    if (existsSync(linker)) return linker;
-  }
-  throw new Error("The Android NDK was not found. Set ANDROID_NDK_HOME.");
-}
-
 function buildAndroid() {
-  const target = "aarch64-linux-android";
-  const env = {
-    ...process.env,
-    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: androidLinker(),
-    // Android 15 phones may use 16 KB memory pages.
-    CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384",
-  };
+  const env = androidEnv();
   const libsTarget = join(work, "target-libs");
   const smoothTarget = join(work, "target-smooth");
-  run("rustup", ["target", "add", target], { cwd: source });
-  run("rustup", ["target", "add", target], { cwd: here });
-  run("cargo", ["build", "--release", "--locked", "--target", target, ...PACKAGES], { cwd: source, env: { ...env, CARGO_TARGET_DIR: libsTarget } });
-  run("cargo", ["build", "--release", "--target", target, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
+  run("rustup", ["target", "add", ANDROID_TARGET], { cwd: source });
+  run("rustup", ["target", "add", ANDROID_TARGET], { cwd: here });
+  run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, ...PACKAGES], { cwd: source, env: { ...env, CARGO_TARGET_DIR: libsTarget } });
+  run("cargo", ["build", "--release", "--target", ANDROID_TARGET, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
     env: { ...env, CARGO_TARGET_DIR: smoothTarget },
   });
-  const jni = join(root, "apps", "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
-  mkdirSync(jni, { recursive: true });
-  for (const name of LIBRARIES) copyFileSync(join(libsTarget, target, "release", library(name, "linux")), join(jni, library(name, "linux")));
-  copyFileSync(join(smoothTarget, target, "release", "libgrabberx_smooth.so"), join(jni, "libgrabberx_smooth.so"));
+  const jni = installJniLibs([
+    ...LIBRARIES.map((name) => join(libsTarget, ANDROID_TARGET, "release", library(name, "linux"))),
+    join(smoothTarget, ANDROID_TARGET, "release", "libgrabberx_smooth.so"),
+  ]);
   console.log(`Phone libraries built into ${jni}`);
 }
 

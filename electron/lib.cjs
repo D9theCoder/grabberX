@@ -73,21 +73,24 @@ async function activeRuns(baseUrl) {
 function createLog(dir, maxBytes = 1024 * 1024) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "gather.log");
-  const rotate = () => {
+  const size = () => {
     try {
-      if (fs.statSync(file).size >= maxBytes) fs.renameSync(file, path.join(dir, "gather.1.log"));
+      return fs.statSync(file).size;
     } catch {
-      /* no log yet */
+      return 0; // no log yet
+    }
+  };
+  const rotate = () => {
+    if (size() < maxBytes) return;
+    try {
+      fs.renameSync(file, path.join(dir, "gather.1.log"));
+    } catch {
+      /* held open elsewhere: keep appending */
     }
   };
   rotate();
   // Counted from what the file already holds, so a log carried over from the last start still rotates at the cap.
-  let written = 0;
-  try {
-    written = fs.statSync(file).size;
-  } catch {
-    /* no log yet */
-  }
+  let written = size();
   return {
     file,
     write(text) {

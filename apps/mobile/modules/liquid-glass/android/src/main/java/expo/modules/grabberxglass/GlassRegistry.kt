@@ -32,12 +32,7 @@ internal object GlassRegistry {
     lookedAt = frame
     var now = 1
     for (backdrop in backdrops) {
-      var shown = backdrop.isShown
-      var view: View? = backdrop
-      while (shown && view != null) {
-        shown = view.alpha >= 0.01f
-        view = view.parent as? View
-      }
+      val shown = backdrop.isShown && backdrop.upward().all { it.alpha >= 0.01f }
       backdrop.getLocationInWindow(backdropAt)
       now = 31 * now + backdropAt[0]
       now = 31 * now + backdropAt[1]
@@ -66,11 +61,7 @@ internal object GlassRegistry {
   fun behind(surface: View): GlassBackdropView? {
     if (backdrops.isEmpty()) return null
     chain.clear()
-    var view: View? = surface
-    while (view != null) {
-      chain.add(view)
-      view = view.parent as? View
-    }
+    chain.addAll(surface.upward())
     surface.getLocationInWindow(surfaceAt)
 
     var best: GlassBackdropView? = null
@@ -120,14 +111,7 @@ internal object GlassRegistry {
    * Whether nothing below `shared` fades `view` away. A fade on `shared` or above takes the glass along with it, and
    * glass that first looks while its controls are still fading in must not pass over its own backdrop for good.
    */
-  private fun visible(view: View, shared: View): Boolean {
-    var current: View? = view
-    while (current != null && current !== shared) {
-      if (current.alpha < 0.01f) return false
-      current = current.parent as? View
-    }
-    return true
-  }
+  private fun visible(view: View, shared: View): Boolean = view.upward().takeWhile { it !== shared }.all { it.alpha >= 0.01f }
 
   private fun drawPosition(parent: ViewGroup, child: View): Int {
     val index = parent.indexOfChild(child)

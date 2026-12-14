@@ -2,6 +2,7 @@ package expo.modules.grabberxglass
 
 import android.graphics.Canvas
 import android.graphics.Outline
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -71,21 +72,18 @@ internal class LensLayers {
     drawnPadX = padX
     drawnPadTop = padTop
 
-    if (liquid) {
-      replay(canvas)
-    } else {
-      painter.shadow(canvas, lens, width, height)
-      canvas.drawRenderNode(lensNode)
-      painter.material(canvas, lens, width, height, lens.cover)
-    }
+    if (!liquid) painter.shadow(canvas, lens, width, height)
+    replay(canvas)
   }
 
   fun replay(canvas: Canvas) {
+    val lens = applied ?: return
     if (!lensNode.hasDisplayList()) return
     canvas.save()
     canvas.translate(-drawnPadX.toFloat(), -drawnPadTop.toFloat())
     canvas.drawRenderNode(lensNode)
     canvas.restore()
+    if (shader == null) painter.material(canvas, lens, recordedWidth, recordedHeight, lens.cover)
   }
 
   private fun record(
@@ -136,12 +134,9 @@ internal class LensLayers {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
         lensNode.setRenderEffect(shader.effect(lens, padX + width / 2f, padTop + height / 2f, layerWidth.toFloat(), layerHeight.toFloat()))
       } else {
-        val x = width / 2f + lens.bodyX * lens.unit
-        val y = height / 2f + lens.bodyY * lens.unit
-        val halfX = lens.halfX * lens.unit
-        val halfY = lens.halfY * lens.unit
+        val body = RectF().also { lens.box(width, height, it) }
         val clip = Outline().apply {
-          setRoundRect((x - halfX).toInt(), (y - halfY).toInt(), (x + halfX).toInt(), (y + halfY).toInt(), lens.radius * lens.unit)
+          setRoundRect(body.left.toInt(), body.top.toInt(), body.right.toInt(), body.bottom.toInt(), lens.radius * lens.unit)
         }
         lensNode.setOutline(clip)
         lensNode.clipToOutline = true

@@ -24,7 +24,7 @@ internal class CanvasGlass {
 
   fun shadow(canvas: Canvas, lens: GlassLens, width: Int, height: Int) {
     if (lens.shadow <= 0f) return
-    place(lens, width, height)
+    lens.outline(width, height, box, outline)
     val radius = lens.radius * lens.unit
     shade.color = Color.BLACK
     shade.setShadowLayer(
@@ -42,7 +42,7 @@ internal class CanvasGlass {
 
   /** `cover` is how much of the glass colour is laid over what is already there. */
   fun material(canvas: Canvas, lens: GlassLens, width: Int, height: Int, cover: Float) {
-    place(lens, width, height)
+    lens.box(width, height, box)
     val radius = lens.radius * lens.unit
     val w = box.width()
     val h = box.height()
@@ -99,15 +99,6 @@ internal class CanvasGlass {
       canvas.drawRoundRect(box, radius, radius, stroke)
     }
     canvas.restoreToCount(saved)
-  }
-
-  private fun place(lens: GlassLens, width: Int, height: Int) {
-    val radius = lens.radius * lens.unit
-    val x = width / 2f + lens.bodyX * lens.unit
-    val y = height / 2f + lens.bodyY * lens.unit
-    box.set(x - lens.halfX * lens.unit, y - lens.halfY * lens.unit, x + lens.halfX * lens.unit, y + lens.halfY * lens.unit)
-    outline.rewind()
-    outline.addRoundRect(box, radius, radius, Path.Direction.CW)
   }
 
   private fun inset(by: Float, width: Float, height: Float) {

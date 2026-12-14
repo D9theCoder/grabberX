@@ -2,10 +2,11 @@
 // without the user installing anything. The binary is not committed (about 100 MB).
 // The archive's SHA-256 is the one gyan.dev publishes for this release; a mismatch refuses to ship it.
 // The build is GPL (it contains x264), so its licence text travels with it. Source: https://ffmpeg.org/download.html
-import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { pinned } from "./download.mjs";
 
 const VERSION = "9.1";
 const ASSET = `ffmpeg-${VERSION}-essentials_build.zip`;
@@ -16,20 +17,6 @@ const root = process.cwd();
 const outDir = join(root, "build", "ffmpeg");
 const exePath = join(outDir, "ffmpeg.exe");
 const stampPath = join(outDir, ".archive-sha256");
-
-function sha256(buffer) {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-
-async function exists(path) {
-  return stat(path).then(() => true, () => false);
-}
-
-async function download(url) {
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
-}
 
 // A zip read from memory (stored or deflated entries, no zip64), so no unzip tool has to exist on the build machine.
 function readZipEntries(zip, wanted) {
@@ -67,15 +54,11 @@ function readZipEntries(zip, wanted) {
 }
 
 await mkdir(outDir, { recursive: true });
-const stamped = (await exists(stampPath)) ? (await readFile(stampPath, "utf8")).trim() : "";
-if ((await exists(exePath)) && stamped === ZIP_SHA256) {
+const stamped = existsSync(stampPath) ? (await readFile(stampPath, "utf8")).trim() : "";
+if (existsSync(exePath) && stamped === ZIP_SHA256) {
   console.log("ffmpeg seed already present and verified");
 } else {
-  const local = process.env.GATHER_FFMPEG_SEED;
-  const zip = local ? await readFile(local) : await download(URL);
-  if (sha256(zip) !== ZIP_SHA256) {
-    throw new Error(`${ASSET} does not match the pinned SHA-256. Refusing to ship it.`);
-  }
+  const zip = await pinned(URL, process.env.GATHER_FFMPEG_SEED, ZIP_SHA256, `${ASSET} does not match the pinned SHA-256.`);
   const entries = readZipEntries(zip, ["/bin/ffmpeg.exe", "/LICENSE"]);
   const exe = entries.get("/bin/ffmpeg.exe");
   const licence = entries.get("/LICENSE");

@@ -6,7 +6,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
-import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -15,7 +14,6 @@ import android.view.ViewTreeObserver
 import com.facebook.react.uimanager.events.NativeGestureUtil
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
-import expo.modules.kotlin.views.ExpoView
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -53,7 +51,7 @@ private data class Spot(val left: Float, val width: Float) {
  * another option. It draws nothing of its own but the fading pill: its children are the labels, two hidden copies of
  * them for the lens to look at, and the lens.
  */
-class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(context, appContext), LensContent {
+class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(context, appContext), LensContent {
   val onPick by EventDispatcher<Map<String, Any>>()
 
   private var spots: List<Spot> = emptyList()
@@ -107,9 +105,12 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
    */
   private val movedDp = ViewConfiguration.get(context).scaledTouchSlop / context.resources.displayMetrics.density
 
-  private var ticking = false
-  private var lastFrame = 0L
-  private val frame = Choreographer.FrameCallback { now -> tick(now) }
+  private val clock = FrameClock(this) { dt ->
+    val moving = step(dt)
+    apply()
+    invalidate()
+    moving
+  }
   private val follow = ViewTreeObserver.OnPreDrawListener {
     find()
     apply()
@@ -120,7 +121,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
   private val goOut = Runnable { leave() }
   private val forget = Runnable {
     picked = null
-    wake()
+    clock.wake()
   }
 
   private var contentRevision = 0L
@@ -140,12 +141,6 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
     setWillNotDraw(false)
   }
 
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
-  }
-
-  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
-
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnPreDrawListener(follow)
@@ -153,8 +148,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
 
   override fun onDetachedFromWindow() {
     viewTreeObserver.removeOnPreDrawListener(follow)
-    Choreographer.getInstance().removeFrameCallback(frame)
-    ticking = false
+    clock.stop()
     removeCallbacks(appear)
     removeCallbacks(goOut)
     removeCallbacks(forget)
@@ -164,49 +158,58 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   private fun release() {
+    wire(null, null, null, null)
+  }
+
+  private fun wire(glass: GlassSurfaceView?, behind: GlassBackdropView?, ahead: GlassBackdropView?, around: GlassSurfaceView?) {
+    capsule = around
+    if (glass === lens && behind === back && ahead === front) return
     lens?.let {
       it.content = null
       back?.unwatch(it)
       front?.unwatch(it)
     }
-    lens = null
-    back = null
-    front = null
-    capsule = null
+    lens = glass
+    back = behind
+    front = ahead
+    glass?.let {
+      it.content = this
+      it.alpha = if (lit) 1f else 0f
+      behind?.watch(it)
+      ahead?.watch(it)
+    }
   }
 
   /** The lens and the two hidden label layers among the children, and the glass of a capsule around the track. */
   private fun find() {
     if (lens?.isAttachedToWindow == true && back?.isAttachedToWindow == true && front?.isAttachedToWindow == true) return
-    release()
+    var glass: GlassSurfaceView? = null
+    var behind: GlassBackdropView? = null
+    var ahead: GlassBackdropView? = null
     fun look(group: ViewGroup) {
       for (i in 0 until group.childCount) {
         val child = group.getChildAt(i)
         when {
-          child is GlassSurfaceView -> lens = child
-          child is GlassBackdropView && child.ghost == "back" -> back = child
-          child is GlassBackdropView && child.ghost == "front" -> front = child
+          child is GlassSurfaceView -> glass = child
+          child is GlassBackdropView && child.ghost == "back" -> behind = child
+          child is GlassBackdropView && child.ghost == "front" -> ahead = child
           child is ViewGroup -> look(child)
         }
       }
     }
     look(this)
-    var parent = parent as? ViewGroup
-    var steps = 0
-    while (parent != null && capsule == null && steps++ < 5) {
-      for (i in 0 until parent.childCount) {
-        val child = parent.getChildAt(i)
-        if (child is GlassSurfaceView && child !== lens) capsule = child
-      }
-      parent = parent.parent as? ViewGroup
-    }
+    var around: GlassSurfaceView? = null
     // Only a capsule is painted under the lens; a track with a fill of its own has none.
-    if (fill != null) capsule = null
-    val found = lens ?: return
-    found.content = this
-    found.alpha = if (lit) 1f else 0f
-    back?.watch(found)
-    front?.watch(found)
+    if (fill == null) {
+      for (parent in upward().drop(1).take(5)) {
+        if (around != null || parent !is ViewGroup) break
+        for (i in 0 until parent.childCount) {
+          val child = parent.getChildAt(i)
+          if (child is GlassSurfaceView && child !== glass) around = child
+        }
+      }
+    }
+    wire(glass, behind, ahead, around)
   }
 
   /** Bumps the lens's picture when the things it paints have moved against it. */
@@ -286,7 +289,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
       placed = true
       apply()
     } else {
-      wake()
+      clock.wake()
     }
   }
 
@@ -312,7 +315,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
       return
     }
     start(from)
-    wake()
+    clock.wake()
   }
 
   private fun start(at: Spot) {
@@ -355,14 +358,14 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
     active = true
     dragX = at
     highlightAlpha = 1f
-    wake()
+    clock.wake()
   }
 
   /** The press chose nothing: the glass goes back into the point it grew from and the pill returns. */
   private fun leave() {
     if (!apart || pressed) return
     leaving = true
-    wake()
+    clock.wake()
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -403,7 +406,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
     } else {
       spots.getOrNull(index)?.let { start(it) }
     }
-    wake()
+    clock.wake()
   }
 
   private fun move(event: MotionEvent) {
@@ -432,7 +435,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
       removeCallbacks(appear)
       grow()
     }
-    wake()
+    clock.wake()
   }
 
   private fun up(event: MotionEvent, cancelled: Boolean) {
@@ -459,27 +462,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
       parent?.requestDisallowInterceptTouchEvent(false)
       claimed = false
     }
-    wake()
-  }
-
-  private fun wake() {
-    if (ticking || !isAttachedToWindow) return
-    ticking = true
-    lastFrame = 0L
-    Choreographer.getInstance().postFrameCallback(frame)
-  }
-
-  private fun tick(now: Long) {
-    val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(1f / 1000f, 1f / 30f)
-    lastFrame = now
-    val moving = step(dt)
-    apply()
-    invalidate()
-    if (moving && isAttachedToWindow) {
-      Choreographer.getInstance().postFrameCallback(frame)
-    } else {
-      ticking = false
-    }
+    clock.wake()
   }
 
   private fun step(dt: Float): Boolean {
@@ -552,17 +535,8 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-    if (highlightAlpha > 0.01f && holdsLens(child)) drawHighlight(canvas)
+    if (highlightAlpha > 0.01f && child.holds(lens, this)) drawHighlight(canvas)
     return super.drawChild(canvas, child, drawingTime)
-  }
-
-  private fun holdsLens(child: View): Boolean {
-    var current: View? = lens
-    while (current != null && current !== this) {
-      if (current === child) return true
-      current = current.parent as? View
-    }
-    return false
   }
 
   /** The chosen option's flat pill, with its label in the chosen colour, while the glass is away from it. */

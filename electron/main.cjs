@@ -4,24 +4,19 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIma
 const lib = require("./lib.cjs");
 
 const repoRoot = path.join(__dirname, "..");
+/** What the installer put under `resources`, or where the same thing is in a run from source. */
+const bundled = (packaged, ...source) => (app.isPackaged ? path.join(process.resourcesPath, ...packaged) : path.join(repoRoot, ...source));
 // State and settings live here, never in the install folder, so an update or uninstall cannot touch them.
 const home = process.env.GATHER_HOME || path.join(app.getPath("appData"), "gather");
 app.setPath("userData", path.join(home, "electron"));
 
-const serverDir = app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(repoRoot, "apps", "desktop", ".next", "standalone");
-const seedGalleryDlPath =
-  process.env.GATHER_GALLERY_DL_SEED ||
-  (app.isPackaged
-    ? path.join(process.resourcesPath, "gallery-dl", "gallery-dl.exe")
-    : path.join(repoRoot, "build", "gallery-dl", "gallery-dl.exe"));
+const serverDir = bundled(["server"], "apps", "desktop", ".next", "standalone");
+const seedGalleryDlPath = process.env.GATHER_GALLERY_DL_SEED || bundled(["gallery-dl", "gallery-dl.exe"], "build", "gallery-dl", "gallery-dl.exe");
 const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "gallery-dl.exe");
 // ffmpeg ships inside the installer, so offline video copies and video thumbnails work with nothing else installed.
-const ffmpegPath =
-  process.env.GATHER_FFMPEG ||
-  path.join(app.isPackaged ? process.resourcesPath : path.join(repoRoot, "build"), "ffmpeg", "ffmpeg.exe");
-const smoothPath =
-  process.env.GATHER_SMOOTH || (app.isPackaged ? path.join(process.resourcesPath, "smooth") : path.join(repoRoot, "build", "svpflow", "bin"));
-const lsfgPath = process.env.GATHER_LSFG || (app.isPackaged ? path.join(process.resourcesPath, "lsfg") : path.join(repoRoot, "build", "lsfg", "bin"));
+const ffmpegPath = process.env.GATHER_FFMPEG || bundled(["ffmpeg", "ffmpeg.exe"], "build", "ffmpeg", "ffmpeg.exe");
+const smoothPath = process.env.GATHER_SMOOTH || bundled(["smooth"], "build", "svpflow", "bin");
+const lsfgPath = process.env.GATHER_LSFG || bundled(["lsfg"], "build", "lsfg", "bin");
 const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
@@ -49,10 +44,9 @@ let updater = null;
 let updateState = { state: "idle" };
 /** Set when the tray asked for the check, so its result comes back as a balloon. */
 let trayCheckPending = false;
-let updateNotice = null;
 let updateNoticeVersion = "";
-/** Windows drops a notification whose object is garbage-collected before it is clicked. */
-let scheduledNotice = null;
+/** Windows drops a notification whose object is garbage-collected before it is clicked, so the last of each is kept. */
+const notices = new Map();
 
 function pageHtml(title, body) {
   const background = windowBackground();
@@ -63,19 +57,25 @@ function pageHtml(title, body) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
+/** Another navigation replacing the page rejects the load, which is nothing to report. */
+async function showPage(title, body) {
+  if (win && !win.isDestroyed()) await win.loadURL(pageHtml(title, body)).catch(() => {});
+}
+
 const SPLASH_BAR = `<style>.bar{width:12rem;height:2px;overflow:hidden;background:rgb(128 128 128/.25)}
 .bar::after{content:"";display:block;width:40%;height:100%;background:currentColor;animation:go 1s ease-in-out infinite}
 @keyframes go{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 @media (prefers-reduced-motion:reduce){.bar::after{animation:none}}</style><div class="bar"></div>`;
 
-function readSettings() {
+function readJson(file, fallback) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8"));
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
-    return {};
+    return fallback;
   }
 }
 
+const readSettings = () => readJson(path.join(home, "settings.json"), {});
 const themeFile = () => path.join(app.getPath("userData"), "theme.txt");
 const updateAttemptFile = () => path.join(app.getPath("userData"), "update-attempt.json");
 const startHiddenFile = () => path.join(app.getPath("userData"), "start-hidden");
@@ -91,14 +91,6 @@ function consumeStartHidden() {
   }
 }
 
-function readUpdateAttempt() {
-  try {
-    return JSON.parse(fs.readFileSync(updateAttemptFile(), "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /** The page's last theme, so the window never flashes light before a dark page loads. */
 function windowBackground() {
   let theme = "";
@@ -108,8 +100,10 @@ function windowBackground() {
     /* first run */
   }
   const dark = theme === "dark" || (theme !== "light" && nativeTheme.shouldUseDarkColors);
-  return dark ? "#1c1c1e" : "#ffffff";
+  return backgroundOf(dark);
 }
+
+const backgroundOf = (dark) => (dark ? "#1c1c1e" : "#ffffff");
 
 /** Only a media file inside the library folder, whatever the page asks for. Checks realpath against symlinks. */
 function libraryMediaPath(filePath) {
@@ -119,18 +113,18 @@ function libraryMediaPath(filePath) {
   const rootDir = typeof settings.mediaRoot === "string" ? settings.mediaRoot : process.env.GATHER_MEDIA_ROOT;
   if (!rootDir) return null;
   const target = path.resolve(filePath);
-  const resolvedRoot = path.resolve(rootDir);
-  const inside = path.relative(resolvedRoot, target);
-  if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) return null;
+  const root = path.resolve(rootDir);
+  if (!isInside(root, target)) return null;
   try {
-    const realRoot = fs.realpathSync(resolvedRoot);
-    const realTarget = fs.realpathSync(target);
-    const realInside = path.relative(realRoot, realTarget);
-    if (realInside === "" || realInside.startsWith("..") || path.isAbsolute(realInside)) return null;
+    return isInside(fs.realpathSync(root), fs.realpathSync(target)) ? target : null;
   } catch {
     return null;
   }
-  return target;
+}
+
+function isInside(root, target) {
+  const inside = path.relative(root, target);
+  return inside !== "" && !inside.startsWith("..") && !path.isAbsolute(inside);
 }
 
 function showWindow() {
@@ -139,6 +133,8 @@ function showWindow() {
   win.show();
   win.focus();
 }
+
+const windowShown = () => Boolean(win && !win.isDestroyed() && win.isVisible());
 
 // The screen the window is on, which on a PC with two is not always the main one.
 function windowScreenRate() {
@@ -164,16 +160,23 @@ function watchScreenRate() {
   for (const event of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(event, check);
 }
 
+function notify(kind, body, onClick) {
+  const notice = new Notification({ title: "grabberX", body, icon: iconPath });
+  notice.on("click", () => {
+    showWindow();
+    onClick();
+  });
+  notice.show();
+  notices.set(kind, notice);
+}
+
 /** The scheduled pass that just finished, as the server described it. Clicking opens History. */
 function showScheduledNotice(body) {
   log.line(`automatic updates: ${body}`);
   if (!Notification.isSupported()) return;
-  scheduledNotice = new Notification({ title: "grabberX", body, icon: iconPath });
-  scheduledNotice.on("click", () => {
-    showWindow();
+  notify("scheduled", body, () => {
     if (win && origin) void win.loadURL(`${origin}/history`);
   });
-  scheduledNotice.show();
 }
 
 function handleServerMessage(message) {
@@ -272,10 +275,12 @@ function startServerProcess(port) {
   child.stderr?.on("data", (chunk) => log.write(chunk.toString()));
   child.on("message", handleServerMessage);
   child.on("exit", (code) => {
-    serverExited = true;
     log.line(`server exited with code ${code}`);
-    if (!quitting && win && origin) {
-      win.loadURL(pageHtml("grabberX stopped", `<p>The local server exited unexpectedly (code ${code}).</p><p>Close and reopen grabberX. Details are in <code>${log.file}</code>.</p>`));
+    // A server given up on can exit after the next one has started, which must not count as that one's exit.
+    if (child !== server) return;
+    serverExited = true;
+    if (!quitting && origin) {
+      void showPage("grabberX stopped", `<p>The local server exited unexpectedly (code ${code}).</p><p>Close and reopen grabberX. Details are in <code>${log.file}</code>.</p>`);
     }
   });
   return child;
@@ -424,9 +429,7 @@ async function installUpdate({ automatic = false, hidden = false } = {}) {
     log.line(`could not record the update attempt: ${error.message}`);
   }
   quitting = true;
-  if (win && !win.isDestroyed() && win.isVisible()) {
-    await win.loadURL(pageHtml(`Updating grabberX to ${version}…`, "<p>grabberX restarts by itself in a moment.</p>")).catch(() => {});
-  }
+  if (windowShown()) await showPage(`Updating grabberX to ${version}…`, "<p>grabberX restarts by itself in a moment.</p>");
   await stopServer();
   try {
     updater.quitAndInstall(true, true);
@@ -454,9 +457,7 @@ async function recoverFromInstall(version, error) {
     if (win && !win.isDestroyed()) await win.loadURL(origin);
   } catch (startError) {
     log.line(`could not start again: ${startError.message}`);
-    if (win && !win.isDestroyed()) {
-      await win.loadURL(pageHtml("grabberX could not start", `<p>${startError.message}</p><p>Close and reopen grabberX.</p>`)).catch(() => {});
-    }
+    await showPage("grabberX could not start", `<p>${startError.message}</p><p>Close and reopen grabberX.</p>`);
     return;
   }
   // The attempt file now blocks another silent try for a while, so this asks the user instead.
@@ -467,12 +468,7 @@ async function recoverFromInstall(version, error) {
 function showUpdateNotice(version) {
   if (updateNoticeVersion === version || !Notification.isSupported()) return;
   updateNoticeVersion = version;
-  updateNotice = new Notification({ title: "grabberX", body: `grabberX ${version} is ready. Click to restart and update.`, icon: iconPath });
-  updateNotice.on("click", () => {
-    showWindow();
-    void installUpdate();
-  });
-  updateNotice.show();
+  notify("update", `grabberX ${version} is ready. Click to restart and update.`, () => void installUpdate());
 }
 
 /** Installs a downloaded update when nobody is using grabberX; otherwise asks once with a notification. */
@@ -484,9 +480,9 @@ async function maybeAutoInstall() {
   const decision = lib.autoInstallDecision({
     version,
     sinceBootMs: Date.now() - bootedAt,
-    windowVisible: Boolean(win && !win.isDestroyed() && win.isVisible()),
+    windowVisible: windowShown(),
     activeRuns,
-    lastAttempt: readUpdateAttempt(),
+    lastAttempt: readJson(updateAttemptFile(), null),
     now: Date.now(),
   });
   if (decision === "visible" || decision === "hidden") {
@@ -533,24 +529,25 @@ function setupUpdater() {
 
 function registerIpc() {
   const fromApp = (event) => origin !== null && lib.isOwnOrigin(event.senderFrame?.url ?? "", origin);
+  /** A request from any other page gets `refused` and nothing is done. */
+  const handle = (channel, refused, run) => ipcMain.handle(`gather:${channel}`, (event, arg) => (fromApp(event) ? run(arg) : refused));
+  const handleMediaFile = (channel, run) =>
+    handle(channel, false, (filePath) => {
+      const target = libraryMediaPath(filePath);
+      return target ? run(target) : false;
+    });
 
-  ipcMain.handle("gather:pick-folder", async (event, defaultPath) => {
-    if (!fromApp(event)) return null;
+  handle("pick-folder", null, async (defaultPath) => {
     const result = await dialog.showOpenDialog(win, {
       properties: ["openDirectory", "createDirectory"],
       defaultPath: typeof defaultPath === "string" && defaultPath ? defaultPath : undefined,
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
-
-  ipcMain.handle("gather:open-logs", async (event) => {
-    if (!fromApp(event)) return;
+  handle("open-logs", undefined, async () => {
     await shell.openPath(path.dirname(log.file));
   });
-
-  ipcMain.handle("gather:trash-item", async (event, filePath) => {
-    const target = fromApp(event) ? libraryMediaPath(filePath) : null;
-    if (!target) return false;
+  handleMediaFile("trash-item", async (target) => {
     try {
       await shell.trashItem(target);
       return true;
@@ -559,32 +556,19 @@ function registerIpc() {
       return false;
     }
   });
-
-  ipcMain.handle("gather:show-item", (event, filePath) => {
-    const target = fromApp(event) ? libraryMediaPath(filePath) : null;
-    if (!target) return false;
+  handleMediaFile("show-item", (target) => {
     shell.showItemInFolder(target);
     return true;
   });
-
-  ipcMain.handle("gather:open-item", async (event, filePath) => {
-    const target = fromApp(event) ? libraryMediaPath(filePath) : null;
-    if (!target) return false;
-    // openPath resolves to an error message, empty on success.
-    return (await shell.openPath(target)) === "";
-  });
-
-  ipcMain.handle("gather:screen-rate", (event) => (fromApp(event) ? windowScreenRate() : null));
-
-  ipcMain.handle("gather:update-state", (event) => (fromApp(event) ? updateState : null));
-
-  ipcMain.handle("gather:check-update", (event) => (fromApp(event) ? checkForUpdates() : null));
-
-  ipcMain.handle("gather:install-update", (event) => (fromApp(event) ? installUpdate() : false));
-
-  ipcMain.handle("gather:set-theme", (event, theme) => {
-    if (!fromApp(event) || (theme !== "light" && theme !== "dark")) return;
-    if (win) win.setBackgroundColor(theme === "dark" ? "#1c1c1e" : "#ffffff");
+  // openPath resolves to an error message, empty on success.
+  handleMediaFile("open-item", async (target) => (await shell.openPath(target)) === "");
+  handle("screen-rate", null, windowScreenRate);
+  handle("update-state", null, () => updateState);
+  handle("check-update", null, checkForUpdates);
+  handle("install-update", false, () => installUpdate());
+  handle("set-theme", undefined, (theme) => {
+    if (theme !== "light" && theme !== "dark") return;
+    if (win) win.setBackgroundColor(backgroundOf(theme === "dark"));
     try {
       fs.writeFileSync(themeFile(), theme);
     } catch {
@@ -622,18 +606,22 @@ async function boot() {
   recordCrashes();
   log.line(`grabberX ${app.getVersion()} starting (packaged=${app.isPackaged}, home=${home})`);
 
-  const seeded = lib.seedGalleryDl(seedGalleryDlPath, galleryDlPath);
-  log.line(`gallery-dl seed: ${seeded} (${galleryDlPath})`);
+  try {
+    log.line(`gallery-dl seed: ${lib.seedGalleryDl(seedGalleryDlPath, galleryDlPath)} (${galleryDlPath})`);
+  } catch (error) {
+    // Left to throw, it would leave a process with no window holding the single-instance lock.
+    log.line(`could not copy gallery-dl to ${galleryDlPath}: ${error.message}`);
+  }
 
   registerIpc();
   createWindow();
-  win.loadURL(pageHtml("Starting grabberX…", SPLASH_BAR));
+  void showPage("Starting grabberX…", SPLASH_BAR);
 
   try {
     await startServer();
   } catch (error) {
     log.line(`could not start: ${error.message}`);
-    if (win) await win.loadURL(pageHtml("grabberX could not start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`));
+    await showPage("grabberX could not start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`);
     return;
   }
 

@@ -1,6 +1,8 @@
 package expo.modules.grabberxglass
 
 import android.graphics.Color
+import android.graphics.Path
+import android.graphics.RectF
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -48,11 +50,11 @@ internal data class Neighbor(
   val halfX: Float,
   val halfY: Float,
   val radius: Float,
-  val glowX: Float = 0f,
-  val glowY: Float = 0f,
-  val glowReach: Float = 0f,
-  val glow: Float = 0f,
-  val join: Float = 0f,
+  val glowX: Float,
+  val glowY: Float,
+  val glowReach: Float,
+  val glow: Float,
+  val join: Float,
 )
 
 /** A lens placed inside a wider view, as a tab or segment lens is: px from the view's middle. */
@@ -61,34 +63,34 @@ internal data class GlassShape(val centerX: Float, val centerY: Float, val halfX
 /** What moves on one piece of glass, frame by frame. Positions are in px from the middle of the glass. */
 internal data class GlassMotion(
   /** The white light of a press (LIGHT), 0 to 1 with a little overshoot. */
-  val light: Float = 0f,
-  val touchX: Float = 0f,
-  val touchY: Float = 0f,
+  val light: Float,
+  val touchX: Float,
+  val touchY: Float,
   /** The PRESS spring: a button swelling, or a lens morphing from the resting pill (0) to clear glass (1). May overshoot. */
-  val press: Float = 0f,
+  val press: Float,
   /** The flash of a press (GLOW): where, how far it reaches (px) and how strong. */
-  val glowX: Float = 0f,
-  val glowY: Float = 0f,
-  val glowReach: Float = 0f,
-  val glow: Float = 0f,
+  val glowX: Float,
+  val glowY: Float,
+  val glowReach: Float,
+  val glow: Float,
   /** How much the rim leans towards the touch (CURSOR_LIGHT), and the way to it. */
-  val leanMix: Float = 0f,
-  val leanX: Float = 0f,
-  val leanY: Float = -1f,
+  val leanMix: Float,
+  val leanX: Float,
+  val leanY: Float,
   /** The droplet: its centre from the middle of the glass, radius and neck softness, px. */
-  val dropX: Float = 0f,
-  val dropR: Float = 0f,
-  val dropK: Float = 0f,
+  val dropX: Float,
+  val dropR: Float,
+  val dropK: Float,
   /** How much of `bodyInset` the body has given up to the droplet, 0 to 1. */
-  val bodyPull: Float = 0f,
-  val neighbors: List<Neighbor> = emptyList(),
+  val bodyPull: Float,
+  val neighbors: List<Neighbor>,
   /** The smooth-union softness of a bridge to a neighbour, px (COHESION). */
-  val melt: Float = 0f,
+  val melt: Float,
   /** px the glass has swollen by on each side: the gel wobble of a press (HOVER_GROW). */
-  val growX: Float = 0f,
-  val growY: Float = 0f,
+  val growX: Float,
+  val growY: Float,
   /** Where a lens track has put the lens. Null: the glass fills the view. */
-  val shape: GlassShape? = null,
+  val shape: GlassShape?,
 )
 
 /** The PC's slider optics (controls/glass/physics.ts sliderOptics), in the same 120-unit lens. */
@@ -205,7 +207,21 @@ internal data class GlassLens(
   val nearGlow: List<Float>,
   val nearCount: Int,
   val melt: Float,
-)
+) {
+  /** The glass's box in a `width`×`height` view, px. */
+  fun box(width: Int, height: Int, into: RectF) {
+    val x = width / 2f + bodyX * unit
+    val y = height / 2f + bodyY * unit
+    into.set(x - halfX * unit, y - halfY * unit, x + halfX * unit, y + halfY * unit)
+  }
+
+  /** The glass's shape in a `width`×`height` view, px: `box` gets its bounds, `into` its outline. */
+  fun outline(width: Int, height: Int, box: RectF, into: Path) {
+    box(width, height, box)
+    into.rewind()
+    into.addRoundRect(box, radius * unit, radius * unit, Path.Direction.CW)
+  }
+}
 
 /**
  * Works one piece of glass out, as glass-layer.tsx and glass-lens.tsx do and as `tuneGlass` (packages/shared/src/lib/glass-settings.ts)
@@ -278,7 +294,7 @@ internal fun lensOf(
   val frost = if (lensing) 1f - pressed else 0f
   val clearness = 1f - frost
   val restBevel = if (lensing) restHeightPx / unit * 0.42f else DESIGN_HEIGHT * 0.42f
-  val pressedBevel = lerp(restBevel, 62f, if (lensing) press else pressed)
+  val pressedBevel = lerp(restBevel, 62f, pressed)
   val bevel = max(2f, if (pill) pressedBevel else min(pressedBevel, radius * 1.2f))
 
   val flat = variant.flat
@@ -369,7 +385,7 @@ internal fun lensOf(
     } else if (lensing) {
       lerp(LENS_REST_REFRACT, LENS_REFRACT, pressed) * lerp(0.06f, 1f, clearness) * bend
     } else {
-      lerp(44f, 37f, press) * bend
+      lerp(44f, 37f, pressed) * bend
     },
     magnify = if (flat) 0f else material.magnify / 250f + if (shape != null) 0.12f * pressed else 0f,
     dispersion = if (flat) 0f else (variant.dispersion + fringe) * lensShade,
@@ -428,8 +444,6 @@ internal fun lensOf(
     melt = motion.melt / unit,
   )
 }
-
-private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
   lerp(Color.red(a).toFloat(), Color.red(b).toFloat(), t).toInt(),

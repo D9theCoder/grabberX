@@ -1,0 +1,537 @@
+package expo.modules.grabberxsmooth
+
+import android.content.Context
+import android.opengl.GLES20
+import android.util.Log
+import androidx.media3.common.C
+import androidx.media3.common.GlObjectsProvider
+import androidx.media3.common.GlTextureInfo
+import androidx.media3.common.VideoFrameProcessingException
+import androidx.media3.common.util.GlProgram
+import androidx.media3.common.util.GlUtil
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.GlEffect
+import androidx.media3.effect.GlShaderProgram
+import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+@UnstableApi
+internal class SmoothEffect(
+  private val options: SmoothOptions,
+  private val screenFps: Float,
+  private val gate: SmoothGate,
+) : GlEffect {
+  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+    if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
+      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path)
+    } else {
+      SmoothShaderProgram(options, screenFps, useHdr, gate)
+    }
+}
+
+internal data class Rate(val num: Long, val den: Long) {
+  val fps: Double get() = num.toDouble() / den
+}
+
+/** The source's frame rate, from the gaps between its frames. */
+internal class RateMeter {
+  private val gaps = ArrayDeque<Long>()
+  private var last = C.TIME_UNSET
+
+  fun add(timeUs: Long) {
+    val gap = timeUs - last
+    if (last != C.TIME_UNSET && gap > 0 && gap < 200_000) {
+      gaps.addLast(gap)
+      if (gaps.size > 12) gaps.removeFirst()
+    }
+    last = timeUs
+  }
+
+  fun jumped() {
+    last = C.TIME_UNSET
+  }
+
+  fun reset() {
+    gaps.clear()
+    jumped()
+  }
+
+  fun rate(): Rate? {
+    if (gaps.size < 6) return null
+    val fps = 1_000_000.0 / gaps.sorted()[gaps.size / 2]
+    val common = COMMON.minBy { abs(it.fps - fps) }
+    return if (abs(common.fps - fps) / fps < 0.004) common else Rate((fps * 1000).roundToLong(), 1000)
+  }
+
+  private companion object {
+    val COMMON = listOf(
+      Rate(24000, 1001), Rate(24, 1), Rate(25, 1), Rate(30000, 1001), Rate(30, 1),
+      Rate(48, 1), Rate(50, 1), Rate(60000, 1001), Rate(60, 1),
+    )
+  }
+}
+
+/** An engine being opened on a worker. Abandoned, it closes what it opens instead of handing it over. */
+internal class Opening<O : Any>(val tier: Int, private val close: (O) -> Unit) {
+  lateinit var future: Future<O>
+  private var opened: O? = null
+  private var abandoned = false
+
+  /** On the worker, once it has opened. */
+  @Synchronized
+  fun keep(value: O): O {
+    if (abandoned) {
+      close(value)
+      throw CancellationException("no longer wanted")
+    }
+    opened = value
+    return value
+  }
+
+  /** On the program's thread. Never waits: what is still opening is closed by the worker when it is done. */
+  @Synchronized
+  fun abandon() {
+    abandoned = true
+    future.cancel(false)
+    opened?.let(close)
+    opened = null
+  }
+}
+
+/** A frame on its way out: at `timeUs`, after source frame `source`. */
+internal open class Tick(val source: Long, val timeUs: Long)
+
+internal class Kept(val index: Long, val timeUs: Long, val texture: GlTextureInfo)
+
+/**
+ * What both smoothing programs share: the frames kept, the frames queued to go out on a steady clock, the textures
+ * they are drawn into, and the pacing that notices an engine that can't keep up. A subclass says how a source frame
+ * becomes queued frames ([process]) and how one of those is drawn ([emit]).
+ */
+@UnstableApi
+internal abstract class SmoothingProgram<T : Tick, O : Any>(
+  protected val options: SmoothOptions,
+  protected val screenFps: Float,
+  protected val hdr: Boolean,
+  protected val gate: SmoothGate,
+) : GlShaderProgram {
+  private var inputListener: GlShaderProgram.InputListener = object : GlShaderProgram.InputListener {}
+  private var outputListener: GlShaderProgram.OutputListener = object : GlShaderProgram.OutputListener {}
+  private var errorListener = GlShaderProgram.ErrorListener { }
+  private var errorExecutor = Executor { it.run() }
+
+  private var pool: ExecutorService? = null
+  protected val meter = RateMeter()
+  protected var opening: Opening<O>? = null
+  protected var replacing: Opening<O>? = null
+  protected var broken = false
+  /** True after the load was found too much for the lightest settings. */
+  protected var pausedForLoad = false
+    private set
+
+  private var width = 0
+  private var height = 0
+  /** The size frames are smoothed at: the video's, scaled down to the size limit. */
+  protected var workWidth = 0
+    private set
+  protected var workHeight = 0
+    private set
+  private var copy: GlProgram? = null
+
+  protected val kept = ArrayDeque<Kept>()
+  private val spareTextures = ArrayDeque<GlTextureInfo>()
+  private val free = ArrayDeque<GlTextureInfo>()
+  private val used = ArrayList<GlTextureInfo>()
+  protected val ticks = ArrayDeque<T>()
+
+  /** Only every `stride`th of the frames wanted is made when even the lightest tier is too heavy. */
+  protected var stride = 1
+  private var watched = 0
+  protected var hits = 0
+    private set
+  protected var misses = 0
+    private set
+  private var slowWindows = 0
+  private var warmUntil = 0L
+
+  protected var nextIndex = 0L
+  protected var nextFrame = 0L
+  protected var starting = true
+  private var wanting = false
+  protected var ending = false
+    private set
+  protected var lastEmittedUs = Long.MIN_VALUE
+    private set
+
+  protected val speed = if (options.speed > 0) options.speed else 1.0
+
+  protected abstract val tag: String
+  /** The multiples a smoothed picture's width and height are rounded to. */
+  protected abstract val alignWidth: Int
+  protected abstract val alignHeight: Int
+  protected abstract val threads: Int
+  /** Source frames behind the oldest queued frame that are still drawn from. */
+  protected open val heldSources = 0
+  /** How far past [keptLimit] frames are kept for queued frames before they are taken anyway. */
+  protected abstract val overflow: Int
+
+  /** Queues the frames that go with one more source frame; false while frames go through as they are. */
+  protected abstract fun process(input: GlTextureInfo, timeUs: Long): Boolean
+  /** A queued source frame, shown as it is. */
+  protected abstract fun sourceTick(index: Long, timeUs: Long): T
+  protected abstract fun emit(tick: T)
+  /** The source frame that must have arrived before `tick` goes out; null when it may go now. */
+  protected abstract fun neededSource(tick: T): Long?
+  protected abstract fun hasEngine(): Boolean
+  protected abstract fun closeEngine()
+  protected abstract fun closeOpened(value: O)
+  /** Most source frames kept at once. */
+  protected abstract fun keptLimit(): Int
+  /** Gives back what a queued frame holds. */
+  protected abstract fun discard(tick: T)
+  /** Queues what is still missing when the stream ends. */
+  protected open fun finish() = Unit
+  protected open fun resized() = Unit
+  protected open fun releaseGl() = Unit
+
+  override fun setInputListener(inputListener: GlShaderProgram.InputListener) {
+    this.inputListener = inputListener
+    inputListener.onReadyToAcceptInputFrame()
+  }
+
+  override fun setOutputListener(outputListener: GlShaderProgram.OutputListener) {
+    this.outputListener = outputListener
+  }
+
+  override fun setErrorListener(executor: Executor, errorListener: GlShaderProgram.ErrorListener) {
+    errorExecutor = executor
+    this.errorListener = errorListener
+  }
+
+  override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
+    guard(presentationTimeUs) {
+      configure(inputTexture.width, inputTexture.height)
+      meter.add(presentationTimeUs)
+      if (!process(inputTexture, presentationTimeUs)) {
+        // Behind frames still draining after a switch of engine, so none is dropped or reordered.
+        if (ticks.isEmpty()) emitCopy(inputTexture, presentationTimeUs) else keep(inputTexture, presentationTimeUs, queue = true)
+      }
+    }
+    inputListener.onInputFrameProcessed(inputTexture)
+    wanting = true
+    guard(presentationTimeUs) { pump() }
+  }
+
+  override fun releaseOutputFrame(outputTexture: GlTextureInfo) {
+    val index = used.indexOfFirst { it.texId == outputTexture.texId }
+    if (index < 0) return
+    free.addLast(used.removeAt(index))
+    guard(C.TIME_UNSET) { pump() }
+  }
+
+  override fun signalEndOfCurrentInputStream() {
+    guard(C.TIME_UNSET) {
+      finish()
+      ending = true
+      pump()
+    }
+  }
+
+  override fun flush() {
+    drop()
+    free.addAll(used)
+    used.clear()
+    restart(resetTimestamps = true)
+    pausedForLoad = false
+    wanting = false
+    ending = false
+    inputListener.onFlush()
+    inputListener.onReadyToAcceptInputFrame()
+  }
+
+  override fun release() {
+    try {
+      drop()
+      close()
+      pool?.shutdown()
+      pool = null
+      copy?.delete()
+      for (texture in free + used + spareTextures + kept.map { it.texture }) texture.release()
+      releaseGl()
+    } catch (e: GlUtil.GlException) {
+      throw VideoFrameProcessingException(e)
+    }
+  }
+
+  private inline fun guard(timeUs: Long, block: () -> Unit) {
+    try {
+      block()
+    } catch (e: GlUtil.GlException) {
+      val error = VideoFrameProcessingException.from(e, timeUs)
+      errorExecutor.execute { errorListener.onError(error) }
+    }
+  }
+
+  protected fun workers(): ExecutorService = pool ?: Executors.newFixedThreadPool(threads).also { pool = it }
+
+  protected fun open(tier: Int, make: () -> O): Opening<O> = Opening(tier, ::closeOpened).also { slot ->
+    slot.future = workers().submit<O> { slot.keep(make()) }
+  }
+
+  /** Stops smoothing for now: the frames queued go out as they are and the engine closes. */
+  protected fun stop() {
+    if (!hasEngine() && opening == null && replacing == null) return
+    drainToSourceTicks()
+    close()
+  }
+
+  /** The frame rate asked for from a video at `source`. */
+  protected fun wantedFps(source: Rate): Double {
+    val wanted = if (options.target == 0) source.fps * 2 / speed else minOf(options.target.toDouble(), screenFps.toDouble()) / speed
+    return minOf(options.maxFps, wanted)
+  }
+
+  private fun configure(inputWidth: Int, inputHeight: Int) {
+    if (copy == null) copy = program(COPY_SHADER)
+    if (inputWidth == width && inputHeight == height) return
+    drop()
+    close()
+    meter.reset()
+    pausedForLoad = false
+    for (texture in kept.map { it.texture } + spareTextures) texture.release()
+    kept.clear()
+    spareTextures.clear()
+    width = inputWidth
+    height = inputHeight
+    val short = options.maxShort
+    val scale = if (short <= 0) 1.0 else minOf(1.0, short.toDouble() / minOf(width, height), short * 16.0 / 9 / maxOf(width, height))
+    workWidth = (width * scale / alignWidth).roundToInt() * alignWidth
+    workHeight = (height * scale / alignHeight).roundToInt() * alignHeight
+    resized()
+  }
+
+  /** Draws a source frame into a kept texture, at the working size; `queue` also sends it out as it is. */
+  protected fun keep(input: GlTextureInfo, timeUs: Long, queue: Boolean): Kept {
+    val index = nextIndex++
+    val texture = spareTextures.removeFirstOrNull() ?: texture(workWidth, workHeight)
+    draw(input, texture)
+    val frame = Kept(index, timeUs, texture)
+    kept.addLast(frame)
+    if (queue) ticks.addLast(sourceTick(index, timeUs))
+    val limit = keptLimit()
+    while (kept.size > limit && (ticks.isEmpty() || kept.first().index < ticks.first().source - heldSources)) {
+      spareTextures.addLast(kept.removeFirst().texture)
+    }
+    while (kept.size > limit + overflow) spareTextures.addLast(kept.removeFirst().texture)
+    return frame
+  }
+
+  protected fun source(index: Long): GlTextureInfo? = kept.firstOrNull { it.index == index }?.texture
+
+  private fun due(tick: T): Boolean {
+    if (ending) return true
+    val needed = neededSource(tick) ?: return true
+    return needed <= (kept.lastOrNull()?.index ?: 0)
+  }
+
+  private fun pump() {
+    while (used.size < OUTPUTS) {
+      val tick = ticks.firstOrNull() ?: break
+      // Held back, so it is computed while later frames arrive instead of being waited for.
+      if (!due(tick)) break
+      ticks.removeFirst()
+      emit(tick)
+    }
+    if (ending && ticks.isEmpty()) {
+      ending = false
+      restart(resetTimestamps = true)
+      meter.jumped()
+      outputListener.onCurrentOutputStreamEnded()
+    }
+    if (wanting && !ending && used.size < OUTPUTS && ticks.firstOrNull()?.let { due(it) } != true) {
+      wanting = false
+      inputListener.onReadyToAcceptInputFrame()
+    }
+  }
+
+  /** How many smoothed frames the outputs downstream still hold. */
+  protected val outstanding get() = used.size
+
+  protected fun emitCopy(source: GlTextureInfo, timeUs: Long) {
+    if (timeUs <= lastEmittedUs) return
+    val output = output(source.width, source.height)
+    draw(source, output)
+    send(output, timeUs)
+  }
+
+  protected fun send(texture: GlTextureInfo, timeUs: Long) {
+    used.add(texture)
+    lastEmittedUs = timeUs
+    outputListener.onOutputFrameAvailable(texture, timeUs)
+  }
+
+  protected fun output(width: Int, height: Int): GlTextureInfo {
+    while (free.isNotEmpty()) {
+      val texture = free.removeFirst()
+      if (texture.width == width && texture.height == height) return texture
+      texture.release()
+    }
+    return texture(width, height)
+  }
+
+  protected fun texture(width: Int, height: Int): GlTextureInfo {
+    val id = GlUtil.createTexture(width, height, hdr)
+    return GlTextureInfo(id, GlUtil.createFboForTexture(id), C.INDEX_UNSET, width, height)
+  }
+
+  protected fun program(fragment: String) = GlProgram(VERTEX_SHADER, fragment).apply {
+    setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+  }
+
+  /** Runs `program` over the whole of `target`, after `uniforms` has set it up. */
+  protected fun render(program: GlProgram, target: GlTextureInfo, uniforms: GlProgram.() -> Unit) {
+    GlUtil.focusFramebufferUsingCurrentContext(target.fboId, target.width, target.height)
+    program.use()
+    program.uniforms()
+    program.bindAttributesAndUniforms()
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+  }
+
+  protected fun draw(source: GlTextureInfo, target: GlTextureInfo) {
+    render(copy!!, target) { setSamplerTexIdUniform("uTex", source.texId, 0) }
+    GlUtil.checkGlError()
+  }
+
+  /** A start, a seek or a new engine: nothing before it is a neighbour of what comes next. */
+  protected fun restart(resetTimestamps: Boolean) {
+    meter.jumped()
+    if (ticks.isEmpty()) {
+      for (frame in kept) spareTextures.addLast(frame.texture)
+      kept.clear()
+    }
+    resetPacing()
+    // Engines may cache by frame number, so numbers are never used twice for different pictures.
+    nextIndex += 1000
+    starting = true
+    if (resetTimestamps) lastEmittedUs = Long.MIN_VALUE
+  }
+
+  /** An engine just put in place: judged only once it has had `warmNs` to get going. */
+  protected fun adopt(warmNs: Long) {
+    stride = 1
+    resetPacing()
+    warmUntil = System.nanoTime() + warmNs
+    nextIndex += 1000
+    starting = true
+  }
+
+  /** Forgets the frames being computed. */
+  protected fun drop() {
+    for (tick in ticks) discard(tick)
+    ticks.clear()
+  }
+
+  /** Turns the queued frames into the source frames alone, so a change of engine never drops or reorders one. */
+  protected fun drainToSourceTicks() {
+    drop()
+    for (frame in kept) {
+      if (frame.timeUs > lastEmittedUs) ticks.addLast(sourceTick(frame.index, frame.timeUs))
+    }
+  }
+
+  protected fun enterPassthrough() {
+    drainToSourceTicks()
+    close()
+    pausedForLoad = true
+    resetPacing()
+  }
+
+  protected fun close() {
+    opening?.abandon()
+    opening = null
+    replacing?.abandon()
+    replacing = null
+    closeEngine()
+  }
+
+  protected fun fail(what: String, cause: Exception) {
+    Log.w(tag, "$what; playing the video as it is", cause)
+    broken = true
+    drop()
+    close()
+  }
+
+  /** Whether half as many frames would still be at least twice the video's. `step`: source frames per smoothed one. */
+  protected fun canThin(step: Double): Boolean = step * stride * 2 <= 0.5 + 1e-6
+
+  protected fun resetPacing() {
+    watched = 0
+    hits = 0
+    misses = 0
+    slowWindows = 0
+  }
+
+  protected fun hit() {
+    if (!ending) hits++
+  }
+
+  protected fun miss() {
+    if (!ending) misses++
+  }
+
+  /**
+   * Judges the frames of the last window of source frames, or at once when `stalled`: null while the engine keeps up,
+   * otherwise whether it fell behind badly enough to be remembered. An engine still warming up isn't judged.
+   */
+  protected fun judge(stalled: Boolean): Boolean? {
+    if (System.nanoTime() < warmUntil) {
+      watched = 0
+      hits = 0
+      misses = 0
+      return null
+    }
+    if (++watched < WINDOW && !stalled) return null
+    val total = hits + misses
+    val missRate = if (total == 0) 0.0 else misses.toDouble() / total
+    val slow = stalled || (misses >= 3 && missRate >= 0.12)
+    watched = 0
+    hits = 0
+    misses = 0
+    slowWindows = if (slow) slowWindows + 1 else 0
+    return if (slow) missRate >= 0.25 || slowWindows >= 2 else null
+  }
+
+  protected companion object {
+    const val OUTPUTS = 8
+    /** Source frames per adaptive check window (~0.4 s at 60 fps, ~0.8 s at 30 fps). */
+    const val WINDOW = 24
+    const val STALLED_MISSES = 12
+    /** How long a tier found too slow is remembered: a hot phone or a busy moment is forgotten after a while. */
+    const val CAP_NS = 5 * 60 * 1_000_000_000L
+
+    private const val VERTEX_SHADER = """
+attribute vec4 aFramePosition;
+varying vec2 vTexCoord;
+void main() {
+  gl_Position = aFramePosition;
+  vTexCoord = aFramePosition.xy * 0.5 + 0.5;
+}
+"""
+
+    private const val COPY_SHADER = """
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 vTexCoord;
+void main() {
+  gl_FragColor = texture2D(uTex, vTexCoord);
+}
+"""
+  }
+}

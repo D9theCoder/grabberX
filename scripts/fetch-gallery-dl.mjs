@@ -1,9 +1,10 @@
 // Downloads the pinned standalone gallery-dl.exe that the installer ships as a first-run seed.
 // The exe is not committed (22 MB, replaced often). The app updates its own copy with `gallery-dl --update`,
 // so this pin only decides what a fresh install starts from.
-import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { download, pinned, sha256 } from "./download.mjs";
 
 const BUILD_TAG = "2026.11.11";
 const ASSET = "gallery-dl_windows.exe";
@@ -14,30 +15,11 @@ const root = process.cwd();
 const outDir = join(root, "build", "gallery-dl");
 const exePath = join(outDir, "gallery-dl.exe");
 
-function sha256(buffer) {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-
-async function exists(path) {
-  return stat(path).then(() => true, () => false);
-}
-
-async function download(url) {
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
-}
-
 await mkdir(outDir, { recursive: true });
 
-if (!(await exists(exePath)) || sha256(await readFile(exePath)) !== SHA256) {
-  const local = process.env.GATHER_GALLERY_DL_SEED;
-  const exe = local
-    ? await readFile(local)
-    : await download(`https://github.com/gdl-org/builds/releases/download/${BUILD_TAG}/${ASSET}`);
-  if (sha256(exe) !== SHA256) {
-    throw new Error(`gallery-dl.exe does not match the pinned SHA-256 for ${BUILD_TAG}. Refusing to ship it.`);
-  }
+if (!existsSync(exePath) || sha256(await readFile(exePath)) !== SHA256) {
+  const url = `https://github.com/gdl-org/builds/releases/download/${BUILD_TAG}/${ASSET}`;
+  const exe = await pinned(url, process.env.GATHER_GALLERY_DL_SEED, SHA256, `gallery-dl.exe does not match the pinned SHA-256 for ${BUILD_TAG}.`);
   await writeFile(exePath, exe);
   console.log(`gallery-dl ${BUILD_TAG} saved to build/gallery-dl/gallery-dl.exe`);
 } else {
@@ -45,7 +27,7 @@ if (!(await exists(exePath)) || sha256(await readFile(exePath)) !== SHA256) {
 }
 
 const licensePath = join(outDir, "LICENSE-gallery-dl.txt");
-if (!(await exists(licensePath))) {
+if (!existsSync(licensePath)) {
   await writeFile(licensePath, await download(LICENSE_URL));
 }
 await copyFile(licensePath, join(outDir, "LICENSE.txt"));

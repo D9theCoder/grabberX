@@ -12,13 +12,15 @@ mod cut;
 mod dll;
 mod gpu;
 mod graph;
+#[path = "../../native/pipes.rs"]
+mod pipes;
 mod plan;
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::io::{PipeReader, PipeWriter, Read as _, Write as _};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::io::{Read as _, Write as _};
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -31,8 +33,6 @@ use plan::Quality;
 
 /// Frames being drawn while the processor reads an older one, so neither waits for the other.
 const IN_FLIGHT: usize = 3;
-/// Room for a 1080p frame, so the two ends of a pipe aren't woken for every few kilobytes.
-const PIPE_BYTES: u32 = 4 << 20;
 /// A position this close to a source frame is that frame.
 const SNAP: f64 = 1e-3;
 
@@ -105,9 +105,7 @@ fn parse_args() -> Result<Args> {
             }
         }
     }
-    let mut decode: Vec<OsString> = values.collect();
-    let split = decode.iter().position(|value| value == "--encode").ok_or("--encode is required")?;
-    let encode = decode.split_off(split).split_off(1);
+    let (decode, encode) = pipes::split_encode(values.collect())?;
     let (width, height) = size.ok_or("--size WxH is required")?;
     if !(64..=7680).contains(&width) || !(64..=7680).contains(&height) {
         return Err("the frame size is out of range".into());
@@ -129,31 +127,6 @@ fn parse_args() -> Result<Args> {
         decode,
         encode,
     })
-}
-
-fn pipe() -> std::io::Result<(PipeReader, PipeWriter)> {
-    use std::os::windows::io::{FromRawHandle as _, OwnedHandle, RawHandle};
-
-    unsafe extern "system" {
-        fn CreatePipe(read: *mut RawHandle, write: *mut RawHandle, attributes: *const u8, size: u32) -> i32;
-    }
-    let (mut read, mut write) = (std::ptr::null_mut(), std::ptr::null_mut());
-    // SAFETY: CreatePipe fills both handles when it succeeds, and each is owned once.
-    unsafe {
-        if CreatePipe(&mut read, &mut write, std::ptr::null(), PIPE_BYTES) == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok((OwnedHandle::from_raw_handle(read).into(), OwnedHandle::from_raw_handle(write).into()))
-    }
-}
-
-fn ffmpeg(exe: &Path, args: &[OsString]) -> Command {
-    use std::os::windows::process::CommandExt as _;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut command = Command::new(exe);
-    command.args(args);
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
 }
 
 type Frame = Arc<Vec<u8>>;
@@ -181,16 +154,11 @@ fn run() -> Result<()> {
     let staging = (0..IN_FLIGHT).map(|_| converter.staging(&gpu)).collect::<Result<Vec<_>>>()?;
     let size = Converter::frame_bytes(width, height);
 
-    let failed = |what: &str| {
-        let what = what.to_owned();
-        move |error: std::io::Error| format!("{what}: {error}")
-    };
-    let (mut input, decoded) = pipe().map_err(failed("cannot make a pipe"))?;
-    let mut decoder = ffmpeg(&args.ffmpeg, &args.decode).stdin(Stdio::null()).stdout(decoded).spawn().map_err(failed("cannot start the decoder"))?;
-    let dimensions = OsString::from(format!("{width}x{height}"));
-    let encode: Vec<OsString> = args.encode.iter().map(|value| if value == "{size}" { dimensions.clone() } else { value.clone() }).collect();
-    let (encoded, mut output) = pipe().map_err(failed("cannot make a pipe"))?;
-    let mut encoder = ffmpeg(&args.ffmpeg, &encode).stdin(encoded).spawn().map_err(failed("cannot start the encoder"))?;
+    let (mut input, decoded) = pipes::pipe()?;
+    let decoder = pipes::ffmpeg(&args.ffmpeg, &args.decode).stdin(Stdio::null()).stdout(decoded).spawn().map_err(|error| format!("cannot start the decoder: {error}"))?;
+    let encode = pipes::sized(&args.encode, width, height);
+    let (encoded, mut output) = pipes::pipe()?;
+    let encoder = pipes::ffmpeg(&args.ffmpeg, &encode).stdin(encoded).spawn().map_err(|error| format!("cannot start the encoder: {error}"))?;
     eprintln!("size {width} {height}");
 
     let (read, frames) = mpsc::sync_channel::<Frame>(4);
@@ -315,10 +283,7 @@ fn run() -> Result<()> {
     }
     drop(write);
     writer.join().ok();
-    let status = encoder.wait().map_err(failed("the encoder"))?;
-    decoder.kill().ok();
-    decoder.wait().ok();
-    if status.success() || stop.load(Ordering::Relaxed) { Ok(()) } else { Err(format!("the encoder ended with {status}")) }
+    pipes::finish(encoder, decoder, stop.load(Ordering::Relaxed))
 }
 
 /// `--dll PATH --dump FOLDER` writes the shaders out as `<id>.dxbc`, for the translator that readies them for a phone.

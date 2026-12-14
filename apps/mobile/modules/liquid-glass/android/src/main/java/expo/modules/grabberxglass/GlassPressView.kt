@@ -3,14 +3,12 @@ package expo.modules.grabberxglass
 import android.content.Context
 import android.graphics.Canvas
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import expo.modules.kotlin.AppContext
-import expo.modules.kotlin.views.ExpoView
-import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
@@ -59,8 +57,6 @@ private object Pull {
   const val DRIFT_OUT = 10f
 }
 
-private const val TAU = (2 * PI).toFloat()
-
 private fun rubberBand(offset: Float, limit: Float, resistance: Float) =
   if (limit > 0f) sign(offset) * limit * (1f - 1f / (abs(offset) * resistance / limit + 1f)) else 0f
 
@@ -69,7 +65,7 @@ private fun rubberBand(offset: Float, limit: Float, resistance: Float) =
  * follows a held finger, while its glass wobbles and lights up. It watches the finger on its way to the children, so
  * their own presses work as ever, and lets go when a scroll takes the finger over.
  */
-class GlassPressView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+class GlassPressView(context: Context, appContext: AppContext) : PlacedView(context, appContext) {
   /** Settings → Glass → Stretch: off, the glass only lights up. */
   var stretch = true
   var pull = true
@@ -85,6 +81,8 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
   private var driftY = 0f
   private var bend = 0f
   private var bendFrom = 0f
+  /** The content has been stretched and not yet set straight. */
+  private var bent = false
   /** Seconds left of a tap's minimum swell. */
   private var settle = 0f
 
@@ -101,20 +99,12 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
   private var lastY = 0f
   private val here = IntArray(2)
 
-  private var ticking = false
-  private var lastFrame = 0L
-  private val frame = Choreographer.FrameCallback { now -> tick(now) }
+  private val clock = FrameClock(this, ::step)
 
   init {
     clipChildren = false
     clipToPadding = false
   }
-
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
-  }
-
-  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
 
   /** Under 1, the whole button fades as one picture, as a disabled one does on the PC. */
   var dim = 1f
@@ -182,7 +172,7 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
     driftX = 0f
     driftY = 0f
     surface()?.let { it.drive(event.x - it.left - it.width / 2f, event.y - it.top - it.height / 2f) }
-    wake()
+    clock.wake()
   }
 
   private fun move(event: MotionEvent) {
@@ -190,7 +180,7 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
     nowX = event.rawX
     nowY = event.rawY
     surface()?.let { it.driveTo(event.x - it.left - it.width / 2f, event.y - it.top - it.height / 2f) }
-    wake()
+    clock.wake()
   }
 
   private fun end(cancelled: Boolean) {
@@ -202,24 +192,7 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
       wobbleX.v += PULSE_KICK_X
       wobbleY.v += PULSE_KICK_Y
     }
-    wake()
-  }
-
-  private fun wake() {
-    if (ticking || !isAttachedToWindow) return
-    ticking = true
-    lastFrame = 0L
-    Choreographer.getInstance().postFrameCallback(frame)
-  }
-
-  private fun tick(now: Long) {
-    val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(1f / 1000f, 1f / 30f)
-    lastFrame = now
-    if (step(dt) && isAttachedToWindow) {
-      Choreographer.getInstance().postFrameCallback(frame)
-    } else {
-      ticking = false
-    }
+    clock.wake()
   }
 
   private fun step(dt: Float): Boolean {
@@ -278,8 +251,8 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
       lastX = x
       lastY = y
     } else {
-      driftX = if (abs(driftX) < 1f) 0f else driftX * kotlin.math.exp(-dt * Pull.DRIFT_OUT)
-      driftY = if (abs(driftY) < 1f) 0f else driftY * kotlin.math.exp(-dt * Pull.DRIFT_OUT)
+      driftX = if (abs(driftX) < 1f) 0f else driftX * exp(-dt * Pull.DRIFT_OUT)
+      driftY = if (abs(driftY) < 1f) 0f else driftY * exp(-dt * Pull.DRIFT_OUT)
     }
     val omega = if (down) TAU / (Pull.FOLLOW + Pull.FOLLOW_PER * size) else TAU / Pull.RELEASE
     val zeta = if (down) 1f else 1f - Pull.RELEASE_BOUNCE
@@ -295,27 +268,20 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
 
   /** While a tap's swell lasts, what is on the glass stretches with it, by half as much. */
   private fun bendContent(surface: GlassSurfaceView?, w: Float, h: Float) {
+    if (bend == 0f && !bent) return
+    bent = bend != 0f
     val by = bend * BEND_AMOUNT * 2f * HOVER_GROW
     val sx = 1f + by * (wobbleX.x - bendFrom) * h / w
     val sy = 1f + by * (wobbleY.x - bendFrom)
     for (i in 0 until childCount) {
       val child = getChildAt(i)
-      if (child === surface || holds(child, surface)) continue
+      if (child.holds(surface, this)) continue
       // About the middle of the button, not of the child.
       child.pivotX = width / 2f - child.left
       child.pivotY = height / 2f - child.top
       child.scaleX = if (bend == 0f) 1f else sx
       child.scaleY = if (bend == 0f) 1f else sy
     }
-  }
-
-  private fun holds(view: View, surface: GlassSurfaceView?): Boolean {
-    var current: View? = surface
-    while (current != null && current !== this) {
-      if (current === view) return true
-      current = current.parent as? View
-    }
-    return false
   }
 
   private fun reset(surface: GlassSurfaceView?) {
@@ -336,8 +302,7 @@ class GlassPressView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   override fun onDetachedFromWindow() {
-    Choreographer.getInstance().removeFrameCallback(frame)
-    ticking = false
+    clock.stop()
     down = false
     settle = 0f
     surface()?.letGo()

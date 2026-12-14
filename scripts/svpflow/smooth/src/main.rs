@@ -5,11 +5,14 @@
 //! `grabberx-smooth <flags> -- <ffmpeg> <decode arguments> --encode <encode arguments>`, where `{size}` in the encode
 //! arguments becomes the size of the frames drawn.
 
+#[path = "../../../native/pipes.rs"]
+mod pipes;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
-use std::io::{PipeReader, PipeWriter, Read as _, Write as _};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::io::{PipeReader, Read as _, Write as _};
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
@@ -18,45 +21,9 @@ use grabberx_smooth::{Engine, Options, Source, VideoInfo, frame_bytes};
 /// Source frames held behind the newest one. open-svpflow asks in order, but reads a few back.
 const HELD: usize = 48;
 const WORKERS: i64 = 6;
-/// Room for a 1080p frame, so the two ends of a pipe aren't woken for every few kilobytes.
-const PIPE_BYTES: u32 = 4 << 20;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[cfg(windows)]
-fn pipe() -> std::io::Result<(PipeReader, PipeWriter)> {
-    use std::os::windows::io::{FromRawHandle as _, OwnedHandle, RawHandle};
-
-    unsafe extern "system" {
-        fn CreatePipe(read: *mut RawHandle, write: *mut RawHandle, attributes: *const u8, size: u32) -> i32;
-    }
-    let (mut read, mut write) = (std::ptr::null_mut(), std::ptr::null_mut());
-    // SAFETY: CreatePipe fills both handles when it succeeds, and each is owned once.
-    unsafe {
-        if CreatePipe(&mut read, &mut write, std::ptr::null(), PIPE_BYTES) == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok((OwnedHandle::from_raw_handle(read).into(), OwnedHandle::from_raw_handle(write).into()))
-    }
-}
-
-#[cfg(not(windows))]
-fn pipe() -> std::io::Result<(PipeReader, PipeWriter)> {
-    std::io::pipe()
-}
-
-fn ffmpeg(exe: &Path, args: &[OsString]) -> Command {
-    let mut command = Command::new(exe);
-    command.args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
 }
 
 struct Pipe {
@@ -148,9 +115,7 @@ fn parse_args() -> Result<Args, String> {
             }
         }
     }
-    let mut decode: Vec<OsString> = values.collect();
-    let split = decode.iter().position(|value| value == "--encode").ok_or("--encode is required")?;
-    let encode = decode.split_off(split).split_off(1);
+    let (decode, encode) = pipes::split_encode(values.collect())?;
     let (width, height) = size.ok_or("--size WxH is required")?;
     Ok(Args {
         libs: libs.ok_or("--libs is required")?,
@@ -184,12 +149,8 @@ fn open(args: &Args, input: &PipeReader, options: &Options) -> Result<Engine, St
 
 fn run() -> Result<(), String> {
     let args = parse_args()?;
-    let failed = |what: &str| {
-        let what = what.to_owned();
-        move |error: std::io::Error| format!("{what}: {error}")
-    };
-    let (input, decoded) = pipe().map_err(failed("cannot make a pipe"))?;
-    let mut decoder = ffmpeg(&args.ffmpeg, &args.decode).stdin(Stdio::null()).stdout(decoded).spawn().map_err(failed("cannot start the decoder"))?;
+    let (input, decoded) = pipes::pipe()?;
+    let decoder = pipes::ffmpeg(&args.ffmpeg, &args.decode).stdin(Stdio::null()).stdout(decoded).spawn().map_err(|error| format!("cannot start the decoder: {error}"))?;
     let engine = match open(&args, &input, &args.options) {
         Ok(engine) => engine,
         Err(error) => {
@@ -208,10 +169,9 @@ fn run() -> Result<(), String> {
     let size = frame_bytes(out.width as usize, out.height as usize);
 
     // Ambient light makes a wider picture, so the encoder is told the size the frames really have.
-    let dimensions = OsString::from(format!("{}x{}", out.width, out.height));
-    let encode: Vec<OsString> = args.encode.iter().map(|value| if value == "{size}" { dimensions.clone() } else { value.clone() }).collect();
-    let (encoded, mut output) = pipe().map_err(failed("cannot make a pipe"))?;
-    let mut encoder = ffmpeg(&args.ffmpeg, &encode).stdin(encoded).spawn().map_err(failed("cannot start the encoder"))?;
+    let encode = pipes::sized(&args.encode, out.width, out.height);
+    let (encoded, mut output) = pipes::pipe()?;
+    let encoder = pipes::ffmpeg(&args.ffmpeg, &encode).stdin(encoded).spawn().map_err(|error| format!("cannot start the encoder: {error}"))?;
     eprintln!("size {} {}", out.width, out.height);
 
     let engine = Arc::new(engine);
@@ -252,10 +212,7 @@ fn run() -> Result<(), String> {
         }
     }
     drop(output);
-    let status = encoder.wait().map_err(failed("the encoder"))?;
-    decoder.kill().ok();
-    decoder.wait().ok();
-    if status.success() || stop.load(Ordering::Relaxed) { Ok(()) } else { Err(format!("the encoder ended with {status}")) }
+    pipes::finish(encoder, decoder, stop.load(Ordering::Relaxed))
 }
 
 fn main() {
