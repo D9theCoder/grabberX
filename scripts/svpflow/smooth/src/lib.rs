@@ -2,6 +2,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use libloading::Library;
 
@@ -56,6 +57,21 @@ struct Api {
 }
 
 impl Api {
+    /// Loaded once and kept for the life of the process. On Android, Rust's thread-locals in open-svpflow are pthread
+    /// keys whose destructors live in its code, and any thread that called in (the player's GL thread, a render worker)
+    /// runs them when it exits. Unloading the library when the last engine closed left those threads to jump into
+    /// unmapped code a few seconds later. The library never unloads its own plugins either.
+    fn shared(directory: Option<&Path>) -> Result<&'static Self, String> {
+        static LOADED: Mutex<Option<&'static Api>> = Mutex::new(None);
+        let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(api) = *loaded {
+            return Ok(api);
+        }
+        let api: &'static Self = Box::leak(Box::new(Self::load(directory)?));
+        *loaded = Some(api);
+        Ok(api)
+    }
+
     fn load(directory: Option<&Path>) -> Result<Self, String> {
         let file = libloading::library_filename("open_svpflow");
         let path = directory.map_or_else(|| file.clone().into(), |directory| directory.join(&file));
@@ -106,12 +122,10 @@ pub struct Options {
 }
 
 pub struct Engine {
-    api: Api,
+    api: &'static Api,
     context: *mut c_void,
     source: *mut c_void,
     clip: *mut c_void,
-    /// Kept alive for the read callback.
-    _feed: Box<Feed>,
     info: VideoInfo,
 }
 
@@ -120,7 +134,7 @@ unsafe impl Send for Engine {}
 unsafe impl Sync for Engine {}
 
 unsafe extern "C" fn read(user: *mut c_void, n: i32, planes: *const *mut u8, strides: *const isize) -> i32 {
-    // SAFETY: `user` is the Feed this engine owns, and the library passes three planes with their strides.
+    // SAFETY: `user` is the Feed the source node owns until `release`, and the library passes three planes with their strides.
     let feed = unsafe { &*user.cast::<Feed>() };
     let (planes, strides) = unsafe { (std::slice::from_raw_parts(planes, 3), std::slice::from_raw_parts(strides, 3)) };
     let (width, height) = (feed.width, feed.height);
@@ -140,6 +154,13 @@ unsafe extern "C" fn read(user: *mut c_void, n: i32, planes: *const *mut u8, str
     i32::from(!feed.source.frame(i64::from(n), &mut copy))
 }
 
+/// The source node owns its Feed. open-svpflow's workers hold the node for frames they are still computing, so it can
+/// outlive the engine that made it, and its reads with it; the library calls this once the last of them lets go.
+unsafe extern "C" fn release(user: *mut c_void) {
+    // SAFETY: `user` came from `Box::into_raw` in `Engine::open`, and the library releases a source once.
+    drop(unsafe { Box::from_raw(user.cast::<Feed>()) });
+}
+
 pub fn frame_bytes(width: usize, height: usize) -> usize {
     width * height + 2 * (width / 2) * (height / 2)
 }
@@ -147,21 +168,23 @@ pub fn frame_bytes(width: usize, height: usize) -> usize {
 impl Engine {
     /// `directory` holds the three libraries; `None` lets the system find them by name.
     pub fn open(directory: Option<&Path>, info: VideoInfo, source: Box<dyn Source>, options: &Options) -> Result<Self, String> {
-        let api = Api::load(directory)?;
+        let api = Api::shared(directory)?;
         let text = |value: &str| CString::new(value).map_err(|_| "a parameter holds a zero byte".to_owned());
         let folder = directory.map(|path| text(&path.to_string_lossy())).transpose()?;
         let (super_opt, analyse_opt, smooth_opt) = (text(&options.super_opt)?, text(&options.analyse_opt)?, text(&options.smooth_opt)?);
         let feed = Box::new(Feed { source, width: info.width as usize, height: info.height as usize });
-        // SAFETY: the pointers live through the calls, and `feed` outlives the clips that read from it.
+        // SAFETY: the pointers live through the calls. Once the source node exists it owns the Feed and frees it with
+        // `release`; before that, the Feed is still this function's.
         unsafe {
             let context = (api.create)(folder.as_ref().map_or(std::ptr::null(), |folder| folder.as_ptr()));
             if context.is_null() {
                 return Err(api.message());
             }
-            let user = std::ptr::from_ref::<Feed>(&feed).cast_mut().cast();
-            let input = (api.source)(context, &info, read, None, user);
+            let user = Box::into_raw(feed).cast();
+            let input = (api.source)(context, &info, read, Some(release), user);
             if input.is_null() {
                 let message = api.message();
+                drop(Box::from_raw(user.cast::<Feed>()));
                 (api.destroy)(context);
                 return Err(message);
             }
@@ -181,7 +204,7 @@ impl Engine {
             }
             let mut out = info;
             (api.info)(clip, &mut out);
-            Ok(Self { api, context, source: input, clip, _feed: feed, info: out })
+            Ok(Self { api, context, source: input, clip, info: out })
         }
     }
 
@@ -227,7 +250,8 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        // SAFETY: each handle was made by `open` and is freed once, clips before the context.
+        // SAFETY: each handle was made by `open` and is freed once, clips before the context. Frames still being worked
+        // on keep their nodes, and the source's Feed, until they finish.
         unsafe {
             (self.api.free)(self.clip);
             (self.api.free)(self.source);
