@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { isLiveEngine } from "@/lib/interpolation";
+import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { findCopy, getCacheSettings } from "@/server/smooth/cache";
 import { jobItem } from "@/server/smooth/jobs";

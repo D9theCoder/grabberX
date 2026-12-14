@@ -1,6 +1,6 @@
 import type { LogLine } from "@/components/ui/log-view";
 import { maskSecrets } from "@/lib/mask";
-import type { Counts, Run, RunProgress, RunStatus, StreamEvent } from "@/lib/spec";
+import type { Counts, Run, RunProgress, RunStatus, StreamEvent } from "@grabberx/shared/lib/spec";
 
 export const MAX_LINES = 500;
 

@@ -1,8 +1,8 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { interpolationSettingsSchema } from "@/lib/interpolation";
-import type { InterpolationSettings } from "@/lib/interpolation";
+import { interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
+import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { gatherHome, writeAtomic } from "@/server/store";
 
 const settingsFile = () => join(gatherHome(), "interpolation.json");

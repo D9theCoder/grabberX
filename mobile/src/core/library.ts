@@ -1,11 +1,11 @@
-import { accountSections, favoriteSections, fileIdOf, viewerFiles } from "@/components/gallery/sections";
-import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
-import { postKeyOf } from "@/lib/gallery";
-import type { GalleryFilter, GalleryItem, GallerySort } from "@/lib/gallery";
-import { offlineRelPath } from "@/lib/offline";
-import type { OfflineIndexFile } from "@/lib/offline";
-import { compareNames, postInfoOf } from "@/lib/post-info";
-import type { SiteId } from "@/lib/spec";
+import { accountSections, favoriteSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
+import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
+import { postKeyOf } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GalleryItem, GallerySort } from "@grabberx/shared/lib/gallery";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import type { Listing } from "./listing";
 
 export interface AlbumCard {

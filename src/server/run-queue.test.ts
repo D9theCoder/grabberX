@@ -2,16 +2,16 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JobSpec, Run, RunEvent, RunStatus, Settings } from "@/lib/spec";
+import type { JobSpec, Run, RunEvent, RunStatus, Settings } from "@grabberx/shared/lib/spec";
 import type { StartProcess } from "@/server/runner";
 import type { RunQueue as RunQueueClass } from "@/server/run-queue";
 
-vi.mock("@/lib/sites", () => ({
+vi.mock("@grabberx/shared/lib/sites", () => ({
   validateAccount: (_site: string, input: string) => ({ ok: true, account: input }),
   folderNameFor: (spec: { account: string; folder?: string }) => spec.folder ?? spec.account,
 }));
 
-vi.mock("@/lib/command", () => {
+vi.mock("@grabberx/shared/lib/command", () => {
   const workersFor = (spec: JobSpec, label: string) =>
     spec.advanced.parallel
       ? Array.from({ length: spec.advanced.parallel }, (_, index) => [label, spec.account, `w${index + 1}`])

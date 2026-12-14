@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePanGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { HOLD_MS, HOLD_TOLERANCE, MOUSE_DRAG_THRESHOLD } from "@/components/gallery/use-hold-select";
+import { HOLD_MS, HOLD_TOLERANCE, MOUSE_DRAG_THRESHOLD } from "@grabberx/shared/gallery/hold-select";
 
 // The tile starts shrinking late, so a press that turns straight into a scroll never flinches.
 const FEEDBACK_DELAY_MS = 100;

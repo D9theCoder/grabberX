@@ -2,8 +2,8 @@
  * Where everything in a photo grid is, at any number of columns: what a pinch moves between, and where the list has
  * to be scrolled afterwards. No views, so it can be tested without a phone.
  */
-import type { GridSection, GridTile } from "@/components/gallery/sections";
-import { clamp, rubberBand } from "@/lib/motion-core";
+import type { GridSection, GridTile } from "@grabberx/shared/gallery/sections";
+import { clamp, rubberBand } from "@grabberx/shared/lib/motion-core";
 import { gridRows } from "./library";
 import type { GridRow } from "./library";
 import { rowTops, tileAt } from "./selection";

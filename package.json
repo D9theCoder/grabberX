@@ -3,7 +3,8 @@
   "version": "1.1.10",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "mobile"
   ],
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3210",
@@ -59,6 +60,8 @@
     "tar": "^8.1.8",
     "temp": {
       "rimraf": "^6.1.5"
-    }
+    },
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0"
   }
 }

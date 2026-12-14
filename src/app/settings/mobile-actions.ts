@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { offlineSettingsPatchSchema } from "@/lib/offline";
-import type { OfflineEngineStatus, OfflineSettings } from "@/lib/offline";
-import type { ActionResult } from "@/lib/spec";
+import { offlineSettingsPatchSchema } from "@grabberx/shared/lib/offline";
+import type { OfflineEngineStatus, OfflineSettings } from "@grabberx/shared/lib/offline";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 import {
   DEVICE_PERMISSIONS,
   renameDevice,

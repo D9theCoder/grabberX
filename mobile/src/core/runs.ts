@@ -1,12 +1,12 @@
 /** What History, the run screen and the Download screen say about runs, and what they let the phone do. */
-import { formatBytes, formatCount, formatElapsed, formatRelative } from "@/lib/format";
-import { dayGroupOf } from "@/lib/history-groups";
-import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
-import type { PhoneAccess, PhonePermission } from "@/lib/mobile-actions";
-import type { MobileRunSummary } from "@/lib/mobile-downloads";
-import { formatEta, formatSpeed, progressFraction } from "@/lib/progress";
-import { isActiveStatus } from "@/lib/run-copy";
-import type { RunStatus } from "@/lib/spec";
+import { formatBytes, formatCount, formatElapsed, formatRelative } from "@grabberx/shared/lib/format";
+import { dayGroupOf } from "@grabberx/shared/lib/history-groups";
+import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAccess, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
+import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
+import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 
 export const ACTIVE_POLL_MS = 2000;
 export const IDLE_POLL_MS = 6000;

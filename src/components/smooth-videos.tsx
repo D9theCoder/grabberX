@@ -7,10 +7,10 @@ import { ChevronIcon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Group } from "@/components/ui/group";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@grabberx/shared/lib/format";
 import { mediaUrl } from "@/lib/media-url";
-import { smoothRemoveLabel, smoothStateText } from "@/lib/smooth-cache";
-import type { SmoothItem, SmoothLibrary } from "@/lib/smooth-cache";
+import { smoothRemoveLabel, smoothStateText } from "@grabberx/shared/lib/smooth-cache";
+import type { SmoothItem, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 
 /** The video's poster. While it is processed, colour crosses it as far as the work has got. */
 function Poster({ item }: { item: SmoothItem }) {

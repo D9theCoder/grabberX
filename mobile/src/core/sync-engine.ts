@@ -1,5 +1,5 @@
-import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@/lib/offline";
-import type { OfflineSyncSnapshot } from "@/lib/offline-status";
+import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
+import type { OfflineSyncSnapshot } from "@grabberx/shared/lib/offline-status";
 import { ApiError, copySource, offlineThumbSource } from "./api";
 import type { Session } from "./api";
 import { applyPlan, copyFileName, copyStatus, fileKey, nextDownloads, PART_SUFFIX, presetOf, readCopies, staleNames } from "./offline-plan";

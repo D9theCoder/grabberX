@@ -208,7 +208,7 @@ internal data class GlassLens(
 )
 
 /**
- * Works one piece of glass out, as glass-layer.tsx and glass-lens.tsx do and as `tuneGlass` (src/lib/glass-settings.ts)
+ * Works one piece of glass out, as glass-layer.tsx and glass-lens.tsx do and as `tuneGlass` (packages/shared/src/lib/glass-settings.ts)
  * then changes it. Positions of the motion are px from the middle of the view.
  */
 internal fun lensOf(

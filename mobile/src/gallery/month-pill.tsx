@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { StyleSheet } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
-import { DURATION } from "@/lib/motion-core";
+import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { monthAt } from "../core/selection";
 import { Glass } from "../ui/glass";
 import { useLook } from "../ui/look";

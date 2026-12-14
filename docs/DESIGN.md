@@ -267,7 +267,7 @@ The form is replaced by the run, centered:
 | Cover | The account's newest picture, 104 px, rounded |
 | Headline | "Downloading username", "username is queued", "18 files saved", "username is up to date", "Download failed" |
 | Detail | "You can leave this page. The download carries on.", the queue position, or what went wrong and what to do |
-| Progress | `RunProgress` (src/lib/progress.ts): a thin accent bar and "about N min left" only when the total is known; speed over a 15 s window |
+| Progress | `RunProgress` (packages/shared/src/lib/progress.ts): a thin accent bar and "about N min left" only when the total is known; speed over a 15 s window |
 | Counters | saved, skipped, failed (red when above 0) |
 | Current file | Step "1 of 2: images" and one mono line, truncated in the middle |
 | Rate-limit wait | `Notice` (warning) under the actions: "Rate limited · retrying in 0:42 (2 of 4)" |
@@ -680,7 +680,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **When the PC stops answering.** The phone gives it 3 s, then shows "Can't reach your PC" with **Try again**. The
   library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled.
-- **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `src/lib/shared-link.ts`
+- **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
   and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
   and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A
   profile fills the account. Any other link runs as Other URL. An open viewer closes. A single post of a site other than
@@ -711,9 +711,9 @@ The native app (`mobile/`) has a **Look** choice under Settings → General: **C
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
 phone's version of the desktop choice in §2.1.
 
-In both looks the app moves as the desktop does, with the same springs and durations (`src/lib/motion-core.ts`):
+In both looks the app moves as the desktop does, with the same springs and durations (`packages/shared/src/lib/motion-core.ts`):
 buttons shrink under the finger, an album opens out of its cover and a file out of its tile, sheets follow the drag.
-Icons are the same drawings (`src/lib/icon-paths.ts`).
+Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
   tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Menus, sheets,

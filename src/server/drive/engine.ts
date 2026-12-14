@@ -1,9 +1,9 @@
 import "server-only";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { isDriveSyncableFile } from "@/lib/drive";
-import type { DriveAccountStatus, DriveFileEntry, DriveStatus, DriveSyncState, DriveWorking } from "@/lib/drive";
-import { mediaKindOf } from "@/lib/media-types";
+import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
+import type { DriveAccountStatus, DriveFileEntry, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { cancelDriveSignIn, DriveAuthError, getDriveAuthPublic } from "@/server/drive/auth";
 import { getDriveCacheBytes } from "@/server/drive/cache";
 import {

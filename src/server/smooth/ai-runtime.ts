@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import type { AiStatus } from "@/lib/smooth-cache";
+import type { AiStatus } from "@grabberx/shared/lib/smooth-cache";
 import { envSmooth, envSmoothAi, isPackaged } from "@/server/env";
 import { detectGpuEncoder, killTree } from "@/server/offline/ffmpeg";
 import { gatherHome } from "@/server/store";

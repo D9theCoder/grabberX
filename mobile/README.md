@@ -22,8 +22,8 @@ install the APK from <https://expo.dev/go>.
 Then, in PowerShell:
 
 ```powershell
+npm ci                 # in the repo root: one workspace, so this installs both apps
 cd mobile
-npm ci
 npx expo start
 ```
 
@@ -160,9 +160,9 @@ The launch screen is the app's "g" on the paper colour of each theme (`expo-spla
 keeps it up until the first screen has been laid out and two frames have followed, so Android never shows its own
 unstyled window between the launch screen and the app.
 
-Grouping, sorting, file name parsing, the API types, the icons' drawings (`@/lib/icon-paths`) and the springs and
-durations (`@/lib/motion-core`) are imported from the PC app (`@/lib/...` and `@/components/gallery/...`), not copied.
-`metro.config.js` watches only those two folders.
+Grouping, sorting, file name parsing, the API types, the icons' drawings (`lib/icon-paths`) and the springs and
+durations (`lib/motion-core`) come from `packages/shared`, imported as `@grabberx/shared/...`, the same code the PC app
+runs. `metro.config.js` keeps Expo's defaults, which watch this app, that package and the root `node_modules`.
 
 ## Looks
 

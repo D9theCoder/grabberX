@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
-import { ICON_PATHS } from "@/lib/icon-paths";
-import type { IconName } from "@/lib/icon-paths";
+import { ICON_PATHS } from "@grabberx/shared/lib/icon-paths";
+import type { IconName } from "@grabberx/shared/lib/icon-paths";
 
 type IconProps = SVGProps<SVGSVGElement> & { strokeWidth?: number };
 

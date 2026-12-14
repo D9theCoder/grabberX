@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { PlayIcon } from "@/components/icons";
-import type { AccountCard, GalleryItem } from "@/lib/gallery";
+import type { AccountCard, GalleryItem } from "@grabberx/shared/lib/gallery";
 
 /**
  * Each account's card as its folder scan finishes: undefined while pending, null if it failed. A refresh keeps

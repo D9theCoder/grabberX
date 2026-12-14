@@ -2,10 +2,10 @@
 import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import type { OfflineIndexFile } from "@/lib/offline";
-import { offlineRelPath } from "@/lib/offline";
-import { phoneSmoothSpeed, phoneTarget } from "@/lib/phone-smooth";
-import type { PhoneSmoothAsk } from "@/lib/phone-smooth";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
+import { phoneSmoothSpeed, phoneTarget } from "@grabberx/shared/lib/phone-smooth";
+import type { PhoneSmoothAsk } from "@grabberx/shared/lib/phone-smooth";
 import { screenFps } from "../../modules/smooth-motion";
 import { fetchPhoneSmooth, makePhoneSmooth, smoothFileSource, smoothStreamSource } from "../core/api";
 import type { Session } from "../core/api";

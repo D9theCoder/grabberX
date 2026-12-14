@@ -2,9 +2,9 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "r
 import type { ReactNode } from "react";
 import { Animated as Eased, Easing as EasedCurve, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
-import type { GridTile } from "@/components/gallery/sections";
-import type { OfflineIndexFile } from "@/lib/offline";
-import { formatDuration } from "@/lib/post-info";
+import type { GridTile } from "@grabberx/shared/gallery/sections";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { GAP } from "../core/grid-geometry";
 import { useAway } from "../ui/flight";
 import { CheckIcon, StackIcon, StarIcon } from "../ui/icons";

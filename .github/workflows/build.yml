@@ -69,16 +69,13 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-  # The phone app's typecheck and tests. Only mobile/ is installed, so an import that resolves just because the PC
-  # app's packages are there fails here, and on Linux so does one written in the wrong case. It needs no job first:
-  # the release bump that prepare commits changes versions only.
+  # The phone app's typecheck and tests. Only the mobile workspace's packages are installed, so an import that resolves
+  # just because the PC app's packages are there fails here, and on Linux so does one written in the wrong case. It needs
+  # no job first: the release bump that prepare commits changes versions only.
   mobile-check:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: mobile
     steps:
       - uses: actions/checkout@v4
 
@@ -86,11 +83,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
 
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci -w mobile --no-audit --no-fund
       - run: npm run typecheck
+        working-directory: mobile
       - run: npm test
+        working-directory: mobile
 
   windows:
     needs: prepare
@@ -195,7 +193,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
@@ -211,12 +208,14 @@ jobs:
       - name: Build LSFG for the phone
         run: node scripts/lsfg/build.mjs --android
 
+      - name: Install the phone app's packages
+        run: npm ci -w mobile --no-audit --no-fund
+
       - name: Build the APK
         working-directory: mobile
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
           NODE_ENV=production npx expo prebuild --platform android --clean --no-install
           chmod +x android/gradlew
           NODE_ENV=production ./android/gradlew -p android assembleRelease \

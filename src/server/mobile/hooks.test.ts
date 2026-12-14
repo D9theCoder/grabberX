@@ -11,7 +11,7 @@ import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
 import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite, setDevicePermission } from "@/server/mobile/devices";
 import { peekAccountMarks } from "@/server/gallery-state";
-import { DEFAULT_ADVANCED } from "@/lib/spec";
+import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 
 const runnerMock = vi.hoisted(() => ({
   mode: "lines" as "lines" | "tree",

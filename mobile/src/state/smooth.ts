@@ -1,8 +1,8 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { engineOptions, lsfgQuality } from "@/lib/interpolation";
-import type { InterpolationSettings } from "@/lib/interpolation";
+import { engineOptions, lsfgQuality } from "@grabberx/shared/lib/interpolation";
+import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
 import { lsfgShaders } from "./lsfg";

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DriveAuthPublic } from "@/lib/drive";
+import type { DriveAuthPublic } from "@grabberx/shared/lib/drive";
 import { driveApiBase, driveAuthBase, driveTokenUrl } from "@/server/drive/settings";
 import { gatherHome, writeAtomic } from "@/server/store";
 

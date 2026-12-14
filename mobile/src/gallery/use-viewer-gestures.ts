@@ -9,7 +9,7 @@ import {
 import { useSharedValue, withSpring } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { rubberBand } from "@/lib/motion-core";
+import { rubberBand } from "@grabberx/shared/lib/motion-core";
 import { SPRING } from "../ui/motion";
 import { clampPan, doubleTapTarget, MAX_SCALE, pageAfterSwipe, pinchStep } from "./zoom";
 import type { Fingers } from "./zoom";

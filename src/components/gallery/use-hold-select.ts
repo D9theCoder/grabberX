@@ -1,9 +1,6 @@
 import { useCallback, useRef } from "react";
 import { decidePressMove, HOLD_MS, MOUSE_DRAG_THRESHOLD, startsHoldTimer } from "@grabberx/shared/gallery/hold-select";
 
-export { decidePressMove, HOLD_MS, HOLD_TOLERANCE, MOUSE_DRAG_THRESHOLD, startsHoldTimer } from "@grabberx/shared/gallery/hold-select";
-export type { ClickModifiers, PressMove } from "@grabberx/shared/gallery/hold-select";
-
 // The tile starts shrinking late, so a press that turns straight into a scroll never flinches.
 const FEEDBACK_DELAY_MS = 100;
 const EDGE_SCROLL = 72;

@@ -13,10 +13,10 @@ import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
-import { postInfoOf } from "@/lib/post-info";
+import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { lockPageScroll } from "@/components/gallery/scroll-lock";
-import { resumePointFor } from "@/components/gallery/sections";
-import type { ViewerFile } from "@/components/gallery/sections";
+import { resumePointFor } from "@grabberx/shared/gallery/sections";
+import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
 import { SmoothNotice } from "@/components/gallery/smooth-notice";
 import { useSmoothVideo } from "@/components/gallery/use-smooth-video";
@@ -41,7 +41,7 @@ import {
   useVideoPrefs,
   useVideoSettings,
 } from "@/components/gallery/video-hooks";
-import { DEFAULT_SPEED, SKIP_SECONDS, tapRegion } from "@/components/gallery/video-player";
+import { DEFAULT_SPEED, SKIP_SECONDS, tapRegion } from "@grabberx/shared/gallery/video-player";
 import {
   CloudIcon,
   CopyIcon,
@@ -60,8 +60,8 @@ import type { MenuEntry } from "@/components/context-menu";
 import { Button } from "@/components/ui/button";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
-import { formatBytes } from "@/lib/format";
-import type { ResumePoint } from "@/lib/gallery";
+import { formatBytes } from "@grabberx/shared/lib/format";
+import type { ResumePoint } from "@grabberx/shared/lib/gallery";
 import { animate, DURATION, finishedOf } from "@/lib/motion";
 import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
 

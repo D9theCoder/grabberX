@@ -1,5 +1,5 @@
-import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@/lib/offline";
-import { compareNames } from "@/lib/post-info";
+import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
+import { compareNames } from "@grabberx/shared/lib/post-info";
 
 /** What the PC wants this phone to keep, built up from its first answer and the changes after it. */
 export interface Plan {

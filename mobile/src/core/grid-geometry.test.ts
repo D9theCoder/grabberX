@@ -1,7 +1,7 @@
 // @ts-expect-error The app's TypeScript config has no Node types, and only this test reads a file.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { GridSection } from "@/components/gallery/sections";
+import type { GridSection } from "@grabberx/shared/gallery/sections";
 import {
   between,
   GAP,

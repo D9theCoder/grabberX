@@ -1,8 +1,8 @@
 import { Paths } from "expo-file-system";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { formatBytes, formatCount } from "@/lib/format";
-import { describePhoneSync } from "@/lib/offline-status";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { describePhoneSync } from "@grabberx/shared/lib/offline-status";
 import type { SyncEngine } from "../core/sync-engine";
 import { useLibrary } from "../state/library-context";
 import { confirm } from "../ui/overlays";

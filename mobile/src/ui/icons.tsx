@@ -1,5 +1,5 @@
 import Svg, { Path, Text as SvgText } from "react-native-svg";
-import { ICON_PATHS } from "@/lib/icon-paths";
+import { ICON_PATHS } from "@grabberx/shared/lib/icon-paths";
 
 export interface IconProps {
   color: string;

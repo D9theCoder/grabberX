@@ -49,35 +49,44 @@ Invoke-Step "Building smooth motion" { node "$repo\scripts\svpflow\build.mjs" --
 Invoke-Step "Building LSFG" { node "$repo\scripts\lsfg\build.mjs" --android }
 
 Write-Host "== Copying the app to $work"
-foreach ($dir in "mobile\src", "mobile\assets", "mobile\modules", "src\lib", "src\components\gallery") {
-  robocopy "$repo\$dir" "$work\$dir" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+# A folder left from before the workspace has its own install under mobile\, which would shadow the one at the top.
+if (Test-Path "$work\mobile\package-lock.json") {
+  foreach ($old in "mobile\package-lock.json", "mobile\node_modules", "mobile\android", "src") {
+    if (Test-Path "$work\$old") { Remove-Item "$work\$old" -Recurse -Force }
+  }
+}
+foreach ($dir in "mobile\src", "mobile\assets", "mobile\modules", "packages\shared") {
+  robocopy "$repo\$dir" "$work\$dir" /MIR /XD node_modules /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "Couldn't copy $dir." }
 }
-foreach ($file in "app.json", "app.config.js", "metro.config.js", "package.json", "package-lock.json", "tsconfig.json") {
+foreach ($file in "app.json", "app.config.js", "metro.config.js", "package.json", "tsconfig.json") {
   Copy-Item "$mobile\$file" "$work\mobile\$file" -Force
 }
-# app.config.js reads the version from it.
-Copy-Item "$repo\package.json" "$work\package.json" -Force
+# The workspace's own: the lockfile, and the version app.config.js reads.
+foreach ($file in "package.json", "package-lock.json") {
+  Copy-Item "$repo\$file" "$work\$file" -Force
+}
 
-Push-Location "$work\mobile"
+Push-Location $work
 try {
-  $lockHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$work\mobile\package-lock.json").Hash
-  $lockStamp = "$work\mobile\.lock.sha256"
-  $needInstall = $forceClean -or -not (Test-Path "$work\mobile\node_modules") -or -not (Test-Path $lockStamp) -or ((Get-Content $lockStamp -Raw).Trim() -ne $lockHash)
+  $lockHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$work\package-lock.json").Hash
+  $lockStamp = "$work\.lock.sha256"
+  $needInstall = $forceClean -or -not (Test-Path "$work\node_modules") -or -not (Test-Path $lockStamp) -or ((Get-Content $lockStamp -Raw).Trim() -ne $lockHash)
   if ($needInstall) {
-    Invoke-Step "Installing packages" { npm ci --no-audit --no-fund }
+    Invoke-Step "Installing packages" { npm ci -w mobile --no-audit --no-fund }
     Set-Content -LiteralPath $lockStamp -Value $lockHash -NoNewline
   } else {
     Write-Host "== Packages unchanged (skipping npm ci)"
   }
+  Set-Location mobile
 
   $prebuildInputs = @(
     "$work\mobile\app.json",
     "$work\mobile\app.config.js",
     "$work\mobile\metro.config.js",
     "$work\mobile\package.json",
-    "$work\mobile\package-lock.json",
-    "$work\package.json"
+    "$work\package.json",
+    "$work\package-lock.json"
   )
   if (Test-Path "$work\mobile\assets") {
     $prebuildInputs += (Get-ChildItem "$work\mobile\assets" -Recurse -File | ForEach-Object { $_.FullName })

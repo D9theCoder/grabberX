@@ -6,12 +6,12 @@ import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
-import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@/components/gallery/sections";
-import { formatBytes, formatCount } from "@/lib/format";
-import type { GalleryFilter, GallerySort } from "@/lib/gallery";
-import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
-import type { OfflineIndexFile } from "@/lib/offline";
-import { siteDef } from "@/lib/sites";
+import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@grabberx/shared/gallery/sections";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
+import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
 import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";

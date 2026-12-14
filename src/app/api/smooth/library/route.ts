@@ -1,4 +1,4 @@
-import type { AiStatus, SmoothLibrary } from "@/lib/smooth-cache";
+import type { AiStatus, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import { aiStatus } from "@/server/smooth/ai-runtime";
 import { smoothLibrary } from "@/server/smooth/overview";
 

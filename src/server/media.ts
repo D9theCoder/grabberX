@@ -1,9 +1,9 @@
 import "server-only";
 import { readdir, realpath, stat, unlink } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { mediaKindOf } from "@/lib/media-types";
-import type { FolderListing, MediaFile, MediaFolder } from "@/lib/media-types";
-import { compareNames } from "@/lib/post-info";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { FolderListing, MediaFile, MediaFolder } from "@grabberx/shared/lib/media-types";
+import { compareNames } from "@grabberx/shared/lib/post-info";
 import { isSettled } from "@/server/fs-stamp";
 import { isDeviceName, isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { getSettings } from "@/server/store";

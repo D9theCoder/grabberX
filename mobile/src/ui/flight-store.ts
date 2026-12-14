@@ -3,7 +3,7 @@
  * without a phone.
  */
 import type { ImageRef, ImageSource } from "expo-image";
-import type { Rect } from "@/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import type { SPRING } from "./motion";
 
 export interface FlightSpec {

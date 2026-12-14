@@ -1,6 +1,6 @@
-import { formatBytes, formatCount } from "@/lib/format";
-import { formatEta, formatSpeed, progressFraction } from "@/lib/progress";
-import type { RunProgress } from "@/lib/spec";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
+import type { RunProgress } from "@grabberx/shared/lib/spec";
 
 interface RunProgressProps {
   progress?: RunProgress;

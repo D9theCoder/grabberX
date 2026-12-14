@@ -9,10 +9,10 @@ import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { StackedText } from "@/components/ui/stacked-text";
 import { Switch } from "@/components/ui/switch";
-import { formatBytes } from "@/lib/format";
-import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
-import { describeOfflineStatus } from "@/lib/offline-status";
-import type { OfflineEngineStatus, OfflineQuality, OfflineSettings, OfflineSettingsPatch } from "@/lib/offline";
+import { formatBytes } from "@grabberx/shared/lib/format";
+import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
+import { describeOfflineStatus } from "@grabberx/shared/lib/offline-status";
+import type { OfflineEngineStatus, OfflineQuality, OfflineSettings, OfflineSettingsPatch } from "@grabberx/shared/lib/offline";
 
 const STATUS_POLL_MS = 4000;
 const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";

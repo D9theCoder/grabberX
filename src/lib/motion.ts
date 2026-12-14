@@ -1,8 +1,8 @@
-import { clamp, DURATION } from "./motion-core";
-import type { Rect, SpringSpec } from "./motion-core";
+import { clamp, DURATION } from "@grabberx/shared/lib/motion-core";
+import type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 
-export { clamp, containRect, DURATION, rubberBand, settleDuration, SPRINGS } from "./motion-core";
-export type { Rect, SpringSpec } from "./motion-core";
+export { clamp, containRect, DURATION, rubberBand, settleDuration, SPRINGS } from "@grabberx/shared/lib/motion-core";
+export type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 export interface SpringCurve {

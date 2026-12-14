@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { z } from "zod";
-import type { DriveSealedFile } from "@/lib/drive";
+import type { DriveSealedFile } from "@grabberx/shared/lib/drive";
 import type { DriveRemoteItem, SealedUpload } from "@/server/drive/client";
 import {
   BLOCK_BYTES,

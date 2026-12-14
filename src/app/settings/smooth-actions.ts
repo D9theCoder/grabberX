@@ -1,9 +1,9 @@
 "use server";
 
-import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@/lib/interpolation";
-import type { AlgorithmChoice, InterpolationSettings } from "@/lib/interpolation";
-import type { LsfgStatus, SmoothCacheSettings } from "@/lib/smooth-cache";
-import type { ActionResult } from "@/lib/spec";
+import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
+import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import type { LsfgStatus, SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { aiEngineReady, installAiEngine, removeAiEngine, stopAiInstall } from "@/server/smooth/ai-runtime";
 import { clearCopies, removeCopy, saveCacheSettings } from "@/server/smooth/cache";
 import { cancelAiJobs, cancelJob, enqueue } from "@/server/smooth/jobs";

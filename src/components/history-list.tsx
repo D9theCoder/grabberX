@@ -14,11 +14,11 @@ import { Notice } from "@/components/ui/notice";
 import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/lib/format";
-import { dayGroupOf, runSummary, timeLabel } from "@/lib/history-groups";
-import { isActiveStatus } from "@/lib/run-copy";
-import { folderNameFor } from "@/lib/sites";
-import type { Run } from "@/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { dayGroupOf, runSummary, timeLabel } from "@grabberx/shared/lib/history-groups";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { Run } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 
 /** What a row shows. The steps' command lines stay on the server: History is re-sent while a run goes. */

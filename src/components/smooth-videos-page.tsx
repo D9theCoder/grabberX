@@ -6,8 +6,8 @@ import { BackLink } from "@/components/back-link";
 import { SmoothVideos } from "@/components/smooth-videos";
 import { Notice } from "@/components/ui/notice";
 import { useSmoothLibrary } from "@/components/use-smooth-library";
-import type { SmoothLibrary } from "@/lib/smooth-cache";
-import type { ActionResult } from "@/lib/spec";
+import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 /** Every processed video; Settings lists only the first few. */
 export function SmoothVideosPage({ initial }: { initial: SmoothLibrary }) {

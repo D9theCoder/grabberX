@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { interpolationSettingsSchema } from "@/lib/interpolation";
+import { interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
 import { parseVideoProbe } from "@/server/offline/ffmpeg";
 import { dllStamp, findLosslessDll, lsfgShaderBundle, lsfgToolsDir } from "@/server/smooth/lsfg";
 import { planOf, spanOf, startStream } from "@/server/smooth/stream";

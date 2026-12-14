@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import type { SiteId } from "@/lib/spec";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { DATE_OPTIONS } from "@/lib/form-helpers";
-import { isActiveStatus } from "@/lib/run-copy";
-import { findSharedLink } from "@/lib/shared-link";
-import { SITES, siteDef } from "@/lib/sites";
-import type { AccountHint } from "@/lib/spec";
+import { DATE_OPTIONS } from "@grabberx/shared/lib/form-helpers";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import { findSharedLink } from "@grabberx/shared/lib/shared-link";
+import { SITES, siteDef } from "@grabberx/shared/lib/sites";
+import type { AccountHint } from "@grabberx/shared/lib/spec";
 import {
   accountName,
   adoptDefaults,

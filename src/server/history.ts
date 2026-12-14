@@ -1,5 +1,5 @@
 import "server-only";
-import type { Run } from "@/lib/spec";
+import type { Run } from "@grabberx/shared/lib/spec";
 import { runQueue } from "@/server/run-queue";
 import { getRun, listRuns } from "@/server/store";
 

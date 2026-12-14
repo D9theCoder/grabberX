@@ -5,7 +5,7 @@ import { InputRow, Row } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { Advanced, CookieBrowser } from "@/lib/spec";
+import type { Advanced, CookieBrowser } from "@grabberx/shared/lib/spec";
 
 interface DownloadOptionsProps {
   advanced: Advanced;

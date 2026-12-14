@@ -1,4 +1,4 @@
-import type { OfflineIndexAccount, OfflineIndexFile, OfflineIndexResponse } from "@/lib/offline";
+import type { OfflineIndexAccount, OfflineIndexFile, OfflineIndexResponse } from "@grabberx/shared/lib/offline";
 
 /** The PC's library as the phone last saw it. This is what is kept on the phone. */
 export interface Listing {

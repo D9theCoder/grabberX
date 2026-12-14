@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { saveResumeAction, setFavoriteAction } from "@/app/library/gallery-actions";
-import { fileIdOf, resumePointFor } from "@/components/gallery/sections";
-import { FAVORITE_BATCH } from "@/lib/gallery";
-import type { GalleryMeta, ResumePoint, ThumbSize } from "@/lib/gallery";
+import { fileIdOf, resumePointFor } from "@grabberx/shared/gallery/sections";
+import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
+import type { GalleryMeta, ResumePoint, ThumbSize } from "@grabberx/shared/lib/gallery";
 
 export interface PostRef {
   account: string;

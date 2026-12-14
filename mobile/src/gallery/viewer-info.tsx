@@ -1,8 +1,8 @@
 import { Linking, StyleSheet, View } from "react-native";
-import { MONTH_NAMES } from "@/components/gallery/sections";
-import type { ViewerFile } from "@/components/gallery/sections";
-import { formatBytes } from "@/lib/format";
-import { postInfoOf } from "@/lib/post-info";
+import { MONTH_NAMES } from "@grabberx/shared/gallery/sections";
+import type { ViewerFile } from "@grabberx/shared/gallery/sections";
+import { formatBytes } from "@grabberx/shared/lib/format";
+import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { ExternalIcon } from "../ui/icons";
 import { PressScale } from "../ui/motion";
 import { Text } from "../ui/text";

@@ -1,15 +1,15 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
 import { z } from "zod";
-import type { PhoneDrive } from "@/lib/drive";
-import { FAVORITE_BATCH } from "@/lib/gallery";
-import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@/lib/mobile-actions";
-import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
-import type { MobileDownloadsResponse, MobileRunSummary } from "@/lib/mobile-downloads";
-import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@/lib/offline";
-import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@/lib/offline";
-import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@/lib/phone-smooth";
-import type { SmoothLibrary } from "@/lib/smooth-cache";
-import type { AccountHint, JobSpec, Settings, SiteId } from "@/lib/spec";
+import type { PhoneDrive } from "@grabberx/shared/lib/drive";
+import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
+import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
+import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
+import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@grabberx/shared/lib/offline";
+import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import type { AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
 

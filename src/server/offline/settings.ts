@@ -1,8 +1,8 @@
 import "server-only";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { DEFAULT_OFFLINE_SETTINGS, offlineSettingsPatchSchema, offlineSettingsSchema } from "@/lib/offline";
-import type { OfflineSettings, OfflineSettingsPatch } from "@/lib/offline";
+import { DEFAULT_OFFLINE_SETTINGS, offlineSettingsPatchSchema, offlineSettingsSchema } from "@grabberx/shared/lib/offline";
+import type { OfflineSettings, OfflineSettingsPatch } from "@grabberx/shared/lib/offline";
 import { isReserved, isValidFolderName } from "@/server/paths";
 import { applyOfflineCacheDir } from "@/server/offline/cache";
 import { gatherHome, getSettings, writeAtomic } from "@/server/store";

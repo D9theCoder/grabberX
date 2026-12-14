@@ -1,6 +1,6 @@
 /** Every setting a run can take beyond account, media and dates, one row each. */
-import { siteDef } from "@/lib/sites";
-import type { Advanced, CookieBrowser } from "@/lib/spec";
+import { siteDef } from "@grabberx/shared/lib/sites";
+import type { Advanced, CookieBrowser } from "@grabberx/shared/lib/spec";
 import { changeAdvanced } from "../core/download-form";
 import type { DerivedForm, DownloadForm, RunDefaults } from "../core/download-form";
 import { Row, Disclosure, FieldRow, Segmented, SelectRow, SwitchRow } from "../ui/group";

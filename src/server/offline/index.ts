@@ -2,16 +2,16 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@/lib/media-types";
-import type { MediaFile } from "@/lib/media-types";
-import { compareOfflineNewestFirst, isAccountIncluded, isKindIncluded, offlineFileId } from "@/lib/offline";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { MediaFile } from "@grabberx/shared/lib/media-types";
+import { compareOfflineNewestFirst, isAccountIncluded, isKindIncluded, offlineFileId } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexAccount,
   OfflineIndexFile,
   OfflineIndexResponse,
   OfflineSettings,
-} from "@/lib/offline";
-import { compareNames } from "@/lib/post-info";
+} from "@grabberx/shared/lib/offline";
+import { compareNames } from "@grabberx/shared/lib/post-info";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";

@@ -16,10 +16,10 @@ import {
   SIZE_LIMIT_LABELS,
   SIZE_LIMITS,
   TARGET_LABELS,
-} from "@/lib/interpolation";
-import type { InterpolationSettings, OptionField, OptionValue } from "@/lib/interpolation";
-import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@/lib/phone-smooth";
-import type { PhoneSpeedLimit } from "@/lib/phone-smooth";
+} from "@grabberx/shared/lib/interpolation";
+import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
+import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
+import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";

@@ -88,7 +88,7 @@ Differences from the plan below:
 - **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
   builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
   push to `main` or a `v*` tag, creates a GitHub **pre-release**. Beside it, the `mobile-check` job installs only
-  `mobile/` on Linux and runs the phone app's typecheck and tests.
+  the phone app's workspace (`npm ci -w mobile`) on Linux and runs its typecheck and tests.
 - **Android app:** after the release exists, a second job (`android`) builds `grabberX.apk` from the release's tag with
   `npm run apk`, checks that it is signed with the usual key, and attaches it to the same release. Its version comes
   from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop release is
@@ -145,7 +145,7 @@ Do them in this order; each one is shippable and testable on its own.
 | `src/proxy.ts` | The 403 message names `127.0.0.1:3210`; build it from the same port value. |
 | `src/server/paths.ts` | No change needed for a dedicated library folder (reserved names are harmless there). Keep `resolveAccountDir` as the only path gate. |
 
-Update `src/lib/command.test.ts` only if the default command changes (it should not). Add unit tests for
+Update `packages/shared/src/lib/command.test.ts` only if the default command changes (it should not). Add unit tests for
 the env-driven defaults and for `isAllowedHost` with a non-default port.
 
 Also in this step (code changes that make the app safe to package):

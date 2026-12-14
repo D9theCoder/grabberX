@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 import { albumCards } from "../../core/library";
 import { matchingCards } from "../../core/look";
 import { Thumb } from "../../gallery/thumb";

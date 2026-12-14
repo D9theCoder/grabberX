@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { LsfgStatus } from "@/lib/smooth-cache";
+import type { LsfgStatus } from "@grabberx/shared/lib/smooth-cache";
 import { envLsfg, isPackaged } from "@/server/env";
 import { gatherHome } from "@/server/store";
 

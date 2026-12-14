@@ -1,13 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { estimateOfflineBytes } from "@/lib/offline";
+import { estimateOfflineBytes } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexFile,
   OfflinePlanEntry,
   OfflinePlanTotals,
   OfflineQuality,
-} from "@/lib/offline";
-import { compareNames } from "@/lib/post-info";
+} from "@grabberx/shared/lib/offline";
+import { compareNames } from "@grabberx/shared/lib/post-info";
 
 const MAX_SKIPPED_RUN = 200;
 

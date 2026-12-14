@@ -1,4 +1,4 @@
-import type { Run, RunEvent, RunStatus, StreamEvent } from "@/lib/spec";
+import type { Run, RunEvent, RunStatus, StreamEvent } from "@grabberx/shared/lib/spec";
 import { isTerminalStatus, runQueue } from "@/server/run-queue";
 import { getRun, isValidRunId } from "@/server/store";
 

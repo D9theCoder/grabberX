@@ -1,8 +1,8 @@
-import { workerCount } from "@/lib/command";
-import { LAYOUT_LABELS, MEDIA_LABELS } from "@/lib/form-helpers";
-import { folderNameFor, siteDef } from "@/lib/sites";
-import type { Run } from "@/lib/spec";
-import { cutoffOf, cutoffSiteOf, isDateCutoff } from "@/lib/twitter-id";
+import { workerCount } from "@grabberx/shared/lib/command";
+import { LAYOUT_LABELS, MEDIA_LABELS } from "@grabberx/shared/lib/form-helpers";
+import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
+import type { Run } from "@grabberx/shared/lib/spec";
+import { cutoffOf, cutoffSiteOf, isDateCutoff } from "@grabberx/shared/lib/twitter-id";
 
 const IMAGE_SIZE_LABELS = { orig: "Original", large: "Large", medium: "Medium" } as const;
 const BROWSER_LABELS = { firefox: "Firefox", chrome: "Chrome", edge: "Edge", none: "None" } as const;

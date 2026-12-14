@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSharedLink } from "@/lib/shared-link";
+import { findSharedLink } from "@grabberx/shared/lib/shared-link";
 import { deriveForm, hintTarget, newForm, queuedMessage, takeLink, typeAccount } from "./download-form";
 import type { RunDefaults } from "./download-form";
 

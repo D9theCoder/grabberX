@@ -8,8 +8,8 @@ import type {
   Layout,
   LibraryEntry,
   SiteId,
-} from "@/lib/spec";
-import { folderNameFor, validateAccount } from "@/lib/sites";
+} from "@grabberx/shared/lib/spec";
+import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
 import { resolveLayout } from "@/lib/update-spec";
 import { renameAccountState } from "@/server/gallery-state";
 import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";

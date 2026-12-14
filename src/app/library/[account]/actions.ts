@@ -1,7 +1,7 @@
 "use server";
 
 import { stat } from "node:fs/promises";
-import { FILE_BATCH } from "@/lib/gallery";
+import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 import { hideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";

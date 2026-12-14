@@ -11,10 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
-import type { AccountCard } from "@/lib/gallery";
-import { formatBytes, formatCount, formatRelative } from "@/lib/format";
-import { siteDef } from "@/lib/sites";
-import type { SiteId } from "@/lib/spec";
+import type { AccountCard } from "@grabberx/shared/lib/gallery";
+import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
+import { siteDef } from "@grabberx/shared/lib/sites";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 
 export interface LibraryMessage {
   tone: "info" | "danger";

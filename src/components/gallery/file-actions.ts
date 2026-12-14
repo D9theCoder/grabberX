@@ -1,9 +1,9 @@
 "use client";
 
 import { deleteFiles, getFilePaths } from "@/app/library/[account]/actions";
-import { baseName } from "@/components/gallery/sections";
+import { baseName } from "@grabberx/shared/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
-import { FILE_BATCH } from "@/lib/gallery";
+import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 
 /** A saved smoothed video, as a file of the person's own that no cache limit removes. The server names it. */
 export function downloadSmoothed(address: string) {

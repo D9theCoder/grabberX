@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { isActiveStatus } from "@/lib/run-copy";
-import type { RunStatus } from "@/lib/spec";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { fetchDownloads } from "../core/api";
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../core/runs";
 import { usePc } from "./use-pc";

@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
-import { favoriteSections, fileIdOf } from "@/components/gallery/sections";
-import { formatCount } from "@/lib/format";
-import { postKeyOf, ROW_HEIGHT } from "@/lib/gallery";
-import type { FavoriteGroup, ThumbSize } from "@/lib/gallery";
+import { favoriteSections, fileIdOf } from "@grabberx/shared/gallery/sections";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { postKeyOf, ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
+import type { FavoriteGroup, ThumbSize } from "@grabberx/shared/lib/gallery";
 
 const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
 

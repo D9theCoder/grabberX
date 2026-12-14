@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is media downloaded
-from X/Twitter and other sites (`src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
+from X/Twitter and other sites (`packages/shared/src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
 Git versions the app (`src/`, `docs/`, `mobile/`, `electron/`, `scripts/`, `e2e/`, `build/`, `.github/`, `packages/`, config
 files) and `AGENTS.md`. All media folders are
 git-ignored via `/*/` in `.gitignore` (the app folders are re-included one by one), so never `git add -A`
@@ -56,7 +56,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   sideways movement must launch with `ignoreDefaultArgs: ["--hide-scrollbars"]` (`e2e/shift.spec.ts`).
 - It binds to `127.0.0.1:3210` only. `src/proxy.ts` rejects any other `Host`. With a `src/` folder,
   Next ignores a `proxy.ts` at the repo root, so keep it inside `src/`.
-- An Update stops at the newest saved post (`cutoffSiteOf` in `src/lib/twitter-id.ts`): by post id from
+- An Update stops at the newest saved post (`cutoffSiteOf` in `packages/shared/src/lib/twitter-id.ts`): by post id from
   `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, by the last full run's date for Bluesky and Reddit
   user pages. Add a site only if its listing runs newest first; likes, reposts, albums and feeds sorted any other way
   must stay out, or an update misses files.
@@ -65,19 +65,21 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
 - A push to `main` publishes a **pre-release**; installed apps update only after it is promoted
   (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
-- Import boundaries are lint errors (`eslint.config.mjs`): `src/lib` reaches no layer above it, components load no
-  server code. CI caps lint warnings at 50.
+- Import boundaries are lint errors (`eslint.config.mjs`): `src/lib` reaches no layer above it, `packages/shared` imports
+  nothing from an app, components load no server code. CI caps lint warnings at 50.
 - The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
   `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
   virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list.
-- **`packages/shared` (`@grabberx/shared`, an npm workspace)** holds the code the phone app also uses: `src/lib/` and the
-  pure `src/gallery/` files. The files of the same names in `src/lib/` and `src/components/gallery/` are one-line
-  re-exports, kept until imports move to the package: edit the package file. It may use only `zod`: no DOM, React, Next
-  or Node (its `tsconfig.json` and a lint rule reject them). `mobile/` has no link to it and reads its folder, so a new
-  way of importing it has to work in `mobile/tsconfig.json`, `metro.config.js`, `vitest.config.mts` and
-  `e2e/load-app.mjs`.
-- `src/lib/` is pure and shared with the browser (`command.ts` builds argv, `parse-line.ts` reads
-  output). `src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
+- **One npm workspace** (root `package.json`): the PC app at the root, the phone app in `mobile/` and
+  `packages/shared`, with one `package-lock.json`. Install from the root: `npm ci` for everything, `npm ci -w mobile`
+  for the phone's packages only, as CI does. `overrides` work only in the root `package.json`. The phone's React is
+  older than the PC's, so both are installed and the phone's bundle must hold only its own
+  (`experiments.autolinkingModuleResolution` in `mobile/app.json`). Never add the repo root to Metro's `watchFolders`.
+- **`packages/shared` (`@grabberx/shared`)** holds the code both apps use, imported as
+  `@grabberx/shared/lib/<module>` and `@grabberx/shared/gallery/<module>`. It may use only `zod`: no DOM, React, Next
+  or Node (its `tsconfig.json` and a lint rule reject them).
+- `src/lib/` is pure and the PC's own (`parse-line.ts` reads output; `command.ts` in `packages/shared` builds
+  argv). `src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
   `.gather/` (git-ignored); the app never opens an `archive.sqlite3` for writing.
 - Cache Components is off on purpose (ADR-8). Every page that reads live state exports
   `dynamic = "force-dynamic"`, otherwise Next prerenders it at build time.
@@ -88,7 +90,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   a client component: server render and hydration land on different minutes and React reports a
   hydration mismatch. Library and History take `now={Date.now()}` and refresh it after mount.
 - `buildCommand` output for the default settings must equal the commands under "Command shape", except that it
-  adds `-d <media root>` and `--no-colors` and makes the archive path absolute (`src/lib/command.test.ts` checks
+  adds `-d <media root>` and `--no-colors` and makes the archive path absolute (`packages/shared/src/lib/command.test.ts` checks
   this). Change one, change the other.
 - Stop runs `taskkill /T /F` on the gallery-dl process tree, then deletes `*.part` files; do not
   replace it with `child.kill()` (the PyInstaller bootloader would survive).
@@ -98,7 +100,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
   `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, `apps`, `packages`, and every dot-folder are reserved names
   (`RESERVED` in `src/server/paths.ts`).
-- **Experimental Google Drive sync** (`src/server/drive/`, `src/lib/drive.ts`, ADR-21): off by default (`drive.json`,
+- **Experimental Google Drive sync** (`src/server/drive/`, `packages/shared/src/lib/drive.ts`, ADR-21): off by default (`drive.json`,
   `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in
   `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
@@ -121,7 +123,7 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - On the PC, `grabberx-smooth` runs both ffmpegs itself. Never pipe raw frames through Node: they are gigabytes a second.
 - The library reads ahead of the frame asked for. A source that can't block until a frame exists (the phone's) must
   bound it with `set_end`, or wrong frames are drawn and cached.
-- Settings are `src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
+- Settings are `packages/shared/src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
   it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
   phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in `smooth-cache.ts` defaults off). Both players have an algorithm /
   method picker (`algorithm-picker.tsx` on PC, **Method** in `mobile/src/gallery/viewer.tsx`).
@@ -130,7 +132,7 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - `scripts/svpflow/smooth/src/android.rs` and `mobile/modules/smooth-motion` share the JNI names; change both together.
 - The phone's players and native module have no tests and no emulator runs them: check them on a device.
 - A phone can hand the work to the PC (Settings → Motion → **Made on**, ADR-24 "For a phone"). The phone picks the
-  algorithm, frame rate and speed matching (`src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
+  algorithm, frame rate and speed matching (`packages/shared/src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
   kept at 1× whatever the PC's own `keep` says, and never at another speed. `mobile/src/core/pc-smooth.ts` decides what
   plays. `src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
 - Saved copies are made on the PC (the phone lists, plays and deletes them), and the RIFE and EMA-VFI engines are PC
@@ -159,7 +161,7 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   is a post key.
 - Post keys and dates come from file names (`postInfoOf`, per site). Changing what it returns for a site changes
   stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
-- `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `src/lib/gallery.ts`
+- `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `packages/shared/src/lib/gallery.ts`
   turns that off. The phone has its own switch.
 - Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
   `src/server/gallery-state.ts`. The desktop reaches it through Server Actions in `src/app/library/`; a phone
@@ -180,10 +182,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 
 - The phone side is the native app in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and ADR-18). The
   PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are history.
-  The app imports `src/lib` and `src/components/gallery`, so keep what it imports free of DOM and Node APIs, and run
-  `npm run typecheck` in `mobile/` after changing them. It has two local native modules, both missing in Expo Go:
+  Of the PC's code the app imports only `packages/shared`, so keep that free of DOM and Node APIs, and run
+  `npm run typecheck` in `mobile/` after changing it. It has two local native modules, both missing in Expo Go:
   `mobile/modules/liquid-glass` (the glass) and `mobile/modules/system` (Android's share sheet, Battery Saver, fast
-  file names). A shared link is read by `src/lib/shared-link.ts`; a run of one post is never what Update repeats
+  file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
 

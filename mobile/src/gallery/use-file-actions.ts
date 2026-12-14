@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
-import { formatCount } from "@/lib/format";
-import { phoneForbiddenMessage } from "@/lib/mobile-actions";
-import type { OfflineIndexFile } from "@/lib/offline";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { deleteFiles } from "../core/api";
 import { saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";

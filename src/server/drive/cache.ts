@@ -5,7 +5,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } f
 import type { FileHandle } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { DriveFileEntry } from "@/lib/drive";
+import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { downloadDriveRange, downloadDriveToFile, fetchDriveThumbnail } from "@/server/drive/client";
 import { decryptStream, DriveKeyError, fileCipher, HEADER_BYTES } from "@/server/drive/crypto";
 import type { FileCipher } from "@/server/drive/crypto";

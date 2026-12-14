@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActionResult, Advanced, JobSpec, LibraryEntry, Run, Settings } from "@/lib/spec";
+import type { ActionResult, Advanced, JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { CAUGHT_UP_AFTER, buildUpdateSpec, enrichLibraryEntry, resolveLayout } from "@/lib/update-spec";
 
 const SETTINGS: Settings = {

@@ -1,6 +1,6 @@
-import { folderNameFor } from "@/lib/sites";
-import { formatSpeed, progressFraction } from "@/lib/progress";
-import type { Run, RunStatus, SiteId, Step } from "@/lib/spec";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import { formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
+import type { Run, RunStatus, SiteId, Step } from "@grabberx/shared/lib/spec";
 
 /** One active run as the sidebar's task list shows it. */
 export interface TaskSummary {

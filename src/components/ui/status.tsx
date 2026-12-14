@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AlertIcon, CheckIcon, ClockIcon, CrossIcon, StopIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import type { RunStatus } from "@/lib/spec";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 
 export interface StatusProps {
   state: RunStatus;

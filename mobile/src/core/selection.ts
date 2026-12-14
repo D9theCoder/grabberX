@@ -1,5 +1,5 @@
-import { tileIds } from "@/components/gallery/sections";
-import type { GridTile } from "@/components/gallery/sections";
+import { tileIds } from "@grabberx/shared/gallery/sections";
+import type { GridTile } from "@grabberx/shared/gallery/sections";
 import type { GridRow } from "./library";
 
 export interface GridMetrics {

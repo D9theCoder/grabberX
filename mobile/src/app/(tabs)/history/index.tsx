@@ -3,9 +3,9 @@ import { router } from "expo-router";
 import { useState } from "react";
 import type { ComponentType } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { formatCount } from "@/lib/format";
-import type { PhoneAction, PhonePermission } from "@/lib/mobile-actions";
-import { isActiveStatus } from "@/lib/run-copy";
+import { formatCount } from "@grabberx/shared/lib/format";
+import type { PhoneAction, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { act, fetchHistory } from "../../../core/api";
 import type { ActionDone } from "../../../core/api";
 import {

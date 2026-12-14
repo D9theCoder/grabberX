@@ -1,5 +1,5 @@
 import "server-only";
-import type { Settings } from "@/lib/spec";
+import type { Settings } from "@grabberx/shared/lib/spec";
 import { runQueue } from "@/server/run-queue";
 import { refreshScheduler } from "@/server/scheduler";
 import { saveSettings, setAccountPaused } from "@/server/store";

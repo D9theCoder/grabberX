@@ -3,7 +3,7 @@ import { MobileAccessForm } from "@/components/mobile-access-form";
 import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
 import { SmoothSettingsForm } from "@/components/smooth-settings-form";
-import type { DriveStatus } from "@/lib/drive";
+import type { DriveStatus } from "@grabberx/shared/lib/drive";
 import { settingsTabOf } from "@/lib/settings-tabs";
 import { inDesktopShell } from "@/server/desktop-shell";
 import { getDriveEngine } from "@/server/drive/engine";

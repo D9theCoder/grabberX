@@ -2,7 +2,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { DriveKeyStatus } from "@/lib/drive";
+import type { DriveKeyStatus } from "@grabberx/shared/lib/drive";
 import { driveKeyOf, newDriveKey, parseRecoveryCode, recoveryCodeOf } from "@/server/drive/crypto";
 import type { DriveKey } from "@/server/drive/crypto";
 import { gatherHome, writeAtomic } from "@/server/store";

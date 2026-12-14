@@ -1,5 +1,5 @@
-import { formatCount } from "@/lib/format";
-import type { RunStatus } from "@/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 
 export interface UpdateMessage {

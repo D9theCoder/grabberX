@@ -13,8 +13,8 @@ import {
 import type { FileHandle } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { folderNameFor } from "@/lib/sites";
-import { isActiveStatus } from "@/lib/run-copy";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { notifySyncChange } from "@/server/sync-bus";
@@ -24,10 +24,10 @@ import {
   MAX_INTERVAL_HOURS,
   MIN_INTERVAL_HOURS,
   type ScheduleState,
-} from "@/lib/schedule";
+} from "@grabberx/shared/lib/schedule";
 import { envAppDir, envGalleryDl, envHome, envMediaRoot, isPackaged } from "@/server/env";
 import { assertSafeMediaRoot, isDeviceName, isValidFolderName } from "@/server/paths";
-import type { Counts, Run, Settings } from "@/lib/spec";
+import type { Counts, Run, Settings } from "@grabberx/shared/lib/spec";
 
 /** A History page never needs more of a log than this, and a run can write many megabytes. */
 const LOG_TAIL_BYTES = 512 * 1024;

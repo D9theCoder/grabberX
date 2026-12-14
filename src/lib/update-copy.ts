@@ -1,4 +1,4 @@
-import { formatRelative } from "@/lib/format";
+import { formatRelative } from "@grabberx/shared/lib/format";
 import type { UpdateState } from "@/lib/shell";
 
 /** The line under "Check for updates" in Settings → About. */

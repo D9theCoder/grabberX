@@ -1,9 +1,9 @@
 /** Changing the PC's settings from the phone. */
-import type { DriveSettingsPatch, PhoneDrive } from "@/lib/drive";
-import type { PhoneAction } from "@/lib/mobile-actions";
-import type { OfflineSettingsPatch } from "@/lib/offline";
-import type { ScheduleFrequency } from "@/lib/schedule";
-import { DEFAULT_SCHEDULE } from "@/lib/schedule";
+import type { DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
+import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
+import type { OfflineSettingsPatch } from "@grabberx/shared/lib/offline";
+import type { ScheduleFrequency } from "@grabberx/shared/lib/schedule";
+import { DEFAULT_SCHEDULE } from "@grabberx/shared/lib/schedule";
 import type { PcSettings, PhoneSettings } from "./api";
 
 export type SettingsChange =

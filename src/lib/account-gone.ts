@@ -1,6 +1,6 @@
-import { isPostLinkRun } from "@/lib/shared-link";
-import { siteForUrl } from "@/lib/sites";
-import type { JobSpec } from "@/lib/spec";
+import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { siteForUrl } from "@grabberx/shared/lib/sites";
+import type { JobSpec } from "@grabberx/shared/lib/spec";
 
 // Deliberately narrower than classifyError's "notFound": a match pauses the account, so one missing post or file,
 // or a problem with the user's own sign-in, must never pass.

@@ -16,8 +16,8 @@ import {
 } from "@/components/gallery/file-actions";
 import { ExpandIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import type { PostRef } from "@/components/gallery/gallery-state";
-import { centreOf, heldShift, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@/components/gallery/layout";
-import type { Row } from "@/components/gallery/layout";
+import { centreOf, heldShift, nearestInRow, rowOfIndex, tileAt, visibleRows } from "@grabberx/shared/gallery/layout";
+import type { Row } from "@grabberx/shared/gallery/layout";
 import { Lightbox } from "@/components/gallery/lightbox";
 import type { LightboxHero } from "@/components/gallery/lightbox";
 import { MonthRail } from "@/components/gallery/month-rail";
@@ -31,8 +31,8 @@ import {
   tileIds,
   toggleIds,
   viewerFiles,
-} from "@/components/gallery/sections";
-import type { GridSection, GridTile, ViewerFile } from "@/components/gallery/sections";
+} from "@grabberx/shared/gallery/sections";
+import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
 import { Thumbnail, viewUrl } from "@/components/gallery/thumbnail";
 import { warmImage } from "@/components/gallery/warm";
 import { useFlip } from "@/components/gallery/use-flip";
@@ -47,8 +47,8 @@ import { Button } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/lib/format";
-import type { ResumePoint } from "@/lib/gallery";
+import { formatCount } from "@grabberx/shared/lib/format";
+import type { ResumePoint } from "@grabberx/shared/lib/gallery";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
 

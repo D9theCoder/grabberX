@@ -3,8 +3,8 @@ import type { ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { cpus } from "node:os";
 import { join } from "node:path";
-import type { MediaKind } from "@/lib/media-types";
-import { OFFLINE_QUALITY_SPECS, offlinePresetId } from "@/lib/offline";
+import type { MediaKind } from "@grabberx/shared/lib/media-types";
+import { OFFLINE_QUALITY_SPECS, offlinePresetId } from "@grabberx/shared/lib/offline";
 import type {
   OfflineEncoderStatus,
   OfflineEngineStatus,
@@ -16,7 +16,7 @@ import type {
   OfflineQuality,
   OfflineQualitySpec,
   OfflineSettings,
-} from "@/lib/offline";
+} from "@grabberx/shared/lib/offline";
 import { DerivativeCache, getDerivativeCache, offlineCopyKey } from "@/server/offline/cache";
 import type { CachedCopy } from "@/server/offline/cache";
 import { clearOfflineFailure, hasOfflineFailure, loadOfflineFailures, offlineRetryAt, recordOfflineFailure } from "@/server/offline/failures";

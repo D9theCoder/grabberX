@@ -1,7 +1,7 @@
 import "server-only";
-import { folderNameFor } from "@/lib/sites";
-import type { JobSpec, Run } from "@/lib/spec";
-import { cutoffOf, cutoffSiteOf, tipForSpec } from "@/lib/twitter-id";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { JobSpec, Run } from "@grabberx/shared/lib/spec";
+import { cutoffOf, cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { readArchiveTip } from "@/server/archive";
 import { runQueue } from "@/server/run-queue";
 import { prepareRunSpec } from "@/server/run-request";

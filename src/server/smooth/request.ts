@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { engineOptions, isLiveEngine, lsfgQuality } from "@/lib/interpolation";
-import type { InterpolationSettings } from "@/lib/interpolation";
-import { madeWith } from "@/lib/smooth-cache";
+import { engineOptions, isLiveEngine, lsfgQuality } from "@grabberx/shared/lib/interpolation";
+import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import { madeWith } from "@grabberx/shared/lib/smooth-cache";
 import { etagOf, MediaPathError, mimeTypeOf, statMediaFile } from "@/server/media";
 import { copyKey } from "@/server/smooth/cache";
 import type { Work } from "@/server/smooth/jobs";

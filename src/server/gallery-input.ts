@@ -1,5 +1,5 @@
 import "server-only";
-import { FAVORITE_BATCH } from "@/lib/gallery";
+import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { parseRelativePath } from "@/server/media";
 import { isReserved, isValidFolderName } from "@/server/paths";
 

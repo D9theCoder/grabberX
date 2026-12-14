@@ -8,8 +8,8 @@ import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gal
 import { HeartIcon, MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
-import { formatCount } from "@/lib/format";
-import type { AccountCard } from "@/lib/gallery";
+import { formatCount } from "@grabberx/shared/lib/format";
+import type { AccountCard } from "@grabberx/shared/lib/gallery";
 
 const CARD = "group flex flex-col";
 const COVER =

@@ -1,4 +1,4 @@
-import { rubberBand } from "@/lib/motion-core";
+import { rubberBand } from "@grabberx/shared/lib/motion-core";
 import * as Haptics from "expo-haptics";
 import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";

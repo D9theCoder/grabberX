@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { CoverPicture } from "@/components/library-cover";
-import { formatCount, formatRelative } from "@/lib/format";
+import { formatCount, formatRelative } from "@grabberx/shared/lib/format";
 
 const SHOWN = 5;
 

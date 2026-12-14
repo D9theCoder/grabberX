@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import Animated, { useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import type { Rect } from "@/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { currentFlights, flightFrame, flightLayout, isAway, pinnedFrame, removeFlight, subscribeFlights, watchAway } from "./flight-store";
 import type { Flying } from "./flight-store";
 import { FAST, SPRING } from "./motion";

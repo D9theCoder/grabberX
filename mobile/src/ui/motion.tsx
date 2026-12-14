@@ -4,7 +4,7 @@ import { Pressable } from "react-native";
 import type { PressableProps, StyleProp, ViewInstance, ViewStyle } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { DURATION, SPRINGS, springPhysics } from "@/lib/motion-core";
+import { DURATION, SPRINGS, springPhysics } from "@grabberx/shared/lib/motion-core";
 
 /**
  * A picture on its way between a tile and the viewer. Someone is waiting for it, so it has no bounce and stops once
@@ -17,7 +17,7 @@ const flying = (response: number) => ({
   reduceMotion: ReduceMotion.System,
 });
 
-/** The PC's springs (`src/lib/motion-core.ts`). Reanimated finishes them at once when the phone has animations off. */
+/** The PC's springs (`packages/shared/src/lib/motion-core.ts`). Reanimated finishes them at once when the phone has animations off. */
 export const SPRING = {
   open: flying(0.24),
   close: flying(0.28),

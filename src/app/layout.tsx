@@ -5,7 +5,7 @@ import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
 import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
-import { GLASS_COOKIE, parseGlassSettings } from "@/lib/glass-settings";
+import { GLASS_COOKIE, parseGlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { LOOK_INIT_SCRIPT } from "@/lib/look";
 import { LOOK_COOKIE } from "@/lib/look-cookie";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";

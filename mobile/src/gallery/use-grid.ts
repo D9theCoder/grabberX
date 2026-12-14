@@ -9,10 +9,10 @@ import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewIn
 import { GestureStateManager, usePinchGesture } from "react-native-gesture-handler";
 import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { fileIdOf } from "@/components/gallery/sections";
-import type { GridSection } from "@/components/gallery/sections";
-import { clamp } from "@/lib/motion-core";
-import type { Rect } from "@/lib/motion-core";
+import { fileIdOf } from "@grabberx/shared/gallery/sections";
+import type { GridSection } from "@grabberx/shared/gallery/sections";
+import { clamp } from "@grabberx/shared/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import {
   heldOffset,
   levelAt,

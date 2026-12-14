@@ -10,8 +10,8 @@ import { Group, Row } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
-import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "@/lib/glass-settings";
-import type { GlassSettings } from "@/lib/glass-settings";
+import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
+import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 const TINTS = [
   { value: "#0a84ff", label: "Blue" },

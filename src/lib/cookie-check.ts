@@ -1,5 +1,5 @@
-import type { CookieBrowser, SiteId } from "@/lib/spec";
-import { siteDef } from "@/lib/sites";
+import type { CookieBrowser, SiteId } from "@grabberx/shared/lib/spec";
+import { siteDef } from "@grabberx/shared/lib/sites";
 
 /**
  * What a cookie probe found. "skipped" means no browser is selected, so there is nothing to test.

@@ -1,6 +1,6 @@
 import "server-only";
-import { GB } from "@/lib/smooth-cache";
-import type { SmoothItem, SmoothLibrary } from "@/lib/smooth-cache";
+import { GB } from "@grabberx/shared/lib/smooth-cache";
+import type { SmoothItem, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import { getCacheSettings, listCopies } from "@/server/smooth/cache";
 import { jobItems } from "@/server/smooth/jobs";
 

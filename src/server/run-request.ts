@@ -1,9 +1,9 @@
 import "server-only";
 import { z } from "zod";
-import { parallelBlock } from "@/lib/command";
-import { folderNameFor, validateAccount } from "@/lib/sites";
-import type { JobSpec } from "@/lib/spec";
-import { parseJobSpec } from "@/lib/spec-schema";
+import { parallelBlock } from "@grabberx/shared/lib/command";
+import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import type { JobSpec } from "@grabberx/shared/lib/spec";
+import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { resolveFolderLayout } from "@/server/library";
 import { isReserved, isValidFolderName } from "@/server/paths";
 

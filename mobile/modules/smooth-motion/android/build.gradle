@@ -16,7 +16,12 @@ android {
 
 dependencies {
   // Expo links its modules as prebuilt libraries unless told to build them from source.
-  def expoVideo = new groovy.json.JsonSlurper().parse(file("../../../node_modules/expo-video/package.json")).version
+  // Node is asked where expo-video is, because the workspace install puts it wherever npm hoisted it.
+  def expoVideoPackage = providers.exec {
+    workingDir(rootDir)
+    commandLine("node", "--print", "require.resolve('expo-video/package.json')")
+  }.standardOutput.asText.get().trim()
+  def expoVideo = new groovy.json.JsonSlurper().parse(file(expoVideoPackage)).version
   implementation findProject(':expo-video') ?: "host.exp.exponent:expo.modules.video:$expoVideo"
 
   // Keep in step with expo-video's Media3.

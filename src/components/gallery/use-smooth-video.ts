@@ -5,7 +5,7 @@ import { processSmoothAction, stopSmoothJobAction } from "@/app/settings/smooth-
 import { canSmooth, openSmoothStream } from "@/components/gallery/smooth-stream";
 import type { SmoothStream } from "@/components/gallery/smooth-stream";
 import { screenRate, watchScreenRate } from "@/components/screen-rate";
-import type { SmoothItem } from "@/lib/smooth-cache";
+import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 
 /** `unprocessed`, `processing` and `setup` are the AI engines', which need a saved copy before anything can play. */
 export type SmoothState = "off" | "starting" | "on" | "unneeded" | "failed" | "unprocessed" | "processing" | "setup";

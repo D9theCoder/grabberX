@@ -22,7 +22,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { screenRate, watchScreenRate } from "@/components/screen-rate";
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@grabberx/shared/lib/format";
 import {
   ALGORITHMS,
   DEFAULT_INTERPOLATION,
@@ -47,7 +47,7 @@ import {
   SIZE_LIMIT_LABELS,
   SIZE_LIMITS,
   TARGET_LABELS,
-} from "@/lib/interpolation";
+} from "@grabberx/shared/lib/interpolation";
 import type {
   EmaModel,
   Engine,
@@ -59,10 +59,10 @@ import type {
   OptionValue,
   RifeModel,
   SizeLimit,
-} from "@/lib/interpolation";
-import { SMOOTH_LISTED, smoothCacheSchema } from "@/lib/smooth-cache";
-import type { AiStatus, LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@/lib/smooth-cache";
-import type { ActionResult } from "@/lib/spec";
+} from "@grabberx/shared/lib/interpolation";
+import { SMOOTH_LISTED, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
+import type { AiStatus, LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 const NVOF_GROUP = "NVIDIA Optical Flow";
 /** Groups that only shape open-svpflow's own block search. */

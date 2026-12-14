@@ -3,8 +3,8 @@
 import { useLayoutEffect } from "react";
 import { COHESION, DEFAULT_GLASS_FRAME_MIN, FRAME_CAP, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
-import { STANDARD_GLASS, tuneGlass } from "@/lib/glass-settings";
-import type { GlassSettings } from "@/lib/glass-settings";
+import { STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
+import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
 /*
  * The kit takes most of these options on only a few of its components, but every piece of glass is drawn by its one

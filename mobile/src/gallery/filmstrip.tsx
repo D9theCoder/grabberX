@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
-import type { OfflineIndexFile } from "@/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { AccountView } from "../core/library";
 import { ON_STAGE } from "../ui/theme";
 import { Thumb } from "./thumb";

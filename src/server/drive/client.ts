@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import type { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
-import { isDriveSyncableFile } from "@/lib/drive";
+import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import { DriveAuthError, getValidDriveAccessToken, markDriveAuthExpired } from "@/server/drive/auth";
 import { driveApiBase } from "@/server/drive/settings";
 

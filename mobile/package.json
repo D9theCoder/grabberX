@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
+    "@grabberx/shared": "*",
     "@shopify/flash-list": "~2.3.2",
     "expo": "~58.1.2",
     "expo-build-properties": "~58.0.12",
@@ -53,10 +54,5 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
-  },
-  "overrides": {
-    "css-select": "^7.0.0",
-    "css-what": "^8.1.0",
-    "minimatch@^10": "^11.0.13"
   }
 }

@@ -7,10 +7,10 @@ import {
   nextRunAt,
   passNotification,
   planSchedule,
-} from "@/lib/schedule";
-import { isActiveStatus } from "@/lib/run-copy";
-import type { JobSpec, LibraryEntry, Run, Settings } from "@/lib/spec";
-import type { ArchiveTip } from "@/lib/twitter-id";
+} from "@grabberx/shared/lib/schedule";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
+import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 
 /** After a missed moment: one pass, a little later, so it does not race the first page load. */
@@ -43,7 +43,7 @@ export interface SchedulerDeps {
 /**
  * Enqueues the same job as "Update all" on a timer. It never starts while a manual run is active or
  * queued, never starts a second pass of its own, and catches up once after the app was closed over a
- * scheduled time. The time rules themselves live in `src/lib/schedule.ts`.
+ * scheduled time. The time rules themselves live in `packages/shared/src/lib/schedule.ts`.
  */
 export class Scheduler {
   private readonly deps: SchedulerDeps;

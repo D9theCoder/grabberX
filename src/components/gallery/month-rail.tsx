@@ -1,7 +1,7 @@
 import { Fragment } from "react";
-import { MONTH_NAMES } from "@/components/gallery/sections";
+import { MONTH_NAMES } from "@grabberx/shared/gallery/sections";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 
 const BAR_MAX = 54;
 const BAR_MIN = 3;

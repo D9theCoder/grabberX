@@ -1,8 +1,8 @@
-import { ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@/lib/interpolation";
-import type { AlgorithmChoice, InterpolationSettings } from "@/lib/interpolation";
-import type { OfflineIndexFile } from "@/lib/offline";
-import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@/lib/phone-smooth";
-import type { PhoneSpeedLimit } from "@/lib/phone-smooth";
+import { ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
+import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
+import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";

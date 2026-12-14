@@ -1,5 +1,5 @@
 import "server-only";
-import type { OfflineQualitySpec } from "@/lib/offline";
+import type { OfflineQualitySpec } from "@grabberx/shared/lib/offline";
 
 type Sharp = typeof import("sharp").default;
 

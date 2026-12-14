@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { SmoothState } from "@/components/gallery/use-smooth-video";
-import type { SmoothItem } from "@/lib/smooth-cache";
-import { formatLeft } from "@/lib/smooth-cache";
-import type { ActionResult } from "@/lib/spec";
+import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
+import { formatLeft } from "@grabberx/shared/lib/smooth-cache";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 const ACTION = "flex-none rounded-full bg-on-stage/15 px-3 py-1 text-small font-medium text-on-stage hover:bg-on-stage/25";
 

@@ -21,11 +21,11 @@ import {
   DeviceLimitError,
   revokeSession,
 } from "@/server/mobile/devices";
-import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
-import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
+import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { clearDriveCache } from "@/server/drive/cache";
-import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@/lib/phone-smooth";
-import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@/lib/phone-smooth";
+import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
 import { cancelJob, enqueue, jobItem } from "@/server/smooth/jobs";
@@ -36,7 +36,7 @@ import { screenRateOf, speedOf } from "@/server/smooth/screen";
 import { toolsDirFor } from "@/server/smooth/stream";
 import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
 import { getSmoothSettings } from "@/server/smooth/settings";
-import { isLiveEngine } from "@/lib/interpolation";
+import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
@@ -44,23 +44,23 @@ import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "
 import { notifyOfflineSettingsChanged } from "@/server/offline/engine";
 import { saveOfflineSettings } from "@/server/offline/settings";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
-import type { Settings } from "@/lib/spec";
+import type { Settings } from "@grabberx/shared/lib/spec";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import { classifyPeer } from "@/server/mobile/network";
-import { mediaKindOf } from "@/lib/media-types";
-import { isAccountIncluded, isKindIncluded, offlinePresetId } from "@/lib/offline";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import { isAccountIncluded, isKindIncluded, offlinePresetId } from "@grabberx/shared/lib/offline";
 import {
   KIND_TO_MEDIA,
   remoteDownloadRequestSchema,
   remoteStopRequestSchema,
   summarizeMobileRun,
-} from "@/lib/mobile-downloads";
+} from "@grabberx/shared/lib/mobile-downloads";
 import { maskSecrets } from "@/lib/mask";
-import { endMessage } from "@/lib/run-copy";
+import { endMessage } from "@grabberx/shared/lib/run-copy";
 import { compareRunIds } from "@/lib/run-order";
 import { settingsRows } from "@/lib/run-settings";
-import { createDefaultSpec, DEFAULT_ADVANCED } from "@/lib/spec";
-import type { Run } from "@/lib/spec";
+import { createDefaultSpec, DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
+import type { Run } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { parseXPostUrl } from "@/lib/x-url";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";

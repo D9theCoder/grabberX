@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import type { ViewerFile } from "@/components/gallery/sections";
+import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { cn } from "@/lib/cn";
 import { animate, clamp, decayedVelocity, isNotchWheel, SPRINGS, springCurve, VelocityTracker } from "@/lib/motion";
 

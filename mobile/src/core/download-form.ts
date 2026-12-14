@@ -1,14 +1,14 @@
 /** The Download form's rules, the same as the web phone form's, kept apart from how it looks. */
-import { parallelBlock } from "@/lib/command";
-import { formatBytes, formatCount, formatRelative, truncateMiddle } from "@/lib/format";
-import { changedAdvancedKeys, datePresetRange } from "@/lib/form-helpers";
-import type { DatePreset } from "@/lib/form-helpers";
-import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
-import { postFolderOf, readSharedLink } from "@/lib/shared-link";
-import type { SharedLink } from "@/lib/shared-link";
-import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@/lib/sites";
-import { createDefaultSpec } from "@/lib/spec";
-import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@/lib/spec";
+import { parallelBlock } from "@grabberx/shared/lib/command";
+import { formatBytes, formatCount, formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
+import { changedAdvancedKeys, datePresetRange } from "@grabberx/shared/lib/form-helpers";
+import type { DatePreset } from "@grabberx/shared/lib/form-helpers";
+import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
+import { postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import type { SharedLink } from "@grabberx/shared/lib/shared-link";
+import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import { createDefaultSpec } from "@grabberx/shared/lib/spec";
+import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
 
 export const CAUGHT_UP_AFTER = 20;
 

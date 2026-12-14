@@ -1,5 +1,5 @@
 import type { ImageSource } from "expo-image";
-import type { Rect } from "@/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { APPLE_MOTION } from "../ui/apple-stack";
 import type { StackNavigation } from "../ui/apple-stack";

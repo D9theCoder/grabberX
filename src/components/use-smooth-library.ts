@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
-import type { AiStatus, SmoothLibrary } from "@/lib/smooth-cache";
+import type { AiStatus, SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 
 /** While something is being processed or set up, and otherwise. */
 const BUSY_POLL_MS = 1500;

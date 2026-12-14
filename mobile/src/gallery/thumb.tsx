@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
 import { memo, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import type { OfflineIndexFile } from "@/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { thumbSources } from "../core/api";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";

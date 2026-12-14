@@ -6,7 +6,7 @@ import { FolderIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
-import type { RunStatus } from "@/lib/spec";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage } from "@/lib/update-messages";
 import type { UpdateMessage } from "@/lib/update-messages";

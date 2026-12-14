@@ -3,8 +3,8 @@
 import { useMemo } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
-import type { GalleryItem } from "@/lib/gallery";
-import type { SiteId } from "@/lib/spec";
+import type { GalleryItem } from "@grabberx/shared/lib/gallery";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 
 export interface LibraryAccount {
   folder: string;

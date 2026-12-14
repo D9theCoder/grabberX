@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OFFLINE_QUALITY_SPECS } from "@/lib/offline";
+import { OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { chooseCodec, isFastStartMp4, prepareVideo } from "@/server/offline/videos";
 
 vi.mock("@/server/offline/ffmpeg", () => ({

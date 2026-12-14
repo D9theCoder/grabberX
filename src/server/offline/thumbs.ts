@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { constants as osConstants, setPriority } from "node:os";
 import { join } from "node:path";
-import { OFFLINE_THUMB_SIZE } from "@/lib/offline";
+import { OFFLINE_THUMB_SIZE } from "@grabberx/shared/lib/offline";
 import { runQueue } from "@/server/run-queue";
 import { gatherHome } from "@/server/store";
 import { cachedThumbnail } from "@/server/thumbs";

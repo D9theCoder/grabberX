@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { GlassTuning } from "@/components/glass-tuning";
-import { GLASS_COOKIE, STANDARD_GLASS } from "@/lib/glass-settings";
-import type { GlassSettings } from "@/lib/glass-settings";
+import { GLASS_COOKIE, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
+import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { readLook, saveLookCookie, useLook } from "@/lib/look";
 import type { Look } from "@/lib/look";
 

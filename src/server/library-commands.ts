@@ -1,5 +1,5 @@
 import "server-only";
-import type { ActionResult, LibraryEntry, Run, RunStatus, Settings } from "@/lib/spec";
+import type { ActionResult, LibraryEntry, Run, RunStatus, Settings } from "@grabberx/shared/lib/spec";
 import { activeSkipReason } from "@/lib/update-messages";
 import { buildUpdateSpec, folderKey, runsForFolder } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdatePlan, UpdateSkip } from "@/lib/update-spec";

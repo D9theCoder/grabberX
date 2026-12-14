@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 import { tileSize } from "../../../core/grid-geometry";
 import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";

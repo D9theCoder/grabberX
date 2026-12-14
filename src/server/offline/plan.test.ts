@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OfflinePlanEntry } from "@/lib/offline";
+import type { OfflinePlanEntry } from "@grabberx/shared/lib/offline";
 import { PlanTracker } from "@/server/offline/plan";
 
 /** A small deterministic generator, so a failure can be replayed from its seed. */

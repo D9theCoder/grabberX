@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { downloadName } from "@/lib/smooth-cache";
+import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import { clearCopies, copyKey, findCopy, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
 import type { CopyMeta } from "@/server/smooth/cache";
 import { saveSettings } from "@/server/store";

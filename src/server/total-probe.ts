@@ -1,7 +1,7 @@
 import "server-only";
-import { probeArgv } from "@/lib/command";
-import { parseProbeTotal, totalEligible } from "@/lib/progress";
-import type { JobSpec, Settings } from "@/lib/spec";
+import { probeArgv } from "@grabberx/shared/lib/command";
+import { parseProbeTotal, totalEligible } from "@grabberx/shared/lib/progress";
+import type { JobSpec, Settings } from "@grabberx/shared/lib/spec";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle } from "@/server/runner";
 import { getCachedTotal, saveCachedTotal } from "@/server/store";

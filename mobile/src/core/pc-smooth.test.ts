@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { phoneSmoothSettings, phoneSmoothSpeed, phoneTarget } from "@/lib/phone-smooth";
-import { DEFAULT_INTERPOLATION } from "@/lib/interpolation";
-import type { SmoothItem } from "@/lib/smooth-cache";
+import { phoneSmoothSettings, phoneSmoothSpeed, phoneTarget } from "@grabberx/shared/lib/phone-smooth";
+import { DEFAULT_INTERPOLATION } from "@grabberx/shared/lib/interpolation";
+import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import { pcPlanOf } from "./pc-smooth";
 
 const item: SmoothItem = { id: "a", account: "a", path: "Video/1.mp4", version: "v", madeWith: "RIFE 4.26, 60 fps", state: "processing", progress: 0.456, left: 130, note: null, bytes: null, addedAt: 0 };

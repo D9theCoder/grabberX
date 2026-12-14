@@ -1,8 +1,8 @@
 import "server-only";
 import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { GB, SMOOTH_ID, smoothCacheSchema } from "@/lib/smooth-cache";
-import type { SmoothCacheSettings } from "@/lib/smooth-cache";
+import { GB, SMOOTH_ID, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
+import type { SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import { MediaPathError, statMediaFile } from "@/server/media";
 import { gatherHome, writeAtomic } from "@/server/store";
 

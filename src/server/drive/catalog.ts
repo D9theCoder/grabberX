@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DriveFileEntry } from "@/lib/drive";
+import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { parseRelativePath } from "@/server/media";
 import { gatherHome, writeAtomic } from "@/server/store";
 

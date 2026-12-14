@@ -1,8 +1,8 @@
 import "server-only";
 import { readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { AccountMarks, ResumePoint } from "@/lib/gallery";
-import type { SiteId } from "@/lib/spec";
+import type { AccountMarks, ResumePoint } from "@grabberx/shared/lib/gallery";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";

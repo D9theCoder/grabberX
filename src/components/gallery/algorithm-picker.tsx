@@ -12,8 +12,8 @@ import {
   GlassMenuSeparator,
   GlassMenuTrigger,
 } from "@/components/liquid-glass/glass-menu";
-import { ALGORITHM_CHOICES, ALGORITHMS } from "@/lib/interpolation";
-import type { AlgorithmChoice } from "@/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS } from "@grabberx/shared/lib/interpolation";
+import type { AlgorithmChoice } from "@grabberx/shared/lib/interpolation";
 
 // Solid and dark, as everything that lies over a video is, in either theme.
 const PANEL = [

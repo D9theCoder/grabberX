@@ -1,4 +1,4 @@
-import { folderNameFor } from "@/lib/sites";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { listAccountMedia } from "@/server/gallery-media";
 import { getRunLive } from "@/server/history";
 import { isValidRunId } from "@/server/store";

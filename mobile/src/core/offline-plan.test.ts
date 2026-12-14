@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OfflinePlanEntry, OfflinePlanResponse } from "@/lib/offline";
+import type { OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
 import { applyPlan, copyFileName, copyStatus, fileKey, nextDownloads, readCopies, staleNames } from "./offline-plan";
 import type { Plan } from "./offline-plan";
 

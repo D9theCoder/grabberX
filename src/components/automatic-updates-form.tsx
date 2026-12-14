@@ -6,9 +6,9 @@ import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { DEFAULT_SCHEDULE } from "@/lib/schedule";
-import type { ScheduleFrequency, ScheduleSettings } from "@/lib/schedule";
-import type { Settings } from "@/lib/spec";
+import { DEFAULT_SCHEDULE } from "@grabberx/shared/lib/schedule";
+import type { ScheduleFrequency, ScheduleSettings } from "@grabberx/shared/lib/schedule";
+import type { Settings } from "@grabberx/shared/lib/spec";
 
 const DEFAULT_TIME = DEFAULT_SCHEDULE.frequency.kind === "daily" ? DEFAULT_SCHEDULE.frequency.time : "03:00";
 const DEFAULT_HOURS = 6;

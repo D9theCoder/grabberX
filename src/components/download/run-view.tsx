@@ -15,10 +15,10 @@ import { LogView } from "@/components/ui/log-view";
 import { Notice } from "@/components/ui/notice";
 import { useNow } from "@/components/use-now";
 import { cn } from "@/lib/cn";
-import { formatCount, formatElapsed, truncateMiddle } from "@/lib/format";
-import { endMessage, isActiveStatus } from "@/lib/run-copy";
-import { folderNameFor } from "@/lib/sites";
-import type { Run, Counts } from "@/lib/spec";
+import { formatCount, formatElapsed, truncateMiddle } from "@grabberx/shared/lib/format";
+import { endMessage, isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { Run, Counts } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged } from "@/lib/task-list";
 
 const STICK_THRESHOLD_PX = 24;

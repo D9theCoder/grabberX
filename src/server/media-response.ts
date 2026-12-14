@@ -1,5 +1,5 @@
 import "server-only";
-import type { DriveFileEntry } from "@/lib/drive";
+import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { DriveAuthError } from "@/server/drive/auth";
 import { getDriveThumbnail, streamDriveFileRange } from "@/server/drive/cache";
 import { findDriveFile } from "@/server/drive/catalog";

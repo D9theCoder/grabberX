@@ -1,9 +1,9 @@
 import "server-only";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@/lib/media-types";
-import type { MediaFile } from "@/lib/media-types";
-import { compareNames } from "@/lib/post-info";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { MediaFile } from "@grabberx/shared/lib/media-types";
+import { compareNames } from "@grabberx/shared/lib/post-info";
 import { listAccounts } from "@/server/library";
 import { completeMeta, recordDuration } from "@/server/media-index";
 import { resolveAccountDir } from "@/server/paths";

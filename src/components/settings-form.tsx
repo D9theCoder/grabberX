@@ -29,7 +29,7 @@ import type { CookieCheckKind } from "@/lib/cookie-check";
 import { LOOKS, setLook, useLook } from "@/lib/look";
 import type { Look } from "@/lib/look";
 import { useShell } from "@/lib/shell";
-import type { CookieBrowser, Media, Settings } from "@/lib/spec";
+import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
 import { useTheme } from "@/lib/theme";
 import type { ThemePreference } from "@/lib/theme";
 

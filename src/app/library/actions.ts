@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { ActionResult } from "@/lib/spec";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";

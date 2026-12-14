@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useState } from "react";
 import type { RunStreamState } from "@/components/run-stream-reducer";
 import { EMPTY, isTerminalStatus, reduceEvents } from "@/components/run-stream-reducer";
-import type { StreamEvent } from "@/lib/spec";
+import type { StreamEvent } from "@grabberx/shared/lib/spec";
 
 export type { RunStreamState } from "@/components/run-stream-reducer";
 

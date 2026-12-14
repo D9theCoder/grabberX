@@ -10,7 +10,7 @@ import {
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Switch } from "@/components/ui/switch";
-import type { DriveKeyStatus, DriveStatus } from "@/lib/drive";
+import type { DriveKeyStatus, DriveStatus } from "@grabberx/shared/lib/drive";
 
 function keyHint(keys: DriveKeyStatus): string {
   if (keys.error) return keys.error;

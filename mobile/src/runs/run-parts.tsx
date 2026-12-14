@@ -1,8 +1,8 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { formatCount } from "@/lib/format";
-import type { MobileRunSummary } from "@/lib/mobile-downloads";
-import { isActiveStatus } from "@/lib/run-copy";
-import type { RunStatus } from "@/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { progressLines, runLine, STATUS_WORD } from "../core/runs";
 import { ChevronIcon } from "../ui/icons";
 import { space, type, useColors, useShape } from "../ui/theme";

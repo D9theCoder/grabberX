@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { downloadName } from "@/lib/smooth-cache";
+import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import { parseRange } from "@/server/media";
 import { copyPath, isCopyKey, readCopy, touchCopy } from "@/server/smooth/cache";
 

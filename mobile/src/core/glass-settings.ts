@@ -1,12 +1,12 @@
 /**
- * The settings of Liquid Glass on the phone (docs/DESIGN.md §8.2): the PC's own (`src/lib/glass-settings.ts`) plus
+ * The settings of Liquid Glass on the phone (docs/DESIGN.md §8.2): the PC's own (`packages/shared/src/lib/glass-settings.ts`) plus
  * the two about the phone's tab bar.
  */
 import { z } from "zod";
-import { GLASS_STYLES, parseGlassSettings as parsePcSettings, STANDARD_GLASS as PC_STANDARD } from "@/lib/glass-settings";
-import type { GlassSettings as PcGlassSettings } from "@/lib/glass-settings";
+import { GLASS_STYLES, parseGlassSettings as parsePcSettings, STANDARD_GLASS as PC_STANDARD } from "@grabberx/shared/lib/glass-settings";
+import type { GlassSettings as PcGlassSettings } from "@grabberx/shared/lib/glass-settings";
 
-export { GLASS_BENDS, GLASS_STYLES, glassStyleOf } from "@/lib/glass-settings";
+export { GLASS_BENDS, GLASS_STYLES, glassStyleOf } from "@grabberx/shared/lib/glass-settings";
 
 const phoneSchema = z.object({
   /** The colour of the selected tab, or the app's own. */

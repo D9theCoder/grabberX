@@ -3,13 +3,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
-import { fileIdOf } from "@/components/gallery/sections";
+import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaUrl } from "@/lib/media-url";
-import { formatDuration } from "@/lib/post-info";
+import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { useJustOn } from "@/components/gallery/use-just-on";
-import type { MediaFile } from "@/lib/media-types";
+import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cn } from "@/lib/cn";
-import type { GalleryItem } from "@/lib/gallery";
+import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 
 export interface ThumbnailProps {
   file: GalleryItem;

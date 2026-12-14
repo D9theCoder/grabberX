@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@/lib/offline";
+import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
 import { ApiError } from "./api";
 import { copyFileName, fileKey } from "./offline-plan";
 import { SyncEngine } from "./sync-engine";

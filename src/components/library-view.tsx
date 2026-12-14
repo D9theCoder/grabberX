@@ -21,8 +21,8 @@ import { Notice } from "@/components/ui/notice";
 import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { formatBytes, formatCount } from "@/lib/format";
-import type { AccountCard } from "@/lib/gallery";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAllMessage } from "@/lib/update-messages";
 

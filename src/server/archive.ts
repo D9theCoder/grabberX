@@ -2,8 +2,8 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { archiveTipFromEntries } from "@/lib/twitter-id";
-import type { ArchiveTip } from "@/lib/twitter-id";
+import { archiveTipFromEntries } from "@grabberx/shared/lib/twitter-id";
+import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { resolveAccountDir } from "@/server/paths";
 
 /** At most this many archives' tips are remembered; Check for updates reads a fresh scratch copy each time. */

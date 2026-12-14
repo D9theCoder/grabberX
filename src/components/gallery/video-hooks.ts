@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { DEFAULT_PREFS, parsePrefs, skipTarget } from "@/components/gallery/video-player";
-import type { VideoPrefs } from "@/components/gallery/video-player";
+import { DEFAULT_PREFS, parsePrefs, skipTarget } from "@grabberx/shared/gallery/video-player";
+import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
 
 const STORAGE_KEY = "grabberx.video-player";
 

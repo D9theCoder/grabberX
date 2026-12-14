@@ -5,7 +5,7 @@ import { clearVideoCacheAsync, createVideoPlayer, setVideoCacheSizeAsync } from 
 import type { VideoPlayer } from "expo-video";
 import { useEffect, useMemo, useState } from "react";
 import { Dimensions, PixelRatio } from "react-native";
-import type { OfflineIndexFile } from "@/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { createPlayerPool } from "../core/player-pool";

@@ -19,9 +19,9 @@ import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { Switch } from "@/components/ui/switch";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@/lib/drive";
-import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@/lib/drive";
-import { formatBytes } from "@/lib/format";
+import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@grabberx/shared/lib/drive";
+import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@grabberx/shared/lib/drive";
+import { formatBytes } from "@grabberx/shared/lib/format";
 
 const STATUS_POLL_MS = 3000;
 const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";

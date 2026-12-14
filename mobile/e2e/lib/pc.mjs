@@ -148,7 +148,7 @@ async function seedState(home, media, noGalleryDl) {
   await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
 
   // Resolved by load-app.mjs, which the suite imports first.
-  const { createDefaultSpec } = await import("@/lib/spec");
+  const { createDefaultSpec } = await import("@grabberx/shared/lib/spec");
   const base = createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } });
   const record = (day, account, status, counts, extra = {}) => ({
     id: `2026-12-${day}T09-14-02_${account}`,

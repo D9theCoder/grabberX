@@ -7,9 +7,9 @@ import { SearchIcon } from "@/components/icons";
 import { CoverPicture } from "@/components/library-cover";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
-import { formatCount } from "@/lib/format";
-import { SITES, siteDef } from "@/lib/sites";
-import type { SiteId } from "@/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { SITES, siteDef } from "@grabberx/shared/lib/sites";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 
 const SUGGESTIONS = 6;
 

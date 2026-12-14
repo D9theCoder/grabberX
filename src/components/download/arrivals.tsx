@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
-import type { GalleryItem } from "@/lib/gallery";
+import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 
 const POLL_MS = 3000;
 

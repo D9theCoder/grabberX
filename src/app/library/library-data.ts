@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
-import type { AccountCard } from "@/lib/gallery";
-import type { LibraryEntry } from "@/lib/spec";
+import type { AccountCard } from "@grabberx/shared/lib/gallery";
+import type { LibraryEntry } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";

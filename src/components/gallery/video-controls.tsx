@@ -3,15 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ExpandIcon } from "@/components/gallery/gallery-icons";
-import { formatDuration } from "@/lib/post-info";
+import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { GlassButtonGroup } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
 import { updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
-import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
-import type { VideoPrefs } from "@/components/gallery/video-player";
+import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
+import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
 import type { SmoothState } from "@/components/gallery/use-smooth-video";
 import { chooseSmoothAction, getSmoothChoiceAction } from "@/app/settings/smooth-actions";
 import type { SmoothChoice } from "@/app/settings/smooth-actions";

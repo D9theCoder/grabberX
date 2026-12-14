@@ -7,15 +7,15 @@ import type {
   LibraryEntry,
   Run,
   Settings,
-} from "@/lib/spec";
-import { createDefaultSpec } from "@/lib/spec";
-import { isActiveStatus } from "@/lib/run-copy";
+} from "@grabberx/shared/lib/spec";
+import { createDefaultSpec } from "@grabberx/shared/lib/spec";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { compareRunIds } from "@/lib/run-order";
-import { parseJobSpec } from "@/lib/spec-schema";
-import { isPostLinkRun } from "@/lib/shared-link";
-import { folderNameFor, siteForUrl, validateAccount } from "@/lib/sites";
-import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@/lib/twitter-id";
-import type { ArchiveTip } from "@/lib/twitter-id";
+import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
+import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { folderNameFor, siteForUrl, validateAccount } from "@grabberx/shared/lib/sites";
+import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 
 /** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
 export const CAUGHT_UP_AFTER = 20;

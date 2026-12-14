@@ -5,7 +5,7 @@ import { readdir, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { parseLine } from "@/lib/parse-line";
-import type { RunEvent } from "@/lib/spec";
+import type { RunEvent } from "@grabberx/shared/lib/spec";
 
 export interface StartProcessOptions {
   exe: string;

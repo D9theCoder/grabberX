@@ -1,4 +1,4 @@
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 
 /** Counting stops here: past it the account is plainly stale, and each further page is another request. */
 export const NEW_FILES_CAP = 100;

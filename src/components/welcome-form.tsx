@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import type { CookieBrowser } from "@/lib/spec";
+import type { CookieBrowser } from "@grabberx/shared/lib/spec";
 import { useShell } from "@/lib/shell";
 
 type GalleryDlStatus = { ok: true; version: string } | { ok: false; error: string };

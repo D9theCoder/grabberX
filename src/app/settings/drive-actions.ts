@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { driveSettingsPatchSchema } from "@/lib/drive";
-import type { DriveSettings, DriveStatus } from "@/lib/drive";
-import type { ActionResult } from "@/lib/spec";
+import { driveSettingsPatchSchema } from "@grabberx/shared/lib/drive";
+import type { DriveSettings, DriveStatus } from "@grabberx/shared/lib/drive";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 import {
   cancelDriveSignIn,
   saveDriveCredentials,

@@ -6,15 +6,15 @@ import type { CSSProperties } from "react";
 import { markSeenAction, recordOpenedAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
 import { MediaGrid } from "@/components/gallery/media-grid";
-import { accountSections, fileIdOf } from "@/components/gallery/sections";
+import { accountSections, fileIdOf } from "@grabberx/shared/gallery/sections";
 import { mediaUrl, versionOf } from "@/components/gallery/thumbnail";
 import { SelectIcon } from "@/components/icons";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { formatCount } from "@/lib/format";
-import { ROW_HEIGHT } from "@/lib/gallery";
-import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@/lib/gallery";
-import type { SiteId } from "@/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { ROW_HEIGHT } from "@grabberx/shared/lib/gallery";
+import type { AccountMarks, GalleryFilter, GalleryItem, GalleryMeta, GallerySort, ThumbSize } from "@grabberx/shared/lib/gallery";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 
 export interface GalleryProps {
   account: string;

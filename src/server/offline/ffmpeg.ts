@@ -2,7 +2,7 @@ import "server-only";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { constants as osConstants, setPriority } from "node:os";
-import type { OfflineEncoderStatus, OfflineQualitySpec } from "@/lib/offline";
+import type { OfflineEncoderStatus, OfflineQualitySpec } from "@grabberx/shared/lib/offline";
 import { findFfmpeg } from "@/server/video-poster";
 
 const PROBE_TIMEOUT_MS = 20_000;

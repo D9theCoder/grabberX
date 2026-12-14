@@ -1,8 +1,8 @@
 import "server-only";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_DRIVE_SETTINGS, driveSettingsPatchSchema, driveSettingsSchema } from "@/lib/drive";
-import type { DriveSettings, DriveSettingsPatch } from "@/lib/drive";
+import { DEFAULT_DRIVE_SETTINGS, driveSettingsPatchSchema, driveSettingsSchema } from "@grabberx/shared/lib/drive";
+import type { DriveSettings, DriveSettingsPatch } from "@grabberx/shared/lib/drive";
 import { isReserved, isValidFolderName } from "@/server/paths";
 import { gatherHome, writeAtomic } from "@/server/store";
 

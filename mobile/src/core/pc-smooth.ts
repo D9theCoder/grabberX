@@ -1,7 +1,7 @@
 /** What the phone does with the PC's answer about smoothing one video. */
-import type { PhoneSmoothInfo } from "@/lib/phone-smooth";
-import { formatLeft } from "@/lib/smooth-cache";
-import type { SmoothItem } from "@/lib/smooth-cache";
+import type { PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import { formatLeft } from "@grabberx/shared/lib/smooth-cache";
+import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 
 export type PcPlan =
   /** Play the file as it is; `note` says why, when that isn't what was asked for. */

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB } from "@/lib/drive";
-import type { DriveSettingsPatch, PhoneDrive } from "@/lib/drive";
-import { formatBytes } from "@/lib/format";
+import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB } from "@grabberx/shared/lib/drive";
+import type { DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
+import { formatBytes } from "@grabberx/shared/lib/format";
 import { CheckboxMark } from "./checkbox";
 import { TextButton } from "./controls";
 import { CommitRow, Disclosure, Group, Row, SwitchRow } from "./group";

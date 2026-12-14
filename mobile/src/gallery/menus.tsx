@@ -1,4 +1,4 @@
-import type { PhoneAccess } from "@/lib/mobile-actions";
+import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { needs } from "../core/runs";
 import { useLibrary } from "../state/library-context";

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { interpolationSettingsSchema, OPTION_FIELDS } from "@/lib/interpolation";
+import { interpolationSettingsSchema, OPTION_FIELDS } from "@grabberx/shared/lib/interpolation";
 import { decodeArgs, helperArgs, planOf, rateOf, smoothToolsDir, spanOf, startStream } from "@/server/smooth/stream";
 import { parseVideoProbe } from "@/server/offline/ffmpeg";
 

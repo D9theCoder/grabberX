@@ -5,7 +5,7 @@ import { DownloadIcon, StarIcon } from "@/components/icons";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { formatBytes, formatCount } from "@/lib/format";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 
 export interface SelectionBarProps {
   count: number;

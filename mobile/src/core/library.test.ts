@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OfflineIndexAccount, OfflineIndexFile } from "@/lib/offline";
+import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { accountView, albumCards, filesByAccount, sortCards } from "./library";
 import type { Listing } from "./listing";
 import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";

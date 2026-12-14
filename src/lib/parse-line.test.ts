@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { classifyError, parseLine } from "@/lib/parse-line";
-import type { ErrorKind, RunEvent } from "@/lib/spec";
+import type { ErrorKind, RunEvent } from "@grabberx/shared/lib/spec";
 
 const FIXTURES = fileURLToPath(new URL("./__fixtures__/", import.meta.url));
 

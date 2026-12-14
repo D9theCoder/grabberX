@@ -92,7 +92,7 @@ Verified against the running system on 2026-11-11: gallery-dl **1.32.19** at
 
 ### The one shared piece: `buildCommand(spec, settings) → Step[]`
 
-A **pure function** in `src/lib/command.ts` with no Node imports. The client imports it for the live
+A **pure function** in `packages/shared/src/lib/command.ts` with no Node imports. The client imports it for the live
 preview, and the server imports it to actually spawn. Because both use the same code, the preview
 can't drift from what runs. The server never trusts the client's argv: it rebuilds argv from the
 validated `JobSpec`.
@@ -102,7 +102,7 @@ validated `JobSpec`.
 ## 3. Data model
 
 ```ts
-// src/lib/spec.ts: shared, validated with zod on the server
+// packages/shared/src/lib/spec.ts: shared, validated with zod on the server
 type SiteId = 'x' | 'instagram' | 'bluesky' | 'pixiv' | 'reddit' | 'url'
 type Media = 'images' | 'videos' | 'all'
 type Layout =
@@ -198,7 +198,7 @@ them for writing**.
 | (always) | `--no-colors` | Clean lines for the parser (see §5) |
 
 Per-site differences (URL shape, which media flags exist, whether size options exist) live in one
-**site registry**, `src/lib/sites.ts`: `{ id, label, urlFor(acct), handlePattern, mediaOptions(media),
+**site registry**, `packages/shared/src/lib/sites.ts`: `{ id, label, urlFor(acct), handlePattern, mediaOptions(media),
 supportsSize, beta }`. Adding a site means adding one entry.
 
 The media root is passed as `-d <root>` plus an explicit `directory`, so the global
@@ -588,7 +588,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      Any other `/m` navigation goes to the PC, with a `HEAD /manifest.webmanifest` beside it: if the page fails, or that
      request gets no reply in 3 s, the worker redirects to `/m/offline?from=...`. Waiting for the page to fail is not
      enough, because an unreachable PC leaves the request hanging for minutes. API responses are never cached by the
-     worker on its own. `src/lib/offline-sw.test.ts` keeps the worker's cache names equal to `src/lib/offline.ts`, and
+     worker on its own. `src/lib/offline-sw.test.ts` keeps the worker's cache names equal to `packages/shared/src/lib/offline.ts`, and
      `offline-sw-pages.test.ts` runs the worker against a silent PC.
   4. **Offline copies**, in three parts:
      - **The PC engine** (`src/server/offline/engine.ts`, one `OfflineEngine` on `globalThis`, started by
@@ -725,8 +725,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
 - **History and settings:** JSON routes (`/m/api/history`, `/m/api/history/<id>`, `/m/api/settings`,
   `/m/api/account`) return them, so the app needs a PC release that has these.
-- **Shared code:** post grouping, sorting and types are imported from `src/lib` and
-  `src/components/gallery/sections.ts`. Those files must stay free of DOM and Node APIs.
+- **Shared code:** post grouping, sorting and types are imported from `@grabberx/shared` (`packages/shared`), which
+  both apps depend on as an npm workspace. It must stay free of DOM and Node APIs.
 - **Consequences:** "Last opened" is remembered on the phone, since the index does
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
 - **Since:** the app ships as an APK (ADR-22), which allows cleartext traffic (`app.json`).
@@ -830,7 +830,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 ### ADR-16: Phone actions behind per-device switches
 
 - **Decision:** A phone does what the desktop does, except pairing and phone sharing, through one allowlisted route,
-  `POST /m/api/act` (`phoneActionSchema` in `src/lib/mobile-actions.ts`). Each action names the per-device switch it needs
+  `POST /m/api/act` (`phoneActionSchema` in `packages/shared/src/lib/mobile-actions.ts`). Each action names the per-device switch it needs
   in `PHONE_ACTION_PERMISSION`. `GET /m/api/access` returns the phone's switches so its screens offer only what will work.
   Switches live in `.gather/devices.json` beside `canDownload` and `canFavorite`, all off by default. The first new one is
   `canManageRuns` ("Can manage runs and history"): stop or cancel any run, clear the queue, delete runs and clear
@@ -935,7 +935,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      paths and schedules a metadata-only `PATCH` rename of the remote Drive folder on the next sync pass.
      Drive-only accounts (`LibraryEntry.remote === true`) are skipped by scheduled updates, "Update all", update checks,
      the offline phone index, and the thumbnail warmer.
-  2. **`archive.sqlite3` is untouchable.** `isDriveSyncableFile` (`src/lib/drive.ts`) and `uploadDriveFile` hard-refuse
+  2. **`archive.sqlite3` is untouchable.** `isDriveSyncableFile` (`packages/shared/src/lib/drive.ts`) and `uploadDriveFile` hard-refuse
      `archive.sqlite3`, SQLite journals (`-wal`/`-shm`), `.part` files, dotfiles, and all non-media files.
   3. **Low impact on downloads and UI.** Uploads stream in 4 MB resumable chunks, skip files already present on Drive by
      `(path, size)`, pause automatically while `RunQueue` has an active `gallery-dl` download, back off on offline /
@@ -959,7 +959,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** [open-svpflow](https://github.com/Z1xus/open-svpflow) at a pinned commit (`scripts/svpflow/build.mjs`,
   which also adds NVIDIA Optical Flow to its C API and builds it for Android) with a small Rust driver
   (`scripts/svpflow/smooth`). Both apps turn the settings into the library's parameters through
-  `src/lib/interpolation.ts`.
+  `packages/shared/src/lib/interpolation.ts`.
   - **PC:** `GET /api/smooth` starts `grabberx-smooth`, which runs ffmpeg to decode and a second ffmpeg to encode
     (H.264, on the graphics card when it can) with pipes of its own, and streams that one's fragmented MP4, which the
     player feeds to its `<video>` through Media Source Extensions. A seek outside what has arrived starts a new
@@ -986,7 +986,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   holds each in the app's heap (about 3 MB at 1080p), so it holds back fewer source frames as playback slows, within a
   third of the heap. LSFG's frames are shared pictures on the graphics card (about 8 MB), so it asks for as many places
   as twice the frames made of one source frame, 16 to 42, and makes no more than 20 of one.
-- **Size limit:** a video larger than the limit (1080p unless changed, `workingSize` in `src/lib/interpolation.ts`)
+- **Size limit:** a video larger than the limit (1080p unless changed, `workingSize` in `packages/shared/src/lib/interpolation.ts`)
   is scaled down before smoothing, on both apps. On the PC measured (RTX 4060 Laptop, 4K at 120 fps) the full size
   ran at 0.55 times real time, 1080p at 2.
 - **Screen rate (PC):** the `screen` frame rate makes as many frames as the screen the window is on refreshes. The

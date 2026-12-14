@@ -1,6 +1,6 @@
 import "server-only";
-import { describeDriveAccount, describeDriveStatus } from "@/lib/drive";
-import type { DriveSettings, DriveSettingsPatch, PhoneDrive } from "@/lib/drive";
+import { describeDriveAccount, describeDriveStatus } from "@grabberx/shared/lib/drive";
+import type { DriveSettings, DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { pruneDriveCache } from "@/server/drive/cache";
 import { getDriveEngine } from "@/server/drive/engine";
 import { getDriveSettings, isDriveEnabled, saveDriveSettings } from "@/server/drive/settings";
