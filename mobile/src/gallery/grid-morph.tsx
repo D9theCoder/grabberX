@@ -128,22 +128,23 @@ function Moving({
  * The grid after a filter, sort or delete, drawn over the list while its tiles travel from where they were to where
  * they are now on the release spring, transforms only, and new ones fade in (useFlip on the PC). The list underneath
  * is already laid out the new way, so when the last tile lands this goes and nothing changes on screen.
+ *
+ * The list's own header is left uncovered rather than copied: the filter and sort that started the reflow are in it,
+ * and a copy would be a new control, already on the new choice, hiding the real one's lens as it slides across.
  */
 export function GridReflow({
   reflow,
-  header,
   renderMonth,
   onDone,
 }: {
   reflow: Reflow;
-  header: ReactNode;
   renderMonth: (row: MorphMonth["row"]) => ReactNode;
   onDone: (id: number) => void;
 }) {
   const { paper, sunken } = useColors();
   const travel = useSharedValue(0);
   const fade = useSharedValue(0);
-  const { id, view, size, offset } = reflow;
+  const { id, view, size, offset, header } = reflow;
 
   useLayoutEffect(() => {
     const land = () => requestAnimationFrame(() => onDone(id));
@@ -155,8 +156,8 @@ export function GridReflow({
   }, [id]);
 
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: paper }]} pointerEvents="none">
-      <View style={[styles.across, { transform: [{ translateY: -offset }] }]}>{header}</View>
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <View style={[StyleSheet.absoluteFill, { top: Math.max(0, header - offset), backgroundColor: paper }]} />
       {reflow.months.map((month) => (
         <Travelling key={month.row.key} from={month.from === null ? null : { x: 0, y: month.from }} to={{ x: 0, y: month.to }} travel={travel} fade={fade} style={styles.across}>
           {renderMonth(month.row)}

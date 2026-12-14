@@ -1,8 +1,9 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native";
-import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@/components/gallery/sections";
@@ -11,8 +12,8 @@ import type { GalleryFilter, GallerySort } from "@/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { siteDef } from "@/lib/sites";
-import { accountView, COLUMN_CHOICES, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
-import type { AccountView, Columns, GridRow } from "../../../../core/library";
+import { accountView, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
+import type { AccountView, GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
 import { needs } from "../../../../core/runs";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
@@ -36,9 +37,11 @@ import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Segmented } from "../../../../ui/group";
+import type { SegmentOption } from "../../../../ui/group";
 import { Header, LargeTitle, SelectHeader } from "../../../../ui/header";
 import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from "../../../../ui/icons";
 import { useLook } from "../../../../ui/look";
+import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../../../../ui/menu-icons";
 import { Portal } from "../../../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/bars";
 import { PromptSheet } from "../../../../ui/overlays";
@@ -55,12 +58,36 @@ const OPENED_AFTER_MS = 600;
 
 type MonthRow = Extract<GridRow, { type: "month" }>;
 
+const ICON = 20;
+const FILTER_ICONS: Record<GalleryFilter, (color: string) => ReactNode> = {
+  all: (color) => <AllFilesIcon color={color} size={ICON} />,
+  photos: (color) => <PhotoIcon color={color} size={ICON} />,
+  videos: (color) => <FilmIcon color={color} size={ICON} />,
+  favorites: (color) => <FavoriteIcon color={color} size={ICON} />,
+};
+/** The type filter in words, when there is room for them beside the sort. */
+const FILTER_WORDS: SegmentOption<GalleryFilter>[] = FILTERS;
+const FILTER_SHAPES: SegmentOption<GalleryFilter>[] = FILTERS.map((option) => ({ ...option, icon: FILTER_ICONS[option.value] }));
+/** The sort shares the filter's row, so it is drawn as icons; the words are what a screen reader says. */
+const SORT_ICONS: SegmentOption<GallerySort>[] = SORTS.map((option) => ({
+  ...option,
+  spoken: `${option.label} first`,
+  icon: (color) => (option.value === "newest" ? <NewestIcon color={color} size={ICON} /> : <OldestIcon color={color} size={ICON} />),
+}));
+
 const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
   const { listing, refresh, markOpened, prefs, setColumns, access, changed } = useLibrary();
+  // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
+  const [fit, setFit] = useState({ row: 0, words: 0, sort: 0 });
+  const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
+    const value = Math.ceil(event.nativeEvent.layout.width);
+    setFit((current) => (current[key] === value ? current : { ...current, [key]: value }));
+  };
+  const filterIcons = fit.row > 0 && fit.words > 0 && fit.words + space.small + fit.sort > fit.row;
   const columns = prefs.columns;
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -334,18 +361,14 @@ export default function AccountScreen() {
     <View style={{ paddingTop: top }}>
       <LargeTitle title={name} subtitle={subtitle} />
       {total.files > 0 ? (
-        <View style={styles.toolbar}>
-          <View style={styles.tools}>
-            <Segmented<GalleryFilter> label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+        // Pinching the grid picks how many go across.
+        <View style={styles.toolbar} onLayout={measure("row")}>
+          {/* Measured in words only, so the width they need is still known while icons stand in for them. */}
+          <View onLayout={filterIcons ? undefined : measure("words")}>
+            <Segmented<GalleryFilter> label="Show" value={filter} options={filterIcons ? FILTER_SHAPES : FILTER_WORDS} onChange={setFilter} dense={filterIcons} />
           </View>
-          <View style={styles.tools}>
-            <Segmented<GallerySort> label="Sort by" value={sort} options={SORTS} onChange={setSort} />
-            <Segmented
-              label="Across the screen"
-              value={String(columns)}
-              options={COLUMN_CHOICES.map((value) => ({ value: String(value), label: String(value), spoken: `${value} across` }))}
-              onChange={(value) => grid.choose(Number(value) as Columns)}
-            />
+          <View onLayout={measure("sort")}>
+            <Segmented<GallerySort> label="Sort by" value={sort} options={SORT_ICONS} onChange={setSort} dense />
           </View>
         </View>
       ) : null}
@@ -473,7 +496,6 @@ export default function AccountScreen() {
                 reflow={grid.reflow}
                 renderMonth={renderMonth}
                 onDone={grid.endReflow}
-                header={albumHeader}
               />
             ) : null}
           </View>
@@ -522,7 +544,13 @@ const styles = StyleSheet.create({
   grid: { flex: 1, overflow: "hidden" },
   empty: { padding: space.screen },
   month: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.screen, height: MONTH_HEIGHT },
-  toolbar: { paddingHorizontal: space.screen, paddingBottom: space.medium, gap: space.small },
-  tools: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: space.small },
+  toolbar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginHorizontal: space.screen,
+    marginBottom: space.medium,
+    gap: space.small,
+  },
   numbers: { fontVariant: ["tabular-nums"] },
 });

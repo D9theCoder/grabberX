@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import com.facebook.react.uimanager.events.NativeGestureUtil
@@ -23,12 +24,15 @@ import kotlin.math.roundToInt
 /** GlassLens in glass-lens.tsx: the lens swells while it travels or is held, and is designed 1.35 option heights tall. */
 private const val TRAVEL_W = 0.12f
 private const val TRAVEL_H = 0.35f
-/** A press on another option is held this long before glass appears under it; a quicker one sends the lens travelling. */
-private const val HOLD_MS = 100L
+/**
+ * A press on another option is held this long before glass appears under it; a quicker one sends the lens travelling.
+ * The PC waits 100 ms, as long as a mouse click lasts. A finger's tap lasts longer, often 100 to 200 ms, so at 100 ms
+ * many taps grew glass under the finger and never sent the lens across.
+ */
+private const val HOLD_MS = 220L
 /** How long the pick has to arrive from JavaScript after a press that chose something lets go. */
 private const val GRACE_MS = 150L
 private const val PICK_MS = 500L
-private const val MOVED_DP = 4f
 private const val SCROLL_DP = 8f
 private const val HIGHLIGHT_FADE = 0.14f
 
@@ -97,6 +101,11 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
   /** The option a drag was let go on, until JavaScript says so too. */
   private var picked: Int? = null
   private var highlightAlpha = 0f
+  /**
+   * How far a finger goes before the press is a drag, dp: the system's touch slop. A finger wobbles further than a
+   * mouse does in a click, and 4 dp turned many taps into drags that grew glass under the finger instead.
+   */
+  private val movedDp = ViewConfiguration.get(context).scaledTouchSlop / context.resources.displayMetrics.density
 
   private var ticking = false
   private var lastFrame = 0L
@@ -409,7 +418,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : ExpoView(contex
         up(event, cancelled = true)
         return
       }
-      if (dx < MOVED_DP) return
+      if (dx < movedDp) return
       moved = true
     }
     if (!claimed && dx >= dy) {

@@ -10,7 +10,7 @@ import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon } from "./icons";
 import { useLook } from "./look";
 import { Menu } from "./overlays";
-import { SheetHeading, SheetRow } from "./overlays";
+import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
 import { space, TOUCH, type, useColors, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 
@@ -218,6 +218,72 @@ export function SelectRow<T extends string>({
   );
 }
 
+/**
+ * Text too long for a field in its row, like a line of JSON: the row shows its start, and a tap edits all of it in a
+ * sheet from the bottom of the screen, where a thumb and the keyboard are.
+ */
+export function SheetFieldRow({
+  value,
+  empty,
+  title,
+  placeholder,
+  note,
+  validate,
+  onCommit,
+  disabled,
+  ...text
+}: RowText & {
+  value: string;
+  /** What the row says while there is nothing. */
+  empty: string;
+  title: string;
+  placeholder?: string;
+  /** Under the field in the sheet. */
+  note?: string;
+  validate?: (value: string) => string | null;
+  onCommit: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const colors = useColors();
+  const rowShape = useRowShape();
+  const [open, setOpen] = useState(false);
+  const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${text.label}, ${shown}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => [styles.row, rowShape, pressed && { backgroundColor: colors.fill }]}
+      >
+        <Labels {...text} />
+        <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
+          {shown}
+        </Text>
+        <ChevronIcon color={colors.ink3} size={16} />
+      </Pressable>
+      {open ? (
+        <PromptSheet
+          open
+          onClose={() => setOpen(false)}
+          title={title}
+          label={text.label}
+          initial={value}
+          action="Save"
+          hint={note}
+          placeholder={placeholder}
+          multiline
+          allowEmpty
+          validate={validate}
+          onSubmit={onCommit}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export interface SegmentOption<T> {
   value: T;
   label: string;
@@ -233,17 +299,21 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
+  dense,
 }: {
   label: string;
   value: T;
   options: ReadonlyArray<SegmentOption<T>>;
   onChange: (value: T) => void;
+  /** Narrower options, for icons that share a row with another group. */
+  dense?: boolean;
 }) {
   const colors = useColors();
   const shape = useShape();
   const { glass } = useLook();
   const real = useRealGlass();
-  if (glass && real) return <GlassSegmented label={label} value={value} options={options} onChange={onChange} />;
+  const segment = [styles.segment, dense && styles.dense];
+  if (glass && real) return <GlassSegmented label={label} value={value} options={options} onChange={onChange} dense={dense} />;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
       {options.map((option) => {
@@ -256,7 +326,7 @@ export function Segmented<T extends string>({
             accessibilityState={{ checked: on, disabled: option.disabled }}
             disabled={option.disabled}
             onPress={() => onChange(option.value)}
-            style={[styles.segment, { borderRadius: shape.segment - 2 }, on && { backgroundColor: colors.segment }]}
+            style={[segment, { borderRadius: shape.segment - 2 }, on && { backgroundColor: colors.segment }]}
           >
             {segmentFace(option, option.disabled ? colors.ink3 : colors.ink)}
           </Pressable>
@@ -281,12 +351,16 @@ function GlassSegmented<T extends string>({
   value,
   options,
   onChange,
+  dense,
 }: {
   label: string;
   value: T;
   options: ReadonlyArray<SegmentOption<T>>;
   onChange: (value: T) => void;
+  dense?: boolean;
 }) {
+  // The lens is placed by where the pressable options are laid out, so the copies it looks at must be laid out alike.
+  const segment = [styles.segment, dense && styles.dense];
   const colors = useColors();
   const shape = useShape();
   const { still } = useLook();
@@ -299,7 +373,7 @@ function GlassSegmented<T extends string>({
     <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.words]}>
         {options.map((option) => (
-          <View key={option.value} style={styles.segment}>
+          <View key={option.value} style={segment}>
             {segmentFace(option, color(Boolean(option.disabled)))}
           </View>
         ))}
@@ -327,7 +401,7 @@ function GlassSegmented<T extends string>({
           return next;
         });
       }}
-      style={[styles.segment, { borderRadius: shape.segment - 2 }]}
+      style={[segment, { borderRadius: shape.segment - 2 }]}
     >
       {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2)}
     </Pressable>
@@ -472,9 +546,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
   stacked: { gap: 6, paddingVertical: 10 },
   labels: { flex: 1 },
+  summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
   segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
   wide: { alignSelf: "stretch" },

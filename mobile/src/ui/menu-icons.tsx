@@ -14,8 +14,10 @@ export const FilmIcon = icon("M16 13l5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 
 export const FavoriteIcon = icon(
   "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
 );
-export const NewestIcon = icon("M3 16l4 4 4-4M7 20V4M11 4h4M11 8h7M11 12h10");
-export const OldestIcon = icon("M3 8l4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10");
+/** Lucide's calendar-arrow-down and calendar-arrow-up: the albums are arranged by month, so the dates run down or up. */
+const calendar = "M8 2v3M16 2v3M3 9h18";
+export const NewestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.37", "M15 18l3 3v-6M18 21l3-3");
+export const OldestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7", "M15 18l3-3 3 3M18 21v-6");
 export const ColumnsIcon = icon(box(3, 3, 18, 18, 2), "M3 9h18M3 15h18M9 3v18M15 3v18");
 export const RecentIcon = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2");
 export const ByNameIcon = icon("M3 16l4 4 4-4M7 20V4M20 8h-5M15 10V6.5a2.5 2.5 0 0 1 5 0V10M15 14h5l-5 6h5");

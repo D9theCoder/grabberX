@@ -294,6 +294,16 @@ export function SheetRow({
 }
 
 /** A sheet with one text field, e.g. a folder's new name. Saving an unchanged or empty value is off. */
+interface PromptOptions {
+  /** Several lines, in a fixed-width face, for something written like code. */
+  multiline?: boolean;
+  /** Saving it empty is allowed, to clear it. */
+  allowEmpty?: boolean;
+  placeholder?: string;
+  /** Why the text can't be saved as it is, or null when it can. */
+  validate?: (value: string) => string | null;
+}
+
 export function PromptSheet({
   open,
   onClose,
@@ -303,6 +313,7 @@ export function PromptSheet({
   action,
   hint,
   onSubmit,
+  ...options
 }: {
   open: boolean;
   onClose: () => void;
@@ -312,10 +323,10 @@ export function PromptSheet({
   action: string;
   hint?: string;
   onSubmit: (value: string) => void;
-}) {
+} & PromptOptions) {
   return (
     <Sheet open={open} onClose={onClose}>
-      <Prompt {...{ onClose, title, label, initial, action, hint, onSubmit }} />
+      <Prompt {...{ onClose, title, label, initial, action, hint, onSubmit }} {...options} />
     </Sheet>
   );
 }
@@ -329,6 +340,10 @@ function Prompt({
   action,
   hint,
   onSubmit,
+  multiline,
+  allowEmpty,
+  placeholder,
+  validate,
 }: {
   onClose: () => void;
   title: string;
@@ -337,12 +352,13 @@ function Prompt({
   action: string;
   hint?: string;
   onSubmit: (value: string) => void;
-}) {
+} & PromptOptions) {
   const colors = useColors();
   const shape = useShape();
   const [value, setValue] = useState(initial);
   const trimmed = value.trim();
-  const ready = trimmed !== "" && trimmed !== initial;
+  const problem = validate && trimmed !== "" ? validate(trimmed) : null;
+  const ready = (allowEmpty || trimmed !== "") && trimmed !== initial.trim() && problem === null;
   const submit = () => {
     if (!ready) return;
     onSubmit(trimmed);
@@ -359,13 +375,27 @@ function Prompt({
           accessibilityLabel={label}
           defaultValue={initial}
           onChangeText={setValue}
+          placeholder={placeholder}
+          placeholderTextColor={colors.ink3}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
-          onSubmitEditing={submit}
-          style={[type.body, sheetStyles.input, { backgroundColor: colors.sunken, color: colors.ink, borderRadius: shape.button }]}
+          multiline={multiline}
+          onSubmitEditing={multiline ? undefined : submit}
+          style={[
+            type.body,
+            sheetStyles.input,
+            multiline && sheetStyles.code,
+            { backgroundColor: colors.sunken, color: colors.ink, borderRadius: shape.button },
+          ]}
         />
-        {hint ? <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
+        {problem ? (
+          <Text accessibilityLiveRegion="polite" style={[type.small, { color: colors.danger }]}>
+            {problem}
+          </Text>
+        ) : hint ? (
+          <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text>
+        ) : null}
       </View>
       <View style={sheetStyles.buttons}>
         <SecondaryButton plain label="Cancel" onPress={onClose} style={sheetStyles.fill} />
@@ -411,6 +441,8 @@ const sheetStyles = StyleSheet.create({
   prompt: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   field: { gap: 6 },
   input: { minHeight: 48, paddingHorizontal: 14 },
+  // A few lines high and no more, so the buttons under it stay above the keyboard.
+  code: { minHeight: 112, maxHeight: 180, paddingVertical: 12, textAlignVertical: "top", fontFamily: "monospace", fontSize: 14, lineHeight: 20 },
   buttons: { flexDirection: "row", gap: space.small },
 });
 

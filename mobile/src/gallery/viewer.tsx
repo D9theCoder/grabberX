@@ -226,6 +226,13 @@ export function Viewer({
   const wide = useRef(false);
   if (shape !== undefined) wide.current = shape > 1;
   useFullscreen(fullOn, wide.current);
+  // Going in or out of full screen can turn the screen, so a zoom from before would be aimed at the wrong place.
+  const wasFull = useRef(fullOn);
+  useEffect(() => {
+    if (wasFull.current === fullOn) return;
+    wasFull.current = fullOn;
+    motion.unzoom();
+  }, [fullOn]);
 
   // Before the first render of the page, so it finds its photo on the way instead of asking for it a second time.
   useState(() => {

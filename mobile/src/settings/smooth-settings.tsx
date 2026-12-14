@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 import {
   ALGORITHMS,
   DEFAULT_INTERPOLATION,
@@ -18,8 +17,9 @@ import type { InterpolationSettings, OptionField, OptionValue } from "@/lib/inte
 import { videoPlayers } from "../state/media-ready";
 import { setSmooth, useSmooth } from "../state/smooth";
 import { useSettled } from "../ui/apple-stack";
-import { SecondaryButton } from "../ui/controls";
-import { CommitRow, Disclosure, Group, Row, Segmented, SelectRow, SwitchRow } from "../ui/group";
+import { TextButton } from "../ui/controls";
+import { confirm } from "../ui/overlays";
+import { CommitRow, Disclosure, Group, Row, Segmented, SelectRow, SheetFieldRow, SwitchRow } from "../ui/group";
 
 // The phone has no NVIDIA card, so its optical flow is left to the PC.
 const GROUPS = OPTION_GROUPS.filter((group) => group !== "NVIDIA Optical Flow");
@@ -178,19 +178,39 @@ export function SmoothSettings() {
 
           <Group title="Extra parameters" footer={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
             {EXTRA_FIELDS.map(({ key, label }) => (
-              <CommitRow key={key} wide label={label} error={errors[key]} value={settings.extra[key] ?? ""} onCommit={(raw) => commitExtra(key, raw)} />
+              <SheetFieldRow
+                key={key}
+                label={label}
+                title={label}
+                empty="Not set"
+                placeholder={'{"cover": 80}'}
+                note="A JSON object. Leave it empty to use nothing extra."
+                value={settings.extra[key] ?? ""}
+                validate={(text) => (isObject(text) ? null : 'Write it as a JSON object, like {"cover": 80}.')}
+                onCommit={(raw) => commitExtra(key, raw)}
+              />
             ))}
           </Group>
 
-          <View style={styles.reset}>
-            <SecondaryButton
-              label="Reset all settings"
-              onPress={() => {
-                setErrors({});
-                change({ ...DEFAULT_INTERPOLATION, target: settings.target });
-              }}
-            />
-          </View>
+          <Group>
+            <Row label="Start over" hint="Back to how they came, except the target.">
+              <TextButton
+                label="Reset"
+                accessibilityLabel="Reset all smooth motion settings"
+                onPress={() =>
+                  confirm({
+                    title: "Reset smooth motion settings?",
+                    body: "Every smooth motion setting on this phone goes back to how it came, except the target frame rate.",
+                    action: "Reset",
+                    onConfirm: () => {
+                      setErrors({});
+                      change({ ...DEFAULT_INTERPOLATION, target: settings.target });
+                    },
+                  })
+                }
+              />
+            </Row>
+          </Group>
         </>
       ) : null}
     </>
@@ -205,7 +225,3 @@ function isObject(text: string): boolean {
     return false;
   }
 }
-
-const styles = StyleSheet.create({
-  reset: { alignItems: "flex-start" },
-});

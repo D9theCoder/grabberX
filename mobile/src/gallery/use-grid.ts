@@ -105,6 +105,8 @@ export interface Reflow {
   size: number;
   /** Where the list is scrolled to now. */
   offset: number;
+  /** The height of the list's own header, which the reflow leaves uncovered. */
+  header: number;
   tiles: ReflowTile[];
   months: ReflowMonth[];
   pinned: MorphMonth["row"] | null;
@@ -486,7 +488,7 @@ export function useGrid({
             const row = layout.rows[at]!;
             if (row.type === "month") held = row;
           }
-          setReflow({ id: ++reflows.current, view: layout.view, size: layout.size, offset, ...scene, pinned: held });
+          setReflow({ id: ++reflows.current, view: layout.view, size: layout.size, offset, header: frame.header, ...scene, pinned: held });
         }
       }
       return;
