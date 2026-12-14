@@ -84,11 +84,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci -w mobile --no-audit --no-fund
+      - run: npm ci -w apps/mobile --no-audit --no-fund
       - run: npm run typecheck
-        working-directory: mobile
+        working-directory: apps/mobile
       - run: npm test
-        working-directory: mobile
+        working-directory: apps/mobile
 
   windows:
     needs: prepare
@@ -209,10 +209,10 @@ jobs:
         run: node scripts/lsfg/build.mjs --android
 
       - name: Install the phone app's packages
-        run: npm ci -w mobile --no-audit --no-fund
+        run: npm ci -w apps/mobile --no-audit --no-fund
 
       - name: Build the APK
-        working-directory: mobile
+        working-directory: apps/mobile
         shell: bash
         run: |
           set -euo pipefail
@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-          certs="$("$apksigner" verify --print-certs mobile/dist/grabberX.apk)"
+          certs="$("$apksigner" verify --print-certs apps/mobile/dist/grabberX.apk)"
           echo "$certs"
           if [[ "$certs" != *"fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"* ]]; then
             echo "The APK is signed with a different key, so phones could not install it as an update." >&2
@@ -241,7 +241,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
+        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" apps/mobile/dist/grabberX.apk --clobber
 
   # Makes a main build's pre-release the latest release once both the installer and the APK are on it, so installed
   # apps and phones update to every green build on main. A failed or skipped build or phone check leaves it a

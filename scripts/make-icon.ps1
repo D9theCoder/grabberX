@@ -1,5 +1,5 @@
 # Draws the app icon, a dark rounded square with a white "g", for the PC (build/icon.png, build/icon.ico and
-# electron/icon.png) and the phone app (mobile/assets). Run it again only if the design changes; the outputs are
+# electron/icon.png) and the phone app (apps/mobile/assets). Run it again only if the design changes; the outputs are
 # committed.
 Add-Type -AssemblyName System.Drawing
 
@@ -45,8 +45,8 @@ $png = Join-Path $root 'build\icon.png'
 Save-Icon $png 256 $true 1
 Copy-Item $png (Join-Path $root 'electron\icon.png') -Force
 
-Save-Icon (Join-Path $root 'mobile\assets\icon.png') 1024 $false 1
-Save-Icon (Join-Path $root 'mobile\assets\icon-foreground.png') 1024 $false 0.75 $false
+Save-Icon (Join-Path $root 'apps\mobile\assets\icon.png') 1024 $false 1
+Save-Icon (Join-Path $root 'apps\mobile\assets\icon-foreground.png') 1024 $false 0.75 $false
 
 # An .ico can hold a PNG image directly (Windows Vista and later).
 $bytes = [System.IO.File]::ReadAllBytes($png)

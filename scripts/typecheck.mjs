@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 
 // The vendored kit is copied byte for byte and isn't written for this project's strictest option, so what the
 // compiler says about its files is dropped. Everything else it says fails the check.
-const VENDORED = "src/components/liquid-glass/";
+const VENDORED = "apps/desktop/src/components/liquid-glass/";
 
 const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
@@ -26,8 +26,8 @@ function check(config) {
   if (run.status !== 0 && reports.length === 0) process.exit(run.status ?? 1);
 }
 
-check("tsconfig.json");
+check("apps/desktop/tsconfig.json");
 // What `next build` checks. Without `noUncheckedIndexedAccess` some types narrow differently, so it can fail alone.
-check("tsconfig.build.json");
+check("apps/desktop/tsconfig.build.json");
 // The shared package without "dom" or Node types.
 check("packages/shared/tsconfig.json");

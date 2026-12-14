@@ -135,7 +135,7 @@ function buildAndroid() {
   run("cargo", ["build", "--release", "--target", target, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
     env: { ...env, CARGO_TARGET_DIR: smoothTarget },
   });
-  const jni = join(root, "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
+  const jni = join(root, "apps", "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
   mkdirSync(jni, { recursive: true });
   for (const name of LIBRARIES) copyFileSync(join(libsTarget, target, "release", library(name, "linux")), join(jni, library(name, "linux")));
   copyFileSync(join(smoothTarget, target, "release", "libgrabberx_smooth.so"), join(jni, "libgrabberx_smooth.so"));

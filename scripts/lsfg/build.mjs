@@ -115,7 +115,7 @@ function buildAndroid() {
       CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384",
     },
   });
-  const jni = join(root, "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
+  const jni = join(root, "apps", "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
   mkdirSync(jni, { recursive: true });
   copyFileSync(join(target, triple, "release", "libgrabberx_lsfg.so"), join(jni, "libgrabberx_lsfg.so"));
   console.log(`The phone's LSFG library built into ${jni}`);

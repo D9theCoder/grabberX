@@ -1,4 +1,4 @@
-// Copies the assets `next build` leaves out of .next/standalone, so server.js can serve them itself.
+// Copies the assets `next build` leaves out of apps/desktop/.next/standalone, so server.js can serve them itself.
 import { execFileSync, spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -6,27 +6,30 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 const root = process.cwd();
-const standalone = join(root, ".next", "standalone");
+const app = join(root, "apps", "desktop");
+const standalone = join(app, ".next", "standalone");
+// Next mirrors the workspace in its output: server.js and the app sit here, node_modules stays at the top.
+const served = join(standalone, "apps", "desktop");
 
 async function exists(path) {
   return stat(path).then(() => true, () => false);
 }
 
-if (!(await exists(join(standalone, "server.js")))) {
-  console.error("No .next/standalone/server.js. Run `next build` first.");
+if (!(await exists(join(served, "server.js")))) {
+  console.error(`No ${join(served, "server.js")}. Run \`npm run build\` first.`);
   process.exit(1);
 }
 
 // The tracer can pull these in (instrumentation.ts, or a build that ran the queue in the project folder).
 // .gather holds run history and must never reach an installer; the rest is source the server does not read.
-for (const folder of [".gather", "src", "packages", "docs", "e2e", "scripts", "electron", "build", "release", "playwright.config.ts"]) {
-  await rm(join(standalone, folder), { recursive: true, force: true });
+for (const folder of [".gather", "src", "packages", "docs", "e2e", "scripts", "electron", "build", "release", "apps/mobile", "playwright.config.ts"]) {
+  for (const base of [standalone, served]) await rm(join(base, folder), { recursive: true, force: true });
 }
 
-await mkdir(join(standalone, ".next"), { recursive: true });
-await cp(join(root, ".next", "static"), join(standalone, ".next", "static"), { recursive: true });
-if (await exists(join(root, "public"))) {
-  await cp(join(root, "public"), join(standalone, "public"), { recursive: true });
+await mkdir(join(served, ".next"), { recursive: true });
+await cp(join(app, ".next", "static"), join(served, ".next", "static"), { recursive: true });
+if (await exists(join(app, "public"))) {
+  await cp(join(app, "public"), join(served, "public"), { recursive: true });
 }
 
 // The tracer follows `require`, so it takes sharp's .node file and leaves the libvips DLLs that file loads. Without
@@ -50,7 +53,7 @@ await cp(join(root, "scripts", "server-boot.cjs"), join(standalone, "boot.cjs"))
 const bootFiles = await recordBootFiles();
 await writeFile(join(standalone, "boot-files.json"), JSON.stringify(bootFiles));
 
-console.log(`Standalone output ready in .next/standalone (${bootFiles.length} files read ahead at start)`);
+console.log(`Standalone output ready in apps/desktop/.next/standalone (${bootFiles.length} files read ahead at start)`);
 
 /** Starts the server once against an empty throwaway library and lists what it read to show its first pages. */
 async function recordBootFiles() {
@@ -70,7 +73,7 @@ async function recordBootFiles() {
       probe.close(() => resolve(free));
     });
   });
-  const server = spawn(process.execPath, ["--require", join(root, "scripts", "boot-recorder.cjs"), "server.js"], {
+  const server = spawn(process.execPath, ["--require", join(root, "scripts", "boot-recorder.cjs"), join("apps", "desktop", "server.js")], {
     cwd: standalone,
     env: {
       ...process.env,
@@ -101,7 +104,7 @@ async function recordBootFiles() {
 
     // What the first window asks for, and the libraries sharp loads without Node seeing a read.
     const listed = new Set(read);
-    for (const folder of [".next/static", "node_modules/@img"]) {
+    for (const folder of ["apps/desktop/.next/static", "node_modules/@img"]) {
       for (const entry of await readdir(join(standalone, folder), { recursive: true, withFileTypes: true })) {
         if (entry.isFile()) listed.add(relative(standalone, join(entry.parentPath, entry.name)));
       }

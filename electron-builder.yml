@@ -13,7 +13,7 @@ files:
   - "!**/*.test.*"
 
 extraResources:
-  - from: .next/standalone
+  - from: apps/desktop/.next/standalone
     to: server
     # The .next folder is a dot-folder and needs its own pattern. node_modules is copied by scripts/after-pack.cjs.
     filter:

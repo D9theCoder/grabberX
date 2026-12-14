@@ -1,4 +1,4 @@
-// The packaged server's entry (copied to .next/standalone/boot.cjs). Windows scans a file the first time a program
+// The packaged server's entry (copied to the top of Next's standalone output as boot.cjs). Windows scans a file the first time a program
 // reads it, and Node reads one module at a time: about 25 ms each, 15 s in all on a first start. A side thread reads
 // the files the boot needs many at once, ahead of the requires, so the scans overlap.
 const path = require("node:path");
@@ -21,4 +21,4 @@ try {
   console.error("grabberX: could not read the server's files ahead.", error);
 }
 
-require("./server.js");
+require("./apps/desktop/server.js");
