@@ -61,7 +61,7 @@ npm run dist           # release\grabberX-Setup-<version>.exe
 ```
 
 How it is packaged is written up in [docs/PACKAGING.md](docs/PACKAGING.md), and the design decisions are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commit message rules are in [docs/COMMITS.md](docs/COMMITS.md). Every push to `main` is built by GitHub Actions, which bumps the patch version and publishes a pre-release, which installed apps ignore until it is promoted (a version in `package.json` that has no release tag yet, such as a new minor set by hand, is published as it is).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commit message rules are in [docs/COMMITS.md](docs/COMMITS.md). Every push to `main` is built by GitHub Actions, which bumps the patch version and publishes a pre-release, which becomes the latest release that installed apps update to once the Windows and Android builds both pass (a version in `package.json` that has no release tag yet, such as a new minor set by hand, is published as it is).
 
 ## Responsible use
 

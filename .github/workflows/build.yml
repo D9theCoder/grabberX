@@ -29,8 +29,8 @@ jobs:
       # Every push to main makes a pre-release: bump the patch version in all four files, commit it back, then build with it.
       # The bump commit is pushed with GITHUB_TOKEN, which GitHub never re-triggers a workflow for, so there is no loop.
       # A version that has no release tag yet (a minor or major set by hand) is released as it is, without a bump.
-      # Always a pre-release: installed apps read GitHub's "latest release", which skips those, so nothing updates
-      # until someone has tried the installer and promoted it (docs/PACKAGING.md).
+      # Made as a pre-release, which installed apps skip, so nothing updates while the installer and APK are still
+      # building. The promote job makes it the latest release once both builds pass (docs/PACKAGING.md).
       - id: prep
         name: Prepare version and pre-release
         shell: bash
@@ -217,3 +217,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ needs.prepare.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
+
+  # Makes a main build's pre-release the latest release once both the installer and the APK are on it, so installed
+  # apps and phones update to every green build on main. A failed or skipped build leaves it a pre-release.
+  # Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
+  promote:
+    needs: [prepare, windows, android]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Promote the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "${{ needs.prepare.outputs.release_tag }}" --prerelease=false --latest

@@ -90,9 +90,11 @@ Differences from the plan below:
   `npm run apk`, checks that it is signed with the usual key, and attaches it to the same release. Its version comes
   from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop release is
   unaffected; re-run the job to add the APK. Phones install it through Obtainium (`mobile/README.md`, ADR-22).
-- **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. Install the
-  pre-release's `.exe` yourself, use it, then promote it: `gh release edit v<version> --prerelease=false --latest`.
-  Until then no installed app updates. Phones follow the same rule unless Obtainium is set to include pre-releases.
+- **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. On a push to `main`,
+  a last job (`promote`) makes the release the latest one once both the installer and the APK are on it, so every
+  green build on `main` reaches installed apps and phones. If either build fails or is skipped, the release stays a
+  pre-release. A `v*` tag pushed by hand also stays one; promote it with
+  `gh release edit v<version> --prerelease=false --latest`.
 - **Not done:** a real signed build and a real release-to-release update (both need accounts outside this
   repo), and an automated test of the tray flow.
 
