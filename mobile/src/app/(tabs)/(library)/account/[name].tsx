@@ -175,7 +175,11 @@ export default function AccountScreen() {
     },
     onHolding: setHolding,
     scrollBy: (delta) => {
-      const offset = Math.max(0, grid.scroll.current.offset + delta);
+      // Clamped at the end too: past it the list stops and reports no scroll, so the offset would run on unchecked
+      // and every tile found from it afterwards would be the wrong one.
+      const end = grid.maxScroll(NOTICE_SPACE + (selecting ? barHeight : tabSpace));
+      const offset = Math.max(0, Math.min(end, grid.scroll.current.offset + delta));
+      if (offset === grid.scroll.current.offset) return;
       grid.scroll.current.offset = offset;
       grid.list.current?.scrollToOffset({ offset, animated: false });
     },
@@ -463,7 +467,14 @@ export default function AccountScreen() {
             {grid.morph ? (
               <GridMorph morph={grid.morph} renderMonth={renderMonth} header={albumHeader} />
             ) : grid.reflow ? (
-              <GridReflow reflow={grid.reflow} renderMonth={renderMonth} onDone={grid.endReflow} header={albumHeader} />
+              <GridReflow
+                // A reflow that replaces one still moving starts from the beginning, not from where that one had got to.
+                key={grid.reflow.id}
+                reflow={grid.reflow}
+                renderMonth={renderMonth}
+                onDone={grid.endReflow}
+                header={albumHeader}
+              />
             ) : null}
           </View>
         </GestureDetector>
