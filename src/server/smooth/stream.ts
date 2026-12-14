@@ -5,11 +5,12 @@ import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { engineOptions, needsInterpolation, outputFps, speedFps, workingSize } from "@/lib/interpolation";
+import { engineOptions, lsfgQuality, needsInterpolation, outputFps, speedFps, workingSize } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import { envSmooth, isPackaged } from "@/server/env";
 import { detectGpuEncoder, killTree, probeVideo } from "@/server/offline/ffmpeg";
 import type { VideoCodec, VideoProbe } from "@/server/offline/ffmpeg";
+import { findLosslessDll, LSFG_HELPER, lsfgToolsDir } from "@/server/smooth/lsfg";
 
 /** Frames decoded before the start, so the first smoothed frames have their neighbours. */
 const LEAD_FRAMES = 3;
@@ -49,7 +50,7 @@ export interface SmoothPlan {
 }
 
 /** Null when the video needs nothing, or can't be read. */
-export function planOf(probe: VideoProbe, settings: InterpolationSettings, screenFps = 60, speed = 1): SmoothPlan | null {
+export function planOf(probe: VideoProbe, settings: InterpolationSettings, screenFps = 60, speed = 1, maxFps?: number): SmoothPlan | null {
   const { fps, durationSec } = probe;
   if (fps === null || fps <= 0 || durationSec === null || durationSec <= 0) return null;
   const source = rateOf(fps);
@@ -58,7 +59,7 @@ export function planOf(probe: VideoProbe, settings: InterpolationSettings, scree
     if (!needsInterpolation(settings, fps, screenFps)) return null;
     output = settings.target === "x2" ? { num: source.num * 2, den: source.den } : rateOf(outputFps(settings, fps, screenFps));
   } else {
-    const wanted = speedFps(settings, fps, screenFps, speed);
+    const wanted = speedFps(settings, fps, screenFps, speed, maxFps);
     if (wanted === null) return null;
     output = rateOf(wanted);
   }
@@ -147,16 +148,42 @@ export function encodeArgs(file: string, plan: SmoothPlan, span: Span, codec: Vi
   ];
 }
 
+/** The program that draws with these settings' engine. */
+export function helperOf(settings: Pick<InterpolationSettings, "engine">): string {
+  return settings.engine === "lsfg" ? LSFG_HELPER : HELPER;
+}
+
+/** The folder with that program, or null when this PC can't run the engine. */
+export function toolsDirFor(settings: Pick<InterpolationSettings, "engine" | "lsfgDll">): string | null {
+  if (settings.engine !== "lsfg") return smoothToolsDir();
+  return findLosslessDll(settings.lsfgDll) === null ? null : lsfgToolsDir();
+}
+
+/** For LSFG, `settings.lsfgDll` is where the DLL was found, as `describeSmooth` leaves it. */
 export function helperArgs(libs: string, plan: SmoothPlan, span: Span, settings: InterpolationSettings): string[] {
-  // The plan's output rate is the screen's when the target follows it; other targets ignore it.
-  const options = engineOptions(settings, plan.source.num / plan.source.den, plan.output.num / plan.output.den, plan.speed === 1 ? undefined : plan.output);
-  return [
-    "--libs", libs,
+  const frames = [
     "--size", `${plan.width}x${plan.height}`,
     "--fps", `${plan.source.num}/${plan.source.den}`,
     "--frames", String(span.frames),
     "--first-input", String(span.firstInput),
     "--start-output", String(span.startOutput),
+  ];
+  if (settings.engine === "lsfg") {
+    const quality = lsfgQuality(settings);
+    return [
+      "--dll", settings.lsfgDll,
+      ...frames,
+      "--out-fps", `${plan.output.num}/${plan.output.den}`,
+      "--matrix", colourOf(plan),
+      "--flow-scale", String(quality.flowScale),
+      ...(quality.performance ? ["--performance"] : []),
+    ];
+  }
+  // The plan's output rate is the screen's when the target follows it; other targets ignore it.
+  const options = engineOptions(settings, plan.source.num / plan.source.den, plan.output.num / plan.output.den, plan.speed === 1 ? undefined : plan.output);
+  return [
+    "--libs", libs,
+    ...frames,
     "--super", options.super,
     "--analyse", options.analyse,
     "--smooth", options.smooth,
@@ -202,7 +229,7 @@ export async function startStream(ffmpeg: string, libs: string, file: string, pl
 
   // The program runs both ffmpegs itself, so the raw frames never pass through this server.
   const args = [...helperArgs(libs, plan, span, settings), "--", ffmpeg, ...decodeArgs(file, plan, span), "--encode", ...encodeArgs(file, plan, span, codec)];
-  const helper: Helper = spawn(join(libs, HELPER), args, { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const helper: Helper = spawn(join(libs, helperOf(settings)), args, { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   helper.stderr.setEncoding("utf8").on("data", (text: string) => {
     log = (log + text).slice(-4000);
@@ -233,7 +260,7 @@ export async function startStream(ffmpeg: string, libs: string, file: string, pl
 
   if (!(await started(helper)) || stopped) {
     stop();
-    throw new Error(log.trim() || "open-svpflow didn't start.");
+    throw new Error(log.trim() || "Smooth motion didn't start.");
   }
   return { body: helper.stdout, stop, errors: () => log.trim(), done };
 }
@@ -270,10 +297,10 @@ async function probeOnce(ffmpeg: string, file: string): Promise<VideoProbe | nul
 }
 
 /** Everything a stream needs that is slow to find out, or null with why not. */
-export async function prepareSmooth(ffmpeg: string, file: string, settings: InterpolationSettings, screenFps?: number, speed = 1) {
+export async function prepareSmooth(ffmpeg: string, file: string, settings: InterpolationSettings, screenFps?: number, speed = 1, maxFps?: number) {
   const probe = await probeOnce(ffmpeg, file);
   if (!probe) return null;
-  const plan = planOf(probe, settings, screenFps, speed);
+  const plan = planOf(probe, settings, screenFps, speed, maxFps);
   if (!plan) return null;
   const codec: VideoCodec = (await detectGpuEncoder(ffmpeg)) ?? "libx264";
   return { plan, codec };

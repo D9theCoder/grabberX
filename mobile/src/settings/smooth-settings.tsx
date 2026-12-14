@@ -1,22 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  ALGORITHM_CHOICES,
   ALGORITHMS,
   DEFAULT_INTERPOLATION,
   effectiveValues,
+  ENGINE_LABELS,
   INTERPOLATION_PRESETS,
   INTERPOLATION_TARGETS,
+  LSFG_FLOW_SCALES,
+  lsfgQuality,
   OPTION_FIELDS,
   OPTION_GROUPS,
   phoneHalfSearch,
   PRESET_LABELS,
-  PRESET_VALUES,
   SIZE_LIMIT_LABELS,
   SIZE_LIMITS,
   TARGET_LABELS,
 } from "@/lib/interpolation";
 import type { InterpolationSettings, OptionField, OptionValue } from "@/lib/interpolation";
+import { useLibrary } from "../state/library-context";
+import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { setSmooth, useSmooth } from "../state/smooth";
+import type { Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
 import { confirm } from "../ui/overlays";
@@ -37,7 +43,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, settings } = useSmooth();
+  const { on, pc, pcMethod, settings } = useSmooth();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -77,12 +83,30 @@ export function SmoothSettings() {
     change({ extra: { ...settings.extra, [key]: text } });
   }
 
-  const preset = PRESET_VALUES[settings.preset];
-  const algorithm = Number(effectiveValues(settings)["smooth.algo"] ?? 13);
+  const phoneValues = effectiveValues({ ...settings, values: {} }, "phone");
+  const algorithm = Number(effectiveValues(settings, "phone")["smooth.algo"] ?? 13);
+  // RIFE and EMA-VFI make one video and play it at any speed.
+  const speedMatters = !pc || pcMethod === "search" || pcMethod === "nvof" || pcMethod === "lsfg";
+  const lsfg = !pc && settings.engine === "lsfg";
+  /** open-svpflow makes the frames, on this phone. */
+  const searching = !pc && !lsfg;
+  const shaders = useLsfg();
+  const { session } = useLibrary();
+  const quality = lsfgQuality(settings, "phone");
+
+  // Also on opening this screen, so an update of Lossless Scaling on the PC reaches the phone.
+  useEffect(() => {
+    if (lsfg && session) void syncLsfg(session).then(() => videoPlayers.drain());
+  }, [lsfg, session]);
+
+  function changeWho(next: Partial<Smooth>) {
+    setSmooth(next);
+    videoPlayers.drain();
+  }
 
   function option(field: OptionField) {
     const value = settings.values[field.id];
-    const fallback = preset.values[field.id];
+    const fallback = phoneValues[field.id];
     if (field.kind === "number") {
       return (
         <CommitRow
@@ -115,23 +139,82 @@ export function SmoothSettings() {
 
   return (
     <>
-      <Group footer="A change applies the next time a video is opened. A video already this smooth plays as it is.">
-        <SwitchRow
-          label="Smooth motion"
-          value={on}
-          onChange={(next) => {
-            setSmooth({ on: next });
-            videoPlayers.drain();
-          }}
-        />
-        <Row label="Quality">
+      <Group
+        footer={
+          pc
+            ? "The PC makes the video with its own Motion settings, sends it here and keeps a copy of it at 1× speed. It has to be reachable."
+            : "A change applies the next time a video is opened. A video already this smooth plays as it is."
+        }
+      >
+        <SwitchRow label="Smooth motion" value={on} onChange={(next) => changeWho({ on: next })} />
+        <Row label="Made on">
           <Segmented
-            label="Quality"
-            value={settings.preset}
-            options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
-            onChange={(value) => change({ preset: value })}
+            label="Made on"
+            value={pc ? "pc" : "phone"}
+            options={[
+              { value: "phone", label: "This phone" },
+              { value: "pc", label: "Your PC" },
+            ]}
+            onChange={(value) => changeWho({ pc: value === "pc" })}
           />
         </Row>
+        {pc ? (
+          <SelectRow
+            label="Algorithm"
+            hint={ALGORITHM_CHOICES.find((entry) => entry.id === pcMethod)?.hint}
+            value={pcMethod}
+            options={ALGORITHM_CHOICES.map((entry) => ({ value: entry.id, label: entry.label, hint: entry.hint }))}
+            onChange={(value) => changeWho({ pcMethod: value })}
+          />
+        ) : (
+          <Row label="Engine">
+            <Segmented
+              label="Engine"
+              value={lsfg ? "lsfg" : "svpflow"}
+              options={[
+                { value: "svpflow", label: ENGINE_LABELS.svpflow },
+                { value: "lsfg", label: ENGINE_LABELS.lsfg },
+              ]}
+              onChange={(engine) => change({ engine })}
+            />
+          </Row>
+        )}
+        {lsfg ? (
+          <>
+            <Row
+              label="Lossless Scaling"
+              hint={
+                shaders.path
+                  ? "Ready. It runs your own copy of Lossless Scaling, prepared by your PC."
+                  : (shaders.error ?? (shaders.fetching ? "Getting it ready on your PC…" : "Your PC has to be reachable once."))
+              }
+            >
+              {shaders.path || shaders.fetching || !session ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session)} />}
+            </Row>
+            <SelectRow
+              label="Motion detail"
+              hint="How much of the picture motion is measured on. Lower is faster."
+              value={String(quality.flowScale)}
+              options={LSFG_FLOW_SCALES.map((value) => ({ value: String(value), label: value === 1 ? "Full" : `${value * 100}%` }))}
+              onChange={(value) => change({ lsfgFlowScale: Number(value) })}
+            />
+            <SwitchRow
+              label="Performance mode"
+              hint="The lighter network: faster, a little less exact."
+              value={quality.performance}
+              onChange={(lsfgPerformance) => change({ lsfgPerformance })}
+            />
+          </>
+        ) : searching ? (
+          <Row label="Quality">
+            <Segmented
+              label="Quality"
+              value={settings.preset}
+              options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
+              onChange={(value) => change({ preset: value })}
+            />
+          </Row>
+        ) : null}
         <SelectRow
           label="Frame rate"
           value={settings.target}
@@ -139,35 +222,43 @@ export function SmoothSettings() {
           options={INTERPOLATION_TARGETS.filter((value) => value !== "screen").map((value) => ({ value, label: TARGET_LABELS[value] }))}
           onChange={(target) => change({ target })}
         />
-        <SelectRow
-          label="Picture size"
-          hint="A bigger video is scaled down first."
-          value={settings.size}
-          options={SIZE_LIMITS.map((value) => ({ value, label: SIZE_LIMIT_LABELS[value] }))}
-          onChange={(size) => change({ size })}
-        />
-        <SwitchRow
-          label="Match playback speed"
-          hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
-          value={settings.matchSpeed}
-          onChange={(matchSpeed) => change({ matchSpeed })}
-        />
-        <SelectRow
-          label="Method"
-          hint={ALGORITHMS.find((entry) => entry.value === algorithm)?.hint}
-          value={String(algorithm)}
-          options={ALGORITHMS.map((entry) => ({ value: String(entry.value), label: entry.label, hint: entry.hint }))}
-          onChange={(value) => setOption("smooth.algo", Number(value))}
-        />
-        <SwitchRow
-          label="Half-size motion search"
-          hint="Faster, a little less exact."
-          value={phoneHalfSearch(settings)}
-          onChange={(halfSearch) => change({ halfSearch })}
-        />
+        {pc ? null : (
+          <SelectRow
+            label="Picture size"
+            hint="A bigger video is scaled down first."
+            value={settings.size}
+            options={SIZE_LIMITS.map((value) => ({ value, label: SIZE_LIMIT_LABELS[value] }))}
+            onChange={(size) => change({ size })}
+          />
+        )}
+        {speedMatters ? (
+          <SwitchRow
+            label="Match playback speed"
+            hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
+            value={settings.matchSpeed}
+            onChange={(matchSpeed) => change({ matchSpeed })}
+          />
+        ) : null}
+        {searching ? (
+          <SelectRow
+            label="Method"
+            hint={ALGORITHMS.find((entry) => entry.value === algorithm)?.hint}
+            value={String(algorithm)}
+            options={ALGORITHMS.map((entry) => ({ value: String(entry.value), label: entry.label, hint: entry.hint }))}
+            onChange={(value) => setOption("smooth.algo", Number(value))}
+          />
+        ) : null}
+        {searching ? (
+          <SwitchRow
+            label="Half-size motion search"
+            hint="Faster, a little less exact."
+            value={phoneHalfSearch(settings)}
+            onChange={(halfSearch) => change({ halfSearch })}
+          />
+        ) : null}
       </Group>
 
-      {settled ? (
+      {settled && searching ? (
         <>
           <Group title="All settings">
             {GROUPS.map((group) => (

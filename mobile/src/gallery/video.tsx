@@ -8,6 +8,7 @@ import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } f
 import Animated, { Keyframe } from "react-native-reanimated";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@/components/gallery/video-player";
 import { formatDuration } from "@/lib/post-info";
+import type { Timeline } from "../state/use-pc-smooth";
 import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, VolumeIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { PressScale } from "../ui/motion";
@@ -48,9 +49,12 @@ export function VideoControls({
   onSkip,
   full,
   onFullscreen,
+  timeline,
 }: {
   player: VideoPlayer;
   duration?: number;
+  /** For a stream from the PC, which the player can't move in or measure. */
+  timeline: Timeline | null;
   muted: boolean;
   speed: number;
   onMuted: (muted: boolean) => void;
@@ -70,12 +74,23 @@ export function VideoControls({
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const glass = useLook().glass;
   const [speeds, setSpeeds] = useState(false);
-  const total = player.duration > 0 ? player.duration : (duration ?? 0);
-  const fraction = total > 0 ? Math.min(1, time.currentTime / total) : 0;
+  // A time reported before this stream began says nothing about it.
+  const [since, setSince] = useState({ offset: -1, time });
+  if (timeline && since.offset !== timeline.offset) setSince({ offset: timeline.offset, time });
+  const [dragged, setDragged] = useState<number | null>(null);
+  const total = timeline ? timeline.length : player.duration > 0 ? player.duration : (duration ?? 0);
+  const at = timeline ? (timeline.seeking ?? timeline.offset + (since.time === time ? 0 : time.currentTime)) : time.currentTime;
+  const fraction = total > 0 ? Math.min(1, at / total) : 0;
   const lastSeek = useRef(0);
 
   function seek(to: number, done: boolean) {
     if (total <= 0) return;
+    // The PC starts a new stream for every move in one, so it is asked only where the finger lifts.
+    if (timeline) {
+      setDragged(done ? null : to);
+      if (done) timeline.seek(to * total);
+      return;
+    }
     // Every seek asks the PC for another part of the file, so dragging sends only a few a second.
     const now = Date.now();
     if (!done && now - lastSeek.current < 150) return;
@@ -85,7 +100,7 @@ export function VideoControls({
 
   if (status === "error") return <Text style={[type.small, styles.error]}>This video couldn&apos;t be played.</Text>;
 
-  const now = formatDuration(time.currentTime) || "0:00";
+  const now = formatDuration(dragged === null ? at : dragged * total) || "0:00";
   const length = formatDuration(total) || "0:00";
   return (
     <View style={styles.controls}>
@@ -93,10 +108,10 @@ export function VideoControls({
         <Text style={[styles.time, styles.right]}>{now}</Text>
         {glass ? (
           <View style={styles.track}>
-            <GlassSlider stage label="Seek" value={fraction} max={1} step={0} onChange={(to) => seek(to, false)} onDone={(to) => seek(to, true)} />
+            <GlassSlider stage label="Seek" value={dragged ?? fraction} max={1} step={0} onChange={(to) => seek(to, false)} onDone={(to) => seek(to, true)} />
           </View>
         ) : (
-          <Slider label="Seek" value={fraction} onChange={seek} />
+          <Slider label="Seek" value={dragged ?? fraction} onChange={seek} />
         )}
         <Text style={[styles.time, styles.faint]}>{length}</Text>
       </View>
@@ -108,7 +123,11 @@ export function VideoControls({
               player.pause();
               return;
             }
-            if (fraction >= 0.999) player.currentTime = 0;
+            // A stream ends on its last frame, a little short of the length.
+            if (fraction >= 0.999 || (timeline && at >= total - 0.25)) {
+              if (timeline) timeline.seek(0, true);
+              else player.currentTime = 0;
+            }
             player.play();
           }}
         >

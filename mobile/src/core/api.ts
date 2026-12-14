@@ -7,6 +7,7 @@ import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@/lib/mobile-a
 import type { MobileDownloadsResponse, MobileRunSummary } from "@/lib/mobile-downloads";
 import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@/lib/offline";
+import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@/lib/phone-smooth";
 import type { SmoothLibrary } from "@/lib/smooth-cache";
 import type { AccountHint, JobSpec, Settings, SiteId } from "@/lib/spec";
 import { applyIndex } from "./listing";
@@ -376,22 +377,22 @@ export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fe
   return parsed.success ? parsed.data : null;
 }
 
+const smoothItemSchema = z.object({
+  id: z.string(),
+  account: z.string(),
+  path: z.string(),
+  version: z.string(),
+  madeWith: z.string(),
+  state: z.enum(["waiting", "processing", "failed", "saved"]),
+  progress: z.number(),
+  left: z.number().nullable(),
+  note: z.string().nullable(),
+  bytes: z.number().nullable(),
+  addedAt: z.number(),
+});
+
 const smoothLibrarySchema = z.object({
-  items: z.array(
-    z.object({
-      id: z.string(),
-      account: z.string(),
-      path: z.string(),
-      version: z.string(),
-      madeWith: z.string(),
-      state: z.enum(["waiting", "processing", "failed", "saved"]),
-      progress: z.number(),
-      left: z.number().nullable(),
-      note: z.string().nullable(),
-      bytes: z.number().nullable(),
-      addedAt: z.number(),
-    }),
-  ),
+  items: z.array(smoothItemSchema),
   usedBytes: z.number(),
   limitBytes: z.number(),
 });
@@ -409,6 +410,50 @@ export const smoothFileSource = (session: Session, id: string) => ({
   uri: `${session.baseUrl}/m/api/smooth/file?key=${encodeURIComponent(id)}`,
   headers: authHeaders(session),
 });
+
+const phoneSmoothInfoSchema = z.union([
+  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({ ok: z.literal(true), needed: z.literal(false) }),
+  z.object({
+    ok: z.literal(true),
+    needed: z.literal(true),
+    duration: z.number(),
+    saved: z.string().nullable(),
+    ai: z.object({ ready: z.boolean(), item: smoothItemSchema.nullable() }).nullable(),
+  }),
+]);
+
+/** What the PC would do to smooth one video for this phone. Null from a PC too old to do it. */
+export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, speed: number, fetchImpl: Fetch = fetch): Promise<PhoneSmoothInfo | null> {
+  const query = new URLSearchParams({ ...ask, speed: String(speed) });
+  const { status, body } = await readRecords(session, `/m/api/smooth/info?${query.toString()}`, fetchImpl);
+  // A PC that knows the route says why in its answer; an older one has nothing to say.
+  if (status === 404 && body === null) return null;
+  const parsed = phoneSmoothInfoSchema.safeParse(body);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
+/** The smoothed video from `start` seconds on, made as it is read. `turn` keeps two requests for one moment apart. */
+export function smoothStreamSource(session: Session, ask: PhoneSmoothAsk, speed: number, start: number, turn: number) {
+  const query = new URLSearchParams({ ...ask, speed: String(speed), start: start.toFixed(3), turn: String(turn) });
+  return { uri: `${session.baseUrl}/m/api/smooth/stream?${query.toString()}`, headers: authHeaders(session) };
+}
+
+export function makePhoneSmooth(session: Session, ask: PhoneSmoothAsk, fetchImpl: Fetch = fetch): Promise<unknown> {
+  return post(session, "/m/api/smooth/make", ask, SHORT_TIMEOUT_MS, fetchImpl);
+}
+
+/** Which LSFG shaders the PC can give this phone: their name, why it has none, or null from a PC too old to have any. */
+export async function fetchLsfgShaders(session: Session, fetchImpl: Fetch = fetch): Promise<{ id: string } | { error: string } | null> {
+  const { status, body } = await readRecords(session, "/m/api/smooth/lsfg", fetchImpl);
+  if (status === 404 && body === null) return null;
+  const parsed = z.object({ ok: z.literal(true), id: z.string().regex(/^[0-9a-f]{16}$/) }).safeParse(body);
+  if (parsed.success) return { id: parsed.data.id };
+  return { error: typeof body?.error === "string" ? body.error : UNREADABLE };
+}
+
+export const lsfgShadersSource = (session: Session) => ({ uri: `${session.baseUrl}/m/api/smooth/lsfg?bundle=1`, headers: authHeaders(session) });
 
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 

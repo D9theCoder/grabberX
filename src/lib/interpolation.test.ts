@@ -4,6 +4,8 @@ import {
   DEFAULT_INTERPOLATION,
   engineOptions,
   interpolationSettingsSchema,
+  isLiveEngine,
+  lsfgQuality,
   methodOf,
   needsInterpolation,
   phoneHalfSearch,
@@ -23,8 +25,8 @@ describe("engineOptions", () => {
   it("sends the balanced preset at 60 fps by default", () => {
     expect(parsed(DEFAULT_INTERPOLATION)).toEqual({
       super: { gpu: 1 },
-      analyse: {},
-      smooth: { algo: 13, rate: { num: 60, den: 1, abs: true } },
+      analyse: { block: { overlap: 3 } },
+      smooth: { algo: 23, mask: { peel: true }, scene: { mode: 0, force13: false }, rate: { num: 60, den: 1, abs: true } },
       halfSearch: false,
     });
   });
@@ -61,11 +63,42 @@ describe("engineOptions", () => {
 
   it("merges extra parameters last and ignores bad ones", () => {
     expect(parsed({ extra: { smooth: '{"algo": 2, "mask": {"cover": 80}}' } }).smooth).toMatchObject({ algo: 2, mask: { cover: 80 } });
-    expect(parsed({ extra: { smooth: "nope" } }).smooth.algo).toBe(13);
+    expect(parsed({ extra: { smooth: "nope" } }).smooth.algo).toBe(23);
   });
 
   it("drops options it does not know", () => {
     expect(settings({ values: { "smooth.nope": 1, __proto__x: true } }).values).toEqual({});
+  });
+});
+
+describe("a phone's presets", () => {
+  const phone = (patch: object) => {
+    const options = engineOptions(settings(patch), 30, 60, undefined, "phone");
+    return { analyse: JSON.parse(options.analyse), smooth: JSON.parse(options.smooth), halfSearch: options.halfSearch };
+  };
+
+  it("never lifts overlays, which reads further ahead than a phone holds", () => {
+    for (const preset of ["fast", "balanced", "best"] as const) {
+      for (const halfSearch of [true, false]) expect(phone({ preset, halfSearch }).smooth.mask).toBeUndefined();
+    }
+  });
+
+  it("takes small blocks only while it searches at half size", () => {
+    expect(phone({ preset: "best" })).toMatchObject({ analyse: { block: { w: 8, h: 8 }, fast: 1 }, halfSearch: true });
+    expect(phone({ preset: "best", halfSearch: false })).toMatchObject({ analyse: { block: { w: 16, h: 16 } }, halfSearch: false });
+  });
+});
+
+describe("LSFG", () => {
+  it("is light on a phone and whole on the PC unless chosen", () => {
+    expect(lsfgQuality(settings({}))).toEqual({ flowScale: 1, performance: false });
+    expect(lsfgQuality(settings({}), "phone")).toEqual({ flowScale: 0.75, performance: true });
+    expect(lsfgQuality(settings({ lsfgFlowScale: 0.5, lsfgPerformance: false }), "phone")).toEqual({ flowScale: 0.5, performance: false });
+  });
+
+  it("plays while it is made, like open-svpflow", () => {
+    expect(isLiveEngine("lsfg")).toBe(true);
+    expect(isLiveEngine("rife")).toBe(false);
   });
 });
 
@@ -104,9 +137,9 @@ describe("matching the playback speed", () => {
 });
 
 describe("the player's picker", () => {
-  it("switches between the four algorithms and keeps the method", () => {
+  it("switches between the algorithms and keeps the method", () => {
     const picked = withMethod(DEFAULT_INTERPOLATION, 23);
-    for (const choice of ["search", "nvof", "rife", "ema"] as const) {
+    for (const choice of ["search", "nvof", "lsfg", "rife", "ema"] as const) {
       expect(algorithmOf(withAlgorithm(picked, choice))).toBe(choice);
       expect(methodOf(withAlgorithm(picked, choice))).toBe(23);
     }

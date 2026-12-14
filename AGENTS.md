@@ -122,7 +122,11 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   `SMOOTH_FULL=1 npx vitest run src/server/smooth` runs every option through the real library.
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
 - `scripts/svpflow/smooth/src/android.rs` and `mobile/modules/smooth-motion` share the JNI names; change both together.
-- The phone side has no tests and no emulator runs it: check it on a device.
+- The phone's players and native module have no tests and no emulator runs them: check them on a device.
+- A phone can hand the work to the PC (Settings → Motion → **Made on**, ADR-24 "For a phone"). The phone picks the
+  algorithm, frame rate and speed matching (`src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
+  kept at 1× whatever the PC's own `keep` says, and never at another speed. `mobile/src/core/pc-smooth.ts` decides what
+  plays. `src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
 - Saved copies are made on the PC (the phone lists, plays and deletes them), and the RIFE and EMA-VFI engines are PC
   only (ADR-24). From source the engine is set up in `ai/` in the
   state folder, or wherever `GATHER_SMOOTH_AI` points. Keep that folder out of the project root (or in `build/`): Python
@@ -130,6 +134,13 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
   `src/server/smooth/render.ts` reads. Change both together.
 - Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
+- **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
+  the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
+  into `build/lsfg/bin` (needs Rust, git and Visual Studio's C++ tools; packaged as `resources\lsfg`, `GATHER_LSFG`);
+  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk` runs it). The pass graph in
+  `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
+  `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names; change both together. A phone gets the shaders
+  from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair.
 - Changing what shapes a smoothed picture means changing `baseOf` in `src/server/smooth/request.ts`, or an old copy is
   served for the new settings.
 
@@ -187,7 +198,9 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
   `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`;
   without `account` it lists every account's state, for the phone's List view). The PC's processed videos come from
-  `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`.
+  `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`. Smoothing made for a phone is
+  `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` for RIFE and EMA-VFI: session only,
+  no switch, because they add copies to the PC's cache and change nothing in the library.
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
@@ -217,7 +230,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `prepareRunSpec` (`src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
   never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
   hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
-  favorites, `/m/api/act`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
+  favorites, `/m/api/act`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
   proxying strips cookies/origin.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.

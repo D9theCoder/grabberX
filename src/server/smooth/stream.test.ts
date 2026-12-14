@@ -50,6 +50,17 @@ describe("smooth stream planning", () => {
     expect(helperArgs("libs", plan, span, settings({ motion: "nvof" }))).toContain("--nvof");
     expect(decodeArgs("a.mp4", plan, span)).not.toContain("-ss");
   });
+
+  it("gives LSFG's program the DLL, the rates and the quality", () => {
+    const lsfg = settings({ engine: "lsfg", lsfgDll: "C:\\Lossless.dll", lsfgFlowScale: 0.5, lsfgPerformance: true });
+    const plan = planOf({ ...probe, fps: 30 }, lsfg)!;
+    const args = helperArgs("libs", plan, spanOf(plan, 0), lsfg);
+    const after = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(after("--dll")).toBe("C:\\Lossless.dll");
+    expect([after("--fps"), after("--out-fps"), after("--flow-scale"), after("--matrix")]).toEqual(["30/1", "60/1", "0.5", "smpte170m"]);
+    expect(args).toContain("--performance");
+    expect(args).not.toContain("--libs");
+  });
 });
 
 // Needs `node scripts/svpflow/build.mjs` and a fetched ffmpeg; skipped where either is missing, as in CI.

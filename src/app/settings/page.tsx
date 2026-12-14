@@ -17,6 +17,7 @@ import { getOfflineEngine } from "@/server/offline/engine";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { getCacheSettings } from "@/server/smooth/cache";
+import { lsfgStatus } from "@/server/smooth/lsfg";
 import { smoothLibrary } from "@/server/smooth/overview";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { smoothToolsDir } from "@/server/smooth/stream";
@@ -86,6 +87,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <SmoothSettingsForm
             initial={smooth}
             available={smoothToolsDir() !== null}
+            initialLsfg={lsfgStatus(smooth.lsfgDll)}
             initialCache={smoothCache}
             initialLibrary={smoothVideos}
             aiInstalled={aiEngineReady()}

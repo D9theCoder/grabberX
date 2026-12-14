@@ -51,6 +51,8 @@ Differences from the plan below:
   with `npm run build:svpflow`, which needs Rust and git. RIFE and EMA-VFI add only their worker and two lists
   (`resources\smooth\ai`, ADR-24); Python, PyTorch and the weights are downloaded from Settings into the state folder.
   Changing `manifest.json` or `requirements.lock` makes installed apps ask to set the engine up again.
+- **LSFG's programs ship in the installer** (`resources\lsfg`, ADR-25): `npm run pack` and `npm run dist` build them with
+  `npm run build:lsfg`, which also needs Visual Studio's C++ tools. Nothing of Lossless Scaling is shipped.
 - **ffmpeg ships in the installer** (`resources\ffmpeg\ffmpeg.exe`, about 30 MB more in the installer, 110 MB on disk).
   Offline video copies need it, and a person who has never heard of ffmpeg must not have to install it.
   `scripts/fetch-ffmpeg.mjs` downloads the gyan.dev 9.1 "essentials" build into `build/ffmpeg/`, pinned by SHA-256 like

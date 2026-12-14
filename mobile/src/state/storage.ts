@@ -1,5 +1,5 @@
-import { DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@/lib/interpolation";
-import type { InterpolationSettings } from "@/lib/interpolation";
+import { ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@/lib/interpolation";
+import type { AlgorithmChoice, InterpolationSettings } from "@/lib/interpolation";
 import type { OfflineIndexFile } from "@/lib/offline";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
@@ -165,14 +165,23 @@ const smoothFile = () => new File(Paths.document, "smooth.json");
 export interface Smooth {
   on: boolean;
   settings: InterpolationSettings;
+  /** The PC makes the frames and sends the video, instead of this phone. */
+  pc: boolean;
+  /** What the PC makes them with. */
+  pcMethod: AlgorithmChoice;
 }
 
 export function loadSmooth(): Smooth {
   try {
     const value = JSON.parse(readNow(smoothFile()) ?? "{}") as Partial<Smooth>;
-    return { on: value.on === true, settings: interpolationSettingsSchema.parse(value.settings ?? {}) };
+    return {
+      on: value.on === true,
+      settings: interpolationSettingsSchema.parse(value.settings ?? {}),
+      pc: value.pc === true,
+      pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
+    };
   } catch {
-    return { on: false, settings: DEFAULT_INTERPOLATION };
+    return { on: false, settings: DEFAULT_INTERPOLATION, pc: false, pcMethod: "search" };
   }
 }
 

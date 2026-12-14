@@ -174,7 +174,10 @@ function VideoRow({
 function Player({ session, item, onClose }: { session: Session; item: SmoothItem; onClose: () => void }) {
   useBackLayer(true, onClose);
   const insets = useSafeAreaInsets();
-  const player = useVideoPlayer(smoothFileSource(session, item.id), (made) => made.play());
+  const player = useVideoPlayer(smoothFileSource(session, item.id), (made) => {
+    made.preservesPitch = true;
+    made.play();
+  });
   const { status } = useEvent(player, "statusChange", { status: player.status });
   useEffect(() => {
     setStatusBarStyle("light");

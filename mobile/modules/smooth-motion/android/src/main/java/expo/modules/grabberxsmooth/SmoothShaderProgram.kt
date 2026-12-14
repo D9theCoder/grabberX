@@ -40,12 +40,18 @@ internal class SmoothEffect(
   private val gate: SmoothGate,
 ) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    SmoothShaderProgram(options, screenFps, useHdr, gate)
+    if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
+      LsfgShaderProgram(options, screenFps, useHdr, gate, java.io.File(context.cacheDir, "lsfg-pipelines.bin").path)
+    } else {
+      SmoothShaderProgram(options, screenFps, useHdr, gate)
+    }
 }
 
-private data class Rate(val num: Long, val den: Long) {
+internal data class Rate(val num: Long, val den: Long) {
   val fps: Double get() = num.toDouble() / den
 }
+
+private class Cap(val load: Double, val at: Long)
 
 private data class TierSpec(
   val superOpt: String,
@@ -55,7 +61,7 @@ private data class TierSpec(
 )
 
 /** The source's frame rate, from the gaps between its frames. */
-private class RateMeter {
+internal class RateMeter {
   private val gaps = ArrayDeque<Long>()
   private var last = C.TIME_UNSET
 
@@ -216,6 +222,24 @@ private class Kept(val index: Long, val timeUs: Long, val texture: GlTextureInfo
 /** A smoothed frame on its way. Without a job it is the source frame itself. */
 private class Tick(val source: Long, val timeUs: Long, val between: Boolean, val job: FrameJob?)
 
+internal const val VERTEX_SHADER = """
+attribute vec4 aFramePosition;
+varying vec2 vTexCoord;
+void main() {
+  gl_Position = aFramePosition;
+  vTexCoord = aFramePosition.xy * 0.5 + 0.5;
+}
+"""
+
+internal const val COPY_SHADER = """
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 vTexCoord;
+void main() {
+  gl_FragColor = texture2D(uTex, vTexCoord);
+}
+"""
+
 /**
  * Smooth motion in ExoPlayer's effect chain. Each decoded frame is read back and handed to open-svpflow, whose frames
  * are computed on worker threads and go out on a steady clock. Anything it can't keep up with steps down cleanly or
@@ -278,8 +302,8 @@ internal class SmoothShaderProgram(
   private var ending = false
   private var lastEmittedUs = Long.MIN_VALUE
 
-  private val settingsKey =
-    "${options.superOpt}|${options.analyseOpt}|${options.smoothOpt}|${options.halfSearch}|${options.maxShort}|${options.target}|${options.speed}"
+  // Only what changes the cost of a frame: the frame rate and method don't, and a cap learnt for one holds for another.
+  private val settingsKey = "${options.superOpt}|${options.analyseOpt}|${options.halfSearch}|${options.maxShort}"
 
   override fun setInputListener(inputListener: GlShaderProgram.InputListener) {
     this.inputListener = inputListener
@@ -430,10 +454,10 @@ internal class SmoothShaderProgram(
         ensureWorkBuffers()
         engine = opened
         val load = videoLoad(opened.source.fps, opened.output.fps)
-        val capped = tierCaps[settingsKey]?.getOrNull(opened.tier) ?: Double.MAX_VALUE
+        val capped = capFor(opened.tier)
         stride = if (load >= capped && canThin(opened)) 2 else 1
         resetPacing()
-        warmUntil = System.nanoTime() + WARM_NS
+        warmUntil = System.nanoTime() + warmNs()
         restart(resetTimestamps = false)
       }
     } catch (e: Exception) {
@@ -470,18 +494,26 @@ internal class SmoothShaderProgram(
     return minOf(MAX_SPEED_FPS, wanted)
   }
 
-  /** Weighted compute load: motion search runs per source frame, blending per interpolated frame. */
+  /** Weighted compute load: motion search runs per source frame and costs far more than drawing one frame. */
   private fun videoLoad(sourceFps: Double, outputFps: Double): Double =
-    workWidth.toDouble() * workHeight * (sourceFps * 2.0 + maxOf(0.0, outputFps - sourceFps))
+    workWidth.toDouble() * workHeight * (sourceFps * 4.0 + maxOf(0.0, outputFps - sourceFps))
+
+  /** The smallest load lately found too slow for a tier. A hot phone or a busy moment is forgotten after a while. */
+  private fun capFor(tier: Int): Double {
+    val cap = tierCaps[settingsKey]?.getOrNull(tier) ?: return Double.MAX_VALUE
+    return if (System.nanoTime() - cap.at > CAP_NS) Double.MAX_VALUE else cap.load
+  }
+
+  private fun warmNs(): Long = if (warmed) WARMED_NS else WARM_NS
 
   private fun initialTier(rate: Rate): Int {
-    val caps = tierCaps[settingsKey] ?: return 0
+    if (!tierCaps.containsKey(settingsKey)) return 0
     val outFps = expectedOutputFps(rate)
     val load = videoLoad(rate.fps, outFps)
     val canThinRate = (rate.fps / outFps) * 2 <= 0.5 + 1e-6
     val maxTier = if (canThinRate) 2 else MAX_ENGINE_TIER
     var tier = 0
-    while (tier < maxTier && load >= caps[tier]) {
+    while (tier < maxTier && load >= capFor(tier)) {
       tier = nextEngineTier(tier, rate, maxTier) ?: break
     }
     return tier
@@ -492,9 +524,9 @@ internal class SmoothShaderProgram(
     val tier = engine.tier
     if (tier !in 0..MAX_ENGINE_TIER) return
     val load = videoLoad(engine.source.fps, engine.output.fps)
-    val caps = tierCaps.computeIfAbsent(settingsKey) { DoubleArray(MAX_ENGINE_TIER + 1) { Double.MAX_VALUE } }
+    val caps = tierCaps.computeIfAbsent(settingsKey) { arrayOfNulls(MAX_ENGINE_TIER + 1) }
     synchronized(caps) {
-      caps[tier] = minOf(caps[tier], load)
+      caps[tier] = Cap(minOf(capFor(tier), load), System.nanoTime())
     }
   }
 
@@ -504,29 +536,14 @@ internal class SmoothShaderProgram(
     val superJson = parseJson(options.superOpt)
     val analyseJson = parseJson(options.analyseOpt)
     val smoothJson = parseJson(baseSmooth)
-    when (tier) {
-      1 -> {
-        bumpFast(superJson, 1)
-        bumpFast(analyseJson, 1)
-        analyseJson.remove("refine")
-        bumpFast(smoothJson, 1)
-      }
-      2 -> {
-        bumpFast(superJson, 2)
-        superJson.remove("pel")
-        bumpFast(analyseJson, 2)
-        analyseJson.remove("refine")
-        bumpFast(smoothJson, 2)
-      }
-      else -> {
-        bumpFast(superJson, 2)
-        superJson.remove("pel")
-        bumpFast(analyseJson, 3)
-        analyseJson.remove("refine")
-        analyseJson.put("block", JSONObject().put("w", 32).put("h", 32))
-        bumpFast(smoothJson, 2)
-      }
-    }
+    // Bigger blocks first, which costs little picture; half-pixel precision is given up only at the last.
+    analyseJson.remove("refine")
+    val level = if (tier >= MAX_ENGINE_TIER) 2 else 1
+    bumpFast(superJson, level)
+    bumpFast(analyseJson, level)
+    bumpFast(smoothJson, level)
+    coarser(analyseJson, overlap = if (tier == 1) 3 else 2)
+    if (tier >= MAX_ENGINE_TIER) superJson.remove("pel")
     return TierSpec(superJson.toString(), analyseJson.toString(), smoothJson.toString(), halfSearch = true)
   }
 
@@ -622,6 +639,13 @@ internal class SmoothShaderProgram(
       misses = 0
       return
     }
+    // A card that draws nothing at all needs no longer look.
+    if (warmed && hits == 0 && misses >= STALLED_MISSES && replacing == null) {
+      resetPacing()
+      rememberSlow(engine)
+      stepDown(engine)
+      return
+    }
     if (++watched < WINDOW) return
     val total = hits + misses
     val missRate = if (total == 0) 0.0 else misses.toDouble() / total
@@ -681,7 +705,7 @@ internal class SmoothShaderProgram(
     engine = next
     stride = 1
     resetPacing()
-    warmUntil = System.nanoTime() + WARM_NS
+    warmUntil = System.nanoTime() + warmNs()
     nextIndex += 1000
     starting = true
   }
@@ -696,7 +720,9 @@ internal class SmoothShaderProgram(
   /** Starts computing every frame whose neighbours have all arrived. */
   private fun schedule(engine: Engine, everything: Boolean) {
     val newest = kept.lastOrNull()?.index ?: return
-    val maxQueued = WORKERS * 2
+    // Frames are held back `behind` source frames, so that many sources' worth of frames are queued at once. A smaller
+    // limit dropped frames of 24 and 30 fps video that the card had time for.
+    val maxQueued = maxOf(WORKERS * 2, ceil(behind(engine) * (1.0 / engine.step - 1.0)).toInt() + WORKERS)
     var queued = ticks.count { it.job != null && !it.job.isDone() }
     while (true) {
       val position = nextFrame * engine.step
@@ -810,6 +836,7 @@ internal class SmoothShaderProgram(
       return
     }
     if (!ending) hits++
+    warmed = true
     if (tick.timeUs > lastEmittedUs) {
       val output = output(engine.width, engine.height)
       upload(engine, pixels)
@@ -997,13 +1024,28 @@ internal class SmoothShaderProgram(
      * build, and judging those stepped a video down to the lightest settings within four seconds.
      */
     const val WARM_NS = 2_000_000_000L
+    /** Once the card's programs are built, a new engine needs far less time before it is judged. */
+    const val WARMED_NS = 500_000_000L
+    const val CAP_NS = 5 * 60 * 1_000_000_000L
+    const val STALLED_MISSES = 12
+    @Volatile var warmed = false
     /** Source frames per adaptive check window (~0.4 s at 60 fps, ~0.8 s at 30 fps). */
     const val WINDOW = 24
     /** Six drew more, but open-svpflow once stalled with that many and twelve frames queued. */
     const val WORKERS = 4
 
     /** Per-settings smallest load found too slow for each engine tier. */
-    val tierCaps = ConcurrentHashMap<String, DoubleArray>()
+    val tierCaps = ConcurrentHashMap<String, Array<Cap?>>()
+
+    /** Blocks of 16 at least, overlapped no more than `overlap`: never finer than the settings already ask for. */
+    fun coarser(analyse: JSONObject, overlap: Int) {
+      val block = analyse.optJSONObject("block") ?: JSONObject().also { analyse.put("block", it) }
+      if (block.optInt("w", 16) * block.optInt("h", 16) < 256) {
+        block.put("w", 16).put("h", 16).put("overlap", overlap)
+      } else if (block.optInt("overlap", 2) > overlap) {
+        block.put("overlap", overlap)
+      }
+    }
 
     fun parseJson(raw: String): JSONObject = try {
       JSONObject(raw)
@@ -1015,23 +1057,6 @@ internal class SmoothShaderProgram(
       if (json.optInt("fast", 0) < level) json.put("fast", level)
     }
 
-    const val VERTEX_SHADER = """
-attribute vec4 aFramePosition;
-varying vec2 vTexCoord;
-void main() {
-  gl_Position = aFramePosition;
-  vTexCoord = aFramePosition.xy * 0.5 + 0.5;
-}
-"""
-
-    const val COPY_SHADER = """
-precision mediump float;
-uniform sampler2D uTex;
-varying vec2 vTexCoord;
-void main() {
-  gl_FragColor = texture2D(uTex, vTexCoord);
-}
-"""
 
     // Full-range BT.601 4:2:0, a row of the result to each row of bytes: luma, then both chroma planes two rows a line.
     const val PACK_SHADER = """
