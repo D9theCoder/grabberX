@@ -146,11 +146,13 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
     /** Until the next look, or until something here changes what it would find. */
     const pause = (ms: number | null) =>
       new Promise<void>((resolve) => {
-        const timer = ms === null ? undefined : setTimeout(resolve, ms);
+        // Every way out removes the abort listener: a long render polls here every 1.5 s, and each pass added one.
         const done = () => {
           clearTimeout(timer);
+          abort.signal.removeEventListener("abort", done);
           resolve();
         };
+        const timer = ms === null ? undefined : setTimeout(done, ms);
         wake.current = done;
         abort.signal.addEventListener("abort", done, { once: true });
       });

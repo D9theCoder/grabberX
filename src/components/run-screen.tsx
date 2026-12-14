@@ -35,6 +35,8 @@ import type { TaskSummary } from "@/lib/task-list";
 
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
+/** How often a waiting run reads its place in the queue again (the sidebar's busy rate). */
+const QUEUE_POLL_MS = 2000;
 
 const MEDIA_OPTIONS: Array<{ value: Media; label: string }> = [
   { value: "all", label: "All" },
@@ -206,6 +208,32 @@ export function RunScreen({
       window.removeEventListener(RUNS_CHANGED_EVENT, onRunsChanged);
     };
   }, [runId, runTerminal]);
+
+  // The runs ahead finish without telling this panel, so while the shown run waits its place is read again now and then.
+  const waiting = run?.status === "queued" && run.id === runId;
+  useEffect(() => {
+    if (!waiting || !runId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function readPosition() {
+      try {
+        const response = await fetch("/api/runs", { cache: "no-store" });
+        if (response.ok && !cancelled) {
+          const body = (await response.json()) as { tasks: TaskSummary[] };
+          const task = body.tasks.find((entry) => entry.id === runId);
+          if (task && task.position > 0 && !cancelled) setQueuedAhead(task.position);
+        }
+      } catch {
+        /* server restarting or busy */
+      }
+      if (!cancelled) timer = setTimeout(readPosition, QUEUE_POLL_MS);
+    }
+    timer = setTimeout(readPosition, QUEUE_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [waiting, runId]);
 
   const accountHasActiveRun = hint?.kind === "active";
   const queuedNote =
