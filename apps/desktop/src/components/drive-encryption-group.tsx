@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import {
   addDriveKeyAction,
   createDriveKeyAction,
   driveRecoveryKeyAction,
   markDriveKeySavedAction,
 } from "@/app/settings/drive-actions";
+import { SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
-import { Switch } from "@/components/ui/switch";
 import type { DriveKeyStatus, DriveStatus } from "@grabberx/shared/lib/drive";
 
 function keyHint(keys: DriveKeyStatus): string {
@@ -40,15 +40,9 @@ export function DriveEncryptionGroup({
   const [entering, setEntering] = useState(false);
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useSavedFlash();
   const [working, startWorking] = useTransition();
   const locked = disabled || working;
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
 
   function createKey() {
     onError(null);
@@ -115,8 +109,7 @@ export function DriveEncryptionGroup({
       title="Encryption"
       foot="Files are encrypted on this PC before upload, so Google can't see them or their names. Files already on Drive stay as they are."
     >
-      <Switch
-        className="min-h-11.5 px-3.5 py-2.5"
+      <SwitchRow
         label="Encrypt uploads"
         checked={encrypt}
         disabled={disabled}

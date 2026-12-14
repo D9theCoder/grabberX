@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { saveScheduleAction } from "@/app/actions";
+import { SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { Switch } from "@/components/ui/switch";
 import { DEFAULT_SCHEDULE } from "@grabberx/shared/lib/schedule";
 import type { ScheduleFrequency, ScheduleSettings } from "@grabberx/shared/lib/schedule";
 import type { Settings } from "@grabberx/shared/lib/spec";
@@ -24,15 +24,10 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
         ? String(initial.schedule.frequency.hours)
         : String(DEFAULT_HOURS),
   });
-  const [saved, setSaved] = useState(false);
+  const [flash, setSaved] = useSavedFlash();
+  const saved = flash === true;
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 1500);
-    return () => clearTimeout(timer);
-  }, [saved]);
 
   const savedTime = schedule.frequency.kind === "daily" ? schedule.frequency.time : DEFAULT_TIME;
   const savedHours =
@@ -69,8 +64,8 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
         title="Automatic updates"
         foot="Pause an account in the Library to leave it out. Each pass only downloads what is new, and a run that needs you to sign in shows up in History."
       >
-        <Switch
-          className="min-h-11.5 px-3.5 py-2"
+        <SwitchRow
+          className="py-2"
           label="Update on a schedule"
           checked={schedule.enabled}
           disabled={saving}

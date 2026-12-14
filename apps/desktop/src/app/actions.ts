@@ -1,11 +1,10 @@
 "use server";
 
 import { mkdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { AccountHint, ActionResult, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { attempt, refuse, succeed } from "@/app/attempt";
 import { classifyCookieCheck } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
@@ -15,16 +14,9 @@ import { forgetAccountStats, getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
-import { killTreeWindows } from "@/server/runner";
 import { refreshScheduler } from "@/server/scheduler";
 import { setAccountPaused } from "@/server/settings-commands";
-import {
-  clearFinishedRuns,
-  deleteRun,
-  getSettings,
-  isValidRunId,
-  saveSettings,
-} from "@/server/store";
+import { clearFinishedRuns, deleteRun, getSettings, isValidRunId, saveSettings } from "@/server/store";
 
 const VERSION_TIMEOUT_MS = 8000;
 const UPDATE_CHECK_TIMEOUT_MS = 30_000;
@@ -34,11 +26,18 @@ const COOKIE_CHECK_TIMEOUT_MS = 20_000;
 /** The probe account does not have to exist: a signed-out session fails before any lookup. */
 const PROBE_ACCOUNT = "example_user";
 
+const RUN_NOT_STARTED = "The run couldn't be started.";
+const NO_SUCH_RUN = "That run doesn't exist.";
+const BAD_SETTINGS = "Those settings aren't valid.";
 
 /** Our validation messages are safe to show; fs errors mention paths and get a plain line. */
 function settingsError(error: unknown): string {
   if (error instanceof Error && !("code" in error)) return error.message;
   return "Those settings couldn't be saved.";
+}
+
+function revalidate(...paths: string[]): void {
+  for (const path of paths) revalidatePath(path);
 }
 
 /** Reads the library from disk again and redraws the open page, for the Refresh button and F5. */
@@ -48,191 +47,91 @@ export async function refreshLibrary(): Promise<void> {
   revalidatePath("/", "layout");
 }
 
-export async function startRun(
-  input: unknown,
-): Promise<ActionResult<{ runId: string; position: number }>> {
-  let prepared: Awaited<ReturnType<typeof prepareNewRunSpec>>;
-  try {
-    prepared = await prepareNewRunSpec(input);
-  } catch (error) {
-    console.error("grabberX: could not prepare the run.", error);
-    return { ok: false, error: "The run couldn't be started." };
-  }
-  if (!prepared.ok) return { ok: false, error: prepared.error };
-  return queueRun(prepared.spec);
+export async function startRun(input: unknown): Promise<ActionResult<{ runId: string; position: number }>> {
+  return attempt(RUN_NOT_STARTED, async () => {
+    const prepared = await prepareNewRunSpec(input);
+    return prepared.ok ? queueRun(prepared.spec) : refuse(prepared.error);
+  });
 }
 
 async function queueRun(spec: JobSpec): Promise<ActionResult<{ runId: string; position: number }>> {
-  try {
+  return attempt(RUN_NOT_STARTED, async () => {
     const run = await runQueue.enqueue(spec);
-    revalidatePath("/history");
-    revalidatePath("/library");
-    return { ok: true, data: { runId: run.id, position: runQueue.queuePosition(run.id) } };
-  } catch (error) {
-    console.error("grabberX: could not start the run.", error);
-    return { ok: false, error: "The run couldn't be started." };
-  }
+    revalidate("/history", "/library");
+    return succeed({ runId: run.id, position: runQueue.queuePosition(run.id) });
+  });
 }
 
 export async function stopRun(id: string): Promise<ActionResult<null>> {
-  if (typeof id !== "string" || !isValidRunId(id)) {
-    return { ok: false, error: "That run doesn't exist." };
-  }
-  try {
-    const stopped = await runQueue.stop(id);
-    if (!stopped) return { ok: false, error: "That run is no longer active." };
-    revalidatePath("/history");
-    return { ok: true, data: null };
-  } catch (error) {
-    console.error("grabberX: could not stop the run.", error);
-    return { ok: false, error: "The run couldn't be stopped." };
-  }
+  if (typeof id !== "string" || !isValidRunId(id)) return refuse(NO_SUCH_RUN);
+  return attempt("The run couldn't be stopped.", async () => {
+    if (!(await runQueue.stop(id))) return refuse("That run is no longer active.");
+    revalidate("/history");
+    return succeed(null);
+  });
 }
 
 export async function clearQueuedRuns(): Promise<ActionResult<{ cleared: number }>> {
-  try {
+  return attempt("The queue couldn't be cleared.", async () => {
     const cleared = await runQueue.clearQueued();
-    if (cleared > 0) revalidatePath("/history");
-    return { ok: true, data: { cleared } };
-  } catch (error) {
-    console.error("grabberX: could not clear the queue.", error);
-    return { ok: false, error: "The queue couldn't be cleared." };
-  }
+    if (cleared > 0) revalidate("/history");
+    return succeed({ cleared });
+  });
 }
 
 export async function stopAllRuns(): Promise<ActionResult<{ stopped: number }>> {
-  try {
+  return attempt("The active runs couldn't be stopped.", async () => {
     const stopped = await runQueue.stopAll();
-    if (stopped > 0) revalidatePath("/history");
-    return { ok: true, data: { stopped } };
-  } catch (error) {
-    console.error("grabberX: could not stop all runs.", error);
-    return { ok: false, error: "The active runs couldn't be stopped." };
-  }
+    if (stopped > 0) revalidate("/history");
+    return succeed({ stopped });
+  });
 }
 
 export async function deleteRunAction(id: string): Promise<ActionResult<null>> {
-  if (typeof id !== "string" || !isValidRunId(id)) {
-    return { ok: false, error: "That run doesn't exist." };
-  }
-  try {
-    const removed = await deleteRun(id);
-    if (!removed) return { ok: false, error: "That run can't be deleted right now." };
-    revalidatePath("/history");
-    revalidatePath("/library");
-    return { ok: true, data: null };
-  } catch (error) {
-    console.error("grabberX: could not delete the run.", error);
-    return { ok: false, error: "The run couldn't be deleted." };
-  }
+  if (typeof id !== "string" || !isValidRunId(id)) return refuse(NO_SUCH_RUN);
+  return attempt("The run couldn't be deleted.", async () => {
+    if (!(await deleteRun(id))) return refuse("That run can't be deleted right now.");
+    revalidate("/history", "/library");
+    return succeed(null);
+  });
 }
 
 export async function clearHistoryAction(): Promise<ActionResult<{ removed: number }>> {
-  try {
+  return attempt("History couldn't be cleared.", async () => {
     const removed = await clearFinishedRuns();
-    revalidatePath("/history");
-    revalidatePath("/library");
-    return { ok: true, data: { removed } };
-  } catch (error) {
-    console.error("grabberX: could not clear history.", error);
-    return { ok: false, error: "History couldn't be cleared." };
-  }
+    revalidate("/history", "/library");
+    return succeed({ removed });
+  });
 }
 
 export async function saveSettingsAction(patch: unknown): Promise<ActionResult<Settings>> {
-  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
-    return { ok: false, error: "Those settings aren't valid." };
-  }
-  try {
-    const settings = await saveSettings(patch as Partial<Settings>);
-    await runQueue.resume().catch((error: unknown) => {
-      console.error("grabberX: could not start queued runs after saving the settings.", error);
-    });
-    revalidatePath("/");
-    revalidatePath("/library");
-    revalidatePath("/settings");
-    return { ok: true, data: settings };
-  } catch (error) {
-    console.error("grabberX: could not save the settings.", error);
-    return { ok: false, error: settingsError(error) };
-  }
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) return refuse(BAD_SETTINGS);
+  return attempt(
+    "Those settings couldn't be saved.",
+    async () => {
+      const settings = await saveSettings(patch as Partial<Settings>);
+      await runQueue.resume().catch((error: unknown) => {
+        console.error("grabberX: could not start queued runs after saving the settings.", error);
+      });
+      revalidate("/", "/library", "/settings");
+      return succeed(settings);
+    },
+    settingsError,
+  );
 }
 
 export async function checkGalleryDl(path?: string): Promise<ActionResult<{ version: string }>> {
   const settings = await getSettings().catch(() => undefined);
   const exe = path?.trim() || settings?.galleryDlPath || "";
-  if (exe === "") return { ok: false, error: "Enter the path to gallery-dl." };
+  if (exe === "") return refuse("Enter the path to gallery-dl.");
 
-  return new Promise<ActionResult<{ version: string }>>((resolve) => {
-    let settled = false;
-    let child: ChildProcess;
-    let timer: NodeJS.Timeout | undefined;
-
-    const finish = (result: ActionResult<{ version: string }>): void => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolve(result);
-    };
-
-    try {
-      // exe is a user setting, not a project file, so it must not be traced into the build.
-      child = spawn(/*turbopackIgnore: true*/ exe, ["--version"], {
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      console.error("grabberX: could not run gallery-dl --version.", error);
-      resolve({ ok: false, error: `gallery-dl wasn't found at ${exe}.` });
-      return;
-    }
-
-    let stdout = "";
-    let stderr = "";
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      const missing = error.code === "ENOENT";
-      finish({
-        ok: false,
-        error: missing
-          ? `gallery-dl wasn't found at ${exe}.`
-          : `gallery-dl couldn't be started at ${exe}.`,
-      });
-    });
-    child.on("close", (code) => {
-      const version = (stdout.trim() || stderr.trim()).split(/\r?\n/)[0]?.trim() ?? "";
-      if (code === 0 && version !== "") {
-        finish({ ok: true, data: { version } });
-        return;
-      }
-      if (code === 0) {
-        finish({ ok: true, data: { version: "unknown" } });
-        return;
-      }
-      finish({ ok: false, error: `gallery-dl at ${exe} didn't answer.` });
-    });
-
-    timer = setTimeout(() => {
-      if (process.platform === "win32" && child.pid !== undefined) {
-        // A one-file PyInstaller exe starts a second process; child.kill() would leave it running.
-        void killTreeWindows(child.pid);
-      } else {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          /* already gone */
-        }
-      }
-      finish({ ok: false, error: `gallery-dl didn't answer at ${exe}.` });
-    }, VERSION_TIMEOUT_MS);
-    timer.unref?.();
-  });
+  // spawn can throw at once for some paths, which the runner leaves to its caller.
+  const result = await runGalleryDl(exe, ["--version"], VERSION_TIMEOUT_MS).catch(() => null);
+  if (!result || result.spawnError === "ENOENT") return refuse(`gallery-dl wasn't found at ${exe}.`);
+  if (result.spawnError) return refuse(`gallery-dl couldn't be started at ${exe}.`);
+  if (result.timedOut) return refuse(`gallery-dl didn't answer at ${exe}.`);
+  if (result.code !== 0) return refuse(`gallery-dl at ${exe} didn't answer.`);
+  return succeed({ version: lastLine(result.output) || "unknown" });
 }
 
 const cookieCheckInput = z.object({
@@ -249,51 +148,34 @@ const cookieCheckInput = z.object({
  * the browser cookies and authenticate before it lists anything, so its exit code and the lines it
  * printed say whether the session works. Nothing blocks the run; the answer is only a hint.
  */
-export async function checkCookies(
-  input?: unknown,
-): Promise<ActionResult<{ kind: CookieCheckKind }>> {
+export async function checkCookies(input?: unknown): Promise<ActionResult<{ kind: CookieCheckKind }>> {
   const parsed = cookieCheckInput.safeParse(input ?? {});
-  if (!parsed.success) return { ok: false, error: "That check isn't valid." };
+  if (!parsed.success) return refuse("That check isn't valid.");
   const settings = await getSettings().catch(() => undefined);
-  if (!settings) return { ok: false, error: "Those settings couldn't be read." };
+  if (!settings) return refuse("Those settings couldn't be read.");
   const cookies = parsed.data.cookies ?? settings.cookies;
-  if (cookies.browser === "none") return { ok: true, data: { kind: "skipped" } };
+  if (cookies.browser === "none") return succeed({ kind: "skipped" });
 
   const site: SiteId = parsed.data.site ?? "x";
   const accountInput = parsed.data.account?.trim() ?? "";
   const validated = accountInput ? validateAccount(site, accountInput) : null;
-  const probeUrl = validated?.ok
-    ? siteDef(site).urlFor(validated.account)
-    : `https://x.com/${PROBE_ACCOUNT}/media`;
-
-  const browser = cookies.browser;
+  const probeUrl = validated?.ok ? siteDef(site).urlFor(validated.account) : `https://x.com/${PROBE_ACCOUNT}/media`;
   const profile = cookies.profile?.trim();
+  const browser = profile ? `${cookies.browser}:${profile}` : cookies.browser;
   const result = await runGalleryDl(
     settings.galleryDlPath,
-    [
-      "--simulate",
-      "--range",
-      "1",
-      "--no-colors",
-      "--cookies-from-browser",
-      profile ? `${browser}:${profile}` : browser,
-      probeUrl,
-    ],
+    ["--simulate", "--range", "1", "--no-colors", "--cookies-from-browser", browser, probeUrl],
     COOKIE_CHECK_TIMEOUT_MS,
   );
   // The output can name the user's profile path, so only the classification leaves this function.
-  return { ok: true, data: { kind: classifyCookieCheck(result) } };
+  return succeed({ kind: classifyCookieCheck(result) });
 }
 
 export async function accountHint(input: unknown): Promise<AccountHint> {
   const parsed = accountHintInput.safeParse(input);
   if (!parsed.success) return { kind: "empty" };
   try {
-    return await getAccountHint({
-      site: parsed.data.site,
-      account: parsed.data.account,
-      folder: parsed.data.folder,
-    });
+    return await getAccountHint({ site: parsed.data.site, account: parsed.data.account, folder: parsed.data.folder });
   } catch (error) {
     console.error("grabberX: could not inspect the account.", error);
     return { kind: "empty" };
@@ -305,26 +187,20 @@ export async function runAgain(
   options?: { freshCutoff?: boolean },
 ): Promise<ActionResult<{ runId: string; position: number }>> {
   const prepared = await prepareRunAgain(id, options);
-  if (!prepared.ok) return { ok: false, error: prepared.error };
-  return queueRun(prepared.spec);
+  return prepared.ok ? queueRun(prepared.spec) : refuse(prepared.error);
 }
 
 /**
  * Re-queues unique accounts from failed runs (either the specified run IDs, or the latest failed run
  * per account across history). Skips accounts that are already queued or running.
  */
-export async function retryFailedRunsAction(
-  runIds?: string[],
-): Promise<ActionResult<{ started: number; skipped: number }>> {
-  try {
+export async function retryFailedRunsAction(runIds?: string[]): Promise<ActionResult<{ started: number; skipped: number }>> {
+  return attempt("Failed runs couldn't be retried.", async () => {
     const result = await retryFailedRuns(runIds);
-    if (!result) return { ok: false, error: "There are no failed runs to retry." };
-    if (result.started > 0) revalidatePath("/history");
-    return { ok: true, data: result };
-  } catch (error) {
-    console.error("grabberX: could not retry failed runs.", error);
-    return { ok: false, error: "Failed runs couldn't be retried." };
-  }
+    if (!result) return refuse("There are no failed runs to retry.");
+    if (result.started > 0) revalidate("/history");
+    return succeed(result);
+  });
 }
 
 const setupInput = z.object({
@@ -335,45 +211,45 @@ const setupInput = z.object({
 /** The first-run screen: creates the library folder and writes the first settings file. */
 export async function completeSetup(input: unknown): Promise<ActionResult<Settings>> {
   const parsed = setupInput.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Those settings aren't valid." };
-  }
-  try {
-    await mkdir(parsed.data.mediaRoot, { recursive: true });
-    const settings = await saveSettings({
-      mediaRoot: parsed.data.mediaRoot,
-      cookies: { browser: parsed.data.browser },
-    });
-    revalidatePath("/", "layout");
-    return { ok: true, data: settings };
-  } catch (error) {
-    console.error("grabberX: could not finish the setup.", error);
-    return { ok: false, error: settingsError(error) };
-  }
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? BAD_SETTINGS);
+  return attempt(
+    "The setup couldn't be finished.",
+    async () => {
+      await mkdir(parsed.data.mediaRoot, { recursive: true });
+      const settings = await saveSettings({ mediaRoot: parsed.data.mediaRoot, cookies: { browser: parsed.data.browser } });
+      revalidatePath("/", "layout");
+      return succeed(settings);
+    },
+    settingsError,
+  );
+}
+
+/** What went wrong with a gallery-dl call that didn't get as far as an exit code, or null. */
+function runProblem(result: Awaited<ReturnType<typeof runGalleryDl>>, exe: string, timeout: string): string | null {
+  if (result.spawnError) return `gallery-dl wasn't found at ${exe}.`;
+  return result.timedOut ? timeout : null;
 }
 
 export async function checkGalleryDlUpdate(): Promise<ActionResult<{ upToDate: boolean; message: string }>> {
   const settings = await getSettings();
   const result = await runGalleryDl(settings.galleryDlPath, ["--update-check"], UPDATE_CHECK_TIMEOUT_MS);
-  if (result.spawnError) return { ok: false, error: `gallery-dl wasn't found at ${settings.galleryDlPath}.` };
-  if (result.timedOut) return { ok: false, error: "The update check timed out. Check your connection." };
+  const problem = runProblem(result, settings.galleryDlPath, "The update check timed out. Check your connection.");
+  if (problem) return refuse(problem);
   const message = lastLine(result.output);
-  if (result.code !== 0 && message === "") return { ok: false, error: "The update check failed." };
-  return { ok: true, data: { upToDate: /up to date/i.test(message), message } };
+  if (result.code !== 0 && message === "") return refuse("The update check failed.");
+  return succeed({ upToDate: /up to date/i.test(message), message });
 }
 
 export async function updateGalleryDl(): Promise<ActionResult<{ version: string }>> {
-  if (runQueue.list().length > 0) {
-    return { ok: false, error: "A download is running. Update gallery-dl when it has finished." };
-  }
+  if (runQueue.list().length > 0) return refuse("A download is running. Update gallery-dl when it has finished.");
   const settings = await getSettings();
   const result = await runGalleryDl(settings.galleryDlPath, ["--update"], UPDATE_TIMEOUT_MS);
-  if (result.spawnError) return { ok: false, error: `gallery-dl wasn't found at ${settings.galleryDlPath}.` };
-  if (result.timedOut) return { ok: false, error: "The update timed out. Check your connection." };
-  if (result.code !== 0) return { ok: false, error: lastLine(result.output) || "The update failed." };
+  const problem = runProblem(result, settings.galleryDlPath, "The update timed out. Check your connection.");
+  if (problem) return refuse(problem);
+  if (result.code !== 0) return refuse(lastLine(result.output) || "The update failed.");
   const version = await checkGalleryDl(settings.galleryDlPath);
-  revalidatePath("/settings");
-  return version.ok ? { ok: true, data: { version: version.data.version } } : version;
+  revalidate("/settings");
+  return version;
 }
 
 const scheduleInput = z.object({
@@ -381,44 +257,31 @@ const scheduleInput = z.object({
   frequency: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("daily"),
-      time: z
-        .string()
-        .trim()
-        .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "Enter a time like 03:00."),
+      time: z.string().trim().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "Enter a time like 03:00."),
     }),
     z.object({
       kind: z.literal("everyHours"),
-      hours: z
-        .number()
-        .int("Enter whole hours.")
-        .min(1, "Run at least every hour.")
-        .max(168, "Run at most every 168 hours."),
+      hours: z.number().int("Enter whole hours.").min(1, "Run at least every hour.").max(168, "Run at most every 168 hours."),
     }),
   ]),
 });
 
-/** A changed schedule takes effect at once instead of after the next heartbeat. */
-async function applySchedule(): Promise<void> {
-  await refreshScheduler().catch((error: unknown) => {
-    console.error("grabberX: could not re-plan the automatic updates.", error);
-  });
-}
-
 export async function saveScheduleAction(input: unknown): Promise<ActionResult<Settings>> {
   const parsed = scheduleInput.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Those settings aren't valid." };
-  }
-  try {
-    const settings = await saveSettings({ schedule: parsed.data });
-    await applySchedule();
-    revalidatePath("/settings");
-    revalidatePath("/library");
-    return { ok: true, data: settings };
-  } catch (error) {
-    console.error("grabberX: could not save the automatic updates.", error);
-    return { ok: false, error: settingsError(error) };
-  }
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? BAD_SETTINGS);
+  return attempt(
+    "The automatic updates couldn't be saved.",
+    async () => {
+      const settings = await saveSettings({ schedule: parsed.data });
+      // A changed schedule takes effect at once instead of after the next heartbeat.
+      await refreshScheduler().catch((error: unknown) => {
+        console.error("grabberX: could not re-plan the automatic updates.", error);
+      });
+      revalidate("/settings", "/library");
+      return succeed(settings);
+    },
+    settingsError,
+  );
 }
 
 export async function pausedAccountList(): Promise<string[]> {
@@ -434,15 +297,14 @@ const pauseInput = z.object({
 /** Pauses or resumes one account for automatic updates. Returns the whole pause list. */
 export async function setAccountPausedAction(input: unknown): Promise<ActionResult<string[]>> {
   const parsed = pauseInput.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "That account isn't in the library." };
-  }
-  try {
-    const paused = await setAccountPaused(parsed.data.folder, parsed.data.paused);
-    revalidatePath("/library");
-    return { ok: true, data: paused };
-  } catch (error) {
-    console.error("grabberX: could not change the pause for an account.", error);
-    return { ok: false, error: settingsError(error) };
-  }
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "That account isn't in the library.");
+  return attempt(
+    "The pause for that account couldn't be changed.",
+    async () => {
+      const paused = await setAccountPaused(parsed.data.folder, parsed.data.paused);
+      revalidatePath("/library");
+      return succeed(paused);
+    },
+    settingsError,
+  );
 }

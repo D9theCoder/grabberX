@@ -4,11 +4,11 @@ import { DownloadIcon, SearchIcon, StarIcon } from "@/components/icons";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
 import { useGlassSettings } from "@/components/look-provider";
+import { SwitchRow } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
 import { GlassSlider } from "@/components/ui/glass";
 import { Group, Row } from "@/components/ui/group";
 import { Segmented } from "@/components/ui/segmented";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
@@ -82,7 +82,7 @@ export function GlassSettingsGroup() {
         <Segmented label="Bend shape" size="sm" value={settings.bendStyle} onChange={(value) => set({ bendStyle: value as GlassSettings["bendStyle"] })} options={[...GLASS_BENDS]} />
       </Row>
       {SWITCHES.map(({ key, label, hint }) => (
-        <Switch key={key} className="min-h-11.5 px-3.5 py-2.5" label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
+        <SwitchRow key={key} label={label} hint={hint} checked={settings[key]} onChange={(on) => set({ [key]: on })} />
       ))}
       <Row label="Standard glass">
         <Button disabled={!changed} onClick={() => change(STANDARD_GLASS)}>

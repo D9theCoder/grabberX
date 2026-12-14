@@ -5,12 +5,8 @@ import { z } from "zod";
 import { driveSettingsPatchSchema } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveStatus } from "@grabberx/shared/lib/drive";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
-import {
-  cancelDriveSignIn,
-  saveDriveCredentials,
-  signOutDrive,
-  startDriveSignIn,
-} from "@/server/drive/auth";
+import { attempt, refuse, succeed } from "@/app/attempt";
+import { cancelDriveSignIn, saveDriveCredentials, signOutDrive, startDriveSignIn } from "@/server/drive/auth";
 import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings } from "@/server/drive/commands";
 import { parseRecoveryCode } from "@/server/drive/crypto";
@@ -23,10 +19,19 @@ const credentialsSchema = z.object({
   clientSecret: z.string().max(300).optional(),
 });
 
-function failure(error: unknown, fallback: string): { ok: false; error: string } {
-  console.error(`grabberX: ${fallback}`, error);
-  return { ok: false, error: error instanceof Error && error.message ? error.message : fallback };
+const BAD_SETTING = "That Google Drive setting isn't valid.";
+
+/** Drive's own errors are written for the user. */
+function drive<T>(fallback: string, work: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
+  return attempt(fallback, work, (error) => (error instanceof Error && error.message ? error.message : fallback));
 }
+
+function revalidate(): void {
+  revalidatePath("/settings");
+  revalidatePath("/library");
+}
+
+const driveStatus = () => getDriveEngine().status();
 
 export interface DriveSettingsSaveResult {
   settings: DriveSettings;
@@ -35,159 +40,115 @@ export interface DriveSettingsSaveResult {
 
 export async function driveStatusAction(): Promise<DriveStatus | null> {
   try {
-    return await getDriveEngine().status();
+    return await driveStatus();
   } catch (error) {
     console.error("grabberX: could not read the Google Drive status.", error);
     return null;
   }
 }
 
-export async function saveDriveSettingsAction(
-  input: unknown,
-): Promise<ActionResult<DriveSettingsSaveResult>> {
+export async function saveDriveSettingsAction(input: unknown): Promise<ActionResult<DriveSettingsSaveResult>> {
   const parsed = driveSettingsPatchSchema.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "That Google Drive setting isn't valid." };
-  }
-  try {
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? BAD_SETTING);
+  return drive("Google Drive settings couldn't be saved.", async () => {
     const settings = await applyDriveSettings(parsed.data);
-    const status = await getDriveEngine().status();
-    revalidatePath("/settings");
-    revalidatePath("/library");
-    return { ok: true, data: { settings, status } };
-  } catch (error) {
-    return failure(error, "Google Drive settings couldn't be saved.");
-  }
+    const status = await driveStatus();
+    revalidate();
+    return succeed({ settings, status });
+  });
 }
 
 export async function saveDriveCredentialsAction(input: unknown): Promise<ActionResult<DriveStatus>> {
   const parsed = credentialsSchema.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Those Google credentials aren't valid." };
-  }
-  try {
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "Those Google credentials aren't valid.");
+  return drive("Google credentials couldn't be saved.", async () => {
     await saveDriveCredentials(parsed.data);
-    const status = await getDriveEngine().status();
+    const status = await driveStatus();
     revalidatePath("/settings");
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, "Google credentials couldn't be saved.");
-  }
+    return succeed(status);
+  });
 }
 
 export async function startDriveSignInAction(): Promise<ActionResult<{ authUrl: string; status: DriveStatus }>> {
-  try {
+  return drive("Google sign-in couldn't be started.", async () => {
     const { authUrl } = await startDriveSignIn(() => {
       void getDriveEngine().reload();
     });
-    const status = await getDriveEngine().status();
-    return { ok: true, data: { authUrl, status } };
-  } catch (error) {
-    return failure(error, "Google sign-in couldn't be started.");
-  }
+    return succeed({ authUrl, status: await driveStatus() });
+  });
 }
 
 export async function cancelDriveSignInAction(): Promise<ActionResult<DriveStatus>> {
-  try {
+  return drive("Sign-in couldn't be cancelled.", async () => {
     cancelDriveSignIn();
-    const status = await getDriveEngine().status();
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, "Sign-in couldn't be cancelled.");
-  }
+    return succeed(await driveStatus());
+  });
+}
+
+/** Runs a change to the account or the encryption setup, then restarts the pass so it takes effect. */
+function changeAndReload(change: () => Promise<unknown>, fallback: string): Promise<ActionResult<DriveStatus>> {
+  return drive(fallback, async () => {
+    await change();
+    await getDriveEngine().reload();
+    const status = await driveStatus();
+    revalidate();
+    return succeed(status);
+  });
 }
 
 export async function signOutDriveAction(): Promise<ActionResult<DriveStatus>> {
-  try {
-    await signOutDrive();
-    await getDriveEngine().reload();
-    const status = await getDriveEngine().status();
-    revalidatePath("/settings");
-    revalidatePath("/library");
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, "Could not sign out of Google Drive.");
-  }
-}
-
-/** Runs a change to the encryption setup, then restarts the pass so it takes effect. */
-async function changeEncryption(change: () => Promise<unknown>, fallback: string): Promise<ActionResult<DriveStatus>> {
-  try {
-    await change();
-    await getDriveEngine().reload();
-    const status = await getDriveEngine().status();
-    revalidatePath("/settings");
-    revalidatePath("/library");
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, fallback);
-  }
+  return changeAndReload(signOutDrive, "Could not sign out of Google Drive.");
 }
 
 export async function setDriveEncryptionAction(input: unknown): Promise<ActionResult<DriveSettingsSaveResult>> {
   const parsed = z.boolean().safeParse(input);
-  if (!parsed.success) return { ok: false, error: "That Google Drive setting isn't valid." };
-  try {
+  if (!parsed.success) return refuse(BAD_SETTING);
+  return drive("Encryption couldn't be changed.", async () => {
     const settings = await saveDriveEncryption(parsed.data);
     await getDriveEngine().reload();
-    const status = await getDriveEngine().status();
+    const status = await driveStatus();
     revalidatePath("/settings");
-    return { ok: true, data: { settings, status } };
-  } catch (error) {
-    return failure(error, "Encryption couldn't be changed.");
-  }
+    return succeed({ settings, status });
+  });
 }
 
 export async function createDriveKeyAction(): Promise<ActionResult<{ status: DriveStatus; recoveryCode: string }>> {
-  const result = await changeEncryption(createDriveKey, "The encryption key couldn't be created.");
+  const result = await changeAndReload(createDriveKey, "The encryption key couldn't be created.");
   if (!result.ok) return result;
-  try {
-    return { ok: true, data: { status: result.data, recoveryCode: await getDriveRecoveryCode() } };
-  } catch (error) {
-    return failure(error, "The recovery key couldn't be read.");
-  }
+  return drive("The recovery key couldn't be read.", async () =>
+    succeed({ status: result.data, recoveryCode: await getDriveRecoveryCode() }),
+  );
 }
 
 export async function addDriveKeyAction(input: unknown): Promise<ActionResult<DriveStatus>> {
   const parsed = z.string().max(200).safeParse(input);
   // A typo is the user's to fix, not something to log.
-  if (!parsed.success || !parseRecoveryCode(parsed.data)) return { ok: false, error: WRONG_RECOVERY_KEY };
-  return changeEncryption(() => addDriveKey(parsed.data), "The recovery key couldn't be added.");
+  if (!parsed.success || !parseRecoveryCode(parsed.data)) return refuse(WRONG_RECOVERY_KEY);
+  return changeAndReload(() => addDriveKey(parsed.data), "The recovery key couldn't be added.");
 }
 
 export async function driveRecoveryKeyAction(): Promise<ActionResult<string>> {
-  try {
-    return { ok: true, data: await getDriveRecoveryCode() };
-  } catch (error) {
-    return failure(error, "The recovery key couldn't be read.");
-  }
+  return drive("The recovery key couldn't be read.", async () => succeed(await getDriveRecoveryCode()));
 }
 
 export async function markDriveKeySavedAction(): Promise<ActionResult<DriveStatus>> {
-  try {
+  return drive("That couldn't be saved.", async () => {
     await markDriveKeySaved();
-    return { ok: true, data: await getDriveEngine().status() };
-  } catch (error) {
-    return failure(error, "That couldn't be saved.");
-  }
+    return succeed(await driveStatus());
+  });
 }
 
 export async function syncDriveNowAction(): Promise<ActionResult<DriveStatus>> {
-  try {
+  return drive("Sync couldn't be started.", async () => {
     const status = await getDriveEngine().syncNow();
     revalidatePath("/library");
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, "Sync couldn't be started.");
-  }
+    return succeed(status);
+  });
 }
 
 export async function clearDriveCacheAction(): Promise<ActionResult<DriveStatus>> {
-  try {
+  return drive("The Drive cache couldn't be cleared.", async () => {
     await clearDriveCache();
-    const status = await getDriveEngine().status();
-    return { ok: true, data: status };
-  } catch (error) {
-    return failure(error, "The Drive cache couldn't be cleared.");
-  }
+    return succeed(await driveStatus());
+  });
 }

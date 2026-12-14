@@ -12,15 +12,15 @@ import {
   stopAiSetupAction,
   stopSmoothJobAction,
 } from "@/app/settings/smooth-actions";
+import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { SmoothVideos } from "@/components/smooth-videos";
 import { useSmoothLibrary } from "@/components/use-smooth-library";
 import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
-import { Group, InputRow, Row } from "@/components/ui/group";
+import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { screenRate, watchScreenRate } from "@/components/screen-rate";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import {
@@ -73,8 +73,6 @@ const EXTRA_FIELDS = [
   { key: "smooth", label: "Rendering" },
 ] as const;
 
-const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
-
 const ENGINE_HINTS: Record<Engine, string> = {
   svpflow: "Smooths a video while it plays.",
   lsfg: "The frame generator from your own copy of Lossless Scaling. Smooths a video while it plays.",
@@ -84,68 +82,45 @@ const ENGINE_HINTS: Record<Engine, string> = {
 
 const CACHE_DEFAULTS = smoothCacheSchema.parse({});
 
-const CUT_FIELD: OptionField = {
-  id: "cut",
+const numberField = (id: string, label: string, hint: string, min: number, max: number, step: number): OptionField => ({
+  id,
   group: "",
-  label: "Scene cut threshold",
-  hint: "How different two frames must be to count as a cut, from 0 to 1. Nothing is drawn across a cut. 0 is off.",
+  label,
+  hint,
   kind: "number",
-  min: 0,
-  max: 1,
-  step: 0.01,
-};
-const LIMIT_FIELD: OptionField = {
-  id: "limitGB",
-  group: "",
-  label: "Space limit, GB",
-  hint: "Past this, the video watched longest ago is deleted first.",
-  kind: "number",
-  min: 0.1,
-  max: 1000,
-  step: 0.1,
-};
-const DAYS_FIELD: OptionField = {
-  id: "days",
-  group: "",
-  label: "Delete after, days",
-  hint: "Counted from when you last watched it. 0 keeps videos until the space is needed.",
-  kind: "number",
-  min: 0,
-  max: 3650,
-  step: 1,
-};
+  min,
+  max,
+  step,
+});
+const CUT_FIELD = numberField("cut", "Scene cut threshold", "How different two frames must be to count as a cut, from 0 to 1. Nothing is drawn across a cut. 0 is off.", 0, 1, 0.01);
+const LIMIT_FIELD = numberField("limitGB", "Space limit, GB", "Past this, the video watched longest ago is deleted first.", 0.1, 1000, 0.1);
+const DAYS_FIELD = numberField("days", "Delete after, days", "Counted from when you last watched it. 0 keeps videos until the space is needed.", 0, 3650, 1);
 
 function choiceText(field: OptionField, value: OptionValue): string {
   if (typeof value === "boolean") return value ? "On" : "Off";
   return field.choices?.find((choice) => choice.value === value)?.label ?? String(value);
 }
 
-function NumberOption({ field, value, preset, saved, onChange }: { field: OptionField; value: OptionValue | undefined; preset: OptionValue | undefined; saved: boolean; onChange: (value: number | null) => void }) {
-  const [draft, setDraft] = useState(value === undefined ? "" : String(value));
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    setDraft(value === undefined ? "" : String(value));
-    setError(undefined);
-  }, [value]);
+/** A list of values with their names, as a menu takes them. */
+const named = <T extends string>(values: readonly T[], labels: Record<T, string>) => values.map((value) => ({ value, label: labels[value] }));
 
-  function commit() {
+function NumberOption({ field, value, preset, saved, onChange }: { field: OptionField; value: OptionValue | undefined; preset: OptionValue | undefined; saved: boolean; onChange: (value: number | null) => void }) {
+  const [error, setError] = useState<string>();
+  useEffect(() => setError(undefined), [value]);
+
+  function commit(draft: string) {
     const text = draft.trim();
-    if (text === "") {
-      setError(undefined);
-      if (value !== undefined) onChange(null);
-      return;
-    }
-    const next = Number(text);
-    if (!Number.isFinite(next) || next < field.min! || next > field.max!) {
+    const next = text === "" ? undefined : Number(text);
+    if (next !== undefined && (!Number.isFinite(next) || next < field.min! || next > field.max!)) {
       setError(`Enter a number from ${field.min} to ${field.max}.`);
       return;
     }
     setError(undefined);
-    if (next !== value) onChange(next);
+    if (next !== value) onChange(next ?? null);
   }
 
   return (
-    <InputRow
+    <DraftRow
       label={field.label}
       hint={field.hint}
       error={error}
@@ -155,12 +130,9 @@ function NumberOption({ field, value, preset, saved, onChange }: { field: Option
       max={field.max}
       step={field.step}
       placeholder={preset === undefined ? "Auto" : String(preset)}
-      value={draft}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
+      value={value === undefined ? "" : String(value)}
+      enter="save"
+      onCommit={commit}
     />
   );
 }
@@ -173,30 +145,13 @@ function engineText(status: AiStatus | null): string {
   return status.note ?? "";
 }
 
-/** A path typed by hand, saved when the field is left. */
-function DllPath({ value, status, saved, onChange }: { value: string; status: LsfgStatus; saved: boolean; onChange: (path: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-
-  function commit() {
-    if (draft.trim() !== value) onChange(draft.trim());
+function isObject(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
   }
-
-  return (
-    <InputRow
-      wide
-      label="Lossless.dll"
-      hint={status.dll ? `Found at ${status.dll}` : "Not found. Install Lossless Scaling, or paste the full path to Lossless.dll."}
-      saved={saved}
-      placeholder="Found automatically"
-      value={draft}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
-    />
-  );
 }
 
 export function SmoothSettingsForm({
@@ -218,10 +173,11 @@ export function SmoothSettingsForm({
   const [settings, setSettings] = useState(initial);
   const [cache, setCache] = useState(initialCache);
   const [removing, setRemoving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useSavedFlash<string>();
   const [failed, setFailed] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const [extraDraft, setExtraDraft] = useState(initial.extra);
+  // Bumped by "Reset all settings", so the extra fields drop text that was never saved.
+  const [resets, setResets] = useState(0);
   const [extraError, setExtraError] = useState<{ key: string; text: string } | null>(null);
   const [rate, setRate] = useState<number | null>(null);
   const [lsfg, setLsfg] = useState(initialLsfg);
@@ -236,59 +192,42 @@ export function SmoothSettingsForm({
   const latestCache = useRef(initialCache);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(null), 1500);
-    return () => clearTimeout(timer);
-  }, [saved]);
-
   async function act(run: () => Promise<ActionResult<unknown>>) {
     const result = await run();
     setFailed(result.ok ? null : result.error);
     reload();
   }
 
-  function save(key: string, next: InterpolationSettings) {
-    const before = latest.current;
-    latest.current = next;
-    setSettings(next);
+  /** Shows `next` at once and saves it behind the saves before it; a failed save puts the old one back. */
+  function enqueue<T>(
+    key: string,
+    ref: React.RefObject<T>,
+    show: (value: T) => void,
+    next: T,
+    store: (value: T) => Promise<ActionResult<unknown>>,
+    after?: () => void,
+  ) {
+    const before = ref.current;
+    ref.current = next;
+    show(next);
     queue.current = queue.current.then(async () => {
-      const result = await saveSmoothSettingsAction(next);
+      const result = await store(next);
+      setFailed(result.ok ? null : result.error);
       if (result.ok) {
-        setFailed(null);
         setSaved(key);
-      } else {
-        setFailed(result.error);
-        if (latest.current === next) {
-          latest.current = before;
-          setSettings(before);
-        }
+        after?.();
+      } else if (ref.current === next) {
+        ref.current = before;
+        show(before);
       }
     });
   }
 
-  function saveCache(key: keyof SmoothCacheSettings, value: number | boolean) {
-    const before = latestCache.current;
-    const next = { ...before, [key]: value };
-    latestCache.current = next;
-    setCache(next);
-    queue.current = queue.current.then(async () => {
-      const result = await saveSmoothCacheAction(next);
-      if (result.ok) {
-        setFailed(null);
-        setSaved(key);
-        reload();
-      } else {
-        setFailed(result.error);
-        if (latestCache.current === next) {
-          latestCache.current = before;
-          setCache(before);
-        }
-      }
-    });
-  }
+  const patch = (key: string, change: Partial<InterpolationSettings>) =>
+    enqueue(key, latest, setSettings, { ...latest.current, ...change }, saveSmoothSettingsAction);
 
-  const patch = (key: string, change: Partial<InterpolationSettings>) => save(key, { ...latest.current, ...change });
+  const saveCache = (key: keyof SmoothCacheSettings, value: number | boolean) =>
+    enqueue(key, latestCache, setCache, { ...latestCache.current, [key]: value }, saveSmoothCacheAction, reload);
 
   function setDll(lsfgDll: string) {
     patch("lsfgDll", { lsfgDll });
@@ -340,6 +279,22 @@ export function SmoothSettingsForm({
     );
   }
 
+  /** An on/off setting of this form; `checked` differs from the stored value where a preset fills it in. */
+  const toggle = (
+    key: "matchSpeed" | "halfSearch" | "lsfgPerformance" | "rifeHalfMotion" | "emaTwice" | "tensorrt",
+    label: string,
+    hint: string,
+    checked: boolean,
+  ) => <SwitchRow label={label} hint={hint} saved={saved === key} checked={checked} onChange={(on) => patch(key, { [key]: on })} />;
+
+  const matchSpeed = toggle("matchSpeed", "Match playback speed", "Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth.", settings.matchSpeed);
+
+  const modelRow = <T extends string>(key: "rifeModel" | "emaModel", value: T, values: readonly T[], labels: Record<T, string>) => (
+    <Row label="Model" saved={saved === key}>
+      <Select<T> label="Model" value={value} options={named(values, labels)} onChange={(next) => patch(key, { [key]: next })} />
+    </Row>
+  );
+
   return (
     <div ref={root} className="flex flex-col gap-5">
       {unavailable ? <Notice tone="danger">{unavailable}</Notice> : null}
@@ -357,7 +312,7 @@ export function SmoothSettingsForm({
             size="sm"
             value={settings.engine}
             onChange={(value) => patch("engine", { engine: value as Engine })}
-            options={ENGINES.map((value) => ({ value, label: ENGINE_LABELS[value] }))}
+            options={named(ENGINES, ENGINE_LABELS)}
           />
         </Row>
         {searching ? (
@@ -367,30 +322,12 @@ export function SmoothSettingsForm({
               size="sm"
               value={settings.preset}
               onChange={(value) => patch("preset", { preset: value as InterpolationPreset })}
-              options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
+              options={named(INTERPOLATION_PRESETS, PRESET_LABELS)}
             />
           </Row>
         ) : null}
-        {settings.engine === "rife" ? (
-          <Row label="Model" saved={saved === "rifeModel"}>
-            <Select
-              label="Model"
-              value={settings.rifeModel}
-              options={RIFE_MODELS.map((value) => ({ value, label: RIFE_MODEL_LABELS[value] }))}
-              onChange={(value) => patch("rifeModel", { rifeModel: value as RifeModel })}
-            />
-          </Row>
-        ) : null}
-        {settings.engine === "ema" ? (
-          <Row label="Model" saved={saved === "emaModel"}>
-            <Select
-              label="Model"
-              value={settings.emaModel}
-              options={EMA_MODELS.map((value) => ({ value, label: EMA_MODEL_LABELS[value] }))}
-              onChange={(value) => patch("emaModel", { emaModel: value as EmaModel })}
-            />
-          </Row>
-        ) : null}
+        {settings.engine === "rife" ? modelRow<RifeModel>("rifeModel", settings.rifeModel, RIFE_MODELS, RIFE_MODEL_LABELS) : null}
+        {settings.engine === "ema" ? modelRow<EmaModel>("emaModel", settings.emaModel, EMA_MODELS, EMA_MODEL_LABELS) : null}
         <Row
           label="Frame rate"
           hint={
@@ -403,7 +340,7 @@ export function SmoothSettingsForm({
           <Select
             label="Frame rate"
             value={settings.target}
-            options={INTERPOLATION_TARGETS.map((value) => ({ value, label: TARGET_LABELS[value] }))}
+            options={named(INTERPOLATION_TARGETS, TARGET_LABELS)}
             onChange={(value) => patch("target", { target: value as InterpolationTarget })}
           />
         </Row>
@@ -415,25 +352,18 @@ export function SmoothSettingsForm({
           <Select
             label="Picture size"
             value={settings.size}
-            options={SIZE_LIMITS.map((value) => ({ value, label: SIZE_LIMIT_LABELS[value] }))}
+            options={named(SIZE_LIMITS, SIZE_LIMIT_LABELS)}
             onChange={(value) => patch("size", { size: value as SizeLimit })}
           />
         </Row>
         {searching ? (
           <>
-            <Switch
-              className={SWITCH_ROW}
-              label="Match playback speed"
-              hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
-              saved={saved === "matchSpeed"}
-              checked={settings.matchSpeed}
-              onChange={(matchSpeed) => patch("matchSpeed", { matchSpeed })}
-            />
+            {matchSpeed}
             <Row label="Motion from" hint="Optical flow needs an NVIDIA card." saved={saved === "motion"}>
               <Select
                 label="Motion from"
                 value={settings.motion}
-                options={MOTION_SOURCES.map((value) => ({ value, label: MOTION_SOURCE_LABELS[value] }))}
+                options={named(MOTION_SOURCES, MOTION_SOURCE_LABELS)}
                 onChange={(value) => patch("motion", { motion: value as MotionSource })}
               />
             </Row>
@@ -445,27 +375,11 @@ export function SmoothSettingsForm({
                 onChange={(value) => setOption("smooth.algo", Number(value))}
               />
             </Row>
-            {nvof ? null : (
-              <Switch
-                className={SWITCH_ROW}
-                label="Half-size motion search"
-                hint="Faster, a little less exact."
-                saved={saved === "halfSearch"}
-                checked={settings.halfSearch ?? preset.halfSearch}
-                onChange={(halfSearch) => patch("halfSearch", { halfSearch })}
-              />
-            )}
+            {nvof ? null : toggle("halfSearch", "Half-size motion search", "Faster, a little less exact.", settings.halfSearch ?? preset.halfSearch)}
           </>
         ) : settings.engine === "lsfg" ? (
           <>
-            <Switch
-              className={SWITCH_ROW}
-              label="Match playback speed"
-              hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
-              saved={saved === "matchSpeed"}
-              checked={settings.matchSpeed}
-              onChange={(matchSpeed) => patch("matchSpeed", { matchSpeed })}
-            />
+            {matchSpeed}
             <Row label="Motion detail" hint="How much of the picture motion is measured on. Lower is faster." saved={saved === "lsfgFlowScale"}>
               <Select
                 label="Motion detail"
@@ -474,37 +388,25 @@ export function SmoothSettingsForm({
                 onChange={(value) => patch("lsfgFlowScale", { lsfgFlowScale: Number(value) })}
               />
             </Row>
-            <Switch
-              className={SWITCH_ROW}
-              label="Performance mode"
-              hint="Lossless Scaling's lighter network: faster, a little less exact."
-              saved={saved === "lsfgPerformance"}
-              checked={quality.performance}
-              onChange={(lsfgPerformance) => patch("lsfgPerformance", { lsfgPerformance })}
+            {toggle("lsfgPerformance", "Performance mode", "Lossless Scaling's lighter network: faster, a little less exact.", quality.performance)}
+            <DraftRow
+              wide
+              label="Lossless.dll"
+              hint={lsfg.dll ? `Found at ${lsfg.dll}` : "Not found. Install Lossless Scaling, or paste the full path to Lossless.dll."}
+              saved={saved === "lsfgDll"}
+              placeholder="Found automatically"
+              value={settings.lsfgDll}
+              enter="save"
+              onCommit={(path) => {
+                if (path.trim() !== latest.current.lsfgDll) setDll(path.trim());
+              }}
             />
-            <DllPath value={settings.lsfgDll} status={lsfg} saved={saved === "lsfgDll"} onChange={setDll} />
           </>
         ) : (
           <>
-            {settings.engine === "rife" ? (
-              <Switch
-                className={SWITCH_ROW}
-                label="Half-size motion"
-                hint="Faster, and better at very large movement."
-                saved={saved === "rifeHalfMotion"}
-                checked={settings.rifeHalfMotion}
-                onChange={(rifeHalfMotion) => patch("rifeHalfMotion", { rifeHalfMotion })}
-              />
-            ) : (
-              <Switch
-                className={SWITCH_ROW}
-                label="Two passes"
-                hint="Also reads each pair of frames turned upside down and averages the two. Twice the time."
-                saved={saved === "emaTwice"}
-                checked={settings.emaTwice}
-                onChange={(emaTwice) => patch("emaTwice", { emaTwice })}
-              />
-            )}
+            {settings.engine === "rife"
+              ? toggle("rifeHalfMotion", "Half-size motion", "Faster, and better at very large movement.", settings.rifeHalfMotion)
+              : toggle("emaTwice", "Two passes", "Also reads each pair of frames turned upside down and averages the two. Twice the time.", settings.emaTwice)}
             <NumberOption
               field={CUT_FIELD}
               value={settings.cut}
@@ -512,14 +414,7 @@ export function SmoothSettingsForm({
               saved={saved === "cut"}
               onChange={(cut) => patch("cut", { cut: cut ?? DEFAULT_INTERPOLATION.cut })}
             />
-            <Switch
-              className={SWITCH_ROW}
-              label="TensorRT"
-              hint="NVIDIA's compiler, about twice as fast. It builds once for each video size, which takes a few minutes."
-              saved={saved === "tensorrt"}
-              checked={settings.tensorrt}
-              onChange={(tensorrt) => patch("tensorrt", { tensorrt })}
-            />
+            {toggle("tensorrt", "TensorRT", "NVIDIA's compiler, about twice as fast. It builds once for each video size, which takes a few minutes.", settings.tensorrt)}
           </>
         )}
       </Group>
@@ -551,16 +446,14 @@ export function SmoothSettingsForm({
       />
 
       <Group title="Keeping processed videos">
-        <Switch
-          className={SWITCH_ROW}
+        <SwitchRow
           label="Keep videos smoothed while playing"
           hint="open-svpflow and LSFG: they play at once the next time. RIFE and EMA-VFI videos are always kept."
           saved={saved === "keep"}
           checked={cache.keep}
           onChange={(keep) => saveCache("keep", keep)}
         />
-        <Switch
-          className={SWITCH_ROW}
+        <SwitchRow
           label="Keep videos made for other speeds"
           hint="Off, nothing is saved while the speed isn't 1×."
           saved={saved === "keepSpeeds"}
@@ -591,16 +484,15 @@ export function SmoothSettingsForm({
           ))}
           <Group title="Extra parameters" foot={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
             {EXTRA_FIELDS.map(({ key, label }) => (
-              <InputRow
-                key={key}
+              <DraftRow
+                key={`${key}.${resets}`}
                 wide
                 label={label}
                 error={extraError?.key === key ? extraError.text : undefined}
                 saved={saved === `extra.${key}`}
-                value={extraDraft[key] ?? ""}
-                onChange={(event) => setExtraDraft({ ...extraDraft, [key]: event.target.value })}
-                onBlur={() => {
-                  const text = (extraDraft[key] ?? "").trim();
+                value={settings.extra[key] ?? ""}
+                onCommit={(draft) => {
+                  const text = draft.trim();
                   if (text === (latest.current.extra[key] ?? "")) return;
                   if (text !== "" && !isObject(text)) {
                     setExtraError({ key, text: 'Write it as a JSON object, like {"cover": 80}.' });
@@ -615,7 +507,7 @@ export function SmoothSettingsForm({
           <div>
             <Button
               onClick={() => {
-                setExtraDraft(DEFAULT_INTERPOLATION.extra);
+                setResets((count) => count + 1);
                 setExtraError(null);
                 patch("reset", { ...DEFAULT_INTERPOLATION, target: latest.current.target });
               }}
@@ -640,13 +532,4 @@ export function SmoothSettingsForm({
       </Alert>
     </div>
   );
-}
-
-function isObject(text: string): boolean {
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-  } catch {
-    return false;
-  }
 }

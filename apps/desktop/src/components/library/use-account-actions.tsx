@@ -7,6 +7,7 @@ import { updateAccount, updateSelected } from "@/app/library/actions";
 import type { MenuEntry } from "@/components/context-menu";
 import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
+import { openAccountFolder } from "@/components/open-folder";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage, updateAllMessage } from "@/lib/update-messages";
 
@@ -109,12 +110,9 @@ export function useAccountActions({
   }
 
   function openFolder(folder: string) {
-    // A failed open is not worth a message here, but it must not become an unhandled rejection.
-    void fetch("/api/open-folder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder }),
-    }).catch(() => undefined);
+    void openAccountFolder(folder).then((problem) => {
+      if (problem) setMessage({ tone: "danger", text: problem });
+    });
   }
 
   function menuFor(folder: string): MenuEntry[] {

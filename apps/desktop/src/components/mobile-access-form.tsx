@@ -1,27 +1,25 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import {
   createPairingOfferAction,
   renameDeviceAction,
   revokeAllDevicesAction,
   revokeDeviceAction,
-  setDeviceDownloadPermissionAction,
-  setDeviceFavoritePermissionAction,
   setDevicePermissionAction,
   setMobileAccessAction,
 } from "@/app/settings/mobile-actions";
 import { BackIcon, ChevronIcon, PhoneIcon } from "@/components/icons";
+import { DraftRow, SwitchRow, useAction } from "@/components/setting-fields";
 import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
-import { Group, InputRow, Row } from "@/components/ui/group";
+import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
+import type { DevicePermission } from "@/server/mobile/devices";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
-
-const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
 
 const AUTO_OFF_OPTIONS = [
   { value: "0", label: "Never" },
@@ -29,8 +27,23 @@ const AUTO_OFF_OPTIONS = [
   { value: "8", label: "8 hours" },
 ];
 
+const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: string }> = [
+  { key: "canDownload", label: "Can start downloads", hint: "Queue downloads into your library on this PC." },
+  { key: "canFavorite", label: "Can change favorites", hint: "Add and remove favorites in your library." },
+  { key: "canManageRuns", label: "Can manage runs and history", hint: "Stop or cancel any run, clear the queue, and delete runs from History." },
+  { key: "canManageFiles", label: "Can delete and rename", hint: "Move files to the Recycle Bin on this PC and rename account folders." },
+  {
+    key: "canChangeSettings",
+    label: "Can change settings",
+    hint: "Change cookies, defaults, automatic updates and offline sync. Paths, pairing and these switches stay on this PC.",
+  },
+];
+
 const FIREWALL_COMMAND = (port: number) =>
   `netsh advfirewall firewall add rule name="grabberX mobile" dir=in action=allow protocol=TCP localport=${port} profile=private`;
+
+const preferredAddress = (status: MobileStatus) =>
+  (status.addresses.find((entry) => entry.kind === "tailnet") ?? status.addresses[0])?.address;
 
 function LocalTime({ iso }: { iso: string }) {
   const [text, setText] = useState("");
@@ -45,16 +58,13 @@ function LocalTime({ iso }: { iso: string }) {
 export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
   const [status, setStatus] = useState(initial);
   const [autoOff, setAutoOff] = useState("0");
-  const preferredAddress =
-    initial.addresses.find((entry) => entry.kind === "tailnet")?.address ?? initial.addresses[0]?.address ?? "";
-  const [address, setAddress] = useState(preferredAddress);
+  const [address, setAddress] = useState(preferredAddress(initial) ?? "");
   const [offer, setOffer] = useState<PairingOffer | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [openDevice, setOpenDevice] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removingAll, setRemovingAll] = useState(false);
-  const [busy, startBusy] = useTransition();
+  const { busy, error, setError, run } = useAction();
 
   useEffect(() => {
     if (!offer) return;
@@ -68,46 +78,18 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
   const hasTailnet = status.addresses.some((entry) => entry.kind === "tailnet");
 
   function toggle(next: boolean) {
-    setError(null);
-    startBusy(async () => {
-      const result = await setMobileAccessAction({
-        enabled: next,
-        autoOffHours: Number(autoOff),
-        forget: false,
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setStatus(result.data);
-      if (next && !result.data.addresses.some((entry) => entry.address === address)) {
-        const preferred = result.data.addresses.find((entry) => entry.kind === "tailnet") ?? result.data.addresses[0];
-        if (preferred) setAddress(preferred.address);
-      }
-      if (!next) setOffer(null);
-    });
+    run(
+      () => setMobileAccessAction({ enabled: next, autoOffHours: Number(autoOff), forget: false }),
+      (data) => {
+        setStatus(data);
+        const preferred = preferredAddress(data);
+        if (next && preferred && !data.addresses.some((entry) => entry.address === address)) setAddress(preferred);
+        if (!next) setOffer(null);
+      },
+    );
   }
 
-  function showCode() {
-    setError(null);
-    startBusy(async () => {
-      const result = await createPairingOfferAction(address);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setOffer(result.data);
-    });
-  }
-
-  function updateDevices(action: () => Promise<{ ok: true; data: MobileStatus } | { ok: false; error: string }>) {
-    setError(null);
-    startBusy(async () => {
-      const result = await action();
-      if (!result.ok) setError(result.error);
-      else setStatus(result.data);
-    });
-  }
+  const updateDevices = (action: () => Promise<ActionResult<MobileStatus>>) => run(action, setStatus);
 
   const device = status.devices.find((entry) => entry.id === openDevice);
 
@@ -119,59 +101,37 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           Phones
         </button>
         <Group>
-          <DeviceName label={device.label} onSave={(label) => updateDevices(() => renameDeviceAction(device.id, label))} />
-          <Row label="Paired">
-            <span className="text-ink-2">
-              <LocalTime iso={device.createdAt} />
-            </span>
-          </Row>
-          <Row label="Last seen">
-            <span className="text-ink-2">
-              <LocalTime iso={device.lastSeenAt} />
-            </span>
-          </Row>
+          <DraftRow
+            wide
+            label="Phone name"
+            value={device.label}
+            maxLength={40}
+            enter="leave"
+            onCommit={(label) => {
+              if (label.trim() === "" || label.trim() === device.label) return false;
+              updateDevices(() => renameDeviceAction(device.id, label));
+              return undefined;
+            }}
+          />
+          {(["createdAt", "lastSeenAt"] as const).map((key) => (
+            <Row key={key} label={key === "createdAt" ? "Paired" : "Last seen"}>
+              <span className="text-ink-2">
+                <LocalTime iso={device[key]} />
+              </span>
+            </Row>
+          ))}
         </Group>
         <Group title="This phone may" foot="With everything off it can only browse and save files.">
-          <Switch
-            className={SWITCH_ROW}
-            label="Can start downloads"
-            hint="Queue downloads into your library on this PC."
-            checked={device.canDownload}
-            disabled={busy}
-            onChange={(next) => updateDevices(() => setDeviceDownloadPermissionAction(device.id, next))}
-          />
-          <Switch
-            className={SWITCH_ROW}
-            label="Can change favorites"
-            hint="Add and remove favorites in your library."
-            checked={device.canFavorite}
-            disabled={busy}
-            onChange={(next) => updateDevices(() => setDeviceFavoritePermissionAction(device.id, next))}
-          />
-          <Switch
-            className={SWITCH_ROW}
-            label="Can manage runs and history"
-            hint="Stop or cancel any run, clear the queue, and delete runs from History."
-            checked={device.canManageRuns}
-            disabled={busy}
-            onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canManageRuns", next))}
-          />
-          <Switch
-            className={SWITCH_ROW}
-            label="Can delete and rename"
-            hint="Move files to the Recycle Bin on this PC and rename account folders."
-            checked={device.canManageFiles}
-            disabled={busy}
-            onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canManageFiles", next))}
-          />
-          <Switch
-            className={SWITCH_ROW}
-            label="Can change settings"
-            hint="Change cookies, defaults, automatic updates and offline sync. Paths, pairing and these switches stay on this PC."
-            checked={device.canChangeSettings}
-            disabled={busy}
-            onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, "canChangeSettings", next))}
-          />
+          {PERMISSIONS.map(({ key, label, hint }) => (
+            <SwitchRow
+              key={key}
+              label={label}
+              hint={hint}
+              checked={device[key]}
+              disabled={busy}
+              onChange={(next) => updateDevices(() => setDevicePermissionAction(device.id, key, next))}
+            />
+          ))}
         </Group>
         {error ? <Notice tone="danger">{error}</Notice> : null}
         <Button variant="danger" className="self-start" disabled={busy} onClick={() => setRemoving(true)}>
@@ -198,8 +158,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
   return (
     <>
       <Group>
-        <Switch
-          className={SWITCH_ROW}
+        <SwitchRow
           label="Share the gallery on my network"
           checked={on}
           disabled={busy}
@@ -230,13 +189,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
       >
         {status.devices.length === 0 ? <Row label={<span className="text-ink-2">No phone is paired.</span>} /> : null}
         {status.devices.map((entry) => {
-          const allowed = [
-            entry.canDownload,
-            entry.canFavorite,
-            entry.canManageRuns,
-            entry.canManageFiles,
-            entry.canChangeSettings,
-          ].filter(Boolean).length;
+          const allowed = PERMISSIONS.filter(({ key }) => entry[key]).length;
           return (
             <button
               key={entry.id}
@@ -347,7 +300,13 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           </div>
         </div>
 
-        <Button variant={offer ? "secondary" : "primary"} size="lg" className="self-center" onClick={showCode} loading={busy}>
+        <Button
+          variant={offer ? "secondary" : "primary"}
+          size="lg"
+          className="self-center"
+          onClick={() => run(() => createPairingOfferAction(address), setOffer)}
+          loading={busy}
+        >
           <SwapLabel others={["Show code", "Make a new code"]}>{offer ? "Make a new code" : "Show code"}</SwapLabel>
         </Button>
         {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -362,26 +321,5 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
         </details>
       </Sheet>
     </>
-  );
-}
-
-function DeviceName({ label, onSave }: { label: string; onSave: (label: string) => void }) {
-  const [draft, setDraft] = useState(label);
-  useEffect(() => setDraft(label), [label]);
-  return (
-    <InputRow
-      wide
-      label="Phone name"
-      value={draft}
-      maxLength={40}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (draft.trim() !== "" && draft.trim() !== label) onSave(draft);
-        else setDraft(label);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
   );
 }

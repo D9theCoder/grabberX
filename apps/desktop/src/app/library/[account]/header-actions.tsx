@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
 import { FolderIcon } from "@/components/icons";
+import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -39,15 +40,9 @@ export function HeaderActions({
   }
 
   function openFolder() {
-    void fetch("/api/open-folder", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ folder: account }),
-    })
-      .then((response) => {
-        if (!response.ok) setMessage({ tone: "danger", text: "The folder couldn't be opened." });
-      })
-      .catch(() => setMessage({ tone: "danger", text: "The folder couldn't be opened." }));
+    void openAccountFolder(account).then((problem) => {
+      if (problem) setMessage({ tone: "danger", text: problem });
+    });
   }
 
   return (

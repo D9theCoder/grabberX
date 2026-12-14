@@ -6,147 +6,82 @@ import { z } from "zod";
 import { offlineSettingsPatchSchema } from "@grabberx/shared/lib/offline";
 import type { OfflineEngineStatus, OfflineSettings } from "@grabberx/shared/lib/offline";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
-import {
-  DEVICE_PERMISSIONS,
-  renameDevice,
-  revokeAllDevices,
-  revokeDevice,
-  setDeviceCanDownload,
-  setDeviceCanFavorite,
-  setDevicePermission,
-} from "@/server/mobile/devices";
+import { attempt, refuse, succeed } from "@/app/attempt";
+import { DEVICE_PERMISSIONS, renameDevice, revokeAllDevices, revokeDevice, setDevicePermission } from "@/server/mobile/devices";
 import type { DevicePermission } from "@/server/mobile/devices";
-import {
-  createPairingOffer,
-  disableMobileAccess,
-  enableMobileAccess,
-  getMobileStatus,
-} from "@/server/mobile/service";
+import { createPairingOffer, disableMobileAccess, enableMobileAccess, getMobileStatus } from "@/server/mobile/service";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
 import { defaultOfflineCacheDir, moveOfflineCopies, offlineFilesCacheDir } from "@/server/offline/cache";
 import { getOfflineEngine, notifyOfflineSettingsChanged, startOfflineEngine, stopOfflineEngine } from "@/server/offline/engine";
-import {
-  getOfflineSettings,
-  resolveOfflineCacheDir,
-  saveOfflineCacheDir,
-  saveOfflineSettings,
-} from "@/server/offline/settings";
+import { getOfflineSettings, resolveOfflineCacheDir, saveOfflineCacheDir, saveOfflineSettings } from "@/server/offline/settings";
 
 const hoursInput = z.union([z.literal(0), z.literal(1), z.literal(8)]);
 
-function failure(error: unknown, fallback: string): { ok: false; error: string } {
-  if (error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "EADDRINUSE") {
-    return { ok: false, error: "Another program is using the mobile port. Set GATHER_MOBILE_PORT to a free port and restart grabberX." };
-  }
-  console.error(`grabberX: ${fallback}`, error);
-  return { ok: false, error: fallback };
+const portTaken = (fallback: string) => (error: unknown) =>
+  error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "EADDRINUSE"
+    ? "Another program is using the mobile port. Set GATHER_MOBILE_PORT to a free port and restart grabberX."
+    : fallback;
+
+/** A change to the paired phones: runs it, then answers with how things stand. `change` returns why it couldn't. */
+async function changePhones(fallback: string, change: () => Promise<string | void>): Promise<ActionResult<MobileStatus>> {
+  return attempt(
+    fallback,
+    async () => {
+      const problem = await change();
+      if (problem) return refuse(problem);
+      revalidatePath("/settings");
+      return succeed(await getMobileStatus());
+    },
+    portTaken(fallback),
+  );
 }
 
 export async function setMobileAccessAction(input: unknown): Promise<ActionResult<MobileStatus>> {
   const parsed = z.object({ enabled: z.boolean(), autoOffHours: hoursInput.optional(), forget: z.boolean().optional() }).safeParse(input);
-  if (!parsed.success) return { ok: false, error: "That choice isn't valid." };
-  try {
+  if (!parsed.success) return refuse("That choice isn't valid.");
+  return changePhones("Sharing couldn't be changed.", async () => {
     if (parsed.data.enabled) await enableMobileAccess(parsed.data.autoOffHours ?? 0);
     else await disableMobileAccess({ forget: parsed.data.forget === true });
-    revalidatePath("/settings");
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "Sharing couldn't be changed.");
-  }
+  });
 }
 
 export async function createPairingOfferAction(address?: unknown): Promise<ActionResult<PairingOffer>> {
-  try {
-    const offer = await createPairingOffer(typeof address === "string" ? address : undefined);
-    if (!offer) return { ok: false, error: "Turn on sharing first, and check that this PC is on a network." };
-    return { ok: true, data: offer };
-  } catch (error) {
-    return failure(error, "The code couldn't be made.");
-  }
+  const fallback = "The code couldn't be made.";
+  return attempt(
+    fallback,
+    async () => {
+      const offer = await createPairingOffer(typeof address === "string" ? address : undefined);
+      return offer ? succeed(offer) : refuse("Turn on sharing first, and check that this PC is on a network.");
+    },
+    portTaken(fallback),
+  );
 }
 
 export async function revokeDeviceAction(id: unknown): Promise<ActionResult<MobileStatus>> {
-  if (typeof id !== "string") return { ok: false, error: "That phone isn't valid." };
-  try {
+  if (typeof id !== "string") return refuse("That phone isn't valid.");
+  return changePhones("That phone couldn't be removed.", async () => {
     await revokeDevice(id);
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "That phone couldn't be removed.");
-  }
+  });
 }
 
 export async function revokeAllDevicesAction(): Promise<ActionResult<MobileStatus>> {
-  try {
+  return changePhones("The phones couldn't be removed.", async () => {
     await revokeAllDevices();
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "The phones couldn't be removed.");
-  }
+  });
 }
 
 export async function renameDeviceAction(id: unknown, label: unknown): Promise<ActionResult<MobileStatus>> {
-  if (typeof id !== "string" || typeof label !== "string") return { ok: false, error: "That name isn't valid." };
-  try {
-    if (!(await renameDevice(id, label))) return { ok: false, error: "Enter a name." };
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "That name couldn't be saved.");
-  }
+  if (typeof id !== "string" || typeof label !== "string") return refuse("That name isn't valid.");
+  return changePhones("That name couldn't be saved.", async () => ((await renameDevice(id, label)) ? undefined : "Enter a name."));
 }
 
-export async function setDeviceDownloadPermissionAction(
-  id: unknown,
-  canDownload: unknown,
-): Promise<ActionResult<MobileStatus>> {
-  if (typeof id !== "string" || typeof canDownload !== "boolean") {
-    return { ok: false, error: "That permission isn't valid." };
-  }
-  try {
-    if (!(await setDeviceCanDownload(id, canDownload))) {
-      return { ok: false, error: "That phone isn't paired anymore." };
-    }
-    revalidatePath("/settings");
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "That permission couldn't be saved.");
-  }
-}
-
-export async function setDeviceFavoritePermissionAction(
-  id: unknown,
-  canFavorite: unknown,
-): Promise<ActionResult<MobileStatus>> {
-  if (typeof id !== "string" || typeof canFavorite !== "boolean") {
-    return { ok: false, error: "That permission isn't valid." };
-  }
-  try {
-    if (!(await setDeviceCanFavorite(id, canFavorite))) {
-      return { ok: false, error: "That phone isn't paired anymore." };
-    }
-    revalidatePath("/settings");
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "That permission couldn't be saved.");
-  }
-}
-
-export async function setDevicePermissionAction(
-  id: unknown,
-  permission: unknown,
-  on: unknown,
-): Promise<ActionResult<MobileStatus>> {
+export async function setDevicePermissionAction(id: unknown, permission: unknown, on: unknown): Promise<ActionResult<MobileStatus>> {
   if (typeof id !== "string" || typeof on !== "boolean" || !DEVICE_PERMISSIONS.includes(permission as DevicePermission)) {
-    return { ok: false, error: "That permission isn't valid." };
+    return refuse("That permission isn't valid.");
   }
-  try {
-    if (!(await setDevicePermission(id, permission as DevicePermission, on))) {
-      return { ok: false, error: "That phone isn't paired anymore." };
-    }
-    revalidatePath("/settings");
-    return { ok: true, data: await getMobileStatus() };
-  } catch (error) {
-    return failure(error, "That permission couldn't be saved.");
-  }
+  return changePhones("That permission couldn't be saved.", async () =>
+    (await setDevicePermission(id, permission as DevicePermission, on)) ? undefined : "That phone isn't paired anymore.",
+  );
 }
 
 export interface OfflineSettingsSaveResult {
@@ -154,22 +89,25 @@ export interface OfflineSettingsSaveResult {
   status: OfflineEngineStatus;
 }
 
-export async function saveOfflineSettingsAction(
-  input: unknown,
-): Promise<ActionResult<OfflineSettingsSaveResult>> {
+async function offlineResult(settings: OfflineSettings): Promise<ActionResult<OfflineSettingsSaveResult>> {
+  const status = await getOfflineEngine().status();
+  revalidatePath("/settings");
+  return succeed({ settings, status });
+}
+
+export async function saveOfflineSettingsAction(input: unknown): Promise<ActionResult<OfflineSettingsSaveResult>> {
   const parsed = offlineSettingsPatchSchema.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "That offline setting isn't valid." };
-  }
-  try {
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "That offline setting isn't valid.");
+  return attempt("Offline settings couldn't be saved.", async () => {
     const settings = await saveOfflineSettings(parsed.data);
     notifyOfflineSettingsChanged();
-    const status = await getOfflineEngine().status();
-    revalidatePath("/settings");
-    return { ok: true, data: { settings, status } };
-  } catch (error) {
-    return failure(error, "Offline settings couldn't be saved.");
-  }
+    return offlineResult(settings);
+  });
+}
+
+function inside(outer: string, inner: string): boolean {
+  const rel = relative(resolve(outer), resolve(inner));
+  return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
 /**
@@ -177,40 +115,32 @@ export async function saveOfflineSettingsAction(
  * The engine is stopped while the copies move, so no conversion writes into the old folder meanwhile.
  */
 export async function saveOfflineCacheDirAction(input: unknown): Promise<ActionResult<OfflineSettingsSaveResult>> {
-  if (typeof input !== "string") return { ok: false, error: "That folder isn't valid." };
-  try {
-    const target = await resolveOfflineCacheDir(input);
-    const current = await getOfflineSettings();
-    if (target !== current.cacheDir) {
-      const from = offlineFilesCacheDir();
-      const to = target || defaultOfflineCacheDir();
-      const same = resolve(from).toLowerCase() === resolve(to).toLowerCase();
-      if (!same) {
-        const inside = (outer: string, inner: string) => {
-          const rel = relative(resolve(outer), resolve(inner));
-          return !rel.startsWith("..") && !isAbsolute(rel);
-        };
-        if (inside(from, to) || inside(to, from)) {
-          return { ok: false, error: "Choose a folder that is not inside the current one, and does not contain it." };
+  if (typeof input !== "string") return refuse("That folder isn't valid.");
+  const fallback = "The folder couldn't be changed.";
+  return attempt(
+    fallback,
+    async () => {
+      const target = await resolveOfflineCacheDir(input);
+      if (target !== (await getOfflineSettings()).cacheDir) {
+        const from = offlineFilesCacheDir();
+        const to = target || defaultOfflineCacheDir();
+        const same = resolve(from).toLowerCase() === resolve(to).toLowerCase();
+        if (!same && (inside(from, to) || inside(to, from))) {
+          return refuse("Choose a folder that is not inside the current one, and does not contain it.");
+        }
+        await stopOfflineEngine();
+        try {
+          if (!same) await moveOfflineCopies(from, to);
+          await saveOfflineCacheDir(target);
+        } finally {
+          startOfflineEngine();
         }
       }
-      await stopOfflineEngine();
-      try {
-        if (!same) await moveOfflineCopies(from, to);
-        await saveOfflineCacheDir(target);
-      } finally {
-        startOfflineEngine();
-      }
-    }
-    notifyOfflineSettingsChanged();
-    const settings = await getOfflineSettings();
-    const status = await getOfflineEngine().status();
-    revalidatePath("/settings");
-    return { ok: true, data: { settings, status } };
-  } catch (error) {
-    console.error("grabberX: could not change the offline cache folder.", error);
-    return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be changed." };
-  }
+      notifyOfflineSettingsChanged();
+      return offlineResult(await getOfflineSettings());
+    },
+    (error) => (error instanceof Error ? error.message : fallback),
+  );
 }
 
 /** The Settings page asks this every few seconds while it is open, to show what the PC is preparing. */

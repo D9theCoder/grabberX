@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { createPortal } from "react-dom";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useContextMenu } from "@/components/context-menu";
+import { openAccountFolder } from "@/components/open-folder";
 import type { MenuEntry } from "@/components/context-menu";
 import {
   copyImage,
@@ -766,13 +767,8 @@ export function MediaGrid({
         label: "Open account folder",
         icon: <FolderIcon />,
         onSelect: () =>
-          run("Opening the folder", async () => {
-            const response = await fetch("/api/open-folder", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ folder: accounts[0] }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          void openAccountFolder(accounts[0]!).then((problem) => {
+            if (problem) say(problem);
           }),
       });
     }

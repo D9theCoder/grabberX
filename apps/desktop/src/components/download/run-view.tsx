@@ -8,6 +8,7 @@ import { ArrivalGrid, useArrivals } from "@/components/download/arrivals";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { DownloadCircleIcon } from "@/components/icons";
 import { CoverPicture } from "@/components/library-cover";
+import { openAccountFolder } from "@/components/open-folder";
 import { RunProgressView } from "@/components/run-progress";
 import type { RunStreamState } from "@/components/run-stream-reducer";
 import { Button, buttonClass, Spinner } from "@/components/ui/button";
@@ -138,17 +139,7 @@ export function RunView(props: RunViewProps) {
 
   async function openFolder() {
     setFolderError(null);
-    try {
-      const response = await fetch("/api/open-folder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder }),
-      });
-      const result = (await response.json()) as { ok: boolean; error?: string };
-      if (!result.ok) setFolderError(result.error ?? "Couldn't open the folder.");
-    } catch {
-      setFolderError("Couldn't open the folder.");
-    }
+    setFolderError(await openAccountFolder(folder));
   }
 
   return (

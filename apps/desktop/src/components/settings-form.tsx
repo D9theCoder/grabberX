@@ -15,13 +15,13 @@ import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { useGlass } from "@/components/look-provider";
+import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { StackedText } from "@/components/ui/stacked-text";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import type { SettingsTab } from "@/lib/settings-tabs";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
@@ -41,6 +41,8 @@ type FieldKey =
   | "concurrency"
   | "closeToTray"
   | "groupPosts";
+
+type Verdict = { tone: "info" | "danger"; text: string; canUpdate?: boolean };
 
 /** The verdict beside Check cookies. A pressed button always answers, a pass included. */
 const COOKIE_STATUS = [
@@ -98,31 +100,20 @@ export function SettingsForm({
   const { preference, choose } = useTheme();
   const look = useLook();
   const glass = useGlass();
-  const [update, setUpdate] = useState<{ tone: "info" | "danger"; text: string; canUpdate?: boolean } | null>(null);
+  const [update, setUpdate] = useState<Verdict | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
   const [updating, startUpdate] = useTransition();
   const [settings, setSettings] = useState(initial);
-  const [draft, setDraft] = useState({
-    galleryDlPath: initial.galleryDlPath,
-    mediaRoot: initial.mediaRoot,
-    profile: initial.cookies.profile ?? "",
-    historyRetention: String(initial.historyRetention),
-  });
-  const [saved, setSaved] = useState<FieldKey | null>(null);
+  const [pathDraft, setPathDraft] = useState(initial.galleryDlPath);
+  const [saved, setSaved] = useSavedFlash<FieldKey>();
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
-  const [check, setCheck] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
+  const [check, setCheck] = useState<Verdict | null>(null);
   const [checking, startCheck] = useTransition();
   const [installed, setInstalled] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [cookieCheck, setCookieCheck] = useState<CookieCheckKind | null>(null);
   const [checkingCookies, startCookieCheck] = useTransition();
-
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(null), 1500);
-    return () => clearTimeout(timer);
-  }, [saved]);
 
   // The installed version sits beside the update button, so show it without asking for a click.
   // A missing or broken path stays quiet here; pressing Check is what reports it.
@@ -142,17 +133,21 @@ export function SettingsForm({
     const result = await saveSettingsAction(patch);
     if (result.ok) {
       setSettings(result.data);
-      setErrors((current) => ({ ...current, [key]: undefined }));
       setSaved(key);
-    } else {
-      setErrors((current) => ({ ...current, [key]: result.error }));
     }
+    setErrors((current) => ({ ...current, [key]: result.ok ? undefined : result.error }));
   }
+
+  /** A row whose save failed says why where its hint was. */
+  const failure = (key: FieldKey, hint?: string) => ({
+    hint: errors[key] ?? hint,
+    hintTone: errors[key] ? ("danger" as const) : undefined,
+  });
 
   function onCheck() {
     setCheck(null);
     startCheck(async () => {
-      const result = await checkGalleryDl(draft.galleryDlPath);
+      const result = await checkGalleryDl(pathDraft);
       if (!result.ok) {
         setCheck({ tone: "danger", text: result.error });
         return;
@@ -164,10 +159,8 @@ export function SettingsForm({
   }
 
   async function browseMediaRoot() {
-    const picked = await shell?.pickFolder(draft.mediaRoot);
-    if (!picked || picked === settings.mediaRoot) return;
-    setDraft((current) => ({ ...current, mediaRoot: picked }));
-    await save("mediaRoot", { mediaRoot: picked });
+    const picked = await shell?.pickFolder(settings.mediaRoot);
+    if (picked && picked !== settings.mediaRoot) await save("mediaRoot", { mediaRoot: picked });
   }
 
   function onCheckUpdate() {
@@ -298,24 +291,24 @@ export function SettingsForm({
                 options={[...LOOKS]}
               />
             </Row>
-            <InputRow
+            <DraftRow
               wide
               label="Library folder"
-              value={draft.mediaRoot}
+              value={settings.mediaRoot}
               error={errors.mediaRoot}
               hint="Account folders live here."
               saved={saved === "mediaRoot"}
-              onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
-              onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
+              onCommit={(mediaRoot) => {
+                if (mediaRoot !== settings.mediaRoot) void save("mediaRoot", { mediaRoot });
+              }}
               after={inShell ? <Button onClick={browseMediaRoot}>Browse…</Button> : null}
             />
-            <Switch
-              className="min-h-11.5 px-3.5 py-2.5"
+            <SwitchRow
               label="Group a post's files"
               checked={settings.groupPosts}
               onChange={(next) => void save("groupPosts", { groupPosts: next })}
               saved={saved === "groupPosts"}
-              hint={errors.groupPosts ?? "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."}
+              {...failure("groupPosts", "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv.")}
             />
           </Group>
 
@@ -338,7 +331,7 @@ export function SettingsForm({
               </span>
             }
           >
-            <Row label="Cookies from" saved={saved === "cookies"}>
+            <Row label="Cookies from" saved={saved === "cookies"} {...failure("cookies")}>
               <Select<CookieBrowser>
                 label="Cookies from"
                 value={settings.cookies.browser}
@@ -354,20 +347,19 @@ export function SettingsForm({
                 ]}
               />
             </Row>
-            <InputRow
+            <DraftRow
               wide
               label="Browser profile"
               placeholder="default"
-              value={draft.profile}
-              error={errors.cookies}
+              value={settings.cookies.profile ?? ""}
+              error={errors.profile}
               hint="Leave empty for the default profile."
               saved={saved === "profile"}
-              onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
-              onBlur={() => {
-                if (draft.profile === (settings.cookies.profile ?? "")) return;
+              onCommit={(profile) => {
+                if (profile === (settings.cookies.profile ?? "")) return;
                 // The last verdict was about the other profile.
                 setCookieCheck(null);
-                void save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } });
+                void save("profile", { cookies: { ...settings.cookies, profile: profile.trim() || undefined } });
               }}
             />
             {settings.cookies.browser === "none" ? null : (
@@ -388,18 +380,17 @@ export function SettingsForm({
 
           {inShell ? (
             <Group title="Window">
-              <Switch
-                className="min-h-11.5 px-3.5 py-2.5"
+              <SwitchRow
                 label="Keep grabberX in the tray when the window closes"
                 checked={settings.closeToTray}
                 onChange={(next) => void save("closeToTray", { closeToTray: next })}
                 saved={saved === "closeToTray"}
-                hint={
-                  errors.closeToTray ??
-                  (settings.closeToTray
+                {...failure(
+                  "closeToTray",
+                  settings.closeToTray
                     ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
-                    : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
-                }
+                    : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.",
+                )}
               />
             </Group>
           ) : null}
@@ -413,11 +404,7 @@ export function SettingsForm({
               </a>
             }
           >
-            {inShell ? (
-              <AppUpdate shell={shell} version={appVersion} />
-            ) : (
-              <Row label={<AppName version={appVersion} />} />
-            )}
+            {inShell ? <AppUpdate shell={shell} version={appVersion} /> : <Row label={<AppName version={appVersion} />} />}
             {inShell ? (
               <Row label="Logs">
                 <Button onClick={() => void shell?.openLogs()}>Open the logs folder</Button>
@@ -428,7 +415,7 @@ export function SettingsForm({
 
         <Panel id="downloads" current={tab}>
           <Group title="New downloads">
-            <Row label="Media" saved={saved === "defaultMedia"}>
+            <Row label="Media" saved={saved === "defaultMedia"} {...failure("defaultMedia")}>
               <Segmented
                 label="Default media"
                 size="sm"
@@ -443,8 +430,8 @@ export function SettingsForm({
             </Row>
             <Row
               label="Runs at the same time"
-              hint="Runs share one X session and one rate limit, so more at once mostly means more waiting."
               saved={saved === "concurrency"}
+              {...failure("concurrency", "Runs share one X session and one rate limit, so more at once mostly means more waiting.")}
             >
               <Segmented
                 label="Runs at the same time"
@@ -454,20 +441,18 @@ export function SettingsForm({
                 options={["1", "2", "3"]}
               />
             </Row>
-            <InputRow
+            <DraftRow
               label="History retention (runs)"
               type="number"
               min={10}
               max={2000}
-              value={draft.historyRetention}
+              value={String(settings.historyRetention)}
               error={errors.historyRetention}
               hint="Older records and logs are deleted. Files are never touched."
               saved={saved === "historyRetention"}
-              onChange={(event) => setDraft({ ...draft, historyRetention: event.target.value })}
-              onBlur={() =>
-                Number(draft.historyRetention) !== settings.historyRetention &&
-                save("historyRetention", { historyRetention: Number(draft.historyRetention) })
-              }
+              onCommit={(text) => {
+                if (Number(text) !== settings.historyRetention) void save("historyRetention", { historyRetention: Number(text) });
+              }}
             />
           </Group>
 
@@ -478,12 +463,12 @@ export function SettingsForm({
               <InputRow
                 wide
                 label="gallery-dl path"
-                value={draft.galleryDlPath}
+                value={pathDraft}
                 error={errors.galleryDlPath}
                 hint="The standalone gallery-dl.exe."
                 saved={saved === "galleryDlPath"}
-                onChange={(event) => setDraft({ ...draft, galleryDlPath: event.target.value })}
-                onBlur={() => draft.galleryDlPath !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: draft.galleryDlPath })}
+                onChange={(event) => setPathDraft(event.target.value)}
+                onBlur={() => pathDraft !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: pathDraft })}
               />
               <Row
                 label="Version"
