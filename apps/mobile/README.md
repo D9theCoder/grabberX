@@ -6,6 +6,10 @@ select, save, share, delete, rename), **Favorites** across accounts, **Download*
 PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
 update the PC together with the app. See ADR-18 in `docs/ARCHITECTURE.md`.
 
+The app lives in `apps/mobile/` of the repository's one npm workspace, and shares code with the PC app through
+`packages/shared/`. Install from the repo root: `npm ci` for both apps, or `npm ci -w apps/mobile` for the phone app's
+packages only (what CI does).
+
 ## Run it on a phone
 
 On the PC, in grabberX:
@@ -23,7 +27,7 @@ Then, in PowerShell:
 
 ```powershell
 npm ci                 # in the repo root: one workspace, so this installs both apps
-cd mobile
+cd apps/mobile
 npx expo start
 ```
 
@@ -62,14 +66,14 @@ An APK is the app as a file you install on the phone, without Expo Go. CI builds
 yourself to try a change before pushing.
 
 ```powershell
-cd mobile
-npm run apk        # writes dist\grabberX.apk
+npm run apk -w apps/mobile     # from the repo root; writes apps\mobile\dist\grabberX.apk
 ```
 
-Copy `dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks. A newer build
-installs over the old one and keeps the pairing and offline copies.
+Copy `apps\mobile\dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks.
+A newer build installs over the old one and keeps the pairing and offline copies.
 
-It builds smooth motion's libraries first (`scripts/svpflow/build.mjs`), which needs Rust, git and the Android NDK.
+It builds smooth motion's and LSFG's libraries first (`scripts/svpflow/build.mjs` and `scripts/lsfg/build.mjs`), which
+needs Rust, git and the Android NDK.
 
 It needs the Android SDK (`ANDROID_HOME`, by default `%LOCALAPPDATA%\Android\Sdk`) and Java 17 (taken from
 `%LOCALAPPDATA%\Android\jdk-17` if it is there). Gradle downloads what else it needs on the first run. The build runs in
@@ -79,14 +83,16 @@ The version is the one in the repo's root `package.json`, and Android's `version
 (`app.config.js`): 0.2.4 is 2004.
 
 The APK is for 64-bit ARM phones (`GRABBERX_APK_ABI = "x86_64"` builds one for an emulator, as
-`dist\grabberX-x86_64.apk`) and is signed with the Android template's shared debug key, the same on this PC and in
-CI, so either one installs over the other. That is fine for your own phone, but not for the Play Store or for handing to
+`apps\mobile\dist\grabberX-x86_64.apk`) and is signed with the Android template's shared debug key, the same on this PC
+and in CI, so either one installs over the other. That is fine for your own phone, but not for the Play Store or for handing to
 other people.
 
 The app talks to the PC over plain HTTP, which `app.json` allows. On Wi-Fi that traffic is not encrypted; over
 Tailscale it is.
 
 ## Check it
+
+Run these in `apps/mobile/`; from the repo root, add `-w apps/mobile` to the `npm run` and `npm test` commands.
 
 ```powershell
 npm run typecheck
@@ -112,14 +118,15 @@ Starts a throwaway grabberX with a made-up library in a temporary folder, instal
 drives it through adb: online thumbnails, History and the PC's settings, every Liquid Glass setting, the Download screen
 in both looks and both themes (with "Can start downloads" off and on), the month label and tab bar while scrolling, ten
 quick open-and-Back cycles, and frame timing (`dumpsys gfxinfo`) of scrolling, opening and gestures. Screenshots, the
-phone's requests, the log and `report.json` land in `e2e/.artifacts/`.
+phone's requests, the log and `report.json` land in `apps/mobile/e2e/.artifacts/`.
 
 It needs, once:
 
 - `npm ci` and `npx playwright install chromium` in the repo root (it uses the PC app and its packages).
 - The Android SDK and an emulator image named `gx`. A running emulator is used as it is; otherwise `gx` is started
   without a window and shut down afterwards.
-- An APK for the emulator, again after any change to the app: `$env:GRABBERX_APK_ABI = "x86_64"; npm run apk`.
+- An APK for the emulator, again after any change to the app:
+  `$env:GRABBERX_APK_ABI = "x86_64"; npm run apk -w apps/mobile`.
 
 Stop `npm run dev` first (Next allows one dev server per folder). An installed grabberX can stay running. The test
 erases the app's data on the device, so it refuses a real phone unless `E2E_ALLOW_PHONE=1`.
@@ -133,6 +140,8 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 | `E2E_ONLY` | Comma-separated pieces of test names (`sideways,glass`): only those tests run, after pairing and before the log check. |
 
 ## Layout
+
+Paths are inside `apps/mobile/`.
 
 - `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
   `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
@@ -179,8 +188,8 @@ Under the choice, **Glass** has the PC's settings (style, tint, transparency, bl
 color strength, shine, shadow and bend shape), switches for the light and the stretch under your finger, and the tab
 bar's color and shrinking (`src/core/glass-settings.ts`).
 
-The glass is the app's own native module, `modules/liquid-glass`: the PC's shader (`src/components/liquid-glass/engine.ts`)
-ported to Android's AGSL. It bends what is behind it on Android 13 and later; Android 12 blurs without the bend; older
+The glass is the app's own native module, `modules/liquid-glass`: the PC's shader
+(`apps/desktop/src/components/liquid-glass/engine.ts`) ported to Android's AGSL. It bends what is behind it on Android 13 and later; Android 12 blurs without the bend; older
 versions draw it nearly solid. With the phone's **High contrast text** on, surfaces are solid (Android has no "reduce
 transparency" an app can read), and **Remove animations** stops the movement.
 

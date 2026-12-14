@@ -29,7 +29,7 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
   experimental Google Drive sync (off by default). Uploads are encrypted on your PC with a key only you hold; save its
   recovery key, because without it the files on Drive can't be opened.
 - **Phone** (optional): turn on phone access to browse the library from the Android app over your own network or
-  Tailscale. See [mobile/README.md](mobile/README.md).
+  Tailscale. See [apps/mobile/README.md](apps/mobile/README.md).
 
 Files are saved as `<account>\Image\` and `<account>\Video\`, with a small `archive.sqlite3` per account so
 nothing is ever downloaded twice. Your settings and logs stay in the app's data folder. Uninstalling never
@@ -43,7 +43,9 @@ its fixes shouldn't wait for an app release.
 
 ## Build from source
 
-You need Node 22 and Windows.
+You need Node 22 and Windows. The code is one npm workspace: the PC app in `apps/desktop`, the Android app in
+`apps/mobile` and the code they share in `packages/shared`. The Windows shell in `electron` installs on its own. Run
+these from the repo root.
 
 ```powershell
 npm ci

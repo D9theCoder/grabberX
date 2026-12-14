@@ -6,10 +6,10 @@
 ## As built
 
 ```powershell
-npm ci; npm ci --prefix electron     # app dependencies, then the shell's own (electron-updater)
+npm ci; npm ci --prefix electron     # the workspace's packages, then the shell's own (electron-updater)
 npm run dist                          # next build + standalone prep + gallery-dl and ffmpeg seed + NSIS installer
 npm run pack                          # same, unpacked into release\win-unpacked (faster, for testing)
-npm run electron                      # run the shell from source against .next/standalone
+npm run electron                      # run the shell from source against apps/desktop/.next/standalone
 ```
 
 Output: `release\grabberX-Setup-<version>.exe` (about 175 MB, ffmpeg included). Verified end to end: silent install into a temp
@@ -20,14 +20,20 @@ download through the bundled gallery-dl, clean quit), then uninstall, which remo
 Differences from the plan below:
 
 - **Two `package.json` files.** `electron/package.json` is the installed app (shell plus `electron-updater`),
-  so the installer does not also carry Next's dependencies. Keep its `version` equal to the root one.
+  so the installer does not also carry Next's dependencies. It is outside the npm workspace (ADR-26). Keep its
+  `version` equal to the root one.
+- **The standalone output mirrors the workspace.** `next build` writes `apps/desktop/.next/standalone`, with
+  `server.js` and `.next` in its `apps/desktop/` and the hoisted `node_modules` at its top. That folder is what
+  becomes `resources/server`.
 - **Server files are plain files in `resources/server`**, not inside the asar. `electron-builder` never copies
-  `node_modules` through `extraResources`, so `scripts/after-pack.cjs` does it. `scripts/prepare-standalone.mjs`
+  `node_modules` through `extraResources`, so `scripts/after-pack.cjs` does it: the top `node_modules` and, when npm
+  could not hoist something, `apps/desktop/node_modules`. `scripts/prepare-standalone.mjs`
   deletes `.gather`, `src` and other folders the tracer can pull into the standalone output; `.gather` holds
   run history and must never be shipped.
-- **The server starts through `boot.cjs`.** `prepare-standalone.mjs` copies `scripts/server-boot.cjs` there, starts
-  the standalone server once to record which files a boot reads (`boot-files.json`), and checks that `sharp` loads.
-  A side thread reads those files many at once, so Windows' first-read virus scans overlap instead of queueing.
+- **The server starts through `boot.cjs`.** `prepare-standalone.mjs` copies `scripts/server-boot.cjs` to the top of the
+  standalone output under that name (it requires `./apps/desktop/server.js`), starts the server once to record which
+  files a boot reads (`boot-files.json`), and checks that `sharp` loads. A side thread reads those files many at once,
+  so Windows' first-read virus scans overlap instead of queueing.
 - **Logging lives in the shell**, not the server: `main.cjs` pipes the server's stdout and stderr into
   `%APPDATA%\gather\logs\gather.log` (one rotated copy). Settings has an "Open the logs folder" button.
 - **Versions:** the shell sets `GATHER_APP_VERSION`; Settings shows it under About. gallery-dl's version is
@@ -35,7 +41,7 @@ Differences from the plan below:
 - **gallery-dl's source:** Settings → General → About links to <https://github.com/mikf/gallery-dl>, as its GPL-2.0
   licence calls for.
 - **Shutdown:** the server runs as an Electron `utilityProcess`; `main.cjs` posts `"shutdown"` and
-  `src/server/shutdown-hook.ts` stops every run (taskkill, `.part` sweep) before exiting.
+  `apps/desktop/src/server/shutdown-hook.ts` stops every run (taskkill, `.part` sweep) before exiting.
 - **Closing the window** hides grabberX in the tray by default (`closeToTray` in `settings.json`, the
   "Window" group in Settings → General), so automatic runs and `electron-updater` keep working. With the switch
   off, closing quits (asking first while a run is active). The shell reads the setting at close time.
@@ -88,11 +94,14 @@ Differences from the plan below:
 - **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
   builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
   push to `main` or a `v*` tag, creates a GitHub **pre-release**. Beside it, the `mobile-check` job installs only
-  the phone app's workspace (`npm ci -w mobile`) on Linux and runs its typecheck and tests.
-- **Android app:** after the release exists, a second job (`android`) builds `grabberX.apk` from the release's tag with
-  `npm run apk`, checks that it is signed with the usual key, and attaches it to the same release. Its version comes
-  from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop release is
-  unaffected; re-run the job to add the APK. Phones install it through Obtainium (`mobile/README.md`, ADR-22).
+  the phone app's workspace (`npm ci -w apps/mobile`) on Linux and runs its typecheck and tests.
+- **Android app:** once the release exists, the `android` job runs beside the Windows one, on Linux. From the
+  release's tag it builds the phone's native libraries, installs the phone's workspace (`npm ci -w apps/mobile`), runs
+  `expo prebuild` and Gradle in `apps/mobile` (not `npm run apk`, which is the script for building on a Windows PC),
+  checks that the APK is signed with the usual key, and attaches `apps/mobile/dist/grabberX.apk` to the same release.
+  Its version comes from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop
+  release is unaffected; re-run the job to add the APK. Phones install it through Obtainium (`apps/mobile/README.md`,
+  ADR-22).
 - **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. On a push to `main`,
   a last job (`promote`) makes the release the latest one once both the installer and the APK are on it and
   `mobile-check` has passed, so every green build on `main` reaches installed apps and phones. If a build or the check
@@ -103,7 +112,8 @@ Differences from the plan below:
 
 Handoff for whoever implements this. Goal: a user downloads `grabberX-Setup-x.y.z.exe`, runs it, and gets a
 Start-menu app that opens in its own window. No Node, no `npm`, no terminal. Windows 10/11 x64 only.
-Everything stays on the user's machine.
+Everything stays on the user's machine. The plan was written before the app moved to `apps/desktop/` (ADR-26): its
+`src/…`, `next.config.ts`, `playwright.config.ts` and `.next/…` paths are the ones under `apps/desktop/`.
 
 Decision record: Electron + `electron-builder` (NSIS, per-user). Alternatives considered and rejected:
 portable zip + Edge `--app` launcher (smaller, but updates and installer are hand-rolled) and Tauri +

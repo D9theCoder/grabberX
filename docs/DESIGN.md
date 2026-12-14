@@ -30,7 +30,7 @@
 
 ## 2. Tokens (summary)
 
-Full list with usage notes: the design system's `tokens.json`. The values live in `src/app/globals.css` as
+Full list with usage notes: the design system's `tokens.json`. The values live in `apps/desktop/src/app/globals.css` as
 Tailwind v4 `@theme` variables (`--color-*`, `--radius-*`, `--text-*`). Components reference tokens, not raw hex.
 
 | Group | Light | Dark |
@@ -97,13 +97,13 @@ The design system ships live previews of: `Button`, `TextField`, `Segmented`, `S
 `Disclosure`, `CommandBlock`, `Status`, `Stat`, `LogView`, `Notice`, `Alert`, `TabBar`, `ThemeToggle`,
 `ContextMenu`, and the gallery set `Thumbnail`, `SelectionBar`, `Toolbar`, `Lightbox`.
 
-- The app's building block is `Group` (`src/components/ui/group.tsx`): a rounded `sunken` box of rows divided by
+- The app's building block is `Group` (`apps/desktop/src/components/ui/group.tsx`): a rounded `sunken` box of rows divided by
   hairlines. `Row` puts a label (and one hint line) on the left and its control on the right; `InputRow` is a row
   with one field.
 - Menus, dialogs, the account suggestions and the pop-up buttons come from **Base UI** (`@base-ui/react`) for
   focus and keyboard behavior, styled from the tokens. Everything else is native elements and small components of
   our own. No date-picker or icon library; shadcn/ui is not installed.
-- Icons are inline SVG (24px grid, 1.75px stroke, round caps) in `src/components/icons.tsx` with direct named
+- Icons are inline SVG (24px grid, 1.75px stroke, round caps) in `apps/desktop/src/components/icons.tsx` with direct named
   exports.
 
 ---
@@ -153,7 +153,7 @@ server, the disk, the shell or the phone's PC) must not push anything.
 - A warning or result that can arrive at any time goes below the buttons it concerns, never above them.
 - Rows that exist only in the desktop app are rendered on the server (`inDesktopShell`), not added after load.
 
-`e2e/shift.spec.ts` checks the main cases.
+`apps/desktop/e2e/shift.spec.ts` checks the main cases.
 
 ---
 
@@ -181,7 +181,7 @@ two buttons, then **Recent**.
 
 - The form fits a 1280 × 820 window without scrolling while the two rows at the bottom are closed (an e2e test
   checks it).
-- **Every segmented control is one row from 640 px up.** A ragged wrap is a defect. `e2e/pages.spec.ts` checks
+- **Every segmented control is one row from 640 px up.** A ragged wrap is a defect. `apps/desktop/e2e/pages.spec.ts` checks
   Download and Settings at 640, 1024, 1280 and 1440 px.
 
 ### 5.2 Sections and fields
@@ -349,7 +349,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
 - **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
   updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
-  deleted, suspended or taken down, and gets no file at all, pauses it by itself (`src/lib/account-gone.ts`).
+  deleted, suspended or taken down, and gets no file at all, pauses it by itself (`apps/desktop/src/lib/account-gone.ts`).
 - **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
   `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
@@ -482,7 +482,7 @@ symlinks that leave the folder and non-media extensions are refused.
 
 Apple Photos is the reference: motion follows the finger, carries its velocity, and settles with a small overshoot.
 Only `transform`, `opacity` and `clip-path` move; `will-change` is set for the length of a
-flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib/motion.ts`.
+flight only. Tokens: design system `tokens.json`, group `motion`; code: `apps/desktop/src/lib/motion.ts`.
 
 | Motion | Behaviour |
 |---|---|
@@ -499,7 +499,7 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `src/lib
 | Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
 
 **Reduced motion.** `prefers-reduced-motion` removes every flight, slide and spring. CSS motion is cut by the global
-rule in `globals.css`; scripted motion goes through `animate()` in `src/lib/motion.ts`, which keeps only an opacity
+rule in `globals.css`; scripted motion goes through `animate()` in `apps/desktop/src/lib/motion.ts`, which keeps only an opacity
 change (at most 120 ms) and otherwise finishes at once. Opening and closing then crossfade in place.
 
 ## 7. History (`/history`, `/history/[id]`)
@@ -614,7 +614,7 @@ The hint notes that anything saved on the phone is visible to anyone who can unl
 
 ### 8.1 Phone screens (the Android app)
 
-The phone side is the native app in `mobile/` (ADR-18); the PC serves no web pages to phones. It follows the desktop's
+The phone side is the native app in `apps/mobile/` (ADR-18); the PC serves no web pages to phones. It follows the desktop's
 look at touch sizes (§2) with iOS conventions: large titles, accent text buttons, grouped rows, bottom sheets. Apple
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
@@ -706,7 +706,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 
 ### 8.2 The Android app's two looks
 
-The native app (`mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1, and
+The native app (`apps/mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1, and
 **Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
 phone's version of the desktop choice in §2.1.

@@ -77,7 +77,7 @@ Understanding the root cause helps you diagnose and prevent it:
   * `✨ Smart Workflows`
   * `💡 Pro Tip`
 * **Why it happens:** LLMs reach for emojis as a zero-dependency shorthand for iconography.
-* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use the inline SVG set in `src/components/icons.tsx` (no icon library) and ensure the icon adds clarity, not just color.
+* **The Fix:** Ban emojis in UI controls and headings entirely. If an action or navigation item needs an icon, use the inline SVG set in `apps/desktop/src/components/icons.tsx` (no icon library) and ensure the icon adds clarity, not just color.
 
 ### Smell 7: Performative Marketing Copy ("Study-Group Slop")
 * **The Smell:** Every screen reads like an insecure startup landing page:

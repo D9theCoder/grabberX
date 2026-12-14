@@ -13,7 +13,8 @@ Verified against the running system on 2026-11-11: gallery-dl **1.32.19** at
 > are now more sites, the folder layout is automatic (ADR-14), and **the web phone pages (`/m`, the PWA, its service
 > worker and share target) have been removed**: the Android app (ADR-18) is the only phone client, so what ADR-11,
 > 12, 13, 15 and 16 say about phone pages and browser storage is history. Their gateway, permission and PC-side rules
-> still hold.
+> still hold. Since ADR-26 the PC app is in `apps/desktop/` and the phone app in `apps/mobile/`: a `src/…`, `e2e/…`
+> or Next config path in an older section means the one under `apps/desktop/`.
 
 ## 1. Requirements
 
@@ -49,7 +50,7 @@ Verified against the running system on 2026-11-11: gallery-dl **1.32.19** at
 ### Constraints
 
 - **The repo sits in the workspace root** (`D:\Photos\p\scrapper`), next to the account folders.
-  No `web/` subfolder. (User requirement.)
+  No `web/` subfolder. (User requirement.) ADR-26 supersedes the second half: the apps are now in `apps/`.
 - **Cannot run on Vercel or any host.** It spawns a local `.exe` and writes to `D:\`. This rules out
   serverless, Edge runtime, and the `vercel-optimize` workflow (which needs a deployed project's
   metrics). The Vercel React rules still apply to the code itself.
@@ -280,6 +281,9 @@ process-wide by design, not per-request.)
 
 ### 6.1 Folder layout (repo = workspace root)
 
+The layout the app was built with. ADR-26 has today's: this `src/` tree and the Next, TypeScript and PostCSS configs
+are under `apps/desktop/`.
+
 ```
 D:\Photos\p\scrapper\
 ├─ AGENTS.md  .claude/                                    (existing tooling, unchanged)
@@ -346,15 +350,15 @@ Route Handler, reconnects on its own, and needs no extra server or package.
 
 The grid never waits on decoding or on a header scan it has done before:
 
-- **Media index** (`src/server/media-index.ts`). One JSON file per folder under `.gather/index/`, keyed by the
+- **Media index** (`apps/desktop/src/server/media-index.ts`). One JSON file per folder under `.gather/index/`, keyed by the
   folder path: each file's size, modified time, image width and height, and video length. An entry counts only
   while size and modified time match. The page reads it without opening any media file; `/api/media/dims` fills
-  the gaps by reading the first 64 KB of each new image (`src/server/image-size.ts`, falling back to `sharp`).
-- **Thumbnail gate** (`src/server/thumbs.ts`). At most three decodes at once, grid requests (`now`) ahead of the
+  the gaps by reading the first 64 KB of each new image (`apps/desktop/src/server/image-size.ts`, falling back to `sharp`).
+- **Thumbnail gate** (`apps/desktop/src/server/thumbs.ts`). At most three decodes at once, grid requests (`now`) ahead of the
   warmer (`idle`, one slot at most), and two callers asking for the same thumbnail share one decode. `sharp` runs
   two libvips threads per image. The Electron shell raises `UV_THREADPOOL_SIZE` to 16 for the server, because
   file reads and `sharp` share libuv's pool and the default four let a big folder starve page loads.
-- **Warmer** (`src/server/thumb-warmer.ts`). After a real run (the queue's sweep emits `folderChanged`) and once
+- **Warmer** (`apps/desktop/src/server/thumb-warmer.ts`). After a real run (the queue's sweep emits `folderChanged`) and once
   15 s after start, it walks each account, completes the index and builds missing 480 px thumbnails newest first,
   pausing while the grid is asking. It stops after 768 MB per session; the cache cap is 1 GB.
   `GATHER_NO_WARM=1` turns it off (tests). The phone asks for the same 480 px size, so one warm folder serves both
@@ -396,6 +400,7 @@ The grid never waits on decoding or on a header scan it has done before:
 - **Trade-offs:** Account folders and framework folders share a namespace (reserved-name guard
   needed). `.gitignore` must re-include source folders. AGENTS.md's "not a code repo" line becomes
   outdated and must be updated when scaffolding.
+- **Superseded in part:** ADR-26 moved the app to `apps/desktop/`. The repo root is still the default `mediaRoot`.
 - **Revisit if:** media moves to another drive; just change `mediaRoot` in Settings.
 
 ### ADR-2: Shell out to the CLI; don't reimplement extraction
@@ -433,7 +438,7 @@ account's `archive.sqlite3` to read it. Letting previews skip the account lock o
 is a one-line change here if the wait becomes annoying.
 
 ```ts
-// src/server/run-queue.ts
+// apps/desktop/src/server/run-queue.ts
 function canStart(next: Run, running: Run[], limit: number): boolean {
   return running.length < limit && !running.some((run) => sameFolder(run, next));
 }
@@ -470,7 +475,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-8: Cache Components off
 
-- **Decision:** `next.config.ts` has no `cacheComponents` and no `partialPrefetching`, although the
+- **Decision:** `apps/desktop/next.config.ts` has no `cacheComponents` and no `partialPrefetching`, although the
   Next 16.4.6 `create-next-app` template enables both.
 - **Why:** With Cache Components on, Next 16 removes the `dynamic` and `runtime` route segment
   exports, so the SSE handler in §6.3 (`dynamic = 'force-dynamic'`, `runtime = 'nodejs'`) would fail
@@ -486,10 +491,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   loads it in a window. `gallery-dl.exe` ships as a pinned, SHA-256-checked seed and is copied to
   `%APPDATA%\gatherin` on first run, where `gallery-dl --update` can replace it.
 - **Why:** Users get a double-click install with no Node, no terminal and no `npm run`. The server code is
-  unchanged; only paths, the port and the first-run flow became configurable (`src/server/env.ts`).
+  unchanged; only paths, the port and the first-run flow became configurable (`apps/desktop/src/server/env.ts`).
 - **Consequences:** App files (`resources/`) are replaced on update and never hold data. State lives in
   `GATHER_HOME` (`%APPDATA%\gather`), the library in a user-chosen folder; the uninstaller keeps both.
-  Quitting sends the server a `shutdown` message (`src/server/shutdown-hook.ts`) because Windows has no
+  Quitting sends the server a `shutdown` message (`apps/desktop/src/server/shutdown-hook.ts`) because Windows has no
   SIGTERM. Packaged mode (`GATHER_PACKAGED=1`) refuses to fall back to `process.cwd()`.
 - **Revisit if:** the size (~175 MB installer, ffmpeg included) matters; the alternative is a Node-less shell such as Tauri
   with a smaller sidecar, at the cost of Rust glue.
@@ -499,7 +504,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** A step can run as 2 to 4 gallery-dl processes ("workers") on the same profile. Worker *i* of
   *N* gets `--range i::N` (every Nth file, counted after the extension filter) and its own
   `downloader.part-directory` (`<acct>/.gather-parts/w<i>`). All workers share the step's folder and the
-  account's `archive.sqlite3`. They start 1 s apart (`src/server/workers.ts`); Stop stops every worker and
+  account's `archive.sqlite3`. They start 1 s apart (`apps/desktop/src/server/workers.ts`); Stop stops every worker and
   keeps the rest from starting; the step fails if any worker fails, but the others finish. Log lines are
   tagged `[i/N]`; counts add up into the one run.
 - **Why:** gallery-dl downloads one file at a time and has no option for more. Sites that do not limit their
@@ -528,14 +533,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-11: Read-only mobile gateway on private networks
 
-- **Decision:** An opt-in gateway (`src/server/mobile/`) can listen on `0.0.0.0:3211` (`GATHER_MOBILE_PORT`) and forward a strict
+- **Decision:** An opt-in gateway (`apps/desktop/src/server/mobile/`) can listen on `0.0.0.0:3211` (`GATHER_MOBILE_PORT`) and forward a strict
   allowlist to the app on `127.0.0.1:3210`. The desktop app, its Server Actions and every write route are never reachable through
   it: only `GET`/`HEAD` for the `/m` pages, `/api/media`, `/api/media/poster` and static assets, `POST /api/media/zip` (a read-only
   zip download, same-origin only), plus two `POST` routes the gateway answers itself (pair, logout) and the opt-in routes of ADR-12 and ADR-15. Anything else is a 404. Phones pair with a one-time QR token and then hold a per-device,
   hashed, revocable session cookie.
 - **Why:** The owner wants to browse the PC's library from Android. Opening port 3210 would expose Run, Stop, Settings and
   open-folder to the network. A gateway makes the exposed surface one small, testable file, and Next stays as it is.
-- **Supersedes in part:** ADR-7's "local only" still holds for the desktop UI and for `src/proxy.ts`. It no longer holds for the
+- **Supersedes in part:** ADR-7's "local only" still holds for the desktop UI and for `apps/desktop/src/proxy.ts`. It no longer holds for the
   gateway, which is off by default.
 - **Rules:** Only loopback, RFC1918, tailnet (`100.64.0.0/10`) and IPv6 link-local/ULA peers are served; others are closed at connect.
   The `Host` header is never an authorization check. The gateway is not a firewall: the token and cookie decide access.
@@ -552,7 +557,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   desktop Run screen can: every site, **Other URL**, dates, layouts, folder names, and Advanced options. The request body is
   one of `{ mode: "run", spec }` (the form's `JobSpec`), `{ mode: "account", site?, account, kind }` and
   `{ mode: "link", url, kind }` (share sheet shortcuts filled from the PC's default settings), or `{ mode: "post", url }`
-  (single X post). All four end in `prepareRunSpec` (`src/server/run-request.ts`): `parseJobSpec`, `validateAccount`,
+  (single X post). All four end in `prepareRunSpec` (`apps/desktop/src/server/run-request.ts`): `parseJobSpec`, `validateAccount`,
   `folderNameFor` and the reserved-name check, the exact path the desktop `startRun` action takes. Read-only
   `GET /m/api/downloads/hint` returns the same account hint the desktop form shows.
 - **Why:** Lets the owner share a link from any app or fill in the full Run form on a paired phone and have the PC download
@@ -591,7 +596,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      worker on its own. `src/lib/offline-sw.test.ts` keeps the worker's cache names equal to `packages/shared/src/lib/offline.ts`, and
      `offline-sw-pages.test.ts` runs the worker against a silent PC.
   4. **Offline copies**, in three parts:
-     - **The PC engine** (`src/server/offline/engine.ts`, one `OfflineEngine` on `globalThis`, started by
+     - **The PC engine** (`apps/desktop/src/server/offline/engine.ts`, one `OfflineEngine` on `globalThis`, started by
        `instrumentation.ts`, stopped by the shutdown hook). While offline sync is on it works by itself: it computes a
        **plan**, the newest files of the included accounts that fit `min(phoneBudgetMB, pcCacheMB)`, and makes the copies in
        plan order. An image lane (1 worker, 2 above 4 CPUs), a video lane (1 worker) and a thumbnail lane run
@@ -697,7 +702,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** A per-device `canFavorite` flag (off by default, in `.gather/devices.json`) lets a paired phone add and
   remove favorites. `GET /m/api/favorites` (session) answers whether it may; `POST /m/api/favorites`
   (`{ account, keys, on }`) is checked for same origin, a live session and the flag, caps the body at 256 KB, accepts
-  only an existing library account, and writes through `src/server/gallery-state.ts`. Phone pages only read
+  only an existing library account, and writes through `apps/desktop/src/server/gallery-state.ts`. Phone pages only read
   `gallery.json` (`peekAccountMarks`, `readOnly` cards and favorites), so browsing from a phone changes nothing.
 - **Why:** The phone is where the owner browses, and one list shared with the PC is the point of a favorite.
 - **Supersedes in part:** ADR-11's read-only rule for this one route, and ADR-14's statement that the gateway exposes
@@ -706,7 +711,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-18: A native phone app in React Native, beside the web one
 
-- **Decision:** `mobile/` is an Expo app (React Native, its own `package.json`). It talks to the gateway:
+- **Decision:** `apps/mobile/` is an Expo app (React Native, its own `package.json`). It talks to the gateway:
   `/m/api/pair`, `access`, `offline/*`, `favorites`, `downloads` (with `hint` and `stop`), `history`, `settings`,
   `account`, `act`, and `/api/media` for originals. It began as a port of the web phone gallery, which has since been
   removed. It still runs in Expo Go, without its two native modules: `modules/liquid-glass` (ADR-19) and
@@ -739,7 +744,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   did not bend anything and was slow. A second used `@onlymoein/liquidglass-native`, which drew milky circles, recorded
   every screen on every frame (in Classic too) and listened to the gyroscope.
 - **Decision:** the choice is a phone preference in its own file, read before the first frame. The differences live in
-  `mobile/src/ui` and the tab layout. The material is a local Expo module, `mobile/modules/liquid-glass`: the PC's
+  `apps/mobile/src/ui` and the tab layout. The material is a local Expo module, `apps/mobile/modules/liquid-glass`: the PC's
   fragment shader ported to an AGSL `RuntimeShader`, with the PC's settings and their math. The tab bar and slider are
   our own, in Reanimated.
 - **Rules:** Android glass cannot see behind itself, so it shows only what an active `Backdrop` drawn before it holds,
@@ -757,10 +762,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Context:** the user wants the same choice on the desktop as on the phone (ADR-19), with Classic staying exactly as
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
-  `src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
+  `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
   60 fps frame cap that has to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
-  `useGlass()` is true. Controls are glass and panels are plain; `src/app/glass.css` only places and rounds them.
+  `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
   (`gather-look`) and the root layout passes it to `LookProvider`.
 - **Around the kit** (it paints a copy of the page behind each piece of glass): the viewer is portaled to `<body>`,
@@ -772,7 +777,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   kit's `COHESION`, `PULL` and `--glass-tint`. This leans on the engine's internals, so check it after updating the
   kit.
 - **Build:** the kit is not written for `noUncheckedIndexedAccess`. `npm run typecheck` runs `scripts/typecheck.mjs`,
-  which ignores errors inside the kit's folder only, `next build` reads `tsconfig.build.json`, and lint skips the
+  which ignores errors inside the kit's folder only, `next build` reads `apps/desktop/tsconfig.build.json`, and lint skips the
   folder.
 - **Consequences:** two renderings of each shared control. It needs WebGL2. Its behaviour comes from `@ui-sdk/core` and
   `@ui-sdk/react`, which are in beta and pinned by the lockfile. The choice is per browser, like the theme.
@@ -783,7 +788,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Context:** a new APK had to be copied from the PC to the phone by hand.
 - **Decision:** CI attaches `grabberX.apk` to the release it already makes, and
   [Obtainium](https://github.com/ImranR98/Obtainium) on the phone installs it from there. The app has no updater of its
-  own. The version is the root `package.json` version, and `versionCode` is computed from it (`mobile/app.config.js`).
+  own. The version is the root `package.json` version, and `versionCode` is computed from it (`apps/mobile/app.config.js`).
 - **Signing:** the Android template's debug key stays, because the app already on the phone is signed with it and
   Android installs an update only if the key matches. CI fails if the key ever differs.
 - **Consequences:** the key is public, so the signature proves nothing about who built an APK; trust rests on
@@ -837,11 +842,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   History. Run again and Retry failed start runs, so they need `canDownload`. A phone with only `canDownload` still stops
   its own phone-started runs.
 - **How:** The gateway checks same-origin and the session; the hook checks JSON, the schema, and the switch, then calls
-  the same server functions the desktop actions use (`src/server/run-commands.ts`, `RunQueue`, `store`). It never calls
+  the same server functions the desktop actions use (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`). It never calls
   a Server Action, because `revalidatePath` needs a Next request and the gateway answers outside one. `/m/history` and
   `/m/history/[id]` are read-only server pages; settings shown there go through `maskSecrets`.
 - **Files and accounts:** `canManageFiles` ("Can delete and rename") covers `files.delete` and `account.rename`. A phone
-  delete sends the files to the Recycle Bin, as the desktop does, but from the server: `src/server/recycle.ts` runs
+  delete sends the files to the Recycle Bin, as the desktop does, but from the server: `apps/desktop/src/server/recycle.ts` runs
   `powershell.exe` with a fixed script that calls `Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(…,
   SendToRecycleBin)` and reads the paths as base64 JSON on stdin, so no path ever reaches a command line. The Electron
   shell's `shell.trashItem` is not reachable from the gateway. Each path is resolved inside the account first
@@ -890,7 +895,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   file index in `GATHER_HOME/drive-index.json`, unfinished resumable sessions in `GATHER_HOME/drive-uploads.json`, and
   the LRU cache in `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`. The cache holds files
   decrypted: they sit beside an unencrypted library, and decrypting once keeps replays and seeks free.
-- **Client-side encryption** (`src/server/drive/{crypto,keys,sealed}.ts`), on by default (`drive.json`, `encrypt`). The
+- **Client-side encryption** (`apps/desktop/src/server/drive/{crypto,keys,sealed}.ts`), on by default (`drive.json`, `encrypt`). The
   aim is that Google, or anyone who gets into the Drive account, learns neither contents nor names, and can't change a
   file unnoticed. It does not protect this PC, where the library is plain anyway.
   - **Format:** `header (64 B) | sealed thumbnail | blocks`. The header is `GBXE`, version, block size, thumbnail
@@ -927,7 +932,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   a row end the pass, because that means Drive is in trouble. Sign-in, rate limit, offline and a full Drive
   (`storageQuotaExceeded`, rechecked hourly) stop the pass at once.
 - **Safety invariants:**
-  1. **Strictly additive — never deletes.** The Drive client (`src/server/drive/client.ts`) exposes no delete endpoint,
+  1. **Strictly additive — never deletes.** The Drive client (`apps/desktop/src/server/drive/client.ts`) exposes no delete endpoint,
      and the engine never deletes local files or Drive files. Gallery Delete actions ignore Drive-only (`remote: true`)
      items; deleting a synced local file through the app (desktop or phone) records its path in `drive-index.json`'s
      `hidden` list so it stays gone from the gallery without touching Drive, while files removed outside the app still
@@ -946,9 +951,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      link are never sent, and signing in and out happen only on the PC, because Google redirects the sign-in to
      `127.0.0.1` there.
 - **Testability:** `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL` allow automated
-  integration tests (`src/server/drive/drive.test.ts`, `encrypted.test.ts`) to run the full PKCE loopback flow,
+  integration tests (`apps/desktop/src/server/drive/drive.test.ts`, `encrypted.test.ts`) to run the full PKCE loopback flow,
   resumable uploads, catalog discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local
-  fake Drive HTTP server (`src/test/fake-drive.ts`). `crypto.test.ts` covers the file format on its own.
+  fake Drive HTTP server (`apps/desktop/src/test/fake-drive.ts`). `crypto.test.ts` covers the file format on its own.
 - **Revisit if:** grabberX ever publishes a verified Google OAuth app so users no longer need to create their own
   Desktop client ID, or if multi-PC conflict resolution is needed.
 
@@ -968,7 +973,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
       1080p to 1.7 times real time and kept the server's one thread busy.
     - Fragments are a quarter of a second and the bitrate is capped (30 Mbit/s at 1080p, scaled up in slow motion): a
       player waits for a whole fragment, and grain at a fixed quality overflows the browser's video buffer.
-  - **Phone:** a Media3 effect (`mobile/modules/smooth-motion`) reads each decoded frame back, hands it to the library
+  - **Phone:** a Media3 effect (`apps/mobile/modules/smooth-motion`) reads each decoded frame back, hands it to the library
     and draws the frames it returns. It is attached to expo-video's player as the player is made, so expo-video is not
     patched; switching it on or off, changing the method, or settling on another playback speed makes a new player.
 - **Keeping up (phone):** only the video on screen has an engine; the players loaded ahead pass frames through. A shader
@@ -1013,7 +1018,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 - **Context:** a video watched twice should not be smoothed twice, and the user wants the heavier neural engines,
   which are too slow to run while a video plays.
-- **Saved copies** (`src/server/smooth/cache.ts`): a finished MP4 with sound in `smooth-cache/` in the state folder,
+- **Saved copies** (`apps/desktop/src/server/smooth/cache.ts`): a finished MP4 with sound in `smooth-cache/` in the state folder,
   one per video version, settings and frame rate, with a JSON file beside it. `smooth-cache.json` holds the limits: 1 GB
   and 7 days since last watched unless changed (0 days means no time limit). Past the limit the longest unwatched goes;
   the one watched last stays even if it alone is over, or it could never be played. A copy of a deleted video goes too.
@@ -1067,3 +1072,47 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Consequences:** needs Lossless Scaling installed on the PC, and only LSFG 3.1 is supported: no MIT source describes
   the older ones. The phone needs the PC once. Nothing taken from the DLL may be committed or packaged.
 - **Revisit if:** a Lossless Scaling update changes the shaders' numbers or bindings; the helper then says so.
+
+### ADR-26: One npm workspace with the apps in `apps/` and their shared code in a package
+
+- **Context:** the phone app read the PC app's `src/lib` by path. Its Metro, TypeScript and Vitest configs mapped paths
+  out of its own folder, it had a lockfile of its own, and nothing but care kept browser or Node code out of what both
+  apps run.
+- **Decision:** one npm workspace with one lockfile. No behaviour changes with it.
+  - `apps/desktop/` (`@grabberx/desktop`): the Next.js app, its Playwright specs and configs.
+  - `apps/mobile/` (`grabberx-mobile`): the Android app.
+  - `packages/shared/` (`@grabberx/shared`): the code both apps run, imported as `@grabberx/shared/lib/<module>` and
+    `@grabberx/shared/gallery/<module>`. It ships TypeScript source, which each app compiles.
+  - `electron/` stays outside the workspace, with its own `package.json` and lockfile: it is the installed app, and
+    `app.asar` must carry only the shell's own packages.
+  - The root keeps `scripts/`, `build/`, `docs/`, the build and test tools, the npm scripts and the `overrides`.
+- **The shared package stays platform-neutral** by the compiler and the linter, not by convention. Its
+  `tsconfig.json` has neither `dom` nor Node types, `globals.d.ts` declares the few globals all three runtimes have, and
+  a lint rule rejects imports of Node, `server-only`, Next, React and either app. Its only dependency is `zod`. The press
+  and hold rules are in `gallery/hold-select.ts`; the PC's DOM hook (`apps/desktop/src/components/gallery/use-hold-select.ts`)
+  and the phone's gesture use them.
+- **One lockfile, two Reacts:**
+  - The PC app has React 19.3.1 and the phone app 19.3.0, so both are installed, the phone's in
+    `apps/mobile/node_modules`. `experiments.autolinkingModuleResolution: true` in `apps/mobile/app.json` keeps the
+    phone's bundle to its own copy.
+  - `@babel/runtime` 7 takes the root and the 8 that `@base-ui` needs is nested under it. Expo's packages ask for 7, so
+    `apps/mobile/dependencies.test.mjs` fails if a regenerated lockfile hoists the 8.
+  - Nothing assumes where npm puts a package: `smooth-motion/android/build.gradle` asks Node for `expo-video`
+    (`require.resolve`), and `app.json` names the fonts by package, not by path.
+  - `overrides` work only in the root `package.json`. Metro keeps Expo's defaults; the repo root is never a
+    `watchFolders` entry, because a media library can sit there.
+- **The repo root is still the media root from source.** Next may be started from the root or from `apps/desktop`, so
+  `devRoot()` (`apps/desktop/src/server/dev-root.ts`) walks up to the `package.json` with `workspaces` to place the
+  library, `.gather` and `build/`. It throws in the packaged app, which takes its paths from the environment only.
+- **Standalone output nests.** The tracing root is the repo root, so Next mirrors the workspace:
+  `apps/desktop/.next/standalone/apps/desktop/server.js`, with `node_modules` at the top. `boot.cjs` stays at the top
+  and requires `./apps/desktop/server.js`, so the shell starts the same file as before. `scripts/after-pack.cjs` copies
+  the top `node_modules` and, when there is one, `apps/desktop/node_modules`.
+- **CI:** the `mobile-check` job installs only the phone's workspace (`npm ci -w apps/mobile`) on Linux, so an import that
+  resolves only through the PC app's packages, or is written in the wrong case, fails there. `promote` waits for it.
+- **Consequences:**
+  - `apps` and `packages` are reserved account names. `src`, `e2e`, `public` and `mobile` stay reserved, because a
+    checkout from before the move still holds ignored files in them.
+  - `next dev` writes its upgrade reminder into the project it runs, so `apps/desktop/AGENTS.md` is committed;
+    `agentRules: false` turns off its other block.
+- **Revisit if:** both apps can use one React version, or a third app needs the shared code.
