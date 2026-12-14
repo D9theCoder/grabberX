@@ -13,7 +13,7 @@ import {
   RenameIcon,
   ResumeIcon,
 } from "../ui/menu-icons";
-import { Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
 
 /** What an album does less often; what is used often is on the album itself. */
 export function AccountMenu({
@@ -59,6 +59,22 @@ export function AccountMenu({
         onPress={choose(onRename)}
       />
     </Menu>
+  );
+}
+
+/** Asks for an account folder's new name; `folder` is the one it has. */
+export function RenameFolderSheet({ open, folder, onClose, onRename }: { open: boolean; folder: string; onClose: () => void; onRename: (to: string) => void }) {
+  return (
+    <PromptSheet
+      open={open}
+      onClose={onClose}
+      title="Rename folder"
+      label="Folder name on the PC"
+      initial={folder}
+      action="Rename"
+      hint="Favorites and download history move with it."
+      onSubmit={onRename}
+    />
   );
 }
 

@@ -254,6 +254,12 @@ export async function act(session: Session, action: PhoneAction, fetchImpl: Fetc
   return body;
 }
 
+function readable<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
 /** A read an older grabberX on the PC doesn't have: it answers with no JSON, so the callers can fall back. */
 function readRecords(session: Session, path: string, fetchImpl: Fetch) {
   const url = `${session.baseUrl}${path}`;
@@ -342,9 +348,7 @@ export interface PcSettings {
 }
 
 export async function fetchSettings(session: Session, fetchImpl: Fetch = fetch): Promise<PcSettings> {
-  const parsed = settingsSchema.safeParse((await readRecords(session, "/m/api/settings", fetchImpl)).body);
-  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
-  return parsed.data;
+  return readable(settingsSchema, (await readRecords(session, "/m/api/settings", fetchImpl)).body);
 }
 
 /** Whether scheduled updates skip this account; null when the PC didn't say. */
@@ -401,9 +405,7 @@ const smoothLibrarySchema = z.object({
 export async function fetchSmoothLibrary(session: Session, fetchImpl: Fetch = fetch): Promise<SmoothLibrary | null> {
   const { status, body } = await readRecords(session, "/m/api/smooth", fetchImpl);
   if (status === 404) return null;
-  const parsed = smoothLibrarySchema.safeParse(body?.library);
-  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
-  return parsed.data;
+  return readable(smoothLibrarySchema, body?.library);
 }
 
 export const smoothFileSource = (session: Session, id: string) => ({
@@ -429,9 +431,7 @@ export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, sp
   const { status, body } = await readRecords(session, `/m/api/smooth/info?${query.toString()}`, fetchImpl);
   // A PC that knows the route says why in its answer; an older one has nothing to say.
   if (status === 404 && body === null) return null;
-  const parsed = phoneSmoothInfoSchema.safeParse(body);
-  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
-  return parsed.data;
+  return readable(phoneSmoothInfoSchema, body);
 }
 
 /** The smoothed video from `start` seconds on, made as it is read. `turn` keeps two requests for one moment apart. */

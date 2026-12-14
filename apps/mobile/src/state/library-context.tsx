@@ -162,6 +162,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setListing(null);
     setProblem(null);
     setPrefs(DEFAULT_PREFS);
+    batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
     setUnpairedReason(reason);
     // Stopped first, so nothing is written after it has been deleted.
     await engine?.stop();

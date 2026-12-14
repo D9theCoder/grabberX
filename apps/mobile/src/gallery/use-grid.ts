@@ -59,6 +59,15 @@ function keptShapeOf(sections: readonly GridSection[], columns: number, width: n
   return shape;
 }
 
+/** The month title a list holds at its top, `top` into the grid, which whatever is drawn over it must hold too. */
+function heldMonth(shape: GridShape, top: number): MorphMonth["row"] | null {
+  for (let at = top > 0 ? rowAt(shape, top) : -1; at >= 0; at--) {
+    const row = shape.rows[at]!;
+    if (row.type === "month") return row;
+  }
+  return null;
+}
+
 /**
  * The list must not keep its own place when its rows change: it moves to where it guesses the old first row went and
  * then ignores scroll events for a moment, including ours, and draws rows that are nowhere on screen.
@@ -303,13 +312,6 @@ export function useGrid({
     const offsets = shapes.map((shape, at) => (at === start ? offset : pinnedOffset(shapes[start]!, shape, offset, { x, y }, frame)));
     const near = choices.map((_, at) => at).filter((at) => Math.abs(at - start) <= 1);
     const scene = morphScene(shapes, offsets, frame, near);
-    // The title the list is holding at its top, which the morph has to hold there too.
-    let held: MorphMonth["row"] | null = null;
-    const top = offset - frame.header;
-    for (let at = latest.current.pinned > 0 && top > 0 ? rowAt(shapes[start]!, top) : -1; at >= 0 && !held; at--) {
-      const row = shapes[start]!.rows[at]!;
-      if (row.type === "month") held = row;
-    }
     show({
       id: ++morphs.current,
       view: shown,
@@ -321,9 +323,18 @@ export function useGrid({
       sizes: shapes.map((shape) => shape.size),
       frame,
       ...scene,
-      pinned: held,
+      pinned: latest.current.pinned > 0 ? heldMonth(shapes[start]!, offset - frame.header) : null,
     });
     return true;
+  }
+
+  /** Heads for `target`, with a way for a touch that can't wait to get there at once. */
+  function headFor(target: number) {
+    going.current = target;
+    finish.current = () => {
+      settle(target);
+      uncover(true);
+    };
   }
 
   function beginPinch(x: number, y: number, chosen: number) {
@@ -342,11 +353,7 @@ export function useGrid({
     pinchedAt.current = Date.now();
     setPinching(false);
     if (COLUMN_CHOICES[target] !== latest.current.layout.columns) void Haptics.selectionAsync().catch(() => {});
-    going.current = target;
-    finish.current = () => {
-      settle(target);
-      uncover(true);
-    };
+    headFor(target);
     // Asked for now, while the tiles are still on their way, so it is there to scroll as soon as they are let go.
     settle(target);
   }
@@ -394,11 +401,7 @@ export function useGrid({
       latest.current.onColumns?.(next);
       return;
     }
-    going.current = target;
-    finish.current = () => {
-      settle(target);
-      uncover(true);
-    };
+    headFor(target);
   }
 
   /** The morph with this id has been drawn. */
@@ -482,13 +485,8 @@ export function useGrid({
       if (!still && !morphing.current && frame.height > 0) {
         const scene = reflowScene(before, layout, was, offset, frame);
         if (scene.tiles.length > 0) {
-          let held: MorphMonth["row"] | null = null;
-          const top = offset - frame.header;
-          for (let at = latest.current.pinned > 0 && top > 0 ? rowAt(layout, top) : -1; at >= 0 && !held; at--) {
-            const row = layout.rows[at]!;
-            if (row.type === "month") held = row;
-          }
-          setReflow({ id: ++reflows.current, view: layout.view, size: layout.size, offset, header: frame.header, ...scene, pinned: held });
+          const pinned = latest.current.pinned > 0 ? heldMonth(layout, offset - frame.header) : null;
+          setReflow({ id: ++reflows.current, view: layout.view, size: layout.size, offset, header: frame.header, ...scene, pinned });
         }
       }
       return;

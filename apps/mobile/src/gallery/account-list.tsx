@@ -22,11 +22,11 @@ import { Checkbox } from "../ui/checkbox";
 import { PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
 import { MoreIcon, SettingsIcon } from "../ui/icons";
 import { AlbumIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
-import { Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
+import { Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
-import { LIBRARY_ICONS } from "./menus";
+import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
 import { Thumb } from "./thumb";
 
 type StatusFilter = "all" | "needsUpdate" | "upToDate" | "failed" | "paused";
@@ -393,15 +393,11 @@ export function AccountList({
         ) : null}
       </Menu>
 
-      <PromptSheet
+      <RenameFolderSheet
         open={renaming !== null}
+        folder={renaming ?? ""}
         onClose={() => setRenaming(null)}
-        title="Rename folder"
-        label="Folder name on the PC"
-        initial={renaming ?? ""}
-        action="Rename"
-        hint="Favorites and download history move with it."
-        onSubmit={(to) => renaming && void rename(renaming, to)}
+        onRename={(to) => renaming && void rename(renaming, to)}
       />
     </>
   );

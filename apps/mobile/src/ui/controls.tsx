@@ -116,6 +116,17 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   const inGlass = use(InGlass);
   const real = useRealGlass();
   const { paper } = useColors();
+  const press = () => {
+    rememberAnchor(button.current);
+    onPress();
+  };
+  const face = busy ? (
+    <ActivityIndicator color={ink} />
+  ) : (
+    <Text numberOfLines={1} style={[type.body, styles.buttonLabel, { color: ink }]}>
+      {label}
+    </Text>
+  );
   if (glass && real && !inGlass) {
     // GlassButton: tinted glass on a page; the glass swells, lights and follows the finger instead of shrinking.
     return (
@@ -126,19 +137,10 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
           accessibilityLabel={label}
           accessibilityState={{ disabled: off, busy }}
           disabled={off}
-          onPress={() => {
-            rememberAnchor(button.current);
-            onPress();
-          }}
+          onPress={press}
           style={styles.glassPress}
         >
-          {busy ? (
-            <ActivityIndicator color={ink} />
-          ) : (
-            <Text numberOfLines={1} style={[type.body, styles.buttonLabel, { color: ink }]}>
-              {label}
-            </Text>
-          )}
+          {face}
         </Pressable>
       </Glass>
     );
@@ -150,19 +152,10 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
-      onPress={() => {
-        rememberAnchor(button.current);
-        onPress();
-      }}
+      onPress={press}
       style={[styles.button, { backgroundColor: fill, borderRadius: shape.button }, disabled && styles.off, style]}
     >
-      {busy ? (
-        <ActivityIndicator color={ink} />
-      ) : (
-        <Text numberOfLines={1} style={[type.body, styles.buttonLabel, { color: ink }]}>
-          {label}
-        </Text>
-      )}
+      {face}
     </PressScale>
   );
 }

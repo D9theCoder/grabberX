@@ -19,7 +19,7 @@ import { needs } from "../../../../core/runs";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
-import { AccountMenu } from "../../../../gallery/menus";
+import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
@@ -44,7 +44,6 @@ import { useLook } from "../../../../ui/look";
 import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../../../../ui/menu-icons";
 import { Portal } from "../../../../ui/portal";
 import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/bars";
-import { PromptSheet } from "../../../../ui/overlays";
 import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
 import { SectionBar } from "../../../../ui/section-bar";
 import { SelectionBar } from "../../../../ui/bars";
@@ -511,16 +510,7 @@ export default function AccountScreen() {
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
       />
-      <PromptSheet
-        open={renaming}
-        onClose={() => setRenaming(false)}
-        title="Rename folder"
-        label="Folder name on the PC"
-        initial={name}
-        action="Rename"
-        hint="Favorites and download history move with it."
-        onSubmit={(to) => void rename(to)}
-      />
+      <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
       {open ? (
         <Portal>
           <Viewer

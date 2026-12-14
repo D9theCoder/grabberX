@@ -1,7 +1,7 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, Switch, View } from "react-native";
-import type { KeyboardTypeOptions } from "react-native";
+import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
@@ -118,6 +118,19 @@ function useRowShape() {
   };
 }
 
+/** A row that is itself the button. */
+function PressRow({ style, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) {
+  const colors = useColors();
+  const rowShape = useRowShape();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      {...props}
+      style={({ pressed }) => [styles.row, rowShape, style, pressed && { backgroundColor: colors.fill }]}
+    />
+  );
+}
+
 /** A label with its control on the line below, for controls that need the width. */
 export function StackedRow({ children, label, hint, tone, onReset }: RowText & { children: ReactNode }) {
   const colors = useColors();
@@ -141,23 +154,20 @@ export function SwitchRow({
   const colors = useColors();
   const { glass } = useLook();
   const real = useRealGlass();
-  if (glass && real) {
-    return (
-      <Row {...text}>
-        <GlassSwitch label={text.label} value={value} disabled={disabled} onChange={onChange} />
-      </Row>
-    );
-  }
   return (
     <Row {...text}>
-      <Switch
-        accessibilityLabel={text.label}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ true: colors.accent, false: colors.line }}
-        thumbColor="#ffffff"
-      />
+      {glass && real ? (
+        <GlassSwitch label={text.label} value={value} disabled={disabled} onChange={onChange} />
+      ) : (
+        <Switch
+          accessibilityLabel={text.label}
+          value={value}
+          disabled={disabled}
+          onValueChange={onChange}
+          trackColor={{ true: colors.accent, false: colors.line }}
+          thumbColor="#ffffff"
+        />
+      )}
     </Row>
   );
 }
@@ -176,15 +186,13 @@ export function SelectRow<T extends string>({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const rowShape = useRowShape();
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
   const shown = <Text style={[type.body, { color: disabled ? colors.ink3 : colors.accent }]}>{current}</Text>;
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
+      <PressRow
         accessibilityLabel={`${text.label}, ${current}`}
         accessibilityState={{ disabled }}
         disabled={disabled}
@@ -192,13 +200,12 @@ export function SelectRow<T extends string>({
           rememberAnchor(null, chosen);
           setOpen(true);
         }}
-        style={({ pressed }) => [styles.row, rowShape, pressed && { backgroundColor: colors.fill }]}
       >
         <Labels {...text} />
         <MenuAnchor body={chosen} label={shown}>
           {shown}
         </MenuAnchor>
-      </Pressable>
+      </PressRow>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
         {options.map((option) => (
@@ -245,25 +252,22 @@ export function SheetFieldRow({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const rowShape = useRowShape();
   const [open, setOpen] = useState(false);
   const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
+      <PressRow
         accessibilityLabel={`${text.label}, ${shown}`}
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.row, rowShape, pressed && { backgroundColor: colors.fill }]}
       >
         <Labels {...text} />
         <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
           {shown}
         </Text>
         <ChevronIcon color={colors.ink3} size={16} />
-      </Pressable>
+      </PressRow>
       {open ? (
         <PromptSheet
           open
@@ -506,25 +510,23 @@ export function CommitRow({ value, onCommit, ...rest }: Omit<Parameters<typeof F
 /** A row that opens to show more rows under it. */
 export function Disclosure({ label, summary, children }: { label: string; summary?: string; children: ReactNode }) {
   const colors = useColors();
-  const rowShape = useRowShape();
   const [open, setOpen] = useState(false);
   const rows = Children.toArray(children).filter(isValidElement);
   const { bottom } = useContext(Edges);
   return (
     <View>
-      <Pressable
-        accessibilityRole="button"
+      <PressRow
         accessibilityLabel={summary ? `${label}, ${summary}` : label}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
-        style={({ pressed }) => [styles.row, rowShape, open && styles.opened, pressed && { backgroundColor: colors.fill }]}
+        style={open && styles.opened}
       >
         <Text style={[type.body, styles.labels, { color: colors.ink }]}>{label}</Text>
         {summary ? <Text style={[type.small, { color: colors.ink2 }]}>{summary}</Text> : null}
         <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
           <ChevronIcon color={colors.ink2} size={16} />
         </View>
-      </Pressable>
+      </PressRow>
       {open
         ? rows.map((row, index) => (
             <Edges.Provider key={row.key} value={{ top: 0, bottom: index === rows.length - 1 ? bottom : 0 }}>

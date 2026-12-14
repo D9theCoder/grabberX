@@ -27,6 +27,20 @@ const SHEET_RADIUS = 38;
 const FLOAT_GAP = 8;
 const STAGE_LINE = "rgba(252,252,252,0.2)";
 
+/** Keeps an overlay mounted, still showing what it did, until it has slid or faded away and calls `gone`. */
+function usePresence(open: boolean, children: ReactNode) {
+  const [present, setPresent] = useState(open);
+  const wanted = useRef(open);
+  wanted.current = open;
+  useLayoutEffect(() => {
+    if (open) setPresent(true);
+  }, [open]);
+  // The screen may have let go of the content already.
+  const shown = useRef(children);
+  if (open) shown.current = children;
+  return { present, shown: shown.current, gone: () => setPresent(wanted.current) };
+}
+
 interface SheetProps {
   open: boolean;
   onClose: () => void;
@@ -48,19 +62,11 @@ interface SheetProps {
  * tap outside, on Back, or when dragged down by its handle.
  */
 export function Sheet({ open, children, ...props }: SheetProps) {
-  const [present, setPresent] = useState(open);
-  const wanted = useRef(open);
-  wanted.current = open;
-  useLayoutEffect(() => {
-    if (open) setPresent(true);
-  }, [open]);
-  // What it showed stays while it slides away, though the screen may have let it go already.
-  const shown = useRef(children);
-  if (open) shown.current = children;
+  const { present, shown, gone } = usePresence(open, children);
   if (!present) return null;
   const panel = (
-    <Panel {...props} open={open} onGone={() => setPresent(wanted.current)}>
-      {shown.current}
+    <Panel {...props} open={open} onGone={gone}>
+      {shown}
     </Panel>
   );
   return props.inline ? panel : <Portal>{panel}</Portal>;
@@ -459,19 +465,12 @@ interface PopoverProps {
 
 /** A glass panel the control that opened it turns into, and back. */
 export function Popover({ open, children, onClose, onStage }: PopoverProps) {
-  const [present, setPresent] = useState(open);
-  const wanted = useRef(open);
-  wanted.current = open;
-  useLayoutEffect(() => {
-    if (open) setPresent(true);
-  }, [open]);
-  const shown = useRef(children);
-  if (open) shown.current = children;
+  const { present, shown, gone } = usePresence(open, children);
   if (!present) return null;
   return (
     <Portal>
-      <Bubble open={open} onClose={onClose} onStage={onStage} onGone={() => setPresent(wanted.current)}>
-        {shown.current}
+      <Bubble open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+        {shown}
       </Bubble>
     </Portal>
   );
@@ -890,19 +889,12 @@ const popoverStyles = StyleSheet.create({
  * springs up from a little smaller, past its size and back, and sinks away quickly when it closes.
  */
 function Dialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
-  const [present, setPresent] = useState(open);
-  const wanted = useRef(open);
-  wanted.current = open;
-  useLayoutEffect(() => {
-    if (open) setPresent(true);
-  }, [open]);
-  const shown = useRef(children);
-  if (open) shown.current = children;
+  const { present, shown, gone } = usePresence(open, children);
   if (!present) return null;
   return (
     <Portal>
-      <DialogPane open={open} onClose={onClose} onGone={() => setPresent(wanted.current)}>
-        {shown.current}
+      <DialogPane open={open} onClose={onClose} onGone={gone}>
+        {shown}
       </DialogPane>
     </Portal>
   );
@@ -1008,35 +1000,31 @@ export function ConfirmHost() {
     close();
     question?.onConfirm();
   };
-  const words = (
-    <View style={confirmStyles.words}>
-      <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
-        {question?.title}
-      </Text>
-      <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
-    </View>
+  const content = (
+    <>
+      <View style={confirmStyles.words}>
+        <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
+          {question?.title}
+        </Text>
+        <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
+      </View>
+      <View style={confirmStyles.buttons}>
+        <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
+        <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+      </View>
+    </>
   );
 
   if (glass) {
     return (
       <Dialog open={open} onClose={close}>
-        {words}
-        <View style={confirmStyles.buttons}>
-          <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
-          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
-        </View>
+        {content}
       </Dialog>
     );
   }
   return (
     <Sheet open={open} onClose={close}>
-      <View style={confirmStyles.sheet}>
-        {words}
-        <View style={confirmStyles.buttons}>
-          <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
-          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
-        </View>
-      </View>
+      <View style={confirmStyles.sheet}>{content}</View>
     </Sheet>
   );
 }

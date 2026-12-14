@@ -75,7 +75,7 @@ export default function HistoryScreen() {
     permission: PhonePermission,
     nothing: boolean,
     press: () => void,
-    options: { danger?: boolean; last?: boolean; icon?: ComponentType<IconProps> } = {},
+    options: { danger?: boolean; icon?: ComponentType<IconProps> } = {},
   ) {
     return (
       <SheetRow
@@ -199,7 +199,7 @@ export default function HistoryScreen() {
               action: "Clear",
               onConfirm: () => void perform({ action: "runs.clearHistory" }, (done) => clearedMessage(done.count)),
             }),
-          { danger: true, last: true, icon: BinIcon },
+          { danger: true, icon: BinIcon },
         )}
       </Menu>
     </Screen>
