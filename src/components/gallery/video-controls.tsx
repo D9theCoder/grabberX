@@ -77,7 +77,7 @@ const SMOOTH_LABELS: Record<SmoothState | "unavailable", string> = {
 };
 
 // The player draws no glass: the video under it would have to be bent again on every frame.
-const FLAT_BAR = "!border-transparent !bg-white/10 !text-white !shadow-none !backdrop-blur-none [&_button:hover]:bg-white/15";
+const FLAT_BAR = "!border-transparent !bg-white/10 !text-white !shadow-none !backdrop-blur-none [&_button:hover]:bg-white/15 [&_button]:h-8";
 
 function cluster(label: string, children: ReactNode) {
   return (
@@ -260,7 +260,7 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
           {fill ? cluster("Screen", fill) : null}
         </div>
       ) : (
-        <Toolbar label="Playback">
+        <Toolbar label="Playback" className="[&_button]:h-8">
           {transport}
           <span className="flex-1" />
           {mute}
