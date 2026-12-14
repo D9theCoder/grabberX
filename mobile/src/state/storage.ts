@@ -11,7 +11,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings, STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIBRARY_SORTS, COLUMN_CHOICES } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES } from "../core/library";
 import type { LibrarySort, Columns } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
@@ -26,6 +26,8 @@ const listingFile = () => new File(Paths.document, "listing.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
 
 export interface Prefs {
+  /** Covers or a list of accounts, as the PC's Library. */
+  view: "grid" | "list";
   sort: LibrarySort;
   /** When each album was last opened on this phone, by folder name. */
   openedAt: Record<string, number>;
@@ -43,6 +45,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
+  view: "grid",
   sort: "opened",
   openedAt: {},
   syncPaused: false,
@@ -93,7 +96,8 @@ export async function loadPrefs(): Promise<Prefs> {
   try {
     const value = JSON.parse((await read(prefsFile())) ?? "{}") as Partial<Prefs>;
     return {
-      sort: LIBRARY_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
+      view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
+      sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
       openedAt: value.openedAt ?? {},
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,

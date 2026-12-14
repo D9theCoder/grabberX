@@ -1,9 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
-import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -11,376 +7,34 @@ import { GET as mediaGet } from "@/app/api/media/route";
 import { deleteFile } from "@/app/library/[account]/actions";
 import { isDriveSyncableFile } from "@/lib/drive";
 import { DEFAULT_OFFLINE_SETTINGS } from "@/lib/offline";
-import {
-  cancelDriveSignIn,
-  getDriveAuthPublic,
-  saveDriveCredentials,
-  startDriveSignIn,
-} from "@/server/drive/auth";
+import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
 import { clearDriveCache, getDriveCacheBytes } from "@/server/drive/cache";
 import { listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
 import { uploadDriveFile } from "@/server/drive/client";
 import { getDriveEngine, startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
-import { getDriveSettings, resetDriveSettingsCache, saveDriveSettings } from "@/server/drive/settings";
+import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
 import { recycleAccountFiles } from "@/server/file-commands";
 import { listAccountMedia } from "@/server/gallery-media";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { getOfflineIndexSnapshot } from "@/server/offline/index";
 import { Scheduler } from "@/server/scheduler";
-import { getSettings, saveSettings } from "@/server/store";
+import { getSettings } from "@/server/store";
 import { UpdateChecker } from "@/server/update-check";
+import {
+  clearDriveSingletons,
+  createDriveSandbox,
+  FakeDriveServer,
+  removeDriveSandbox,
+  signInViaLoopback,
+} from "@/test/fake-drive";
+import type { DriveSandbox } from "@/test/fake-drive";
 
-interface FakeDriveNode {
-  id: string;
-  name: string;
-  mimeType: string;
-  parents: string[];
-  data: Buffer;
-  modifiedTime: string;
-  appProperties?: Record<string, string>;
-  thumbnailLink?: string;
-}
-
-interface FakeUploadSession {
-  id: string;
-  metadata: {
-    name?: string;
-    parents?: string[];
-    mimeType?: string;
-    appProperties?: Record<string, string>;
-  };
-  chunks: Buffer[];
-}
-
-class FakeDriveServer {
-  server: Server;
-  baseUrl = "";
-  nodes = new Map<string, FakeDriveNode>();
-  sessions = new Map<string, FakeUploadSession>();
-  nextId = 1;
-  requests: Array<{ method: string; url: string }> = [];
-  deleteCount = 0;
-  uploadCount = 0;
-  mediaDownloadCount = 0;
-  lastPkceChallenge: string | null = null;
-  forceMode: "normal" | "rate_limit" | "expired" = "normal";
-  rejectNames = new Set<string>();
-  storageFull = false;
-  /** Answers 503 once to the chunk that starts at this byte, keeping what came before it. */
-  failChunkAt: number | null = null;
-  validToken = "access-token-1";
-
-  constructor() {
-    this.server = createServer((req, res) => {
-      void this.handle(req, res);
-    });
-  }
-
-  async start(): Promise<void> {
-    await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
-    const addr = this.server.address() as AddressInfo;
-    this.baseUrl = `http://127.0.0.1:${addr.port}`;
-  }
-
-  async stop(): Promise<void> {
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
-  }
-
-  seedNode(node: Omit<FakeDriveNode, "id" | "modifiedTime"> & { id?: string; modifiedTime?: string }): FakeDriveNode {
-    const id = node.id ?? `node-${this.nextId++}`;
-    const full: FakeDriveNode = {
-      id,
-      name: node.name,
-      mimeType: node.mimeType,
-      parents: node.parents,
-      data: node.data,
-      modifiedTime: node.modifiedTime ?? new Date().toISOString(),
-      appProperties: node.appProperties,
-      thumbnailLink: node.thumbnailLink,
-    };
-    this.nodes.set(id, full);
-    return full;
-  }
-
-  private async readBody(req: IncomingMessage): Promise<Buffer> {
-    const parts: Buffer[] = [];
-    for await (const chunk of req) parts.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    return Buffer.concat(parts);
-  }
-
-  private json(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
-    res.writeHead(status, { "content-type": "application/json", ...extraHeaders });
-    res.end(JSON.stringify(body));
-  }
-
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const method = req.method ?? "GET";
-    const url = new URL(req.url ?? "/", this.baseUrl);
-    this.requests.push({ method, url: `${url.pathname}${url.search}` });
-    if (method === "DELETE") this.deleteCount += 1;
-
-    // 1. OAuth token exchange & refresh
-    if (url.pathname === "/token" && method === "POST") {
-      const body = new URLSearchParams((await this.readBody(req)).toString("utf8"));
-      const grant = body.get("grant_type");
-      if (grant === "authorization_code") {
-        const verifier = body.get("code_verifier") ?? "";
-        if (this.lastPkceChallenge) {
-          const computed = createHash("sha256")
-            .update(verifier)
-            .digest("base64")
-            .replace(/\+/g, "-")
-            .replace(/\//g, "_")
-            .replace(/=+$/, "");
-          if (computed !== this.lastPkceChallenge) {
-            this.json(res, 400, { error: "invalid_grant", error_description: "PKCE mismatch" });
-            return;
-          }
-        }
-        this.json(res, 200, {
-          access_token: this.validToken,
-          refresh_token: "refresh-token-1",
-          expires_in: 3600,
-          token_type: "Bearer",
-        });
-        return;
-      }
-      if (grant === "refresh_token") {
-        if (this.forceMode === "expired") {
-          this.json(res, 400, { error: "invalid_grant", error_description: "Token has been revoked" });
-          return;
-        }
-        this.validToken = `access-token-${this.nextId++}`;
-        this.json(res, 200, {
-          access_token: this.validToken,
-          expires_in: 3600,
-          token_type: "Bearer",
-        });
-        return;
-      }
-      this.json(res, 400, { error: "unsupported_grant_type" });
-      return;
-    }
-
-    // Check bearer auth for Drive API routes
-    const authHeader = req.headers.authorization ?? "";
-    if (this.forceMode === "expired" || authHeader !== `Bearer ${this.validToken}`) {
-      this.json(res, 401, { error: { code: 401, message: "Invalid Credentials" } });
-      return;
-    }
-    if (this.forceMode === "rate_limit") {
-      this.json(res, 429, { error: { code: 429, message: "Rate Limit Exceeded" } }, { "retry-after": "2" });
-      return;
-    }
-
-    // 2. User identity
-    if (url.pathname === "/drive/v3/about" && method === "GET") {
-      this.json(res, 200, { user: { emailAddress: "owner@example.com", displayName: "Owner" } });
-      return;
-    }
-
-    // 3. Resumable upload initiation
-    if (url.pathname === "/upload/drive/v3/files" && method === "POST" && url.searchParams.get("uploadType") === "resumable") {
-      const metadata = JSON.parse((await this.readBody(req)).toString("utf8")) as FakeUploadSession["metadata"];
-      if (this.storageFull) {
-        const errors = [{ reason: "storageQuotaExceeded" }];
-        this.json(res, 403, { error: { code: 403, message: "The user's Drive storage quota has been exceeded.", errors } });
-        return;
-      }
-      if (this.rejectNames.has(metadata.name ?? "")) {
-        this.json(res, 400, { error: { code: 400, message: "Bad Request" } });
-        return;
-      }
-      const sessionId = `up-${this.nextId++}`;
-      this.sessions.set(sessionId, { id: sessionId, metadata, chunks: [] });
-      res.writeHead(200, { location: `${this.baseUrl}/upload/session/${sessionId}` });
-      res.end();
-      return;
-    }
-
-    // 4. Resumable upload chunks
-    if (url.pathname.startsWith("/upload/session/") && method === "PUT") {
-      const sessionId = url.pathname.slice("/upload/session/".length);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        this.json(res, 404, { error: { code: 404, message: "Upload session not found" } });
-        return;
-      }
-      const chunk = await this.readBody(req);
-      const range = req.headers["content-range"] ?? "";
-      if (range.startsWith("bytes */")) {
-        const kept = session.chunks.reduce((sum, part) => sum + part.length, 0);
-        res.writeHead(308, kept > 0 ? { range: `bytes=0-${kept - 1}` } : {});
-        res.end();
-        return;
-      }
-      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range);
-      if (match && Number(match[1]) === this.failChunkAt) {
-        this.failChunkAt = null;
-        this.json(res, 503, { error: { code: 503, message: "Backend Error" } });
-        return;
-      }
-      session.chunks.push(chunk);
-      const end = match ? Number(match[2]) : chunk.length - 1;
-      const total = match ? Number(match[3]) : chunk.length;
-      if (end + 1 < total) {
-        res.writeHead(308, { range: `bytes=0-${end}` });
-        res.end();
-        return;
-      }
-      const combined = Buffer.concat(session.chunks);
-      this.sessions.delete(sessionId);
-      this.uploadCount += 1;
-      const created = this.seedNode({
-        name: session.metadata.name ?? "file.bin",
-        mimeType: session.metadata.mimeType ?? "application/octet-stream",
-        parents: session.metadata.parents ?? [],
-        data: combined,
-        appProperties: session.metadata.appProperties,
-      });
-      this.json(res, 200, this.serializeNode(created));
-      return;
-    }
-
-    // 5. Folder creation
-    if (url.pathname === "/drive/v3/files" && method === "POST") {
-      const body = JSON.parse((await this.readBody(req)).toString("utf8")) as {
-        name: string;
-        mimeType: string;
-        parents?: string[];
-      };
-      const created = this.seedNode({
-        name: body.name,
-        mimeType: body.mimeType,
-        parents: body.parents ?? [],
-        data: Buffer.alloc(0),
-      });
-      this.json(res, 200, this.serializeNode(created));
-      return;
-    }
-
-    // 6. List / query files
-    if (url.pathname === "/drive/v3/files" && method === "GET") {
-      const q = url.searchParams.get("q") ?? "";
-      const nameMatch = /name = '([^']+)'/.exec(q);
-      const parentMatch = /'([^']+)' in parents/.exec(q);
-      const onlyFolders = q.includes("mimeType = 'application/vnd.google-apps.folder'");
-      const matches = [...this.nodes.values()].filter((node) => {
-        if (onlyFolders && node.mimeType !== "application/vnd.google-apps.folder") return false;
-        if (nameMatch && node.name !== nameMatch[1]) return false;
-        if (parentMatch) {
-          if (parentMatch[1] === "root") {
-            if (node.parents.length > 0 && !node.parents.includes("root")) return false;
-          } else if (!node.parents.includes(parentMatch[1]!)) {
-            return false;
-          }
-        }
-        return true;
-      });
-      this.json(res, 200, { files: matches.map((n) => this.serializeNode(n)) });
-      return;
-    }
-
-    // 6.5. Folder/file metadata rename (PATCH)
-    if (url.pathname.startsWith("/drive/v3/files/") && method === "PATCH") {
-      const id = decodeURIComponent(url.pathname.slice("/drive/v3/files/".length));
-      const node = this.nodes.get(id);
-      if (!node) {
-        this.json(res, 404, { error: { code: 404, message: "Not found" } });
-        return;
-      }
-      const body = JSON.parse((await this.readBody(req)).toString("utf8")) as { name?: string };
-      if (typeof body.name === "string" && body.name.length > 0) {
-        node.name = body.name;
-      }
-      this.json(res, 200, this.serializeNode(node));
-      return;
-    }
-
-    // 7. Single file metadata or media download (supports Range!)
-    if (url.pathname.startsWith("/drive/v3/files/") && method === "GET") {
-      const id = decodeURIComponent(url.pathname.slice("/drive/v3/files/".length));
-      const node = this.nodes.get(id);
-      if (!node) {
-        this.json(res, 404, { error: { code: 404, message: "Not found" } });
-        return;
-      }
-      if (url.searchParams.get("alt") === "media") {
-        this.mediaDownloadCount += 1;
-        const rangeHeader = req.headers.range;
-        if (rangeHeader) {
-          const m = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader);
-          if (m) {
-            const start = Number(m[1]);
-            const end = m[2] ? Math.min(Number(m[2]), node.data.length - 1) : node.data.length - 1;
-            const slice = node.data.subarray(start, end + 1);
-            res.writeHead(206, {
-              "content-type": node.mimeType,
-              "content-length": String(slice.length),
-              "content-range": `bytes ${start}-${end}/${node.data.length}`,
-            });
-            res.end(slice);
-            return;
-          }
-        }
-        res.writeHead(200, {
-          "content-type": node.mimeType,
-          "content-length": String(node.data.length),
-        });
-        res.end(node.data);
-        return;
-      }
-      this.json(res, 200, this.serializeNode(node));
-      return;
-    }
-
-    // 8. Thumbnail link
-    if (url.pathname.startsWith("/thumb/") && method === "GET") {
-      const id = decodeURIComponent(url.pathname.slice("/thumb/".length));
-      const node = this.nodes.get(id);
-      if (!node) {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      res.writeHead(200, { "content-type": "image/png", "content-length": String(node.data.length) });
-      res.end(node.data);
-      return;
-    }
-
-    res.writeHead(404);
-    res.end("Not found");
-  }
-
-  private serializeNode(node: FakeDriveNode) {
-    return {
-      id: node.id,
-      name: node.name,
-      mimeType: node.mimeType,
-      size: String(node.data.length),
-      modifiedTime: node.modifiedTime,
-      parents: node.parents,
-      appProperties: node.appProperties,
-      thumbnailLink: node.thumbnailLink,
-    };
-  }
-}
-
-let sandbox = "";
+let sandbox: DriveSandbox | null = null;
 let mediaRoot = "";
 let homeDir = "";
 let fakeDrive: FakeDriveServer;
 let samplePng: Buffer;
-
-function clearGlobalDriveSingletons(): void {
-  const g = globalThis as unknown as Record<symbol, unknown>;
-  delete g[Symbol.for("gather.drive.engine")];
-  delete g[Symbol.for("gather.drive.catalog")];
-  delete g[Symbol.for("gather.drive.cache")];
-  delete g[Symbol.for("gather.drive.auth")];
-  resetDriveSettingsCache();
-}
 
 beforeAll(async () => {
   samplePng = await sharp({
@@ -397,59 +51,18 @@ afterAll(async () => {
   await stopDriveEngine();
   cancelDriveSignIn();
   await fakeDrive.stop();
-  delete process.env.GATHER_HOME;
-  delete process.env.GATHER_MEDIA_ROOT;
-  delete process.env.GATHER_DRIVE_API_BASE;
-  delete process.env.GATHER_DRIVE_AUTH_BASE;
-  delete process.env.GATHER_DRIVE_TOKEN_URL;
-  if (sandbox) await rm(sandbox, { recursive: true, force: true });
+  await removeDriveSandbox(sandbox);
 });
 
 beforeEach(async () => {
   await stopDriveEngine();
   cancelDriveSignIn();
-  if (sandbox) await rm(sandbox, { recursive: true, force: true });
-  sandbox = await mkdtemp(join(tmpdir(), "gather-drive-test-"));
-  homeDir = join(sandbox, "home");
-  mediaRoot = join(sandbox, "library");
-  await mkdir(homeDir, { recursive: true });
-  await mkdir(mediaRoot, { recursive: true });
-
-  process.env.GATHER_HOME = homeDir;
-  process.env.GATHER_MEDIA_ROOT = mediaRoot;
-  process.env.GATHER_DRIVE_API_BASE = fakeDrive.baseUrl;
-  process.env.GATHER_DRIVE_AUTH_BASE = fakeDrive.baseUrl;
-  process.env.GATHER_DRIVE_TOKEN_URL = `${fakeDrive.baseUrl}/token`;
-
-  clearGlobalDriveSingletons();
-  fakeDrive.nodes.clear();
-  fakeDrive.sessions.clear();
-  fakeDrive.requests = [];
-  fakeDrive.deleteCount = 0;
-  fakeDrive.uploadCount = 0;
-  fakeDrive.mediaDownloadCount = 0;
-  fakeDrive.forceMode = "normal";
-  fakeDrive.rejectNames.clear();
-  fakeDrive.storageFull = false;
-  fakeDrive.failChunkAt = null;
-  fakeDrive.validToken = "access-token-1";
-  fakeDrive.lastPkceChallenge = null;
-
-  await saveSettings({ mediaRoot });
+  await removeDriveSandbox(sandbox);
+  sandbox = await createDriveSandbox(fakeDrive);
+  ({ mediaRoot, homeDir } = sandbox);
+  // Plain uploads are what Drive already holds from before; encrypted.test.ts covers the encrypted ones.
+  await saveDriveEncryption(false);
 });
-
-async function signInViaLoopback(): Promise<void> {
-  await saveDriveCredentials({ clientId: "test-client-id.apps.googleusercontent.com", clientSecret: "test-secret" });
-  const { authUrl, redirectUri } = await startDriveSignIn();
-  const parsedAuth = new URL(authUrl);
-  expect(parsedAuth.searchParams.get("code_challenge_method")).toBe("S256");
-  expect(parsedAuth.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/drive.file");
-  fakeDrive.lastPkceChallenge = parsedAuth.searchParams.get("code_challenge");
-  const state = parsedAuth.searchParams.get("state")!;
-
-  const callbackRes = await fetch(`${redirectUri}?code=fake-code-123&state=${encodeURIComponent(state)}`);
-  expect(callbackRes.status).toBe(200);
-}
 
 describe("Google Drive sync (experimental)", () => {
   it("is off by default and makes zero network requests while disabled", async () => {
@@ -491,7 +104,7 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("completes OAuth 2.0 + PKCE loopback sign-in and stores tokens only in GATHER_HOME", async () => {
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     const pub = await getDriveAuthPublic();
     expect(pub.connected).toBe(true);
     expect(pub.email).toBe("owner@example.com");
@@ -516,7 +129,7 @@ describe("Google Drive sync (experimental)", () => {
     await writeFile(join(mediaRoot, "acct_sync", "Image", "100_2.jpg.part"), "partial");
     await writeFile(join(mediaRoot, "acct_skip", "Image", "200_1.png"), samplePng);
 
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_sync"] });
 
     const status1 = await getDriveEngine().syncNow();
@@ -538,7 +151,7 @@ describe("Google Drive sync (experimental)", () => {
 
     // Simulate process restart: wipe in-memory singletons, add one new file, sync again.
     await stopDriveEngine();
-    clearGlobalDriveSingletons();
+    clearDriveSingletons();
     await writeFile(join(mediaRoot, "acct_sync", "Image", "101_1.png"), samplePng);
     const statusAfterRestart = await getDriveEngine().syncNow();
     expect(statusAfterRestart.state).toBe("idle");
@@ -550,7 +163,7 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("shows Drive-only accounts and files seamlessly with thumbnails, full viewing, chunk-cached video Range seeking, and cache clearing", async () => {
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
 
     // Seed a remote-only account on Drive with a photo and a 5 MB synthetic video (spans 3 x 2 MB cache chunks).
     const rootFolder = fakeDrive.seedNode({
@@ -680,7 +293,7 @@ describe("Google Drive sync (experimental)", () => {
 
   async function restartWith(accounts: string[]): Promise<void> {
     await stopDriveEngine();
-    clearGlobalDriveSingletons();
+    clearDriveSingletons();
     await saveDriveSettings({ enabled: true, accounts });
   }
 
@@ -689,7 +302,7 @@ describe("Google Drive sync (experimental)", () => {
     await addFile("acct_b", "Image", "200_1.png", samplePng);
     await addFile("acct_a", "Image", "101_1.png", samplePng);
     fakeDrive.rejectNames.add("101_1.png");
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_a", "acct_b"] });
 
     const partial = await getDriveEngine().syncNow();
@@ -709,7 +322,7 @@ describe("Google Drive sync (experimental)", () => {
     await addFile("acct_a", "Image", "100_1.png", samplePng);
     await addFile("acct_a", "Image", "101_1.png", samplePng);
     fakeDrive.storageFull = true;
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
 
     const status = await getDriveEngine().syncNow();
@@ -723,7 +336,7 @@ describe("Google Drive sync (experimental)", () => {
     const video = randomBytes(9 * 1024 * 1024);
     await addFile("acct_a", "Video", "300_1.mp4", video);
     fakeDrive.failChunkAt = 4 * 1024 * 1024;
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
     expect((await getDriveEngine().syncNow()).state).toBe("error");
 
@@ -742,7 +355,7 @@ describe("Google Drive sync (experimental)", () => {
     const video = randomBytes(5 * 1024 * 1024);
     await addFile("acct_a", "Video", "400_1.mp4", video);
     fakeDrive.failChunkAt = 4 * 1024 * 1024;
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_a"] });
     await getDriveEngine().syncNow();
 
@@ -756,7 +369,7 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("handles rate limits, expired sign-in, and offline state cleanly", async () => {
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: [] });
 
     // Rate limit (429 Retry-After)
@@ -773,14 +386,14 @@ describe("Google Drive sync (experimental)", () => {
 
     // Re-sign in and test offline (unreachable loopback port)
     fakeDrive.forceMode = "normal";
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     process.env.GATHER_DRIVE_API_BASE = "http://127.0.0.1:1";
     const offline = await getDriveEngine().syncNow();
     expect(offline.state).toBe("offline");
   });
 
   it("streams open-ended Range (bytes=0-) and non-range large Drive videos one chunk at a time without buffering the whole file", async () => {
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
 
     const rootFolder = fakeDrive.seedNode({
       name: "grabberX",
@@ -866,7 +479,7 @@ describe("Google Drive sync (experimental)", () => {
     await writeFile(join(mediaRoot, "acct_del", "Image", "100_2.png"), samplePng);
     await writeFile(join(mediaRoot, "acct_del", "Image", "100_3.png"), samplePng);
 
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_del"] });
     await getDriveEngine().syncNow();
     expect(fakeDrive.uploadCount).toBe(3);
@@ -876,7 +489,7 @@ describe("Google Drive sync (experimental)", () => {
     expect(desktopDel).toEqual({ ok: true });
 
     // 2. Delete via phone recycle command (directed to temp recycle dir).
-    const recycleDir = join(sandbox, "recycle");
+    const recycleDir = join(homeDir, "recycle");
     const prevRecycle = process.env.GATHER_TEST_RECYCLE_DIR;
     process.env.GATHER_TEST_RECYCLE_DIR = recycleDir;
     try {
@@ -914,7 +527,7 @@ describe("Google Drive sync (experimental)", () => {
     await writeFile(join(mediaRoot, "acct_old", "archive.sqlite3"), "sqlite");
     await writeFile(join(mediaRoot, "acct_old", "Image", "100_1.png"), samplePng);
 
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
     await saveDriveSettings({ enabled: true, accounts: ["acct_old"] });
     await getDriveEngine().syncNow();
     expect(fakeDrive.uploadCount).toBe(1);
@@ -945,7 +558,7 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("skips Drive-only accounts in scheduler, update commands, update check, and offline index", async () => {
-    await signInViaLoopback();
+    await signInViaLoopback(fakeDrive);
 
     const rootFolder = fakeDrive.seedNode({
       name: "grabberX",

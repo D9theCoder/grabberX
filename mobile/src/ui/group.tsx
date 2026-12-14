@@ -218,6 +218,16 @@ export function SelectRow<T extends string>({
   );
 }
 
+export interface SegmentOption<T> {
+  value: T;
+  label: string;
+  /** What a screen reader says, when the label is too short on its own. */
+  spoken?: string;
+  /** Drawn in place of the label. */
+  icon?: (color: string) => ReactNode;
+  disabled?: boolean;
+}
+
 export function Segmented<T extends string>({
   label,
   value,
@@ -226,7 +236,7 @@ export function Segmented<T extends string>({
 }: {
   label: string;
   value: T;
-  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+  options: ReadonlyArray<SegmentOption<T>>;
   onChange: (value: T) => void;
 }) {
   const colors = useColors();
@@ -242,21 +252,28 @@ export function Segmented<T extends string>({
           <Pressable
             key={option.value}
             accessibilityRole="radio"
-            accessibilityLabel={option.label}
+            accessibilityLabel={option.spoken ?? option.label}
             accessibilityState={{ checked: on, disabled: option.disabled }}
             disabled={option.disabled}
             onPress={() => onChange(option.value)}
             style={[styles.segment, { borderRadius: shape.segment - 2 }, on && { backgroundColor: colors.segment }]}
           >
-            <Text numberOfLines={1} style={[type.label, { color: option.disabled ? colors.ink3 : colors.ink }]}>
-              {option.label}
-            </Text>
+            {segmentFace(option, option.disabled ? colors.ink3 : colors.ink)}
           </Pressable>
         );
       })}
     </View>
   );
 }
+
+const segmentFace = (option: SegmentOption<string>, color: string) =>
+  option.icon ? (
+    option.icon(color)
+  ) : (
+    <Text numberOfLines={1} style={[type.label, { color }]}>
+      {option.label}
+    </Text>
+  );
 
 /** Liquid Glass: the options under a sliding lens (the PC's GlassTabs) that a finger can also drag along them. */
 function GlassSegmented<T extends string>({
@@ -267,7 +284,7 @@ function GlassSegmented<T extends string>({
 }: {
   label: string;
   value: T;
-  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
+  options: ReadonlyArray<SegmentOption<T>>;
   onChange: (value: T) => void;
 }) {
   const colors = useColors();
@@ -283,9 +300,7 @@ function GlassSegmented<T extends string>({
       <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.words]}>
         {options.map((option) => (
           <View key={option.value} style={styles.segment}>
-            <Text numberOfLines={1} style={[type.label, { color: color(Boolean(option.disabled)) }]}>
-              {option.label}
-            </Text>
+            {segmentFace(option, color(Boolean(option.disabled)))}
           </View>
         ))}
       </Backdrop>
@@ -296,7 +311,7 @@ function GlassSegmented<T extends string>({
     <Pressable
       key={option.value}
       accessibilityRole="radio"
-      accessibilityLabel={option.label}
+      accessibilityLabel={option.spoken ?? option.label}
       accessibilityState={{ checked: option.value === value, disabled: option.disabled }}
       disabled={option.disabled}
       onPress={() => onChange(option.value)}
@@ -314,9 +329,7 @@ function GlassSegmented<T extends string>({
       }}
       style={[styles.segment, { borderRadius: shape.segment - 2 }]}
     >
-      <Text numberOfLines={1} style={[type.label, { color: option.disabled ? colors.ink3 : colors.ink2 }]}>
-        {option.label}
-      </Text>
+      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2)}
     </Pressable>
   ));
   return (

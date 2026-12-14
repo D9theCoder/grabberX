@@ -8,6 +8,7 @@ import { MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import type { AccountCard } from "@/lib/gallery";
@@ -32,7 +33,6 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
 ];
 
 const CELL = "px-2.5 py-1.5 first:rounded-l-md last:rounded-r-md";
-const CHECKBOX = "block size-3.5 accent-primary";
 
 /** The Library's List view. Rows arrive sorted and already narrowed by the search field. */
 export function LibraryTable({
@@ -161,14 +161,8 @@ export function LibraryTable({
         <table className="w-full table-fixed border-collapse text-left">
           <thead>
             <tr className="border-b border-line text-small text-ink-2">
-              <th className="w-9 px-2.5 py-1.5">
-                <input
-                  type="checkbox"
-                  aria-label="Select all visible accounts"
-                  checked={allVisibleSelected}
-                  onChange={toggleSelectAllVisible}
-                  className={CHECKBOX}
-                />
+              <th className="w-10 px-2.5 py-1.5">
+                <Checkbox label="Select all visible accounts" checked={allVisibleSelected} onChange={toggleSelectAllVisible} />
               </th>
               <th className="px-2.5 py-1.5 font-medium">Account</th>
               <th className="w-20 px-2.5 py-1.5 font-medium">Files</th>
@@ -191,13 +185,7 @@ export function LibraryTable({
               return (
                 <tr key={entry.folder} onContextMenu={openMenu} className="odd:bg-sunken">
                   <td className={CELL}>
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${entry.folder}`}
-                      checked={selected.has(entry.folder)}
-                      onChange={() => toggleSelected(entry.folder)}
-                      className={CHECKBOX}
-                    />
+                    <Checkbox label={`Select ${entry.folder}`} checked={selected.has(entry.folder)} onChange={() => toggleSelected(entry.folder)} />
                   </td>
                   <td className={CELL}>
                     <Link href={`/library/${encodeURIComponent(entry.folder)}`} className="flex min-w-0 items-center gap-2.5">

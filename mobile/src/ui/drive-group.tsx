@@ -2,9 +2,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB } from "@/lib/drive";
 import type { DriveSettingsPatch, PhoneDrive } from "@/lib/drive";
 import { formatBytes } from "@/lib/format";
+import { CheckboxMark } from "./checkbox";
 import { TextButton } from "./controls";
 import { CommitRow, Disclosure, Group, Row, SwitchRow } from "./group";
-import { CheckIcon } from "./icons";
 import { Text } from "./text";
 import { space, TOUCH, type, useColors, useShape } from "./theme";
 
@@ -123,17 +123,21 @@ function AccountRow({
       accessibilityState={{ checked: selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.account, { paddingHorizontal: rowPadding }, pressed && styles.pressed]}
+      style={[styles.account, { paddingHorizontal: rowPadding }]}
     >
-      <View style={styles.names}>
-        <Text numberOfLines={1} style={[type.body, { color: disabled ? colors.ink3 : colors.ink }]}>
-          {folder}
-        </Text>
-        <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
-          {summary || "Not synced"}
-        </Text>
-      </View>
-      <View style={styles.mark}>{selected ? <CheckIcon color={colors.accent} size={18} /> : null}</View>
+      {({ pressed }) => (
+        <>
+          <View style={styles.names}>
+            <Text numberOfLines={1} style={[type.body, { color: disabled ? colors.ink3 : colors.ink }]}>
+              {folder}
+            </Text>
+            <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
+              {summary || "Not synced"}
+            </Text>
+          </View>
+          <CheckboxMark checked={selected} pressed={pressed} disabled={disabled} />
+        </>
+      )}
     </Pressable>
   );
 }
@@ -143,7 +147,5 @@ const styles = StyleSheet.create({
   headline: { minHeight: type.body.lineHeight * 2 },
   detail: { minHeight: type.small.lineHeight * 2 },
   account: { flexDirection: "row", alignItems: "center", gap: space.medium, minHeight: TOUCH, paddingVertical: 8 },
-  pressed: { opacity: 0.5 },
   names: { flex: 1 },
-  mark: { width: 18 },
 });

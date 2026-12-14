@@ -11,6 +11,7 @@ import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../cor
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
+import { AccountList } from "../../../gallery/account-list";
 import { liftOff } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
@@ -19,14 +20,15 @@ import { Thumb, thumbOf } from "../../../gallery/thumb";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { TextButton } from "../../../ui/controls";
+import { Segmented } from "../../../ui/group";
 import { interruptLandings, useAway, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
-import { MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
+import { GridIcon, ListIcon, MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
 import { PressScale } from "../../../ui/motion";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
-import { type, useColors, useShape } from "../../../ui/theme";
+import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 const cardKey = (card: AlbumCard) => card.folder;
@@ -37,9 +39,15 @@ const LIST_INSET = 9;
 const NONE_MOVING: ReadonlySet<string> = new Set();
 // An album that moves to the front must not take the scroll position with it.
 const STAY_PUT = { disabled: true };
+/** The PC's "View as" switch. */
+const VIEWS = [
+  { value: "grid" as const, label: "Grid", icon: (color: string) => <GridIcon color={color} size={20} /> },
+  { value: "list" as const, label: "List", icon: (color: string) => <ListIcon color={color} size={20} /> },
+];
 
 export default function LibraryScreen() {
-  const { listing, prefs, problem, refreshing, refresh, session, sync } = useLibrary();
+  const { listing, prefs, problem, refreshing, refresh, session, sync, setView } = useLibrary();
+  const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
   const shape = useShape();
@@ -53,7 +61,9 @@ export default function LibraryScreen() {
   const pullToRefresh = usePullRefresh(refresh);
 
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
-  const ranked = useMemo(() => sortCards(cards, prefs.sort, prefs.openedAt), [cards, prefs]);
+  // Covers don't order by file count.
+  const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
+  const ranked = useMemo(() => sortCards(cards, sort, prefs.openedAt), [cards, sort, prefs.openedAt]);
   // Opening an album moves its card to the front; that waits until the album has faded in over the cards.
   const focused = useIsFocused();
   const [sorted, setSorted] = useState(ranked);
@@ -70,7 +80,7 @@ export default function LibraryScreen() {
     ? `${formatCount(cards.length)} ${cards.length === 1 ? "account" : "accounts"}, ${formatCount(files)} ${files === 1 ? "file" : "files"}`
     : null;
   const openSettings = () => router.push("/settings");
-  const checkAll = () =>
+  const updateAll = () =>
     void pc.perform(
       "update",
       (session) => act(session, { action: "accounts.update" }),
@@ -126,7 +136,7 @@ export default function LibraryScreen() {
   const flip = useCardFlip(
     sorted,
     () => ({ ...geometry.current, width: cardWidth, inset: LIST_INSET, columns: 2 }),
-    focused,
+    focused && !list,
   );
   const moving = flip.reflow?.moving ?? NONE_MOVING;
   const scrolled = useCallback(
@@ -139,10 +149,25 @@ export default function LibraryScreen() {
   const copies = useRef(new Map<string, ViewInstance>());
   const drawMoving = useCallback((card: AlbumCard) => <Card card={card} covers={copies.current} onPress={() => {}} />, []);
 
+  const title = (
+    <View style={[styles.titleBlock, list && styles.listTitle, { paddingTop: top }]} onLayout={(event) => (geometry.current.header = event.nativeEvent.layout.height)}>
+      <LargeTitle title="Library" subtitle={summary} inset={false} />
+    </View>
+  );
+  const nothing =
+    !listing && refreshing ? (
+      <View style={styles.empty}>
+        <ActivityIndicator color={colors.accent} />
+        <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
+      </View>
+    ) : listing && !problem ? (
+      <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
+    ) : null;
+
   return (
     <Screen
       header={
-        <Header>
+        <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
           <TextButton accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={openSettings} />
           <TextButton accessibilityLabel="Offline on this phone" icon={<OfflineIcon color={colors.accent} />} onPress={() => setOffline(true)} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
@@ -151,45 +176,37 @@ export default function LibraryScreen() {
       floating={<ProblemNotice message={pc.message} />}
     >
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
-        <CardsMoving value={moving}>
-          <FlashList
-            data={sorted}
-            numColumns={2}
-            keyExtractor={cardKey}
-            renderItem={renderCard}
-            extraData={moving}
-            maintainVisibleContentPosition={STAY_PUT}
-            onTouchStart={interruptLandings}
-            onScrollBeginDrag={interruptLandings}
-            onScroll={scrolled}
-            scrollEventThrottle={16}
-            contentContainerStyle={{ paddingHorizontal: LIST_INSET, paddingBottom: tabSpace + NOTICE_SPACE }}
-            refreshControl={pullToRefresh}
-            ListHeaderComponent={
-              <View style={[styles.titleBlock, { paddingTop: top }]} onLayout={(event) => (geometry.current.header = event.nativeEvent.layout.height)}>
-                <LargeTitle title="Library" subtitle={summary} inset={false} />
-              </View>
-            }
-            ListEmptyComponent={
-              !listing && refreshing ? (
-                <View style={styles.empty}>
-                  <ActivityIndicator color={colors.accent} />
-                  <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
-                </View>
-              ) : listing && !problem ? (
-                <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>Nothing downloaded yet.</Text>
-              ) : null
-            }
-          />
-        </CardsMoving>
-        <CardReflow reflow={flip.reflow} width={cardWidth} onDone={flip.done} renderCard={drawMoving} />
+        {list ? (
+          <AccountList cards={ranked} title={title} empty={nothing} pc={pc} onScroll={onScroll} refreshControl={pullToRefresh} />
+        ) : (
+          <>
+            <CardsMoving value={moving}>
+              <FlashList
+                data={sorted}
+                numColumns={2}
+                keyExtractor={cardKey}
+                renderItem={renderCard}
+                extraData={moving}
+                maintainVisibleContentPosition={STAY_PUT}
+                onTouchStart={interruptLandings}
+                onScrollBeginDrag={interruptLandings}
+                onScroll={scrolled}
+                scrollEventThrottle={16}
+                contentContainerStyle={{ paddingHorizontal: LIST_INSET, paddingBottom: tabSpace + NOTICE_SPACE }}
+                refreshControl={pullToRefresh}
+                ListHeaderComponent={title}
+                ListEmptyComponent={nothing}
+              />
+            </CardsMoving>
+            <CardReflow reflow={flip.reflow} width={cardWidth} onDone={flip.done} renderCard={drawMoving} />
+          </>
+        )}
       </View>
-      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onCheckAll={checkAll} onSettings={openSettings} />
+      <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onSettings={openSettings} />
       <OfflineSheet open={offline} onClose={() => setOffline(false)} />
     </Screen>
   );
 }
-
 const Card = memo(function Card({
   card,
   covers,
@@ -249,6 +266,7 @@ const Card = memo(function Card({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
+  listTitle: { paddingHorizontal: space.small },
   numbers: { fontVariant: ["tabular-nums"] },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },

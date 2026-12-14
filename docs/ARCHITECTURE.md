@@ -886,9 +886,41 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      top-level `grabberX` folder — never unrelated documents on the user's Drive.
 - **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live only in
   `GATHER_HOME/drive-auth.json` (never sent to the browser or logged; `getDriveAuthPublic()` exposes only connection
-  status, email, and a truncated client ID preview), the remote file index lives in `GATHER_HOME/drive-index.json`,
-  unfinished resumable sessions in `GATHER_HOME/drive-uploads.json`, and the LRU cache in
-  `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`.
+  status, email, and a truncated client ID preview), encryption keys only in `GATHER_HOME/drive-key.json`, the remote
+  file index in `GATHER_HOME/drive-index.json`, unfinished resumable sessions in `GATHER_HOME/drive-uploads.json`, and
+  the LRU cache in `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`. The cache holds files
+  decrypted: they sit beside an unencrypted library, and decrypting once keeps replays and seeks free.
+- **Client-side encryption** (`src/server/drive/{crypto,keys,sealed}.ts`), on by default (`drive.json`, `encrypt`). The
+  aim is that Google, or anyone who gets into the Drive account, learns neither contents nor names, and can't change a
+  file unnoticed. It does not protect this PC, where the library is plain anyway.
+  - **Format:** `header (64 B) | sealed thumbnail | blocks`. The header is `GBXE`, version, block size, thumbnail
+    length, plaintext size, key id and a random 32-byte salt. Each block is 64 KiB of the file under AES-256-GCM with a
+    key derived from the master key and the salt (HKDF-SHA256) and the block's index as nonce, so a byte range maps by
+    arithmetic to a byte range on Drive. The header is the additional data of every block: a changed size, a moved,
+    missing or borrowed block and a changed byte all fail to open, and nothing unauthenticated is ever served. 16 bytes
+    per block is 0.02 % overhead.
+  - **Latency:** a 2 MB cache chunk is exactly 32 blocks, so a seek is still one ranged request. The salt and sizes come
+    with the folder listing and are kept in `drive-index.json`, so no header is fetched first.
+  - **Thumbnails:** Google can't draw a preview of an encrypted file, so the PC makes a 480 px WebP at upload (the
+    grid's thumbnail, or the ffmpeg poster for a video) and seals it right after the header. A Drive-only tile is one
+    small ranged request. A separate thumbnail file was rejected: twice the uploads and listing, and orphans to manage.
+    A video ffmpeg can't read has no preview.
+  - **Names and metadata:** the Drive name is random (`<hex>.gbx`, `gbx-<hex>` for folders) and the type generic. Path,
+    size, modified time, picture size, duration and account name are a sealed record in `appProperties`. An encrypted
+    account folder is flat, so year and `Image`/`Video` folders don't show either. Still visible to Google: the number
+    of files per folder, their sizes and when they were uploaded.
+  - **Keys:** a random 256-bit key, made on the PC when the user asks and shown as a recovery key (14 groups of 4,
+    Crockford base32 with a checksum). No passphrase: it would be weaker, and would need its salt stored somewhere a
+    second PC could read. Keys are only ever added; entering one from another PC makes it the key for new uploads while
+    the earlier ones keep opening their files. A damaged key file is never rewritten.
+  - **Until there is a key,** nothing is uploaded: never a plain copy instead. Turning **Encrypt uploads** off uploads
+    plain copies as before. Only the PC can change it, create, enter or show a key; no gateway route carries any of it.
+  - **Plain copies already on Drive** keep their folder and are read as before, told apart from encrypted ones by the
+    `gbx` property. They count as backed up, so turning encryption on uploads nothing twice and leaves them as they are.
+  - **Resume:** a saved upload session also keeps the salt and the sealed thumbnail, so a resumed upload sends the same
+    bytes. A new session gets a new salt.
+  - **Without the key** a folder can't even be named: the status says another key is needed, and its files are not
+    listed. A new key would upload the local files again under it (additive, so only space is lost).
 - **Failures:** an upload over 4 MB saves its session URI and, after an interruption or a restart, asks Google how
   far it got and continues there (same size, modified time and Drive folder; Google keeps a session for a week). A
   file Drive refuses is skipped, reported (`2 files couldn't be uploaded`) and tried last next pass; five failures in
@@ -914,8 +946,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      link are never sent, and signing in and out happen only on the PC, because Google redirects the sign-in to
      `127.0.0.1` there.
 - **Testability:** `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL` allow automated
-  integration tests (`src/server/drive/drive.test.ts`) to run the full PKCE loopback flow, resumable uploads, catalog
-  discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local fake Drive HTTP server.
+  integration tests (`src/server/drive/drive.test.ts`, `encrypted.test.ts`) to run the full PKCE loopback flow,
+  resumable uploads, catalog discovery, WebP thumbnail caching, and multi-chunk 206 video Range seeking against a local
+  fake Drive HTTP server (`src/test/fake-drive.ts`). `crypto.test.ts` covers the file format on its own.
 - **Revisit if:** grabberX ever publishes a verified Google OAuth app so users no longer need to create their own
   Desktop client ID, or if multi-PC conflict resolution is needed.
 

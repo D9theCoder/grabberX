@@ -351,6 +351,30 @@ export async function fetchPaused(session: Session, folder: string, fetchImpl: F
   return typeof body?.paused === "boolean" ? body.paused : null;
 }
 
+export interface AccountState {
+  folder: string;
+  upToDate: boolean;
+  lastRunFailed: boolean;
+  lastRunAt?: string;
+  paused: boolean;
+}
+
+const accountStatesSchema = z.array(
+  z.object({
+    folder: z.string(),
+    upToDate: z.boolean(),
+    lastRunFailed: z.boolean(),
+    lastRunAt: z.string().optional(),
+    paused: z.boolean(),
+  }),
+);
+
+/** What each account's updates came to. Null from a PC too old to answer for all of them at once. */
+export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fetch): Promise<AccountState[] | null> {
+  const parsed = accountStatesSchema.safeParse((await readRecords(session, "/m/api/account", fetchImpl)).body?.accounts);
+  return parsed.success ? parsed.data : null;
+}
+
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 
 const source = (session: Session, path: string, tag: string): MediaSource => ({

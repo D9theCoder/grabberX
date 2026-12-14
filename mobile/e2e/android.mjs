@@ -171,6 +171,7 @@ async function pcRoutes() {
 
   await openApp();
   await device.tapOn("Settings");
+  await device.tapOn("Downloads");
   await device.waitFor("Runs at the same time", 30_000);
   await device.waitFor("Default media");
   await shot("05-pc-settings");
@@ -209,6 +210,7 @@ async function slider(label) {
 async function liquidGlass() {
   const pid = await device.pid();
   await device.tapOn("Settings").catch(() => {});
+  await device.tapOn("General");
   const choice = await device.scrollTo("Liquid Glass");
   await device.tap(choice.x, choice.y);
   await sleep(1500);
@@ -242,6 +244,7 @@ async function liquidGlass() {
   await press("Tint: Pink");
   redrawn(standard, await preview("07-glass-frosted-pink"), "frosted and pink as standard");
 
+  await press("Fine-tune");
   const changed = [];
   for (const label of SLIDERS) {
     const before = await slider(label);
@@ -261,11 +264,12 @@ async function liquidGlass() {
   redrawn(bends[0], bends[1], "with Bezel as with Rim");
   redrawn(bends[1], bends[2], "with Radial as with Bezel");
   await choose("Rim");
+  await press("Selected tab color: Purple", { up: true });
+  await press("Touch and motion");
   for (const label of ["Light follows touch", "Buttons stretch when pressed"]) {
     await press(label);
     await press(label);
   }
-  await press("Selected tab color: Purple");
   await press("Reset the glass");
   await device.scrollTo("Transparency", { up: true });
   assert((await slider("Transparency")).value === "Standard", "Reset didn't bring back the standard glass.");
@@ -699,6 +703,9 @@ async function sidewaysTouches() {
   await device.tapOn("Settings");
   await waitForBack();
   await sleep(1500);
+  const fine = await device.scrollTo("Fine-tune");
+  await device.tap(fine.x, fine.y);
+  await sleep(700);
   const before = await slider("Blur");
   const begin = Math.round(before.track.left + 16 * device.density);
   await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
@@ -924,12 +931,13 @@ async function frameTiming() {
     await sleep(1200);
     await device.pinch(x, height * 0.7, 300, 900, { vertical: true });
     await drawn("22-spread-at-the-end");
-    // The menu moves the grid the way a pinch does.
-    await device.tapOn("Filter and sort");
+    // The toolbar, at the top of the album, moves the grid the way a pinch does.
+    for (let i = 0; i < 8; i++) await device.swipe(x, height * 0.2, x, height * 0.8, 80);
+    await sleep(1200);
     await device.tapOn("5 across");
-    await drawn("23-chosen-from-the-menu");
+    await drawn("23-chosen-from-the-toolbar");
     const chosen = await across();
-    assert(chosen === 5, `Choosing 5 across in the menu left ${chosen}.`);
+    assert(chosen === 5, `Choosing 5 across in the toolbar left ${chosen}.`);
     columns = `; grid ${was} → ${more} → ${fewer} → ${upright} (vertical) columns, never blank or showing the wrong picture`;
   }
 

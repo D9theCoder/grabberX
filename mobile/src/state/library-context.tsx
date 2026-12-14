@@ -65,6 +65,7 @@ interface Library {
   unpair: () => Promise<void>;
   refresh: () => Promise<void>;
   setSort: (sort: LibrarySort) => void;
+  setView: (view: Prefs["view"]) => void;
   markOpened: (folder: string) => void;
   setColumns: (columns: Columns) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
@@ -345,6 +346,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
+  const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
     (folder: string) => changePrefs((current) => ({ ...current, openedAt: { ...current.openedAt, [folder]: Date.now() } })),
     [changePrefs],
@@ -454,6 +456,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       unpair,
       refresh,
       setSort,
+      setView,
       markOpened,
       setColumns,
       setHistoryFilter,
@@ -481,6 +484,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       unpair,
       refresh,
       setSort,
+      setView,
       markOpened,
       setColumns,
       setHistoryFilter,

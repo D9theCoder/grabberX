@@ -12,16 +12,27 @@ import { Text } from "./text";
 /** The row at the top of every screen: a way back on the left, buttons on the right. */
 export function Header({
   back,
+  title,
+  start,
   middle,
   children,
 }: {
   back?: { label: string; onPress: () => void };
+  /** The screen's name, centred, for a screen with no large title of its own. */
+  title?: string;
+  /** Stands where the way back would, on a screen that has none. */
+  start?: ReactNode;
   /** Shown between the two in Liquid Glass. It takes no touches. */
   middle?: ReactNode;
   children?: ReactNode;
 }) {
   const colors = useColors();
   const { glass } = useLook();
+  const name = title ? (
+    <Text accessibilityRole="header" numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
+      {title}
+    </Text>
+  ) : null;
   if (glass) {
     return (
       <GlassRow>
@@ -31,21 +42,27 @@ export function Header({
               <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} />} onPress={back.onPress} />
             </Capsule>
           ) : (
-            <View />
+            (start ?? <View />)
           )}
-          {middle ? (
+          {middle || name ? (
             <View style={styles.middle} pointerEvents="none">
-              {middle}
+              {middle ?? name}
             </View>
           ) : null}
-          <ToolbarButtons>{children}</ToolbarButtons>
+          {/* With nothing on the right, the name still needs the back button's width there to stay in the middle. */}
+          {name && !children ? <View style={styles.balance} /> : <ToolbarButtons>{children}</ToolbarButtons>}
         </View>
       </GlassRow>
     );
   }
   return (
     <View style={styles.header}>
-      {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} /> : <View />}
+      {name ? (
+        <View style={styles.centred} pointerEvents="none">
+          {name}
+        </View>
+      ) : null}
+      {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} /> : <View style={styles.start}>{start}</View>}
       <View style={styles.end}>{children}</View>
     </View>
   );
@@ -108,7 +125,7 @@ function Capsule({ children }: { children: ReactNode }) {
 /** Each button has glass of its own, as the controls of a PC toolbar do. Words come first, then icons. */
 function ToolbarButtons({ children }: { children: ReactNode }) {
   const colors = useColors();
-  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; icon?: ReactElement<{ color: string }> }>[];
+  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; off?: boolean; disabled?: boolean; icon?: ReactElement<{ color: string }> }>[];
   const words = buttons.filter((button) => button.props.label);
   const icons = buttons.filter((button) => !button.props.label);
   return (
@@ -117,7 +134,7 @@ function ToolbarButtons({ children }: { children: ReactNode }) {
         <Capsule key={button.key}>{button}</Capsule>
       ))}
       {icons.map((button) => (
-        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: colors.ink }) }) : button}</Capsule>
+        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: button.props.off || button.props.disabled ? colors.ink3 : colors.ink }) }) : button}</Capsule>
       ))}
     </View>
   );
@@ -142,7 +159,12 @@ export function LargeTitle({ title, subtitle, inset = true }: { title: string; s
 const styles = StyleSheet.create({
   header: { height: bars.header, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.tight },
   floating: { height: bars.header, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.medium, gap: space.small },
+  // Lines up with the large title under it; a way back has room inside its own button.
+  start: { paddingLeft: space.medium },
   end: { flexDirection: "row" },
+  centred: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
+  name: { fontWeight: "600" },
+  balance: { width: TOUCH },
   middle: { flex: 1, alignItems: "center" },
   buttons: { flexDirection: "row", gap: space.small },
   capsule: { flexDirection: "row", minHeight: TOUCH, minWidth: TOUCH },

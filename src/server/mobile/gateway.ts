@@ -210,7 +210,7 @@ export interface GatewayHooks {
   onRun?(req: IncomingMessage, res: ServerResponse): void;
   /** `GET /m/api/settings`: the settings a phone may see. */
   onSettings?(req: IncomingMessage, res: ServerResponse): void;
-  /** `GET /m/api/account?account=`: what the PC knows about one account that its files don't say. */
+  /** `GET /m/api/account?account=`: what the PC knows about one account that its files don't say; all of them without one. */
   onAccount?(req: IncomingMessage, res: ServerResponse): void;
   /** Read-only: what the desktop Run form says about an account (new, already in the library, reserved). */
   onDownloadHint?(req: IncomingMessage, res: ServerResponse): void;

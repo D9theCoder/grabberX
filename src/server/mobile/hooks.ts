@@ -47,6 +47,7 @@ import { compareRunIds } from "@/lib/run-order";
 import { settingsRows } from "@/lib/run-settings";
 import { createDefaultSpec, DEFAULT_ADVANCED } from "@/lib/spec";
 import type { Run } from "@/lib/spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { parseXPostUrl } from "@/lib/x-url";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
@@ -57,7 +58,7 @@ import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/in
 import { getOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { getRunLive, listRunsLive } from "@/server/history";
-import { getAccountHint } from "@/server/library";
+import { getAccountHint, listAccounts } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
@@ -480,7 +481,28 @@ const onSettings = read("The PC's settings couldn't be read.", async () => {
   };
 });
 
+/** What the PC's List view says about each account, which the files themselves don't. */
+async function accountStates() {
+  const [accounts, runs, { pausedAccounts }] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER), getSettings()]);
+  await runQueue.whenReady();
+  const active = runQueue.list();
+  const history = groupRunsByFolder(runs);
+  const paused = new Set(pausedAccounts.map((name) => name.toLowerCase()));
+  return accounts.map((account) => {
+    const { folder, upToDate, lastRunFailed, lastRunAt } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active);
+    return {
+      folder,
+      upToDate: upToDate === true,
+      lastRunFailed: lastRunFailed === true,
+      ...(lastRunAt ? { lastRunAt } : {}),
+      paused: paused.has(folder.toLowerCase()),
+    };
+  });
+}
+
 const onAccount = read("That account couldn't be read.", async (url) => {
+  // Without a name: every account, for the phone's list.
+  if (!url.searchParams.has("account")) return { body: { ok: true, accounts: await accountStates() } };
   const account = url.searchParams.get("account");
   if (!isGalleryAccount(account)) return { status: 400, body: { ok: false, error: "That account doesn't exist." } };
   const { mediaRoot, pausedAccounts } = await getSettings();

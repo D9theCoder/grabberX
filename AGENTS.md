@@ -97,7 +97,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
   journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
-  Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`.
+  Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`
+  (fake server in `src/test/fake-drive.ts`).
+- **Drive encryption** (ADR-21, `src/server/drive/{crypto,keys,sealed}.ts`): uploads are encrypted by default and wait
+  until there is a key; never fall back to a plain copy. Keys live only in `GATHER_HOME/drive-key.json`, are only ever
+  added, and a damaged file is never rewritten; no phone route may carry one. The file format and the `appProperties`
+  names are what existing copies on Drive are made of: change them only with a new format version that still reads the
+  old one. Plain copies already on Drive must keep reading. Drive must learn no name or path of an encrypted file.
 
 ## Smooth motion (frame interpolation)
 
@@ -178,7 +184,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
   (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
-  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`).
+  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`;
+  without `account` it lists every account's state, for the phone's List view).
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it

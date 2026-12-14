@@ -7,6 +7,7 @@ import type { DriveStatus } from "@/lib/drive";
 import { settingsTabOf } from "@/lib/settings-tabs";
 import { inDesktopShell } from "@/server/desktop-shell";
 import { getDriveEngine } from "@/server/drive/engine";
+import { getDriveKeyStatus } from "@/server/drive/keys";
 import { getDriveSettings } from "@/server/drive/settings";
 import { appVersion } from "@/server/env";
 import { installedVersion } from "@/server/gallery-dl";
@@ -28,6 +29,7 @@ function disabledDriveStatus(cacheLimitMB: number): DriveStatus {
     enabled: false,
     state: "disabled",
     auth: { connected: false, expired: false, hasClientId: false, hasClientSecret: false, signingIn: false },
+    encryption: { on: true, keyId: null, saved: false, error: null, lockedFolders: 0 },
     working: null,
     accounts: [],
     cacheBytes: 0,
@@ -66,6 +68,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           return null;
         })
     : Promise.resolve(disabledDriveStatus(drive.cacheLimitMB));
+  const driveKey = drive.enabled ? await getDriveKeyStatus() : { keyId: null, saved: false, error: null };
   // Streamed rather than asked for by an action: Next runs actions one at a time, and a save would wait behind it.
   const galleryDlVersion = installedVersion(settings.galleryDlPath).catch(() => null);
   const accountNames = accounts.filter((account) => !account.remote).map((account) => account.folder);
@@ -98,6 +101,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         driveSlot={
           <DriveSettingsForm
             initial={drive}
+            initialKey={driveKey}
             statusPromise={driveStatus}
             availableAccounts={accountNames}
           />

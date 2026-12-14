@@ -4,6 +4,7 @@ import { DriveAuthError } from "@/server/drive/auth";
 import { getDriveThumbnail, streamDriveFileRange } from "@/server/drive/cache";
 import { findDriveFile } from "@/server/drive/catalog";
 import { DriveApiError } from "@/server/drive/client";
+import { DriveIntegrityError, DriveKeyError } from "@/server/drive/crypto";
 import { isDriveEnabled } from "@/server/drive/settings";
 import {
   etagOf,
@@ -46,6 +47,8 @@ function fail(error: string, status: number): MediaAnswer {
 }
 
 function driveError(error: unknown): MediaAnswer {
+  if (error instanceof DriveKeyError) return fail(error.message, 403);
+  if (error instanceof DriveIntegrityError) return fail(error.message, 502);
   if (error instanceof DriveAuthError) {
     return fail(error.message, error.kind === "offline" ? 503 : 401);
   }

@@ -4,7 +4,7 @@ import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core
 import type { GlassSettings } from "../core/glass-settings";
 import { TextButton } from "./controls";
 import { Backdrop, Glass, GlassRow } from "./glass";
-import { Group, Row, Segmented, StackedRow, SwitchRow } from "./group";
+import { Disclosure, Group, Row, Segmented, StackedRow, SwitchRow } from "./group";
 import { SaveIcon, SearchIcon, StarIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
 import { Slider } from "./slider";
@@ -67,15 +67,6 @@ export const GlassOptions = memo(function GlassOptions() {
       <StackedRow label="Tint">
         <Swatches label="Tint" value={settings.tint} none={{ label: "None", color: null }} choices={COLORS} onChange={(tint) => set({ tint })} />
       </StackedRow>
-      {SLIDERS.map(({ key, label, max }) => (
-        <SliderRow key={key} label={label} max={max} value={settings[key]} text={valueText(key, settings[key])} onChange={(value) => set({ [key]: value })} />
-      ))}
-      <Row label="Bend shape">
-        <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
-      </Row>
-      {SWITCHES.map(({ key, label }) => (
-        <SwitchRow key={key} label={label} value={settings[key]} onChange={(on) => set({ [key]: on })} />
-      ))}
       <StackedRow label="Selected tab color">
         <Swatches
           label="Selected tab color"
@@ -86,6 +77,19 @@ export const GlassOptions = memo(function GlassOptions() {
           onChange={(tabColor) => set({ tabColor })}
         />
       </StackedRow>
+      <Disclosure label="Fine-tune">
+        {SLIDERS.map(({ key, label, max }) => (
+          <SliderRow key={key} label={label} max={max} value={settings[key]} text={valueText(key, settings[key])} onChange={(value) => set({ [key]: value })} />
+        ))}
+        <Row label="Bend shape">
+          <Segmented label="Bend shape" value={settings.bendStyle} options={GLASS_BENDS} onChange={(bendStyle) => set({ bendStyle })} />
+        </Row>
+      </Disclosure>
+      <Disclosure label="Touch and motion">
+        {SWITCHES.map(({ key, label }) => (
+          <SwitchRow key={key} label={label} value={settings[key]} onChange={(on) => set({ [key]: on })} />
+        ))}
+      </Disclosure>
       <Row label="Standard glass">
         <TextButton label="Reset" accessibilityLabel="Reset the glass" disabled={!changed} onPress={() => setGlassSettings(STANDARD_GLASS)} />
       </Row>

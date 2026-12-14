@@ -56,12 +56,15 @@ export function TextButton({
   onPress,
   icon,
   disabled,
+  off,
   accessibilityLabel,
   style,
   menu,
 }: {
   /** It opens a menu. */
   menu?: boolean;
+  /** Looks unavailable but still answers, to say why. An icon is coloured by whoever draws it. */
+  off?: boolean;
   label?: string;
   onPress: () => void;
   icon?: ReactNode;
@@ -91,7 +94,7 @@ export function TextButton({
       style={[styles.textButton, style]}
     >
       {icon}
-      {label ? <Text style={[type.body, { color: disabled ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
+      {label ? <Text style={[type.body, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
     </Item>
   );
   return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;

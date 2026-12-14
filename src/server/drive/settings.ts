@@ -61,6 +61,7 @@ function mergeSettings(base: DriveSettings, patch: Partial<DriveSettings>): Driv
     cacheLimitMB: patch.cacheLimitMB ?? base.cacheLimitMB,
     rootFolderName: patch.rootFolderName ?? base.rootFolderName,
     rootFolderId: patch.rootFolderId !== undefined ? patch.rootFolderId : base.rootFolderId,
+    encrypt: patch.encrypt ?? base.encrypt,
   };
 }
 
@@ -96,7 +97,10 @@ export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<Driv
     throw new Error(parsed.error.issues[0]?.message ?? "Those Drive settings aren't valid.");
   }
   const current = await getDriveSettings();
-  const next = mergeSettings(current, parsed.data);
+  return write(mergeSettings(current, parsed.data));
+}
+
+async function write(next: DriveSettings): Promise<DriveSettings> {
   await mkdir(gatherHome(), { recursive: true });
   await writeAtomic(driveFile(), `${JSON.stringify(next, null, 2)}\n`);
   cache().settings = next;
@@ -106,10 +110,11 @@ export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<Driv
 export async function saveDriveRootFolderId(rootFolderId: string | null): Promise<void> {
   const current = await getDriveSettings();
   if (current.rootFolderId === rootFolderId) return;
-  const next: DriveSettings = { ...current, rootFolderId };
-  await mkdir(gatherHome(), { recursive: true });
-  await writeAtomic(driveFile(), `${JSON.stringify(next, null, 2)}\n`);
-  cache().settings = next;
+  await write({ ...current, rootFolderId });
+}
+
+export async function saveDriveEncryption(encrypt: boolean): Promise<DriveSettings> {
+  return write({ ...(await getDriveSettings()), encrypt });
 }
 
 /** Updates the selected Drive sync accounts list when a synced local folder is renamed. Returns true if it was selected. */
