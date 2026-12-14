@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -67,6 +67,25 @@ describe("readArchiveTip", { timeout: 30_000 }, () => {
 
     expect(await readArchiveTip(root, "bunkr_acct")).toBeUndefined();
     expect(await readArchiveTip(root, "empty_acct")).toBeUndefined();
+  });
+
+  it("reads the archive again once gallery-dl has written to it", async () => {
+    const file = await makeArchive("growing", ["twitter100_0_1"]);
+    expect((await readArchiveTip(root, "growing"))?.tweetId).toBe("100");
+    // Unchanged: the remembered tip is still right.
+    expect((await readArchiveTip(root, "growing"))?.tweetId).toBe("100");
+
+    const db = new DatabaseSync(file);
+    try {
+      db.prepare("INSERT INTO archive (entry) VALUES (?)").run("twitter200_0_1");
+    } finally {
+      db.close();
+    }
+    // Same-millisecond writes are possible on a fast disk, so make the change visible the way a later write would.
+    const later = new Date(Date.now() + 5_000);
+    await utimes(file, later, later);
+
+    expect((await readArchiveTip(root, "growing"))?.tweetId).toBe("200");
   });
 
   it("returns undefined gracefully when the archive is missing, corrupt, or invalid", async () => {
