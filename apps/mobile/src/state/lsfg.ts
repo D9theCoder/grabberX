@@ -62,7 +62,10 @@ async function fetchShaders(session: Session, mine: number): Promise<void> {
     // Named as whole only once it is, so half a download is never read.
     const part = new File(directory, `${answer.id}.part`);
     await File.downloadFileAsync(uri, part, { headers, idempotent: true });
-    if (mine !== generation) return;
+    if (mine !== generation) {
+      if (part.exists) part.delete();
+      return;
+    }
     await part.move(file);
   }
   for (const entry of directory.list()) {
@@ -82,18 +85,21 @@ export function syncLsfg(session: Session): Promise<void> {
       if (mine === generation && !read().path) change({ error: error instanceof Error ? error.message : "The shaders couldn't be fetched." });
     })
     .finally(() => {
-      running = null;
-      change({ fetching: false });
+      if (mine === generation) {
+        running = null;
+        change({ fetching: false });
+      }
     });
   return running;
 }
 
 export function forgetLsfg(): void {
   generation += 1;
+  running = null;
   try {
     if (folder().exists) folder().delete();
   } catch (error) {
     console.warn("Couldn't delete the LSFG shaders.", error);
   }
-  change({ path: null, error: null });
+  change({ path: null, fetching: false, error: null });
 }
