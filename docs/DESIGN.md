@@ -656,8 +656,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and clearing in
   the menu. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
   **Delete from History**.
-- **Settings.** Tabs across the top, as the PC's, each keeping its own place; the current one is remembered while the
-  app runs. **General**: Look, Group a post's files, the PC's sign-in cookies, and in Liquid Glass the **Glass** group
+- **Settings.** Tabs in a bar at the bottom, where the thumb is, in place of the app's tab bar (Liquid Glass: a floating
+  capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is
+  remembered while the app runs. **General**: Look, Group a post's files, the PC's sign-in cookies, and in Liquid Glass the **Glass** group
   (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
   at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone. **Phone**: what this
   phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
@@ -684,7 +685,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Smooth motion.** The viewer's menu has **Smooth motion** and **Method** under Video (picking a method turns smooth
   motion on). Settings → **Motion** has the PC's open-svpflow choices (including
   **Match playback speed**, capped at 240 fps in video time, nothing cached), each option group folded under **All
-  settings**. The phone keeps its own settings and has no NVIDIA Optical Flow.
+  settings**. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
+  bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.
+  The phone keeps its own settings and has no NVIDIA Optical Flow.
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

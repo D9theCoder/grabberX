@@ -29,7 +29,7 @@ import { CloudIcon, DownloadCircleIcon, OfflineIcon, PhoneIcon, SettingsIcon, Sm
 import { useLook } from "../../../ui/look";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
-import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
+import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
@@ -55,18 +55,15 @@ const DRIVE_POLL_MS = 5000;
 const remembered = new WeakMap<Session, PcSettings>();
 let lastTab: TabId = "general";
 
-/** One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. */
+/**
+ * One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. The
+ * sections' bar takes the tab bar's place at the bottom, so the list keeps the same room for it.
+ */
 function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
   const tabSpace = useTabSpace();
-  const onScroll = useTabScroll();
   return (
     <View style={[styles.fill, !shown && styles.hidden]}>
-      <ScrollView
-        contentContainerStyle={[styles.page, { paddingBottom: tabSpace + NOTICE_SPACE }]}
-        keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-      >
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: tabSpace + NOTICE_SPACE }]} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </View>
@@ -89,6 +86,8 @@ export default function SettingsScreen() {
   const waiting = useRef(0);
   // The long parts are built once the slide into the screen is over.
   const settled = useSettled();
+  // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
+  useHideTabs(true);
 
   if (session && pc.data) remembered.set(session, pc.data);
   const shown = pending ?? pc.data ?? (session ? remembered.get(session) : undefined);
@@ -405,10 +404,14 @@ export default function SettingsScreen() {
     <Screen
       keyboard
       header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
-      floating={<ProblemNotice />}
+      floating={
+        <>
+          <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
+          <ProblemNotice />
+        </>
+      }
     >
       <View style={[styles.fill, { paddingTop: top }]}>
-        <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
         {TABS.map(({ id }) =>
           visited.has(id) ? (
             <Panel key={id} shown={id === tab}>
