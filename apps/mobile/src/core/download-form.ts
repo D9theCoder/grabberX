@@ -1,8 +1,9 @@
 /** The Download form's rules, the same as the web phone form's, kept apart from how it looks. */
 import { parallelBlock } from "@grabberx/shared/lib/command";
-import { formatBytes, formatCount, formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
+import { formatBytes, formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
 import { changedAdvancedKeys, datePresetRange } from "@grabberx/shared/lib/form-helpers";
 import type { DatePreset } from "@grabberx/shared/lib/form-helpers";
+import { counted } from "./look";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
@@ -224,7 +225,7 @@ export function hintLine(hint: AccountHint | null, accountError: string | undefi
   switch (hint?.kind) {
     case "exists":
       return {
-        text: `✓ On disk · ${formatCount(hint.files)} ${hint.files === 1 ? "file" : "files"} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
+        text: `✓ On disk · ${counted(hint.files, "file")} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
         tone: "quiet",
       };
     case "new":

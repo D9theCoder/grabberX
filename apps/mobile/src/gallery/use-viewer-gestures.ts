@@ -160,7 +160,7 @@ export function useViewerGestures({
     onDeactivate: (event) => {
       if (mode.value === "page") {
         const from = active.value;
-        const to = pageAfterSwipe(from, count, pager.value, event.velocityX, width);
+        const to = event.canceled ? from : pageAfterSwipe(from, count, pager.value, event.velocityX, width);
         pager.value = withSpring(to, { ...SETTLE, velocity: -event.velocityX / stride });
         if (to !== from) {
           active.value = to;
@@ -254,16 +254,10 @@ export function useViewerGestures({
     x.value = 0;
     y.value = 0;
   };
-  const restore = () => {
-    dragX.value = withSpring(0, SPRING.release);
-    dragY.value = withSpring(0, SPRING.release);
-    pulled.value = withSpring(0, SPRING.release);
-  };
-
   const unzoom = () => {
     if (scale.value === 1 && x.value === 0 && y.value === 0) return;
     zoomTo({ x: 0, y: 0, scale: 1 }, SPRING.zoom);
   };
 
-  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore, unzoom };
+  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore: settleBack, unzoom };
 }

@@ -5,8 +5,8 @@ import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { formatCount } from "@grabberx/shared/lib/format";
 import { tileSize } from "../../../core/grid-geometry";
+import { counted } from "../../../core/look";
 import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
@@ -76,9 +76,7 @@ export default function LibraryScreen() {
     return () => clearTimeout(timer);
   }, [ranked, focused]);
   const files = listing?.files.length ?? 0;
-  const summary = listing
-    ? `${formatCount(cards.length)} ${cards.length === 1 ? "account" : "accounts"}, ${formatCount(files)} ${files === 1 ? "file" : "files"}`
-    : null;
+  const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   const openSettings = () => router.push("/settings");
   const updateAll = () =>
     void pc.perform(
@@ -226,7 +224,7 @@ const Card = memo(function Card({
   const away = useAway(card.cover?.id ?? "");
   const moving = use(CardsMoving).has(card.folder);
   const pressed = useSharedValue(0);
-  const count = `${formatCount(card.files)} ${card.files === 1 ? "file" : "files"}`;
+  const count = counted(card.files, "file");
   const cover = useCallback(
     (view: ViewInstance | null) => {
       if (!view) return;

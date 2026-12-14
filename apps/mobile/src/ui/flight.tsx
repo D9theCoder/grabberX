@@ -37,13 +37,40 @@ export function FlightLayer() {
   );
 }
 
+/** The copy's opacity, which `end` fades to nothing before taking it away. */
+function useFadeOut(flight: Flying) {
+  const opacity = useSharedValue(1);
+  useEffect(() => {
+    if (!flight.ending) return;
+    opacity.value = withTiming(0, FAST, () => {
+      "worklet";
+      scheduleOnRN(removeFlight, flight.id);
+    });
+  }, [flight.ending]);
+  return opacity;
+}
+
+function Picture({ flight }: { flight: Flying }) {
+  return (
+    <Image
+      source={flight.source}
+      placeholder={flight.placeholder}
+      placeholderContentFit="cover"
+      contentFit="cover"
+      cachePolicy="memory-disk"
+      transition={0}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
+
 /**
  * Carries a copy of a picture from one place on screen to another as one object, cropping or unfolding it on the
  * way: the box changes shape and the picture covers it. Nothing is laid out again while it moves.
  */
 function Copy({ flight }: { flight: Flying }) {
   const progress = useSharedValue(0);
-  const opacity = useSharedValue(1);
+  const opacity = useFadeOut(flight);
   const { from, to, radiusFrom = 0, radiusTo = 0 } = flight;
   const layout = flightLayout(from, to);
   const rounded = radiusFrom > 0 || radiusTo > 0;
@@ -54,14 +81,6 @@ function Copy({ flight }: { flight: Flying }) {
       scheduleOnRN(flight.landed);
     });
   }, []);
-
-  useEffect(() => {
-    if (!flight.ending) return;
-    opacity.value = withTiming(0, FAST, () => {
-      "worklet";
-      scheduleOnRN(removeFlight, flight.id);
-    });
-  }, [flight.ending]);
 
   const box = useAnimatedStyle(() => {
     const p = progress.value;
@@ -81,15 +100,7 @@ function Copy({ flight }: { flight: Flying }) {
   return (
     <Animated.View style={[styles.copy, layout.box, box]}>
       <Animated.View style={[styles.picture, layout.picture, picture]}>
-        <Image
-          source={flight.source}
-          placeholder={flight.placeholder}
-          placeholderContentFit="cover"
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={0}
-          style={StyleSheet.absoluteFill}
-        />
+        <Picture flight={flight} />
       </Animated.View>
     </Animated.View>
   );
@@ -102,7 +113,7 @@ function Copy({ flight }: { flight: Flying }) {
 function PinnedCopy({ flight }: { flight: Flying }) {
   const progress = useSharedValue(0);
   const speed = useSharedValue(0);
-  const opacity = useSharedValue(1);
+  const opacity = useFadeOut(flight);
   const { from, radiusFrom = 0 } = flight;
   const { size, to: destination } = flight.pinned!;
   const target = useSharedValue<Rect>(from);
@@ -146,14 +157,6 @@ function PinnedCopy({ flight }: { flight: Flying }) {
     return () => clock.setActive(false);
   }, [destination]);
 
-  useEffect(() => {
-    if (!flight.ending) return;
-    opacity.value = withTiming(0, FAST, () => {
-      "worklet";
-      scheduleOnRN(removeFlight, flight.id);
-    });
-  }, [flight.ending]);
-
   const box = useAnimatedStyle(() => {
     const p = progress.value;
     const frame = pinnedFrame(from, target.value, size, p);
@@ -167,15 +170,7 @@ function PinnedCopy({ flight }: { flight: Flying }) {
   const place = { left: from.left + (from.width - size) / 2, top: from.top + (from.height - size) / 2, width: size, height: size };
   return (
     <Animated.View style={[styles.copy, place, box]}>
-      <Image
-        source={flight.source}
-        placeholder={flight.placeholder}
-        placeholderContentFit="cover"
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        transition={0}
-        style={StyleSheet.absoluteFill}
-      />
+      <Picture flight={flight} />
     </Animated.View>
   );
 }

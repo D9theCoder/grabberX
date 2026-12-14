@@ -121,6 +121,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   /** The phone's own choice, read where the sync engine is started and when Battery Saver changes. */
   const batteryPause = useRef(DEFAULT_PREFS.pauseOnBatterySaver);
   const refreshedAt = useRef(0);
+  /** Unpairing still deleting what was saved, which a new pairing must not start under. */
+  const forgetting = useRef(Promise.resolve());
   /** The newest list still to be written, and the idle callback that will write it. */
   const unsaved = useRef<{ listing: Listing; idle: number | null } | null>(null);
 
@@ -147,7 +149,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [flushListing],
   );
 
-  const forget = useCallback(async (reason: string | null) => {
+  const forget = useCallback((reason: string | null): Promise<void> => {
     // A write still waiting would put the list back after it was deleted.
     const waiting = unsaved.current;
     unsaved.current = null;
@@ -164,18 +166,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setPrefs(DEFAULT_PREFS);
     batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
     setUnpairedReason(reason);
-    // Stopped first, so nothing is written after it has been deleted.
-    await engine?.stop();
-    await Promise.allSettled([
-      forgetEverything(),
-      Image.clearDiskCache(),
-      Image.clearMemoryCache(),
-      forgetPreparedMedia(),
-      (async () => {
-        wipeOfflineFiles();
-        clearExports();
-      })(),
-    ]);
+    forgetting.current = forgetting.current.then(async () => {
+      // Stopped first, so nothing is written after it has been deleted.
+      await engine?.stop();
+      await Promise.allSettled([
+        forgetEverything(),
+        Image.clearDiskCache(),
+        Image.clearMemoryCache(),
+        forgetPreparedMedia(),
+        (async () => {
+          wipeOfflineFiles();
+          clearExports();
+        })(),
+      ]);
+    });
+    return forgetting.current;
   }, []);
 
   const refresh = useCallback((): Promise<void> => {
@@ -322,6 +327,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const pairWith = useCallback(
     async (link: string) => {
       const next = await pair(link);
+      await forgetting.current;
       await saveSession(next);
       sessionRef.current = next;
       setUnpairedReason(null);
@@ -388,9 +394,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!current || !engine) return;
     syncRef.current = null;
     await engine.stop();
+    // Unpaired while it waited: that deletes everything itself, and a new pairing's files are not for wiping.
+    if (sessionRef.current !== current) return;
     wipeOfflineFiles();
     changePrefs((prefs) => ({ ...prefs, syncPaused: true }));
-    if (sessionRef.current === current) startSync(current, true);
+    startSync(current, true);
   }, [changePrefs, startSync]);
 
   const changeListing = useCallback((change: (current: Listing) => Listing) => {

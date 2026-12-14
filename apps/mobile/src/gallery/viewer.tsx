@@ -38,10 +38,9 @@ import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { AutoplayIcon, LoopIcon, SendIcon } from "../ui/menu-icons";
-import { Menu } from "../ui/overlays";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
+import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
-import { Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
@@ -290,10 +289,20 @@ export function Viewer({
   }, [full, isVideo]);
   useEffect(() => {
     if (!fullOn || !bars) return;
-    const timer = setTimeout(() => {
-      if (player?.playing) setBars(false);
-    }, 3000);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (player?.playing) setBars(false);
+      }, 3000);
+    };
+    wait();
+    // A double tap starts a paused video without touching the controls.
+    const started = player?.addListener("playingChange", wait);
+    return () => {
+      clearTimeout(timer);
+      started?.remove();
+    };
   }, [fullOn, bars, touched, player]);
 
   playerRef.current = player;
@@ -334,6 +343,8 @@ export function Viewer({
     setSmooth(next);
     videoPlayers.drain();
   }
+
+  const choose = afterClosing(() => setMenu(false));
 
   function togglePlay() {
     if (player?.playing) player.pause();
@@ -585,6 +596,33 @@ export function Viewer({
       }
     : null;
   const groups = [[download], [star, info], trash ? [trash] : []];
+  const methods = smooth.pc
+    ? ALGORITHM_CHOICES.map((entry) => ({
+        key: entry.id,
+        label: entry.label,
+        hint: entry.hint,
+        checked: smooth.pcMethod === entry.id,
+        run: () => changeSmooth({ on: true, pcMethod: entry.id }),
+      }))
+    : [
+        ...ALGORITHMS.map((entry) => ({
+          key: String(entry.value),
+          label: entry.label,
+          hint: entry.hint,
+          checked: !lsfg && method === entry.value,
+          run: () => changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) }),
+        })),
+        {
+          key: "lsfg",
+          label: LSFG_LABEL,
+          hint: lsfg && !shaders ? "Getting it ready on your PC…" : "Your copy of Lossless Scaling, prepared by your PC.",
+          checked: lsfg,
+          run: () => {
+            changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg" } });
+            void syncLsfg(session).then(() => videoPlayers.drain());
+          },
+        },
+      ];
 
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill} pointerEvents={phase === "closing" ? "none" : "auto"}>
@@ -745,7 +783,7 @@ export function Viewer({
 
       {detailsUsed.current ? (
         <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
-          <Sheet inline onStage scrim={false} open={details}onClose={() => setDetails(false)} onHeight={setSheetHeight}>
+          <Sheet inline onStage scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
             <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
           </Sheet>
         </View>
@@ -757,43 +795,9 @@ export function Viewer({
             <>
               <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
               <SheetHeading>{smooth.pc ? "Algorithm" : "Method"}</SheetHeading>
-              {smooth.pc
-                ? ALGORITHM_CHOICES.map((entry) => (
-                    <SheetRow
-                      key={entry.id}
-                      label={entry.label}
-                      hint={entry.hint}
-                      checked={smooth.pcMethod === entry.id}
-                      onPress={() => {
-                        setMenu(false);
-                        changeSmooth({ on: true, pcMethod: entry.id });
-                      }}
-                    />
-                  ))
-                : ALGORITHMS.map((entry) => (
-                    <SheetRow
-                      key={entry.value}
-                      label={entry.label}
-                      hint={entry.hint}
-                      checked={!lsfg && method === entry.value}
-                      onPress={() => {
-                        setMenu(false);
-                        changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) });
-                      }}
-                    />
-                  ))}
-              {smooth.pc ? null : (
-                <SheetRow
-                  label={LSFG_LABEL}
-                  hint={lsfg && !shaders ? "Getting it ready on your PC…" : "Your copy of Lossless Scaling, prepared by your PC."}
-                  checked={lsfg}
-                  onPress={() => {
-                    setMenu(false);
-                    changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg" } });
-                    if (session) void syncLsfg(session).then(() => videoPlayers.drain());
-                  }}
-                />
-              )}
+              {methods.map(({ key, run, ...row }) => (
+                <SheetRow key={key} {...row} onPress={choose(run)} />
+              ))}
             </>
           ) : (
             <>
@@ -802,52 +806,30 @@ export function Viewer({
                 icon={SendIcon}
                 disabled={actions.busy || Boolean(actions.blocked.transfer)}
                 hint={actions.blocked.transfer}
-                onPress={() => {
-                  setMenu(false);
-                  void actions.share(data);
-                }}
+                onPress={choose(() => void actions.share(data))}
               />
-              {isVideo ? <SheetHeading>Video</SheetHeading> : null}
               {isVideo ? (
-                <SheetRow
-                  label="Loop"
-                  icon={LoopIcon}
-                  checked={loop}
-                  onPress={() => {
-                    setMenu(false);
-                    setLoop((on) => !on);
-                  }}
-                />
-              ) : null}
-              {isVideo && canSmooth ? (
-                <SheetRow
-                  label="Smooth motion"
-                  icon={SmoothIcon}
-                  checked={smooth.on}
-                  onPress={() => {
-                    setMenu(false);
-                    changeSmooth({ on: !smooth.on });
-                  }}
-                />
-              ) : null}
-              {isVideo && canSmooth ? (
-                <SheetRow
-                  label={smooth.pc ? "Algorithm" : "Method"}
-                  hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}
-                  icon={SmoothIcon}
-                  onPress={() => setMenuView("method")}
-                />
-              ) : null}
-              {isVideo ? (
-                <SheetRow
-                  label="Autoplay"
-                  icon={AutoplayIcon}
-                  checked={prefs.videoAutoplay}
-                  onPress={() => {
-                    setMenu(false);
-                    setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
-                  }}
-                />
+                <>
+                  <SheetHeading>Video</SheetHeading>
+                  <SheetRow label="Loop" icon={LoopIcon} checked={loop} onPress={choose(() => setLoop((on) => !on))} />
+                  {canSmooth ? (
+                    <>
+                      <SheetRow label="Smooth motion" icon={SmoothIcon} checked={smooth.on} onPress={choose(() => changeSmooth({ on: !smooth.on }))} />
+                      <SheetRow
+                        label={smooth.pc ? "Algorithm" : "Method"}
+                        hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}
+                        icon={SmoothIcon}
+                        onPress={() => setMenuView("method")}
+                      />
+                    </>
+                  ) : null}
+                  <SheetRow
+                    label="Autoplay"
+                    icon={AutoplayIcon}
+                    checked={prefs.videoAutoplay}
+                    onPress={choose(() => setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay }))}
+                  />
+                </>
               ) : null}
             </>
           )}

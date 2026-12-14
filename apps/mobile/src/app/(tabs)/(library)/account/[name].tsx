@@ -6,16 +6,17 @@ import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
-import { fileIdOf, pruneSections, tileIds, toggleIds, viewerFiles } from "@grabberx/shared/gallery/sections";
+import { tileIds, toggleIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { siteDef } from "@grabberx/shared/lib/sites";
-import { accountView, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
-import type { AccountView, GridRow } from "../../../../core/library";
+import { accountView, fileOfTile, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
+import type { GridRow } from "../../../../core/library";
 import { act, fetchPaused } from "../../../../core/api";
-import { needs } from "../../../../core/runs";
+import { counted } from "../../../../core/look";
+import { whyNot } from "../../../../core/runs";
 import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
@@ -24,17 +25,17 @@ import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
+import { useOpenViewer } from "../../../../gallery/use-open-viewer";
 import { KEEPS_NO_PLACE, useGrid } from "../../../../gallery/use-grid";
 import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
-import { useShare } from "../../../../state/share";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
 import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
-import { ActionBar } from "../../../../ui/bars";
+import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
 import { TextButton } from "../../../../ui/controls";
 import { Segmented } from "../../../../ui/group";
 import type { SegmentOption } from "../../../../ui/group";
@@ -43,10 +44,8 @@ import { MoreIcon, RefreshIcon, SaveIcon, ShareIcon, StarIcon, TrashIcon } from 
 import { useLook } from "../../../../ui/look";
 import { AllFilesIcon, FavoriteIcon, FilmIcon, NewestIcon, OldestIcon, PhotoIcon } from "../../../../ui/menu-icons";
 import { Portal } from "../../../../ui/portal";
-import { NOTICE_SPACE, ProblemNotice } from "../../../../ui/bars";
 import { Screen, usePullRefresh, useTopSpace } from "../../../../ui/screen";
 import { SectionBar } from "../../../../ui/section-bar";
-import { SelectionBar } from "../../../../ui/bars";
 import { useHideTabs, useTabScroll, useTabSpace } from "../../../../ui/tab-space";
 import { Text } from "../../../../ui/text";
 import { space, type, useColors } from "../../../../ui/theme";
@@ -115,9 +114,7 @@ export default function AccountScreen() {
   const [holding, setHolding] = useState<number | null>(null);
   const [barHeight, setBarHeight] = useState(0);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
-  const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number; generation: number } | null>(null);
-  // A tile tapped while the last viewer is still leaving gets a viewer of its own.
-  const visits = useRef(0);
+  const viewer = useOpenViewer();
   const sweep = useRef<Sweep | null>(null);
   const swept = useRef(-1);
 
@@ -225,8 +222,7 @@ export default function AccountScreen() {
       if (tile) setSelected((current) => toggleIds(current, tileIds(tile)));
       return;
     }
-    const file = view.files.findIndex((candidate) => candidate.tile === index);
-    if (file >= 0) setOpen({ view, index: file, visit: ++visits.current, generation: 0 });
+    viewer.show(view, index);
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
   const prepareTile = usePrepareTile(view);
@@ -238,7 +234,7 @@ export default function AccountScreen() {
           {row.title}
         </Text>
         <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-          {formatCount(row.count)} {row.count === 1 ? "file" : "files"}
+          {counted(row.count, "file")}
         </Text>
       </SectionBar>
     ),
@@ -252,8 +248,7 @@ export default function AccountScreen() {
       ) : (
         <TileRow>
           {row.tiles.map(({ tile, index }, column) => {
-            const first = tile.post.items[0]!;
-            const file = view!.source.get(fileIdOf(tile.account, first.path))!;
+            const file = fileOfTile(view!, tile)!;
             return (
               <Tile
                 key={column}
@@ -276,29 +271,6 @@ export default function AccountScreen() {
     [view, size, skin, favorites, selecting, selected, holding, renderMonth, onPressTile, prepareTile],
   );
 
-  const closeViewer = useCallback(() => setOpen(null), []);
-  // A share goes to the Download tab, which the viewer would cover.
-  const shared = useShare();
-  useEffect(() => {
-    if (shared !== null) setOpen(null);
-  }, [shared]);
-
-  /** The viewer moves on to the file after the one deleted, or closes when none are left. */
-  function afterViewerDelete(index: number, ids: Set<string>) {
-    setOpen((current) => {
-      if (!current) return null;
-      const sections = pruneSections(current.view.sections, ids);
-      const files = viewerFiles(sections);
-      if (files.length === 0) return null;
-      return {
-        ...current,
-        view: { ...current.view, sections, files },
-        index: Math.min(index, files.length - 1),
-        generation: current.generation + 1,
-      };
-    });
-  }
-
   // Only while selecting: each is a pass over the whole album.
   const chosen: OfflineIndexFile[] = view && selecting ? view.files.filter((file) => selected.has(file.id)).map((file) => view.source.get(file.id)!) : [];
   const chosenTiles = selecting ? tiles.filter((tile) => tileIds(tile).every((id) => selected.has(id))) : [];
@@ -317,7 +289,7 @@ export default function AccountScreen() {
   const account = listing?.accounts.find((item) => item.folder === name);
   const subtitle = [
     account?.site && account.site !== "url" ? siteDef(account.site).label : null,
-    `${formatCount(total.files)} ${total.files === 1 ? "file" : "files"}`,
+    counted(total.files, "file"),
     formatBytes(total.bytes),
     paused.data ? "Automatic updates paused" : null,
   ]
@@ -325,7 +297,7 @@ export default function AccountScreen() {
     .join(" · ");
 
   /** Why Update can't be used now, or null when it can. */
-  const updateBlocked = pc.away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload");
+  const updateBlocked = whyNot(pc.away, access, "canDownload");
   async function update() {
     if (updateBlocked) {
       actions.say(updateBlocked, true);
@@ -511,17 +483,17 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
       />
       <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
-      {open ? (
+      {viewer.open ? (
         <Portal>
           <Viewer
-            key={`${open.visit}.${open.generation}`}
-            view={open.view}
-            startIndex={open.index}
+            key={`${viewer.open.visit}.${viewer.open.generation}`}
+            view={viewer.open.view}
+            startIndex={viewer.open.index}
             actions={actions}
             hero={grid.hero}
-            entrance={open.generation === 0}
-            onClose={closeViewer}
-            onDeleted={afterViewerDelete}
+            entrance={viewer.open.generation === 0}
+            onClose={viewer.close}
+            onDeleted={viewer.afterDelete}
           />
         </Portal>
       ) : null}

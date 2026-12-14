@@ -12,7 +12,8 @@ import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
 import { LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
-import { needs, STATUS_WORD, updatedAllMessage } from "../core/runs";
+import { counted } from "../core/look";
+import { STATUS_WORD, updatedAllMessage, whyNot } from "../core/runs";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
@@ -22,7 +23,7 @@ import { Checkbox } from "../ui/checkbox";
 import { PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
 import { MoreIcon, SettingsIcon } from "../ui/icons";
 import { AlbumIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
-import { Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
@@ -106,7 +107,7 @@ export function AccountList({
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
   const stale = cards.filter((card) => known?.get(card.folder)?.upToDate === false && !known.get(card.folder)!.paused).map((card) => card.folder);
 
-  const updateBlocked = pc.away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload");
+  const updateBlocked = whyNot(pc.away, access, "canDownload");
 
   async function update(folders: string[] | undefined, done?: () => void) {
     if (updateBlocked) {
@@ -188,7 +189,7 @@ export function AccountList({
     const running = runs.get(card.folder);
     const status = statusOf(card.folder, running);
     const site = present.length > 1 ? sites.get(card.folder) : undefined;
-    const meta = [`${formatCount(card.files)} ${card.files === 1 ? "file" : "files"}`, formatBytes(card.bytes), site ? siteDef(site).label : null]
+    const meta = [counted(card.files, "file"), formatBytes(card.bytes), site ? siteDef(site).label : null]
       .filter(Boolean)
       .join(", ");
     const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
@@ -234,17 +235,10 @@ export function AccountList({
   }
 
   const actingState = acting ? known?.get(acting.folder) : undefined;
-  const why = (allowed: boolean, hint: string) => (pc.away ? "Can't reach your PC." : allowed ? null : hint);
   const close = () => setActing((current) => current && { ...current, open: false });
-  const choose = (run: () => void) => () => {
-    close();
-    run();
-  };
+  const choose = afterClosing(close);
   const closePicker = () => setPicking((current) => current && { ...current, open: false });
-  const pick = (run: () => void) => () => {
-    closePicker();
-    run();
-  };
+  const pick = afterClosing(closePicker);
 
   return (
     <>
@@ -369,14 +363,14 @@ export function AccountList({
               label={actingState?.paused ? "Resume updates" : "Pause updates"}
               icon={actingState?.paused ? ResumeIcon : PauseBarsIcon}
               disabled={pc.busy !== null || pc.away || !actingState || !access.canChangeSettings}
-              hint={why(access.canChangeSettings, needs("canChangeSettings"))}
+              hint={whyNot(pc.away, access, "canChangeSettings")}
               onPress={choose(() => void setPaused(acting.folder, !actingState?.paused))}
             />
             <SheetRow
               label="Rename…"
               icon={RenameIcon}
               disabled={pc.busy !== null || pc.away || !access.canManageFiles}
-              hint={why(access.canManageFiles, needs("canManageFiles"))}
+              hint={whyNot(pc.away, access, "canManageFiles")}
               onPress={choose(() => setRenaming(acting.folder))}
             />
             <SheetRow

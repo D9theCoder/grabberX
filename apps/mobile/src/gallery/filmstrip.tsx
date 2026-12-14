@@ -40,13 +40,16 @@ export const Filmstrip = memo(function Filmstrip({
   const current = useRef(index);
   const [middle, setMiddle] = useState(index);
   const centreOf = (position: number) => position * STRIDE + FRAME / 2;
-  // Frames are memoized, so a new index redraws only the ones that moved.
-  const latestPick = useRef(onPick);
-  latestPick.current = onPick;
-  const press = useCallback((position: number) => {
-    byHand.current = false;
-    latestPick.current(position);
-  }, []);
+  // Frames are memoized, so a new index redraws only the ones that moved: both callbacks keep their identity.
+  const press = useCallback(
+    (position: number) => {
+      // A tap can land while a hand scroll is still settling, which would then never say it is over.
+      if (byHand.current) onScrub(false);
+      byHand.current = false;
+      onPick(position);
+    },
+    [onPick, onScrub],
+  );
 
   useEffect(() => {
     const previous = current.current;

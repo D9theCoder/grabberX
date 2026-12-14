@@ -10,8 +10,8 @@ import type { StyleProp, ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { between } from "../core/grid-geometry";
+import { fileOfTile } from "../core/library";
 import type { MorphMonth, MorphTile } from "../core/grid-geometry";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { BASE, SPRING } from "../ui/motion";
@@ -79,7 +79,7 @@ export function GridMorph({
           </Month>
         ))}
         {morph.tiles.map((entry) => {
-          const file = view.source.get(fileIdOf(entry.tile.account, entry.tile.post.items[0]!.path))!;
+          const file = fileOfTile(view, entry.tile)!;
           return <Moving key={file.id} entry={entry} file={file} sizes={sizes} base={sizes[start]!} level={level} color={sunken} />;
         })}
         {pinned ? <View style={styles.across}>{renderMonth(pinned)}</View> : null}
@@ -165,7 +165,7 @@ export function GridReflow({
       ))}
       {view
         ? reflow.tiles.map((entry) => {
-            const file = view.source.get(fileIdOf(entry.tile.account, entry.tile.post.items[0]!.path));
+            const file = fileOfTile(view, entry.tile);
             if (!file) return null;
             return (
               <Travelling key={entry.key} from={entry.from} to={entry.to} travel={travel} fade={fade} style={[styles.tile, { width: size, height: size, backgroundColor: sunken }]}>

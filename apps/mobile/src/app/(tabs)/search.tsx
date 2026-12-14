@@ -2,9 +2,8 @@ import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { formatCount } from "@grabberx/shared/lib/format";
 import { albumCards } from "../../core/library";
-import { matchingCards } from "../../core/look";
+import { counted, matchingCards } from "../../core/look";
 import { Thumb } from "../../gallery/thumb";
 import { useLibrary } from "../../state/library-context";
 import { LargeTitle } from "../../ui/header";
@@ -46,7 +45,7 @@ export default function SearchScreen() {
           <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>{listing ? "No account has that name." : ""}</Text>
         }
         renderItem={({ item }) => {
-          const count = `${formatCount(item.files)} ${item.files === 1 ? "file" : "files"}`;
+          const count = counted(item.files, "file");
           return (
             <Pressable
               accessibilityRole="button"

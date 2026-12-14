@@ -39,9 +39,8 @@ import { Header, LargeTitle } from "../../ui/header";
 import { MoreIcon, SearchIcon } from "../../ui/icons";
 import { EraseIcon } from "../../ui/menu-icons";
 import { useHeadingCase } from "../../ui/look";
-import { Menu } from "../../ui/overlays";
+import { Menu, SheetHeading, SheetRow } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
-import { SheetHeading, SheetRow } from "../../ui/overlays";
 import { useTabScroll, useTabSpace } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
 import { Text, TextInput } from "../../ui/text";
@@ -252,24 +251,18 @@ export default function DownloadScreen() {
                 options={DATE_OPTIONS}
                 onChange={(preset) => change((current) => chooseDates(current, preset, new Date()))}
               />
-              {form.datePreset === "custom" ? (
-                <FieldRow
-                  label="From"
-                  placeholder="YYYY-MM-DD"
-                  keyboard="numbers-and-punctuation"
-                  value={form.spec.dateFrom ?? ""}
-                  onChange={(value) => change((current) => ({ ...current, spec: { ...current.spec, dateFrom: value || undefined } }))}
-                />
-              ) : null}
-              {form.datePreset === "custom" ? (
-                <FieldRow
-                  label="To"
-                  placeholder="YYYY-MM-DD"
-                  keyboard="numbers-and-punctuation"
-                  value={form.spec.dateTo ?? ""}
-                  onChange={(value) => change((current) => ({ ...current, spec: { ...current.spec, dateTo: value || undefined } }))}
-                />
-              ) : null}
+              {form.datePreset === "custom"
+                ? DATE_FIELDS.map(([key, label]) => (
+                    <FieldRow
+                      key={key}
+                      label={label}
+                      placeholder="YYYY-MM-DD"
+                      keyboard="numbers-and-punctuation"
+                      value={form.spec[key] ?? ""}
+                      onChange={(value) => change((current) => ({ ...current, spec: { ...current.spec, [key]: value || undefined } }))}
+                    />
+                  ))
+                : null}
               <DownloadOptions form={form} derived={derived} defaults={defaults} onChange={change} />
             </Group>
 
@@ -360,6 +353,10 @@ export default function DownloadScreen() {
 }
 
 const FIELD_BORDER = 2;
+const DATE_FIELDS = [
+  ["dateFrom", "From"],
+  ["dateTo", "To"],
+] as const;
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.screen, gap: space.screen },

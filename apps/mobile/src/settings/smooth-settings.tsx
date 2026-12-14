@@ -75,16 +75,6 @@ export function SmoothSettings() {
     setOption(field.id, text === "" ? null : value);
   }
 
-  function commitExtra(key: "super" | "analyse" | "smooth", raw: string) {
-    const text = raw.trim();
-    if (text !== "" && !isObject(text)) {
-      fail(key, 'Write it as a JSON object, like {"cover": 80}.');
-      return;
-    }
-    fail(key, undefined);
-    change({ extra: { ...settings.extra, [key]: text } });
-  }
-
   const phoneValues = effectiveValues({ ...settings, values: {} }, "phone");
   const algorithm = Number(effectiveValues(settings, "phone")["smooth.algo"] ?? 13);
   // RIFE and EMA-VFI make one video and play it at any speed.
@@ -290,7 +280,7 @@ export function SmoothSettings() {
                 note="A JSON object. Leave it empty to use nothing extra."
                 value={settings.extra[key] ?? ""}
                 validate={(text) => (isObject(text) ? null : 'Write it as a JSON object, like {"cover": 80}.')}
-                onCommit={(raw) => commitExtra(key, raw)}
+                onCommit={(raw) => change({ extra: { ...settings.extra, [key]: raw.trim() } })}
               />
             ))}
           </Group>

@@ -82,6 +82,18 @@ export const INITIAL_SYNC: OfflineSyncSnapshot = {
   lastSyncedAt: null,
 };
 
+/**
+ * Resolves with nothing as soon as `signal` aborts. A request for the plan can't be cancelled, and may wait a minute on
+ * a PC that is off: stopping the engine, as unpairing does, must not wait for it.
+ */
+function unlessAborted<T>(job: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const give = () => resolve(undefined);
+    signal.addEventListener("abort", give, { once: true });
+    job.then(resolve, reject).finally(() => signal.removeEventListener("abort", give));
+  });
+}
+
 class StorageFull extends Error {}
 class Revoked extends Error {}
 
@@ -341,8 +353,8 @@ export class SyncEngine {
   private async copyRound(): Promise<number> {
     const { signal } = this.abort;
     const since = this.plan ? { epoch: this.plan.epoch, seq: this.plan.seq } : null;
-    const response = await this.options.pc.plan(this.options.session, since);
-    if (signal.aborted) return 0;
+    const response = await unlessAborted(this.options.pc.plan(this.options.session, since), signal);
+    if (!response || signal.aborted) return 0;
     this.trouble = null;
     this.lastSyncedAt = this.now();
     this.disabled = !response.enabled;

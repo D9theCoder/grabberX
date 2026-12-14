@@ -1,4 +1,4 @@
-import { ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
@@ -11,7 +11,7 @@ import { Platform } from "react-native";
 import { fileNames } from "../../modules/system";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
-import { parseGlassSettings, STANDARD_GLASS } from "../core/glass-settings";
+import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { LIST_SORTS, COLUMN_CHOICES } from "../core/library";
 import type { LibrarySort, Columns } from "../core/library";
@@ -129,8 +129,13 @@ export async function forgetEverything(): Promise<void> {
 const lookFile = () => new File(Paths.document, "look.txt");
 const glassFile = () => new File(Paths.document, "glass.json");
 
-function readNow(file: File): string | null {
-  return file.exists ? file.textSync() : null;
+/** What `parse` makes of the file's text, or of nothing when it is missing or can't be read. */
+function readNow<T>(file: File, parse: (text: string | null) => T): T {
+  try {
+    return parse(file.exists ? file.textSync() : null);
+  } catch {
+    return parse(null);
+  }
 }
 
 function writeNow(file: File, text: string): void {
@@ -142,23 +147,11 @@ function writeNow(file: File, text: string): void {
   }
 }
 
-export function loadLook(): Look {
-  try {
-    return parseLook(readNow(lookFile()));
-  } catch {
-    return "classic";
-  }
-}
+export const loadLook = (): Look => readNow(lookFile(), parseLook);
 
 export const saveLook = (look: Look) => writeNow(lookFile(), look);
 
-export function loadGlass(): GlassSettings {
-  try {
-    return parseGlassSettings(readNow(glassFile()));
-  } catch {
-    return STANDARD_GLASS;
-  }
-}
+export const loadGlass = (): GlassSettings => readNow(glassFile(), parseGlassSettings);
 
 export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON.stringify(settings));
 
@@ -175,20 +168,18 @@ export interface Smooth {
   speedLimit: PhoneSpeedLimit;
 }
 
-export function loadSmooth(): Smooth {
-  try {
-    const value = JSON.parse(readNow(smoothFile()) ?? "{}") as Partial<Smooth>;
-    return {
-      on: value.on === true,
-      settings: interpolationSettingsSchema.parse(value.settings ?? {}),
-      pc: value.pc === true,
-      pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
-      speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
-    };
-  } catch {
-    return { on: false, settings: DEFAULT_INTERPOLATION, pc: false, pcMethod: "search", speedLimit: DEFAULT_PHONE_SPEED_LIMIT };
-  }
+function parseSmooth(text: string | null): Smooth {
+  const value = JSON.parse(text ?? "{}") as Partial<Smooth>;
+  return {
+    on: value.on === true,
+    settings: interpolationSettingsSchema.parse(value.settings ?? {}),
+    pc: value.pc === true,
+    pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
+    speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
+  };
 }
+
+export const loadSmooth = (): Smooth => readNow(smoothFile(), parseSmooth);
 
 export const saveSmooth = (smooth: Smooth) => writeNow(smoothFile(), JSON.stringify(smooth));
 

@@ -1,13 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, processColor, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GlassTrackView } from "../../modules/liquid-glass";
-import { Backdrop, Glass, GlassRow, throughColor, TrackLens, useRealGlass } from "./glass";
+import { Glass, GlassRow, useRealGlass } from "./glass";
 import { SearchIcon } from "./icons";
+import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "./lens-track";
 import { useGlassSettings, useLook } from "./look";
 import { BASE, FAST, PressScale, SPRING } from "./motion";
 import { Text } from "./text";
@@ -81,9 +81,6 @@ export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
   );
 }
 
-const HEIGHT = bars.floatingTabs;
-/** Between the capsule and the pill on the current tab. */
-const INSET = 4;
 const SHEEN = ["rgba(255,255,255,0.14)", "rgba(255,255,255,0)"] as const;
 
 /**
@@ -94,12 +91,10 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const { solid, still } = useLook();
+  const { solid } = useLook();
   const dark = useColorScheme() === "dark";
   const settings = useGlassSettings();
-  const selected = settings.tabColor ?? colors.accent;
-  // Darker than a segmented control's: the word on this pill is in the accent, which the lighter grey swallows.
-  const pillColor = dark ? "#3a3a3c" : colors.segment;
+  const { selected } = useLensColors();
 
   const current = tabs.findIndex((tab) => tab.current);
   // While searching no tab is current, so the capsule keeps showing the one it came from.
@@ -131,7 +126,6 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
 
   // With the native glass, the pill is the PC's tab lens: it slides, turns clear on the way, and can be dragged.
   const real = useRealGlass();
-  const spots = useMemo(() => tabs.flatMap((_, index) => [index * slot, slot]), [tabs.length, slot]);
   const lensed = real && !shrunk && current >= 0;
 
   const items = tabs.map((tab, index) => {
@@ -159,18 +153,6 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
   });
 
   if (real) {
-    // What the lens shows beneath it, and what lies on its frosted pill: the same labels, in other colours.
-    const copies = (colorOf: (tab: Tab) => string, ghost: "back" | "front") => (
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.row]}>
-          {tabs.map((tab) => (
-            <View key={tab.key} style={[styles.item, { width: slot }]}>
-              <Label tab={tab} color={colorOf(tab)} />
-            </View>
-          ))}
-        </Backdrop>
-      </View>
-    );
     return (
       <GlassRow>
         <View style={[styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
@@ -178,27 +160,17 @@ function FloatingTabs({ tabs, small, searching, onExpand, onSearch }: Props) {
             <Glass radius={HEIGHT / 2} style={styles.fill}>
               <View style={[styles.window, styles.open]}>
                 <Animated.View accessibilityRole="tablist" style={[styles.strip, { width: slot * tabs.length }, strip]}>
-                  {GlassTrackView ? (
-                    <GlassTrackView
-                      style={styles.row}
-                      spots={spots}
-                      index={shown}
-                      optionTop={0}
-                      optionHeight={HEIGHT - 2 * INSET}
-                      highlight={processColor(pillColor) as number}
-                      dragging={!shrunk}
-                      lit={lensed}
-                      still={still}
-                      onPick={(event) => tabs[event.nativeEvent.index]?.onPress()}
-                    >
-                      <View style={styles.row}>{items}</View>
-                      {copies((tab) => (tab.current ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)), "back")}
-                      {copies(() => selected, "front")}
-                      <TrackLens color={pillColor} />
-                    </GlassTrackView>
-                  ) : (
-                    items
-                  )}
+                  <LensTrack
+                    entries={tabs.map((tab) => ({ key: tab.key, current: tab.current, draw: (color) => <Label tab={tab} color={color} /> }))}
+                    slot={slot}
+                    itemStyle={styles.item}
+                    index={shown}
+                    dragging={!shrunk}
+                    lit={lensed}
+                    onPick={(event) => tabs[event.nativeEvent.index]?.onPress()}
+                  >
+                    {items}
+                  </LensTrack>
                 </Animated.View>
               </View>
             </Glass>
@@ -277,14 +249,13 @@ const styles = StyleSheet.create({
   floating: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.screen },
   capsule: { height: HEIGHT },
   fill: { flex: 1 },
-  window: { flex: 1, margin: INSET, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
+  window: { flex: 1, margin: INSET, borderRadius: LENS_ITEM / 2, overflow: "hidden" },
   strip: { flex: 1, flexDirection: "row" },
   pill: { position: "absolute", top: 0, bottom: 0, left: 0 },
-  well: { flex: 1, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
-  item: { height: HEIGHT - 2 * INSET, alignItems: "center", justifyContent: "center", gap: 2 },
+  well: { flex: 1, borderRadius: LENS_ITEM / 2, overflow: "hidden" },
+  item: { height: LENS_ITEM, alignItems: "center", justifyContent: "center", gap: 2 },
   // The lens swells past the capsule's edge; the tabs that leave as it shrinks fade instead of being cut.
   open: { overflow: "visible" },
-  row: { flex: 1, flexDirection: "row" },
   search: { width: HEIGHT, height: HEIGHT },
   middle: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

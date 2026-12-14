@@ -141,6 +141,9 @@ export interface AccountView {
   source: Map<string, OfflineIndexFile>;
 }
 
+/** The file a tile shows: its post's first. */
+export const fileOfTile = (view: AccountView, tile: GridTile) => view.source.get(fileIdOf(tile.account, tile.post.items[0]!.path));
+
 export const FILTERS: { value: GalleryFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "photos", label: "Photos" },

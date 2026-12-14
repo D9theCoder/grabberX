@@ -10,17 +10,15 @@ import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, sto
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
-import { confirm } from "../../../ui/overlays";
+import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
 import { GlassRow } from "../../../ui/glass";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon } from "../../../ui/icons";
 import { AlbumIcon, BinIcon, HaltIcon, ReloadIcon } from "../../../ui/menu-icons";
-import { Menu } from "../../../ui/overlays";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
-import { SheetHeading, SheetRow } from "../../../ui/overlays";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -77,10 +75,7 @@ export default function RunScreen() {
   }
 
   const openAlbum = () => router.push({ pathname: "/account/[name]", params: { name: run!.account } }, { withAnchor: true });
-  const choose = (press: () => void) => () => {
-    setMenu(false);
-    press();
-  };
+  const choose = afterClosing(() => setMenu(false));
 
   return (
     <Screen

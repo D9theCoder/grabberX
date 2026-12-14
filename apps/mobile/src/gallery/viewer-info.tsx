@@ -3,6 +3,7 @@ import { MONTH_NAMES } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
+import { counted } from "../core/look";
 import { ExternalIcon } from "../ui/icons";
 import { PressScale } from "../ui/motion";
 import { Text } from "../ui/text";
@@ -27,7 +28,7 @@ export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width:
   const url = postInfoOf(file.item.name, file.site)?.url;
   const rows: [string, string][] = [
     ["Account", file.account],
-    ["Post", `${file.part + 1} of ${file.parts} ${file.parts === 1 ? "file" : "files"}`],
+    ["Post", `${file.part + 1} of ${counted(file.parts, "file")}`],
     ...(size ? [["Dimensions", `${size.width} × ${size.height}`] as [string, string]] : []),
     ["Size", formatBytes(file.item.size)],
     ["File", file.item.name],

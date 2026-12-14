@@ -1,4 +1,5 @@
 /** The rules behind the app's two looks that don't need a screen to be checked. */
+import { formatCount } from "@grabberx/shared/lib/format";
 import type { AlbumCard } from "./library";
 
 export type Look = "classic" | "glass";
@@ -13,6 +14,9 @@ export function parseLook(text: string | null): Look {
 }
 
 const MINOR_WORDS = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]);
+
+/** "1 file", "2,000 files". */
+export const counted = (n: number, word: string) => `${formatCount(n)} ${n === 1 ? word : `${word}s`}`;
 
 /** "Offline on phones" → "Offline on Phones". A word with a capital of its own, like grabberX or PC, is left alone. */
 export function titleCase(text: string): string {

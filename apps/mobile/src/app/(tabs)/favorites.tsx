@@ -1,19 +1,18 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
-import { fileIdOf } from "@grabberx/shared/gallery/sections";
-import { formatCount } from "@grabberx/shared/lib/format";
-import { favoritesView } from "../../core/library";
-import type { AccountView, GridRow } from "../../core/library";
+import { favoritesView, fileOfTile } from "../../core/library";
+import { counted } from "../../core/look";
+import type { GridRow } from "../../core/library";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../gallery/tile";
 import { useFileActions } from "../../gallery/use-file-actions";
+import { useOpenViewer } from "../../gallery/use-open-viewer";
 import { KEEPS_NO_PLACE, useGrid } from "../../gallery/use-grid";
 import { usePrepareTile } from "../../gallery/use-prepare-tile";
 import { Viewer } from "../../gallery/viewer";
 import { useLibrary } from "../../state/library-context";
-import { useShare } from "../../state/share";
 import { Header, LargeTitle } from "../../ui/header";
 import { PressScale } from "../../ui/motion";
 import { Portal } from "../../ui/portal";
@@ -39,9 +38,7 @@ export default function FavoritesScreen() {
   const actions = useFileActions();
   const pullToRefresh = usePullRefresh(refresh);
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
-  const [open, setOpen] = useState<{ view: AccountView; index: number; visit: number } | null>(null);
-  // A tile tapped while the last viewer is still leaving gets a viewer of its own.
-  const visits = useRef(0);
+  const viewer = useOpenViewer();
   const grouped = prefs.groupPosts;
   const view = useMemo(() => (listing ? favoritesView(listing, grouped) : null), [listing, grouped]);
   const grid = useGrid({ view, columns: COLUMNS, width, topInset: top, bottomInset: tabSpace });
@@ -53,17 +50,9 @@ export default function FavoritesScreen() {
     },
     [gridScrolled, tabScrolled],
   );
-  const closeViewer = useCallback(() => setOpen(null), []);
-  // A share goes to the Download tab, which the viewer would cover.
-  const shared = useShare();
-  useEffect(() => {
-    if (shared !== null) setOpen(null);
-  }, [shared]);
-
   const press = useRef<(index: number) => void>(() => {});
   press.current = (index) => {
-    const file = view?.files.findIndex((candidate) => candidate.tile === index) ?? -1;
-    if (view && file >= 0) setOpen({ view, index: file, visit: ++visits.current });
+    if (view) viewer.show(view, index);
   };
   const onPressTile = useCallback((index: number) => press.current(index), []);
   const prepareTile = usePrepareTile(view);
@@ -85,7 +74,7 @@ export default function FavoritesScreen() {
             </Text>
           </PressScale>
           <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-            {formatCount(row.posts)} {row.posts === 1 ? "post" : "posts"}
+            {counted(row.posts, "post")}
           </Text>
         </View>
       ) : (
@@ -94,7 +83,7 @@ export default function FavoritesScreen() {
             <Tile
               key={column}
               tile={tile}
-              file={view!.source.get(fileIdOf(tile.account, tile.post.items[0]!.path))!}
+              file={fileOfTile(view!, tile)!}
               index={index}
               size={size}
               skin={skin}
@@ -139,9 +128,9 @@ export default function FavoritesScreen() {
         />
         </View>
       </Screen>
-      {open ? (
+      {viewer.open ? (
         <Portal>
-          <Viewer key={open.visit} view={open.view} startIndex={open.index} actions={actions} hero={grid.hero} onClose={closeViewer} />
+          <Viewer key={viewer.open.visit} view={viewer.open.view} startIndex={viewer.open.index} actions={actions} hero={grid.hero} onClose={viewer.close} />
         </Portal>
       ) : null}
     </View>

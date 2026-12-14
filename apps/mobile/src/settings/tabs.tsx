@@ -4,12 +4,12 @@
  * section chosen, the same native track as the app's tab bar and the button groups.
  */
 import type { ComponentType } from "react";
-import { Pressable, processColor, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GlassTrackView } from "../../modules/liquid-glass";
-import { Backdrop, Glass, GlassRow, throughColor, TrackLens, useRealGlass } from "../ui/glass";
+import { Glass, GlassRow, useRealGlass } from "../ui/glass";
 import type { IconProps } from "../ui/icons";
-import { useGlassSettings, useLook } from "../ui/look";
+import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "../ui/lens-track";
+import { useLook } from "../ui/look";
 import { Text } from "../ui/text";
 import { bars, space, useColors } from "../ui/theme";
 
@@ -18,10 +18,6 @@ export interface SettingsTab<Id extends string> {
   label: string;
   Icon: ComponentType<IconProps>;
 }
-
-const HEIGHT = bars.floatingTabs;
-/** Between the capsule and the pill on the current section. */
-const INSET = 4;
 
 export function SettingsTabs<Id extends string>({
   tabs,
@@ -35,10 +31,9 @@ export function SettingsTabs<Id extends string>({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const { glass, still } = useLook();
-  const real = useRealGlass();
-  const settings = useGlassSettings();
-  const dark = useColorScheme() === "dark";
+  const { glass } = useLook();
+  const lensed = useRealGlass();
+  const { selected, pill } = useLensColors();
   const index = Math.max(0, tabs.findIndex((tab) => tab.id === current));
 
   if (!glass) {
@@ -65,13 +60,8 @@ export function SettingsTabs<Id extends string>({
     );
   }
 
-  const selected = settings.tabColor ?? colors.accent;
-  // As the tab bar's: the word on the pill is in the accent, which a lighter grey swallows.
-  const pillColor = dark ? "#3a3a3c" : colors.segment;
   const full = window.width - 2 * space.screen;
   const slot = (full - 2 * INSET) / Math.max(1, tabs.length);
-  const spots = tabs.flatMap((_, at) => [at * slot, slot]);
-  const lensed = real && GlassTrackView !== null;
 
   const items = tabs.map(({ id, label, Icon }, at) => {
     const on = id === current;
@@ -83,7 +73,7 @@ export function SettingsTabs<Id extends string>({
         accessibilityLabel={label}
         accessibilityState={{ selected: on }}
         onPress={() => onChange(id)}
-        style={[styles.item, { width: slot }, !lensed && at === index && { backgroundColor: pillColor, borderRadius: (HEIGHT - 2 * INSET) / 2 }]}
+        style={[styles.item, { width: slot }, !lensed && at === index && { backgroundColor: pill, borderRadius: LENS_ITEM / 2 }]}
       >
         <Icon color={color} size={20} />
         <Label text={label} color={color} />
@@ -91,47 +81,33 @@ export function SettingsTabs<Id extends string>({
     );
   });
 
-  // What the lens shows beneath it, and what lies on its frosted pill: the same sections, in other colours.
-  const copies = (colorOf: (on: boolean) => string, ghost: "back" | "front") => (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.row]}>
-        {tabs.map(({ id, label, Icon }) => {
-          const color = colorOf(id === current);
-          return (
-            <View key={id} style={[styles.item, { width: slot }]}>
-              <Icon color={color} size={20} />
-              <Label text={label} color={color} />
-            </View>
-          );
-        })}
-      </Backdrop>
-    </View>
-  );
-
   return (
     <GlassRow>
       <View style={[styles.dock, styles.floating, { paddingBottom: insets.bottom + space.small }]} pointerEvents="box-none">
         <Glass radius={HEIGHT / 2} style={[styles.capsule, { width: full }]}>
           <View accessibilityRole="tablist" style={[styles.window, lensed && styles.open]}>
-            {lensed && GlassTrackView ? (
-              <GlassTrackView
-                style={styles.row}
-                spots={spots}
+            {lensed ? (
+              <LensTrack
+                entries={tabs.map(({ id, label, Icon }) => ({
+                  key: id,
+                  current: id === current,
+                  draw: (color) => (
+                    <>
+                      <Icon color={color} size={20} />
+                      <Label text={label} color={color} />
+                    </>
+                  ),
+                }))}
+                slot={slot}
+                itemStyle={styles.item}
                 index={index}
-                optionTop={0}
-                optionHeight={HEIGHT - 2 * INSET}
-                highlight={processColor(pillColor) as number}
-                still={still}
                 onPick={(event) => {
                   const tab = tabs[event.nativeEvent.index];
                   if (tab) onChange(tab.id);
                 }}
               >
-                <View style={styles.row}>{items}</View>
-                {copies((on) => (on ? selected : throughColor(colors.ink, selected, colors.fill, colors.paper)), "back")}
-                {copies(() => selected, "front")}
-                <TrackLens color={pillColor} />
-              </GlassTrackView>
+                {items}
+              </LensTrack>
             ) : (
               <View style={styles.row}>{items}</View>
             )}
@@ -156,10 +132,10 @@ const styles = StyleSheet.create({
   flat: { flex: 1, minHeight: bars.tabs, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 1 },
   floating: { alignItems: "center" },
   capsule: { height: HEIGHT },
-  window: { flex: 1, margin: INSET, borderRadius: (HEIGHT - 2 * INSET) / 2, overflow: "hidden" },
+  window: { flex: 1, margin: INSET, borderRadius: LENS_ITEM / 2, overflow: "hidden" },
   // The lens swells past the capsule's edge.
   open: { overflow: "visible" },
   row: { flex: 1, flexDirection: "row" },
-  item: { height: HEIGHT - 2 * INSET, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 1 },
+  item: { height: LENS_ITEM, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 1 },
   label: { fontSize: 11, lineHeight: 14, fontWeight: "500" },
 });

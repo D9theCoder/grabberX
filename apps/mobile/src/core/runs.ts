@@ -7,6 +7,7 @@ import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
+import { counted } from "./look";
 
 export const ACTIVE_POLL_MS = 2000;
 export const IDLE_POLL_MS = 6000;
@@ -61,7 +62,7 @@ export function progressLines(run: MobileRunSummary): ProgressLines | null {
     percent === null
       ? null
       : completed
-        ? `100% · ${formatCount(processed)} ${processed === 1 ? "post" : "posts"}`
+        ? `100% · ${counted(processed, "post")}`
         : `About ${percent}% · ${formatCount(processed)} of ~${formatCount(progress.total!)} posts`;
   const details: string[] = [];
   if (active) details.push(formatSpeed(progress.bytesPerSec));
@@ -102,7 +103,7 @@ export function historySummary(runs: readonly MobileRunSummary[], filter: Histor
     return `${HISTORY_FILTERS.find((item) => item.value === filter)!.label} · ${formatCount(filterRuns(runs, filter).length)}`;
   }
   const active = filterRuns(runs, "active").length;
-  return `${formatCount(runs.length)} ${runs.length === 1 ? "run" : "runs"}${active > 0 ? `, ${formatCount(active)} active` : ""}`;
+  return `${counted(runs.length, "run")}${active > 0 ? `, ${formatCount(active)} active` : ""}`;
 }
 
 export type HistoryRow = { type: "day"; key: string; title: string } | { type: "run"; key: string; run: MobileRunSummary; first: boolean; last: boolean };
@@ -118,21 +119,22 @@ export function historyRows(runs: readonly MobileRunSummary[], now: number): His
 }
 
 export const needs = (permission: PhonePermission) => `Needs "${PHONE_PERMISSION_LABEL[permission]}".`;
-
-const accounts = (n: number) => `${formatCount(n)} ${n === 1 ? "account" : "accounts"}`;
-const runsOf = (n: number) => `${formatCount(n)} ${n === 1 ? "run" : "runs"}`;
+export const AWAY = "Can't reach your PC.";
+/** Why something the PC does can't be asked for now; null when it can. */
+export const whyNot = (away: boolean, access: PhoneAccess, permission: PhonePermission): string | null =>
+  away ? AWAY : access[permission] ? null : needs(permission);
 
 export const retriedMessage = (started = 0, skipped = 0) =>
   started === 0
     ? "Every failed account is already queued or running."
-    : `Queued ${accounts(started)} again${skipped > 0 ? `, ${formatCount(skipped)} already active` : ""}.`;
-export const stoppedMessage = (count = 0) => `Stopped ${runsOf(count)}.`;
-export const unqueuedMessage = (count = 0) => `Took ${runsOf(count)} out of the queue.`;
-export const clearedMessage = (count = 0) => `Cleared ${runsOf(count)} from History.`;
+    : `Queued ${counted(started, "account")} again${skipped > 0 ? `, ${formatCount(skipped)} already active` : ""}.`;
+export const stoppedMessage = (count = 0) => `Stopped ${counted(count, "run")}.`;
+export const unqueuedMessage = (count = 0) => `Took ${counted(count, "run")} out of the queue.`;
+export const clearedMessage = (count = 0) => `Cleared ${counted(count, "run")} from History.`;
 export const updatedAllMessage = (started = 0, skipped = 0) =>
   started === 0
     ? "Every account is already queued or running."
-    : `Queued ${accounts(started)}${skipped > 0 ? `, skipped ${formatCount(skipped)}` : ""}. Follow them in History.`;
+    : `Queued ${counted(started, "account")}${skipped > 0 ? `, skipped ${formatCount(skipped)}` : ""}. Follow them in History.`;
 
 /**
  * How this phone can stop a run: any run with "Can manage runs", or its own with "Can start downloads". Null when

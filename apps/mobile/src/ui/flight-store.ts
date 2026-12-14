@@ -48,26 +48,45 @@ export interface PinnedFlight extends Flight {
  */
 export function pin(spec: Omit<FlightSpec, "to"> & { size: number }): PinnedFlight {
   const id = ++ids;
-  let landed: () => void = () => {};
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const done = new Promise<void>((resolve) => {
-    landed = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-  });
+  const { done, landed, expect } = landing();
   const { size, ...rest } = spec;
   publish([...flights, { ...rest, to: rest.from, id, ending: false, landed, pinned: { size, to: null } }]);
   return {
-    landed: done,
+    ...handleOf(id, done, landed),
     go: (to, radiusTo) => {
-      // A flight whose screen went away must not leave its caller waiting.
-      timer = setTimeout(landed, 1500);
-      publish(flights.map((flight) => (flight.id === id ? { ...flight, to, radiusTo: radiusTo ?? flight.radiusTo, pinned: { size, to } } : flight)));
+      expect();
+      change(id, (flight) => ({ to, radiusTo: radiusTo ?? flight.radiusTo, pinned: { size, to } }));
     },
+  };
+}
+
+/** The promise a flight's caller waits on, resolved when the picture arrives. */
+function landing() {
+  let resolve: () => void = () => {};
+  const done = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    done,
+    landed: () => {
+      clearTimeout(timer);
+      resolve();
+    },
+    /** It has set off: a flight whose screen went away must not leave its caller waiting. */
+    expect: () => {
+      clearTimeout(timer);
+      timer = setTimeout(resolve, 1500);
+    },
+  };
+}
+
+function handleOf(id: number, done: Promise<void>, landed: () => void): Flight {
+  return {
+    landed: done,
     end: (fade = true) => {
       if (!fade) removeFlight(id);
-      else publish(flights.map((flight) => (flight.id === id ? { ...flight, ending: true } : flight)));
+      else change(id, () => ({ ending: true }));
     },
     cancel: () => {
       removeFlight(id);
@@ -109,29 +128,15 @@ export const currentFlights = () => flights;
 
 export const removeFlight = (id: number) => publish(flights.filter((flight) => flight.id !== id));
 
+const change = (id: number, patch: (flight: Flying) => Partial<Flying>) =>
+  publish(flights.map((flight) => (flight.id === id ? { ...flight, ...patch(flight) } : flight)));
+
 export function fly(spec: FlightSpec): Flight {
   const id = ++ids;
-  let landed: () => void = () => {};
-  const done = new Promise<void>((resolve) => {
-    // A flight whose screen went away must not leave its caller waiting.
-    const timer = setTimeout(resolve, 1500);
-    landed = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-  });
+  const { done, landed, expect } = landing();
+  expect();
   publish([...flights, { ...spec, id, ending: false, landed }]);
-  return {
-    landed: done,
-    end: (fade = true) => {
-      if (!fade) removeFlight(id);
-      else publish(flights.map((flight) => (flight.id === id ? { ...flight, ending: true } : flight)));
-    },
-    cancel: () => {
-      removeFlight(id);
-      landed();
-    },
-  };
+  return handleOf(id, done, landed);
 }
 
 // A flight into a grid ends where its tile was when it set off, so a grid that moves underneath it has to end it.

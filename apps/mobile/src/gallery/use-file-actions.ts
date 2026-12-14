@@ -3,13 +3,14 @@ import { formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { deleteFiles } from "../core/api";
+import { counted } from "../core/look";
 import { saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
 import { confirm } from "../ui/overlays";
 import { useMessage } from "../ui/bars";
 
 const NEEDS_PC = "That needs your PC, and it can't be reached right now.";
-const count = (n: number) => `${formatCount(n)} ${n === 1 ? "file" : "files"}`;
+const count = (n: number) => counted(n, "file");
 
 /** Save, share, favorite and delete, for the grid's selection and the viewer, with one place that says how it went. */
 export function useFileActions() {

@@ -14,25 +14,23 @@ import {
   HISTORY_FILTERS,
   historyRows,
   historySummary,
-  needs,
   retriedMessage,
   stoppedMessage,
   unqueuedMessage,
+  whyNot,
 } from "../../../core/runs";
 import { RunRow } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
-import { confirm } from "../../../ui/overlays";
+import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon } from "../../../ui/icons";
 import { AllRunsIcon, BinIcon, DequeueIcon, FailedIcon, FinishedIcon, HaltIcon, ReloadIcon, RunningIcon } from "../../../ui/menu-icons";
 import type { IconProps } from "../../../ui/icons";
 import { useHeadingCase } from "../../../ui/look";
-import { Menu } from "../../../ui/overlays";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
-import { SheetHeading, SheetRow } from "../../../ui/overlays";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
@@ -81,11 +79,8 @@ export default function HistoryScreen() {
       <SheetRow
         label={label}
         disabled={nothing || pc.busy !== null || pc.away || !access[permission]}
-        hint={pc.away ? "Can't reach your PC." : access[permission] ? null : needs(permission)}
-        onPress={() => {
-          setMenu(false);
-          press();
-        }}
+        hint={whyNot(pc.away, access, permission)}
+        onPress={afterClosing(() => setMenu(false))(press)}
         {...options}
       />
     );

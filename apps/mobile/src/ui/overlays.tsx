@@ -310,6 +310,12 @@ interface PromptOptions {
   validate?: (value: string) => string | null;
 }
 
+/** A menu's rows close it, then do their thing: `const choose = afterClosing(close)`, then `choose(run)`. */
+export const afterClosing = (close: () => void) => (run: () => void) => () => {
+  close();
+  run();
+};
+
 export function PromptSheet({
   open,
   onClose,

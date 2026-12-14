@@ -1,6 +1,6 @@
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
-import { needs } from "../core/runs";
+import { whyNot } from "../core/runs";
 import { useLibrary } from "../state/library-context";
 import {
   AllFilesIcon,
@@ -13,7 +13,7 @@ import {
   RenameIcon,
   ResumeIcon,
 } from "../ui/menu-icons";
-import { Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
+import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
 
 /** What an album does less often; what is used often is on the album itself. */
 export function AccountMenu({
@@ -36,11 +36,7 @@ export function AccountMenu({
   onPause: (paused: boolean) => void;
   onRename: () => void;
 }) {
-  const choose = (run: () => void) => () => {
-    onClose();
-    run();
-  };
-  const why = (allowed: boolean, hint: string) => (away ? "Can't reach your PC." : allowed ? null : hint);
+  const choose = afterClosing(onClose);
 
   return (
     <Menu open={open} onClose={onClose}>
@@ -48,14 +44,14 @@ export function AccountMenu({
         label={paused ? "Resume automatic updates" : "Pause automatic updates"}
         icon={paused ? ResumeIcon : PauseBarsIcon}
         disabled={busy || away || paused === null || !access.canChangeSettings}
-        hint={why(access.canChangeSettings, needs("canChangeSettings"))}
+        hint={whyNot(away, access, "canChangeSettings")}
         onPress={choose(() => onPause(!paused))}
       />
       <SheetRow
         label="Rename folder"
         icon={RenameIcon}
         disabled={busy || away || !access.canManageFiles}
-        hint={why(access.canManageFiles, needs("canManageFiles"))}
+        hint={whyNot(away, access, "canManageFiles")}
         onPress={choose(onRename)}
       />
     </Menu>
@@ -98,10 +94,7 @@ export function LibraryMenu({
   // Covers don't order by file count.
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
-  const choose = (run: () => void) => () => {
-    onClose();
-    run();
-  };
+  const choose = afterClosing(onClose);
 
   return (
     <Menu open={open} onClose={onClose}>
@@ -120,7 +113,7 @@ export function LibraryMenu({
         label="Update all"
         icon={ReloadIcon}
         disabled={busy || away || !listing?.accounts.length || !access.canDownload}
-        hint={away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload")}
+        hint={whyNot(away, access, "canDownload")}
         onPress={choose(onUpdateAll)}
       />
       <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />
