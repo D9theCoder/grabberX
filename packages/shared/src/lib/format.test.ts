@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatBytes } from "./format";
+import { formatSpeed } from "./progress";
 
 describe("formatBytes", () => {
   it("formats each unit", () => {
@@ -14,5 +15,12 @@ describe("formatBytes", () => {
     expect(formatBytes(1023.6)).toBe("1 KB");
     expect(formatBytes(1024 * 1024 - 1)).toBe("1 MB");
     expect(formatBytes(1023.96 * 1024 * 1024)).toBe("1 GB");
+  });
+});
+
+describe("formatSpeed", () => {
+  it("moves up a unit when rounding reaches 1024", () => {
+    expect(formatSpeed(1024 * 1024 - 1)).toBe("1 MB/s");
+    expect(formatSpeed(1536)).toBe("1.5 KB/s");
   });
 });

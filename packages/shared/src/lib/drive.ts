@@ -3,16 +3,19 @@ import { mediaKindOf } from "./media-types";
 
 export const DRIVE_CACHE_MIN_MB = 128;
 export const DRIVE_CACHE_MAX_MB = 65_536;
-export const DRIVE_DEFAULT_ROOT_FOLDER = "grabberX";
+const DRIVE_DEFAULT_ROOT_FOLDER = "grabberX";
+
+const accounts = z.array(z.string().min(1).max(64));
+const cacheLimitMB = z.number().int().min(DRIVE_CACHE_MIN_MB).max(DRIVE_CACHE_MAX_MB);
 
 export const driveSettingsSchema = z.object({
   version: z.literal(1).default(1),
   /** Experimental feature: always off by default. Off means zero Drive code runs and zero network calls happen. */
   enabled: z.boolean().default(false),
   /** Account folder names chosen by the user to sync with Google Drive. */
-  accounts: z.array(z.string().min(1).max(64)).default([]),
+  accounts: accounts.default([]),
   /** Local disk cache cap for Drive-only files, chunks, and thumbnails (MB). */
-  cacheLimitMB: z.number().int().min(DRIVE_CACHE_MIN_MB).max(DRIVE_CACHE_MAX_MB).default(2048),
+  cacheLimitMB: cacheLimitMB.default(2048),
   /** Top-level folder name inside Google Drive. */
   rootFolderName: z.string().min(1).max(64).default(DRIVE_DEFAULT_ROOT_FOLDER),
   /** Remembered Google Drive folder ID for the root folder, if created/discovered. */
@@ -30,24 +33,16 @@ export const DEFAULT_DRIVE_SETTINGS: DriveSettings = driveSettingsSchema.parse({
 
 export const driveSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
-  accounts: z.array(z.string().min(1).max(64)).optional(),
-  cacheLimitMB: z.number().int().min(DRIVE_CACHE_MIN_MB).max(DRIVE_CACHE_MAX_MB).optional(),
+  accounts: accounts.optional(),
+  cacheLimitMB: cacheLimitMB.optional(),
 });
 
 export type DriveSettingsPatch = z.infer<typeof driveSettingsPatchSchema>;
 
 export type DriveSyncState =
-  | "disabled"
-  | "signed_out"
-  | "idle"
-  | "syncing"
-  | "paused"
-  | "offline"
-  | "rate_limited"
-  | "expired"
-  | "error";
+  | "disabled" | "signed_out" | "idle" | "syncing" | "paused" | "offline" | "rate_limited" | "expired" | "error";
 
-export type DriveAccountSyncState = "idle" | "syncing" | "synced" | "paused" | "offline" | "rate_limited" | "expired" | "error";
+type DriveAccountSyncState = Exclude<DriveSyncState, "disabled" | "signed_out"> | "synced";
 
 export interface DriveAccountStatus {
   account: string;
@@ -90,7 +85,7 @@ export interface DriveKeyStatus {
   error: string | null;
 }
 
-export interface DriveEncryptionStatus extends DriveKeyStatus {
+interface DriveEncryptionStatus extends DriveKeyStatus {
   on: boolean;
   /** Encrypted folders on Drive whose key this PC doesn't have, as of the last pass. */
   lockedFolders: number;
@@ -138,16 +133,11 @@ export interface DriveSealedFile {
 }
 
 /**
- * Hard safety rule: ONLY media files are ever synced to Google Drive.
- * `archive.sqlite3`, any SQLite database/journal, `.part` files, and dotfiles are NEVER uploaded or modified.
+ * Hard safety rule: ONLY media files are ever synced to Google Drive. `archive.sqlite3`, any SQLite database or
+ * journal, `.part` files and dotfiles are NEVER uploaded or modified: none of them has a media extension.
  */
 export function isDriveSyncableFile(name: string): boolean {
-  if (!name || name.startsWith(".")) return false;
-  const lower = name.toLowerCase();
-  if (lower === "archive.sqlite3" || lower.endsWith(".sqlite3") || lower.endsWith(".sqlite3-wal") || lower.endsWith(".sqlite3-shm") || lower.endsWith(".part")) {
-    return false;
-  }
-  return mediaKindOf(name) !== null;
+  return !name.startsWith(".") && mediaKindOf(name) !== null;
 }
 
 /** What a phone is told about Google Drive: never the OAuth client, its secret or the sign-in link. */
@@ -162,89 +152,72 @@ export interface PhoneDrive {
   accounts: Array<{ folder: string; selected: boolean; summary: string }>;
 }
 
+const ACCOUNT_STATE_TEXT: Partial<Record<DriveAccountSyncState, string>> = {
+  syncing: "Syncing…",
+  paused: "Paused",
+  offline: "Offline",
+  rate_limited: "Rate limited",
+  expired: "Sign-in expired",
+};
+
 /** One account's row in the list of accounts to sync. */
 export function describeDriveAccount(account: DriveAccountStatus | undefined, selected: boolean): string {
   if (!account) return selected ? "Waiting to sync" : "";
-  if (account.state === "syncing") return "Syncing…";
-  if (account.state === "paused") return "Paused";
-  if (account.state === "offline") return "Offline";
-  if (account.state === "rate_limited") return "Rate limited";
-  if (account.state === "expired") return "Sign-in expired";
   if (account.state === "error") return account.error ?? "Error";
-  const parts: string[] = [];
-  if (account.uploadedFiles > 0) parts.push(`${account.uploadedFiles.toLocaleString()} on Drive`);
-  if (account.remoteOnlyFiles > 0) parts.push(`${account.remoteOnlyFiles.toLocaleString()} Drive-only`);
-  if (account.pendingUploads > 0) parts.push(`${account.pendingUploads.toLocaleString()} waiting`);
-  if (parts.length === 0) return selected ? "Ready" : "";
-  return parts.join(" · ");
+  const stateText = ACCOUNT_STATE_TEXT[account.state];
+  if (stateText) return stateText;
+  const counts = [
+    [account.uploadedFiles, "on Drive"],
+    [account.remoteOnlyFiles, "Drive-only"],
+    [account.pendingUploads, "waiting"],
+  ] as const;
+  const parts = counts.filter(([n]) => n > 0).map(([n, what]) => `${n.toLocaleString()} ${what}`);
+  return parts.join(" · ") || (selected ? "Ready" : "");
 }
 
 /** Plain-spoken status copy for Settings -> Drive. */
 export function describeDriveStatus(status: DriveStatus): { headline: string; detail: string | null } {
-  if (!status.enabled) return { headline: "Google Drive sync is off.", detail: null };
-  if (status.auth.signingIn) {
-    return { headline: "Waiting for Google sign-in…", detail: "Finish signing in in your browser, then return here." };
+  const say = (headline: string, detail: string | null = null) => ({ headline, detail });
+  const { state, auth, encryption, working } = status;
+  if (!status.enabled) return say("Google Drive sync is off.");
+  if (auth.signingIn) return say("Waiting for Google sign-in…", "Finish signing in in your browser, then return here.");
+  if (state === "expired" || auth.expired) {
+    return say("Google sign-in expired.", "Sign in again to resume syncing and loading Drive-only files.");
   }
-  if (status.state === "expired" || status.auth.expired) {
-    return {
-      headline: "Google sign-in expired.",
-      detail: "Sign in again to resume syncing and loading Drive-only files.",
-    };
+  if (!auth.connected) {
+    const next = auth.hasClientId
+      ? "Press Sign in with Google to connect your account."
+      : "Add your Google OAuth Client ID below to sign in.";
+    return say("Not signed in to Google Drive.", next);
   }
-  if (!status.auth.connected) {
-    return {
-      headline: "Not signed in to Google Drive.",
-      detail: status.auth.hasClientId ? "Press Sign in with Google to connect your account." : "Add your Google OAuth Client ID below to sign in.",
-    };
+  if (state === "offline") {
+    return say("Offline. Sync will resume when your connection returns.", "Already cached files still open while offline.");
   }
-  if (status.state === "offline") {
-    return {
-      headline: "Offline. Sync will resume when your connection returns.",
-      detail: "Already cached files still open while offline.",
-    };
+  if (state === "rate_limited") return say("Google Drive rate limit reached.", "Waiting briefly before trying again.");
+  if (state === "paused") {
+    return say("Paused while a download is running.", "Sync resumes automatically once the download finishes.");
   }
-  if (status.state === "rate_limited") {
-    return {
-      headline: "Google Drive rate limit reached.",
-      detail: "Waiting briefly before trying again.",
-    };
+  if (state === "syncing") {
+    if (!working) return say("Checking Google Drive…");
+    const percent = working.percent === null ? "" : `, ${Math.round(working.percent * 100)}%`;
+    const headline = `Syncing ${working.account} (${working.done} of ${working.total} files).`;
+    return say(headline, `Uploading ${working.name}${percent}`);
   }
-  if (status.state === "paused") {
-    return {
-      headline: "Paused while a download is running.",
-      detail: "Sync resumes automatically once the download finishes.",
-    };
-  }
-  if (status.state === "syncing" && status.working) {
-    return {
-      headline: `Syncing ${status.working.account} (${status.working.done} of ${status.working.total} files).`,
-      detail: status.working.percent !== null ? `Uploading ${status.working.name}, ${Math.round(status.working.percent * 100)}%` : `Uploading ${status.working.name}`,
-    };
-  }
-  if (status.state === "syncing") {
-    return { headline: "Checking Google Drive…", detail: null };
-  }
-  if (status.state === "error" && status.error) {
-    return { headline: "Sync ran into an error.", detail: status.error };
-  }
-  const { encryption } = status;
-  if (encryption.error) {
-    return { headline: "The encryption key can't be read.", detail: encryption.error };
-  }
+  if (state === "error" && status.error) return say("Sync ran into an error.", status.error);
+  if (encryption.error) return say("The encryption key can't be read.", encryption.error);
   if (encryption.on && !encryption.keyId) {
     return encryption.lockedFolders > 0
-      ? { headline: "Encrypted files on Drive need their key.", detail: "Enter the recovery key below to keep syncing." }
-      : { headline: "Set up encryption to start uploading.", detail: "Create a key below, or enter one you saved." };
+      ? say("Encrypted files on Drive need their key.", "Enter the recovery key below to keep syncing.")
+      : say("Set up encryption to start uploading.", "Create a key below, or enter one you saved.");
   }
   if (encryption.lockedFolders > 0) {
-    return { headline: "Some files on Drive need another key.", detail: "Enter the recovery key they were encrypted with." };
+    return say("Some files on Drive need another key.", "Enter the recovery key they were encrypted with.");
   }
-  if (status.accounts.length === 0) {
-    return { headline: "No accounts selected for Drive sync.", detail: "Choose accounts below to start syncing." };
-  }
+  const count = status.accounts.length;
+  if (count === 0) return say("No accounts selected for Drive sync.", "Choose accounts below to start syncing.");
   const uploaded = status.accounts.reduce((sum, a) => sum + a.uploadedFiles, 0);
   const remoteOnly = status.accounts.reduce((sum, a) => sum + a.remoteOnlyFiles, 0);
-  const parts = [`${status.accounts.length} ${status.accounts.length === 1 ? "account" : "accounts"} synced`, `${uploaded.toLocaleString()} on Drive`];
+  const parts = [`${count} ${count === 1 ? "account" : "accounts"} synced`, `${uploaded.toLocaleString()} on Drive`];
   if (remoteOnly > 0) parts.push(`${remoteOnly.toLocaleString()} Drive-only`);
-  return { headline: `${parts.join(" · ")}.`, detail: null };
+  return say(`${parts.join(" · ")}.`);
 }

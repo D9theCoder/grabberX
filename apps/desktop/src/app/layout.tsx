@@ -6,9 +6,8 @@ import { DesktopChrome } from "@/components/desktop-chrome";
 import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
 import { GLASS_COOKIE, parseGlassSettings } from "@grabberx/shared/lib/glass-settings";
-import { LOOK_INIT_SCRIPT } from "@/lib/look";
+import { LOOK_INIT_SCRIPT, THEME_INIT_SCRIPT } from "@/lib/appearance";
 import { LOOK_COOKIE } from "@/lib/look-cookie";
-import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const ui = Inter({

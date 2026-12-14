@@ -5,11 +5,8 @@ export const SKIP_SECONDS = 5;
 
 export function speedIndex(rate: number): number {
   if (!Number.isFinite(rate)) return PLAYBACK_SPEEDS.indexOf(DEFAULT_SPEED);
-  let best = 0;
-  for (let index = 1; index < PLAYBACK_SPEEDS.length; index++) {
-    if (Math.abs(PLAYBACK_SPEEDS[index]! - rate) < Math.abs(PLAYBACK_SPEEDS[best]! - rate)) best = index;
-  }
-  return best;
+  const off = PLAYBACK_SPEEDS.map((speed) => Math.abs(speed - rate));
+  return off.indexOf(Math.min(...off));
 }
 
 export function formatSpeed(rate: number): string {
@@ -22,15 +19,12 @@ export function skipTarget(current: number, duration: number, delta: number): nu
   return Number.isFinite(duration) && duration > 0 ? Math.min(duration, target) : target;
 }
 
-export type TapRegion = "back" | "forward" | "middle";
-
 /** A double tap on the left third skips back, on the right third skips forward; the middle keeps the zoom toggle. */
-export function tapRegion(clientX: number, left: number, width: number): TapRegion {
+export function tapRegion(clientX: number, left: number, width: number): "back" | "forward" | "middle" {
   if (!(width > 0)) return "middle";
   const ratio = (clientX - left) / width;
   if (ratio < 1 / 3) return "back";
-  if (ratio > 2 / 3) return "forward";
-  return "middle";
+  return ratio > 2 / 3 ? "forward" : "middle";
 }
 
 /**
@@ -57,12 +51,12 @@ export function parsePrefs(raw: string | null): VideoPrefs {
     return DEFAULT_PREFS;
   }
   if (typeof data !== "object" || data === null) return DEFAULT_PREFS;
-  const record = data as Record<string, unknown>;
-  const volume = typeof record.volume === "number" && Number.isFinite(record.volume) ? record.volume : DEFAULT_PREFS.volume;
+  const { autoplay, volume, muted, smooth } = data as Record<string, unknown>;
+  const loudness = typeof volume === "number" && Number.isFinite(volume) ? volume : DEFAULT_PREFS.volume;
   return {
-    autoplay: record.autoplay === true,
-    volume: Math.min(1, Math.max(0, volume)),
-    muted: record.muted === true,
-    smooth: record.smooth === true,
+    autoplay: autoplay === true,
+    volume: Math.min(1, Math.max(0, loudness)),
+    muted: muted === true,
+    smooth: smooth === true,
   };
 }

@@ -1,15 +1,5 @@
 const CHUNK = /\d+|\D+/g;
-
-function isDigits(chunk: string): boolean {
-  return chunk.charCodeAt(0) >= 48 && chunk.charCodeAt(0) <= 57;
-}
-
-function compareDigits(a: string, b: string): number {
-  const left = a.replace(/^0+(?=\d)/, "");
-  const right = b.replace(/^0+(?=\d)/, "");
-  if (left.length !== right.length) return left.length < right.length ? -1 : 1;
-  return left < right ? -1 : left > right ? 1 : 0;
-}
+const isDigits = (chunk: string) => /^\d/.test(chunk);
 
 /**
  * Oldest first, comparing runs of digits as numbers. It never has to guess which part of an id is the
@@ -25,15 +15,10 @@ function naturalCompare(a: string, b: string): number {
     const x = left[index]!;
     const y = right[index]!;
     if (x === y) continue;
-    const xDigits = isDigits(x);
-    const yDigits = isDigits(y);
-    if (xDigits && yDigits) {
-      const order = compareDigits(x, y);
-      if (order !== 0) return order;
-      continue;
-    }
-    if (xDigits !== yDigits) return xDigits ? -1 : 1;
-    return x < y ? -1 : 1;
+    if (isDigits(x) !== isDigits(y)) return isDigits(x) ? -1 : 1;
+    if (!isDigits(x)) return x < y ? -1 : 1;
+    const [m, n] = [BigInt(x), BigInt(y)];
+    if (m !== n) return m < n ? -1 : 1;
   }
   if (left.length !== right.length) return left.length < right.length ? -1 : 1;
   return a < b ? -1 : a > b ? 1 : 0;

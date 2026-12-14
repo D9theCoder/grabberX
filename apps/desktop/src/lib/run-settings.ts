@@ -7,53 +7,52 @@ import { cutoffOf, cutoffSiteOf, isDateCutoff } from "@grabberx/shared/lib/twitt
 const IMAGE_SIZE_LABELS = { orig: "Original", large: "Large", medium: "Medium" } as const;
 const BROWSER_LABELS = { firefox: "Firefox", chrome: "Chrome", edge: "Edge", none: "None" } as const;
 
-/** The "Settings used" rows of a run, as the desktop and the phone run pages show them. */
+type Row = [label: string, value: string | false | undefined];
+
+/** The "Settings used" rows of a run, as the desktop and the phone run pages show them. A row without a value is left out. */
 export function settingsRows(run: Run): Array<[string, string]> {
   const { spec } = run;
-  const advanced = spec.advanced;
-  const rows: Array<[string, string]> = [
+  const { advanced, layout, postId, dateFrom, dateTo } = spec;
+  const { browser, profile } = advanced.cookies;
+  const cutoff = cutoffOf(spec);
+  const workers = workerCount(spec);
+  const seconds = (value: number | undefined) => value !== undefined && `${value} s`;
+  const count = (value: number | undefined) => value !== undefined && String(value);
+  const yesNo = (value: boolean) => (value ? "Yes" : "No");
+  const onOff = (value: boolean) => (value ? "On" : "Off");
+  const skipped = advanced.abortAfterSkipped;
+
+  const rows: Row[] = [
     ["Site", siteDef(spec.site).label],
     ["Account", spec.account],
-    ...(spec.postId ? [["Post", `https://x.com/${spec.account}/status/${spec.postId}`] satisfies [string, string]] : []),
+    ["Post", postId && `https://x.com/${spec.account}/status/${postId}`],
     ["Folder", folderNameFor(spec)],
     ["Media", MEDIA_LABELS[spec.media]],
-    ["Dates", spec.dateFrom || spec.dateTo ? `${spec.dateFrom ?? "…"} → ${spec.dateTo ?? "…"}` : "All time"],
-    ["Layout", LAYOUT_LABELS[spec.layout.kind]],
-  ];
-  if (spec.layout.kind === "custom") rows.push(["Template", spec.layout.template.join("/")]);
-  if (spec.simulate) rows.push(["Mode", "Preview files (nothing written)"]);
-
-  rows.push(
+    ["Dates", dateFrom || dateTo ? `${dateFrom ?? "…"} → ${dateTo ?? "…"}` : "All time"],
+    ["Layout", LAYOUT_LABELS[layout.kind]],
+    ["Template", layout.kind === "custom" && layout.template.join("/")],
+    ["Mode", spec.simulate && "Preview files (nothing written)"],
     ["Image size", IMAGE_SIZE_LABELS[advanced.imageSize]],
-    ["Cookies", `${BROWSER_LABELS[advanced.cookies.browser]}${advanced.cookies.profile ? ` · ${advanced.cookies.profile}` : ""}`],
-    ["Include retweets", advanced.retweets ? "Yes" : "No"],
-    ["Include replies", advanced.replies ? "Yes" : "No"],
+    ["Cookies", `${BROWSER_LABELS[browser]}${profile ? ` · ${profile}` : ""}`],
+    ["Include retweets", yesNo(advanced.retweets)],
+    ["Include replies", yesNo(advanced.replies)],
+    ["Stop when caught up", skipped !== undefined ? `On · after ${skipped} skipped` : "Off"],
     [
-      "Stop when caught up",
-      advanced.abortAfterSkipped !== undefined ? `On · after ${advanced.abortAfterSkipped} skipped` : "Off",
+      "Only posts after",
+      cutoff && (isDateCutoff(cutoffSiteOf(spec)) ? new Date(Number(cutoff) * 1000).toISOString().slice(0, 10) : cutoff),
     ],
-  );
-  const cutoff = cutoffOf(spec);
-  if (cutoff) {
-    const after = isDateCutoff(cutoffSiteOf(spec))
-      ? new Date(Number(cutoff) * 1000).toISOString().slice(0, 10)
-      : cutoff;
-    rows.push(["Only posts after", after]);
-  }
-  if (advanced.range !== undefined) rows.push(["Only the newest files", String(advanced.range)]);
-  const workers = workerCount(spec);
-  if (workers > 1) rows.push(["Parallel downloads", `${workers} at once`]);
-  if (advanced.sleepRequest !== undefined) rows.push(["Wait between pages", `${advanced.sleepRequest} s`]);
-  if (advanced.sleep !== undefined) rows.push(["Wait between files", `${advanced.sleep} s`]);
-  if (advanced.sleep429 !== undefined) rows.push(["Wait after a rate limit", `${advanced.sleep429} s`]);
-  if (advanced.retries !== undefined) rows.push(["Retries", String(advanced.retries)]);
-  if (advanced.limitRate) rows.push(["Bandwidth cap", advanced.limitRate]);
-  if (advanced.filesizeMin) rows.push(["Min file size", advanced.filesizeMin]);
-  if (advanced.filesizeMax) rows.push(["Max file size", advanced.filesizeMax]);
-  rows.push(
-    ["Save metadata", advanced.writeMetadata ? "On" : "Off"],
-    ["Overwrite existing files", advanced.noSkip ? "On" : "Off"],
-  );
-  if (advanced.proxy) rows.push(["Proxy", advanced.proxy]);
-  return rows;
+    ["Only the newest files", count(advanced.range)],
+    ["Parallel downloads", workers > 1 && `${workers} at once`],
+    ["Wait between pages", seconds(advanced.sleepRequest)],
+    ["Wait between files", seconds(advanced.sleep)],
+    ["Wait after a rate limit", seconds(advanced.sleep429)],
+    ["Retries", count(advanced.retries)],
+    ["Bandwidth cap", advanced.limitRate],
+    ["Min file size", advanced.filesizeMin],
+    ["Max file size", advanced.filesizeMax],
+    ["Save metadata", onOff(advanced.writeMetadata)],
+    ["Overwrite existing files", onOff(advanced.noSkip)],
+    ["Proxy", advanced.proxy],
+  ];
+  return rows.filter((row): row is [string, string] => Boolean(row[1]));
 }

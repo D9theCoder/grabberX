@@ -1,5 +1,6 @@
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import { formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { Run, RunStatus, SiteId, Step } from "@grabberx/shared/lib/spec";
 
 /** One active run as the sidebar's task list shows it. */
@@ -27,27 +28,26 @@ export const RUNS_CHANGED_EVENT = "gather-runs-changed";
 
 /** Running runs first (oldest start first), then the queue in the order it will start. */
 export function summarizeTasks(runs: Run[], positionOf: (id: string) => number): TaskSummary[] {
-  const tasks = runs
-    .filter((run): run is Run & { status: TaskSummary["status"] } =>
-      run.status === "queued" || run.status === "running" || run.status === "stopping",
-    )
-    .map((run) => ({
+  const tasks = runs.filter((run) => isActiveStatus(run.status)).map((run): TaskSummary => {
+    const fraction = progressFraction(run.progress, false);
+    return {
       id: run.id,
       folder: folderNameFor(run.spec),
       site: run.spec.site,
-      status: run.status,
+      status: run.status as TaskSummary["status"],
       step: run.steps[run.stepIndex]?.label,
       stepIndex: run.stepIndex,
       steps: run.steps.length,
       saved: run.counts.saved,
       failed: run.counts.failed,
       bytesPerSec: run.progress?.bytesPerSec,
-      percent: percentOf(run),
+      percent: fraction === null ? undefined : Math.min(99, Math.floor(fraction * 100)),
       simulate: run.spec.simulate === true,
       scheduled: run.scheduled === true,
       position: run.status === "queued" ? positionOf(run.id) : 0,
       startedAt: run.startedAt,
-    }));
+    };
+  });
   return tasks.sort((a, b) => {
     const aQueued = a.status === "queued";
     const bQueued = b.status === "queued";
@@ -63,7 +63,9 @@ const STEP_WORDS: Record<Step["label"], string> = { images: "Images", videos: "V
 export function taskDetail(task: TaskSummary): string {
   if (task.status === "queued") return task.position > 0 ? `#${task.position} in line` : "Waiting";
   const parts: string[] = [];
-  if (task.step) parts.push(task.steps > 1 ? `${STEP_WORDS[task.step]} ${task.stepIndex + 1}/${task.steps}` : STEP_WORDS[task.step]);
+  if (task.step) {
+    parts.push(task.steps > 1 ? `${STEP_WORDS[task.step]} ${task.stepIndex + 1}/${task.steps}` : STEP_WORDS[task.step]);
+  }
   parts.push(`${task.saved.toLocaleString("en-US")} ${task.simulate ? "found" : "saved"}`);
   if (task.failed > 0) parts.push(`${task.failed.toLocaleString("en-US")} failed`);
   if (task.percent !== undefined) parts.push(`~${task.percent}%`);
@@ -75,18 +77,10 @@ export function taskDetail(task: TaskSummary): string {
 export function taskCountLabel(tasks: TaskSummary[]): string {
   const queued = tasks.filter((task) => task.status === "queued").length;
   const running = tasks.length - queued;
-  const parts: string[] = [];
-  if (running > 0) parts.push(`${running} running`);
-  if (queued > 0) parts.push(`${queued} queued`);
-  return parts.join(", ");
+  return [running > 0 && `${running} running`, queued > 0 && `${queued} queued`].filter(Boolean).join(", ");
 }
 
 /** Tells the task bubble to refresh now instead of at its next poll. */
 export function notifyRunsChanged(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
-}
-
-function percentOf(run: Run): number | undefined {
-  const fraction = progressFraction(run.progress, false);
-  return fraction === null ? undefined : Math.min(99, Math.floor(fraction * 100));
 }

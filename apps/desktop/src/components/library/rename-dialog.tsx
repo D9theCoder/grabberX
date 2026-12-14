@@ -9,7 +9,7 @@ import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { GlassPane } from "@/components/ui/glass";
 import { TextField } from "@/components/ui/text-field";
-import { isUnchangedFolderName, moveAccountMessage } from "@/lib/update-messages";
+import { moveAccountMessage } from "@/lib/update-messages";
 
 function RenameForm({
   folder,
@@ -31,7 +31,8 @@ function RenameForm({
       setError("Enter a folder name.");
       return;
     }
-    if (isUnchangedFolderName(folder, target)) {
+    // Case matters on purpose: a case-only rename (`acct` to `Acct`) is one the server supports.
+    if (target === folder) {
       setError("That's already this folder's name.");
       return;
     }

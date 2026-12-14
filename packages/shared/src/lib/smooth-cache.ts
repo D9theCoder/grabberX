@@ -4,7 +4,6 @@ import { ENGINE_LABELS, lsfgQuality, PRESET_LABELS } from "./interpolation";
 import type { InterpolationSettings } from "./interpolation";
 
 /** Smoothed videos kept on the PC, so they play at once the next time. */
-
 export const smoothCacheSchema = z.object({
   /** open-svpflow plays without a saved file, so keeping one is a choice. RIFE and EMA-VFI videos are always saved. */
   keep: z.boolean().catch(true).default(true),
@@ -80,11 +79,15 @@ export interface LsfgStatus {
 }
 
 export function madeWith(settings: InterpolationSettings, fps: number): string {
-  const rate = `${Math.round(fps * 100) / 100} fps`;
-  if (settings.engine === "rife") return `${ENGINE_LABELS.rife} ${settings.rifeModel}, ${rate}`;
-  if (settings.engine === "ema") return `${ENGINE_LABELS.ema} ${settings.emaModel}, ${rate}`;
-  if (settings.engine === "lsfg") return `${ENGINE_LABELS.lsfg}${lsfgQuality(settings).performance ? " performance" : ""} ${Math.round(lsfgQuality(settings).flowScale * 100)}%, ${rate}`;
-  return `${ENGINE_LABELS.svpflow} ${PRESET_LABELS[settings.preset]}, ${rate}`;
+  const { engine } = settings;
+  let how: string;
+  if (engine === "rife") how = settings.rifeModel;
+  else if (engine === "ema") how = settings.emaModel;
+  else if (engine === "lsfg") {
+    const { performance, flowScale } = lsfgQuality(settings);
+    how = `${performance ? "performance " : ""}${Math.round(flowScale * 100)}%`;
+  } else how = PRESET_LABELS[settings.preset];
+  return `${ENGINE_LABELS[engine]} ${how}, ${Math.round(fps * 100) / 100} fps`;
 }
 
 /** The name a saved copy is downloaded under, plain enough for any file system and HTTP header. */

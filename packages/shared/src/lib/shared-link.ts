@@ -1,8 +1,9 @@
 /** What a link shared from another app points at: one post, a profile, or both. */
+import { isHost, linkUrl, pathSegments, POST_ID } from "./links";
 import { folderNameFor, validateAccount } from "./sites";
 import type { JobSpec, SiteId } from "./spec";
 
-export type SharedSiteName = "x" | "instagram" | "tiktok" | "pixiv" | "reddit" | "bluesky";
+type SharedSiteName = "x" | "instagram" | "tiktok" | "pixiv" | "reddit" | "bluesky";
 
 export interface SharedLink {
   /** The link, without tracking parameters for the sites grabberX knows. */
@@ -15,130 +16,98 @@ export interface SharedLink {
   post: { url: string; id: string | null } | null;
 }
 
-const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi;
-const TRAILING_PUNCTUATION = /[).,;:!?\]}»”’]+$/;
-
 type Found = Pick<SharedLink, "account" | "post">;
 
 const NOTHING: Found = { account: null, post: null };
-
-function parse(raw: string): URL | null {
-  const text = raw.trim();
-  const candidate = /^https?:\/\//i.test(text) ? text : /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\//.test(text) ? `https://${text}` : null;
-  if (!candidate) return null;
-  try {
-    const url = new URL(candidate);
-    return url.username === "" && url.password === "" ? url : null;
-  } catch {
-    return null;
-  }
-}
-
-function siteNameOf(host: string): SharedSiteName | null {
-  const is = (domain: string) => host === domain || host.endsWith(`.${domain}`);
-  if (is("x.com") || is("twitter.com")) return "x";
-  if (is("instagram.com")) return "instagram";
-  if (is("tiktok.com")) return "tiktok";
-  if (is("pixiv.net")) return "pixiv";
-  if (is("reddit.com") || is("redd.it")) return "reddit";
-  if (is("bsky.app")) return "bluesky";
-  return null;
-}
+const postAt = (url: URL | string, id: string | null = null): Found["post"] => ({ url: url.toString(), id });
+const onlyPost = (url: URL | string): Found => ({ account: null, post: postAt(url) });
 
 function accountOf(site: SiteId, input: string): Found["account"] {
   const result = validateAccount(site, input);
   return result.ok ? { site, input: result.account } : null;
 }
 
-const DIGITS = /^\d{1,30}$/;
-
 function readX(url: URL, [first = "", second = "", third = "", fourth = ""]: string[]): Found {
   if (first === "i") {
     const id = second === "status" ? third : second === "web" && third === "status" ? fourth : "";
-    return DIGITS.test(id) ? { account: null, post: { url: `https://x.com/i/status/${id}`, id: null } } : NOTHING;
+    return POST_ID.test(id) ? onlyPost(`https://x.com/i/status/${id}`) : NOTHING;
   }
   const account = accountOf("x", url.toString());
-  if (second !== "status" || !DIGITS.test(third) || !account) return { account, post: null };
-  return { account, post: { url: `https://x.com/${account.input}/status/${third}`, id: third } };
+  if (second !== "status" || !POST_ID.test(third) || !account) return { account, post: null };
+  return { account, post: postAt(`https://x.com/${account.input}/status/${third}`, third) };
 }
 
 function readInstagram(url: URL, [first = "", second = "", third = ""]: string[]): Found {
-  const post = { url: url.toString(), id: null };
-  if (["p", "reel", "reels", "tv", "share"].includes(first)) return second ? { account: null, post } : NOTHING;
+  if (["p", "reel", "reels", "tv", "share"].includes(first)) return second ? onlyPost(url) : NOTHING;
   if (first === "stories") {
-    if (second === "highlights") return third ? { account: null, post } : NOTHING;
-    const account = second ? accountOf("instagram", second) : null;
-    return { account, post: third ? post : null };
+    if (second === "highlights") return third ? onlyPost(url) : NOTHING;
+    return { account: second ? accountOf("instagram", second) : null, post: third ? postAt(url) : null };
   }
   const account = first ? accountOf("instagram", url.toString()) : null;
-  return { account, post: ["p", "reel", "tv"].includes(second) && third ? post : null };
+  return { account, post: ["p", "reel", "tv"].includes(second) && third ? postAt(url) : null };
 }
 
 function readTikTok(url: URL, [first = "", second = "", third = ""]: string[]): Found {
-  const post = { url: url.toString(), id: null };
   // vm.tiktok.com and vt.tiktok.com are the app's short links to one video.
-  if (/^v[mt]\./i.test(url.hostname) || first === "t") return { account: null, post };
+  if (/^v[mt]\./i.test(url.hostname) || first === "t") return onlyPost(url);
   if (!first.startsWith("@")) return NOTHING;
   const account = accountOf("url", `https://www.tiktok.com/${first}`);
-  return { account, post: (second === "video" || second === "photo") && third ? post : null };
+  return { account, post: (second === "video" || second === "photo") && third ? postAt(url) : null };
 }
 
 function readPixiv(url: URL, segments: string[]): Found {
   const after = (word: string) => {
     const at = segments.indexOf(word);
     const id = at < 0 ? "" : (segments[at + 1] ?? "");
-    return DIGITS.test(id) ? id : null;
+    return POST_ID.test(id) ? id : null;
   };
-  if (after("artworks")) return { account: null, post: { url: url.toString(), id: null } };
+  if (after("artworks")) return onlyPost(url);
   const user = after("users");
   return { account: user ? accountOf("pixiv", user) : null, post: null };
 }
 
 function readReddit(url: URL, [first = "", second = "", third = ""]: string[]): Found {
-  const post = { url: url.toString(), id: null };
-  if (url.hostname.endsWith("redd.it")) return first ? { account: null, post } : NOTHING;
+  if (url.hostname.endsWith("redd.it")) return first ? onlyPost(url) : NOTHING;
   if (first === "user" || first === "u") {
     const account = second ? accountOf("reddit", second) : null;
-    return { account, post: third === "comments" || third === "s" ? post : null };
+    return { account, post: third === "comments" || third === "s" ? postAt(url) : null };
   }
   const isPost = first === "gallery" || first === "comments" || (first === "r" && (third === "comments" || third === "s"));
-  return isPost ? { account: null, post } : NOTHING;
+  return isPost ? onlyPost(url) : NOTHING;
 }
 
 function readBluesky(url: URL, [first = "", second = "", third = "", fourth = ""]: string[]): Found {
   if (first !== "profile" || !second) return NOTHING;
-  return {
-    account: accountOf("bluesky", second),
-    post: third === "post" && fourth ? { url: url.toString(), id: null } : null,
-  };
+  return { account: accountOf("bluesky", second), post: third === "post" && fourth ? postAt(url) : null };
 }
 
-const READERS: Record<SharedSiteName, (url: URL, segments: string[]) => Found> = {
-  x: readX,
-  instagram: readInstagram,
-  tiktok: readTikTok,
-  pixiv: readPixiv,
-  reddit: readReddit,
-  bluesky: readBluesky,
-};
+const KNOWN: ReadonlyArray<[SharedSiteName, string[], (url: URL, segments: string[]) => Found]> = [
+  ["x", ["x.com", "twitter.com"], readX],
+  ["instagram", ["instagram.com"], readInstagram],
+  ["tiktok", ["tiktok.com"], readTikTok],
+  ["pixiv", ["pixiv.net"], readPixiv],
+  ["reddit", ["reddit.com", "redd.it"], readReddit],
+  ["bluesky", ["bsky.app"], readBluesky],
+];
 
 /** One link, with or without its `https://`. Null when the text is not a link. */
 export function readSharedLink(raw: string): SharedLink | null {
-  const url = parse(raw);
-  if (!url) return null;
-  const name = siteNameOf(url.hostname.toLowerCase());
-  if (!name) return { url: url.toString(), name: null, ...NOTHING };
+  const url = linkUrl(raw.trim());
+  if (!url || url.username !== "" || url.password !== "") return null;
+  const known = KNOWN.find(([, hosts]) => isHost(url.hostname.toLowerCase(), ...hosts));
+  if (!known) return { url: url.toString(), name: null, ...NOTHING };
+  const [name, , read] = known;
   url.protocol = "https:";
   url.search = "";
   url.hash = "";
-  const segments = url.pathname.split("/").filter(Boolean);
-  return { url: url.toString(), name, ...READERS[name](url, segments) };
+  return { url: url.toString(), name, ...read(url, pathSegments(url)) };
 }
 
 /** The link in what an app shared: apps put their own words around it. A post wins, then a profile, then any link. */
 export function findSharedLink(text: string): SharedLink | null {
-  const links = [...text.matchAll(URL_IN_TEXT)]
-    .map((match) => readSharedLink(match[0].replace(TRAILING_PUNCTUATION, "")))
+  const links = [...text.matchAll(/https?:\/\/[^\s<>"']+/gi)]
+    // Punctuation that closes the sentence around a link is not part of it.
+    .map((match) => readSharedLink(match[0].replace(/[).,;:!?\]}»”’]+$/, "")))
     .filter((link) => link !== null);
   return links.find((link) => link.post) ?? links.find((link) => link.account) ?? links[0] ?? null;
 }

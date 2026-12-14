@@ -1,8 +1,8 @@
 import { formatBytes, formatCount } from "./format";
 import type { OfflineEngineStatus, OfflinePause } from "./offline";
 
-export type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
-export type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error" | "battery";
+type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
+type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error" | "battery";
 
 /** Everything a screen shows about a phone's sync. A new object is made for every change. */
 export interface OfflineSyncSnapshot {
@@ -43,93 +43,82 @@ export function formatEta(seconds: number | null): string | null {
   return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+const PREPARING_PAUSED: Record<OfflinePause, string> = {
+  all: "Preparing is paused.",
+  images: "Picture preparing is paused.",
+  videos: "Video converting is paused.",
+  download: "Preparing videos is paused while a download runs, and carries on afterwards.",
+  battery: "Paused while this PC is on battery. It carries on when plugged in.",
+};
+
 /** One plain sentence about what the PC is doing for the phones, and whether anything needs attention. */
 export function describeOfflineStatus(status: OfflineEngineStatus): { headline: string; detail: string | null } {
   const { totals, estimate } = status;
   if (!status.enabled) return { headline: "Offline sync is off.", detail: null };
   if (totals.planned === 0) return { headline: "No files match these settings yet.", detail: null };
-  const skipped = totals.failed > 0 ? ` ${formatCount(totals.failed)} could not be converted and are skipped.` : "";
-  const done = `${formatCount(totals.ready)} of ${formatCount(totals.planned - totals.failed)} files ready (${formatBytes(totals.readyBytes)})`;
+  const readyBytes = formatBytes(totals.readyBytes);
   if (totals.pending === 0) {
     const over = estimate.overBudget ? " The phone keeps the newest files that fit its storage limit." : "";
-    return { headline: `All ${formatCount(totals.ready)} files are ready (${formatBytes(totals.readyBytes)}).${over}${skipped}`, detail: null };
+    const skipped = totals.failed > 0 ? ` ${formatCount(totals.failed)} could not be converted and are skipped.` : "";
+    return { headline: `All ${formatCount(totals.ready)} files are ready (${readyBytes}).${over}${skipped}`, detail: null };
   }
+  const made = `${formatCount(totals.ready)} of ${formatCount(totals.planned - totals.failed)}`;
+  const headline = `${made} files ready (${readyBytes}).`;
+  if (status.paused) return { headline, detail: PREPARING_PAUSED[status.paused] };
   const eta = formatEta(status.etaSeconds);
-  if (status.paused === "all") return { headline: `${done}.`, detail: "Preparing is paused." };
-  if (status.paused === "images") return { headline: `${done}.`, detail: "Picture preparing is paused." };
-  if (status.paused === "videos") return { headline: `${done}.`, detail: "Video converting is paused." };
-  if (status.paused === "download") {
-    return { headline: `${done}.`, detail: "Preparing videos is paused while a download runs, and carries on afterwards." };
-  }
-  if (status.paused === "battery") {
-    return { headline: `${done}.`, detail: "Paused while this PC is on battery. It carries on when plugged in." };
-  }
-  return { headline: `${done}.`, detail: eta ? `Preparing the rest, ${eta} to go.` : "Preparing the rest." };
+  return { headline, detail: eta ? `Preparing the rest, ${eta} to go.` : "Preparing the rest." };
 }
+
+const WAITING: Record<Exclude<SyncWaiting, "preparing" | "error">, [headline: string, detail: string]> = {
+  network: ["Waiting for a connection.", "It carries on by itself when the phone is online."],
+  pc: ["Can't reach your PC.", "It keeps trying, and carries on once the PC is on and reachable."],
+  storage: ["This phone is out of storage.", "Free some space and it carries on by itself."],
+  battery: ["Waiting for Battery Saver to be off.", "It carries on by itself afterwards."],
+};
+
+const PC_PAUSED: Record<OfflinePause, string> = {
+  all: "Preparing is paused on the PC.",
+  images: "Picture preparing is paused on the PC.",
+  videos: "Video converting is paused on the PC.",
+  battery: "The PC is on battery, so it is paused.",
+  download: "The PC is busy downloading and will carry on after.",
+};
 
 /** The sentence a phone shows about its own sync, and a second line when there is something to explain. */
 export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string; detail: string | null } {
-  const { copies, thumbs } = sync;
+  const { copies, thumbs, waiting } = sync;
+  const say = (headline: string, detail: string | null = null) => ({ headline, detail });
   const left = copies.pending;
   switch (sync.phase) {
     case "revoked":
-      return { headline: "This phone was removed from grabberX. Offline data was cleared.", detail: null };
+      return say("This phone was removed from grabberX. Offline data was cleared.");
     case "disabled":
-      return { headline: "Turned off in PC Settings → Offline.", detail: null };
+      return say("Turned off in PC Settings → Offline.");
     case "paused":
-      return { headline: "Sync is paused.", detail: "Nothing is downloaded until you resume." };
-    case "waiting":
-      switch (sync.waiting) {
-        case "network":
-          return { headline: "Waiting for a connection.", detail: "It carries on by itself when the phone is online." };
-        case "pc":
-          return { headline: "Can't reach your PC.", detail: "It keeps trying, and carries on once the PC is on and reachable." };
-        case "storage":
-          return { headline: "This phone is out of storage.", detail: "Free some space and it carries on by itself." };
-        case "battery":
-          return { headline: "Waiting for Battery Saver to be off.", detail: "It carries on by itself afterwards." };
-        case "error":
-          return {
-            headline: "Offline sync ran into a problem on this phone.",
-            detail: sync.errorDetail ?? "It will try again shortly.",
-          };
-        case "preparing": {
-          const eta = formatEta(sync.etaSeconds);
-          const why =
-            sync.pcPaused === "all"
-              ? "Preparing is paused on the PC."
-              : sync.pcPaused === "images"
-              ? "Picture preparing is paused on the PC."
-              : sync.pcPaused === "videos"
-              ? "Video converting is paused on the PC."
-              : sync.pcPaused === "battery"
-                ? "The PC is on battery, so it is paused."
-                : sync.pcPaused === "download"
-                ? "The PC is busy downloading and will carry on after."
-                : eta
-                  ? `About ${eta.replace(/^about /, "")} to go.`
-                  : null;
-          return { headline: `Waiting for the PC to prepare ${formatCount(left)} more ${left === 1 ? "copy" : "copies"}.`, detail: why };
-        }
-        default:
-          return { headline: "Waiting.", detail: null };
+      return say("Sync is paused.", "Nothing is downloaded until you resume.");
+    case "waiting": {
+      if (waiting === null) return say("Waiting.");
+      if (waiting === "error") {
+        return say("Offline sync ran into a problem on this phone.", sync.errorDetail ?? "It will try again shortly.");
       }
-    case "syncing":
+      if (waiting !== "preparing") return say(...WAITING[waiting]);
+      const eta = formatEta(sync.etaSeconds);
+      const toGo = eta ? `About ${eta.replace(/^about /, "")} to go.` : null;
+      const headline = `Waiting for the PC to prepare ${formatCount(left)} more ${left === 1 ? "copy" : "copies"}.`;
+      return say(headline, sync.pcPaused ? PC_PAUSED[sync.pcPaused] : toGo);
+    }
+    case "syncing": {
+      const keepBrowsing = "You can keep browsing while this runs.";
       // Copies the PC has finished that this phone has not saved yet.
       if (copies.planned - copies.done - left > 0) {
-        return {
-          headline: `Saving offline copies, ${formatCount(copies.done)} of ${formatCount(copies.planned)}.`,
-          detail: "You can keep browsing while this runs.",
-        };
+        const saved = `${formatCount(copies.done)} of ${formatCount(copies.planned)}`;
+        return say(`Saving offline copies, ${saved}.`, keepBrowsing);
       }
-      return {
-        headline: thumbs.total > 0 ? `Saving thumbnails, ${formatCount(thumbs.done)} of ${formatCount(thumbs.total)}.` : "Checking the library.",
-        detail: "You can keep browsing while this runs.",
-      };
+      const fetched = `${formatCount(thumbs.done)} of ${formatCount(thumbs.total)}`;
+      return say(thumbs.total > 0 ? `Saving thumbnails, ${fetched}.` : "Checking the library.", keepBrowsing);
+    }
     default:
-      if (copies.planned === 0) {
-        return { headline: thumbs.total > 0 ? "Thumbnails are saved." : "Nothing to save yet.", detail: null };
-      }
-      return { headline: `All ${formatCount(copies.done)} offline copies are saved (${formatBytes(copies.bytes)}).`, detail: null };
+      if (copies.planned === 0) return say(thumbs.total > 0 ? "Thumbnails are saved." : "Nothing to save yet.");
+      return say(`All ${formatCount(copies.done)} offline copies are saved (${formatBytes(copies.bytes)}).`);
   }
 }

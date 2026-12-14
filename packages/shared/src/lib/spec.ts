@@ -1,38 +1,16 @@
 import type { z } from "zod";
 import type { ScheduleSettings } from "./schedule";
-import type { advancedSchema } from "./spec-schema";
+import type { advancedSchema, jobSpecSchema } from "./spec-schema";
 
-export type SiteId = "x" | "instagram" | "bluesky" | "pixiv" | "reddit" | "url";
-export type Media = "images" | "videos" | "all";
-export type CookieBrowser = "firefox" | "chrome" | "edge" | "none";
+export const SITE_IDS = ["x", "instagram", "bluesky", "pixiv", "reddit", "url"] as const;
+export type SiteId = (typeof SITE_IDS)[number];
 
-export type Layout =
-  | { kind: "byType" }
-  | { kind: "byTypeYear" }
-  | { kind: "byMonth" }
-  | { kind: "flat" }
-  | { kind: "custom"; template: string[] };
-
-/** The schema is the definition, so a setting cannot exist in the type and be refused at the door. */
+/** The schemas are the definitions, so a setting cannot exist in a type and be refused at the door. */
+export type JobSpec = z.output<typeof jobSpecSchema>;
 export type Advanced = z.output<typeof advancedSchema>;
-
-export interface JobSpec {
-  site: SiteId;
-  /** Normalized handle, or the full URL when site is "url". */
-  account: string;
-  /** X status id when downloading a single post instead of the whole account. */
-  postId?: string;
-  /** Overrides the <acct> folder name (reserved names, renames). */
-  folder?: string;
-  media: Media;
-  /** ISO yyyy-mm-dd */
-  dateFrom?: string;
-  dateTo?: string;
-  layout: Layout;
-  /** "Preview files": runs gallery-dl --simulate. */
-  simulate: boolean;
-  advanced: Advanced;
-}
+export type Media = JobSpec["media"];
+export type Layout = JobSpec["layout"];
+export type CookieBrowser = Advanced["cookies"]["browser"];
 
 export interface Step {
   label: "images" | "videos" | "all";
@@ -44,7 +22,7 @@ export interface Step {
 export interface Settings {
   galleryDlPath: string;
   mediaRoot: string;
-  cookies: { browser: CookieBrowser; profile?: string };
+  cookies: Advanced["cookies"];
   defaultMedia: Media;
   defaultLayout: Layout;
   historyRetention: number;
@@ -60,22 +38,8 @@ export interface Settings {
   groupPosts: boolean;
 }
 
-export type RunStatus =
-  | "queued"
-  | "running"
-  | "stopping"
-  | "done"
-  | "failed"
-  | "stopped"
-  | "interrupted";
-
-export type ErrorKind =
-  | "auth"
-  | "notFound"
-  | "rateLimit"
-  | "diskFull"
-  | "binaryMissing"
-  | "unknown";
+export type RunStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped" | "interrupted";
+export type ErrorKind = "auth" | "notFound" | "rateLimit" | "diskFull" | "binaryMissing" | "unknown";
 
 export interface Counts {
   saved: number;
@@ -177,10 +141,7 @@ export type AccountHint =
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
-/**
- * Apart from `DEFAULT_ADVANCED`, whose type comes from the schema that needs these. gallery-dl's own default for
- * replies is on; keeping it means a default run matches the commands in AGENTS.md.
- */
+/** Separate because the schema needs them. A default run keeps gallery-dl's replies on, as AGENTS.md's commands do. */
 export const X_DEFAULTS = { retweets: false, replies: true };
 
 export const DEFAULT_ADVANCED: Advanced = {
@@ -194,12 +155,6 @@ export const DEFAULT_ADVANCED: Advanced = {
 export function createDefaultSpec(
   settings: Pick<Settings, "defaultMedia" | "cookies"> & Partial<Pick<Settings, "defaultLayout">>,
 ): JobSpec {
-  return {
-    site: "x",
-    account: "",
-    media: settings.defaultMedia,
-    layout: { kind: "byType" },
-    simulate: false,
-    advanced: { ...DEFAULT_ADVANCED, cookies: { ...settings.cookies } },
-  };
+  const advanced = { ...DEFAULT_ADVANCED, cookies: { ...settings.cookies } };
+  return { site: "x", account: "", media: settings.defaultMedia, layout: { kind: "byType" }, simulate: false, advanced };
 }

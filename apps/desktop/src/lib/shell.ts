@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatRelative } from "@grabberx/shared/lib/format";
 
 /** The desktop updater, as the shell reports it. */
 export type UpdateState =
@@ -49,4 +50,25 @@ export function useShell(): GrabberXShell | undefined {
   const [shell, setShell] = useState<GrabberXShell | undefined>(undefined);
   useEffect(() => setShell(window.gatherShell), []);
   return shell;
+}
+
+/** The line under "Check for updates" in Settings → About. */
+export function updateCopy(state: UpdateState, now: Date): { tone: "info" | "danger"; text: string } {
+  const info = (text: string) => ({ tone: "info" as const, text });
+  switch (state.state) {
+    case "checking":
+      return info("Checking for updates…");
+    case "current":
+      return info(`grabberX is up to date. Checked ${formatRelative(state.checkedAt, now)}.`);
+    case "downloading":
+      return info(`Downloading grabberX ${state.version} · ${state.percent}%`);
+    case "ready":
+      return info(`grabberX ${state.version} is ready to install.`);
+    case "error":
+      return { tone: "danger", text: `Couldn't check for updates: ${state.message}` };
+    case "unavailable":
+      return info("Updates work only in the installed app.");
+    default:
+      return info("Updates install by themselves while in the tray.");
+  }
 }

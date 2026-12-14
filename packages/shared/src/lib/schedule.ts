@@ -1,57 +1,31 @@
-/**
- * Time logic for automatic updates. Pure, with no Node APIs: the scheduler, the Settings form and
- * the tests share it, and every function takes the current time instead of reading a clock.
- */
+/** Time logic for automatic updates. Pure: every function takes the current time instead of reading a clock. */
 
-/** A local wall-clock time, "HH:MM", 24-hour. */
-export interface DailyFrequency {
-  kind: "daily";
-  time: string;
-}
-
-/** Elapsed hours between passes, so a pass never drifts across a daylight-saving change. */
-export interface IntervalFrequency {
-  kind: "everyHours";
-  hours: number;
-}
-
-export type ScheduleFrequency = DailyFrequency | IntervalFrequency;
+export type ScheduleFrequency =
+  /** A local wall-clock time, "HH:MM", 24-hour. */
+  | { kind: "daily"; time: string }
+  /** Elapsed hours between passes, so a pass never drifts across a daylight-saving change. */
+  | { kind: "everyHours"; hours: number };
 
 export interface ScheduleSettings {
   enabled: boolean;
   frequency: ScheduleFrequency;
 }
 
-/** Off by default, nightly at 03:00 once it is turned on. */
-export const DEFAULT_SCHEDULE: ScheduleSettings = {
-  enabled: false,
-  frequency: { kind: "daily", time: "03:00" },
-};
+export const DEFAULT_SCHEDULE: ScheduleSettings = { enabled: false, frequency: { kind: "daily", time: "03:00" } };
 
 export const MIN_INTERVAL_HOURS = 1;
 export const MAX_INTERVAL_HOURS = 168;
 /** A due time that passed this recently is simply due now, not missed while the app was closed. */
-export const CATCH_UP_GRACE_MS = 5 * 60 * 1000;
-
-const TIME_PATTERN = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+const CATCH_UP_GRACE_MS = 5 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 /** What the scheduler remembers between launches, in `.gather/schedule.json`. */
 export interface ScheduleState {
-  /** ISO time of the next pass the scheduler is waiting for. */
   nextDueAt?: string;
   /** `frequencyKey` of the settings that produced `nextDueAt`, so a change replans from now. */
   frequency?: string;
 }
 
-export interface SchedulePlan {
-  /** When the next pass should start. A catch-up plan keeps the moment that was missed. */
-  nextDueAt: Date;
-  /** True when that moment passed while grabberX was not running. */
-  catchUp: boolean;
-}
-
-/** Per-account totals of one scheduled pass, for the notification. */
 export interface PassResult {
   saved: number;
   /** Accounts that saved at least one file. */
@@ -60,94 +34,50 @@ export interface PassResult {
   authFailed: number;
 }
 
-export function parseTimeOfDay(value: string): { hours: number; minutes: number } | null {
-  const match = TIME_PATTERN.exec(value.trim());
-  if (!match) return null;
-  return { hours: Number(match[1]), minutes: Number(match[2]) };
-}
-
 /** Stable identity of a frequency, so a changed setting replans and an unchanged one does not. */
 export function frequencyKey(frequency: ScheduleFrequency): string {
   return frequency.kind === "daily" ? `daily:${frequency.time}` : `every:${frequency.hours}`;
 }
 
 /**
- * The first pass strictly after `after`.
- *
- * A daily time is built from local calendar fields on purpose: adding 24 hours of milliseconds would
- * move 03:00 to 02:00 or 04:00 on a daylight-saving day, and "every night at 03:00" must survive the
- * change. On the one morning a chosen time does not exist (the spring-forward hour), the local Date
- * rolls it to the same number of minutes in the next hour, so the pass still runs once.
+ * The first pass strictly after `after`. A daily time is built from local calendar fields, so 03:00 stays 03:00
+ * across daylight saving; a time that doesn't exist that morning rolls into the next hour and still runs once.
  */
 export function nextRunAt(frequency: ScheduleFrequency, after: Date): Date {
   if (frequency.kind === "everyHours") {
     const hours = Math.min(MAX_INTERVAL_HOURS, Math.max(MIN_INTERVAL_HOURS, Math.floor(frequency.hours)));
     return new Date(after.getTime() + hours * HOUR_MS);
   }
-  const { hours, minutes } = parseTimeOfDay(frequency.time) ?? { hours: 0, minutes: 0 };
-  const today = new Date(
-    after.getFullYear(),
-    after.getMonth(),
-    after.getDate(),
-    hours,
-    minutes,
-    0,
-    0,
-  );
-  if (today.getTime() > after.getTime()) return today;
-  return new Date(
-    after.getFullYear(),
-    after.getMonth(),
-    after.getDate() + 1,
-    hours,
-    minutes,
-    0,
-    0,
-  );
+  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(frequency.time.trim());
+  const [hours, minutes] = match ? [Number(match[1]), Number(match[2])] : [0, 0];
+  const on = (day: number) => new Date(after.getFullYear(), after.getMonth(), day, hours, minutes);
+  const today = on(after.getDate());
+  return today.getTime() > after.getTime() ? today : on(after.getDate() + 1);
 }
 
 /**
- * What a scheduler that just started should do.
- *
- * A saved due time well in the past means grabberX was closed at the moment it was waiting for: one
- * pass now, not one pass for every day it missed. A time that has only just passed is simply due —
- * timers fire a few milliseconds late, and a heartbeat can wake up seconds after the moment — so it
- * runs at once without the catch-up delay. A missing or unreadable due time, or one saved for a
- * different frequency, is replanned from now.
+ * A due time well past means grabberX was closed then: one catch-up pass, not one per day missed. Just past
+ * means due now (timers fire late). No due time, or one for another frequency, is replanned from now.
  */
 export function planSchedule(
   frequency: ScheduleFrequency,
   saved: ScheduleState,
   now: Date,
-  graceMs: number = CATCH_UP_GRACE_MS,
-): SchedulePlan {
-  const savedAt = saved.frequency === frequencyKey(frequency) ? readDate(saved.nextDueAt) : null;
-  if (!savedAt) return { nextDueAt: nextRunAt(frequency, now), catchUp: false };
-  return { nextDueAt: savedAt, catchUp: now.getTime() - savedAt.getTime() > graceMs };
+): { nextDueAt: Date; catchUp: boolean } {
+  const savedAt = saved.frequency === frequencyKey(frequency) ? Date.parse(saved.nextDueAt ?? "") : NaN;
+  if (!Number.isFinite(savedAt)) return { nextDueAt: nextRunAt(frequency, now), catchUp: false };
+  return { nextDueAt: new Date(savedAt), catchUp: now.getTime() - savedAt > CATCH_UP_GRACE_MS };
 }
 
-function readDate(value: string | undefined): Date | null {
-  if (!value) return null;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? new Date(time) : null;
-}
+const countNoun = (noun: string, count: number) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-export function countNoun(noun: string, count: number): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-/**
- * The notification body for a finished pass, or null when nothing happened. Failures come first
- * because a pass that quietly kept failing is the case a notification exists for.
- */
-export function passNotification(result: PassResult): string | null {
-  const saved = Math.max(0, Math.floor(result.saved));
-  const accounts = Math.max(0, Math.floor(result.accounts));
-  const failed = Math.max(0, Math.floor(result.failed));
-  if (failed > 0) {
-    const failedText = `Update failed for ${countNoun("account", failed)}`;
-    return result.authFailed > 0 ? `${failedText}: sign in to x.com again` : `${failedText}.`;
+/** Null when nothing happened. Failures come first: a pass that keeps failing is what the notification is for. */
+export function passNotification({ saved, accounts, failed, authFailed }: PassResult): string | null {
+  const whole = (value: number) => Math.max(0, Math.floor(value));
+  if (whole(failed) > 0) {
+    const text = `Update failed for ${countNoun("account", whole(failed))}`;
+    return authFailed > 0 ? `${text}: sign in to x.com again` : `${text}.`;
   }
-  if (saved === 0) return null;
-  return `${countNoun("new file", saved)} from ${countNoun("account", accounts)}`;
+  if (whole(saved) === 0) return null;
+  return `${countNoun("new file", whole(saved))} from ${countNoun("account", whole(accounts))}`;
 }

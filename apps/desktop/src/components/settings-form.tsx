@@ -26,12 +26,10 @@ import { cn } from "@/lib/cn";
 import type { SettingsTab } from "@/lib/settings-tabs";
 import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
 import type { CookieCheckKind } from "@/lib/cookie-check";
-import { LOOKS, setLook, useLook } from "@/lib/look";
-import type { Look } from "@/lib/look";
+import { LOOKS, setLook, useLook, useTheme } from "@/lib/appearance";
+import type { Look, ThemePreference } from "@/lib/appearance";
 import { useShell } from "@/lib/shell";
 import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
-import { useTheme } from "@/lib/theme";
-import type { ThemePreference } from "@/lib/theme";
 
 type FieldKey =
   | "galleryDlPath"

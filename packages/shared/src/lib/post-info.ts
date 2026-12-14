@@ -2,32 +2,19 @@ import type { SiteId } from "./spec";
 
 /** Filenames are `{tweet_id}_{n}.{ext}`; the id is everything before the first underscore. */
 export function postIdOf(name: string): string | null {
-  const match = /^(\d{5,25})_\d+\./.exec(name);
-  return match?.[1] ?? null;
+  return /^(\d{5,25})_\d+\./.exec(name)?.[1] ?? null;
 }
 
 // BigInt constants are made once: a big account parses tens of thousands of names per render.
-const SNOWFLAKE_EPOCH_MS = BigInt("1288834974657");
-const SNOWFLAKE_SHIFT = BigInt(22);
-const INSTAGRAM_SHIFT = BigInt(23);
-const TIKTOK_SHIFT = BigInt(32);
+/** Post ids are snowflakes: the top bits are milliseconds since a fixed epoch. */
+export const SNOWFLAKES = {
+  x: { epoch: BigInt("1288834974657"), shift: BigInt(22) },
+  instagram: { epoch: BigInt("1314220021721"), shift: BigInt(23) },
+};
+/** A TikTok id carries its creation time in Unix seconds above this many bits. */
+export const TIKTOK_SHIFT = BigInt(32);
 const MS_PER_SECOND = BigInt(1000);
 const DAY_MS = 24 * 3600_000;
-
-/** Post ids are snowflakes: the top bits are milliseconds since a fixed epoch. */
-export function postDateOf(id: string): Date | null {
-  try {
-    const date = new Date(Number((BigInt(id) >> SNOWFLAKE_SHIFT) + SNOWFLAKE_EPOCH_MS));
-    const year = date.getFullYear();
-    return Number.isNaN(year) || year < 2006 || year > 2100 ? null : date;
-  } catch {
-    return null;
-  }
-}
-
-export function postUrlOf(id: string): string {
-  return `https://x.com/i/status/${id}`;
-}
 
 export interface PostInfo {
   id: string;
@@ -40,7 +27,6 @@ export interface PostInfo {
 // gallery-dl names an Instagram file `<media id>.<ext>`, or `<post id>_<media id>.<ext>` inside a carousel.
 const INSTAGRAM_NAME = /^(\d{17,20})(?:_\d{17,20})?\./;
 const INSTAGRAM_CAROUSEL_NAME = /^(\d{17,20})_\d{17,20}\./;
-const INSTAGRAM_EPOCH_MS = BigInt("1314220021721");
 // TikTok: `<post id> <title>.<ext>`, and `<post id>_<n> <title>.<ext>` for a photo post.
 const TIKTOK_NAME = /^(\d{19})(?:_\d{1,3})? /;
 
@@ -48,24 +34,24 @@ const INSTAGRAM_FIRST_MS = Date.UTC(2010, 0, 1);
 const TIKTOK_FIRST_MS = Date.UTC(2016, 0, 1);
 
 /** The date inside an id, unless it is one no real post could have: then the number was not that kind of id. */
-function decodedDate(value: bigint, firstMs: number): Date | null {
-  const ms = Number(value);
-  return ms >= firstMs && ms <= Date.now() + DAY_MS ? new Date(ms) : null;
+function datedPost(id: string | undefined, msOf: (id: bigint) => bigint, firstMs: number): PostInfo | null {
+  if (!id) return null;
+  const ms = Number(msOf(BigInt(id)));
+  return ms >= firstMs && ms <= Date.now() + DAY_MS ? { id, date: new Date(ms) } : null;
 }
 
-function instagramInfo(name: string, pattern: RegExp): PostInfo | null {
-  const id = pattern.exec(name)?.[1];
-  if (!id) return null;
-  const date = decodedDate((BigInt(id) >> INSTAGRAM_SHIFT) + INSTAGRAM_EPOCH_MS, INSTAGRAM_FIRST_MS);
-  return date ? { id, date } : null;
-}
+const instagramPost = (name: string, pattern: RegExp) => {
+  const { epoch, shift } = SNOWFLAKES.instagram;
+  return datedPost(pattern.exec(name)?.[1], (id) => (id >> shift) + epoch, INSTAGRAM_FIRST_MS);
+};
 
-function tiktokInfo(name: string): PostInfo | null {
-  const id = TIKTOK_NAME.exec(name)?.[1];
-  if (!id) return null;
-  // The top 32 bits are seconds since 1970.
-  const date = decodedDate((BigInt(id) >> TIKTOK_SHIFT) * MS_PER_SECOND, TIKTOK_FIRST_MS);
-  return date ? { id, date } : null;
+const tiktokPost = (name: string) =>
+  datedPost(TIKTOK_NAME.exec(name)?.[1], (id) => (id >> TIKTOK_SHIFT) * MS_PER_SECOND, TIKTOK_FIRST_MS);
+
+function xDate(id: string): Date | null {
+  const date = new Date(Number((BigInt(id) >> SNOWFLAKES.x.shift) + SNOWFLAKES.x.epoch));
+  const year = date.getFullYear();
+  return Number.isNaN(year) || year < 2006 || year > 2100 ? null : date;
 }
 
 /**
@@ -74,26 +60,24 @@ function tiktokInfo(name: string): PostInfo | null {
  */
 export function postInfoOf(name: string, site?: SiteId): PostInfo | null {
   if (site === "pixiv") {
-    const match = /^(\d{4,12})(?:_p\d+|_\d+)?\./.exec(name);
-    const id = match?.[1];
+    const id = /^(\d{4,12})(?:_p\d+|_\d+)?\./.exec(name)?.[1];
     return id ? { id, date: null, url: `https://www.pixiv.net/artworks/${id}`, label: "Open on Pixiv" } : null;
   }
-  if (site === "instagram") return instagramInfo(name, INSTAGRAM_NAME);
+  if (site === "instagram") return instagramPost(name, INSTAGRAM_NAME);
   // TikTok accounts come from a pasted link, so their site is only "url".
-  if (site === "url") return tiktokInfo(name);
+  if (site === "url") return tiktokPost(name);
   if (site && site !== "x") return null;
   if (!site) {
-    const other = instagramInfo(name, INSTAGRAM_CAROUSEL_NAME) ?? tiktokInfo(name);
+    const other = instagramPost(name, INSTAGRAM_CAROUSEL_NAME) ?? tiktokPost(name);
     if (other) return other;
   }
   const id = postIdOf(name);
-  if (!id) return null;
-  // When site is unknown (imported folder), require a plausible Twitter Snowflake length (>= 15 digits)
-  // and a date not far in the future so short Pixiv/Fapello IDs aren't decoded as 2010 X tweets.
-  if (!site && id.length < 15) return null;
-  const date = postDateOf(id);
+  // A folder of unknown site (imported) needs a plausible Twitter id (15+ digits) and a date not far in the future,
+  // so short Pixiv or Fapello ids aren't read as 2010 X posts.
+  if (!id || (!site && id.length < 15)) return null;
+  const date = xDate(id);
   if (!site && (!date || date.getTime() > Date.now() + DAY_MS)) return null;
-  return { id, date, url: postUrlOf(id), label: "Open on X" };
+  return { id, date, url: `https://x.com/i/status/${id}`, label: "Open on X" };
 }
 
 export function formatDuration(seconds: number): string {

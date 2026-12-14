@@ -24,8 +24,7 @@ export function staleResults(state: UpdateCheckState): Extract<CheckResult, { st
 }
 
 export function newFilesLabel(result: { newFiles: number; more: boolean }): string {
-  const count = `${formatCount(result.newFiles)}${result.more ? "+" : ""}`;
-  return `${count} to download`;
+  return `${formatCount(result.newFiles)}${result.more ? "+" : ""} to download`;
 }
 
 export function checkSummary(state: UpdateCheckState): string {

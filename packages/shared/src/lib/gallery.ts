@@ -82,7 +82,7 @@ export interface FavoriteGroup {
   resume: Record<string, ResumePoint>;
 }
 
-export interface MonthSection {
+interface MonthSection {
   /** "2026-11" */
   key: string;
   year: number;
@@ -121,7 +121,9 @@ export function toPosts(items: readonly GalleryItem[], site?: SiteId): GalleryPo
  * the post's and the files of a post stay side by side.
  */
 export function splitPosts(posts: readonly GalleryPost[]): GalleryPost[] {
-  return posts.flatMap((post) => (post.items.length === 1 ? [post] : post.items.map((item) => ({ ...post, items: [item] }))));
+  return posts.flatMap((post) =>
+    post.items.length === 1 ? [post] : post.items.map((item) => ({ ...post, items: [item] })),
+  );
 }
 
 export function sortPosts(posts: readonly GalleryPost[], sort: GallerySort): GalleryPost[] {

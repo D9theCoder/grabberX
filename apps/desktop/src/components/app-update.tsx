@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Row } from "@/components/ui/group";
+import { updateCopy } from "@/lib/shell";
 import type { GrabberXShell, UpdateState } from "@/lib/shell";
-import { updateCopy } from "@/lib/update-copy";
 
 export function AppName({ version }: { version: string }) {
   return (

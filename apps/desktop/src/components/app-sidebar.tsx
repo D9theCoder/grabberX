@@ -7,7 +7,7 @@ import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, Slid
 import { RefreshButton } from "@/components/refresh-button";
 import { TaskBubble } from "@/components/task-bubble";
 import { cn } from "@/lib/cn";
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/appearance";
 
 const RELEASES_URL = "https://github.com/D9theCoder/grabberX/releases/latest";
 

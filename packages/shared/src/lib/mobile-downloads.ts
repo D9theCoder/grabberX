@@ -3,32 +3,22 @@ import { endMessage } from "./run-copy";
 import { folderNameFor } from "./sites";
 import type { Counts, Media, Run, RunProgress, RunStatus, SiteId, Step } from "./spec";
 
-export type DownloadKind = "image" | "video" | "both";
+const kind = z.enum(["image", "video", "both"], "Choose image, video, or both.");
+const pasted = (missing: string, tooLong = "That link is too long.") =>
+  z.string().trim().min(1, missing).max(2048, tooLong);
 
 export const remoteDownloadRequestSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     mode: z.literal("account"),
     site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit"]).optional(),
-    account: z.string().trim().min(1, "Enter an account.").max(2048, "That handle is too long."),
-    kind: z.enum(["image", "video", "both"], "Choose image, video, or both."),
+    account: pasted("Enter an account.", "That handle is too long."),
+    kind,
   }),
-  z.strictObject({
-    mode: z.literal("link"),
-    url: z.string().trim().min(1, "Paste a link.").max(2048, "That link is too long."),
-    kind: z.enum(["image", "video", "both"], "Choose image, video, or both."),
-  }),
-  z.strictObject({
-    mode: z.literal("post"),
-    url: z.string().trim().min(1, "Paste a post link.").max(2048, "That link is too long."),
-  }),
+  z.strictObject({ mode: z.literal("link"), url: pasted("Paste a link."), kind }),
+  z.strictObject({ mode: z.literal("post"), url: pasted("Paste a post link.") }),
   // The same JobSpec the desktop Run form sends; the server checks it exactly like the desktop's startRun.
-  z.strictObject({
-    mode: z.literal("run"),
-    spec: z.unknown(),
-  }),
+  z.strictObject({ mode: z.literal("run"), spec: z.unknown() }),
 ]);
-
-export type RemoteDownloadRequest = z.infer<typeof remoteDownloadRequestSchema>;
 
 export const remoteStopRequestSchema = z.strictObject({
   runId: z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist."),
@@ -63,34 +53,28 @@ export interface MobileDownloadsResponse {
   runs: MobileRunSummary[];
 }
 
-export const KIND_TO_MEDIA: Record<DownloadKind, Media> = {
-  image: "images",
-  video: "videos",
-  both: "all",
-};
+export const KIND_TO_MEDIA: Record<z.infer<typeof kind>, Media> = { image: "images", video: "videos", both: "all" };
 
-/** What a phone shows of a run: no command line, no paths, no cookies. */
+/** What a phone shows of a run: no command line, no paths, no cookies. Unset fields drop out of the JSON. */
 export function summarizeMobileRun(run: Run, position: number): MobileRunSummary {
-  const outcome = endMessage(run, "gallery-dl");
-  const step = run.steps[run.stepIndex]?.label;
   return {
     id: run.id,
     account: folderNameFor(run.spec),
     site: run.spec.site,
-    ...(run.spec.postId ? { postId: run.spec.postId } : {}),
+    postId: run.spec.postId,
     media: run.spec.media,
     status: run.status,
-    ...(step ? { step } : {}),
+    step: run.steps[run.stepIndex]?.label,
     stepIndex: run.stepIndex,
     steps: run.steps.length,
     counts: { ...run.counts },
-    ...(run.progress ? { progress: { ...run.progress } } : {}),
+    progress: run.progress && { ...run.progress },
     position: run.status === "queued" ? position : 0,
     remote: run.remote === true,
-    ...(run.spec.simulate ? { simulate: true } : {}),
-    ...(run.scheduled ? { scheduled: true } : {}),
-    ...(run.startedAt ? { startedAt: run.startedAt } : {}),
-    ...(run.endedAt ? { endedAt: run.endedAt } : {}),
-    ...(outcome ? { errorMessage: outcome.text } : {}),
+    simulate: run.spec.simulate || undefined,
+    scheduled: run.scheduled || undefined,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    errorMessage: endMessage(run, "gallery-dl")?.text,
   };
 }

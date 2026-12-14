@@ -1,18 +1,8 @@
 import type { CookieBrowser, SiteId } from "@grabberx/shared/lib/spec";
 import { siteDef } from "@grabberx/shared/lib/sites";
 
-/**
- * What a cookie probe found. "skipped" means no browser is selected, so there is nothing to test.
- */
+/** What a cookie probe found. "skipped" means no browser is selected, so there is nothing to test. */
 export type CookieCheckKind = "ok" | "skipped" | "unreadable" | "signedOut" | "unknown";
-
-/** The parts of a gallery-dl run the classifier needs. */
-export interface CookieCheckOutput {
-  code: number | null;
-  output: string;
-  timedOut: boolean;
-  spawnError?: string;
-}
 
 /**
  * gallery-dl could not open the browser's cookie database: a locked file, a missing profile,
@@ -41,12 +31,17 @@ const SIGNED_OUT = [
   /\bsign in\b/i,
 ];
 
-export function classifyCookieCheck(result: CookieCheckOutput): CookieCheckKind {
+export function classifyCookieCheck(result: {
+  code: number | null;
+  output: string;
+  timedOut: boolean;
+  spawnError?: string;
+}): CookieCheckKind {
   // A missing exe or a network stall says nothing about the cookies; the run itself will report it.
   if (result.spawnError || result.timedOut) return "unknown";
-  const output = result.output;
-  if (UNREADABLE.some((pattern) => pattern.test(output))) return "unreadable";
-  if (SIGNED_OUT.some((pattern) => pattern.test(output))) return "signedOut";
+  const says = (patterns: RegExp[]) => patterns.some((pattern) => pattern.test(result.output));
+  if (says(UNREADABLE)) return "unreadable";
+  if (says(SIGNED_OUT)) return "signedOut";
   return result.code === 0 ? "ok" : "unknown";
 }
 
@@ -63,16 +58,10 @@ export function cookieSiteLabel(site: SiteId): string {
  * The sentence shown for a failed check. Ok, skipped and unknown show nothing: the run is never
  * blocked, and an unexplained probe failure is not worth a warning.
  */
-export function cookieNotice(
-  kind: CookieCheckKind,
-  labels: { browser: string; site: string },
-): string | null {
-  switch (kind) {
-    case "unreadable":
-      return `grabberX can't read ${labels.browser}'s cookies. Close ${labels.browser}, or pick another browser in Settings.`;
-    case "signedOut":
-      return `${labels.browser} cookies for ${labels.site} look signed out. Sign in to ${labels.site} in ${labels.browser}, then try again.`;
-    default:
-      return null;
+export function cookieNotice(kind: CookieCheckKind, { browser, site }: { browser: string; site: string }): string | null {
+  if (kind === "unreadable") {
+    return `grabberX can't read ${browser}'s cookies. Close ${browser}, or pick another browser in Settings.`;
   }
+  if (kind !== "signedOut") return null;
+  return `${browser} cookies for ${site} look signed out. Sign in to ${site} in ${browser}, then try again.`;
 }

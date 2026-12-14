@@ -14,6 +14,7 @@ export const GLASS_BENDS = [
 ] as const;
 
 const percent = (max: number, standard: number) => z.number().min(0).max(max).catch(standard);
+const toggle = (standard: boolean) => z.boolean().catch(standard);
 
 const schema = z.object({
   /** 0 is solid, 50 the kit's own, 100 fully clear. */
@@ -28,16 +29,12 @@ const schema = z.object({
   saturation: percent(200, 100),
   shine: percent(200, 100),
   shadow: percent(200, 100),
-  tint: z
-    .string()
-    .regex(/^#[0-9a-f]{6}$/i)
-    .nullable()
-    .catch(null),
-  pointerLight: z.boolean().catch(true),
-  stretch: z.boolean().catch(true),
-  merge: z.boolean().catch(true),
+  tint: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().catch(null),
+  pointerLight: toggle(true),
+  stretch: toggle(true),
+  merge: toggle(true),
   /** Uncaps glass animation frame rate to match high-refresh displays (off = ~60 fps cap). */
-  highRefresh: z.boolean().catch(false),
+  highRefresh: toggle(false),
 });
 
 export type GlassSettings = z.infer<typeof schema>;
@@ -52,21 +49,18 @@ export const GLASS_STYLES = [
 ] as const;
 
 /** The shortcut these settings amount to, or "" when they match none. */
-export function glassStyleOf(settings: GlassSettings): string {
-  return GLASS_STYLES.find((style) => style.transparency === settings.transparency && style.blur === settings.blur)?.value ?? "";
+export function glassStyleOf({ transparency, blur }: GlassSettings): string {
+  return GLASS_STYLES.find((style) => style.transparency === transparency && style.blur === blur)?.value ?? "";
 }
 
 export function parseGlassSettings(text: string | null | undefined): GlassSettings {
   if (!text) return STANDARD_GLASS;
   try {
-    const saved: unknown = JSON.parse(text.startsWith("%") ? decodeURIComponent(text) : text);
-    return schema.parse(saved);
+    return schema.parse(JSON.parse(text.startsWith("%") ? decodeURIComponent(text) : text));
   } catch {
     return STANDARD_GLASS;
   }
 }
-
-type Rgb = [number, number, number];
 
 /** The parts of one piece of glass, as the kit's engine is about to draw it, that the settings change. */
 export interface GlassFrame {
@@ -87,7 +81,7 @@ export interface GlassFrame {
     bezel?: { depth: number; bend: number; zoom?: number; split?: number; shine?: number };
   };
   /** The panel of an open menu. */
-  blob?: { material?: { frost: number; blur: number; saturation?: number; color?: Rgb } };
+  blob?: { material?: { frost: number; blur: number; saturation?: number; color?: [number, number, number] } };
 }
 
 export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: GlassSettings): Frame {
@@ -95,11 +89,12 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
   const bend = settings.bend / 100;
   const fringe = settings.fringe / 100;
   const saturation = settings.saturation / 100;
-  // The kit's radial bend is a share of the window, made for a large card: on a button it needs scaling down.
-  const radial = 0.065 * bend * Math.min(1, Math.min(frame.hx, frame.hy) / 100);
   const shine = settings.shine / 100;
   // From 50 towards 100 a piece's own tint thins to nothing; towards 0 it fills in.
-  const cover = (own: number) => (transparency >= 50 ? own * ((100 - transparency) / 50) : own + (1 - own) * ((50 - transparency) / 50));
+  const cover = (own: number) =>
+    transparency >= 50 ? own * ((100 - transparency) / 50) : own + (1 - own) * ((50 - transparency) / 50);
+  const shined = (own = 1) => own * shine;
+  const { tune } = frame;
 
   const next: GlassFrame = {
     ...frame,
@@ -107,17 +102,17 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
     cursorLight: frame.cursorLight && settings.pointerLight,
     pointerLight: settings.pointerLight ? frame.pointerLight : false,
     tune: {
-      ...frame.tune,
-      rim: (frame.tune?.rim ?? 1) * shine,
-      fresnel: (frame.tune?.fresnel ?? 1) * shine,
-      reflection: (frame.tune?.reflection ?? 1) * shine,
-      caustic: (frame.tune?.caustic ?? 1) * shine,
-      saturation: (frame.tune?.saturation ?? 1) * saturation,
+      ...tune,
+      rim: shined(tune?.rim),
+      fresnel: shined(tune?.fresnel),
+      reflection: shined(tune?.reflection),
+      caustic: shined(tune?.caustic),
+      saturation: (tune?.saturation ?? 1) * saturation,
     },
   };
 
-  if (frame.refraction) {
-    const own = frame.refraction;
+  const own = frame.refraction;
+  if (own) {
     const refraction = {
       ...own,
       frost: cover(own.frost),
@@ -129,7 +124,8 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
       bezel: own.bezel && { ...own.bezel, bend: own.bezel.bend * bend },
     };
     if (settings.bendStyle === "radial") {
-      refraction.radial = radial;
+      // The kit's radial bend is a share of the window, made for a large card: on a button it needs scaling down.
+      refraction.radial = 0.065 * bend * Math.min(1, Math.min(frame.hx, frame.hy) / 100);
       refraction.bezel = undefined;
     }
     if (settings.bendStyle === "bezel") {
@@ -143,10 +139,9 @@ export function tuneGlass<Frame extends GlassFrame>(frame: Frame, settings: Glas
 
   const panel = frame.blob?.material;
   if (panel) {
-    next.blob = {
-      ...frame.blob,
-      material: { ...panel, frost: cover(panel.frost), blur: panel.blur + blur, saturation: (panel.saturation ?? 1) * saturation },
-    };
+    const saturated = (panel.saturation ?? 1) * saturation;
+    const material = { ...panel, frost: cover(panel.frost), blur: panel.blur + blur, saturation: saturated };
+    next.blob = { ...frame.blob, material };
   }
 
   return next as Frame;

@@ -5,140 +5,88 @@ import type { MediaKind } from "./media-types";
 
 export const OFFLINE_THUMB_SIZE = 320;
 
-export const offlineAccountListSchema = z.union([
-  z.literal("all"),
-  z.array(z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.")).max(1000),
-]);
-
-export const offlineSelectionSchema = z.enum(["all", "newest"]);
-
 export const OFFLINE_QUALITIES = ["high", "balanced", "compact"] as const;
-export const offlineQualitySchema = z.enum(OFFLINE_QUALITIES);
-export type OfflineQuality = z.infer<typeof offlineQualitySchema>;
+export type OfflineQuality = (typeof OFFLINE_QUALITIES)[number];
 
 /**
- * What a quality level means. Images are only resized and re-encoded when that saves real space and stays above
- * `ssimFloor` (1 is identical); videos are copied as they are when they are already small, and only re-encoded
- * when they are heavy. `crf` is x264's constant quality: lower is better and bigger.
+ * Images are re-encoded only when that saves real space and stays above `ssimFloor` (1 is identical); videos only
+ * when heavy: one at or under the `efficientKbps*` bitrate is copied as it is. `crf` is x264's constant quality,
+ * lower being better and bigger.
  */
-export interface OfflineQualitySpec {
-  label: string;
-  blurb: string;
-  imageMaxEdge: number;
-  avifQuality: number;
-  ssimFloor: number;
-  videoShortEdge: number;
-  crf: number;
-  maxKbps: number;
-  audioKbps: number;
-  /** A video at or under this bitrate is already small, so it is copied as it is instead of re-encoded. */
-  efficientKbpsHd: number;
-  efficientKbpsSd: number;
-}
-
-export const OFFLINE_QUALITY_SPECS: Record<OfflineQuality, OfflineQualitySpec> = {
+export const OFFLINE_QUALITY_SPECS = {
   high: {
     label: "Very high",
     blurb: "Looks the same as the original on a phone. Photos up to 3072 px, videos up to 1080p.",
-    imageMaxEdge: 3072,
-    avifQuality: 63,
-    ssimFloor: 0.95,
-    videoShortEdge: 1080,
-    crf: 23,
-    maxKbps: 8000,
-    audioKbps: 128,
-    efficientKbpsHd: 6500,
-    efficientKbpsSd: 4000,
+    imageMaxEdge: 3072, avifQuality: 63, ssimFloor: 0.95,
+    videoShortEdge: 1080, crf: 23, maxKbps: 8000, audioKbps: 128,
+    efficientKbpsHd: 6500, efficientKbpsSd: 4000,
   },
   balanced: {
     label: "Balanced",
     blurb: "Saves more space. Photos up to 2560 px, videos up to 1080p.",
-    imageMaxEdge: 2560,
-    avifQuality: 56,
-    ssimFloor: 0.94,
-    videoShortEdge: 1080,
-    crf: 25,
-    maxKbps: 5000,
-    audioKbps: 112,
-    efficientKbpsHd: 5000,
-    efficientKbpsSd: 3000,
+    imageMaxEdge: 2560, avifQuality: 56, ssimFloor: 0.94,
+    videoShortEdge: 1080, crf: 25, maxKbps: 5000, audioKbps: 112,
+    efficientKbpsHd: 5000, efficientKbpsSd: 3000,
   },
   compact: {
     label: "Compact",
     blurb: "Smallest files. Photos up to 1920 px, videos up to 720p.",
-    imageMaxEdge: 1920,
-    avifQuality: 48,
-    ssimFloor: 0.92,
-    videoShortEdge: 720,
-    crf: 27,
-    maxKbps: 2500,
-    audioKbps: 96,
-    efficientKbpsHd: 2800,
-    efficientKbpsSd: 1800,
+    imageMaxEdge: 1920, avifQuality: 48, ssimFloor: 0.92,
+    videoShortEdge: 720, crf: 27, maxKbps: 2500, audioKbps: 96,
+    efficientKbpsHd: 2800, efficientKbpsSd: 1800,
   },
+} satisfies Record<OfflineQuality, unknown>;
+
+export type OfflineQualitySpec = (typeof OFFLINE_QUALITY_SPECS)[OfflineQuality];
+
+const whole = (min: number, max: number, low: string, high: string) => z.number().int().min(min, low).max(max, high);
+
+/** The settings a patch may carry. The patch has no defaults, so it never resets what it doesn't name. */
+const fields = {
+  enabled: z.boolean(),
+  accounts: z.union([
+    z.literal("all"),
+    z.array(z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.")).max(1000),
+  ]),
+  includeImages: z.boolean(),
+  includeVideos: z.boolean(),
+  selection: z.enum(["all", "newest"]),
+  newestCount: whole(1, 10000, "Use at least 1 file.", "Use 10,000 or fewer."),
+  quality: z.enum(OFFLINE_QUALITIES),
+  phoneBudgetMB: whole(500, 50000, "Use at least 500 MB.", "Use 50,000 MB or less."),
+  pcCacheMB: whole(256, 100000, "Use at least 256 MB.", "Use 100,000 MB or less."),
+  onlyWhenPluggedIn: z.boolean(),
+  pauseImages: z.boolean(),
+  pauseVideos: z.boolean(),
+  /** Encode every video on the graphics card, not only long ones: easier on the CPU, larger copies. */
+  gpuAllVideos: z.boolean(),
 };
 
-/**
- * Schema for `.gather/offline.json`. A file written by the first version (with `image`, `video` and
- * `prepareInBackground` keys) still loads: those keys are ignored and `quality` takes its default.
- */
+/** `.gather/offline.json`. A version 1 file still loads: its own keys are ignored and `quality` takes its default. */
 export const offlineSettingsSchema = z.object({
   version: z.literal(2).default(2),
-  enabled: z.boolean().default(false),
-  accounts: offlineAccountListSchema.default("all"),
-  includeImages: z.boolean().default(true),
-  includeVideos: z.boolean().default(true),
-  selection: offlineSelectionSchema.default("all"),
-  newestCount: z.number().int().min(1, "Use at least 1 file.").max(10000, "Use 10,000 or fewer.").default(200),
-  quality: offlineQualitySchema.default("high"),
-  phoneBudgetMB: z.number().int().min(500, "Use at least 500 MB.").max(50000, "Use 50,000 MB or less.").default(2000),
-  pcCacheMB: z.number().int().min(256, "Use at least 256 MB.").max(100000, "Use 100,000 MB or less.").default(10000),
-  onlyWhenPluggedIn: z.boolean().default(true),
-  pauseImages: z.boolean().default(false),
-  pauseVideos: z.boolean().default(false),
-  /** Encode every video on the graphics card, not only long ones: easier on the CPU, larger copies. */
-  gpuAllVideos: z.boolean().default(false),
-  /** Where the prepared copies live; empty is the default folder inside the app data folder. Not in the patch schema: a phone must never set a path. */
+  enabled: fields.enabled.default(false),
+  accounts: fields.accounts.default("all"),
+  includeImages: fields.includeImages.default(true),
+  includeVideos: fields.includeVideos.default(true),
+  selection: fields.selection.default("all"),
+  newestCount: fields.newestCount.default(200),
+  quality: fields.quality.default("high"),
+  phoneBudgetMB: fields.phoneBudgetMB.default(2000),
+  pcCacheMB: fields.pcCacheMB.default(10000),
+  onlyWhenPluggedIn: fields.onlyWhenPluggedIn.default(true),
+  pauseImages: fields.pauseImages.default(false),
+  pauseVideos: fields.pauseVideos.default(false),
+  gpuAllVideos: fields.gpuAllVideos.default(false),
+  /** Where the copies live; empty is the folder inside the app data folder. Not patchable: a phone never sets a path. */
   cacheDir: z.string().trim().max(500).default(""),
 });
 
-export const offlineSettingsPatchSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    accounts: offlineAccountListSchema.optional(),
-    includeImages: z.boolean().optional(),
-    includeVideos: z.boolean().optional(),
-    selection: offlineSelectionSchema.optional(),
-    newestCount: z.number().int().min(1, "Use at least 1 file.").max(10000, "Use 10,000 or fewer.").optional(),
-    quality: offlineQualitySchema.optional(),
-    phoneBudgetMB: z.number().int().min(500, "Use at least 500 MB.").max(50000, "Use 50,000 MB or less.").optional(),
-    pcCacheMB: z.number().int().min(256, "Use at least 256 MB.").max(100000, "Use 100,000 MB or less.").optional(),
-    onlyWhenPluggedIn: z.boolean().optional(),
-    pauseImages: z.boolean().optional(),
-    pauseVideos: z.boolean().optional(),
-    gpuAllVideos: z.boolean().optional(),
-  })
-  .strict();
+export const offlineSettingsPatchSchema = z.object(fields).partial().strict();
 export type OfflineSettings = z.infer<typeof offlineSettingsSchema>;
 export type OfflineSettingsPatch = z.infer<typeof offlineSettingsPatchSchema>;
 
-export const DEFAULT_OFFLINE_SETTINGS: OfflineSettings = {
-  version: 2,
-  enabled: false,
-  accounts: "all",
-  includeImages: true,
-  includeVideos: true,
-  selection: "all",
-  newestCount: 200,
-  quality: "high",
-  phoneBudgetMB: 2000,
-  pcCacheMB: 10000,
-  onlyWhenPluggedIn: true,
-  pauseImages: false,
-  pauseVideos: false,
-  gpuAllVideos: false,
-  cacheDir: "",
-};
+export const DEFAULT_OFFLINE_SETTINGS: OfflineSettings = offlineSettingsSchema.parse({});
 
 export interface OfflineIndexAccount {
   /** The site the files came from, which decides how they group into posts. */
@@ -183,7 +131,7 @@ export interface OfflineIndexResponse {
   totalFiles: number;
 }
 
-export type OfflineCopyState = "ready" | "pending" | "failed";
+type OfflineCopyState = "ready" | "pending" | "failed";
 
 /** One file the phone should keep a copy of. The server lists them newest first, within the phone's budget. */
 export interface OfflinePlanEntry {
@@ -286,10 +234,7 @@ export function compareOfflineNewestFirst(
   a: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
   b: Pick<OfflineIndexFile, "filename" | "mtime" | "id">,
 ): number {
-  const byName = compareNames(b.filename, a.filename);
-  if (byName !== 0) return byName;
-  if (b.mtime !== a.mtime) return b.mtime - a.mtime;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return compareNames(b.filename, a.filename) || b.mtime - a.mtime || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /** A video this many pixels over the quality's short edge (1088 for 1080p, from macroblock rounding) is not worth re-encoding. */
@@ -298,50 +243,37 @@ export const OFFLINE_SIZE_TOLERANCE = 8;
 const TINY_IMAGE_BYTES = 48 * 1024;
 const MIN_IMAGE_BYTES = 6 * 1024;
 
-/**
- * A guess at a copy's size before it is made, so the plan and the Settings summary have something to add up.
- * The real size replaces it as soon as the PC has made the copy.
- */
+/** A guess at a copy's size before it is made, for the plan and the Settings summary. */
 export function estimateOfflineBytes(
   file: Pick<OfflineIndexFile, "kind" | "size" | "width" | "height" | "duration">,
   quality: OfflineQuality,
 ): number {
-  if (file.size <= 0) return 0;
+  const { size, width, height, duration } = file;
+  if (size <= 0) return 0;
   const spec = OFFLINE_QUALITY_SPECS[quality];
   if (file.kind === "image") {
-    if (file.size <= TINY_IMAGE_BYTES) return file.size;
-    let scale = 1;
-    if (file.width && file.height) {
-      const longest = Math.max(file.width, file.height);
-      if (longest > spec.imageMaxEdge) scale = (spec.imageMaxEdge / longest) ** 2;
-    }
-    return Math.max(MIN_IMAGE_BYTES, Math.min(file.size, Math.round(file.size * scale * 0.45)));
+    if (size <= TINY_IMAGE_BYTES) return size;
+    const longest = width && height ? Math.max(width, height) : 0;
+    const scale = longest > spec.imageMaxEdge ? (spec.imageMaxEdge / longest) ** 2 : 1;
+    return Math.max(MIN_IMAGE_BYTES, Math.min(size, Math.round(size * scale * 0.45)));
   }
-  if (!file.duration || file.duration <= 0) return Math.min(file.size, Math.round(file.size * 0.5));
-  const sourceKbps = (file.size * 8) / 1000 / file.duration;
-  const shortEdge = file.width && file.height ? Math.min(file.width, file.height) : 720;
+  if (!duration || duration <= 0) return Math.min(size, Math.round(size * 0.5));
+  const sourceKbps = (size * 8) / 1000 / duration;
+  const shortEdge = width && height ? Math.min(width, height) : 720;
   const efficient = shortEdge > 720 ? spec.efficientKbpsHd : spec.efficientKbpsSd;
-  if (shortEdge <= spec.videoShortEdge + OFFLINE_SIZE_TOLERANCE && sourceKbps <= efficient) return file.size;
+  if (shortEdge <= spec.videoShortEdge + OFFLINE_SIZE_TOLERANCE && sourceKbps <= efficient) return size;
   const target = Math.min(spec.maxKbps * 0.6, sourceKbps * 0.35);
-  return Math.max(1, Math.min(file.size, Math.round(((target + spec.audioKbps) * 125) * file.duration)));
+  return Math.max(1, Math.min(size, Math.round((target + spec.audioKbps) * 125 * duration)));
 }
 
-/** Request URL, and Cache Storage key, for a file's 320 px thumbnail. */
+const offlineUrl = (route: "thumb" | "file", account: string, folder: string, filename: string, version: string) =>
+  `/m/api/offline/${route}?${new URLSearchParams({ account, path: offlineRelPath(folder, filename), v: version })}`;
+
 export function offlineThumbUrl(account: string, folder: string, filename: string, version: string): string {
-  const params = new URLSearchParams({
-    account,
-    path: offlineRelPath(folder, filename),
-    v: version,
-  });
-  return `/m/api/offline/thumb?${params.toString()}`;
+  return offlineUrl("thumb", account, folder, filename, version);
 }
 
-/** Request URL, and Cache Storage key, for a file's offline copy. The service worker builds the same string. */
+/** Request URLs, and Cache Storage keys, of a file's 320 px thumbnail and offline copy. */
 export function offlineFileUrl(account: string, folder: string, filename: string, version: string): string {
-  const params = new URLSearchParams({
-    account,
-    path: offlineRelPath(folder, filename),
-    v: version,
-  });
-  return `/m/api/offline/file?${params.toString()}`;
+  return offlineUrl("file", account, folder, filename, version);
 }

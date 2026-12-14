@@ -2,9 +2,7 @@ export const HOLD_MS = 500;
 export const HOLD_TOLERANCE = 10;
 export const MOUSE_DRAG_THRESHOLD = 6;
 
-export type PressMove = "wait" | "drag" | "scroll";
-
-export interface ClickModifiers {
+interface ClickModifiers {
   shiftKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -16,7 +14,7 @@ export function startsHoldTimer(selecting: boolean, { shiftKey, ctrlKey, metaKey
 }
 
 /** What a press that has not become a drag yet turns into after moving by (dx, dy) from where it began. */
-export function decidePressMove(selecting: boolean, pointerType: string, dx: number, dy: number): PressMove {
+export function decidePressMove(selecting: boolean, pointerType: string, dx: number, dy: number): "wait" | "drag" | "scroll" {
   const distance = Math.hypot(dx, dy);
   if (pointerType === "mouse" || (pointerType === "pen" && selecting)) {
     return distance > MOUSE_DRAG_THRESHOLD ? "drag" : "wait";

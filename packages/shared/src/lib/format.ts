@@ -1,33 +1,34 @@
-const UNITS = ["KB", "MB", "GB", "TB"] as const;
-
-export function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "0 B";
-  if (Math.round(n) < 1024) return `${Math.round(n)} B`;
-
-  // The unit follows the rounded value, so 1,048,575 B reads "1 MB", not "1024 KB".
-  const digitsOf = (unit: number) => (unit === 0 ? 0 : 1);
-  let value = n / 1024;
+/** `value` in the largest unit it fills. The unit follows the rounded value: 1,048,575 B reads "1 MB", not "1024 KB". */
+export function formatScaled(
+  value: number,
+  units: readonly string[],
+  digitsOf: (value: number, unit: number) => number,
+): string {
   let unit = 0;
-  while (Number(value.toFixed(digitsOf(unit))) >= 1024 && unit < UNITS.length - 1) {
+  while (Number(value.toFixed(digitsOf(value, unit))) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
-  return `${value.toFixed(digitsOf(unit)).replace(/\.0$/, "")} ${UNITS[unit]}`;
+  return `${value.toFixed(digitsOf(value, unit)).replace(/\.0$/, "")} ${units[unit]}`;
+}
+
+export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  // Whole bytes and kilobytes; one decimal from megabytes up.
+  return formatScaled(n, ["B", "KB", "MB", "GB", "TB"], (_, unit) => (unit < 2 ? 0 : 1));
 }
 
 export function formatCount(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
+const two = (value: number) => String(value).padStart(2, "0");
+
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
-  const seconds = String(total % 60).padStart(2, "0");
-  const minutes = Math.floor(total / 60) % 60;
   const hours = Math.floor(total / 3600);
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`;
-  }
-  return `${String(minutes).padStart(2, "0")}:${seconds}`;
+  const clock = `${two(Math.floor(total / 60) % 60)}:${two(total % 60)}`;
+  return hours > 0 ? `${hours}:${clock}` : clock;
 }
 
 const MINUTE = 60_000;
@@ -39,27 +40,20 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(time)) return "";
 
   const elapsed = now.getTime() - time;
+  const ago = (size: number, unit: string) => {
+    const count = Math.floor(elapsed / size);
+    return `${Math.max(1, count)} ${unit}${count === 1 ? "" : "s"} ago`;
+  };
   if (elapsed < MINUTE) return "just now";
-  if (elapsed < HOUR) return plural(Math.floor(elapsed / MINUTE), "minute");
-  if (elapsed < DAY) return plural(Math.floor(elapsed / HOUR), "hour");
-  if (elapsed < 30 * DAY) return plural(Math.floor(elapsed / DAY), "day");
-  if (elapsed < 365 * DAY) {
-    return plural(Math.floor(elapsed / (30 * DAY)), "month");
-  }
-  return plural(Math.floor(elapsed / (365 * DAY)), "year");
-}
-
-function plural(count: number, unit: string): string {
-  return `${Math.max(1, count)} ${unit}${count === 1 ? "" : "s"} ago`;
+  if (elapsed < HOUR) return ago(MINUTE, "minute");
+  if (elapsed < DAY) return ago(HOUR, "hour");
+  if (elapsed < 30 * DAY) return ago(DAY, "day");
+  return elapsed < 365 * DAY ? ago(30 * DAY, "month") : ago(365 * DAY, "year");
 }
 
 export function truncateMiddle(text: string, max: number): string {
   if (max <= 0) return "";
   if (text.length <= max) return text;
-  if (max === 1) return "…";
-
-  const keep = max - 1;
-  const head = Math.ceil(keep / 2);
-  const tail = Math.floor(keep / 2);
-  return `${text.slice(0, head)}…${tail > 0 ? text.slice(-tail) : ""}`;
+  const tail = Math.floor((max - 1) / 2);
+  return `${text.slice(0, max - 1 - tail)}…${tail > 0 ? text.slice(-tail) : ""}`;
 }

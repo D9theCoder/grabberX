@@ -5,7 +5,7 @@ export { clamp, containRect, DURATION, rubberBand, settleDuration, SPRINGS } fro
 export type { Rect, SpringSpec } from "@grabberx/shared/lib/motion-core";
 export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-export interface SpringCurve {
+interface SpringCurve {
   /** CSS `linear()` easing that rises 0 to 1 along the spring. */
   easing: string;
   duration: number;
@@ -40,17 +40,6 @@ export function springCurve(spec: SpringSpec): SpringCurve {
   const curve = { easing: `linear(${points.join(", ")})`, duration };
   springCache.set(key, curve);
   return curve;
-}
-
-/**
- * A cubic-bezier easing that starts at the release speed and ends at rest. The curve's initial slope is `y1 / x1`,
- * so choosing `y1` matches the finger's velocity.
- */
-export function settleEasing(distance: number, velocity: number, duration: number): string {
-  if (Math.abs(distance) < 1) return EASE_OUT;
-  const slope = clamp((Math.abs(velocity) * duration) / Math.abs(distance), 0.5, 5);
-  const x1 = 0.2;
-  return `cubic-bezier(${x1}, ${Number(Math.min(1, x1 * slope).toFixed(3))}, 0.3, 1)`;
 }
 
 export function smoothToward(current: number, target: number, elapsedMs: number, timeConstantMs: number): number {
@@ -92,7 +81,7 @@ export class VelocityTracker {
   }
 }
 
-export interface FlipDelta {
+interface FlipDelta {
   x: number;
   y: number;
   sx: number;
@@ -101,35 +90,22 @@ export interface FlipDelta {
 
 /** The transform that makes an element laid out at `to` look like it is still at `from` (top-left origin). */
 export function flipDelta(from: Rect, to: Rect): FlipDelta {
-  return {
-    x: from.left - to.left,
-    y: from.top - to.top,
-    sx: to.width > 0 ? from.width / to.width : 1,
-    sy: to.height > 0 ? from.height / to.height : 1,
-  };
+  const sx = to.width > 0 ? from.width / to.width : 1;
+  const sy = to.height > 0 ? from.height / to.height : 1;
+  return { x: from.left - to.left, y: from.top - to.top, sx, sy };
 }
 
-export function isFlipNoop(delta: FlipDelta, tolerance = 0.5): boolean {
-  return (
-    Math.abs(delta.x) < tolerance &&
-    Math.abs(delta.y) < tolerance &&
-    Math.abs(delta.sx - 1) < 0.002 &&
-    Math.abs(delta.sy - 1) < 0.002
-  );
+export function isFlipNoop({ x, y, sx, sy }: FlipDelta, tolerance = 0.5): boolean {
+  return Math.abs(x) < tolerance && Math.abs(y) < tolerance && Math.abs(sx - 1) < 0.002 && Math.abs(sy - 1) < 0.002;
 }
 
-export function flipTransform(delta: FlipDelta): string {
-  return `translate3d(${delta.x}px, ${delta.y}px, 0) scale(${delta.sx}, ${delta.sy})`;
+export function flipTransform({ x, y, sx, sy }: FlipDelta): string {
+  return `translate3d(${x}px, ${y}px, 0) scale(${sx}, ${sy})`;
 }
 
 /** Where an element that wears `matrix` (a, d: scales; e, f: shifts) from the top-left corner appears when laid out at `rect`. */
-export function visualRect(rect: Rect, matrix: { a: number; d: number; e: number; f: number }): Rect {
-  return {
-    left: rect.left + matrix.e,
-    top: rect.top + matrix.f,
-    width: rect.width * matrix.a,
-    height: rect.height * matrix.d,
-  };
+export function visualRect(rect: Rect, { a, d, e, f }: { a: number; d: number; e: number; f: number }): Rect {
+  return { left: rect.left + e, top: rect.top + f, width: rect.width * a, height: rect.height * d };
 }
 
 /** `rect` as seen after the whole grid was scaled by `scale` around `origin`. */
@@ -159,10 +135,7 @@ export function nearestRectId(rects: ReadonlyMap<string, Rect>, x: number, y: nu
   return best;
 }
 
-/**
- * The page scroll that keeps the point of a tile where it was on screen after the layout changed: `y` is a point
- * on the old tile, in grid coordinates, and `viewportY` where the old scroll showed it.
- */
+/** The page scroll that keeps a point of a tile where it was on screen after the layout changed. */
 export function anchoredScroll(params: { gridTop: number; oldRect: Rect; newRect: Rect; y: number; scroll: number }): number {
   const { gridTop, oldRect, newRect, y, scroll } = params;
   const fraction = oldRect.height > 0 ? clamp((y - oldRect.top) / oldRect.height, 0, 1) : 0;
@@ -171,15 +144,12 @@ export function anchoredScroll(params: { gridTop: number; oldRect: Rect; newRect
   return Math.max(0, next - viewportY);
 }
 
-export interface HeroFrame {
+interface HeroFrame {
   transform: string;
   clipPath: string;
 }
 
-/**
- * The frame that shows `fit` (an element laid out at its full-size position) as the `tile` crop: scaled to cover
- * the tile, centred on it and clipped to it, so the crop unfolds into the whole picture without squishing it.
- */
+/** `fit` shown as the `tile` crop: covering the tile and clipped to it, so it unfolds without squishing. */
 export function heroFrame(tile: Rect, fit: Rect): HeroFrame {
   const scale = Math.max(tile.width / fit.width, tile.height / fit.height);
   const shiftX = tile.left + tile.width / 2 - (fit.left + fit.width / 2);
@@ -205,10 +175,7 @@ export function coverRect(box: Rect, aspect: number): Rect {
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
-/**
- * The frame (top-left origin) that shows an element laid out at `base` as the picture would look cropped to `crop`.
- * Moving between two of these frames carries a picture from one crop to another without squishing it.
- */
+/** An element laid out at `base`, shown as the picture cropped to `crop`; moving between two never squishes it. */
 export function cropFrame(base: Rect, crop: Rect, aspect: number, radius = 0): HeroFrame {
   const picture = coverRect(crop, aspect);
   const scale = picture.width / base.width;
@@ -228,7 +195,7 @@ export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export interface AnimateOptions {
+interface AnimateOptions {
   duration?: number;
   easing?: string;
   delay?: number;
@@ -236,22 +203,23 @@ export interface AnimateOptions {
 }
 
 /**
- * Runs a Web Animation that leaves no style behind: the caller writes the end state inline. Under reduced motion
- * only an opacity change survives, as a short crossfade, and anything else finishes at once (returns null).
+ * A Web Animation that leaves no style behind (the caller writes the end state). Reduced motion keeps only a
+ * short crossfade, or returns null.
  */
 export function animate(element: Element, keyframes: Keyframe[], options: AnimateOptions = {}): Animation | null {
   if (typeof element.animate !== "function") return null;
   let frames = keyframes;
   let { duration = DURATION.base, easing = EASE_OUT } = options;
   if (prefersReducedMotion()) {
-    frames = keyframes.flatMap((frame) =>
-      frame.opacity === undefined ? [] : [{ opacity: frame.opacity, ...(frame.offset === undefined ? {} : { offset: frame.offset }) }],
+    frames = keyframes.flatMap(({ opacity, offset }) =>
+      opacity === undefined ? [] : [{ opacity, ...(offset === undefined ? {} : { offset }) }],
     );
     if (frames.length < 2) return null;
     duration = Math.min(duration, DURATION.fast);
     easing = "linear";
   }
-  const animation = element.animate(frames, { duration, easing, delay: options.delay ?? 0, fill: options.fill ?? "none" });
+  const { delay = 0, fill = "none" } = options;
+  const animation = element.animate(frames, { duration, easing, delay, fill });
   animation.finished.catch(() => {});
   return animation;
 }
@@ -275,7 +243,7 @@ export function matrixOf(element: Element): DOMMatrix {
   return new DOMMatrix(getComputedStyle(element).transform);
 }
 
-export interface WheelStepState {
+interface WheelStepState {
   sum: number;
   last: number;
   /** When the last step fired, to hold the next one back while the grid animates. */
@@ -284,10 +252,7 @@ export interface WheelStepState {
 
 export const WHEEL_STEP_START: WheelStepState = { sum: 0, last: -Infinity, steppedAt: -Infinity };
 
-/**
- * Turns Ctrl+wheel or a trackpad pinch into discrete steps: a mouse notch is a step of its own, small pinch
- * deltas add up to one. Positive `deltaY` (zoom out) is +1. Steps are held apart so one gesture moves one size.
- */
+/** Steps from Ctrl+wheel or a pinch: a mouse notch is one, small deltas add up; zooming out is +1. */
 export function wheelStep(
   state: WheelStepState,
   event: { deltaY: number; deltaMode: number },
@@ -296,10 +261,10 @@ export function wheelStep(
   cooldownMs = 280,
 ): { state: WheelStepState; step: -1 | 0 | 1 } {
   const fresh = now - state.last > 200;
-  let sum = (fresh ? 0 : state.sum) + event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+  const sum = (fresh ? 0 : state.sum) + event.deltaY * (event.deltaMode === 1 ? 16 : 1);
   const next: WheelStepState = { sum, last: now, steppedAt: state.steppedAt };
   if (Math.abs(sum) < threshold && !isNotchWheel(event)) return { state: next, step: 0 };
   if (now - state.steppedAt < cooldownMs) return { state: { ...next, sum: 0 }, step: 0 };
-  sum = 0;
-  return { state: { sum, last: now, steppedAt: now }, step: event.deltaY > 0 || (event.deltaY === 0 && next.sum > 0) ? 1 : -1 };
+  const step = event.deltaY > 0 || (event.deltaY === 0 && sum > 0) ? 1 : -1;
+  return { state: { sum: 0, last: now, steppedAt: now }, step };
 }

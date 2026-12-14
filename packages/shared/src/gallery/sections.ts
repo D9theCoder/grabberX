@@ -1,14 +1,7 @@
 import { visibleRows, justify } from "./layout";
 import type { Row } from "./layout";
 import { filterItems, groupByMonth, sortPosts, splitPosts, toPosts } from "../lib/gallery";
-import type {
-  FavoriteGroup,
-  GalleryFilter,
-  GalleryItem,
-  GalleryPost,
-  GallerySort,
-  ResumePoint,
-} from "../lib/gallery";
+import type { FavoriteGroup, GalleryFilter, GalleryItem, GalleryPost, GallerySort, ResumePoint } from "../lib/gallery";
 import type { SiteId } from "../lib/spec";
 
 export interface GridTile {
@@ -39,18 +32,8 @@ export interface ViewerFile {
 }
 
 export const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ] as const;
 
 const RESUME_MIN_SECONDS = 5;
@@ -96,13 +79,9 @@ export function accountSections({
     }
   }
 
-  for (const month of groupByMonth(posts)) {
-    sections.push({
-      id: month.key,
-      title: `${MONTH_NAMES[month.month - 1]} ${month.year}`,
-      month: { year: month.year, month: month.month },
-      tiles: month.posts.map(tileOf),
-    });
+  for (const { key, year, month, posts: inMonth } of groupByMonth(posts)) {
+    const title = `${MONTH_NAMES[month - 1]} ${year}`;
+    sections.push({ id: key, title, month: { year, month }, tiles: inMonth.map(tileOf) });
   }
   return sections;
 }
@@ -144,26 +123,20 @@ export function viewerFiles(sections: readonly GridSection[]): ViewerFile[] {
   return sections
     .flatMap((section) => section.tiles)
     .flatMap(({ account, site, post }, tile) =>
-      post.items.map((item, part) => ({
-        id: fileIdOf(account, item.path),
-        account,
-        site,
-        item,
-        postKey: post.key,
-        part,
-        parts: post.items.length,
-        tile,
-      })),
+      post.items.map((item, part) => {
+        const id = fileIdOf(account, item.path);
+        return { id, account, site, item, postKey: post.key, part, parts: post.items.length, tile };
+      }),
     );
 }
 
-export interface SectionBlock {
+interface SectionBlock {
   section: GridSection;
   top: number;
   rows: Row[];
 }
 
-export interface GridLayout {
+interface GridLayout {
   /** Rows of every section in one list: `start` and `end` index `tiles`, `top` is from the top of the grid. */
   rows: Row[];
   blocks: SectionBlock[];
@@ -173,14 +146,7 @@ export interface GridLayout {
 
 export function layoutSections(
   sections: readonly GridSection[],
-  {
-    aspectOf,
-    width,
-    rowHeight,
-    gap,
-    headerHeight,
-    sectionGap,
-  }: {
+  options: {
     aspectOf: (tile: GridTile) => number;
     width: number;
     rowHeight: number;
@@ -189,6 +155,7 @@ export function layoutSections(
     sectionGap: number;
   },
 ): GridLayout {
+  const { aspectOf, width, rowHeight, gap, headerHeight, sectionGap } = options;
   const tiles = sections.flatMap((section) => section.tiles);
   const rows: Row[] = [];
   const blocks: SectionBlock[] = [];
@@ -220,9 +187,8 @@ export function shownRowStarts(rows: readonly Row[], from: number, to: number): 
 /** The month section covering `offset`; the first month while the offset is still above it. */
 export function monthAt(blocks: readonly SectionBlock[], offset: number): string | null {
   let current: string | null = null;
-  for (const block of blocks) {
-    if (!block.section.month) continue;
-    if (current === null || block.top <= offset) current = block.section.id;
+  for (const { section, top } of blocks) {
+    if (section.month && (current === null || top <= offset)) current = section.id;
   }
   return current;
 }

@@ -7,22 +7,18 @@ import { SMOOTH_ID } from "./smooth-cache";
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
 export type PhoneAccess = Record<PhonePermission, boolean>;
 
-/** The switches in the order Settings → Phones lists them. */
-export const DEVICE_PERMISSION_ORDER: readonly PhonePermission[] = [
-  "canDownload",
-  "canFavorite",
-  "canManageRuns",
-  "canManageFiles",
-  "canChangeSettings",
-];
-
-export const NO_PHONE_ACCESS: PhoneAccess = {
-  canDownload: false,
-  canFavorite: false,
-  canManageRuns: false,
-  canManageFiles: false,
-  canChangeSettings: false,
+export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
+  canDownload: "Can start downloads",
+  canFavorite: "Can change favorites",
+  canManageRuns: "Can manage runs and history",
+  canManageFiles: "Can delete and rename",
+  canChangeSettings: "Can change settings",
 };
+
+/** The switches in the order Settings → Phones lists them. */
+export const DEVICE_PERMISSION_ORDER = Object.keys(PHONE_PERMISSION_LABEL) as readonly PhonePermission[];
+
+export const NO_PHONE_ACCESS = Object.fromEntries(DEVICE_PERMISSION_ORDER.map((key) => [key, false])) as PhoneAccess;
 
 /** A phone deletes at most this many files in one request; a bigger selection goes in several. */
 export const PHONE_DELETE_BATCH = 500;
@@ -55,7 +51,6 @@ export function phoneDeleteBatches(account: string, paths: readonly string[]): s
 
 const runId = z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist.");
 const folder = z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.");
-const mediaPath = z.string().min(1).max(1024);
 const smoothId = z.string().regex(SMOOTH_ID, "That video isn't listed.");
 
 /**
@@ -92,7 +87,10 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("files.delete"),
     account: folder,
-    paths: z.array(mediaPath).min(1, "Choose a file.").max(PHONE_DELETE_BATCH, "That is too many files at once."),
+    paths: z
+      .array(z.string().min(1).max(1024))
+      .min(1, "Choose a file.")
+      .max(PHONE_DELETE_BATCH, "That is too many files at once."),
   }),
   z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
   z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
@@ -107,10 +105,9 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
 ]);
 
 export type PhoneAction = z.infer<typeof phoneActionSchema>;
-export type PhoneActionName = PhoneAction["action"];
 
 /** Starting a run is "Can start downloads"; changing what is already on the PC needs the switch for that kind of thing. */
-export const PHONE_ACTION_PERMISSION: Record<PhoneActionName, PhonePermission> = {
+export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermission> = {
   "run.stop": "canManageRuns",
   "run.again": "canDownload",
   "run.delete": "canManageRuns",
@@ -131,14 +128,6 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneActionName, PhonePermission> =
   "smooth.stop": "canChangeSettings",
   "smooth.delete": "canChangeSettings",
   "smooth.clear": "canChangeSettings",
-};
-
-export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
-  canDownload: "Can start downloads",
-  canFavorite: "Can change favorites",
-  canManageRuns: "Can manage runs and history",
-  canManageFiles: "Can delete and rename",
-  canChangeSettings: "Can change settings",
 };
 
 export function phoneForbiddenMessage(permission: PhonePermission): string {
