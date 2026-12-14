@@ -31,6 +31,7 @@ for (const { path, heading } of [
   { path: "/library?view=favorites", heading: "Favorites" },
   { path: "/history", heading: "History" },
   { path: "/settings", heading: "Settings" },
+  { path: "/settings/videos", heading: "Processed videos" },
 ] as const) {
   test(`${path} renders without a client error`, async ({ page }) => {
     await expectHealthy(page, path, heading);

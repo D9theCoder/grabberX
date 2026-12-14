@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { driveSettingsPatchSchema } from "@/lib/drive";
 import { offlineSettingsPatchSchema } from "@/lib/offline";
+import { SMOOTH_ID } from "@/lib/smooth-cache";
 
 /** The switches in Settings → Phones that a phone's write needs; mirrors `DevicePermission` on the server. */
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
@@ -55,6 +56,7 @@ export function phoneDeleteBatches(account: string, paths: readonly string[]): s
 const runId = z.string().trim().min(1, "Choose a run.").max(160, "That run doesn't exist.");
 const folder = z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.");
 const mediaPath = z.string().min(1).max(1024);
+const smoothId = z.string().regex(SMOOTH_ID, "That video isn't listed.");
 
 /**
  * The settings a phone may change. The gallery-dl path, the media folder, the folder layout and closing to the tray
@@ -98,6 +100,10 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("drive.save"), patch: driveSettingsPatchSchema.strict() }),
   z.strictObject({ action: z.literal("drive.sync") }),
   z.strictObject({ action: z.literal("drive.clearCache") }),
+  // The PC's smoothed videos: copies it can make again, never the originals.
+  z.strictObject({ action: z.literal("smooth.stop"), id: smoothId }),
+  z.strictObject({ action: z.literal("smooth.delete"), id: smoothId }),
+  z.strictObject({ action: z.literal("smooth.clear") }),
 ]);
 
 export type PhoneAction = z.infer<typeof phoneActionSchema>;
@@ -122,6 +128,9 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneActionName, PhonePermission> =
   "drive.save": "canChangeSettings",
   "drive.sync": "canChangeSettings",
   "drive.clearCache": "canChangeSettings",
+  "smooth.stop": "canChangeSettings",
+  "smooth.delete": "canChangeSettings",
+  "smooth.clear": "canChangeSettings",
 };
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {

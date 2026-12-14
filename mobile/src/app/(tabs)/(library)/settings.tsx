@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@/lib/mobile-actions";
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@/lib/offline";
+import { SMOOTH_LISTED } from "@/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
 import { LOOKS } from "../../../core/look";
 import { act, fetchSettings } from "../../../core/api";
@@ -13,6 +14,7 @@ import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber }
 import type { SettingsChange } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
+import { ProcessedVideos } from "../../../settings/processed-videos";
 import { SmoothSettings } from "../../../settings/smooth-settings";
 import { SettingsTabs } from "../../../settings/tabs";
 import type { SettingsTab } from "../../../settings/tabs";
@@ -287,7 +289,12 @@ export default function SettingsScreen() {
         unread
       ),
 
-    motion: () => <SmoothSettings />,
+    motion: () => (
+      <>
+        <SmoothSettings />
+        <ProcessedVideos limit={SMOOTH_LISTED} />
+      </>
+    ),
 
     phone: () => (
       <>

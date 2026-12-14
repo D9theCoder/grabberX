@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatBytes } from "@/lib/format";
 import { ENGINE_LABELS, PRESET_LABELS } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 
@@ -18,6 +19,9 @@ export type SmoothCacheSettings = z.infer<typeof smoothCacheSchema>;
 
 export const GB = 1024 ** 3;
 
+/** Names one smoothed video, saved or being made. */
+export const SMOOTH_ID = /^[0-9a-f]{40}-\d{1,9}$/;
+
 export interface SmoothItem {
   id: string;
   account: string;
@@ -35,6 +39,23 @@ export interface SmoothItem {
   note: string | null;
   bytes: number | null;
   addedAt: number;
+}
+
+/** Settings lists this many; the rest are on a page of their own. */
+export const SMOOTH_LISTED = 3;
+
+export function smoothStateText(item: SmoothItem): string {
+  if (item.state === "saved") return `Saved, ${formatBytes(item.bytes ?? 0)}`;
+  if (item.state === "failed") return item.note ?? "Couldn't process this video.";
+  if (item.state === "waiting") return "Waiting to be processed";
+  if (item.note) return item.note;
+  return [`Processing, ${Math.floor(item.progress * 100)}%`, formatLeft(item.left)].filter(Boolean).join(", ");
+}
+
+/** What taking a row off the list is called: work is stopped or removed, a saved copy deleted. */
+export function smoothRemoveLabel(state: SmoothItem["state"]): "Stop" | "Remove" | "Delete" {
+  if (state === "processing") return "Stop";
+  return state === "saved" ? "Delete" : "Remove";
 }
 
 export interface SmoothLibrary {

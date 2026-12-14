@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { GB, smoothCacheSchema } from "@/lib/smooth-cache";
+import { GB, SMOOTH_ID, smoothCacheSchema } from "@/lib/smooth-cache";
 import type { SmoothCacheSettings } from "@/lib/smooth-cache";
 import { MediaPathError, statMediaFile } from "@/server/media";
 import { gatherHome, writeAtomic } from "@/server/store";
@@ -42,14 +42,12 @@ export interface Copy extends CopyMeta {
   bytes: number;
 }
 
-const KEY = /^[0-9a-f]{40}-\d{1,9}$/;
-
 export function copyKey(base: string, fps: number): string {
   return `${base}-${Math.round(fps * 1000)}`;
 }
 
 export function isCopyKey(key: string): boolean {
-  return KEY.test(key);
+  return SMOOTH_ID.test(key);
 }
 
 export function copyPath(key: string): string {
