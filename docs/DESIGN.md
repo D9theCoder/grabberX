@@ -630,11 +630,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   and **Clear**, then select all. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
   offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
-- **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (menu, or pinch;
+- **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
-  or **Resume automatic updates**, **Rename folder**). Under the title, the PC's toolbar: Show (All, Photos, Videos,
-  Favorites), Sort by (Newest, Oldest) and tiles across (2, 3, 5); it scrolls away with the title. There is no "New since
+  or **Resume automatic updates**, **Rename folder**). Under the title, one row: Show (All, Photos, Videos,
+  Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
+  turns to icons too when its words don't fit beside the sort. It scrolls away with the title. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them

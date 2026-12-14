@@ -41,6 +41,8 @@ export interface ViewerMotion {
   show: (index: number) => void;
   /** Puts a file that was being dragged away back in place. */
   restore: () => void;
+  /** Takes the zoom back out, as when the screen turns. */
+  unzoom: () => void;
 }
 
 /**
@@ -198,8 +200,8 @@ export function useViewerGestures({
       else if (mode.value === "dismiss" || mode.value === "up") settleBack();
       if (mode.value !== "idle") mode.value = "zoom";
     },
+    // Videos zoom too, playing or paused, in and out of full screen: only their double tap is their own.
     onUpdate: (event) => {
-      if (video) return;
       const now = { x: event.focalX - width / 2, y: event.focalY - height / 2, count: event.numberOfPointers };
       const next = pinchStep({ x: x.value, y: y.value, scale: scale.value }, event.scaleChange, fingers.value, now);
       fingers.value = now;
@@ -258,5 +260,10 @@ export function useViewerGestures({
     pulled.value = withSpring(0, SPRING.release);
   };
 
-  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore };
+  const unzoom = () => {
+    if (scale.value === 1 && x.value === 0 && y.value === 0) return;
+    zoomTo({ x: 0, y: 0, scale: 1 }, SPRING.zoom);
+  };
+
+  return { gesture, pager, active, x, y, scale, dragX, dragY, pulled, show, restore, unzoom };
 }
