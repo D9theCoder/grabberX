@@ -21,54 +21,33 @@ export interface SegmentedProps {
   /** Accessible name of the group. */
   label: string;
   options: Array<SegmentedOption | string>;
-  value?: string;
-  defaultValue?: string;
-  onChange?: (value: string) => void;
+  value: string;
+  onChange: (value: string) => void;
   size?: "md" | "sm";
-  /**
-   * Below 640 px, lay the options out as an even grid of this many columns instead of a ragged wrap.
-   * Required when the options cannot fit one row on a phone.
-   */
-  columns?: 2 | 3 | 4;
   className?: string;
 }
 
-const GRID_COLUMNS = {
-  2: "max-sm:grid-cols-2",
-  3: "max-sm:grid-cols-3",
-  4: "max-sm:grid-cols-4",
-} as const;
-
 export function Segmented(props: SegmentedProps) {
-  const { label, options, value, defaultValue, onChange, className } = props;
+  const { label, options, value, onChange, className } = props;
   const glass = useGlass();
   const normalized = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
-  const [inner, setInner] = useState(defaultValue ?? normalized[0]?.value);
-  const current = value ?? inner;
-
-  function select(next: string) {
-    if (value === undefined) setInner(next);
-    onChange?.(next);
-  }
-
   // The kit's tabs have no disabled option, so a set that needs one keeps the Classic control.
   if (glass && !normalized.some((option) => option.disabled)) {
-    return <GlassSegmented label={label} options={normalized} value={current ?? ""} onChange={select} className={className} />;
+    return <GlassSegmented label={label} options={normalized} value={value} onChange={onChange} className={className} />;
   }
-  return <ClassicSegmented {...props} options={normalized} current={current} select={select} />;
+  return <ClassicSegmented {...props} options={normalized} />;
 }
 
 function ClassicSegmented({
   label,
   options: normalized,
   size = "md",
-  columns,
   className,
-  current,
-  select,
-}: Omit<SegmentedProps, "options"> & { options: SegmentedOption[]; current: string | undefined; select: (value: string) => void }) {
+  value,
+  onChange,
+}: Omit<SegmentedProps, "options"> & { options: SegmentedOption[] }) {
   const group = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const keyboard = useRef(false);
@@ -100,7 +79,7 @@ function ClassicSegmented({
     });
     resized.observe(root);
     return () => resized.disconnect();
-  }, [current, shape, ready]);
+  }, [value, shape, ready]);
 
   useEffect(() => setReady(true), []);
 
@@ -120,7 +99,7 @@ function ClassicSegmented({
       next = (next + step + normalized.length) % normalized.length;
       if (!normalized[next]!.disabled) break;
     }
-    select(normalized[next]!.value);
+    onChange(normalized[next]!.value);
     group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
   }
 
@@ -133,9 +112,8 @@ function ClassicSegmented({
       className={cn(
         // One height for every segmented control (A8), and a taller touch target on phones.
         // From 640 px up the options must fit one row (an e2e test checks every set);
-        // the wrap is only a guard so nothing is ever clipped. On phones a long set becomes an even grid.
+        // the wrap is only a guard so nothing is ever clipped.
         "relative isolate flex min-h-control w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md bg-fill p-0.5 max-sm:min-h-touch",
-        columns && `max-sm:grid max-sm:w-full ${GRID_COLUMNS[columns]}`,
         className,
       )}
     >
@@ -146,7 +124,7 @@ function ClassicSegmented({
         className="pointer-events-none absolute top-0 left-0 -z-10 rounded-sm bg-thumb opacity-0 shadow-lift transition-[translate,width] duration-250 ease-slide"
       />
       {normalized.map((option, index) => {
-        const on = option.value === current;
+        const on = option.value === value;
         return (
           <button
             key={option.value}
@@ -156,12 +134,10 @@ function ClassicSegmented({
             tabIndex={on ? 0 : -1}
             disabled={option.disabled}
             title={option.title}
-            onClick={() => select(option.value)}
+            onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
               "relative inline-flex self-stretch flex-none items-center gap-1.5 rounded-sm font-medium whitespace-nowrap",
-              // Each row of a wrapped grid needs its own height; the group's minimum would be shared between them.
-              columns && "max-sm:min-h-10 max-sm:justify-center",
               // Stretch the hit area to a 44px touch target without changing the visual height.
               "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
               "justify-center transition-colors duration-120 disabled:cursor-not-allowed disabled:text-ink-3",

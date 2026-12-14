@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRef } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
-import { useContextMenu } from "@/components/context-menu";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import { HeartIcon, MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
@@ -31,7 +30,6 @@ export function LibraryCovers({
   favorites?: number | null;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
-  const menu = useContextMenu();
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
 
   return (
@@ -55,12 +53,8 @@ export function LibraryCovers({
           const files = card ? card.images + card.videos : 0;
           const cover = card?.covers[0];
           const found = stale.get(entry.folder);
-          const openMenu = (event: React.MouseEvent) => {
-            event.preventDefault();
-            menu.open(event, `Actions for ${entry.folder}`, actions.menuFor(entry.folder));
-          };
           return (
-            <li key={entry.folder} data-album-id={entry.folder} className="group/item relative min-w-0" onContextMenu={openMenu}>
+            <li key={entry.folder} data-album-id={entry.folder} className="group/item relative min-w-0" onContextMenu={(event) => actions.openMenu(event, entry.folder)}>
               <Link
                 href={`/library/${encodeURIComponent(entry.folder)}`}
                 onClick={(event) => rememberAlbumOrigin(entry.folder, event.currentTarget)}
@@ -90,7 +84,7 @@ export function LibraryCovers({
                 type="button"
                 aria-label={`Actions for ${entry.folder}`}
                 aria-haspopup="menu"
-                onClick={openMenu}
+                onClick={(event) => actions.openMenu(event, entry.folder)}
                 className="absolute right-0 bottom-1 flex size-7 items-center justify-center rounded-full bg-fill text-ink opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <MoreIcon strokeWidth={2.5} className="size-3.5" />

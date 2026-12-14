@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ExpandIcon } from "@/components/gallery/gallery-icons";
+import { ExpandIcon, pathIcon } from "@/components/gallery/gallery-icons";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { GlassButtonGroup } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
-import { updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
+import { togglePlayback, updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
 import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
@@ -19,48 +19,21 @@ import { AlgorithmPicker } from "@/components/gallery/algorithm-picker";
 import { PlayIcon, SmoothIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
 
-const SVG_PROPS = {
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.75,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
-
-function PauseIcon() {
-  return (
-    <svg {...SVG_PROPS}>
-      <path d="M8 5v14M16 5v14" />
-    </svg>
-  );
-}
-
-function VolumeIcon() {
-  return (
-    <svg {...SVG_PROPS}>
-      <path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" />
-    </svg>
-  );
-}
-
-function MutedIcon() {
-  return (
-    <svg {...SVG_PROPS}>
-      <path d="M4 9v6h4l5 4V5L8 9zM16.5 9.5l5 5M21.5 9.5l-5 5" />
-    </svg>
-  );
-}
+const PauseIcon = pathIcon("M8 5v14M16 5v14");
+const VolumeIcon = pathIcon("M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11");
+const MutedIcon = pathIcon("M4 9v6h4l5 4V5L8 9zM16.5 9.5l5 5M21.5 9.5l-5 5");
+const UpIcon = pathIcon("m7 14 5-5 5 5");
+const SkipArrowBack = pathIcon("M12 5a8 8 0 1 1-5.66 2.34M14.5 2.5 12 5l2.5 2.5");
+const SkipArrowForward = pathIcon("M12 5a8 8 0 1 0 5.66 2.34M9.5 2.5 12 5 9.5 7.5");
 
 function SkipIcon({ direction }: { direction: "back" | "forward" }) {
+  const Arrow = direction === "back" ? SkipArrowBack : SkipArrowForward;
   return (
-    <svg {...SVG_PROPS} className="!size-6">
-      <path d={direction === "back" ? "M12 5a8 8 0 1 1-5.66 2.34M14.5 2.5 12 5l2.5 2.5" : "M12 5a8 8 0 1 0 5.66 2.34M9.5 2.5 12 5 9.5 7.5"} />
+    <Arrow className="!size-6">
       <text x="12" y="16" textAnchor="middle" fontSize="8.5" fontWeight="600" fill="currentColor" stroke="none">
         {SKIP_SECONDS}
       </text>
-    </svg>
+    </Arrow>
   );
 }
 
@@ -157,15 +130,9 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
   const playable = video !== null && playback.duration > 0;
   const silent = prefs.muted || prefs.volume === 0;
 
-  function togglePlay() {
-    if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
-    else video.pause();
-  }
-
   const transport = (
     <>
-      <ToolbarButton className="shrink-0" label={playback.paused ? "Play" : "Pause"} onClick={togglePlay} disabled={!video}>
+      <ToolbarButton className="shrink-0" label={playback.paused ? "Play" : "Pause"} onClick={() => togglePlayback(video)} disabled={!video}>
         {playback.paused ? <PlayIcon /> : <PauseIcon />}
       </ToolbarButton>
       <ToolbarButton className="shrink-0" label={`Back ${SKIP_SECONDS} seconds`} onClick={() => onSkip(-SKIP_SECONDS)} disabled={!playable}>
@@ -206,9 +173,7 @@ export function VideoControls({ video, prefs, smooth, onAlgorithm, speed, onSpee
   const algorithmButton = (
     <AlgorithmPicker choice={choice} open={picking} onOpenChange={(open) => void pick(open)} onChoose={(change) => void choose(change)} container={bar}>
       <ToolbarButton className="shrink-0 !w-7 min-w-0" label="Interpolation algorithm" disabled={smooth === "unavailable"}>
-        <svg {...SVG_PROPS} aria-hidden="true">
-          <path d="m7 14 5-5 5 5" />
-        </svg>
+        <UpIcon />
       </ToolbarButton>
     </AlgorithmPicker>
   );

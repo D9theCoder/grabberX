@@ -60,6 +60,13 @@ export function useVideoPrefs(): VideoPrefs {
   return useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_PREFS);
 }
 
+/** A play that is refused or cut short by another load is not an error worth reporting. */
+export function togglePlayback(video: HTMLVideoElement | null): void {
+  if (!video) return;
+  if (video.paused) void video.play().catch(() => {});
+  else video.pause();
+}
+
 export interface VideoState {
   paused: boolean;
   time: number;
@@ -71,11 +78,7 @@ const IDLE: VideoState = { paused: true, time: 0, duration: 0 };
 const STATE_EVENTS = ["play", "pause", "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
 const PLAYBACK_EVENTS = ["play", "pause", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
 
-export interface VideoPlayback {
-  paused: boolean;
-  /** 0 until the file's length is known. */
-  duration: number;
-}
+export type VideoPlayback = Pick<VideoState, "paused" | "duration">;
 
 const IDLE_PLAYBACK: VideoPlayback = { paused: true, duration: 0 };
 

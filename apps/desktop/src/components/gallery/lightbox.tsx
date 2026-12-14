@@ -12,6 +12,7 @@ import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
 import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
+import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { lockPageScroll } from "@/components/gallery/scroll-lock";
@@ -30,13 +31,13 @@ import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar
 import { COHESION } from "@/components/liquid-glass/engine";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { useGlass } from "@/components/look-provider";
-import { Alert } from "@/components/ui/alert";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
   useAutoplay,
   useIdleReveal,
   useIsFullscreen,
+  togglePlayback,
   useSkipFlash,
   useVideoPrefs,
   useVideoSettings,
@@ -57,8 +58,6 @@ import {
 } from "@/components/icons";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
-import { Button } from "@/components/ui/button";
-import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import type { ResumePoint } from "@grabberx/shared/lib/gallery";
@@ -103,6 +102,10 @@ const DISSOLVE_MS = 500;
 const HOLD_LIMIT_MS = 700;
 const WHEEL_SWIPE = 50;
 const FRAME_HEIGHT = 56;
+const ARROWS = [
+  { step: -1, label: "Previous", Icon: PrevIcon, side: "left-2" },
+  { step: 1, label: "Next", Icon: NextIcon, side: "right-2" },
+];
 
 /** The picture left on top while the file under it loads. */
 interface Cover {
@@ -193,8 +196,6 @@ export function Lightbox({
   const [slideshow, setSlideshow] = useState(false);
   const glass = useGlass();
   const [confirming, setConfirming] = useState(false);
-  const confirmRef = useRef<HTMLDivElement>(null);
-  const { shown: confirmShown } = usePresence(confirming, confirmRef);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
@@ -397,12 +398,24 @@ export function Lightbox({
         }
         return;
       }
-      const rect = element!.getBoundingClientRect();
-      zoom.wheel(event, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
+      const { px, py } = fromCentre(event.clientX, event.clientY);
+      zoom.wheel(event, px, py);
     }
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
   }, [file, zoom, id]);
+
+  /** A point on screen as the zoom measures it: from the middle of the stage. */
+  function fromCentre(clientX: number, clientY: number) {
+    const rect = stage.current!.getBoundingClientRect();
+    return { px: clientX - rect.left - rect.width / 2, py: clientY - rect.top - rect.height / 2 };
+  }
+
+  /** The distance between the two fingers down, and the point halfway. */
+  function fingers() {
+    const [a, b] = [...pointers.current.values()];
+    return { distance: Math.hypot(a!.x - b!.x, a!.y - b!.y), ...fromCentre((a!.x + b!.x) / 2, (a!.y + b!.y) / 2) };
+  }
 
   function toggleActualSize(event: { clientX: number; clientY: number }) {
     const element = activeMedia();
@@ -411,7 +424,6 @@ export function Lightbox({
       zoom.reset(true);
       return;
     }
-    const rect = stage.current.getBoundingClientRect();
     const intrinsicWidth =
       element instanceof HTMLVideoElement
         ? element.videoWidth
@@ -419,15 +431,8 @@ export function Lightbox({
           ? element.naturalWidth
           : 0;
     const target = doubleTapScale(intrinsicWidth, element.clientWidth, 2);
-    zoom.animateTo(
-      zoomAt(
-        FIT_VIEW,
-        target,
-        event.clientX - rect.left - rect.width / 2,
-        event.clientY - rect.top - rect.height / 2,
-        mediaBoundsOf(stage.current, element),
-      ),
-    );
+    const { px, py } = fromCentre(event.clientX, event.clientY);
+    zoom.animateTo(zoomAt(FIT_VIEW, target, px, py, mediaBoundsOf(stage.current, element)));
   }
 
   function onStageClick(event: ReactMouseEvent<HTMLDivElement>) {
@@ -436,10 +441,7 @@ export function Lightbox({
     if (event.detail > 1) return;
     clickTimer.current = setTimeout(() => {
       clickTimer.current = null;
-      const element = video.current;
-      if (!element) return;
-      if (element.paused) void element.play().catch(() => {});
-      else element.pause();
+      togglePlayback(video.current);
     }, SINGLE_CLICK_MS);
   }
 
@@ -465,15 +467,9 @@ export function Lightbox({
       dragOrigin.current = { x: event.clientX, y: event.clientY };
       dragged.current = false;
     }
-    if (pointers.current.size === 2 && stage.current) {
-      const [a, b] = [...pointers.current.values()];
-      const rect = stage.current.getBoundingClientRect();
-      pinchStart.current = {
-        startDistance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
-        startPx: (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
-        startPy: (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
-        startView: zoom.view(),
-      };
+    if (pointers.current.size === 2) {
+      const { distance, px, py } = fingers();
+      pinchStart.current = { startDistance: distance, startPx: px, startPy: py, startView: zoom.view() };
       dragged.current = true;
     }
   }
@@ -482,15 +478,9 @@ export function Lightbox({
     const previous = pointers.current.get(event.pointerId);
     if (!previous) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.current.size === 2 && pinchStart.current && stage.current) {
-      const [a, b] = [...pointers.current.values()];
-      const rect = stage.current.getBoundingClientRect();
-      zoom.pinch(
-        pinchStart.current,
-        Math.hypot(a!.x - b!.x, a!.y - b!.y),
-        (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
-        (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
-      );
+    if (pointers.current.size === 2 && pinchStart.current) {
+      const { distance, px, py } = fingers();
+      zoom.pinch(pinchStart.current, distance, px, py);
       dragged.current = true;
       return;
     }
@@ -651,11 +641,13 @@ export function Lightbox({
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      if (confirming) setConfirming(false);
-      else if (!document.fullscreenElement) void requestClose();
+      if (confirming) {
+        if (!busy) setConfirming(false);
+      } else if (!document.fullscreenElement) void requestClose();
       return;
     }
-    if (confirming) return;
+    // Ctrl+R, Ctrl+F and Ctrl+0 are the window's own, not the viewer's R, F and 0.
+    if (confirming || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement;
     const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
     if (typing) return;
@@ -675,7 +667,7 @@ export function Lightbox({
     } else if (event.key === "f" || event.key === "F") {
       event.preventDefault();
       toggleFullscreen();
-    } else if ((event.key === "l" || event.key === "L") && current && !event.ctrlKey && !event.metaKey) {
+    } else if ((event.key === "l" || event.key === "L") && current) {
       event.preventDefault();
       onToggleFavorite(current);
     } else if (event.key === "i" || event.key === "I") {
@@ -683,8 +675,7 @@ export function Lightbox({
       setShowDetails((open) => !open);
     } else if (event.key === " " && file?.kind === "video" && target.tagName !== "VIDEO" && target.tagName !== "BUTTON") {
       event.preventDefault();
-      const element = video.current;
-      if (element) void (element.paused ? element.play() : element.pause());
+      togglePlayback(video.current);
     } else if ((event.key === "+" || event.key === "=") && file) {
       zoom.zoomBy(1.5);
     } else if (event.key === "-" && file) {
@@ -710,7 +701,7 @@ export function Lightbox({
 
   function openInExplorer() {
     if (!file) return;
-    void showInFolder(account, "", file.path).then(
+    void showInFolder(account, file.path).then(
       (ok) => setStatus(ok ? (window.gatherShell ? "Shown in folder" : "Opened the account folder") : "The folder couldn't be opened."),
       () => setStatus("The folder couldn't be opened."),
     );
@@ -746,6 +737,10 @@ export function Lightbox({
       setConfirming(false);
       deletedId.current = id;
       onDeleted(id);
+    } catch (error) {
+      console.error(error);
+      setStatus("The file couldn't be deleted.");
+      setConfirming(false);
     } finally {
       setBusy(false);
     }
@@ -759,11 +754,22 @@ export function Lightbox({
   const source = viewUrl(account, file);
   /** The saved smoothed copy while it is what plays; a stream that is still being made has nothing to download. */
   const smoothed = smooth.url?.startsWith("/api/smooth/file") ? smooth.url : null;
-  const recycle = details?.ok ? details.recycle : false;
+  // Until the file is looked up, the desktop app is what recycles.
+  const recycle = details?.ok ? details.recycle : typeof window !== "undefined" && window.gatherShell !== undefined;
   const zoomed = scale > 1.01;
   const loadFailed = loadFailedId === id;
   const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
   const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true } : ghost;
+  const smoothedItem =
+    smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }];
+
+  /** The file under the cover can be drawn: keep it as the next cover, and let this one go. */
+  function onShown(painting: Omit<Cover, "fade">, pixels: [number, number]) {
+    setLoadFailedId(null);
+    painted.current = painting;
+    setSize(pixels);
+    setShownId(id);
+  }
 
   return (
     <div
@@ -826,12 +832,8 @@ export function Lightbox({
                   label="Download"
                   onClick={(event) => {
                     // With a smoothed copy on screen there are two files to choose from.
-                    if (smoothed === null) downloadFiles(account, "", [file.path]);
-                    else
-                      menu.open(event, file.name, [
-                        { label: "Download smoothed video", onSelect: () => downloadSmoothed(smoothed) },
-                        { label: "Download original video", onSelect: () => downloadFiles(account, "", [file.path]) },
-                      ]);
+                    if (smoothed === null) downloadFiles(account, [file.path]);
+                    else menu.open(event, file.name, [...smoothedItem, { label: "Download original video", onSelect: () => downloadFiles(account, [file.path]) }]);
                   }}
                 >
                   <DownloadIcon />
@@ -926,7 +928,7 @@ export function Lightbox({
             event.stopPropagation();
             menu.open(event, file.name, [
               ...(menuEntries?.(current) ?? []),
-              ...(smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }]),
+              ...smoothedItem,
               ...(file.remote
                 ? []
                 : [
@@ -966,15 +968,11 @@ export function Lightbox({
               decoding="async"
               onLoad={(event) => {
                 const element = event.currentTarget;
-                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
                 // Decoded off the main thread first, so the cover leaves only when this can be drawn in the same frame.
                 void Promise.resolve(element.decode?.())
                   .catch(() => {})
                   .then(() => {
-                    if (image.current !== element) return;
-                    painted.current = { src: source, fill: false, box: boxOf(element) };
-                    setSize([element.naturalWidth, element.naturalHeight]);
-                    setShownId(id);
+                    if (image.current === element) onShown({ src: source, fill: false, box: boxOf(element) }, [element.naturalWidth, element.naturalHeight]);
                   });
               }}
               onError={() => setLoadFailedId(id)}
@@ -990,10 +988,8 @@ export function Lightbox({
               playsInline
               loop={loop}
               onLoadedMetadata={(event) => {
-                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
-                painted.current = { src: thumbOf(current), fill: true, box: boxOf(event.currentTarget) };
-                setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight]);
-                setShownId(id);
+                const element = event.currentTarget;
+                onShown({ src: thumbOf(current), fill: true, box: boxOf(element) }, [element.videoWidth, element.videoHeight]);
               }}
               onError={() => (smooth.url ? smooth.fail() : setLoadFailedId(id))}
               style={mediaStyle}
@@ -1067,24 +1063,22 @@ export function Lightbox({
         ) : null}
 
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
-        <span ref={previousArrow} data-viewer-part="arrow" className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
-          {glassGroup(
-            glass,
-            "Previous file",
-            <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
-              <PrevIcon />
-            </ToolbarButton>,
-          )}
-        </span>
-        <span ref={nextArrow} data-viewer-part="arrow" className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
-          {glassGroup(
-            glass,
-            "Next file",
-            <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
-              <NextIcon />
-            </ToolbarButton>,
-          )}
-        </span>
+        {ARROWS.map(({ step, label, Icon, side }) => (
+          <span
+            key={step}
+            ref={step < 0 ? previousArrow : nextArrow}
+            data-viewer-part="arrow"
+            className={cn("absolute top-1/2 z-10 -translate-y-1/2", side)}
+          >
+            {glassGroup(
+              glass,
+              `${label} file`,
+              <ToolbarButton label={label} onClick={() => go(step)} disabled={!files[index + step]} className="bg-stage/60">
+                <Icon />
+              </ToolbarButton>,
+            )}
+          </span>
+        ))}
         </div>
         {files.length > 1 && !immersive ? (
           <div ref={strip} data-viewer-part="strip" className="min-w-0 flex-none">
@@ -1098,9 +1092,7 @@ export function Lightbox({
               renderThumb={(entry) => <FilmFrame file={entry} />}
               onScrub={onScrub}
               onPick={(position) => {
-                navigation.current.held = false;
-                navigation.current.slideshow = false;
-                onIndexChange(position);
+                go(position - index);
                 // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
                 dialog.current?.focus();
               }}
@@ -1143,45 +1135,15 @@ export function Lightbox({
           </aside>
         ) : null}
 
-        {glass ? (
-          <Alert
-            open={confirming}
-            title={`Delete ${file.name}?`}
-            confirmLabel="Delete"
-            busy={busy}
-            onCancel={() => setConfirming(false)}
-            onConfirm={() => void confirmDelete()}
-          >
-            {recycle ? "It moves to the Recycle Bin." : "It is deleted for good."} grabberX still remembers it in the archive,
-            so a later update will not download it again.
-          </Alert>
-        ) : confirmShown ? (
-          <div ref={confirmRef} className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-stage/85 p-4">
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="delete-title"
-              aria-describedby="delete-body"
-              className="motion-dialog-in w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
-            >
-              <h2 id="delete-title" className="m-0 text-title">
-                Delete {file.name}?
-              </h2>
-              <p id="delete-body" className="mt-2 mb-0 text-body text-on-stage/80">
-                {recycle ? "It moves to the Recycle Bin." : "It is deleted for good."} grabberX still remembers it in the
-                archive, so a later update will not download it again.
-              </p>
-              <div className="mt-6 flex justify-end gap-3">
-                <Button variant="secondary" autoFocus onClick={() => setConfirming(false)} disabled={busy}>
-                  Cancel
-                </Button>
-                <Button variant="secondary" className="text-danger" loading={busy} onClick={() => void confirmDelete()}>
-                  Delete
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDelete
+          open={confirming}
+          title={`Delete ${file.name}?`}
+          body={deleteBody(1, recycle)}
+          busy={busy}
+          tone="viewer"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void confirmDelete()}
+        />
       </div>
 
       {transition.overlay}

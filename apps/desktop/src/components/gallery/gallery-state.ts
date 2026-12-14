@@ -169,6 +169,14 @@ function chooseSize(size: ThumbSize) {
   for (const listener of sizeListeners) listener();
 }
 
-export function useThumbSize(): [ThumbSize, (size: ThumbSize) => void] {
-  return [useSyncExternalStore(subscribeSize, readSize, () => "m" as const), chooseSize];
+const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
+
+/** The chosen tile size, a way to choose it, and one step larger (-1) or smaller (1). */
+export function useThumbSize() {
+  const size = useSyncExternalStore(subscribeSize, readSize, () => "m" as const);
+  const stepSize = useCallback(
+    (direction: -1 | 1) => chooseSize(SIZE_ORDER[Math.max(0, Math.min(SIZE_ORDER.length - 1, SIZE_ORDER.indexOf(size) - direction))]!),
+    [size],
+  );
+  return [size, chooseSize, stepSize] as const;
 }

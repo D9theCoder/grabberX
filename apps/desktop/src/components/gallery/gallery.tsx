@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { markSeenAction, recordOpenedAction } from "@/app/library/gallery-actions";
 import { useFavorites, useGalleryMeta, useHeld, useResume, useThumbSize } from "@/components/gallery/gallery-state";
@@ -32,18 +32,13 @@ export interface GalleryProps {
   grouped?: boolean;
 }
 
-const SIZE_ORDER: ThumbSize[] = ["s", "m", "l"];
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
 export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
-  const [size, setSize] = useThumbSize();
-  const stepSize = useCallback(
-    (direction: -1 | 1) => setSize(SIZE_ORDER[Math.max(0, Math.min(SIZE_ORDER.length - 1, SIZE_ORDER.indexOf(size) - direction))]!),
-    [size, setSize],
-  );
+  const [size, setSize, stepSize] = useThumbSize();
   const [viewing, setViewing] = useState(false);
   const [seenHere, setSeenHere] = useState(0);
   const [seenProblem, setSeenProblem] = useState("");

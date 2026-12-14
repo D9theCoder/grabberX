@@ -33,22 +33,24 @@ export function heroTargetOf(element: HTMLElement | null): HeroTarget | null {
   if (!element || !element.isConnected) return null;
   const image = element.querySelector("img");
   if (!image || !image.complete || image.naturalWidth === 0 || !image.currentSrc) return null;
-  const box = element.getBoundingClientRect();
-  if (box.width <= 0 || box.height <= 0) return null;
-  return {
-    element,
-    rect: { left: box.left, top: box.top, width: box.width, height: box.height },
-    src: image.currentSrc,
-    aspect: image.naturalWidth / image.naturalHeight,
-  };
+  const rect = rectOf(element);
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return { element, rect, src: image.currentSrc, aspect: image.naturalWidth / image.naturalHeight };
 }
+
+export function rectOf(element: Element): Rect {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { left, top, width, height };
+}
+
+export const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
 /** Finds the tile of `selector` once it is in the document, for the few frames a scroll takes to render it. */
 export async function waitForElement(find: () => HTMLElement | null, frames = 10): Promise<HTMLElement | null> {
   for (let frame = 0; frame < frames; frame++) {
     const found = find();
     if (found) return found;
-    await new Promise<void>((next) => requestAnimationFrame(() => next()));
+    await nextFrame();
   }
   return find();
 }
@@ -170,14 +172,13 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
     played.current = hero;
     const frame = heroFrame(hero.tile, hero.fit);
     if (hero.phase === "open") {
-      const spring = springCurve(SPRINGS.hero);
       const flight = animate(
         element,
         [
           { transform: frame.transform, clipPath: frame.clipPath },
           { transform: HERO_FULL.transform, clipPath: HERO_FULL.clipPath },
         ],
-        { duration: spring.duration, easing: spring.easing },
+        springCurve(SPRINGS.hero),
       );
       void finishedOf(flight).then(() => {
         if (alive.current) setOpened(true);
@@ -186,14 +187,15 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
     }
     element.style.transform = frame.transform;
     element.style.clipPath = frame.clipPath;
-    const spring = springCurve(SPRINGS.zoom);
+    // A close during the hand-over reuses the layer that was fading out.
+    element.style.opacity = "";
     const flight = animate(
       element,
       [
         { transform: hero.startTransform ?? HERO_FULL.transform, clipPath: HERO_FULL.clipPath },
         { transform: frame.transform, clipPath: frame.clipPath },
       ],
-      { duration: spring.duration, easing: spring.easing },
+      springCurve(SPRINGS.zoom),
     );
     void finishedOf(flight).then(() => closeDone.current?.());
   }, [hero]);
@@ -229,6 +231,8 @@ export function useViewerTransition({ root, stage, backdrop, bars, getOpenTarget
       }
       element.style.opacity = "0";
       void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.fast, easing: "linear" })).then(() => {
+        // A close that started meanwhile owns the layer and the tile now.
+        if (exiting.current) return;
         setHero(null);
         setOpened(false);
         showTile();

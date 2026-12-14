@@ -15,7 +15,6 @@ export interface CommandBlockProps {
   label?: string;
   /** Several steps (Media = All runs images, then videos). */
   steps?: CommandStep[];
-  onCopy?: (command: string) => void;
   className?: string;
 }
 
@@ -32,7 +31,7 @@ function highlight(text: string) {
   );
 }
 
-export function CommandBlock({ command = "", label = "Command", steps, onCopy, className }: CommandBlockProps) {
+export function CommandBlock({ command = "", label = "Command", steps, className }: CommandBlockProps) {
   const list = steps ?? [{ label, command }];
   const [tab, setTab] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -47,11 +46,10 @@ export function CommandBlock({ command = "", label = "Command", steps, onCopy, c
   async function copy() {
     try {
       await navigator.clipboard.writeText(current.command);
+      setCopied(true);
     } catch {
       // Clipboard access can be blocked (insecure context, permissions). The text stays selectable.
     }
-    setCopied(true);
-    onCopy?.(current.command);
   }
 
   return (

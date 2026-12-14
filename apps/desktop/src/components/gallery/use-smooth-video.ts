@@ -101,6 +101,16 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
     setPlaying(null);
   }, []);
 
+  /** Settles on the original file, and remembers not to try this video again. */
+  const giveUp = useCallback(
+    (failed: string) => {
+      failedPath.current = failed;
+      release();
+      setFailures((count) => count + 1);
+    },
+    [release],
+  );
+
   useEffect(() => {
     if (last.current?.path === path && !last.current.enabled && enabled) asked.current = path;
     last.current = { path, enabled };
@@ -133,11 +143,6 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
       return;
     }
     const abort = new AbortController();
-    const giveUp = () => {
-      failedPath.current = path;
-      release();
-      setFailures((count) => count + 1);
-    };
     // The rate the answer was made for, when the frame rate setting follows the screen.
     let matched: number | null = null;
     const unwatch = watchScreenRate((rate) => {
@@ -181,7 +186,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
         usedSpeed.current = asking;
         const address = `/api/smooth?${new URLSearchParams({ account, path, screen: String(screen.current), speed: String(asking) })}`;
         const info = (await (await fetch(`${address}&info=1`, { signal: abort.signal })).json()) as Info;
-        if (!info.ok) return giveUp();
+        if (!info.ok) return giveUp(path);
         followsSpeed.current = info.followsSpeed;
         if (info.followsScreen) matched = screen.current;
         if (!info.needed) {
@@ -207,7 +212,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
           });
           const hold = info.followsSpeed ? Math.min(1, asking) : 1;
           const opened: SmoothStream = await openSmoothStream({ address, duration: info.duration, hasAudio: info.hasAudio, hold }, () => video.currentTime, own.signal, () => {
-            if (taken ? held.current?.stream === taken : !abort.signal.aborted) giveUp();
+            if (taken ? held.current?.stream === taken : !abort.signal.aborted) giveUp(path);
           });
           if (abort.signal.aborted) return opened.close();
           taken = opened;
@@ -221,7 +226,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
         if (!ai.item && asked.current === path) {
           asked.current = "";
           const result = await processSmoothAction(account, path, screen.current);
-          if (!result.ok) return giveUp();
+          if (!result.ok) return giveUp(path);
           continue;
         }
         setJob(ai.item);
@@ -229,7 +234,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
         await pause(ai.item && ai.item.state !== "failed" ? POLL_MS : null);
       }
     })().catch(() => {
-      if (!abort.signal.aborted) giveUp();
+      if (!abort.signal.aborted) giveUp(path);
     });
 
     return () => {
@@ -238,7 +243,7 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
     };
     // `failures` runs this again after one, to settle on the original; `screenChanges`, `speedChanges` and `choice`
     // to make the video they ask for.
-  }, [video, enabled, account, path, failures, screenChanges, speedChanges, choice, release]);
+  }, [video, enabled, account, path, failures, screenChanges, speedChanges, choice, release, giveUp]);
 
   const active = playing !== null && playing.video === video;
   return {
@@ -258,10 +263,6 @@ export function useSmoothVideo(video: HTMLVideoElement | null, enabled: boolean,
       wake.current();
     },
     /** For the video element's own error event while the smoothed video is its source. */
-    fail: () => {
-      failedPath.current = path;
-      release();
-      setFailures((count) => count + 1);
-    },
+    fail: () => giveUp(path),
   };
 }

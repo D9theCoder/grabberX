@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { useGlass } from "@/components/look-provider";
 import { GlassSwitch } from "@/components/ui/glass";
@@ -15,9 +15,8 @@ export interface SwitchProps {
   /** Shows "Changed · Reset" after the hint while the value differs from the default. */
   changed?: boolean;
   onReset?: () => void;
-  checked?: boolean;
-  defaultChecked?: boolean;
-  onChange?: (checked: boolean) => void;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
   /** True shows "Saved" beside the name. The place is kept while false. */
@@ -31,7 +30,6 @@ export function Switch({
   changed = false,
   onReset,
   checked,
-  defaultChecked = false,
   onChange,
   disabled,
   className,
@@ -39,21 +37,13 @@ export function Switch({
 }: SwitchProps) {
   const id = useId();
   const glass = useGlass();
-  const [inner, setInner] = useState(defaultChecked);
-  const current = checked ?? inner;
-
-  function set(next: boolean) {
-    if (checked === undefined) setInner(next);
-    onChange?.(next);
-  }
-
   return (
     <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2.5", className)}>
       <div className="flex flex-col gap-0.5">
         <div className="flex items-start">
           {glass ? (
             // The kit's switch makes its own id, so the name beside it can't point at it with htmlFor.
-            <span aria-hidden="true" onClick={() => !disabled && set(!current)} className="cursor-pointer text-body text-ink select-none">
+            <span aria-hidden="true" onClick={() => !disabled && onChange(!checked)} className="cursor-pointer text-body text-ink select-none">
               {label}
             </span>
           ) : (
@@ -81,16 +71,16 @@ export function Switch({
         ) : null}
       </div>
       {glass ? (
-        <GlassSwitch label={label} checked={current} disabled={disabled} onChange={set} />
+        <GlassSwitch label={label} checked={checked} disabled={disabled} onChange={onChange} />
       ) : (
         <button
           id={id}
           type="button"
           role="switch"
           data-switch
-          aria-checked={current}
+          aria-checked={checked}
           disabled={disabled}
-          onClick={() => set(!current)}
+          onClick={() => onChange(!checked)}
           className={cn(
             "relative h-5.5 w-9.5 flex-none cursor-pointer rounded-full bg-switch-off p-0",
             "transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40",

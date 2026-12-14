@@ -4,8 +4,9 @@ import type { IconName } from "@grabberx/shared/lib/icon-paths";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
-function createIcon(name: IconName) {
-  return function Icon(props: IconProps) {
+/** A stroked 24 px icon from one path; children are drawn over it. */
+export function pathIcon(path: string) {
+  return function Icon({ children, ...props }: IconProps) {
     return (
       <svg
         viewBox="0 0 24 24"
@@ -17,11 +18,14 @@ function createIcon(name: IconName) {
         aria-hidden="true"
         {...props}
       >
-        <path d={ICON_PATHS[name]} />
+        <path d={path} />
+        {children}
       </svg>
     );
   };
 }
+
+const createIcon = (name: IconName) => pathIcon(ICON_PATHS[name]);
 
 export const TrashIcon = createIcon("trash");
 export const ExpandIcon = createIcon("expand");

@@ -15,6 +15,16 @@ import type { TaskSummary } from "@/lib/task-list";
 const BUSY_POLL_MS = 2000;
 const IDLE_POLL_MS = 5000;
 
+/** The active and queued runs; null when the server didn't answer (restarting, or stopping). */
+export async function fetchTasks(): Promise<TaskSummary[] | null> {
+  try {
+    const response = await fetch("/api/runs", { cache: "no-store" });
+    return response.ok ? ((await response.json()) as { tasks: TaskSummary[] }).tasks : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Polls the queue: quickly while something runs, slowly otherwise, not at all in a hidden tab. */
 function useTasks(): TaskSummary[] {
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
@@ -33,21 +43,13 @@ function useTasks(): TaskSummary[] {
       }
       clearTimeout(timer);
       loading = true;
-      try {
-        const response = await fetch("/api/runs", { cache: "no-store" });
-        if (response.ok) {
-          const body = (await response.json()) as { tasks: TaskSummary[] };
-          const text = JSON.stringify(body.tasks);
-          // Same list, same object: the sidebar does not re-render every two seconds for nothing.
-          if (alive && text !== last) {
-            last = text;
-            setTasks(body.tasks);
-          }
-        }
-      } catch {
-        /* the server restarted or is stopping; try again at the next tick */
-      } finally {
-        loading = false;
+      const next = await fetchTasks();
+      loading = false;
+      const text = next ? JSON.stringify(next) : last;
+      // Same list, same object: the sidebar does not re-render every two seconds for nothing.
+      if (alive && next && text !== last) {
+        last = text;
+        setTasks(next);
       }
       if (!alive) return;
       if (again) {
@@ -150,6 +152,11 @@ export function TaskBubble() {
   const running = tasks.some((task) => task.status !== "queued");
   const queuedCount = tasks.filter((task) => task.status === "queued").length;
   const summary = taskCountLabel(tasks);
+  const batch = (action: () => Promise<unknown>) => () =>
+    startBatch(async () => {
+      await action();
+      notifyRunsChanged();
+    });
 
   return (
     <div ref={root} className="relative flex">
@@ -208,12 +215,7 @@ export function TaskBubble() {
                   <button
                     type="button"
                     disabled={batchPending}
-                    onClick={() =>
-                      startBatch(async () => {
-                        await clearQueuedRuns();
-                        notifyRunsChanged();
-                      })
-                    }
+                    onClick={batch(clearQueuedRuns)}
                     className="rounded-sm px-2 py-1.5 text-small text-ink-2 transition-colors duration-120 hover:bg-fill hover:text-ink disabled:text-ink-3"
                   >
                     Clear queue
@@ -223,12 +225,7 @@ export function TaskBubble() {
                   <button
                     type="button"
                     disabled={batchPending}
-                    onClick={() =>
-                      startBatch(async () => {
-                        await stopAllRuns();
-                        notifyRunsChanged();
-                      })
-                    }
+                    onClick={batch(stopAllRuns)}
                     className="rounded-sm px-2 py-1.5 text-small font-medium text-danger transition-colors duration-120 hover:bg-fill disabled:text-ink-3"
                   >
                     Stop all

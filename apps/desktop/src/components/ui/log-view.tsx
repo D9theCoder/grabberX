@@ -11,7 +11,6 @@ export interface LogLine {
 export interface LogViewProps extends Omit<HTMLAttributes<HTMLPreElement>, "children"> {
   /** Strings are classified: "# " = skip, "[x][warning]" = warning, "[x][error]" = error. */
   lines: Array<LogLine | string>;
-  maxLines?: number;
   maxHeight?: number | string;
   label?: string;
   ref?: Ref<HTMLPreElement>;
@@ -34,7 +33,6 @@ const LEVEL_CLASS = {
 
 export function LogView({
   lines,
-  maxLines,
   maxHeight,
   label = "Run log",
   className,
@@ -42,8 +40,7 @@ export function LogView({
   ref,
   ...rest
 }: LogViewProps) {
-  const normalized = lines.map((line) => (typeof line === "string" ? { text: line } : line));
-  const visible = maxLines ? normalized.slice(-maxLines) : normalized;
+  const visible = lines.map((line): LogLine => (typeof line === "string" ? { text: line } : line));
 
   return (
     <pre

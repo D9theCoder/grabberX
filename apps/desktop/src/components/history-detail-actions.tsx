@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteRunAction } from "@/app/actions";
 import { CopyIcon } from "@/components/icons";
+import { openAccountFolder } from "@/components/open-folder";
 import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -66,17 +67,7 @@ export function OpenFolderButton({ folder }: { folder: string }) {
 
   async function open() {
     setError(null);
-    try {
-      const response = await fetch("/api/open-folder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder }),
-      });
-      const result = (await response.json()) as { ok: boolean; error?: string };
-      if (!result.ok) setError(result.error ?? "Couldn't open the folder.");
-    } catch {
-      setError("Couldn't open the folder.");
-    }
+    setError(await openAccountFolder(folder));
   }
 
   return (

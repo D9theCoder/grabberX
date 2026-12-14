@@ -157,11 +157,7 @@ export function Filmstrip({
     setMiddle(index);
     const moved = element.scrollLeft - before;
     if (previous === null || previous === index || Math.abs(moved) < 1 || Math.abs(moved) > width || !content.current) return;
-    const spring = springCurve(SPRINGS.release);
-    animate(content.current, [{ transform: `translate3d(${moved}px, 0, 0)` }, { transform: "translate3d(0, 0, 0)" }], {
-      duration: spring.duration,
-      easing: spring.easing,
-    });
+    animate(content.current, [{ transform: `translate3d(${moved}px, 0, 0)` }, { transform: "translate3d(0, 0, 0)" }], springCurve(SPRINGS.release));
     // centreOf reads the layout through a ref; these three are what move the current frame.
   }, [index, layout, width]);
 
@@ -246,6 +242,11 @@ export function Filmstrip({
     glide.current = requestAnimationFrame(step);
   }
 
+  function endTouch() {
+    held.current = false;
+    settleSoon();
+  }
+
   const pad = width / 2;
   const reach = width > 0 ? width * 1.5 : 800;
   const centre = centreOf(clamp(middle, 0, files.length - 1));
@@ -266,14 +267,8 @@ export function Filmstrip({
         byHand.current = true;
         held.current = true;
       }}
-      onTouchEnd={() => {
-        held.current = false;
-        settleSoon();
-      }}
-      onTouchCancel={() => {
-        held.current = false;
-        settleSoon();
-      }}
+      onTouchEnd={endTouch}
+      onTouchCancel={endTouch}
       onClickCapture={(event) => {
         if (!dragged.current) return;
         dragged.current = false;

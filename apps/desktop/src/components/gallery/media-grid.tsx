@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useStable } from "@/components/use-stable";
+import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
 import { createPortal } from "react-dom";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useContextMenu } from "@/components/context-menu";
@@ -13,6 +15,7 @@ import {
   deleteSelection,
   downloadFiles,
   openWithApp,
+  pathsByAccount,
   showInFolder,
 } from "@/components/gallery/file-actions";
 import { ExpandIcon, TrashIcon } from "@/components/gallery/gallery-icons";
@@ -43,10 +46,7 @@ import { SelectionBar } from "@/components/gallery/selection-bar";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
 import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
-import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { ResumePoint } from "@grabberx/shared/lib/gallery";
@@ -57,14 +57,17 @@ function deleteTitle(ids: readonly string[]): string {
   return ids.length === 1 ? `Delete ${baseName(ids[0]!)}?` : `Delete ${formatCount(ids.length)} files?`;
 }
 
-function deleteBody(count: number): string {
-  const one = count === 1;
-  const fate = typeof window !== "undefined" && window.gatherShell
-    ? one ? "It moves to the Recycle Bin." : "They move to the Recycle Bin."
-    : one ? "It is deleted for good." : "They are deleted for good.";
-  const them = one ? "it" : "them";
-  return `${fate} grabberX still remembers ${them} in the archive, so a later update will not download ${them} again.`;
+/** Why these files can't be downloaded as one zip; null when they can. */
+function zipProblemOf(files: readonly ViewerFile[], maxFiles: number, maxBytes: number): string | null {
+  if (files.length <= 1) return null;
+  if (files.some((file) => file.account !== files[0]!.account)) return "Choose files from one account to download them together.";
+  if (files.length > maxFiles) return `Choose ${formatCount(maxFiles)} files or fewer for one zip.`;
+  if (files.reduce((sum, file) => sum + file.item.size, 0) > maxBytes) return "Those files are over 4 GB together. Choose fewer.";
+  return null;
 }
+
+/** The id of the file a tile shows. */
+const tileId = (tile: GridTile) => fileIdOf(tile.account, tile.post.items[0]!.path);
 
 // Matches the `space-1` token. The justified layout needs the number, so it cannot come from a class.
 const GAP = 4;
@@ -171,14 +174,9 @@ export function MediaGrid({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [confirm, setConfirm] = useState<string[] | null>(null);
-  const confirmRef = useRef<HTMLDivElement>(null);
-  const { shown: confirmShown } = usePresence(confirm, confirmRef);
   const glass = useGlass();
   // False on the server and while hydrating, where there is no body to move anything to.
   const inBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
-  // The last files asked about, so the glass dialog keeps its words while it leaves.
-  const [asked, setAsked] = useState<string[]>([]);
-  if (confirm && confirm !== asked) setAsked(confirm);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -208,10 +206,9 @@ export function MediaGrid({
     () =>
       layoutSections(pruned, {
         aspectOf: (tile) => {
-          const first = tile.post.items[0]!;
-          const size = dimensions[fileIdOf(tile.account, first.path)];
+          const size = dimensions[tileId(tile)];
           if (size) return size[0] / size[1];
-          return first.kind === "video" ? VIDEO_ASPECT : DEFAULT_ASPECT;
+          return tile.post.items[0]!.kind === "video" ? VIDEO_ASPECT : DEFAULT_ASPECT;
         },
         width,
         rowHeight: targetHeight,
@@ -223,11 +220,14 @@ export function MediaGrid({
   );
   const { tiles, rows, blocks } = layout;
 
-  const selectedBytes = useMemo(() => {
-    let sum = 0;
-    for (const id of selected) sum += filesById.get(id)?.item.size ?? 0;
-    return sum;
-  }, [selected, filesById]);
+  const filesOf = (ids: Iterable<string>) => Array.from(ids).flatMap((id) => filesById.get(id) ?? []);
+  const localOf = (ids: readonly string[]) => ids.filter((id) => !filesById.get(id)?.item.remote);
+  const isFavorite = (file: Pick<ViewerFile, "account" | "postKey">) => favorites.has(fileIdOf(file.account, file.postKey));
+
+  // Memoised: a drag-select or a scroll re-renders the grid often, and these walk the whole selection.
+  const selectedFiles = useMemo(() => Array.from(selected).flatMap((id) => filesById.get(id) ?? []), [selected, filesById]);
+  const selectedBytes = useMemo(() => selectedFiles.reduce((sum, file) => sum + file.item.size, 0), [selectedFiles]);
+  const zipProblem = useMemo(() => zipProblemOf(selectedFiles, maxZipFiles, maxZipBytes), [selectedFiles, maxZipFiles, maxZipBytes]);
 
   const months = useMemo(
     () =>
@@ -289,7 +289,7 @@ export function MediaGrid({
   useLayoutEffect(() => {
     const before = held.current;
     const key = `${viewKey}|${width}|${targetHeight}`;
-    const next = { key, rows, ids: tiles.map((tile) => fileIdOf(tile.account, tile.post.items[0]!.path)) };
+    const next = { key, rows, ids: tiles.map(tileId) };
     held.current = next;
     const element = container.current;
     if (!element || !before || before.key !== key || before.rows === rows) return;
@@ -315,7 +315,7 @@ export function MediaGrid({
         const x = left;
         left += tileWidth + GAP;
         if (!tile) return [];
-        const id = fileIdOf(tile.account, tile.post.items[0]!.path);
+        const id = tileId(tile);
         const rect = { left: x, top: row.top, width: tileWidth, height: row.height };
         rects.set(id, rect);
         return [{ id, index, tile, rect }];
@@ -376,16 +376,20 @@ export function MediaGrid({
     return (container.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
   }
 
+  /** Scrolls the page to the tile's row if the sticky bar or the window's edge cuts it off. */
+  function reveal(index: number, behavior?: ScrollBehavior) {
+    const row = rowOfIndex(rows, index);
+    if (!row) return;
+    const covered = bar.current?.offsetHeight ?? 0;
+    const top = gridTop() + row.top;
+    if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
+      window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3), behavior });
+    }
+  }
+
   function moveTo(next: number) {
     const target = Math.max(0, Math.min(tiles.length - 1, next));
-    const row = rowOfIndex(rows, target);
-    const covered = bar.current?.offsetHeight ?? 0;
-    if (row) {
-      const top = gridTop() + row.top;
-      if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
-        window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3) });
-      }
-    }
+    reveal(target);
     wantFocus.current = true;
     setActive(target);
   }
@@ -417,34 +421,26 @@ export function MediaGrid({
     setSelected((current) => new Set([...current, ...tiles.slice(low, high + 1).flatMap(tileIds)]));
   }
 
-  const onPress = useCallback(
-    (index: number, event: ReactMouseEvent) => {
-      const tile = tiles[index];
-      if (!tile) return;
-      const modified = event.ctrlKey || event.metaKey || event.shiftKey;
-      if (!selecting && !modified) {
-        open(tileIds(tile)[0]!);
-        return;
-      }
-      if (!selecting) setSelecting(true);
-      if (event.shiftKey && anchor.current !== null) selectRange(anchor.current, index);
-      else toggleTile(tile);
-      anchor.current = index;
-    },
-    // selectRange and toggleTile only touch state setters and `tiles`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tiles, selecting, open],
-  );
+  // Every tile gets these four. They change with the selection and the favorites, but only read them on a click,
+  // so the tiles get stable ones: otherwise a drag-select re-renders every drawn tile on every pointer move.
+  const onPress = useStable((index: number, event: ReactMouseEvent) => {
+    const tile = tiles[index];
+    if (!tile) return;
+    const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (!selecting && !modified) {
+      open(tileIds(tile)[0]!);
+      return;
+    }
+    if (!selecting) setSelecting(true);
+    if (event.shiftKey && anchor.current !== null) selectRange(anchor.current, index);
+    else toggleTile(tile);
+    anchor.current = index;
+  });
 
-  const toggleFavoriteNow = useCallback(
-    (index: number) => {
-      const tile = tiles[index];
-      if (!tile) return;
-      const ref = { account: tile.account, key: tile.post.key };
-      onFavorite([ref], !favorites.has(fileIdOf(ref.account, ref.key)));
-    },
-    [tiles, favorites, onFavorite],
-  );
+  const onToggleFavorite = useStable((index: number) => {
+    const tile = tiles[index];
+    if (tile) onFavorite([{ account: tile.account, key: tile.post.key }], !favorites.has(fileIdOf(tile.account, tile.post.key)));
+  });
 
   // ---- Drag to select -------------------------------------------------------------------------------
 
@@ -529,104 +525,46 @@ export function MediaGrid({
 
   // ---- Actions ----------------------------------------------------------------------------------------
 
-  const say = useCallback((text: string) => setMessage(text), []);
+  function favoriteAll(ids: readonly string[], on: boolean) {
+    const refs = new Map(filesOf(ids).map((file) => [fileIdOf(file.account, file.postKey), { account: file.account, key: file.postKey }]));
+    onFavorite([...refs.values()], on);
+  }
 
-  const filesOf = useCallback(
-    (ids: readonly string[]) => ids.flatMap((id) => filesById.get(id) ?? []),
-    [filesById],
-  );
+  function download(ids: readonly string[]) {
+    const chosen = filesOf(ids);
+    const problem = zipProblemOf(chosen, maxZipFiles, maxZipBytes);
+    if (problem) return setMessage(problem);
+    for (const [account, paths] of pathsByAccount(chosen)) downloadFiles(account, paths);
+  }
 
-  const byAccount = useCallback(
-    (ids: readonly string[]) => {
-      const groups = new Map<string, string[]>();
-      for (const file of filesOf(ids)) {
-        let paths = groups.get(file.account);
-        if (!paths) groups.set(file.account, (paths = []));
-        paths.push(file.item.path);
-      }
-      return groups;
-    },
-    [filesOf],
-  );
+  function run(label: string, task: () => Promise<unknown>) {
+    void task().catch((error: unknown) => {
+      console.error(error);
+      setMessage(`${label} didn't work.`);
+    });
+  }
 
-  const favoriteAll = useCallback(
-    (ids: readonly string[], on: boolean) => {
-      const refs = new Map(
-        filesOf(ids).map((file) => [
-          fileIdOf(file.account, file.postKey),
-          { account: file.account, key: file.postKey },
-        ]),
-      );
-      onFavorite([...refs.values()], on);
-    },
-    [filesOf, onFavorite],
-  );
+  function copyPathsOf(ids: readonly string[]) {
+    run("Copying the paths", async () => {
+      const count = await copyPaths(filesOf(ids));
+      setMessage(count === 1 ? "Path copied" : `${formatCount(count)} paths copied`);
+    });
+  }
 
-  const zipProblemFor = useCallback(
-    (ids: readonly string[]): string | null => {
-      if (ids.length <= 1) return null;
-      if (byAccount(ids).size > 1) return "Choose files from one account to download them together.";
-      if (ids.length > maxZipFiles) return `Choose ${formatCount(maxZipFiles)} files or fewer for one zip.`;
-      const bytes = filesOf(ids).reduce((sum, file) => sum + file.item.size, 0);
-      if (bytes > maxZipBytes) return "Those files are over 4 GB together. Choose fewer.";
-      return null;
-    },
-    [byAccount, filesOf, maxZipFiles, maxZipBytes],
-  );
-
-  const download = useCallback(
-    (ids: readonly string[]) => {
-      const problem = zipProblemFor(ids);
-      if (problem) {
-        say(problem);
-        return;
-      }
-      for (const [account, paths] of byAccount(ids)) downloadFiles(account, "", paths);
-    },
-    [byAccount, say, zipProblemFor],
-  );
-
-  const run = useCallback(
-    (label: string, task: () => Promise<unknown>) => {
-      void task().catch((error: unknown) => {
-        console.error(error);
-        say(`${label} didn't work.`);
-      });
-    },
-    [say],
-  );
-
-  const copyPathsOf = useCallback(
-    (ids: readonly string[]) =>
-      run("Copying the paths", async () => {
-        const count = await copyPaths(filesOf(ids).map((file) => ({ account: file.account, path: file.item.path })));
-        say(count === 1 ? "Path copied" : `${formatCount(count)} paths copied`);
-      }),
-    [filesOf, run, say],
-  );
-
-  const requestDelete = useCallback(
-    (ids: readonly string[]) => {
-      const localOnly = ids.filter((id) => !filesById.get(id)?.item.remote);
-      if (localOnly.length === 0) {
-        say("Drive-only files aren't on this PC and aren't deleted.");
-        return;
-      }
-      setConfirm(localOnly);
-    },
-    [filesById, say],
-  );
+  function requestDelete(ids: readonly string[]) {
+    const local = localOf(ids);
+    if (local.length === 0) return setMessage("Drive-only files aren't on this PC and aren't deleted.");
+    setConfirm(local);
+  }
 
   /** The menu of one tile or of the viewer's file; `ids` are every file the download, copy and delete items cover. */
-  const fileEntries = useCallback(
-    (file: FileRef, ids: string[], inViewer: boolean): MenuEntry[] => {
+  function fileEntries(file: FileRef, ids: string[], inViewer: boolean): MenuEntry[] {
       const desktop = Boolean(window.gatherShell);
       const { account, item } = file;
-      const favorite = favorites.has(fileIdOf(account, file.postKey));
+      const favorite = isFavorite(file);
       const many = ids.length > 1;
       const count = `${formatCount(ids.length)} files`;
       const isSelected = selecting && ids.every((id) => selected.has(id));
-      const anyLocal = ids.some((id) => !filesById.get(id)?.item.remote);
       const entries: MenuEntry[] = [];
       if (!inViewer) entries.push({ label: "Open", icon: <ExpandIcon />, shortcut: "Enter", onSelect: () => open(file.id) });
       entries.push(
@@ -642,14 +580,14 @@ export function MediaGrid({
         entries.push({
           label: desktop ? "Open with default app" : "Open in new tab",
           icon: <OpenIcon />,
-          onSelect: () => run("Opening the file", () => openWithApp(account, "", item.path)),
+          onSelect: () => run("Opening the file", () => openWithApp(account, item.path)),
         });
       }
       if (!item.remote) {
         entries.push({
           label: desktop ? "Show in folder" : "Open account folder",
           icon: <FolderIcon />,
-          onSelect: () => run("Opening the folder", () => showInFolder(account, "", item.path)),
+          onSelect: () => run("Opening the folder", () => showInFolder(account, item.path)),
         });
       }
       entries.push({ label: many ? `Download ${count}` : "Download", icon: <DownloadIcon />, onSelect: () => download(ids) });
@@ -658,8 +596,8 @@ export function MediaGrid({
           label: "Copy image",
           icon: <CopyIcon />,
           onSelect: () => run("Copying the image", async () => {
-            await copyImage(account, "", item.path);
-            say("Image copied");
+            await copyImage(account, item.path);
+            setMessage("Image copied");
           }),
         });
       }
@@ -677,7 +615,7 @@ export function MediaGrid({
           shortcut: "Space",
           onSelect: () => (selecting ? setSelected((current) => toggleIds(current, ids)) : startSelecting(ids)),
         });
-        if (anyLocal) {
+        if (localOf(ids).length > 0) {
           entries.push("separator", {
             label: many ? `Delete ${count}` : "Delete",
             icon: <TrashIcon />,
@@ -688,14 +626,11 @@ export function MediaGrid({
         }
       }
       return entries;
-    },
-    [favorites, selecting, selected, filesById, open, favoriteAll, run, download, copyPathsOf, say, startSelecting, requestDelete],
-  );
+  }
 
-  const bulkEntries = useCallback(
-    (ids: string[]): MenuEntry[] => {
+  function bulkEntries(ids: string[]): MenuEntry[] {
       const count = formatCount(ids.length);
-      const localCount = ids.filter((id) => !filesById.get(id)?.item.remote).length;
+      const localCount = localOf(ids).length;
       const entries: MenuEntry[] = [
         { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
         { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
@@ -714,12 +649,9 @@ export function MediaGrid({
         });
       }
       return entries;
-    },
-    [filesById, favoriteAll, download, copyPathsOf, requestDelete],
-  );
+  }
 
-  const tileMenuNow = useCallback(
-    (index: number, event: ReactMouseEvent) => {
+  const onTileMenu = useStable((index: number, event: ReactMouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
       const tile = tiles[index];
@@ -733,21 +665,7 @@ export function MediaGrid({
       } else {
         menu.open(event, first.item.name, fileEntries(first, ids, false));
       }
-    },
-    [tiles, filesById, selecting, selected, menu, bulkEntries, fileEntries],
-  );
-
-  // Every tile gets these two. They change with the selection and the favorites, but only read them on a click,
-  // so the tiles get stable wrappers: otherwise a drag-select re-renders every drawn tile on every pointer move.
-  const tileHandlers = useRef({ tileMenuNow, toggleFavoriteNow });
-  useLayoutEffect(() => {
-    tileHandlers.current = { tileMenuNow, toggleFavoriteNow };
-  }, [tileMenuNow, toggleFavoriteNow]);
-  const onTileMenu = useCallback(
-    (index: number, event: ReactMouseEvent) => tileHandlers.current.tileMenuNow(index, event),
-    [],
-  );
-  const onToggleFavorite = useCallback((index: number) => tileHandlers.current.toggleFavoriteNow(index), []);
+  });
 
   function onGridMenu(event: ReactMouseEvent) {
     if (event.defaultPrevented) return;
@@ -768,7 +686,7 @@ export function MediaGrid({
         icon: <FolderIcon />,
         onSelect: () =>
           void openAccountFolder(accounts[0]!).then((problem) => {
-            if (problem) say(problem);
+            if (problem) setMessage(problem);
           }),
       });
     }
@@ -781,8 +699,8 @@ export function MediaGrid({
     try {
       const deleted: string[] = [];
       let problem: string | undefined;
-      for (const [account, paths] of byAccount(confirm)) {
-        const outcome = await deleteSelection(account, "", paths);
+      for (const [account, paths] of pathsByAccount(filesOf(confirm))) {
+        const outcome = await deleteSelection(account, paths);
         deleted.push(...outcome.deleted.map((path) => fileIdOf(account, path)));
         problem = outcome.error ?? problem;
       }
@@ -792,12 +710,15 @@ export function MediaGrid({
         setSelected((current) => new Set([...current].filter((id) => !gone.has(id))));
         router.refresh();
       }
-      say(
+      setMessage(
         problem ??
           (deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`),
       );
-      setConfirm(null);
+    } catch (error) {
+      console.error(error);
+      setMessage("Deleting didn't work.");
     } finally {
+      setConfirm(null);
       setBusy(false);
     }
   }
@@ -870,31 +791,20 @@ export function MediaGrid({
     return () => element.removeEventListener("wheel", onWheel);
   }, [onStepSize]);
 
-  const hero = useMemo<LightboxHero>(
-    () => ({
-      open: (file) => {
-        if (!heroArmed.current) return null;
-        const target = heroTargetOf(tileElement(file.tile));
-        if (!target || target.rect.top + target.rect.height < 0 || target.rect.top > window.innerHeight) return null;
-        return target;
-      },
-      close: async (file) => {
-        // The page's scrollbar comes back when the viewer lets go of it, which moves the tiles; let that settle first.
-        await waitForElement(() => null, 2);
-        const row = rowOfIndex(rows, file.tile);
-        const covered = bar.current?.offsetHeight ?? 0;
-        if (row) {
-          const top = gridTop() + row.top;
-          if (top < window.scrollY + covered + 8 || top + row.height > window.scrollY + window.innerHeight - 8) {
-            window.scrollTo({ top: top - Math.max(covered + 8, window.innerHeight / 3), behavior: "instant" });
-          }
-        }
-        return heroTargetOf(await waitForElement(() => tileElement(file.tile)));
-      },
-    }),
-    // gridTop only reads refs; rows is the one thing that changes what a tile's place is.
-    [rows, tileElement],
-  );
+  const hero: LightboxHero = {
+    open: (file) => {
+      if (!heroArmed.current) return null;
+      const target = heroTargetOf(tileElement(file.tile));
+      if (!target || target.rect.top + target.rect.height < 0 || target.rect.top > window.innerHeight) return null;
+      return target;
+    },
+    close: async (file) => {
+      // The page's scrollbar comes back when the viewer lets go of it, which moves the tiles; let that settle first.
+      await waitForElement(() => null, 2);
+      reveal(file.tile, "instant");
+      return heroTargetOf(await waitForElement(() => tileElement(file.tile)));
+    },
+  };
 
   function closeViewer() {
     const file = files[openIndex];
@@ -909,13 +819,6 @@ export function MediaGrid({
     open(remaining[Math.min(position, remaining.length - 1)]?.id ?? null);
     router.refresh();
   }
-
-  const selectedCount = selected.size;
-  // Memoised: a drag-select or a scroll re-renders the grid often, and this walks the whole selection.
-  const zipProblem = useMemo(
-    () => (selected.size > 1 ? zipProblemFor([...selected]) : null),
-    [selected, zipProblemFor],
-  );
 
   return (
     <div className="flex flex-col">
@@ -1015,7 +918,7 @@ export function MediaGrid({
 
           {selecting ? (
             <SelectionBar
-              count={selectedCount}
+              count={selected.size}
               bytes={selectedBytes}
               zipProblem={zipProblem}
               onSelectAll={() => setSelected(new Set(files.map((file) => file.id)))}
@@ -1037,49 +940,15 @@ export function MediaGrid({
         ) : null}
       </div>
 
-      {glass ? (
-        <Alert
-          open={confirm !== null}
-          title={deleteTitle(asked)}
-          confirmLabel="Delete"
-          busy={busy}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => void confirmDelete()}
-        >
-          {deleteBody(asked.length)}
-        </Alert>
-      ) : confirmShown ? (
-        <div
-          ref={confirmRef}
-          className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-paper/80 p-4"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !busy) setConfirm(null);
-          }}
-        >
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="bulk-delete-title"
-            aria-describedby="bulk-delete-body"
-            className="motion-dialog-in w-full max-w-md rounded-lg border border-line-strong bg-surface p-6"
-          >
-            <h2 id="bulk-delete-title" className="m-0 text-title break-all">
-              {deleteTitle(confirmShown)}
-            </h2>
-            <p id="bulk-delete-body" className="mt-2 mb-0 text-body text-ink-2">
-              {deleteBody(confirmShown.length)}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <Button variant="secondary" autoFocus onClick={() => setConfirm(null)} disabled={busy}>
-                Cancel
-              </Button>
-              <Button variant="secondary" className="text-danger" loading={busy} onClick={() => void confirmDelete()}>
-                Delete
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <ConfirmDelete
+        open={confirm !== null}
+        title={confirm ? deleteTitle(confirm) : ""}
+        body={confirm ? deleteBody(confirm.length, Boolean(window.gatherShell)) : ""}
+        busy={busy}
+        tone="page"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => void confirmDelete()}
+      />
 
       {viewing
         ? atTopOfPage(
@@ -1094,10 +963,8 @@ export function MediaGrid({
               onClose={closeViewer}
               hero={hero}
               onDeleted={onDeleted}
-              isFavorite={(file) => favorites.has(fileIdOf(file.account, file.postKey))}
-              onToggleFavorite={(file) =>
-                favoriteAll([file.id], !favorites.has(fileIdOf(file.account, file.postKey)))
-              }
+              isFavorite={isFavorite}
+              onToggleFavorite={(file) => favoriteAll([file.id], !isFavorite(file))}
               resumeOf={(file) => resume[file.id]}
               onResume={(file, position, duration) => onResume(file.account, file.item.path, position, duration)}
               menuEntries={(file) => fileEntries(file, [file.id], true)}

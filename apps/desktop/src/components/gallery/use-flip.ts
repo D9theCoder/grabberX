@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import {
   anchoredScroll,
@@ -11,7 +11,6 @@ import {
   isFlipNoop,
   matrixOf,
   nearestRectId,
-  scaledAround,
   SPRINGS,
   springCurve,
   visualRect,
@@ -29,14 +28,6 @@ function sameRect(a: Rect, b: Rect): boolean {
   );
 }
 
-export interface FlipPrime {
-  /** How far the whole grid was scaled by a live pinch, around `origin` in grid coordinates. */
-  scale: number;
-  origin: { x: number; y: number };
-  /** Takes the pinch's transform off; runs just before the animation is measured, so no frame shows the new layout unscaled. */
-  clear: () => void;
-}
-
 /**
  * Animates the tiles of a grid from where they were to where a layout change put them, using transform only.
  * `rects` holds the rendered tiles by id, in grid coordinates; each tile's element carries `data-tile-id`.
@@ -47,12 +38,11 @@ export function useFlip(
   container: RefObject<HTMLElement | null>,
   rects: ReadonlyMap<string, Rect>,
   { resetKey, anchorKey }: { resetKey: unknown; anchorKey: unknown },
-): { prime: (value: FlipPrime) => void } {
+): void {
   const previous = useRef<{ rects: ReadonlyMap<string, Rect>; resetKey: unknown; anchorKey: unknown } | null>(null);
   const running = useRef(new Map<string, Animation>());
   const scrollRef = useRef(0);
   const docTop = useRef(0);
-  const primed = useRef<FlipPrime | null>(null);
 
   useEffect(() => {
     scrollRef.current = window.scrollY;
@@ -67,9 +57,6 @@ export function useFlip(
     const element = container.current;
     const before = previous.current;
     previous.current = { rects, resetKey, anchorKey };
-    const prime = primed.current;
-    primed.current = null;
-    prime?.clear();
     if (!element) return;
     const box = element.getBoundingClientRect();
     const top = box.top + window.scrollY;
@@ -87,7 +74,7 @@ export function useFlip(
     const moved = new Set<string>();
     for (const [id, rect] of rects) {
       const old = before.rects.get(id);
-      if (old && (prime || !sameRect(old, rect))) moved.add(id);
+      if (old && !sameRect(old, rect)) moved.add(id);
     }
     const from = new Map<string, Rect>();
     for (const id of moved) {
@@ -98,7 +85,6 @@ export function useFlip(
         const matrix = matrixOf(node);
         seen = visualRect(seen, { a: matrix.a, d: matrix.d, e: matrix.e, f: matrix.f });
       }
-      if (prime) seen = scaledAround(seen, prime.scale, prime.origin);
       from.set(id, seen);
       flight?.cancel();
       running.current.delete(id);
@@ -106,9 +92,7 @@ export function useFlip(
 
     const scrollOld = scrollRef.current;
     if (before.anchorKey !== anchorKey) {
-      const point = prime
-        ? prime.origin
-        : { x: box.width / 2, y: window.innerHeight / 2 - (oldTop - scrollOld) };
+      const point = { x: box.width / 2, y: window.innerHeight / 2 - (oldTop - scrollOld) };
       const id = nearestRectId(before.rects, point.x, point.y);
       const oldRect = id ? before.rects.get(id) : undefined;
       const newRect = id ? rects.get(id) : undefined;
@@ -149,7 +133,7 @@ export function useFlip(
           { transform, transformOrigin: "0 0" },
           { transform: "none", transformOrigin: "0 0" },
         ],
-        { duration: spring.duration, easing: spring.easing },
+        spring,
       );
       if (!flight) continue;
       running.current.set(id, flight);
@@ -165,10 +149,4 @@ export function useFlip(
       flights.clear();
     };
   }, []);
-
-  const prime = useCallback((value: FlipPrime) => {
-    primed.current = value;
-  }, []);
-
-  return useMemo(() => ({ prime }), [prime]);
 }

@@ -121,22 +121,25 @@ export function useZoom({
     [bounds, paint, report],
   );
 
+  /** Shows a view that is inside the limits, as it is. */
+  const commit = useCallback(
+    (next: ZoomView) => {
+      view.current = next;
+      paint(next);
+      report(next.scale);
+    },
+    [paint, report],
+  );
+
   const animateTo = useCallback(
     (target: ZoomView, spec: SpringSpec = SPRINGS.zoom) => {
       halt();
       const element = latest.current.media();
       const from = rubberView(view.current, bounds());
-      view.current = target;
-      report(target.scale);
-      const to = `translate3d(${target.x}px, ${target.y}px, 0) scale(${target.scale})`;
-      paint(target);
+      commit(target);
       if (!element) return;
-      const spring = springCurve(spec);
-      const running = animate(
-        element,
-        [{ transform: `translate3d(${from.x}px, ${from.y}px, 0) scale(${from.scale})` }, { transform: to }],
-        { duration: spring.duration, easing: spring.easing },
-      );
+      const transform = (at: ZoomView) => `translate3d(${at.x}px, ${at.y}px, 0) scale(${at.scale})`;
+      const running = animate(element, [{ transform: transform(from) }, { transform: transform(target) }], springCurve(spec));
       if (!running) return;
       flight.current = running;
       heading.current = target;
@@ -144,7 +147,7 @@ export function useZoom({
         if (flight.current === running) flight.current = null;
       });
     },
-    [bounds, halt, paint, report],
+    [bounds, commit, halt],
   );
 
   const release = useCallback(
@@ -201,10 +204,7 @@ export function useZoom({
         frame.current = 0;
         wheelTarget.current = null;
         if (flight.current) halt();
-        const next = zoomAt(view.current, view.current.scale * factor, px, py, bounds());
-        view.current = next;
-        paint(next);
-        report(next.scale);
+        commit(zoomAt(view.current, view.current.scale * factor, px, py, bounds()));
         return;
       }
       if (flight.current) halt();
@@ -222,10 +222,7 @@ export function useZoom({
         const scale = smoothToward(view.current.scale, target.scale, now - last, WHEEL_TIME_CONSTANT_MS);
         last = now;
         const done = Math.abs(scale - target.scale) < 0.002;
-        const next = zoomAt(view.current, done ? target.scale : scale, target.px, target.py, bounds());
-        view.current = next;
-        paint(next);
-        report(next.scale);
+        commit(zoomAt(view.current, done ? target.scale : scale, target.px, target.py, bounds()));
         if (done) {
           wheelTarget.current = null;
           frame.current = 0;
@@ -235,7 +232,7 @@ export function useZoom({
       };
       frame.current = requestAnimationFrame(step);
     },
-    [bounds, halt, paint, report],
+    [bounds, commit, halt],
   );
 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
@@ -268,9 +265,7 @@ export function useZoom({
           return;
         }
         halt();
-        view.current = FIT_VIEW;
-        paint(FIT_VIEW);
-        report(1);
+        commit(FIT_VIEW);
       },
       wheel,
       discard: () => {
@@ -281,6 +276,6 @@ export function useZoom({
         report(1);
       },
     }),
-    [animateTo, bounds, halt, paint, release, report, set, wheel],
+    [animateTo, bounds, commit, halt, release, report, set, wheel],
   );
 }

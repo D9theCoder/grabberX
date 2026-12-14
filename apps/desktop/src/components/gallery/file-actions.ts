@@ -5,26 +5,25 @@ import { baseName } from "@grabberx/shared/gallery/sections";
 import { mediaUrl } from "@/components/gallery/thumbnail";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 
-/** A saved smoothed video, as a file of the person's own that no cache limit removes. The server names it. */
-export function downloadSmoothed(address: string) {
+function saveAs(address: string, name: string) {
   const link = document.createElement("a");
   link.href = `${address}&download=1`;
-  link.download = "";
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
 }
 
+/** A saved smoothed video, as a file of the person's own that no cache limit removes. The server names it. */
+export function downloadSmoothed(address: string) {
+  saveAs(address, "");
+}
+
 /** One file downloads as itself; several stream from the server as one zip, straight to disk. */
-export function downloadFiles(account: string, folder: string, names: readonly string[]) {
+export function downloadFiles(account: string, names: readonly string[]) {
   if (names.length === 0) return;
   if (names.length === 1) {
-    const link = document.createElement("a");
-    link.href = `${mediaUrl(account, folder, names[0]!)}&download=1`;
-    link.download = baseName(names[0]!);
-    document.body.append(link);
-    link.click();
-    link.remove();
+    saveAs(mediaUrl(account, "", names[0]!), baseName(names[0]!));
     return;
   }
   const form = document.createElement("form");
@@ -39,7 +38,6 @@ export function downloadFiles(account: string, folder: string, names: readonly s
     form.append(input);
   };
   add("account", account);
-  add("path", folder);
   for (const name of names) add("name", name);
   document.body.append(form);
   form.submit();
@@ -47,8 +45,8 @@ export function downloadFiles(account: string, folder: string, names: readonly s
 }
 
 /** The clipboard takes PNG only, so other formats are redrawn first. */
-export async function copyImage(account: string, folder: string, name: string): Promise<void> {
-  const blob = await (await fetch(mediaUrl(account, folder, name))).blob();
+export async function copyImage(account: string, name: string): Promise<void> {
+  const blob = await (await fetch(mediaUrl(account, "", name))).blob();
   let png = blob;
   if (blob.type !== "image/png") {
     const bitmap = await createImageBitmap(blob);
@@ -70,11 +68,11 @@ function batches(names: readonly string[]): string[][] {
   return result;
 }
 
-async function locate(account: string, folder: string, names: readonly string[]) {
+async function locate(account: string, names: readonly string[]) {
   const paths: Record<string, string> = {};
   let recycle = false;
   for (const batch of batches(names)) {
-    const result = await getFilePaths(account, folder, batch);
+    const result = await getFilePaths(account, "", batch);
     if (!result.ok) return result;
     Object.assign(paths, result.paths);
     recycle = result.recycle;
@@ -82,13 +80,22 @@ async function locate(account: string, folder: string, names: readonly string[])
   return { ok: true as const, paths, recycle };
 }
 
+/** Each account's share of a list of files, as the server is asked: one account at a time. */
+export function pathsByAccount(files: readonly { account: string; item: { path: string } }[]): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const file of files) {
+    let paths = groups.get(file.account);
+    if (!paths) groups.set(file.account, (paths = []));
+    paths.push(file.item.path);
+  }
+  return groups;
+}
+
 /** One clipboard write for the whole list, which may span accounts. */
-export async function copyPaths(files: readonly { account: string; path: string }[]): Promise<number> {
-  const byAccount = new Map<string, string[]>();
-  for (const file of files) byAccount.set(file.account, [...(byAccount.get(file.account) ?? []), file.path]);
+export async function copyPaths(files: Parameters<typeof pathsByAccount>[0]): Promise<number> {
   const paths: string[] = [];
-  for (const [account, names] of byAccount) {
-    const result = await locate(account, "", names);
+  for (const [account, names] of pathsByAccount(files)) {
+    const result = await locate(account, names);
     if (!result.ok) throw new Error(result.error);
     paths.push(...names.map((name) => result.paths[name]).filter((path): path is string => Boolean(path)));
   }
@@ -96,12 +103,16 @@ export async function copyPaths(files: readonly { account: string; path: string 
   return paths.length;
 }
 
+async function pathOf(account: string, name: string): Promise<string | undefined> {
+  const result = await getFilePaths(account, "", [name]);
+  return result.ok ? result.paths[name] : undefined;
+}
+
 /** Desktop: Explorer with the file selected. Browser: the account folder, the closest the server can do. */
-export async function showInFolder(account: string, folder: string, name: string): Promise<boolean> {
+export async function showInFolder(account: string, name: string): Promise<boolean> {
   const shell = window.gatherShell;
   if (shell?.showItem) {
-    const result = await getFilePaths(account, folder, [name]);
-    const path = result.ok ? result.paths[name] : undefined;
+    const path = await pathOf(account, name);
     return path ? shell.showItem(path) : false;
   }
   const response = await fetch("/api/open-folder", {
@@ -112,14 +123,13 @@ export async function showInFolder(account: string, folder: string, name: string
   return response.ok;
 }
 
-export async function openWithApp(account: string, folder: string, name: string): Promise<boolean> {
+export async function openWithApp(account: string, name: string): Promise<boolean> {
   const shell = window.gatherShell;
   if (!shell?.openItem) {
-    window.open(mediaUrl(account, folder, name), "_blank", "noopener");
+    window.open(mediaUrl(account, "", name), "_blank", "noopener");
     return true;
   }
-  const result = await getFilePaths(account, folder, [name]);
-  const path = result.ok ? result.paths[name] : undefined;
+  const path = await pathOf(account, name);
   return path ? shell.openItem(path) : false;
 }
 
@@ -132,8 +142,8 @@ export interface DeleteOutcome {
  * Deletes a selection the way the lightbox deletes one file: the desktop app moves each file to the Recycle
  * Bin through the shell first, then the server checks they are gone. The archive is never touched.
  */
-export async function deleteSelection(account: string, folder: string, names: readonly string[]): Promise<DeleteOutcome> {
-  const located = await locate(account, folder, names);
+export async function deleteSelection(account: string, names: readonly string[]): Promise<DeleteOutcome> {
+  const located = await locate(account, names);
   if (!located.ok) return { deleted: [], error: located.error };
   const trashed: string[] = [];
   if (located.recycle) {
@@ -149,7 +159,7 @@ export async function deleteSelection(account: string, folder: string, names: re
   const wasTrashed = new Set(trashed);
   const deleted: string[] = [];
   for (const batch of batches(targets)) {
-    const result = await deleteFiles(account, folder, batch, batch.filter((name) => wasTrashed.has(name)));
+    const result = await deleteFiles(account, "", batch, batch.filter((name) => wasTrashed.has(name)));
     if (!result.ok) return { deleted, error: result.error };
     deleted.push(...result.deleted);
   }

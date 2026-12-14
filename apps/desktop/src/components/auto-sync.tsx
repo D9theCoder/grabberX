@@ -59,13 +59,7 @@ export function AutoSync({ scope, version }: { scope: SyncScope; version: string
     }
 
     function openStream() {
-      if (!alive || document.visibilityState !== "visible") return;
-      if (typeof EventSource === "undefined") {
-        void checkOnce();
-        reconnectTimer = setTimeout(openStream, RECONNECT_MS);
-        return;
-      }
-      if (source) return;
+      if (!alive || source || document.visibilityState !== "visible") return;
       const es = new EventSource(`/api/sync?scope=${encodeURIComponent(scope)}&stream=1`);
       source = es;
       es.addEventListener("version", (event) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CheckIcon, CloudIcon, PlayIcon, StackIcon, StarIcon } from "@/components/icons";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
@@ -137,16 +137,14 @@ export const Thumbnail = memo(function Thumbnail({
   const [fallback, setFallback] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [instant, setInstant] = useState(false);
-  const [seconds, setSeconds] = useState<number | null>(duration ?? null);
+  // Read off the video itself while the media index has no length for it.
+  const [measured, setMeasured] = useState<number | null>(null);
+  const seconds = duration ?? measured;
   const imgRef = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(favorite);
   const source = mediaUrl(account, "", file.path);
   const thumb = mediaUrl(account, "", file.path, 480, versionOf(file));
   const imgSrc = file.kind === "image" && fallback ? source : thumb;
-
-  useEffect(() => {
-    if (duration !== undefined) setSeconds(duration);
-  }, [duration]);
 
   useLayoutEffect(() => {
     const img = imgRef.current;
@@ -191,7 +189,7 @@ export const Thumbnail = memo(function Thumbnail({
             className={cn("size-full object-cover", !instant && "transition-opacity duration-120", loaded ? "opacity-100" : "opacity-0")}
           />
         ) : (
-          <VideoFallback source={source} relative={file.path} account={account} onDuration={setSeconds} />
+          <VideoFallback source={source} relative={file.path} account={account} onDuration={setMeasured} />
         )}
         </span>
         {selected ? (

@@ -38,6 +38,18 @@ function streamResponse(
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let unsubscribe: (() => void) | undefined;
   let closed = false;
+  const close = (controller: ReadableStreamDefaultController): void => {
+    if (closed) return;
+    closed = true;
+    if (heartbeat) clearInterval(heartbeat);
+    unsubscribe?.();
+    try {
+      controller.close();
+    } catch {
+      /* the client already went away */
+    }
+  };
+  let stop = (): void => {};
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -49,19 +61,8 @@ function streamResponse(
           closed = true;
         }
       };
-      const close = (): void => {
-        if (closed) return;
-        closed = true;
-        if (heartbeat) clearInterval(heartbeat);
-        unsubscribe?.();
-        try {
-          controller.close();
-        } catch {
-          /* the client already went away */
-        }
-      };
-
-      request.signal.addEventListener("abort", close, { once: true });
+      stop = () => close(controller);
+      request.signal.addEventListener("abort", stop, { once: true });
 
       heartbeat = setInterval(() => {
         write(": ping\n\n");
@@ -72,19 +73,17 @@ function streamResponse(
       for (const event of initial) write(`data: ${JSON.stringify(event)}\n\n`);
 
       if (!live || isTerminalStatus(run.status)) {
-        close();
+        stop();
         return;
       }
 
       unsubscribe = runQueue.subscribe(id, (event) => {
         write(`data: ${JSON.stringify(event)}\n\n`);
-        if (event.t === "status" && isTerminalStatus(event.status)) close();
+        if (event.t === "status" && isTerminalStatus(event.status)) stop();
       });
     },
     cancel() {
-      closed = true;
-      if (heartbeat) clearInterval(heartbeat);
-      unsubscribe?.();
+      stop();
     },
   });
 

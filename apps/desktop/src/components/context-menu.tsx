@@ -35,7 +35,6 @@ type Point = { clientX: number; clientY: number; currentTarget?: EventTarget | n
 interface ContextMenuApi {
   /** Opens the app menu at the pointer, or beside the element for a keyboard-opened menu. */
   open: (event: Point, label: string, entries: MenuEntry[]) => void;
-  close: () => void;
 }
 
 const MenuContext = createContext<ContextMenuApi | null>(null);
@@ -43,7 +42,7 @@ const MenuContext = createContext<ContextMenuApi | null>(null);
 const EDGE = 8;
 
 /** Text fields keep the browser's own menu: cut, copy, paste and spelling belong there. */
-export function keepsNativeMenu(target: EventTarget | null): boolean {
+function keepsNativeMenu(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']") !== null;
 }
@@ -76,10 +75,7 @@ function pageEntries(): MenuEntry[] {
   entries.push(
     { label: "Back", icon: <BackIcon />, shortcut: "Alt+←", onSelect: () => window.history.back() },
     { label: "Forward", icon: <ForwardIcon />, shortcut: "Alt+→", onSelect: () => window.history.forward() },
-    // The phone pages have no Refresh button to answer, so they reload.
-    document.querySelector('[data-surface="phone"]')
-      ? { label: "Reload", icon: <ReloadIcon />, onSelect: () => window.location.reload() }
-      : { label: "Refresh", icon: <ReloadIcon />, shortcut: "F5", onSelect: requestRefresh },
+    { label: "Refresh", icon: <ReloadIcon />, shortcut: "F5", onSelect: requestRefresh },
   );
   return entries;
 }
@@ -108,7 +104,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
     setMenu({ x, y, label, entries });
   }, []);
 
-  const api = useMemo(() => ({ open, close }), [open, close]);
+  const api = useMemo(() => ({ open }), [open]);
 
   // Everything nobody else handled: the page menu instead of the browser's. Listening on window runs after
   // React's own handlers (attached at the root), so a tile that opened its menu has already prevented default.

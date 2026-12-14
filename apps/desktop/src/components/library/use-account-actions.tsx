@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { pausedAccountList, setAccountPausedAction } from "@/app/actions";
 import { updateAccount, updateSelected } from "@/app/library/actions";
+import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
@@ -11,20 +13,7 @@ import { openAccountFolder } from "@/components/open-folder";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage, updateAllMessage } from "@/lib/update-messages";
 
-export interface AccountActions {
-  busy: string | null;
-  /** Null until the list has been read; the pause switches mean nothing before that. */
-  paused: readonly string[] | null;
-  isPaused: (folder: string) => boolean;
-  update: (folder: string) => void;
-  updateMany: (folders: string[], key: string, done?: () => void) => void;
-  openFolder: (folder: string) => void;
-  togglePause: (folder: string) => void;
-  /** The account being renamed. */
-  renaming: string | null;
-  rename: (folder: string | null) => void;
-  menuFor: (folder: string) => MenuEntry[];
-}
+export type AccountActions = ReturnType<typeof useAccountActions>;
 
 /** What can be done with one account, shared by the Library's grid and list. */
 export function useAccountActions({
@@ -38,8 +27,9 @@ export function useAccountActions({
   version: unknown;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
-}): AccountActions {
+}) {
   const router = useRouter();
+  const menu = useContextMenu();
   const [paused, setPaused] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -132,16 +122,19 @@ export function useAccountActions({
     ];
   }
 
+  /** For a right click on an account, or the button that stands for one. */
+  function openMenu(event: ReactMouseEvent, folder: string) {
+    event.preventDefault();
+    menu.open(event, `Actions for ${folder}`, menuFor(folder));
+  }
+
   return {
     busy,
-    paused,
     isPaused,
     update,
     updateMany,
-    openFolder,
-    togglePause,
     renaming,
     rename: setRenaming,
-    menuFor,
+    openMenu,
   };
 }

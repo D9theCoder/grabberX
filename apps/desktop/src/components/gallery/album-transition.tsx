@@ -17,6 +17,7 @@ import {
   springCurve,
 } from "@/lib/motion";
 import type { Rect } from "@/lib/motion";
+import { nextFrame, rectOf } from "@/components/gallery/viewer-transition";
 
 const ORIGIN_TTL_MS = 2000;
 /** Above the sticky headers and tab bar (z-20), below the viewer (z-40). */
@@ -46,11 +47,6 @@ interface Handoff {
 let pendingOrigin: Handoff | null = null;
 let pendingReturn: Handoff | null = null;
 
-function rectOf(element: Element): Rect {
-  const box = element.getBoundingClientRect();
-  return { left: box.left, top: box.top, width: box.width, height: box.height };
-}
-
 function radiusOf(element: Element): number {
   return parseFloat(getComputedStyle(element).borderTopLeftRadius) || RADIUS;
 }
@@ -72,8 +68,6 @@ function pictureOf(element: Element | null, path: string): Picture | null {
     radius: radiusOf(element),
   };
 }
-
-const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
 function decoded(element: Element): Promise<void> {
   const image = element.querySelector("img");
@@ -146,10 +140,7 @@ function flyPictures(pictures: readonly Picture[], find: (path: string) => HTMLE
         const end = cropFrame(base, rect, picture.aspect, radiusOf(target));
         place(layer, base);
         Object.assign(layer.style, end);
-        await finishedOf(
-          animate(layer, [{ ...start }, { ...end }], { duration: spring.duration, easing: spring.easing }),
-          spring.duration + 600,
-        );
+        await finishedOf(animate(layer, [{ ...start }, { ...end }], spring), spring.duration + 600);
         if (stopped) return;
         await decoded(target);
         target.style.visibility = "";
@@ -276,10 +267,7 @@ export function useCardFlip(container: RefObject<HTMLElement | null>, orderKey: 
       const delta = flipDelta(old, next);
       if (isFlipNoop(delta)) continue;
       node.style.transformOrigin = "top left";
-      const animation = animate(node, [{ transform: flipTransform(delta) }, { transform: "translate3d(0, 0, 0) scale(1, 1)" }], {
-        duration: spring.duration,
-        easing: spring.easing,
-      });
+      const animation = animate(node, [{ transform: flipTransform(delta) }, { transform: "translate3d(0, 0, 0) scale(1, 1)" }], spring);
       void finishedOf(animation, spring.duration + 100).then(() => {
         if (node.isConnected) node.style.transformOrigin = "";
       });

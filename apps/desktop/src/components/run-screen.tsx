@@ -31,7 +31,7 @@ import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } f
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Media, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { notifyRunsChanged, RUNS_CHANGED_EVENT } from "@/lib/task-list";
-import type { TaskSummary } from "@/lib/task-list";
+import { fetchTasks } from "@/components/task-bubble";
 
 const CAUGHT_UP_AFTER = 20;
 const HINT_DEBOUNCE_MS = 300;
@@ -181,17 +181,10 @@ export function RunScreen({
     let cancelled = false;
 
     async function pickNextActive() {
-      try {
-        const response = await fetch("/api/runs", { cache: "no-store" });
-        if (!response.ok || cancelled) return;
-        const body = (await response.json()) as { tasks: TaskSummary[] };
-        const next = body.tasks[0];
-        if (!next || next.id === runId || cancelled) return;
-        setRunId(next.id);
-        setQueuedAhead(next.position > 0 ? next.position : null);
-      } catch {
-        /* server restarting or busy */
-      }
+      const next = (await fetchTasks())?.[0];
+      if (!next || next.id === runId || cancelled) return;
+      setRunId(next.id);
+      setQueuedAhead(next.position > 0 ? next.position : null);
     }
 
     if (runTerminal) {
@@ -216,16 +209,8 @@ export function RunScreen({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function readPosition() {
-      try {
-        const response = await fetch("/api/runs", { cache: "no-store" });
-        if (response.ok && !cancelled) {
-          const body = (await response.json()) as { tasks: TaskSummary[] };
-          const task = body.tasks.find((entry) => entry.id === runId);
-          if (task && task.position > 0 && !cancelled) setQueuedAhead(task.position);
-        }
-      } catch {
-        /* server restarting or busy */
-      }
+      const task = (await fetchTasks())?.find((entry) => entry.id === runId);
+      if (task && task.position > 0 && !cancelled) setQueuedAhead(task.position);
       if (!cancelled) timer = setTimeout(readPosition, QUEUE_POLL_MS);
     }
     timer = setTimeout(readPosition, QUEUE_POLL_MS);
@@ -273,6 +258,14 @@ export function RunScreen({
       .catch(() => undefined);
   }
 
+  function onStarted(result: Awaited<ReturnType<typeof startRun>>) {
+    if (!result.ok) return setError(result.error);
+    setRunId(result.data.runId);
+    setQueuedAhead(result.data.position);
+    show(true);
+    notifyRunsChanged();
+  }
+
   function submit(simulate: boolean) {
     if (reason !== null || pending !== null) return;
     setError(null);
@@ -280,32 +273,14 @@ export function RunScreen({
     probeCookies();
     setPending(simulate ? "preview" : "download");
     startSubmit(async () => {
-      const result = await startRun({ ...effectiveSpec, simulate });
-      if (result.ok) {
-        setRunId(result.data.runId);
-        setQueuedAhead(result.data.position);
-        show(true);
-        notifyRunsChanged();
-      } else {
-        setError(result.error);
-      }
+      onStarted(await startRun({ ...effectiveSpec, simulate }));
       setPending(null);
     });
   }
 
   function onRunAgain() {
     if (!run) return;
-    startRunAgain(async () => {
-      const result = await runAgain(run.id);
-      if (result.ok) {
-        setRunId(result.data.runId);
-        setQueuedAhead(result.data.position);
-        show(true);
-        notifyRunsChanged();
-      } else {
-        setError(result.error);
-      }
-    });
+    startRunAgain(async () => onStarted(await runAgain(run.id)));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {

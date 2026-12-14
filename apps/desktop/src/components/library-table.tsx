@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
-import { useContextMenu } from "@/components/context-menu";
 import { MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
@@ -49,7 +48,6 @@ export function LibraryTable({
   /** Folders the last update check found new files for, with the label to show. */
   stale: ReadonlyMap<string, string>;
 }) {
-  const menu = useContextMenu();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteFilter>("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -178,12 +176,8 @@ export function LibraryTable({
               const { entry } = row;
               const card = cards[entry.folder];
               const cover = card?.covers[0];
-              const openMenu = (event: React.MouseEvent) => {
-                event.preventDefault();
-                menu.open(event, `Actions for ${entry.folder}`, actions.menuFor(entry.folder));
-              };
               return (
-                <tr key={entry.folder} onContextMenu={openMenu} className="odd:bg-sunken">
+                <tr key={entry.folder} onContextMenu={(event) => actions.openMenu(event, entry.folder)} className="odd:bg-sunken">
                   <td className={CELL}>
                     <Checkbox label={`Select ${entry.folder}`} checked={selected.has(entry.folder)} onChange={() => toggleSelected(entry.folder)} />
                   </td>
@@ -217,7 +211,7 @@ export function LibraryTable({
                       >
                         Update
                       </Button>
-                      <Button size="sm" variant="ghost" aria-label={`More actions for ${entry.folder}`} aria-haspopup="menu" onClick={openMenu}>
+                      <Button size="sm" variant="ghost" aria-label={`More actions for ${entry.folder}`} aria-haspopup="menu" onClick={(event) => actions.openMenu(event, entry.folder)}>
                         <MoreIcon strokeWidth={2.5} />
                       </Button>
                     </div>
