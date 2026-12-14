@@ -412,6 +412,9 @@ export class RunQueue {
   private async beginRun(run: Run, settings: Settings): Promise<void> {
     // spawn() reports a missing working directory as ENOENT, which would read as "gallery-dl not found".
     await mkdir(settings.mediaRoot, { recursive: true }).catch(() => {});
+    // A Stop can land during that await. It has already marked the run stopped and told the user so,
+    // so the run must not start after all.
+    if (run.status !== "queued") return;
     run.status = "running";
     run.startedAt = new Date().toISOString();
     run.stepIndex = 0;
