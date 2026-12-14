@@ -3,16 +3,19 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { constants as osConstants, setPriority } from "node:os";
 import type { OfflineEncoderStatus, OfflineQualitySpec } from "@grabberx/shared/lib/offline";
+import { killTreeWindows } from "@/server/runner";
+import { globalSingleton } from "@/server/singleton";
 import { findFfmpeg } from "@/server/video-poster";
 
 const PROBE_TIMEOUT_MS = 20_000;
 const GPU_TEST_TIMEOUT_MS = 10_000;
 const MAX_STDERR_BYTES = 32 * 1024;
+/** How long a killed ffmpeg gets to let go of its output file before the answer stops waiting for it. */
+const KILL_WAIT_MS = 5_000;
 
 export type GpuCodec = "h264_nvenc" | "h264_qsv" | "h264_amf";
 export type VideoCodec = "libx264" | GpuCodec;
 
-const GPU_CANDIDATES: readonly GpuCodec[] = ["h264_nvenc", "h264_qsv", "h264_amf"];
 const GPU_NAMES: Record<GpuCodec, string> = {
   h264_nvenc: "NVIDIA graphics card",
   h264_qsv: "Intel graphics",
@@ -21,16 +24,8 @@ const GPU_NAMES: Record<GpuCodec, string> = {
 
 /** Windows' Chocolatey shim spawns the real ffmpeg, and a plain kill would leave that child encoding. */
 export function killTree(child: ChildProcess): void {
-  if (process.platform !== "win32" || child.pid === undefined) {
-    child.kill();
-    return;
-  }
-  const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-    shell: false,
-    windowsHide: true,
-    stdio: "ignore",
-  });
-  killer.on("error", () => child.kill());
+  if (process.platform === "win32" && child.pid !== undefined) void killTreeWindows(child.pid);
+  else child.kill();
 }
 
 export interface RunOptions {
@@ -38,7 +33,7 @@ export interface RunOptions {
   timeoutMs: number;
   /** Seconds of the output written so far, from `-progress pipe:1`. */
   onProgress?: (seconds: number) => void;
-  onChild?: (child: ChildProcess | null) => void;
+  onStdout?: (chunk: Buffer) => void;
 }
 
 export interface RunResult {
@@ -51,37 +46,36 @@ export interface RunResult {
   stderr: string;
 }
 
+/** Runs ffmpeg at below-normal priority, out of the way of interactive PC work and downloads. */
 export function runFfmpeg(exe: string, args: string[], options: RunOptions): Promise<RunResult> {
   return new Promise((resolve) => {
     const result: RunResult = { ok: false, code: null, aborted: false, timedOut: false, spawnFailed: false, stderr: "" };
-    if (options.signal?.aborted) {
-      resolve({ ...result, aborted: true });
-      return;
-    }
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let child: ChildProcess | null = null;
-    const finish = (patch: Partial<RunResult>) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      options.signal?.removeEventListener("abort", onAbort);
-      options.onChild?.(null);
-      resolve({ ...result, ...patch });
-    };
-    const onAbort = () => {
-      if (child) killTree(child);
-      finish({ aborted: true });
-    };
-
+    const { signal, onProgress } = options;
+    if (signal?.aborted) return resolve({ ...result, aborted: true });
+    let child: ChildProcess;
     try {
       child = spawn(/*turbopackIgnore: true*/ exe, args, { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch {
-      finish({ spawnFailed: true });
-      return;
+      return resolve({ ...result, spawnFailed: true });
     }
-    options.onChild?.(child);
-    options.signal?.addEventListener("abort", onAbort, { once: true });
+    const log: Buffer[] = [];
+    let logged = 0;
+    let killWait: ReturnType<typeof setTimeout> | undefined;
+    const finish = (patch: Partial<RunResult> = {}) => {
+      clearTimeout(timer);
+      clearTimeout(killWait);
+      signal?.removeEventListener("abort", onAbort);
+      resolve({ ...result, stderr: Buffer.concat(log).toString("utf8"), ...patch });
+    };
+    // The answer waits for the process to be gone, so the caller can delete what it was writing.
+    const stop = (why: "aborted" | "timedOut") => {
+      result[why] = true;
+      killTree(child);
+      killWait ??= setTimeout(finish, KILL_WAIT_MS);
+    };
+    const onAbort = () => stop("aborted");
+    const timer = setTimeout(() => stop("timedOut"), options.timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
     if (child.pid !== undefined) {
       try {
         setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL);
@@ -89,13 +83,7 @@ export function runFfmpeg(exe: string, args: string[], options: RunOptions): Pro
         // The process may have exited already, or the system may refuse to lower it.
       }
     }
-    timer = setTimeout(() => {
-      if (child) killTree(child);
-      finish({ timedOut: true });
-    }, options.timeoutMs);
 
-    const log: Buffer[] = [];
-    let logged = 0;
     child.stderr?.on("data", (chunk: Buffer) => {
       if (logged >= MAX_STDERR_BYTES) return;
       logged += chunk.length;
@@ -103,19 +91,17 @@ export function runFfmpeg(exe: string, args: string[], options: RunOptions): Pro
     });
     let pending = "";
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (!options.onProgress) return;
-      pending += chunk.toString("utf8");
-      const lines = pending.split("\n");
+      options.onStdout?.(chunk);
+      if (!onProgress) return;
+      const lines = (pending + chunk.toString("utf8")).split("\n");
       pending = lines.pop() ?? "";
       for (const line of lines) {
         const match = /^out_time_us=(\d+)/.exec(line.trim());
-        if (match) options.onProgress(Number(match[1]) / 1_000_000);
+        if (match) onProgress(Number(match[1]) / 1_000_000);
       }
     });
     child.on("error", () => finish({ spawnFailed: true }));
-    child.on("close", (code) => {
-      finish({ ok: code === 0, code, stderr: Buffer.concat(log).toString("utf8") });
-    });
+    child.on("close", (code) => finish({ ok: code === 0 && !result.aborted && !result.timedOut, code }));
   });
 }
 
@@ -141,13 +127,17 @@ function channelCount(text: string): number {
   return channels ? Number(channels[1]) : 2;
 }
 
+const streamKbps = (line: string): number | null => {
+  const found = /,\s*(\d+)\s*kb\/s/.exec(line)?.[1];
+  return found ? Number(found) : null;
+};
+
 /** Reads what `ffmpeg -i <file>` prints about a file. Returns null when it has no video stream. */
 export function parseVideoProbe(log: string): VideoProbe | null {
   const lines = log.split(/\r?\n/);
   const inputLine = lines.find((line) => line.startsWith("Input #0"));
-  const containers = inputLine ? (/^Input #0, (.+?), from /.exec(inputLine)?.[1]?.split(",").map((part) => part.trim()) ?? []) : [];
-  const durationMatch = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(log);
-  const durationSec = durationMatch ? Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3]) : null;
+  const containers = /^Input #0, (.+?), from /.exec(inputLine ?? "")?.[1]?.split(",").map((part) => part.trim()) ?? [];
+  const duration = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(log);
   const containerKbps = /Duration:[^\n]*?bitrate:\s*(\d+)\s*kb\/s/.exec(log)?.[1];
 
   const streamAt = lines.findIndex((line) => /Stream #0:\d+.*Video:/.test(line) && !line.includes("attached pic"));
@@ -161,32 +151,21 @@ export function parseVideoProbe(log: string): VideoProbe | null {
   const nextStream = lines.findIndex((line, index) => index > streamAt && /^\s*Stream #/.test(line));
   const block = lines.slice(streamAt, nextStream < 0 ? undefined : nextStream).join("\n");
   const rotation = /rotation of (-?\d+(?:\.\d+)?) degrees/.exec(block)?.[1];
-  if (rotation !== undefined) {
-    const turn = Math.abs(Number(rotation)) % 180;
-    if (turn === 90) [width, height] = [height, width];
-  }
-  const pixFmt = /\b(yuvj?4[0-4]{2}p\d*(?:le|be)?|nv12|gray\w*|rgb\w*|bgr\w*|gbrp\w*|pal8)\b/.exec(videoLine)?.[1] ?? null;
+  if (rotation !== undefined && Math.abs(Number(rotation)) % 180 === 90) [width, height] = [height, width];
   const fps = /(\d+(?:\.\d+)?)\s*fps/.exec(videoLine)?.[1] ?? /(\d+(?:\.\d+)?)\s*tbr/.exec(videoLine)?.[1];
 
   const audioLine = lines.find((line) => /Stream #0:\d+.*Audio:/.test(line));
-  const audioKbps = audioLine ? /,\s*(\d+)\s*kb\/s/.exec(audioLine)?.[1] : undefined;
-  let videoKbps: number | null = /,\s*(\d+)\s*kb\/s/.exec(videoLine)?.[1] ? Number(/,\s*(\d+)\s*kb\/s/.exec(videoLine)![1]) : null;
-  if (videoKbps === null && containerKbps) {
-    videoKbps = Math.max(0, Number(containerKbps) - (audioKbps ? Number(audioKbps) : 0));
-  }
-
+  const audioKbps = audioLine ? streamKbps(audioLine) : null;
   return {
     containers,
-    durationSec,
+    durationSec: duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : null,
     videoCodec: codec,
-    pixFmt,
+    pixFmt: /\b(yuvj?4[0-4]{2}p\d*(?:le|be)?|nv12|gray\w*|rgb\w*|bgr\w*|gbrp\w*|pal8)\b/.exec(videoLine)?.[1] ?? null,
     width,
     height,
     fps: fps ? Number(fps) : null,
-    videoKbps,
-    audio: audioLine
-      ? { codec: /Audio:\s*([\w-]+)/.exec(audioLine)?.[1] ?? "unknown", kbps: audioKbps ? Number(audioKbps) : null, channels: channelCount(audioLine) }
-      : null,
+    videoKbps: streamKbps(videoLine) ?? (containerKbps ? Math.max(0, Number(containerKbps) - (audioKbps ?? 0)) : null),
+    audio: audioLine ? { codec: /Audio:\s*([\w-]+)/.exec(audioLine)?.[1] ?? "unknown", kbps: audioKbps, channels: channelCount(audioLine) } : null,
   };
 }
 
@@ -197,63 +176,29 @@ export async function probeVideo(exe: string, path: string, signal?: AbortSignal
   return parseVideoProbe(run.stderr);
 }
 
-interface GpuCache {
-  byExe: Map<string, Promise<GpuCodec | null>>;
-}
-
-const GPU_CACHE_KEY = Symbol.for("gather.offline.gpu");
-
-function gpuCache(): GpuCache {
-  const holder = globalThis as unknown as Record<symbol, GpuCache | undefined>;
-  return (holder[GPU_CACHE_KEY] ??= { byExe: new Map() });
-}
-
 async function verifyGpuCodec(exe: string, codec: GpuCodec): Promise<boolean> {
-  const run = await runFfmpeg(
-    exe,
-    [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-nostdin",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=black:s=256x256:d=0.1",
-      "-frames:v",
-      "1",
-      "-pix_fmt",
-      codec === "h264_qsv" ? "nv12" : "yuv420p",
-      "-c:v",
-      codec,
-      "-f",
-      "null",
-      "-",
-    ],
-    { timeoutMs: GPU_TEST_TIMEOUT_MS },
-  );
-  return run.ok;
+  const args = [
+    ...["-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1"],
+    ...["-frames:v", "1", "-pix_fmt", codec === "h264_qsv" ? "nv12" : "yuv420p", "-c:v", codec, "-f", "null", "-"],
+  ];
+  return (await runFfmpeg(exe, args, { timeoutMs: GPU_TEST_TIMEOUT_MS })).ok;
 }
 
 /** The first hardware H.264 encoder that really encodes on this PC, or null. Looked up once per ffmpeg. */
 export function detectGpuEncoder(exe: string): Promise<GpuCodec | null> {
-  const cache = gpuCache();
-  let found = cache.byExe.get(exe);
-  if (!found) {
+  const found = globalSingleton("offline.gpu", () => new Map<string, Promise<GpuCodec | null>>());
+  let codec = found.get(exe);
+  if (!codec) {
     // A real test encode, not the encoder list: a listed encoder with no matching card or driver fails here.
-    found = (async () => {
-      for (const codec of GPU_CANDIDATES) {
-        if (await verifyGpuCodec(exe, codec)) return codec;
+    codec = (async () => {
+      for (const candidate of Object.keys(GPU_NAMES) as GpuCodec[]) {
+        if (await verifyGpuCodec(exe, candidate)) return candidate;
       }
       return null;
     })();
-    cache.byExe.set(exe, found);
+    found.set(exe, codec);
   }
-  return found;
-}
-
-export function gpuName(codec: GpuCodec): string {
-  return GPU_NAMES[codec];
+  return codec;
 }
 
 export async function getOfflineEncoderStatus(): Promise<OfflineEncoderStatus> {
@@ -262,7 +207,7 @@ export async function getOfflineEncoderStatus(): Promise<OfflineEncoderStatus> {
   const gpu = await detectGpuEncoder(exe);
   return {
     ffmpegAvailable: true,
-    label: gpu ? `ffmpeg ready. Your ${gpuName(gpu)} speeds up long videos.` : "ffmpeg ready.",
+    label: gpu ? `ffmpeg ready. Your ${GPU_NAMES[gpu]} speeds up long videos.` : "ffmpeg ready.",
   };
 }
 
@@ -277,88 +222,54 @@ export interface TranscodeOptions {
 
 const COPYABLE_AUDIO_KBPS = 192;
 
-export function buildTranscodeArgs({ source, output, probe, spec, codec, threads }: TranscodeOptions): string[] {
+/** One video and at most one audio stream, without subtitles or data. */
+const inputArgs = (source: string) => ["-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"];
+const mp4Args = (output: string) => ["-movflags", "+faststart", "-f", "mp4", output];
+const QUIET = ["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin"];
+
+function videoArgs({ spec, codec, threads }: TranscodeOptions): string[] {
+  const maxrate = ["-maxrate", `${spec.maxKbps}k`];
+  const bufsize = ["-bufsize", `${spec.maxKbps * 2}k`];
+  const high = ["-profile:v", "high", "-pix_fmt", "yuv420p"];
+  const crf = String(spec.crf);
+  switch (codec) {
+    case "libx264":
+      return ["-c:v", codec, "-preset", "medium", "-crf", crf, ...maxrate, ...bufsize, ...high, "-threads", String(threads)];
+    case "h264_nvenc":
+      return ["-c:v", codec, "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", crf, "-b:v", "0", ...maxrate, ...bufsize, "-spatial-aq", "1", ...high];
+    case "h264_qsv":
+      return ["-c:v", codec, "-global_quality", crf, "-preset", "slow", "-profile:v", "high", "-pix_fmt", "nv12"];
+    case "h264_amf":
+      return ["-c:v", codec, "-quality", "quality", "-rc", "vbr_peak", "-b:v", `${Math.round(spec.maxKbps / 2)}k`, ...maxrate, ...high];
+  }
+}
+
+export function buildTranscodeArgs(options: TranscodeOptions): string[] {
+  const { source, output, probe, spec } = options;
   const filters: string[] = [];
-  const shortEdge = Math.min(probe.width, probe.height);
-  if (shortEdge > spec.videoShortEdge) {
-    filters.push(
-      probe.width <= probe.height
-        ? `scale=${spec.videoShortEdge}:-2:flags=lanczos`
-        : `scale=-2:${spec.videoShortEdge}:flags=lanczos`,
-    );
+  if (Math.min(probe.width, probe.height) > spec.videoShortEdge) {
+    const size = probe.width <= probe.height ? `${spec.videoShortEdge}:-2` : `-2:${spec.videoShortEdge}`;
+    filters.push(`scale=${size}:flags=lanczos`);
   }
   if (probe.fps !== null && probe.fps > 60.5) filters.push("fps=60");
 
-  const maxrate = `${spec.maxKbps}k`;
-  const bufsize = `${spec.maxKbps * 2}k`;
-  const video: string[] =
-    codec === "libx264"
-      ? ["-c:v", "libx264", "-preset", "medium", "-crf", String(spec.crf), "-maxrate", maxrate, "-bufsize", bufsize, "-profile:v", "high", "-pix_fmt", "yuv420p", "-threads", String(threads)]
-      : codec === "h264_nvenc"
-        ? ["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", String(spec.crf), "-b:v", "0", "-maxrate", maxrate, "-bufsize", bufsize, "-spatial-aq", "1", "-profile:v", "high", "-pix_fmt", "yuv420p"]
-        : codec === "h264_qsv"
-          ? ["-c:v", "h264_qsv", "-global_quality", String(spec.crf), "-preset", "slow", "-profile:v", "high", "-pix_fmt", "nv12"]
-          : ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak", "-b:v", `${Math.round(spec.maxKbps / 2)}k`, "-maxrate", maxrate, "-profile:v", "high", "-pix_fmt", "yuv420p"];
-
-  const audio = probe.audio
-    ? probe.audio.codec === "aac" && probe.audio.channels <= 2 && (probe.audio.kbps === null || probe.audio.kbps <= COPYABLE_AUDIO_KBPS)
-      ? ["-c:a", "copy"]
-      : ["-c:a", "aac", "-b:a", `${spec.audioKbps}k`, "-ac", "2"]
-    : ["-an"];
+  const { audio } = probe;
+  const copyAudio = audio?.codec === "aac" && audio.channels <= 2 && (audio.kbps === null || audio.kbps <= COPYABLE_AUDIO_KBPS);
+  const audioArgs = !audio ? ["-an"] : copyAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", `${spec.audioKbps}k`, "-ac", "2"];
 
   return [
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-nostats",
-    "-nostdin",
-    "-progress",
-    "pipe:1",
-    "-y",
-    "-i",
-    source,
-    "-map",
-    "0:v:0",
-    "-map",
-    "0:a:0?",
-    "-sn",
-    "-dn",
-    "-map_metadata",
-    "-1",
+    ...QUIET,
+    ...["-progress", "pipe:1", "-y"],
+    ...inputArgs(source),
+    ...["-map_metadata", "-1"],
     ...(filters.length > 0 ? ["-vf", filters.join(",")] : []),
-    ...video,
-    ...audio,
-    "-movflags",
-    "+faststart",
-    "-f",
-    "mp4",
-    output,
+    ...videoArgs(options),
+    ...audioArgs,
+    ...mp4Args(output),
   ];
 }
 
 /** Rewrites a compatible video into a plain MP4 without touching its pictures, so nothing is lost. */
 export function buildRemuxArgs(source: string, output: string): string[] {
-  return [
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-nostats",
-    "-nostdin",
-    "-y",
-    "-i",
-    source,
-    "-map",
-    "0:v:0",
-    "-map",
-    "0:a:0?",
-    "-sn",
-    "-dn",
-    "-c",
-    "copy",
-    "-movflags",
-    "+faststart",
-    "-f",
-    "mp4",
-    output,
-  ];
+  return [...QUIET, "-y", ...inputArgs(source), "-c", "copy", ...mp4Args(output)];
 }

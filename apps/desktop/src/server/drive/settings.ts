@@ -1,89 +1,30 @@
 import "server-only";
-import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_DRIVE_SETTINGS, driveSettingsPatchSchema, driveSettingsSchema } from "@grabberx/shared/lib/drive";
+import { driveSettingsPatchSchema, driveSettingsSchema } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveSettingsPatch } from "@grabberx/shared/lib/drive";
-import { isReserved, isValidFolderName } from "@/server/paths";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { normalizeAccountFolders, validFields } from "@/server/offline/settings";
+import { serial } from "@/server/pool";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, readJson, writeJson } from "@/server/store";
 
-const SETTINGS_STATE = Symbol.for("gather.drive.settings");
-
-interface SettingsCache {
-  home: string;
-  settings: DriveSettings | null;
-}
-
-function cache(): SettingsCache {
-  const holder = globalThis as unknown as Record<symbol, SettingsCache | undefined>;
+/** What a Drive module keeps in memory, made anew for another state folder so it never sees the previous one's. */
+export function perHome<T>(name: string, create: () => T): T {
+  const slot = globalSingleton(name, () => ({ home: "", value: undefined as T | undefined }));
   const home = gatherHome();
-  const existing = holder[SETTINGS_STATE];
-  if (existing && existing.home === home) return existing;
-  const fresh: SettingsCache = { home, settings: null };
-  holder[SETTINGS_STATE] = fresh;
-  return fresh;
+  if (slot.home !== home || slot.value === undefined) Object.assign(slot, { home, value: create() });
+  return slot.value!;
 }
 
-function driveFile(): string {
-  return join(gatherHome(), "drive.json");
-}
-
-function normalizeAccounts(accounts: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const kept: string[] = [];
-  for (const raw of accounts) {
-    const folder = raw.trim();
-    if (!isValidFolderName(folder) || isReserved(folder)) continue;
-    const key = folder.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    kept.push(folder);
-  }
-  return kept;
-}
-
-function validSavedValues(json: unknown): Partial<DriveSettings> {
-  if (typeof json !== "object" || json === null || Array.isArray(json)) return {};
-  const record = json as Record<string, unknown>;
-  const valid: Record<string, unknown> = {};
-  for (const [key, schema] of Object.entries(driveSettingsSchema.shape)) {
-    if (key === "version" || record[key] === undefined) continue;
-    const parsed = schema.safeParse(record[key]);
-    if (parsed.success) valid[key] = parsed.data;
-  }
-  return valid as Partial<DriveSettings>;
-}
-
-function mergeSettings(base: DriveSettings, patch: Partial<DriveSettings>): DriveSettings {
-  return {
-    version: 1,
-    enabled: patch.enabled ?? base.enabled,
-    accounts: patch.accounts !== undefined ? normalizeAccounts(patch.accounts) : base.accounts,
-    cacheLimitMB: patch.cacheLimitMB ?? base.cacheLimitMB,
-    rootFolderName: patch.rootFolderName ?? base.rootFolderName,
-    rootFolderId: patch.rootFolderId !== undefined ? patch.rootFolderId : base.rootFolderId,
-    encrypt: patch.encrypt ?? base.encrypt,
-  };
-}
+const memory = () => perHome("drive.settings", () => ({ settings: null as DriveSettings | null, writes: serial() }));
+const driveFile = () => join(gatherHome(), "drive.json");
 
 export async function getDriveSettings(): Promise<DriveSettings> {
-  const state = cache();
-  if (state.settings) return state.settings;
-  const defaults: DriveSettings = { ...DEFAULT_DRIVE_SETTINGS };
-  let raw: string;
-  try {
-    raw = await readFile(driveFile(), "utf8");
-  } catch {
-    state.settings = defaults;
-    return defaults;
+  const held = memory();
+  if (!held.settings) {
+    const saved = driveSettingsSchema.parse(validFields(driveSettingsSchema.shape, await readJson(driveFile())));
+    held.settings ??= { ...saved, accounts: normalizeAccountFolders(saved.accounts) };
   }
-  try {
-    const loaded = mergeSettings(defaults, validSavedValues(JSON.parse(raw)));
-    state.settings = loaded;
-    return loaded;
-  } catch {
-    state.settings = defaults;
-    return defaults;
-  }
+  return held.settings;
 }
 
 /** Fast check whether Drive sync is currently enabled. Never starts network or background work. */
@@ -91,45 +32,48 @@ export async function isDriveEnabled(): Promise<boolean> {
   return (await getDriveSettings()).enabled;
 }
 
-export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<DriveSettings> {
-  const parsed = driveSettingsPatchSchema.safeParse(patch);
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? "Those Drive settings aren't valid.");
-  }
-  const current = await getDriveSettings();
-  return write(mergeSettings(current, parsed.data));
+/** One change at a time: the engine remembering its folder must not write back what the user just changed. */
+function update(change: (current: DriveSettings) => Partial<DriveSettings>): Promise<DriveSettings> {
+  return memory().writes(async () => {
+    const current = await getDriveSettings();
+    const next = { ...current, ...change(current) };
+    await writeJson(driveFile(), next);
+    memory().settings = next;
+    return next;
+  });
 }
 
-async function write(next: DriveSettings): Promise<DriveSettings> {
-  await mkdir(gatherHome(), { recursive: true });
-  await writeAtomic(driveFile(), `${JSON.stringify(next, null, 2)}\n`);
-  cache().settings = next;
-  return next;
+export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<DriveSettings> {
+  const parsed = driveSettingsPatchSchema.safeParse(patch);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Those Drive settings aren't valid.");
+  const { enabled, accounts, cacheLimitMB } = parsed.data;
+  return update(() => ({
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(accounts === undefined ? {} : { accounts: normalizeAccountFolders(accounts) }),
+    ...(cacheLimitMB === undefined ? {} : { cacheLimitMB }),
+  }));
 }
 
 export async function saveDriveRootFolderId(rootFolderId: string | null): Promise<void> {
-  const current = await getDriveSettings();
-  if (current.rootFolderId === rootFolderId) return;
-  await write({ ...current, rootFolderId });
+  if ((await getDriveSettings()).rootFolderId !== rootFolderId) await update(() => ({ rootFolderId }));
 }
 
-export async function saveDriveEncryption(encrypt: boolean): Promise<DriveSettings> {
-  return write({ ...(await getDriveSettings()), encrypt });
+export function saveDriveEncryption(encrypt: boolean): Promise<DriveSettings> {
+  return update(() => ({ encrypt }));
 }
 
 /** Updates the selected Drive sync accounts list when a synced local folder is renamed. Returns true if it was selected. */
 export async function renameDriveAccountSetting(from: string, to: string): Promise<boolean> {
   const current = await getDriveSettings();
-  if (!current.enabled) return false;
   const fromKey = from.toLowerCase();
-  if (!current.accounts.some((name) => name.toLowerCase() === fromKey)) return false;
-  const updated = current.accounts.map((name) => (name.toLowerCase() === fromKey ? to : name));
-  await saveDriveSettings({ accounts: updated });
+  const matches = (name: string) => name.toLowerCase() === fromKey;
+  if (!current.enabled || !current.accounts.some(matches)) return false;
+  await update(({ accounts }) => ({ accounts: normalizeAccountFolders(accounts.map((name) => (matches(name) ? to : name))) }));
   return true;
 }
 
 export function resetDriveSettingsCache(): void {
-  cache().settings = null;
+  memory().settings = null;
 }
 
 /** Overridable base URLs for testing against a local fake Google Drive server. */

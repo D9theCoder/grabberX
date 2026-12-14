@@ -1,8 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
@@ -11,123 +10,65 @@ import { decryptStream, DriveKeyError, fileCipher, HEADER_BYTES } from "@/server
 import type { FileCipher } from "@/server/drive/crypto";
 import { loadDriveKeyring } from "@/server/drive/keys";
 import { SEALED_THUMB_SIZE } from "@/server/drive/sealed";
-import { getDriveSettings } from "@/server/drive/settings";
-import { mapLimit } from "@/server/pool";
+import { getDriveSettings, perHome } from "@/server/drive/settings";
+import { evictOldest, listCacheFiles, writeBytesAtomic } from "@/server/offline/cache";
+import { loadSharp } from "@/server/offline/images";
 import { gatherHome } from "@/server/store";
 import type { ThumbSize } from "@/server/thumbs";
 
 /** Aligned chunk size for remote video streaming & seeking (2 MB). */
-export const DRIVE_CHUNK_BYTES = 2 * 1024 * 1024;
+const DRIVE_CHUNK_BYTES = 2 * 1024 * 1024;
 /** Streaming read slice size per pull so memory stays O(1) regardless of file size. */
 const STREAM_SLICE_BYTES = 256 * 1024;
 const PRUNE_EVERY = 24;
 
-interface CacheRuntime {
-  home: string;
-  inFlightFiles: Map<string, Promise<string>>;
-  inFlightChunks: Map<string, Promise<string>>;
-  inFlightThumbs: Map<string, Promise<Buffer | null>>;
-  writes: number;
-}
+const runtime = () => perHome("drive.cache", () => ({ inFlight: new Map<string, Promise<unknown>>(), writes: 0 }));
 
-const CACHE_RUNTIME = Symbol.for("gather.drive.cache");
-
-function cacheRuntime(): CacheRuntime {
-  const holder = globalThis as unknown as Record<symbol, CacheRuntime | undefined>;
-  const home = gatherHome();
-  const existing = holder[CACHE_RUNTIME];
-  if (existing && existing.home === home) return existing;
-  const fresh: CacheRuntime = {
-    home,
-    inFlightFiles: new Map(),
-    inFlightChunks: new Map(),
-    inFlightThumbs: new Map(),
-    writes: 0,
-  };
-  holder[CACHE_RUNTIME] = fresh;
-  return fresh;
-}
-
-export function driveCacheRoot(): string {
-  return join(gatherHome(), "drive-cache");
-}
-
-function filesDir(): string {
-  return join(driveCacheRoot(), "files");
-}
-
-function chunksDir(): string {
-  return join(driveCacheRoot(), "chunks");
-}
-
-function thumbsDir(): string {
-  return join(driveCacheRoot(), "thumbs");
-}
-
-function safeId(fileId: string): string {
-  return createHash("sha1").update(fileId).digest("hex");
-}
+const driveCacheRoot = () => join(gatherHome(), "drive-cache");
+const cacheDir = (kind: "files" | "chunks" | "thumbs") => join(driveCacheRoot(), kind);
+const safeId = (fileId: string) => createHash("sha1").update(fileId).digest("hex");
 
 function cachedFilePath(entry: Pick<DriveFileEntry, "fileId" | "name">): string {
   const ext = extname(entry.name).toLowerCase().replace(/[^.a-z0-9]/g, "") || ".bin";
-  return join(filesDir(), `${safeId(entry.fileId)}${ext}`);
+  return join(cacheDir("files"), `${safeId(entry.fileId)}${ext}`);
 }
 
-function chunkPath(fileId: string, chunkIndex: number): string {
-  return join(chunksDir(), `${safeId(fileId)}_${chunkIndex}.bin`);
-}
-
-function thumbPath(fileId: string, size: ThumbSize): string {
-  return join(thumbsDir(), `${safeId(fileId)}_${size}.webp`);
-}
-
-function touchMtime(filePath: string): void {
+/** Marks a cached file as just used, so pruning takes it last. */
+function touch(filePath: string): void {
   const now = new Date();
   void utimes(filePath, now, now).catch(() => {});
 }
 
-async function listCacheEntries(): Promise<Array<{ path: string; size: number; mtimeMs: number }>> {
-  const dirs = [filesDir(), chunksDir(), thumbsDir()];
-  const all: Array<{ path: string; size: number; mtimeMs: number }> = [];
-  for (const dir of dirs) {
-    const names = await readdir(/*turbopackIgnore: true*/ dir).catch(() => []);
-    const infos = await mapLimit(names, 8, async (name) => {
-      if (name.endsWith(".tmp")) return null;
-      const full = join(/*turbopackIgnore: true*/ dir, name);
-      const info = await stat(full).catch(() => null);
-      return info?.isFile() ? { path: full, size: info.size, mtimeMs: info.mtimeMs } : null;
-    });
-    for (const info of infos) if (info) all.push(info);
+/** Concurrent requests for the same thing share one download. */
+function shared<T>(key: string, make: () => Promise<T>): Promise<T> {
+  const { inFlight } = runtime();
+  let job = inFlight.get(key) as Promise<T> | undefined;
+  if (!job) {
+    job = make().finally(() => inFlight.delete(key));
+    inFlight.set(key, job);
   }
-  return all;
+  return job;
+}
+
+async function listCacheEntries() {
+  return (await Promise.all((["files", "chunks", "thumbs"] as const).map((kind) => listCacheFiles(cacheDir(kind))))).flat();
 }
 
 export async function getDriveCacheBytes(): Promise<number> {
-  const entries = await listCacheEntries();
-  return entries.reduce((sum, entry) => sum + entry.size, 0);
+  return (await listCacheEntries()).reduce((sum, entry) => sum + entry.size, 0);
 }
 
 /** Evicts oldest cached Drive files/chunks/thumbs once total exceeds `cacheLimitMB`. Never touches the user's library. */
 export async function pruneDriveCache(limitBytes?: number): Promise<void> {
   const limit = limitBytes ?? (await getDriveSettings()).cacheLimitMB * 1024 * 1024;
-  const entries = await listCacheEntries();
-  let total = entries.reduce((sum, entry) => sum + entry.size, 0);
-  if (total <= limit) return;
-  entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
-  for (const entry of entries) {
-    if (total <= limit) break;
-    await rm(entry.path, { force: true }).catch(() => {});
-    total -= entry.size;
-  }
+  await evictOldest(await listCacheEntries(), limit);
 }
 
 function noteWrite(): void {
-  const rt = cacheRuntime();
-  rt.writes += 1;
-  if (rt.writes >= PRUNE_EVERY) {
-    rt.writes = 0;
-    void pruneDriveCache().catch(() => {});
-  }
+  const state = runtime();
+  if (++state.writes < PRUNE_EVERY) return;
+  state.writes = 0;
+  void pruneDriveCache().catch(() => {});
 }
 
 export async function clearDriveCache(): Promise<void> {
@@ -135,37 +76,26 @@ export async function clearDriveCache(): Promise<void> {
 }
 
 /** Returns the local cached path if the full file is already on disk, else null. */
-export async function findCachedDriveFile(entry: Pick<DriveFileEntry, "fileId" | "name" | "size">): Promise<string | null> {
+async function findCachedDriveFile(entry: Pick<DriveFileEntry, "fileId" | "name" | "size">): Promise<string | null> {
   const full = cachedFilePath(entry);
   const info = await stat(full).catch(() => null);
-  if (info?.isFile() && info.size === entry.size) {
-    touchMtime(full);
-    return full;
-  }
-  return null;
+  if (!info?.isFile() || info.size !== entry.size) return null;
+  touch(full);
+  return full;
 }
 
 /** Downloads the full Drive file into the local cache (coalescing concurrent requests) and returns its path. */
 export async function getCachedOrFetchDriveFile(entry: DriveFileEntry): Promise<string> {
-  const existing = await findCachedDriveFile(entry);
-  if (existing) return existing;
-
-  const rt = cacheRuntime();
-  const running = rt.inFlightFiles.get(entry.fileId);
-  if (running) return running;
-
-  const task = (async () => {
-    await mkdir(filesDir(), { recursive: true });
-    const dest = cachedFilePath(entry);
-    const through = entry.sealed ? decryptStream(await cipherOf(entry)) : undefined;
-    await downloadDriveToFile(entry.fileId, dest, through);
-    noteWrite();
-    return dest;
-  })().finally(() => {
-    rt.inFlightFiles.delete(entry.fileId);
-  });
-  rt.inFlightFiles.set(entry.fileId, task);
-  return task;
+  return (
+    (await findCachedDriveFile(entry)) ??
+    shared(`file:${entry.fileId}`, async () => {
+      await mkdir(cacheDir("files"), { recursive: true });
+      const dest = cachedFilePath(entry);
+      await downloadDriveToFile(entry.fileId, dest, entry.sealed ? decryptStream(await cipherOf(entry)) : undefined);
+      noteWrite();
+      return dest;
+    })
+  );
 }
 
 /** The cache holds files as they are, so only what comes from Drive is ever decrypted. */
@@ -190,35 +120,55 @@ async function downloadFileRange(entry: DriveFileEntry, start: number, end: numb
   return plain.subarray(skip, skip + end - start + 1);
 }
 
-async function getOrFetchChunk(entry: DriveFileEntry, chunkIndex: number): Promise<string> {
-  const file = chunkPath(entry.fileId, chunkIndex);
-  const cStart = chunkIndex * DRIVE_CHUNK_BYTES;
-  const cEnd = Math.min(entry.size - 1, cStart + DRIVE_CHUNK_BYTES - 1);
-  const expected = cEnd - cStart + 1;
+async function getOrFetchChunk(entry: DriveFileEntry, index: number): Promise<string> {
+  const file = join(cacheDir("chunks"), `${safeId(entry.fileId)}_${index}.bin`);
+  const start = index * DRIVE_CHUNK_BYTES;
+  const end = Math.min(entry.size, start + DRIVE_CHUNK_BYTES) - 1;
   const info = await stat(file).catch(() => null);
-  if (info?.isFile() && info.size === expected) {
-    touchMtime(file);
+  if (info?.isFile() && info.size === end - start + 1) {
+    touch(file);
     return file;
   }
-
-  const rt = cacheRuntime();
-  const key = `${entry.fileId}:${chunkIndex}`;
-  const running = rt.inFlightChunks.get(key);
-  if (running) return running;
-
-  const task = (async () => {
-    await mkdir(chunksDir(), { recursive: true });
-    const bytes = await downloadFileRange(entry, cStart, cEnd);
-    const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await writeFile(temp, bytes);
-    await rename(temp, file).catch(() => rm(temp, { force: true }));
+  return shared(`chunk:${entry.fileId}:${index}`, async () => {
+    await writeBytesAtomic(file, await downloadFileRange(entry, start, end));
     noteWrite();
     return file;
-  })().finally(() => {
-    rt.inFlightChunks.delete(key);
   });
-  rt.inFlightChunks.set(key, task);
-  return task;
+}
+
+/** Bytes `start..end` chunk by chunk, fetching each only once the one before it has been read. */
+async function* chunkedRange(entry: DriveFileEntry, start: number, end: number, firstChunk: string) {
+  const firstIndex = Math.floor(start / DRIVE_CHUNK_BYTES);
+  for (let at = start; at <= end; ) {
+    const index = Math.floor(at / DRIVE_CHUNK_BYTES);
+    const file = index === firstIndex ? firstChunk : await getOrFetchChunk(entry, index);
+    const base = index * DRIVE_CHUNK_BYTES;
+    const before = at;
+    const slices = createReadStream(/*turbopackIgnore: true*/ file, {
+      start: at - base,
+      end: Math.min(end - base, DRIVE_CHUNK_BYTES - 1),
+      highWaterMark: STREAM_SLICE_BYTES,
+    });
+    for await (const slice of slices as AsyncIterable<Buffer>) {
+      at += slice.length;
+      yield slice;
+    }
+    // A chunk that came back short ends the stream rather than looping on it.
+    if (at === before) return;
+  }
+}
+
+function webStreamOf(pieces: AsyncGenerator<Buffer>): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await pieces.next();
+      if (next.done) controller.close();
+      else controller.enqueue(new Uint8Array(next.value.buffer, next.value.byteOffset, next.value.byteLength));
+    },
+    async cancel() {
+      await pieces.return(undefined);
+    },
+  });
 }
 
 /**
@@ -227,114 +177,22 @@ async function getOrFetchChunk(entry: DriveFileEntry, chunkIndex: number): Promi
  * Eagerly fetches the first needed chunk before returning so Drive auth/404/offline errors surface
  * as proper HTTP status codes rather than mid-stream failures.
  */
-export async function streamDriveFileRange(
-  entry: DriveFileEntry,
-  start: number,
-  end: number,
-): Promise<ReadableStream<Uint8Array>> {
-  if (entry.size === 0 || end < start) {
-    return new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.close();
-      },
-    });
+export async function streamDriveFileRange(entry: DriveFileEntry, start: number, end: number): Promise<ReadableStream<Uint8Array>> {
+  if (entry.size === 0 || end < start) return new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });
+  const last = Math.min(end, entry.size - 1);
+  // A file that fits in one chunk is cached whole so later reads hit one file.
+  const whole = (await findCachedDriveFile(entry)) ?? (entry.size <= DRIVE_CHUNK_BYTES ? await getCachedOrFetchDriveFile(entry) : null);
+  if (whole) {
+    return Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ whole, { start, end: last })) as unknown as ReadableStream<Uint8Array>;
   }
-  const clampedEnd = Math.min(end, entry.size - 1);
-
-  // 1. Fast path: full file already cached locally.
-  const full = await findCachedDriveFile(entry);
-  if (full) {
-    return Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ full, { start, end: clampedEnd })) as unknown as ReadableStream<Uint8Array>;
-  }
-
-  // 2. Small files (<= 2 MB) are cached whole so subsequent reads hit one file.
-  if (entry.size <= DRIVE_CHUNK_BYTES) {
-    const cached = await getCachedOrFetchDriveFile(entry);
-    return Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ cached, { start, end: clampedEnd })) as unknown as ReadableStream<Uint8Array>;
-  }
-
-  // 3. Large files (videos): fetch only the first needed 2 MB chunk up front, then stream on demand.
-  const firstChunk = Math.floor(start / DRIVE_CHUNK_BYTES);
-  const firstChunkFile = await getOrFetchChunk(entry, firstChunk);
-
-  let chunkIdx = firstChunk;
-  let chunkFile: string | null = firstChunkFile;
-  let handle: FileHandle | null = null;
-  let chunkOffset = start - firstChunk * DRIVE_CHUNK_BYTES;
-  let remaining = clampedEnd - start + 1;
-  let cancelled = false;
-
-  const closeHandle = async (): Promise<void> => {
-    const current = handle;
-    handle = null;
-    if (current) await current.close().catch(() => {});
-  };
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        if (cancelled || remaining <= 0) {
-          await closeHandle();
-          if (!cancelled) controller.close();
-          return;
-        }
-        if (!chunkFile) {
-          chunkFile = await getOrFetchChunk(entry, chunkIdx);
-          if (cancelled) return;
-        }
-        if (!handle) {
-          handle = await open(/*turbopackIgnore: true*/ chunkFile, "r");
-          if (cancelled) {
-            await closeHandle();
-            return;
-          }
-        }
-        const chunkLen = Math.min(DRIVE_CHUNK_BYTES, entry.size - chunkIdx * DRIVE_CHUNK_BYTES);
-        const toRead = Math.min(STREAM_SLICE_BYTES, chunkLen - chunkOffset, remaining);
-        const buf = Buffer.allocUnsafe(toRead);
-        let filled = 0;
-        while (filled < toRead) {
-          const { bytesRead } = await handle.read(buf, filled, toRead - filled, chunkOffset + filled);
-          if (bytesRead <= 0) break;
-          filled += bytesRead;
-        }
-        if (cancelled) {
-          await closeHandle();
-          return;
-        }
-        if (filled === 0) {
-          await closeHandle();
-          controller.close();
-          return;
-        }
-        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, filled));
-        chunkOffset += filled;
-        remaining -= filled;
-        if (remaining <= 0) {
-          await closeHandle();
-          controller.close();
-        } else if (chunkOffset >= chunkLen) {
-          await closeHandle();
-          chunkFile = null;
-          chunkIdx += 1;
-          chunkOffset = 0;
-        }
-      } catch (error) {
-        await closeHandle();
-        if (!cancelled) controller.error(error);
-      }
-    },
-    async cancel() {
-      cancelled = true;
-      await closeHandle();
-    },
-  });
+  const firstChunk = await getOrFetchChunk(entry, Math.floor(start / DRIVE_CHUNK_BYTES));
+  return webStreamOf(chunkedRange(entry, start, last, firstChunk));
 }
 
 async function encodeWebpThumb(input: Buffer | string, size: ThumbSize): Promise<Buffer | null> {
+  const sharp = await loadSharp();
+  if (!sharp) return null;
   try {
-    const sharp = (await import("sharp")).default;
-    sharp.cache(false);
     return await sharp(input, { failOn: "none" })
       .rotate()
       .resize({ width: size, height: size, fit: "inside", withoutEnlargement: true })
@@ -354,42 +212,32 @@ async function sealedThumbnail(entry: DriveFileEntry, size: ThumbSize): Promise<
   return size === SEALED_THUMB_SIZE ? stored : encodeWebpThumb(stored, size);
 }
 
+async function makeThumbnail(entry: DriveFileEntry, size: ThumbSize): Promise<Buffer | null> {
+  let webp: Buffer | null = null;
+  if (entry.sealed) {
+    webp = await sealedThumbnail(entry, size);
+  } else if (entry.thumbnailLink) {
+    const remote = await fetchDriveThumbnail(entry.thumbnailLink);
+    if (remote) webp = await encodeWebpThumb(remote, size);
+  }
+  if (!webp && entry.kind === "image") webp = await encodeWebpThumb(await getCachedOrFetchDriveFile(entry), size);
+  return webp;
+}
+
 /** Returns a cached or freshly-built WebP thumbnail for a Drive-only image or video. */
 export async function getDriveThumbnail(entry: DriveFileEntry, size: ThumbSize): Promise<Buffer | null> {
-  const dest = thumbPath(entry.fileId, size);
+  const dest = join(cacheDir("thumbs"), `${safeId(entry.fileId)}_${size}.webp`);
   const existing = await readFile(dest).catch(() => null);
   if (existing) {
-    touchMtime(dest);
+    touch(dest);
     return existing;
   }
-
-  const rt = cacheRuntime();
-  const key = `${entry.fileId}:${size}`;
-  const running = rt.inFlightThumbs.get(key);
-  if (running) return running;
-
-  const task = (async (): Promise<Buffer | null> => {
-    let webp: Buffer | null = null;
-    if (entry.sealed) {
-      webp = await sealedThumbnail(entry, size);
-    } else if (entry.thumbnailLink) {
-      const remoteThumb = await fetchDriveThumbnail(entry.thumbnailLink);
-      if (remoteThumb) webp = await encodeWebpThumb(remoteThumb, size);
+  return shared(`thumb:${entry.fileId}:${size}`, async () => {
+    const webp = await makeThumbnail(entry, size);
+    if (webp) {
+      await writeBytesAtomic(dest, webp);
+      noteWrite();
     }
-    if (!webp && entry.kind === "image") {
-      const localFile = await getCachedOrFetchDriveFile(entry);
-      webp = await encodeWebpThumb(localFile, size);
-    }
-    if (!webp) return null;
-    await mkdir(thumbsDir(), { recursive: true });
-    const temp = `${dest}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await writeFile(temp, webp);
-    await rename(temp, dest).catch(() => rm(temp, { force: true }));
-    noteWrite();
     return webp;
-  })().finally(() => {
-    rt.inFlightThumbs.delete(key);
   });
-  rt.inFlightThumbs.set(key, task);
-  return task;
 }

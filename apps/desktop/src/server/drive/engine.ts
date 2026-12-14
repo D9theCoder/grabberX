@@ -1,10 +1,10 @@
 import "server-only";
-import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
-import type { DriveAccountStatus, DriveFileEntry, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
+import type { DriveAccountStatus, DriveFileEntry, DriveSettings, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
-import { cancelDriveSignIn, DriveAuthError, getDriveAuthPublic } from "@/server/drive/auth";
+import type { MediaFile } from "@grabberx/shared/lib/media-types";
+import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
 import { getDriveCacheBytes } from "@/server/drive/cache";
 import {
   clearPendingDriveRename,
@@ -13,6 +13,7 @@ import {
   listDriveAccounts,
   recordDriveUploadedFile,
   replaceDriveAccountFiles,
+  retainDriveAccounts,
 } from "@/server/drive/catalog";
 import {
   createDriveFolder,
@@ -45,8 +46,10 @@ import { getDriveSettings, saveDriveRootFolderId } from "@/server/drive/settings
 import { findUploadSession, forgetUploadSession, saveUploadSession } from "@/server/drive/upload-sessions";
 import { mimeTypeOf, parseRelativePath } from "@/server/media";
 import { knownMeta } from "@/server/media-index";
+import { isGalleryDlRunActive } from "@/server/offline/thumbs";
+import { isMediaName, walkMedia } from "@/server/offline/walk";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
-import { runQueue } from "@/server/run-queue";
+import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings } from "@/server/store";
 import { cachedThumbnail, getThumbnail, readDimensions } from "@/server/thumbs";
 import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
@@ -62,80 +65,48 @@ const MAX_FAILURES_IN_A_ROW = 5;
 
 /** Errors that would fail every file the same way, so the pass stops instead of trying the rest. */
 function stopsThePass(error: unknown): boolean {
-  if (error instanceof DriveAuthError) return true;
-  if (!(error instanceof DriveApiError)) return false;
-  return error.kind === "auth" || error.kind === "rate_limit" || error.kind === "offline" || error.kind === "storage_full";
+  return error instanceof DriveApiError && ["auth", "rate_limit", "offline", "storage_full"].includes(error.kind);
 }
 
-function countFiles(count: number): string {
-  return count === 1 ? "1 file" : `${count.toLocaleString()} files`;
-}
+const countFiles = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString()} files`);
 
-interface LocalMediaFile {
+interface LocalMediaFile extends MediaFile {
+  /** Account-relative. */
   path: string;
-  name: string;
   full: string;
-  size: number;
-  mtimeMs: number;
-  kind: "image" | "video";
+  folder: { relFolder: string; dir: string; files: MediaFile[] };
 }
 
-function isSafeRel(name: string): boolean {
-  try {
-    parseRelativePath(name);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Walks one local account folder for media files ONLY. Explicitly skips `archive.sqlite3`, `.part`, and dot-folders. */
+/** One local account's media, newest first so recent files land on Drive first. */
 async function scanLocalAccountMedia(accountDir: string): Promise<LocalMediaFile[]> {
-  const results: LocalMediaFile[] = [];
-  const walk = async (dir: string, prefix: string) => {
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (!isSafeRel(entry.name)) continue;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full, `${prefix}${entry.name}/`);
-        continue;
-      }
-      if (!entry.isFile() || !isDriveSyncableFile(entry.name)) continue;
-      const kind = mediaKindOf(entry.name);
-      if (!kind) continue;
-      const info = await stat(full).catch(() => null);
-      if (!info?.isFile()) continue;
-      results.push({
-        path: `${prefix}${entry.name}`,
-        name: entry.name,
-        full,
-        size: info.size,
-        mtimeMs: info.mtimeMs,
-        kind,
-      });
-    }
-  };
-  await walk(accountDir, "");
-  // Newest first so recent media lands on Drive first.
-  results.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return results;
+  const files = (await walkMedia(accountDir)).flatMap((folder) =>
+    folder.files.map((file) => ({
+      ...file,
+      path: folder.relFolder ? `${folder.relFolder}/${file.name}` : file.name,
+      full: join(folder.dir, file.name),
+      folder,
+    })),
+  );
+  return files.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-/** The catalog entry of an encrypted copy, or null when it can't be opened or isn't a media file. */
-function sealedEntry(account: string, child: DriveRemoteItem, keyring: DriveKeyring): DriveFileEntry | null {
-  const opened = openSealedFile(child, keyring);
-  if (opened === "locked" || opened === null) return null;
+/** The catalog entry of one file on Drive, or null when it isn't a media file or an encrypted one can't be opened. */
+function driveEntry(account: string, child: DriveRemoteItem, prefix: string, keyring: DriveKeyring): DriveFileEntry | null {
+  const sealed = isSealedItem(child) ? openSealedFile(child, keyring) : undefined;
+  if (sealed === "locked" || sealed === null) return null;
+  const properties = child.appProperties ?? {};
   let path: string;
   try {
-    path = parseRelativePath(opened.path).join("/");
+    path = parseRelativePath(sealed ? sealed.path : properties.gatherPath || `${prefix}${child.name}`).join("/");
   } catch {
     return null;
   }
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = sealed ? path.slice(path.lastIndexOf("/") + 1) : child.name;
   const kind = isDriveSyncableFile(name) ? mediaKindOf(name) : null;
   if (!kind) return null;
-  const { size, mtimeMs, width, height, duration, sealed } = opened;
+
+  const facts = sealed ?? plainFacts(child);
+  const { size, mtimeMs, width, height, duration } = facts;
   return {
     fileId: child.id,
     account,
@@ -146,8 +117,24 @@ function sealedEntry(account: string, child: DriveRemoteItem, keyring: DriveKeyr
     kind,
     ...(width && height ? { width, height } : {}),
     ...(duration !== undefined ? { duration } : {}),
-    sealed,
+    ...(sealed ? { sealed: sealed.sealed } : child.thumbnailLink ? { thumbnailLink: child.thumbnailLink } : {}),
     syncedAt: Date.now(),
+  };
+}
+
+/** What Drive and the properties grabberX set say about a plain copy. */
+function plainFacts(child: DriveRemoteItem) {
+  const properties = child.appProperties ?? {};
+  const number = (text: string | undefined) => (text && Number.isFinite(Number(text)) ? Number(text) : undefined);
+  const mtime = Number(properties.gatherMtime);
+  const durationMs = number(child.videoMediaMetadata?.durationMillis);
+  const durationProperty = number(properties.gatherDuration);
+  return {
+    size: Number(child.size ?? properties.gatherSize ?? 0) || 0,
+    mtimeMs: mtime > 0 ? mtime : Date.parse(child.modifiedTime ?? "") || Date.now(),
+    width: child.imageMediaMetadata?.width ?? child.videoMediaMetadata?.width ?? number(properties.gatherWidth),
+    height: child.imageMediaMetadata?.height ?? child.videoMediaMetadata?.height ?? number(properties.gatherHeight),
+    duration: durationMs !== undefined ? durationMs / 1000 : durationProperty,
   };
 }
 
@@ -158,58 +145,14 @@ async function listDriveTree(
   keyring: DriveKeyring,
   signal: AbortSignal,
 ): Promise<DriveFileEntry[]> {
-  const children = await listDriveFolderChildren(folderId, signal);
   const found: DriveFileEntry[] = [];
-  for (const child of children) {
+  for (const child of await listDriveFolderChildren(folderId, signal)) {
     if (isDriveFolderMime(child.mimeType)) {
-      if (!isSafeRel(child.name)) continue;
-      const nested = await listDriveTree(account, child.id, `${prefix}${child.name}/`, keyring, signal);
-      found.push(...nested);
+      if (isMediaName(child.name)) found.push(...(await listDriveTree(account, child.id, `${prefix}${child.name}/`, keyring, signal)));
       continue;
     }
-    if (isSealedItem(child)) {
-      const entry = sealedEntry(account, child, keyring);
-      if (entry) found.push(entry);
-      continue;
-    }
-    if (!isDriveSyncableFile(child.name)) continue;
-    const kind = mediaKindOf(child.name);
-    if (!kind) continue;
-    const rawPath = child.appProperties?.gatherPath || `${prefix}${child.name}`;
-    let safePath: string;
-    try {
-      safePath = parseRelativePath(rawPath).join("/");
-    } catch {
-      continue;
-    }
-    const size = Number(child.size ?? child.appProperties?.gatherSize ?? 0) || 0;
-    const mtimeFromProp = Number(child.appProperties?.gatherMtime);
-    const mtimeMs = Number.isFinite(mtimeFromProp) && mtimeFromProp > 0 ? mtimeFromProp : Date.parse(child.modifiedTime ?? "") || Date.now();
-    const width =
-      child.imageMediaMetadata?.width ??
-      child.videoMediaMetadata?.width ??
-      (child.appProperties?.gatherWidth ? Number(child.appProperties.gatherWidth) : undefined);
-    const height =
-      child.imageMediaMetadata?.height ??
-      child.videoMediaMetadata?.height ??
-      (child.appProperties?.gatherHeight ? Number(child.appProperties.gatherHeight) : undefined);
-    const durationMs = child.videoMediaMetadata?.durationMillis ? Number(child.videoMediaMetadata.durationMillis) : NaN;
-    const durationProp = child.appProperties?.gatherDuration ? Number(child.appProperties.gatherDuration) : NaN;
-    const duration = Number.isFinite(durationMs) ? durationMs / 1000 : Number.isFinite(durationProp) ? durationProp : undefined;
-
-    found.push({
-      fileId: child.id,
-      account,
-      path: safePath,
-      name: child.name,
-      size,
-      mtimeMs,
-      kind,
-      ...(width && height ? { width, height } : {}),
-      ...(duration !== undefined ? { duration } : {}),
-      ...(child.thumbnailLink ? { thumbnailLink: child.thumbnailLink } : {}),
-      syncedAt: Date.now(),
-    });
+    const entry = driveEntry(account, child, prefix, keyring);
+    if (entry) found.push(entry);
   }
   return found;
 }
@@ -228,39 +171,34 @@ interface RemoteAccount {
 }
 
 /** The account folders under the root folder by lowercase account name, and how many couldn't be opened. */
-function remoteAccountsOf(
-  children: readonly DriveRemoteItem[],
-  keyring: DriveKeyring,
-): { accounts: Map<string, RemoteAccount>; locked: number } {
+function remoteAccountsOf(children: readonly DriveRemoteItem[], keyring: DriveKeyring) {
   const accounts = new Map<string, RemoteAccount>();
   let locked = 0;
+  const usable = (name: string) => isValidFolderName(name) && !isReserved(name);
   const accountOf = (name: string): RemoteAccount => {
     const key = name.toLowerCase();
-    let account = accounts.get(key);
-    if (!account) accounts.set(key, (account = { name, plainId: null, sealed: [] }));
+    const account = accounts.get(key) ?? { name, plainId: null, sealed: [] };
+    accounts.set(key, account);
     return account;
   };
-  const usable = (name: string) => isValidFolderName(name) && !isReserved(name);
 
   for (const child of children) {
     if (!isDriveFolderMime(child.mimeType)) continue;
-    if (isSealedItem(child)) {
-      const opened = openSealedFolder(child, keyring);
-      if (opened === "locked") locked += 1;
-      else if (opened && usable(opened.account)) {
-        accountOf(opened.account).sealed.push({ id: child.id, key: opened.key, properties: child.appProperties ?? {} });
-      }
+    if (!isSealedItem(child)) {
+      if (usable(child.name)) accountOf(child.name).plainId = child.id;
       continue;
     }
-    if (usable(child.name)) accountOf(child.name).plainId = child.id;
+    const opened = openSealedFolder(child, keyring);
+    if (opened === "locked") locked += 1;
+    else if (opened && usable(opened.account)) {
+      accountOf(opened.account).sealed.push({ id: child.id, key: opened.key, properties: child.appProperties ?? {} });
+    }
   }
   return { accounts, locked };
 }
 
 /** What Drive can't work out from an encrypted copy: the preview and, for a picture, its size. */
-async function previewOf(
-  file: LocalMediaFile,
-): Promise<{ thumbnail: Buffer | null; dimensions?: [number, number]; seconds?: number }> {
+async function previewOf(file: LocalMediaFile): Promise<{ thumbnail: Buffer | null; dimensions?: [number, number]; seconds?: number }> {
   const info = { size: file.size, mtimeMs: file.mtimeMs };
   try {
     if (file.kind === "image") {
@@ -281,9 +219,29 @@ async function previewOf(
   }
 }
 
-function hasActiveDownload(): boolean {
-  return runQueue.list().some((run) => run.status === "running");
+interface Pass {
+  signal: AbortSignal;
+  settings: DriveSettings;
+  keyring: DriveKeyring;
+  /** Encrypts new uploads; null for plain ones, or while encryption waits for a key. */
+  sealKey: DriveKey | null;
+  rootFolderId: string;
+  mediaRoot: string;
+  remote: Map<string, RemoteAccount>;
+  failuresInARow: number;
 }
+
+/** A pending upload of one local file into a Drive folder. */
+interface Upload {
+  account: string;
+  file: LocalMediaFile;
+  parentId: string;
+  dimensions?: [number, number];
+  duration?: number;
+}
+
+const uploadId = (account: string, file: LocalMediaFile) =>
+  `${account.toLowerCase()}/${file.path}|${file.size}|${Math.floor(file.mtimeMs)}`;
 
 export class DriveSyncEngine {
   private started = false;
@@ -299,19 +257,19 @@ export class DriveSyncEngine {
   private accountStatuses = new Map<string, DriveAccountStatus>();
   private failedUploads = new Set<string>();
   private lockedFolders = 0;
+
+  /** New files are picked up soon, but never ahead of a backoff or while downloads hold the uploads. */
   private readonly onFolderChanged = () => {
-    void this.nudge();
+    if (!this.running && this.retryAt === null && this.state !== "paused") this.schedule(1500);
   };
 
   async start(): Promise<void> {
     if (this.started) return;
-    const settings = await getDriveSettings();
-    if (!settings.enabled) {
+    if (!(await getDriveSettings()).enabled) {
       this.state = "disabled";
       return;
     }
-    this.started = true;
-    folderChanges.on("changed", this.onFolderChanged);
+    this.listen();
     this.schedule(500);
   }
 
@@ -321,92 +279,93 @@ export class DriveSyncEngine {
     this.clearTimer();
     this.abort?.abort();
     cancelDriveSignIn();
-    if (this.running) await this.running.catch(() => {});
+    await this.running?.catch(() => {});
     this.working = null;
     this.state = "disabled";
   }
 
   /** Called when settings change (enable/disable/accounts) or sign-in completes. */
   async reload(): Promise<void> {
-    const settings = await getDriveSettings();
-    if (!settings.enabled) {
+    if (!(await getDriveSettings()).enabled) {
       await this.stop();
       return;
     }
-    if (!this.started) {
-      this.started = true;
-      folderChanges.on("changed", this.onFolderChanged);
-    }
-    this.backoffMs = BASE_BACKOFF_MS;
-    this.error = null;
-    this.retryAt = null;
+    this.listen();
+    this.resetBackoff();
     this.lockedFolders = 0;
     // Abort any running pass so newly deselected accounts stop promptly, then start fresh.
     this.abort?.abort();
-    if (this.running) await this.running.catch(() => {});
+    await this.running?.catch(() => {});
     this.schedule(50);
   }
 
   /** Keeps in-memory status aligned when a local account folder is renamed. */
   renameAccountStatus(from: string, to: string): void {
-    const fromKey = from.toLowerCase();
-    const toKey = to.toLowerCase();
-    const existing = this.accountStatuses.get(fromKey);
+    const existing = this.accountStatuses.get(from.toLowerCase());
     if (!existing) return;
-    if (fromKey !== toKey) this.accountStatuses.delete(fromKey);
-    this.accountStatuses.set(toKey, { ...existing, account: to });
+    this.accountStatuses.delete(from.toLowerCase());
+    this.accountStatuses.set(to.toLowerCase(), { ...existing, account: to });
   }
 
   /** Runs a single sync pass right now and awaits its completion (used by "Sync now" and tests). */
   async syncNow(): Promise<DriveStatus> {
-    const settings = await getDriveSettings();
-    if (!settings.enabled) {
+    if (!(await getDriveSettings()).enabled) {
       this.state = "disabled";
       return this.status();
     }
     this.clearTimer();
-    this.backoffMs = BASE_BACKOFF_MS;
-    this.error = null;
-    this.retryAt = null;
+    this.resetBackoff();
     await this.runOnce();
     return this.status();
   }
 
-  private async nudge(): Promise<void> {
-    const settings = await getDriveSettings();
-    if (!settings.enabled) return;
-    if (!this.running) this.schedule(1500);
+  private listen(): void {
+    if (this.started) return;
+    this.started = true;
+    folderChanges.on("changed", this.onFolderChanged);
+  }
+
+  private resetBackoff(): void {
+    this.backoffMs = BASE_BACKOFF_MS;
+    this.error = null;
+    this.retryAt = null;
   }
 
   private clearTimer(): void {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
-  private schedule(delayMs: number): void {
+  private schedule(delayMs: number, task: () => void = () => void this.runOnce()): void {
     this.clearTimer();
     if (!this.started) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.runOnce();
+      task();
     }, delayMs);
     this.timer.unref();
   }
 
-  private async runOnce(): Promise<void> {
-    if (this.running) return this.running;
-    const task = this.executePass().finally(() => {
-      this.running = null;
-      this.abort = null;
-      this.working = null;
-    });
-    this.running = task;
-    return task;
+  /** Waits without asking Drive for anything, then runs the pass once no download is active. */
+  private waitForDownloads(): void {
+    this.state = "paused";
+    this.schedule(PAUSE_RECHECK_MS, () => (isGalleryDlRunActive() ? this.waitForDownloads() : void this.runOnce()));
   }
 
-  private async executePass(): Promise<void> {
+  private runOnce(): Promise<void> {
+    if (!this.running) {
+      // Made before the pass first waits for anything, so stopping or reloading always reaches it.
+      const controller = new AbortController();
+      this.abort = controller;
+      this.running = this.executePass(controller.signal).finally(() => {
+        this.running = null;
+        this.working = null;
+      });
+    }
+    return this.running;
+  }
+
+  private async executePass(signal: AbortSignal): Promise<void> {
     const settings = await getDriveSettings();
     if (!settings.enabled) {
       this.state = "disabled";
@@ -423,328 +382,23 @@ export class DriveSyncEngine {
       this.error = null;
       return;
     }
+    if (signal.aborted) return;
 
-    const controller = new AbortController();
-    this.abort = controller;
-    const signal = controller.signal;
     this.state = "syncing";
     this.error = null;
     this.retryAt = null;
-
     try {
-      // 1. Ensure top-level `grabberX` folder exists on Drive.
-      let rootFolderId = settings.rootFolderId;
-      if (rootFolderId) {
-        const stillValid = await verifyDriveFolder(rootFolderId, signal);
-        if (!stillValid) rootFolderId = null;
-      }
-      if (!rootFolderId) {
-        rootFolderId = await findOrCreateDriveFolder(settings.rootFolderName, undefined, signal);
-        await saveDriveRootFolderId(rootFolderId);
-      }
+      const pass = await this.openPass(settings, signal);
+      await this.refreshCatalog(pass);
 
-      // 2. Discover existing account folders under `grabberX/` on Drive.
-      const keyring = await loadDriveKeyring();
-      const rootChildren = await listDriveFolderChildren(rootFolderId, signal);
-      const { accounts: remoteAccounts, locked } = remoteAccountsOf(rootChildren, keyring);
-      this.lockedFolders = locked;
-
-      // Apply any local account renames to the remote Drive folder before scanning so the old name
-      // never reappears as a duplicate Drive-only account and existing files are not re-uploaded.
-      const pendingRenames = await getPendingDriveRenames();
-      for (const { from, to } of pendingRenames) {
-        if (signal.aborted) return;
-        const fromKey = from.toLowerCase();
-        const toKey = to.toLowerCase();
-        const source = remoteAccounts.get(fromKey);
-        const target = remoteAccounts.get(toKey);
-        if (source && (!target || target === source)) {
-          if (source.plainId) await renameDriveFolder(source.plainId, to, signal);
-          for (const folder of source.sealed) {
-            const properties = sealedFolderProperties(folder.key, to);
-            // Drive merges properties, so whatever the new record doesn't use has to be cleared.
-            const cleared = Object.fromEntries(Object.keys(folder.properties).map((name) => [name, null]));
-            await setDriveProperties(folder.id, { ...cleared, ...properties }, signal);
-            folder.properties = properties;
-          }
-          remoteAccounts.delete(fromKey);
-          remoteAccounts.set(toKey, { ...source, name: to });
-        }
-        await clearPendingDriveRename(from);
-      }
-
-      // Build the union of selected accounts + remote-only accounts discovered on Drive.
-      const selectedKeys = new Set(settings.accounts.map((a) => a.toLowerCase()));
-      const appSettings = await getSettings();
-
-      // Sync remote catalog for every remote account folder on Drive so Drive-only accounts & files appear seamlessly.
-      for (const [key, remote] of remoteAccounts) {
-        if (signal.aborted) return;
-        const remoteFiles: DriveFileEntry[] = [];
-        for (const folderId of [remote.plainId, ...remote.sealed.map((folder) => folder.id)]) {
-          if (folderId) remoteFiles.push(...(await listDriveTree(remote.name, folderId, "", keyring, signal)));
-        }
-        // The catalog keeps one copy of a path: the newest file, and of two alike the encrypted one.
-        remoteFiles.sort((a, b) => a.mtimeMs - b.mtimeMs || Number(Boolean(a.sealed)) - Number(Boolean(b.sealed)));
-        await replaceDriveAccountFiles(remote.name, remoteFiles);
-        if (!selectedKeys.has(key)) {
-          const count = new Set(remoteFiles.map((entry) => entry.path)).size;
-          this.accountStatuses.set(key, {
-            account: remote.name,
-            state: "synced",
-            localFiles: 0,
-            uploadedFiles: count,
-            remoteOnlyFiles: count,
-            pendingUploads: 0,
-            lastSyncedAt: Date.now(),
-          });
-        }
-      }
-
-      // 3. For each selected account, compare local media against remote catalog and upload missing files.
-      const sealKey = settings.encrypt ? keyring.active : null;
-      // An encrypted copy whose key is gone can't be read any more, so it doesn't count as backed up.
-      const readable = (entry: DriveFileEntry) => !entry.sealed || keyring.find(entry.sealed.keyId) !== null;
       let failedFiles = 0;
-      let failuresInARow = 0;
       for (const account of settings.accounts) {
         if (signal.aborted) return;
-        const key = account.toLowerCase();
-        const accountDir = resolveAccountDir(appSettings.mediaRoot, account);
-        const dirInfo = await stat(accountDir).catch(() => null);
-        const localFiles = dirInfo?.isDirectory() ? await scanLocalAccountMedia(accountDir) : [];
-
-        // Refresh remote list if folder exists on Drive (already fetched above if present).
-        // Include hidden (locally deleted) entries when deciding what still needs upload so a restored
-        // file isn't re-uploaded as a duplicate, but exclude them from remoteOnlyCount.
-        const remoteAccount = remoteAccounts.get(key);
-        const allRemoteFiles = await listDriveAccountFiles(account, { includeHidden: true });
-        const visibleRemoteFiles = await listDriveAccountFiles(account);
-        const remoteByPath = new Map(allRemoteFiles.filter(readable).map((entry) => [entry.path, entry]));
-        const localByPath = new Map(localFiles.map((file) => [file.path, file]));
-
-        const toUpload = localFiles.filter((file) => {
-          const existing = remoteByPath.get(file.path);
-          return !existing || existing.size !== file.size;
-        });
-        const remoteOnlyCount = visibleRemoteFiles.filter((entry) => !localByPath.has(entry.path)).length;
-
-        const acctStatus: DriveAccountStatus = {
-          account,
-          state: toUpload.length > 0 ? "syncing" : "synced",
-          localFiles: localFiles.length,
-          uploadedFiles: allRemoteFiles.length,
-          remoteOnlyFiles: remoteOnlyCount,
-          pendingUploads: toUpload.length,
-          lastSyncedAt: this.accountStatuses.get(key)?.lastSyncedAt ?? null,
-        };
-        this.accountStatuses.set(key, acctStatus);
-
-        if (toUpload.length === 0) {
-          acctStatus.state = "synced";
-          acctStatus.lastSyncedAt = Date.now();
-          continue;
-        }
-
-        // With encryption on and no key yet, nothing goes up: never a plain copy instead.
-        if (settings.encrypt && !sealKey) {
-          acctStatus.state = "idle";
-          continue;
-        }
-
-        // Pause uploads while a gallery-dl download is active so we never slow down downloads.
-        if (hasActiveDownload()) {
-          acctStatus.state = "paused";
-          this.state = "paused";
-          this.schedule(PAUSE_RECHECK_MS);
-          return;
-        }
-
-        let remoteFolderId = sealKey
-          ? (remoteAccount?.sealed.find((folder) => folder.key.id === sealKey.id)?.id ?? null)
-          : (remoteAccount?.plainId ?? null);
-        if (!remoteFolderId) {
-          remoteFolderId = sealKey
-            ? await createDriveFolder(sealedFolderName(), rootFolderId, sealedFolderProperties(sealKey, account), signal)
-            : await findOrCreateDriveFolder(account, rootFolderId, signal);
-        }
-
-        // Cache created subfolder IDs inside this account (e.g. "Image", "Image/2026", "Video").
-        const subfolderCache = new Map<string, string>();
-        const ensureSubfolder = async (relDir: string): Promise<string> => {
-          // An encrypted folder is flat: each file's path is in its sealed record, out of Drive's sight.
-          if (!relDir || sealKey) return remoteFolderId!;
-          const cached = subfolderCache.get(relDir);
-          if (cached) return cached;
-          const segments = relDir.split("/");
-          let parent = remoteFolderId!;
-          let built = "";
-          for (const seg of segments) {
-            built = built ? `${built}/${seg}` : seg;
-            const known = subfolderCache.get(built);
-            if (known) {
-              parent = known;
-            } else {
-              parent = await findOrCreateDriveFolder(seg, parent, signal);
-              subfolderCache.set(built, parent);
-            }
-          }
-          return parent;
-        };
-
-        // Pre-read local media index dimensions/durations so uploaded files carry metadata on Drive.
-        const metaCache = new Map<string, Awaited<ReturnType<typeof knownMeta>>>();
-        const getFolderMeta = async (relDir: string) => {
-          let meta = metaCache.get(relDir);
-          if (!meta) {
-            const folderFull = relDir ? join(accountDir, ...relDir.split("/")) : accountDir;
-            const inFolder = localFiles
-              .filter((f) => {
-                const parent = f.path.slice(0, Math.max(0, f.path.lastIndexOf("/")));
-                return parent === relDir;
-              })
-              .map((f) => ({ name: f.name, size: f.size, mtimeMs: f.mtimeMs, kind: f.kind }));
-            meta = await knownMeta(folderFull, inFolder);
-            metaCache.set(relDir, meta);
-          }
-          return meta;
-        };
-
-        const uploadId = (file: LocalMediaFile) => `${key}/${file.path}|${file.size}|${Math.floor(file.mtimeMs)}`;
-        // Files that failed last time go last, so a bad one can't hold up the rest.
-        toUpload.sort((a, b) => Number(this.failedUploads.has(uploadId(a))) - Number(this.failedUploads.has(uploadId(b))));
-
-        let uploadedThisPass = 0;
-        let failedHere = 0;
-        for (const file of toUpload) {
-          if (signal.aborted) return;
-          if (hasActiveDownload()) {
-            acctStatus.state = "paused";
-            this.state = "paused";
-            this.schedule(PAUSE_RECHECK_MS);
-            return;
-          }
-          try {
-            const relDir = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
-            const parentId = await ensureSubfolder(relDir);
-            const meta = await getFolderMeta(relDir);
-            let dims: [number, number] | undefined = meta.dimensions[file.name];
-            let duration: number | undefined = meta.durations[file.name];
-
-            this.working = {
-              account,
-              path: file.path,
-              name: file.name,
-              done: uploadedThisPass,
-              total: toUpload.length,
-              percent: 0,
-            };
-
-            let thumbnail: Buffer | null = null;
-            if (sealKey) {
-              const preview = await previewOf(file);
-              if (signal.aborted) return;
-              thumbnail = preview.thumbnail;
-              dims ??= preview.dimensions;
-              duration ??= preview.seconds;
-            }
-
-            const appProperties: Record<string, string> = sealKey
-              ? {}
-              : {
-                  gatherAccount: account,
-                  gatherPath: file.path,
-                  gatherSize: String(file.size),
-                  gatherMtime: String(Math.floor(file.mtimeMs)),
-                  ...(dims ? { gatherWidth: String(dims[0]), gatherHeight: String(dims[1]) } : {}),
-                  ...(duration !== undefined ? { gatherDuration: String(duration) } : {}),
-                };
-            const details = {
-              path: file.path,
-              size: file.size,
-              mtimeMs: Math.floor(file.mtimeMs),
-              width: dims?.[0],
-              height: dims?.[1],
-              duration,
-            };
-
-            const sessionKey = `${key}/${file.path}`;
-            const target = { size: file.size, mtimeMs: Math.floor(file.mtimeMs), parentId, keyId: sealKey?.id };
-            const saved = await findUploadSession(sessionKey, target);
-            let seed: SealedSeed | undefined;
-            const remote = await uploadDriveFile({
-              parentId,
-              name: file.name,
-              mimeType: mimeTypeOf(file.name) ?? "application/octet-stream",
-              filePath: file.full,
-              size: file.size,
-              mtimeMs: file.mtimeMs,
-              appProperties,
-              seal: sealKey
-                ? (resuming) => {
-                    seed = (resuming ? saved?.seed : undefined) ?? newSealedSeed(sealKey, file.size, thumbnail);
-                    return sealedFileUpload(sealKey, seed, details);
-                  }
-                : undefined,
-              sessionUri: saved?.uri,
-              onSession: (uri) => (uri ? saveUploadSession(sessionKey, uri, target, seed) : forgetUploadSession(sessionKey)),
-              onProgress: (sent, total) => {
-                if (this.working) {
-                  this.working = { ...this.working, percent: total > 0 ? sent / total : 1 };
-                }
-              },
-              signal,
-            });
-
-            const entry: DriveFileEntry = {
-              fileId: remote.id,
-              account,
-              path: file.path,
-              name: file.name,
-              size: file.size,
-              mtimeMs: file.mtimeMs,
-              kind: file.kind,
-              ...(dims ? { width: dims[0], height: dims[1] } : {}),
-              ...(duration !== undefined ? { duration } : {}),
-              ...(remote.thumbnailLink && !sealKey ? { thumbnailLink: remote.thumbnailLink } : {}),
-              ...(sealKey && seed
-                ? {
-                    sealed: {
-                      keyId: sealKey.id,
-                      salt: seed.salt.toString("base64url"),
-                      blockBytes: BLOCK_BYTES,
-                      thumbBytes: seed.thumbnail.length,
-                    },
-                  }
-                : {}),
-              syncedAt: Date.now(),
-            };
-            await recordDriveUploadedFile(entry);
-            await forgetUploadSession(sessionKey);
-            this.failedUploads.delete(uploadId(file));
-            failuresInARow = 0;
-            uploadedThisPass += 1;
-            acctStatus.uploadedFiles += 1;
-            acctStatus.pendingUploads = Math.max(0, toUpload.length - uploadedThisPass);
-          } catch (caught) {
-            if (signal.aborted) return;
-            if (stopsThePass(caught)) throw caught;
-            // Deleted or moved since the scan, so there is nothing left to upload.
-            if ((caught as NodeJS.ErrnoException).code === "ENOENT") continue;
-            console.warn(`grabberX: ${account}/${file.path} couldn't be uploaded to Google Drive.`, caught);
-            this.failedUploads.add(uploadId(file));
-            failedHere += 1;
-            failuresInARow += 1;
-            if (failuresInARow >= MAX_FAILURES_IN_A_ROW) throw caught;
-          }
-        }
-
-        acctStatus.state = failedHere > 0 ? "error" : "synced";
-        acctStatus.pendingUploads = failedHere;
-        if (failedHere === 0) acctStatus.lastSyncedAt = Date.now();
-        acctStatus.error = failedHere > 0 ? `${countFiles(failedHere)} couldn't be uploaded` : undefined;
-        failedFiles += failedHere;
+        const failed = await this.uploadAccount(pass, account);
+        if (failed === null) return;
+        failedFiles += failed;
       }
+      if (signal.aborted) return;
 
       this.backoffMs = BASE_BACKOFF_MS;
       this.lastSyncedAt = Date.now();
@@ -752,73 +406,294 @@ export class DriveSyncEngine {
       this.error = failedFiles > 0 ? `${countFiles(failedFiles)} couldn't be uploaded. grabberX tries again later.` : null;
       this.schedule(PERIODIC_SYNC_MS);
     } catch (caught) {
-      if (signal.aborted) return;
-      if (caught instanceof DriveApiError) {
-        if (caught.kind === "auth") {
-          this.state = "expired";
-          this.error = caught.message;
-          for (const acct of this.accountStatuses.values()) {
-            if (acct.state === "syncing") acct.state = "expired";
-          }
-          return;
-        }
-        if (caught.kind === "rate_limit") {
-          const delay = Math.min(MAX_BACKOFF_MS, caught.retryAfterMs ?? this.backoffMs);
-          this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
-          this.state = "rate_limited";
-          this.retryAt = Date.now() + delay;
-          this.error = caught.message;
-          for (const acct of this.accountStatuses.values()) {
-            if (acct.state === "syncing") acct.state = "rate_limited";
-          }
-          this.schedule(delay);
-          return;
-        }
-        if (caught.kind === "storage_full") {
-          this.state = "error";
-          this.error = "Google Drive is full. Free up space, then press Sync now.";
-          this.retryAt = Date.now() + STORAGE_FULL_RECHECK_MS;
-          for (const acct of this.accountStatuses.values()) {
-            if (acct.state !== "syncing") continue;
-            acct.state = "error";
-            acct.error = "Drive is full";
-          }
-          this.schedule(STORAGE_FULL_RECHECK_MS);
-          return;
-        }
-        if (caught.kind === "offline") {
-          const delay = this.backoffMs;
-          this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
-          this.state = "offline";
-          this.retryAt = Date.now() + delay;
-          this.error = null;
-          for (const acct of this.accountStatuses.values()) {
-            if (acct.state === "syncing") acct.state = "offline";
-          }
-          this.schedule(delay);
-          return;
-        }
-        this.state = "error";
-        this.error = caught.message;
-        const delay = this.backoffMs;
-        this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
-        this.retryAt = Date.now() + delay;
-        for (const acct of this.accountStatuses.values()) {
-          if (acct.state === "syncing") acct.state = "error";
-        }
-        this.schedule(delay);
-        return;
-      }
-      if (caught instanceof DriveAuthError) {
-        this.state = caught.kind === "offline" ? "offline" : caught.kind === "expired" ? "expired" : "signed_out";
-        this.error = caught.kind === "offline" ? null : caught.message;
-        if (caught.kind === "offline") this.schedule(this.backoffMs);
-        return;
-      }
-      this.state = "error";
-      this.error = caught instanceof Error ? caught.message : "Google Drive sync failed.";
-      this.schedule(this.backoffMs);
+      if (!signal.aborted) this.fail(caught);
     }
+  }
+
+  /** Records why a pass stopped and when to try the next one. */
+  private fail(caught: unknown): void {
+    const kind = caught instanceof DriveApiError ? caught.kind : "other";
+    let state: "expired" | "rate_limited" | "offline" | "error" = "error";
+    let delay: number | null = null;
+    let accountError: string | undefined;
+    this.error = caught instanceof Error ? caught.message : "Google Drive sync failed.";
+
+    if (kind === "auth") state = "expired";
+    else if (kind === "storage_full") {
+      this.error = "Google Drive is full. Free up space, then press Sync now.";
+      accountError = "Drive is full";
+      delay = STORAGE_FULL_RECHECK_MS;
+    } else {
+      if (kind === "rate_limit") state = "rate_limited";
+      if (kind === "offline") {
+        state = "offline";
+        this.error = null;
+      }
+      delay = Math.min(MAX_BACKOFF_MS, (caught instanceof DriveApiError && caught.retryAfterMs) || this.backoffMs);
+      this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
+    }
+
+    this.state = state;
+    for (const account of this.accountStatuses.values()) {
+      if (account.state !== "syncing") continue;
+      account.state = state;
+      if (accountError) account.error = accountError;
+    }
+    if (delay !== null) {
+      this.retryAt = Date.now() + delay;
+      this.schedule(delay);
+    }
+  }
+
+  /** Makes sure the top-level folder exists on Drive, finds the account folders in it and applies local renames. */
+  private async openPass(settings: DriveSettings, signal: AbortSignal): Promise<Pass> {
+    let rootFolderId = settings.rootFolderId;
+    if (!rootFolderId || !(await verifyDriveFolder(rootFolderId, signal))) {
+      rootFolderId = await findOrCreateDriveFolder(settings.rootFolderName, undefined, signal);
+      await saveDriveRootFolderId(rootFolderId);
+    }
+    const keyring = await loadDriveKeyring();
+    const { accounts: remote, locked } = remoteAccountsOf(await listDriveFolderChildren(rootFolderId, signal), keyring);
+    this.lockedFolders = locked;
+    // Renamed before anything is scanned, so the old name never comes back as a Drive-only account and its files are
+    // not uploaded again.
+    await this.applyRenames(remote, signal);
+    return {
+      signal,
+      settings,
+      keyring,
+      sealKey: settings.encrypt ? keyring.active : null,
+      rootFolderId,
+      mediaRoot: (await getSettings()).mediaRoot,
+      remote,
+      failuresInARow: 0,
+    };
+  }
+
+  private async applyRenames(remote: Map<string, RemoteAccount>, signal: AbortSignal): Promise<void> {
+    for (const { from, to } of await getPendingDriveRenames()) {
+      if (signal.aborted) return;
+      const source = remote.get(from.toLowerCase());
+      const target = remote.get(to.toLowerCase());
+      if (source && (!target || target === source)) {
+        if (source.plainId) await renameDriveFolder(source.plainId, to, signal);
+        for (const folder of source.sealed) {
+          const properties = sealedFolderProperties(folder.key, to);
+          // Drive merges properties, so whatever the new record doesn't use has to be cleared.
+          const cleared = Object.fromEntries(Object.keys(folder.properties).map((name) => [name, null]));
+          await setDriveProperties(folder.id, { ...cleared, ...properties }, signal);
+          folder.properties = properties;
+        }
+        remote.delete(from.toLowerCase());
+        remote.set(to.toLowerCase(), { ...source, name: to });
+      }
+      await clearPendingDriveRename(from);
+    }
+  }
+
+  /** Lists every account folder on Drive, so Drive-only accounts and files appear in the Library. */
+  private async refreshCatalog({ remote, keyring, settings, signal }: Pass): Promise<void> {
+    const selected = new Set(settings.accounts.map((name) => name.toLowerCase()));
+    for (const [key, account] of remote) {
+      if (signal.aborted) return;
+      const files: DriveFileEntry[] = [];
+      for (const folderId of [account.plainId, ...account.sealed.map((folder) => folder.id)]) {
+        if (folderId) files.push(...(await listDriveTree(account.name, folderId, "", keyring, signal)));
+      }
+      // The catalog keeps one copy of a path: the newest file, and of two alike the encrypted one.
+      files.sort((a, b) => a.mtimeMs - b.mtimeMs || Number(Boolean(a.sealed)) - Number(Boolean(b.sealed)));
+      await replaceDriveAccountFiles(account.name, files);
+      if (selected.has(key)) continue;
+      const count = new Set(files.map((entry) => entry.path)).size;
+      this.accountStatuses.set(key, {
+        account: account.name,
+        state: "synced",
+        localFiles: 0,
+        uploadedFiles: count,
+        remoteOnlyFiles: count,
+        pendingUploads: 0,
+        lastSyncedAt: Date.now(),
+      });
+    }
+    // With a folder that couldn't be opened there is no telling which account is missing.
+    if (!signal.aborted && this.lockedFolders === 0) await retainDriveAccounts([...remote.values()].map((account) => account.name));
+  }
+
+  /** Uploads what this account has and Drive doesn't. Returns how many failed, or null when the pass has to stop. */
+  private async uploadAccount(pass: Pass, account: string): Promise<number | null> {
+    const { signal, settings, keyring, sealKey } = pass;
+    const key = account.toLowerCase();
+    const local = await scanLocalAccountMedia(resolveAccountDir(pass.mediaRoot, account));
+    // Hidden (locally deleted) entries count when deciding what still needs upload, so a restored file isn't uploaded
+    // twice, but not as Drive-only. An encrypted copy whose key is gone can't be read, so it isn't backed up.
+    const known = await listDriveAccountFiles(account, { includeHidden: true });
+    const sizes = new Map(
+      known.filter((entry) => !entry.sealed || keyring.find(entry.sealed.keyId) !== null).map((entry) => [entry.path, entry.size]),
+    );
+    const localPaths = new Set(local.map((file) => file.path));
+    const pending = local.filter((file) => sizes.get(file.path) !== file.size);
+
+    const status: DriveAccountStatus = {
+      account,
+      state: pending.length > 0 ? "syncing" : "synced",
+      localFiles: local.length,
+      uploadedFiles: known.length,
+      remoteOnlyFiles: (await listDriveAccountFiles(account)).filter((entry) => !localPaths.has(entry.path)).length,
+      pendingUploads: pending.length,
+      lastSyncedAt: pending.length > 0 ? (this.accountStatuses.get(key)?.lastSyncedAt ?? null) : Date.now(),
+    };
+    this.accountStatuses.set(key, status);
+    if (pending.length === 0) return 0;
+    // With encryption on and no key yet, nothing goes up: never a plain copy instead.
+    if (settings.encrypt && !sealKey) {
+      status.state = "idle";
+      return 0;
+    }
+    // Uploads never compete with a download.
+    const holdForDownloads = () => {
+      if (!isGalleryDlRunActive()) return false;
+      status.state = "paused";
+      this.waitForDownloads();
+      return true;
+    };
+    if (holdForDownloads()) return null;
+
+    const remote = pass.remote.get(key);
+    const existing = sealKey ? remote?.sealed.find((folder) => folder.key.id === sealKey.id)?.id : remote?.plainId;
+    const accountFolderId =
+      existing ??
+      (sealKey
+        ? await createDriveFolder(sealedFolderName(), pass.rootFolderId, sealedFolderProperties(sealKey, account), signal)
+        : await findOrCreateDriveFolder(account, pass.rootFolderId, signal));
+    // Subfolder ids inside this account ("Image", "Image/2026", "Video"), by relative path.
+    const folders = new Map([["", accountFolderId]]);
+    const folderId = async (relFolder: string): Promise<string> => {
+      // An encrypted folder is flat: each file's path is in its sealed record, out of Drive's sight.
+      if (sealKey) return accountFolderId;
+      let id = folders.get(relFolder);
+      if (!id) {
+        const cut = relFolder.lastIndexOf("/");
+        const parent = await folderId(relFolder.slice(0, Math.max(0, cut)));
+        id = await findOrCreateDriveFolder(relFolder.slice(cut + 1), parent, signal);
+        folders.set(relFolder, id);
+      }
+      return id;
+    };
+    // The local media index already knows dimensions and durations, so uploads carry them without opening files.
+    const metas = new Map<string, ReturnType<typeof knownMeta>>();
+
+    // Files that failed last time go last, so a bad one can't hold up the rest.
+    const failedBefore = (file: LocalMediaFile) => Number(this.failedUploads.has(uploadId(account, file)));
+    pending.sort((a, b) => failedBefore(a) - failedBefore(b));
+
+    let uploaded = 0;
+    let failed = 0;
+    for (const file of pending) {
+      if (signal.aborted || holdForDownloads()) return null;
+      try {
+        const { dir } = file.folder;
+        let meta = metas.get(dir);
+        if (!meta) metas.set(dir, (meta = knownMeta(dir, file.folder.files)));
+        const { dimensions, durations } = await meta;
+        const upload: Upload = {
+          account,
+          file,
+          parentId: await folderId(file.folder.relFolder),
+          dimensions: dimensions[file.name],
+          duration: durations[file.name],
+        };
+        this.working = { account, path: file.path, name: file.name, done: uploaded, total: pending.length, percent: 0 };
+        await this.uploadFile(pass, upload);
+        if (signal.aborted) return null;
+        this.failedUploads.delete(uploadId(account, file));
+        pass.failuresInARow = 0;
+        uploaded += 1;
+        status.uploadedFiles += 1;
+        status.pendingUploads = pending.length - uploaded;
+      } catch (caught) {
+        if (signal.aborted) return null;
+        if (stopsThePass(caught)) throw caught;
+        // Deleted or moved since the scan, so there is nothing left to upload.
+        if ((caught as NodeJS.ErrnoException).code === "ENOENT") continue;
+        console.warn(`grabberX: ${account}/${file.path} couldn't be uploaded to Google Drive.`, caught);
+        this.failedUploads.add(uploadId(account, file));
+        failed += 1;
+        pass.failuresInARow += 1;
+        if (pass.failuresInARow >= MAX_FAILURES_IN_A_ROW) throw caught;
+      }
+    }
+
+    status.state = failed > 0 ? "error" : "synced";
+    status.pendingUploads = failed;
+    if (failed === 0) status.lastSyncedAt = Date.now();
+    else status.error = `${countFiles(failed)} couldn't be uploaded`;
+    return failed;
+  }
+
+  private async uploadFile({ signal, sealKey }: Pass, { account, file, parentId, ...meta }: Upload): Promise<void> {
+    let { dimensions, duration } = meta;
+    let thumbnail: Buffer | null = null;
+    if (sealKey) {
+      const preview = await previewOf(file);
+      if (signal.aborted) return;
+      thumbnail = preview.thumbnail;
+      dimensions ??= preview.dimensions;
+      duration ??= preview.seconds;
+    }
+    const mtimeMs = Math.floor(file.mtimeMs);
+    const size = dimensions ? { width: dimensions[0], height: dimensions[1] } : {};
+    const sessionKey = `${account.toLowerCase()}/${file.path}`;
+    const target = { size: file.size, mtimeMs, parentId, keyId: sealKey?.id };
+    const saved = await findUploadSession(sessionKey, target);
+    let seed: SealedSeed | undefined;
+    const remote = await uploadDriveFile({
+      parentId,
+      name: file.name,
+      mimeType: mimeTypeOf(file.name) ?? "application/octet-stream",
+      filePath: file.full,
+      size: file.size,
+      mtimeMs: file.mtimeMs,
+      appProperties: sealKey
+        ? {}
+        : {
+            gatherAccount: account,
+            gatherPath: file.path,
+            gatherSize: String(file.size),
+            gatherMtime: String(mtimeMs),
+            ...(dimensions ? { gatherWidth: String(dimensions[0]), gatherHeight: String(dimensions[1]) } : {}),
+            ...(duration !== undefined ? { gatherDuration: String(duration) } : {}),
+          },
+      seal: sealKey
+        ? (resuming) => {
+            seed = (resuming ? saved?.seed : undefined) ?? newSealedSeed(sealKey, file.size, thumbnail);
+            return sealedFileUpload(sealKey, seed, { path: file.path, size: file.size, mtimeMs, ...size, duration });
+          }
+        : undefined,
+      sessionUri: saved?.uri,
+      onSession: (uri) => (uri ? saveUploadSession(sessionKey, uri, target, seed) : forgetUploadSession(sessionKey)),
+      onProgress: (sent, total) => {
+        if (this.working) this.working = { ...this.working, percent: total > 0 ? sent / total : 1 };
+      },
+      signal,
+    });
+
+    await recordDriveUploadedFile({
+      fileId: remote.id,
+      account,
+      path: file.path,
+      name: file.name,
+      size: file.size,
+      mtimeMs: file.mtimeMs,
+      kind: file.kind,
+      ...size,
+      ...(duration !== undefined ? { duration } : {}),
+      ...(remote.thumbnailLink && !sealKey ? { thumbnailLink: remote.thumbnailLink } : {}),
+      ...(sealKey && seed
+        ? { sealed: { keyId: sealKey.id, salt: seed.salt.toString("base64url"), blockBytes: BLOCK_BYTES, thumbBytes: seed.thumbnail.length } }
+        : {}),
+      syncedAt: Date.now(),
+    });
+    await forgetUploadSession(sessionKey);
   }
 
   async status(): Promise<DriveStatus> {
@@ -829,37 +704,34 @@ export class DriveSyncEngine {
       getDriveKeyStatus(),
     ]);
 
-    let state: DriveSyncState = this.state;
+    let state = this.state;
     if (!settings.enabled) state = "disabled";
     else if (auth.expired) state = "expired";
     else if (!auth.connected) state = "signed_out";
     else if (state === "disabled" || state === "signed_out") state = "idle";
 
-    // Build per-account statuses combining selected accounts and any discovered remote accounts.
-    const list: DriveAccountStatus[] = [];
-    const seen = new Set<string>();
-    const remoteAccounts = settings.enabled ? await listDriveAccounts() : [];
-    const allNames = [...settings.accounts, ...remoteAccounts.map((r) => r.account)];
-    for (const name of allNames) {
-      const key = name.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const live = this.accountStatuses.get(key);
-      if (live) {
-        list.push({ ...live });
-      } else {
-        const files = settings.enabled ? await listDriveAccountFiles(name) : [];
-        list.push({
-          account: name,
+    // The selected accounts, then any others found on Drive, one per folder name.
+    const remote = settings.enabled ? await listDriveAccounts() : [];
+    const names = new Map<string, string>();
+    for (const name of [...settings.accounts, ...remote.map((item) => item.account)]) {
+      if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    }
+    const accounts = await Promise.all(
+      [...names].map(async ([key, account]): Promise<DriveAccountStatus> => {
+        const live = this.accountStatuses.get(key);
+        if (live) return { ...live };
+        const files = settings.enabled ? await listDriveAccountFiles(account) : [];
+        return {
+          account,
           state: files.length > 0 ? "synced" : "idle",
           localFiles: 0,
           uploadedFiles: files.length,
           remoteOnlyFiles: 0,
           pendingUploads: 0,
-          lastSyncedAt: remoteAccounts.find((r) => r.account.toLowerCase() === key)?.lastSyncedAt ?? null,
-        });
-      }
-    }
+          lastSyncedAt: remote.find((item) => item.account.toLowerCase() === key)?.lastSyncedAt ?? null,
+        };
+      }),
+    );
 
     return {
       enabled: settings.enabled,
@@ -867,7 +739,7 @@ export class DriveSyncEngine {
       auth,
       encryption: { ...keys, on: settings.encrypt, lockedFolders: settings.enabled ? this.lockedFolders : 0 },
       working: this.working ? { ...this.working } : null,
-      accounts: list,
+      accounts,
       cacheBytes,
       cacheLimitMB: settings.cacheLimitMB,
       lastSyncedAt: this.lastSyncedAt,
@@ -877,32 +749,21 @@ export class DriveSyncEngine {
   }
 }
 
-const DRIVE_ENGINE = Symbol.for("gather.drive.engine");
-
-interface EngineHolder {
-  home: string;
-  engine: DriveSyncEngine;
-}
+// Not `perHome`: stopping has to reach the engine that is running, whatever the state folder says by then.
+const held = () => globalSingleton("drive.engine", () => ({ home: "", engine: null as DriveSyncEngine | null }));
 
 export function getDriveEngine(): DriveSyncEngine {
-  const holder = globalThis as unknown as Record<symbol, EngineHolder | undefined>;
+  const slot = held();
   const home = gatherHome();
-  const existing = holder[DRIVE_ENGINE];
-  if (existing && existing.home === home) return existing.engine;
-  const fresh: EngineHolder = { home, engine: new DriveSyncEngine() };
-  holder[DRIVE_ENGINE] = fresh;
-  return fresh.engine;
+  if (!slot.engine || slot.home !== home) Object.assign(slot, { home, engine: new DriveSyncEngine() });
+  return slot.engine!;
 }
 
 export async function startDriveEngineIfEnabled(): Promise<void> {
-  const settings = await getDriveSettings();
-  if (!settings.enabled) return;
-  await getDriveEngine().start();
+  if ((await getDriveSettings()).enabled) await getDriveEngine().start();
 }
 
 export async function stopDriveEngine(): Promise<void> {
-  const holder = globalThis as unknown as Record<symbol, EngineHolder | undefined>;
-  const existing = holder[DRIVE_ENGINE];
-  if (existing) await existing.engine.stop();
+  await held().engine?.stop();
   cancelDriveSignIn();
 }

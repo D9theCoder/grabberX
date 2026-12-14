@@ -5,7 +5,8 @@ import { z } from "zod";
 import type { DriveKeyStatus } from "@grabberx/shared/lib/drive";
 import { driveKeyOf, newDriveKey, parseRecoveryCode, recoveryCodeOf } from "@/server/drive/crypto";
 import type { DriveKey } from "@/server/drive/crypto";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { serial } from "@/server/pool";
+import { gatherHome, writeJson } from "@/server/store";
 
 /*
  * The encryption keys, in `GATHER_HOME/drive-key.json` and nowhere else: they are never uploaded. A key is only ever
@@ -34,9 +35,7 @@ export interface DriveKeyring {
   damaged: boolean;
 }
 
-function keyFile(): string {
-  return join(gatherHome(), "drive-key.json");
-}
+const keyFile = () => join(gatherHome(), "drive-key.json");
 
 function keyFrom(stored: Stored["keys"][number]): DriveKey | null {
   const secret = Buffer.from(stored.secret, "base64");
@@ -55,9 +54,8 @@ async function readStored(): Promise<Stored | "damaged" | null> {
   }
   try {
     const parsed = storedSchema.parse(JSON.parse(raw));
-    return parsed.keys.every((entry) => keyFrom(entry)) && parsed.keys.some((entry) => entry.id === parsed.active)
-      ? parsed
-      : "damaged";
+    const intact = parsed.keys.every((entry) => keyFrom(entry)) && parsed.keys.some((entry) => entry.id === parsed.active);
+    return intact ? parsed : "damaged";
   } catch {
     return "damaged";
   }
@@ -82,18 +80,16 @@ export async function getDriveKeyStatus(): Promise<DriveKeyStatus> {
   return { keyId: ring.active?.id ?? null, saved: ring.saved, error: ring.damaged ? DAMAGED : null };
 }
 
-let writing: Promise<unknown> = Promise.resolve();
+// One change at a time, so two can't each write a file without the other's key.
+const writes = serial();
 
-/** One change at a time, so two can't each write a file without the other's key. */
 function change(edit: (stored: Stored | null) => Stored | null): Promise<void> {
-  const next = writing.then(async () => {
+  return writes(async () => {
     const stored = await readStored();
     if (stored === "damaged") throw new Error(DAMAGED);
     const changed = edit(stored);
-    if (changed) await writeAtomic(keyFile(), `${JSON.stringify(changed, null, 2)}\n`);
+    if (changed) await writeJson(keyFile(), changed);
   });
-  writing = next.catch(() => {});
-  return next;
 }
 
 function entryOf(key: DriveKey, saved: boolean): Stored["keys"][number] {

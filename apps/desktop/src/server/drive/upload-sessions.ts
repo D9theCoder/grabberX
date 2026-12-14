@@ -1,9 +1,9 @@
 import "server-only";
-import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { SealedSeed } from "@/server/drive/sealed";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { serial } from "@/server/pool";
+import { gatherHome, readJson, writeJson } from "@/server/store";
 
 /** Google drops a resumable session one week after it opens. */
 const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,7 +24,7 @@ const sessionsSchema = z.record(
 type UploadSessions = z.infer<typeof sessionsSchema>;
 
 /** What must still match for a saved session to continue: the same bytes, going to the same folder. */
-export interface UploadTarget {
+interface UploadTarget {
   size: number;
   mtimeMs: number;
   parentId: string;
@@ -32,27 +32,25 @@ export interface UploadTarget {
   keyId?: string;
 }
 
-export interface SavedUpload {
+interface SavedUpload {
   uri: string;
   seed?: SealedSeed;
 }
 
-function sessionsFile(): string {
-  return join(gatherHome(), "drive-uploads.json");
-}
+const sessionsFile = () => join(gatherHome(), "drive-uploads.json");
 
 async function readSessions(): Promise<UploadSessions> {
-  try {
-    const parsed = sessionsSchema.safeParse(JSON.parse(await readFile(sessionsFile(), "utf8")));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
+  return sessionsSchema.safeParse(await readJson(sessionsFile())).data ?? {};
 }
 
-async function writeSessions(sessions: UploadSessions): Promise<void> {
-  await mkdir(gatherHome(), { recursive: true });
-  await writeAtomic(sessionsFile(), `${JSON.stringify(sessions, null, 2)}\n`);
+const writes = serial();
+
+/** `change` returns false when there is nothing to save. */
+function update(change: (sessions: UploadSessions) => boolean): Promise<void> {
+  return writes(async () => {
+    const sessions = await readSessions();
+    if (change(sessions)) await writeJson(sessionsFile(), sessions);
+  });
 }
 
 export async function findUploadSession(key: string, target: UploadTarget): Promise<SavedUpload | undefined> {
@@ -69,29 +67,25 @@ export async function findUploadSession(key: string, target: UploadTarget): Prom
   return { uri: saved.uri, seed: { salt: Buffer.from(salt, "base64"), thumbnail: Buffer.from(thumbnail, "base64") } };
 }
 
-export async function saveUploadSession(key: string, uri: string, target: UploadTarget, seed?: SealedSeed): Promise<void> {
-  const sessions = await readSessions();
-  const now = Date.now();
-  for (const [other, session] of Object.entries(sessions)) {
-    if (now - session.startedAt >= SESSION_LIFETIME_MS) delete sessions[other];
-  }
-  const { size, mtimeMs, parentId, keyId } = target;
-  sessions[key] = {
-    uri,
-    size,
-    mtimeMs,
-    parentId,
-    startedAt: now,
-    ...(keyId && seed
-      ? { seed: { keyId, salt: seed.salt.toString("base64"), thumbnail: seed.thumbnail.toString("base64") } }
-      : {}),
-  };
-  await writeSessions(sessions);
+export function saveUploadSession(key: string, uri: string, target: UploadTarget, seed?: SealedSeed): Promise<void> {
+  return update((sessions) => {
+    const now = Date.now();
+    for (const [other, session] of Object.entries(sessions)) {
+      if (now - session.startedAt >= SESSION_LIFETIME_MS) delete sessions[other];
+    }
+    const { size, mtimeMs, parentId, keyId } = target;
+    sessions[key] = {
+      uri,
+      size,
+      mtimeMs,
+      parentId,
+      startedAt: now,
+      ...(keyId && seed ? { seed: { keyId, salt: seed.salt.toString("base64"), thumbnail: seed.thumbnail.toString("base64") } } : {}),
+    };
+    return true;
+  });
 }
 
-export async function forgetUploadSession(key: string): Promise<void> {
-  const sessions = await readSessions();
-  if (!(key in sessions)) return;
-  delete sessions[key];
-  await writeSessions(sessions);
+export function forgetUploadSession(key: string): Promise<void> {
+  return update((sessions) => key in sessions && delete sessions[key]);
 }
