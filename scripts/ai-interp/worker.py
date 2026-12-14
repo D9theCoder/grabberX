@@ -348,21 +348,61 @@ def read_frames(stream, size, frames):
         frames.put(frame)
 
 
-def write_frames(stream, frames, failed):
+class Staging:
+    """
+    Frames on their way from the card, in page-locked memory: the card copies one out while it draws the next, instead of
+    standing still until each has arrived.
+    """
+
+    def __init__(self, size, count):
+        self.buffers = [torch.empty(size, dtype=torch.uint8, pin_memory=True) for _ in range(count)]
+        self.events = [torch.cuda.Event() for _ in range(count)]
+        self.free = queue.Queue()
+        for slot in range(count):
+            self.free.put(slot)
+
+    def send(self, frame, outgoing):
+        slot = self.free.get()
+        self.buffers[slot].copy_(frame, non_blocking=True)
+        self.events[slot].record()
+        outgoing.put(slot)
+
+    def arrived(self, slot):
+        self.events[slot].synchronize()
+        return self.buffers[slot].numpy()
+
+
+def write_frames(stream, frames, staging, failed):
     while True:
         frame = frames.get()
         if frame is None:
             break
-        if failed.is_set():
-            continue
-        try:
-            stream.write(frame)
-        except OSError:
-            failed.set()
+        # A number is a frame still coming from the card; anything else is a source frame as it was read.
+        slot = frame if isinstance(frame, int) else None
+        if not failed.is_set():
+            try:
+                stream.write(frame if slot is None else staging.arrived(slot))
+            except OSError:
+                failed.set()
+        if slot is not None:
+            staging.free.put(slot)
     try:
         stream.close()
     except OSError:
         failed.set()
+
+
+def is_cut(first, second, threshold):
+    """
+    Whether two luma planes belong to different shots. How much the pixels changed isn't enough alone: a fast pan
+    changes them all, and a cut between two dark shots hardly any. How the spread of brightness moved tells them apart.
+    """
+    change = (second.float() - first.float()).abs().mean().item() / 255.0
+    if change > threshold * 2:
+        return True
+    spread = [torch.bincount((plane[::7] >> 4).long(), minlength=16).float() for plane in (first, second)]
+    moved = ((spread[0] - spread[1]).abs().sum() / (2 * spread[0].sum())).item()
+    return (change > threshold and moved > 0.05) or (change > threshold / 3 and moved > 0.4)
 
 
 def process(args, ffmpeg, decode, encode):
@@ -379,8 +419,9 @@ def process(args, ffmpeg, decode, encode):
     decoder = subprocess.Popen([ffmpeg, *decode], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0, **flags)
     encoder = subprocess.Popen([ffmpeg, *[f"{width}x{height}" if a == "{size}" else a for a in encode]], stdin=subprocess.PIPE, bufsize=0, **flags)
     incoming, outgoing, broken = queue.Queue(6), queue.Queue(12), threading.Event()
+    staging = Staging(size, 8)
     reader = threading.Thread(target=read_frames, args=(decoder.stdout, size, incoming), daemon=True)
-    writer = threading.Thread(target=write_frames, args=(encoder.stdin, outgoing, broken), daemon=True)
+    writer = threading.Thread(target=write_frames, args=(encoder.stdin, outgoing, staging, broken), daemon=True)
     reader.start()
     writer.start()
 
@@ -409,8 +450,7 @@ def process(args, ffmpeg, decode, encode):
         blend = [t for t in times if t > 1e-4]
         cut = second is None
         if not cut and blend and args.cut > 0:
-            change = (colour.luma(second_gpu).float() - colour.luma(first_gpu).float()).abs().mean().item() / 255.0
-            cut = change > args.cut
+            cut = is_cut(colour.luma(first_gpu), colour.luma(second_gpu), args.cut)
         second_ready = None
         made = iter(())
         if blend and not cut:
@@ -424,7 +464,7 @@ def process(args, ffmpeg, decode, encode):
             if t <= 1e-4 or cut:
                 outgoing.put(first)
             else:
-                outgoing.put(colour.frame(next(made)).cpu().numpy())
+                staging.send(colour.frame(next(made)), outgoing)
             now = time.monotonic()
             if now - reported >= REPORT_SECONDS:
                 reported = now
