@@ -454,7 +454,8 @@ points live in `gallery.json` in the state folder, never in media folders or the
   EMA-VFI the original plays while a copy is made: a notice over the top of the picture says where it is (**Process**,
   **Stop**, **Try again**, or **Set up** when the engine is missing) and keeps one width. Turning smooth motion on asks
   for the video on screen; other videos wait for **Process**. While a saved copy plays, **Download** asks which file:
-  the smoothed video or the original.
+  the smoothed video or the original. Settings → Motion lists the first three processed videos; with more, **View all N
+  videos** opens the whole list on its own page (`/settings/videos`), whose back link returns to Motion.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
   percent. A resumed video says "Resumed where you left off" with **Start over**.
 - **Details:** posted, account, dimensions, size, file, path, link to the post.
@@ -523,7 +524,7 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder and Group a post's files · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
-| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
+| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Offline | Offline copies (below) |
 | Drive | **Google Drive (Experimental)** (below) |
@@ -660,7 +661,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is
   remembered while the app runs. **General**: Look, Group a post's files, the PC's sign-in cookies, and in Liquid Glass the **Glass** group
   (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
-  at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone. **Phone**: what this
+  at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone, then **Processed
+  videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
+  full screen; **Stop**, **Remove**, **Delete** and **Delete all** need **Can change settings**. The group is left out
+  when the PC has none to tell of or runs an older version. **Phone**: what this
   phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
   Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
@@ -687,7 +691,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Match playback speed**, capped at 240 fps in video time, nothing cached), each option group folded under **All
   settings**. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
   bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.
-  The phone keeps its own settings and has no NVIDIA Optical Flow.
+  The phone keeps its own settings and has no NVIDIA Optical Flow. **Half-size motion search** is on unless switched off.
+  A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
+  then as it is.
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

@@ -123,7 +123,8 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
 - `scripts/svpflow/smooth/src/android.rs` and `mobile/modules/smooth-motion` share the JNI names; change both together.
 - The phone side has no tests and no emulator runs it: check it on a device.
-- Saved copies and the RIFE and EMA-VFI engines are PC only (ADR-24). From source the engine is set up in `ai/` in the
+- Saved copies are made on the PC (the phone lists, plays and deletes them), and the RIFE and EMA-VFI engines are PC
+  only (ADR-24). From source the engine is set up in `ai/` in the
   state folder, or wherever `GATHER_SMOOTH_AI` points. Keep that folder out of the project root (or in `build/`): Python
   and PyTorch are tens of thousands of files.
 - `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
@@ -185,7 +186,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
   `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`;
-  without `account` it lists every account's state, for the phone's List view).
+  without `account` it lists every account's state, for the phone's List view). The PC's processed videos come from
+  `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`.
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it

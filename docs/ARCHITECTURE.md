@@ -971,6 +971,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - **Phone:** a Media3 effect (`mobile/modules/smooth-motion`) reads each decoded frame back, hands it to the library
     and draws the frames it returns. It is attached to expo-video's player as the player is made, so expo-video is not
     patched; switching it on or off, changing the method, or settling on another playback speed makes a new player.
+- **Keeping up (phone):** only the video on screen has an engine; the players loaded ahead pass frames through. A shader
+  converts each frame to 4:2:0 before it is read back, output waits a few source frames so four workers have work at
+  once, and a frame that is still not ready is skipped instead of waited for, so the video never plays slower than
+  without smooth motion. The motion search runs at half size unless switched off. When frames keep missing, the next
+  engine is opened beside the video with lighter settings; after that half the frames are made, and at last the video
+  plays as it is. The lighter level is remembered until the app restarts.
 - **Playback speed (`matchSpeed`, on by default):** when open-svpflow (block search or NVIDIA Optical Flow) runs, the
   frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, 240 fps on the phone) so slow
   motion stays smooth on screen and sped-up playback skips unneeded work. Speed changes are debounced (~400 ms); on the
@@ -988,8 +994,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   are kept: nearly every frame came out wrong. The PC's source blocks until the frame is decoded, so it needs none.
 - **Why not a shader written for the player** (WebGPU on the PC, a port in GLES on the phone): neither runs
   open-svpflow, so neither could offer its methods or settings.
+- **Tagged pointers (phone):** the motion search passes its header's address to the drawing stage as a signed number.
+  Android tags heap addresses in the top byte, so it is negative there, and upstream refused it: no engine ever started
+  on a phone (`invalid vectors stream`). `build.mjs` patches that check out.
 - **Fallbacks:** without the build, the PC offers nothing (`501`). A phone without OpenCL draws on the processor, and
-  anything that fails or HDR video plays as it is.
+  anything that fails or HDR video plays as it is, with the reason only in the phone's log (`GrabberxSmooth`).
 - **Consequences:** building the installer or the APK needs Rust, and the APK the Android NDK. The phone side has no
   automated tests and is proven only on a device. The gateway does not serve `/api/smooth`: a phone does its own.
 - **Revisit if:** open-svpflow moves (the patches fail loudly), or phones struggle: the read-back to memory is the
@@ -1021,6 +1030,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   PyTorch runs the model.
 - **Measured** (RTX 4060 Laptop 8 GB, 1080p): RIFE 4.26 takes 21 to 27 ms per new frame. EMA-VFI small takes 117 ms for
   one new frame between two (296 ms without TensorRT), and full 319 ms (861 ms).
-- **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone neither sees
-  the PC's copies nor runs these engines.
-- **Revisit if:** people want the queue to survive a restart, or the copies on their phone.
+- **Phone:** lists the copies and jobs (`GET /m/api/smooth`, session only), plays a finished one over the network
+  (`GET /m/api/smooth/file`), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
+  `smooth.clear` on `/m/api/act`). It asks for no new copy and keeps none.
+- **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
+  these engines.
+- **Revisit if:** people want the queue to survive a restart, or to keep the copies on their phone.

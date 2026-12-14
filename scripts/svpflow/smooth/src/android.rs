@@ -1,4 +1,4 @@
-//! The phone's side: the player hands in RGBA frames and asks for smoothed ones.
+//! The phone's side: the player hands in 4:2:0 frames and asks for smoothed ones.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -55,31 +55,6 @@ unsafe fn bytes<'a>(env: &mut JNIEnv, buffer: &JByteBuffer, needed: usize) -> Op
     (capacity >= needed).then(|| unsafe { std::slice::from_raw_parts_mut(address, needed) })
 }
 
-/// Full-range BT.601, the inverse of the shader that draws the result.
-fn rgba_to_yuv(rgba: &[u8], yuv: &mut [u8], width: usize, height: usize) {
-    let (luma, chroma) = yuv.split_at_mut(width * height);
-    let (blue, red) = chroma.split_at_mut((width / 2) * (height / 2));
-    for (y, pixel) in luma.iter_mut().zip(rgba.chunks_exact(4)) {
-        let (r, g, b) = (u32::from(pixel[0]), u32::from(pixel[1]), u32::from(pixel[2]));
-        *y = ((77 * r + 150 * g + 29 * b + 128) >> 8) as u8;
-    }
-    for row in 0..height / 2 {
-        for column in 0..width / 2 {
-            let mut sum = [0i32; 3];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let at = ((row * 2 + dy) * width + column * 2 + dx) * 4;
-                for (total, value) in sum.iter_mut().zip(&rgba[at..at + 3]) {
-                    *total += i32::from(*value);
-                }
-            }
-            let [r, g, b] = sum;
-            let index = row * (width / 2) + column;
-            blue[index] = (((-43 * r - 85 * g + 128 * b + 512) >> 10) + 128).clamp(0, 255) as u8;
-            red[index] = (((128 * r - 107 * g - 21 * b + 512) >> 10) + 128).clamp(0, 255) as u8;
-        }
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_open(
     mut env: JNIEnv,
@@ -121,26 +96,25 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_open(
     }
 }
 
-/// Keeps source frame `index`, read from the screen's RGBA.
+/// Keeps source frame `index`, packed 4:2:0 as the player's shader wrote it.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_push(mut env: JNIEnv, _class: JClass, handle: jlong, index: jlong, rgba: JByteBuffer) {
+pub extern "system" fn Java_expo_modules_grabberxsmooth_SmoothNative_push(mut env: JNIEnv, _class: JClass, handle: jlong, index: jlong, yuv: JByteBuffer) {
     // SAFETY: `handle` came from `open` and Kotlin closes it only after the last call.
     let session = unsafe { &*(handle as *const Session) };
-    let (width, height) = (session.width, session.height);
     // SAFETY: the buffer is Kotlin's direct read-back buffer, alive for the call.
-    let Some(rgba) = (unsafe { bytes(&mut env, &rgba, width * height * 4) }) else {
+    let Some(yuv) = (unsafe { bytes(&mut env, &yuv, frame_bytes(session.width, session.height)) }) else {
         throw(&mut env, "the frame buffer is too small");
         return;
     };
     let lock = || session.frames.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Converted without the lock, which the library's threads need to read the frames already here.
+    // Copied without the lock, which the library's threads need to read the frames already here.
     let oldest = {
         let mut frames = lock();
         if frames.len() >= HELD { frames.pop_front() } else { None }
     };
     let mut frame = oldest.map_or_else(Vec::new, |(_, frame)| frame);
-    frame.resize(frame_bytes(width, height), 0);
-    rgba_to_yuv(rgba, &mut frame, width, height);
+    frame.clear();
+    frame.extend_from_slice(yuv);
     lock().push_back((index, frame));
     // Without this the library works ahead into frames not decoded yet, and keeps what it drew from stand-ins.
     let last = (((index - LOOKAHEAD + 1) as f64 / session.step).ceil() as i64 - 1).clamp(0, i64::from(i32::MAX));

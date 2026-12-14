@@ -17,6 +17,7 @@ export interface SmoothOptions {
 interface Native {
   screenFps(): number;
   attach(player: VideoPlayer, options: SmoothOptions): void;
+  setActive(player: VideoPlayer, active: boolean): void;
 }
 
 // Absent anywhere but in the Android build.
@@ -32,4 +33,9 @@ export function screenFps(): number {
 /** Turns smooth motion on for a player that hasn't been given a video yet. */
 export function attachSmooth(player: VideoPlayer, options: SmoothOptions): void {
   native?.attach(player, options);
+}
+
+/** Only the visible player should open an engine and compute frames; preloaded neighbours stay passthrough. */
+export function setSmoothActive(player: VideoPlayer, active: boolean): void {
+  native?.setActive(player, active);
 }

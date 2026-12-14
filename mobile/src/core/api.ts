@@ -7,6 +7,7 @@ import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@/lib/mobile-a
 import type { MobileDownloadsResponse, MobileRunSummary } from "@/lib/mobile-downloads";
 import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@/lib/offline";
+import type { SmoothLibrary } from "@/lib/smooth-cache";
 import type { AccountHint, JobSpec, Settings, SiteId } from "@/lib/spec";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
@@ -374,6 +375,40 @@ export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fe
   const parsed = accountStatesSchema.safeParse((await readRecords(session, "/m/api/account", fetchImpl)).body?.accounts);
   return parsed.success ? parsed.data : null;
 }
+
+const smoothLibrarySchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      account: z.string(),
+      path: z.string(),
+      version: z.string(),
+      madeWith: z.string(),
+      state: z.enum(["waiting", "processing", "failed", "saved"]),
+      progress: z.number(),
+      left: z.number().nullable(),
+      note: z.string().nullable(),
+      bytes: z.number().nullable(),
+      addedAt: z.number(),
+    }),
+  ),
+  usedBytes: z.number(),
+  limitBytes: z.number(),
+});
+
+/** The smoothed videos the PC keeps and makes. Null from a PC too old to show them to a phone. */
+export async function fetchSmoothLibrary(session: Session, fetchImpl: Fetch = fetch): Promise<SmoothLibrary | null> {
+  const { status, body } = await readRecords(session, "/m/api/smooth", fetchImpl);
+  if (status === 404) return null;
+  const parsed = smoothLibrarySchema.safeParse(body?.library);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
+export const smoothFileSource = (session: Session, id: string) => ({
+  uri: `${session.baseUrl}/m/api/smooth/file?key=${encodeURIComponent(id)}`,
+  headers: authHeaders(session),
+});
 
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 

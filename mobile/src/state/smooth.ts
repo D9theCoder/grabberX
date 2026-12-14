@@ -1,7 +1,7 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { engineOptions } from "@/lib/interpolation";
+import { engineOptions, phoneHalfSearch } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
@@ -70,7 +70,7 @@ function optionsOf(settings: InterpolationSettings, speed: number): SmoothOption
     superOpt: options.super,
     analyseOpt: options.analyse,
     smoothOpt: JSON.stringify(smooth),
-    halfSearch: options.halfSearch,
+    halfSearch: phoneHalfSearch(settings),
     maxShort: settings.size === "full" ? 0 : Number(settings.size),
     target,
     speed,

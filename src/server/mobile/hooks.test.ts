@@ -599,6 +599,39 @@ describe("phone actions on files, accounts and settings", () => {
   const act = (cookie: string, body: unknown) =>
     fetch(url("/m/api/act"), { method: "POST", headers: { ...JSON_HEADERS, cookie }, body: JSON.stringify(body) });
 
+  it("lists and plays the processed videos for a paired phone, and deletes them only with \"Can change settings\"", async () => {
+    const key = `${"a".repeat(40)}-60000`;
+    const dir = join(process.env.GATHER_HOME!, "smooth-cache");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${key}.mp4`), "0123456789");
+    const now = Date.now();
+    const meta = { account: "smooth_acct", path: "Video/1_1.mp4", version: "v", base: "a".repeat(40), fps: 60, madeWith: "open-svpflow Balanced, 60 fps", createdAt: now, watchedAt: now };
+    await writeFile(join(dir, `${key}.json`), JSON.stringify(meta));
+
+    expect((await fetch(url("/m/api/smooth"))).status).toBe(401);
+    expect((await fetch(url(`/m/api/smooth/file?key=${key}`))).status).toBe(401);
+    const cookie = await pairPhone();
+    const get = (path: string, headers: Record<string, string> = {}) => fetch(url(path), { headers: { cookie, ...headers } });
+    const listed = async () => ((await (await get("/m/api/smooth")).json()) as { library: { items: { id: string; bytes: number }[] } }).library.items;
+
+    expect(await listed()).toEqual([expect.objectContaining({ id: key, bytes: 10, state: "saved" })]);
+    const part = await get(`/m/api/smooth/file?key=${key}`, { range: "bytes=2-5" });
+    expect([part.status, part.headers.get("content-type"), await part.text()]).toEqual([206, "video/mp4", "2345"]);
+    expect((await get("/m/api/smooth/file?key=..%2Fsettings")).status).toBe(400);
+    expect((await get(`/m/api/smooth/file?key=${"b".repeat(40)}-60000`)).status).toBe(404);
+
+    expect((await act(cookie, { action: "smooth.delete", id: key })).status).toBe(403);
+    expect((await act(cookie, { action: "smooth.clear" })).status).toBe(403);
+    await setDevicePermission(listDevices()[0]!.id, "canChangeSettings", true);
+    expect((await act(cookie, { action: "smooth.delete", id: "../settings" })).status).toBe(400);
+    expect((await act(cookie, { action: "smooth.stop", id: key })).status).toBe(200);
+    expect(await listed()).toHaveLength(1);
+    expect((await act(cookie, { action: "smooth.delete", id: key })).status).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect(await readdir(dir)).toEqual([]);
+    expect(upstreamHits).toBe(0);
+  });
+
   it("shows and changes Google Drive sync only with \"Can change settings\", and never its credentials", async () => {
     const { saveDriveCredentials } = await import("@/server/drive/auth");
     const { stopDriveEngine } = await import("@/server/drive/engine");

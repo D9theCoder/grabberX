@@ -19,7 +19,7 @@ import { ALGORITHMS, methodOf, withMethod } from "@/lib/interpolation";
 import { containRect } from "@/lib/motion-core";
 import type { Rect } from "@/lib/motion-core";
 import type { OfflineIndexFile } from "@/lib/offline";
-import { canSmooth } from "../../modules/smooth-motion";
+import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
@@ -837,6 +837,7 @@ function ViewerVideo({
   const [player, setPlayer] = useState<VideoPlayer | null>(null);
   useLayoutEffect(() => {
     const taken = videoPlayers.take(source);
+    setSmoothActive(taken, true);
     // Loaded ahead of time and failed then: worth one more go now that someone wants it.
     if (taken.status === "error") void taken.replaceAsync(source).catch(() => {});
     taken.timeUpdateEventInterval = 0.25;
@@ -858,6 +859,7 @@ function ViewerVideo({
     return () => {
       watching.remove();
       onPlayer(null);
+      setSmoothActive(taken, false);
       videoPlayers.give(taken);
     };
   }, []);

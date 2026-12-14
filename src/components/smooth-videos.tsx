@@ -3,24 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { downloadSmoothed } from "@/components/gallery/file-actions";
+import { ChevronIcon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Group } from "@/components/ui/group";
 import { formatBytes } from "@/lib/format";
 import { mediaUrl } from "@/lib/media-url";
-import { formatLeft } from "@/lib/smooth-cache";
+import { smoothRemoveLabel, smoothStateText } from "@/lib/smooth-cache";
 import type { SmoothItem, SmoothLibrary } from "@/lib/smooth-cache";
-
-/** Saved videos shown before the rest are asked for. Ones being made are always shown. */
-const SAVED_SHOWN = 5;
-
-function stateText(item: SmoothItem): string {
-  if (item.state === "saved") return `Saved, ${formatBytes(item.bytes ?? 0)}`;
-  if (item.state === "failed") return item.note ?? "Couldn't process this video.";
-  if (item.state === "waiting") return "Waiting to be processed";
-  if (item.note) return item.note;
-  return [`Processing, ${Math.floor(item.progress * 100)}%`, formatLeft(item.left)].filter(Boolean).join(", ");
-}
 
 /** The video's poster. While it is processed, colour crosses it as far as the work has got. */
 function Poster({ item }: { item: SmoothItem }) {
@@ -46,26 +36,27 @@ function Poster({ item }: { item: SmoothItem }) {
 
 export function SmoothVideos({
   library,
+  limit,
   onStop,
   onDelete,
   onDeleteAll,
 }: {
   library: SmoothLibrary;
+  /** Settings lists this many under a heading, with a way to the page that lists them all. */
+  limit?: number;
   onStop: (item: SmoothItem) => void;
   onDelete: (item: SmoothItem) => void;
   onDeleteAll: () => Promise<void>;
 }) {
-  const [all, setAll] = useState(false);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const saved = library.items.filter((item) => item.state === "saved");
-  const hidden = new Set(all ? [] : saved.slice(SAVED_SHOWN).map((item) => item.id));
-  const shown = library.items.filter((item) => !hidden.has(item.id));
+  const shown = library.items.slice(0, limit);
 
   return (
     <>
       <Group
-        title="Processed videos"
+        title={limit === undefined ? undefined : "Processed videos"}
         foot={
           <div className="flex min-h-control-sm flex-wrap items-center justify-between gap-2">
             <span className="tabular-nums">
@@ -99,8 +90,8 @@ export function SmoothVideos({
                     {item.account}, {name}
                   </Link>
                   <p className="m-0 truncate text-small text-ink-2">{item.madeWith}</p>
-                  <p title={stateText(item)} className={`m-0 truncate text-small tabular-nums ${item.state === "failed" ? "text-danger" : "text-ink-2"}`}>
-                    {stateText(item)}
+                  <p title={smoothStateText(item)} className={`m-0 truncate text-small tabular-nums ${item.state === "failed" ? "text-danger" : "text-ink-2"}`}>
+                    {smoothStateText(item)}
                   </p>
                 </div>
                 {/* One width for every state, so a row keeps its shape when a video finishes. */}
@@ -113,22 +104,21 @@ export function SmoothVideos({
                   <Button
                     variant="danger"
                     size="sm"
-                    aria-label={`${working ? (item.state === "processing" ? "Stop processing" : "Remove") : "Delete"} ${name}`}
+                    aria-label={`${item.state === "processing" ? "Stop processing" : smoothRemoveLabel(item.state)} ${name}`}
                     onClick={() => (working ? onStop(item) : onDelete(item))}
                   >
-                    {item.state === "processing" ? "Stop" : working ? "Remove" : "Delete"}
+                    {smoothRemoveLabel(item.state)}
                   </Button>
                 </div>
               </div>
             );
           })
         )}
-        {saved.length > SAVED_SHOWN ? (
-          <div className="px-1 py-1">
-            <Button variant="plain" size="sm" aria-expanded={all} onClick={() => setAll((open) => !open)}>
-              {all ? "Show fewer" : `Show all ${saved.length} saved`}
-            </Button>
-          </div>
+        {shown.length < library.items.length ? (
+          <Link href="/settings/videos" className="flex min-h-11.5 items-center justify-between gap-3 px-3.5 py-2.5 text-accent hover:underline">
+            View all {library.items.length} videos
+            <ChevronIcon className="size-3.5 flex-none text-ink-3" />
+          </Link>
         ) : null}
       </Group>
       <Alert

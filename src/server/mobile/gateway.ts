@@ -30,6 +30,8 @@ export type RouteClass =
   | "offline-plan"
   | "offline-thumb"
   | "offline-file"
+  | "smooth"
+  | "smooth-file"
   | "ca"
   | "session"
   | "blocked";
@@ -48,6 +50,8 @@ const READ_ROUTES: Record<string, RouteClass> = {
   "/m/api/offline/plan": "offline-plan",
   "/m/api/offline/thumb": "offline-thumb",
   "/m/api/offline/file": "offline-file",
+  "/m/api/smooth": "smooth",
+  "/m/api/smooth/file": "smooth-file",
   "/api/media": "session",
 };
 
@@ -220,6 +224,10 @@ export interface GatewayHooks {
   onOfflinePlan?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineThumb?(req: IncomingMessage, res: ServerResponse): void;
   onOfflineFile?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/smooth`: the smoothed videos the PC keeps and the ones it is making. */
+  onSmooth?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/smooth/file?key=`: one saved smoothed video, in ranges. */
+  onSmoothFile?(req: IncomingMessage, res: ServerResponse): void;
   /** Handles `GET`/`HEAD /api/media` without going through the app. Absent, the request is passed on to it. */
   onMedia?(req: IncomingMessage, res: ServerResponse): void;
   /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
@@ -312,6 +320,8 @@ const SESSION_HOOKS = {
   "offline-index": "onOfflineIndex",
   "offline-plan": "onOfflinePlan",
   "offline-thumb": "onOfflineThumb",
+  smooth: "onSmooth",
+  "smooth-file": "onSmoothFile",
   "offline-file": "onOfflineFile",
 } as const;
 

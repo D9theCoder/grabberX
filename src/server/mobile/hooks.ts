@@ -1,5 +1,6 @@
 import "server-only";
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
@@ -23,6 +24,9 @@ import {
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
 import { clearDriveCache } from "@/server/drive/cache";
+import { clearCopies, copyPath, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
+import { cancelJob } from "@/server/smooth/jobs";
+import { smoothLibrary } from "@/server/smooth/overview";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
@@ -302,6 +306,15 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       return { status: 200, body: { ok: true } };
     case "drive.clearCache":
       await clearDriveCache();
+      return { status: 200, body: { ok: true } };
+    case "smooth.stop":
+      cancelJob(action.id);
+      return { status: 200, body: { ok: true } };
+    case "smooth.delete":
+      await removeCopy(action.id);
+      return { status: 200, body: { ok: true } };
+    case "smooth.clear":
+      await clearCopies();
       return { status: 200, body: { ok: true } };
   }
 }
@@ -770,6 +783,23 @@ async function onOfflineThumb(req: IncomingMessage, res: ServerResponse): Promis
   }
 }
 
+const onSmooth = read("The processed videos couldn't be read.", async () => ({ body: { ok: true, library: await smoothLibrary() } }));
+
+async function onSmoothFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
+  const key = new URL(req.url ?? "/", "http://gateway.invalid").searchParams.get("key") ?? "";
+  if (!isCopyKey(key)) return json(res, 400, { ok: false, error: "That video isn't listed." }, {}, headOnly);
+  const path = copyPath(key);
+  const info = await stat(path).catch(() => null);
+  if (!info?.isFile()) return json(res, 404, { ok: false, error: "That video is no longer saved." }, {}, headOnly);
+  // Watching it keeps it from being the next one cleared.
+  void touchCopy(key).catch(() => {});
+  serveFileRange(req, res, { path, size: info.size, contentType: "video/mp4" }, { "cache-control": "no-store" }, headOnly);
+}
+
 interface ServedFile {
   path: string;
   size: number;
@@ -980,5 +1010,7 @@ export function createMobileHooks(): GatewayHooks {
     onOfflinePlan: (req, res) => void onOfflinePlan(req, res),
     onOfflineThumb: (req, res) => void onOfflineThumb(req, res),
     onOfflineFile: (req, res) => void onOfflineFile(req, res),
+    onSmooth: (req, res) => void onSmooth(req, res),
+    onSmoothFile: (req, res) => void onSmoothFile(req, res),
   };
 }

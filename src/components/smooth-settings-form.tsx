@@ -12,6 +12,7 @@ import {
   stopSmoothJobAction,
 } from "@/app/settings/smooth-actions";
 import { SmoothVideos } from "@/components/smooth-videos";
+import { useSmoothLibrary } from "@/components/use-smooth-library";
 import { Alert } from "@/components/ui/alert";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
@@ -55,7 +56,7 @@ import type {
   RifeModel,
   SizeLimit,
 } from "@/lib/interpolation";
-import { smoothCacheSchema } from "@/lib/smooth-cache";
+import { SMOOTH_LISTED, smoothCacheSchema } from "@/lib/smooth-cache";
 import type { AiStatus, SmoothCacheSettings, SmoothLibrary } from "@/lib/smooth-cache";
 import type { ActionResult } from "@/lib/spec";
 
@@ -108,10 +109,6 @@ const DAYS_FIELD: OptionField = {
   max: 3650,
   step: 1,
 };
-
-/** While something is being processed or set up, and otherwise. */
-const BUSY_POLL_MS = 1500;
-const IDLE_POLL_MS = 3000;
 
 function choiceText(field: OptionField, value: OptionValue): string {
   if (typeof value === "boolean") return value ? "On" : "Off";
@@ -187,9 +184,6 @@ export function SmoothSettingsForm({
 }) {
   const [settings, setSettings] = useState(initial);
   const [cache, setCache] = useState(initialCache);
-  const [library, setLibrary] = useState(initialLibrary);
-  const [ai, setAi] = useState<AiStatus | null>(null);
-  const [refresh, setRefresh] = useState(0);
   const [removing, setRemoving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -198,6 +192,7 @@ export function SmoothSettingsForm({
   const [extraError, setExtraError] = useState<{ key: string; text: string } | null>(null);
   const [rate, setRate] = useState<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const { library, ai, reload } = useSmoothLibrary(initialLibrary, root);
   useEffect(() => {
     void screenRate().then(setRate);
     return watchScreenRate(setRate);
@@ -213,36 +208,10 @@ export function SmoothSettingsForm({
     return () => clearTimeout(timer);
   }, [saved]);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      let busy = false;
-      // Every tab's panel stays mounted; a hidden one has nothing to keep up to date.
-      if (document.visibilityState === "visible" && root.current?.offsetParent) {
-        const next = (await fetch("/api/smooth/library", { cache: "no-store" })
-          .then((response) => (response.ok ? response.json() : null))
-          .catch(() => null)) as { library: SmoothLibrary; engine: AiStatus } | null;
-        if (stopped) return;
-        if (next) {
-          setLibrary(next.library);
-          setAi(next.engine);
-          busy = next.engine.state === "installing" || next.library.items.some((item) => item.state === "processing" || item.state === "waiting");
-        }
-      }
-      timer = setTimeout(() => void poll(), busy ? BUSY_POLL_MS : IDLE_POLL_MS);
-    };
-    void poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [refresh]);
-
   async function act(run: () => Promise<ActionResult<unknown>>) {
     const result = await run();
     setFailed(result.ok ? null : result.error);
-    setRefresh((count) => count + 1);
+    reload();
   }
 
   function save(key: string, next: InterpolationSettings) {
@@ -274,7 +243,7 @@ export function SmoothSettingsForm({
       if (result.ok) {
         setFailed(null);
         setSaved(key);
-        setRefresh((count) => count + 1);
+        reload();
       } else {
         setFailed(result.error);
         if (latestCache.current === next) {
@@ -501,6 +470,7 @@ export function SmoothSettingsForm({
 
       <SmoothVideos
         library={library}
+        limit={SMOOTH_LISTED}
         onStop={(item) => void act(() => stopSmoothJobAction(item.id))}
         onDelete={(item) => void act(() => deleteSmoothCopyAction(item.id))}
         onDeleteAll={() => act(clearSmoothCopiesAction)}

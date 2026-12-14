@@ -16,7 +16,7 @@ internal object SmoothNative {
   external fun describe(handle: Long): LongArray
 
   @JvmStatic
-  external fun push(handle: Long, index: Long, rgba: ByteBuffer)
+  external fun push(handle: Long, index: Long, yuv: ByteBuffer)
 
   @JvmStatic
   external fun render(handle: Long, n: Int, into: ByteBuffer)

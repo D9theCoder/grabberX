@@ -56,6 +56,19 @@ describe("classifyRoute", () => {
     }
   });
 
+  it("routes the processed videos, read only", () => {
+    expect(classifyRoute("GET", "/m/api/smooth")).toBe("smooth");
+    expect(classifyRoute("GET", "/m/api/smooth/file?key=abc")).toBe("smooth-file");
+    expect(classifyRoute("HEAD", "/m/api/smooth/file")).toBe("smooth-file");
+    for (const path of ["/m/api/smooth", "/m/api/smooth/file"]) {
+      expect(classifyRoute("POST", path), path).toBe("blocked");
+      expect(classifyRoute("DELETE", path), path).toBe("blocked");
+    }
+    // The desktop's own routes stay out of a phone's reach.
+    expect(classifyRoute("GET", "/api/smooth/library")).toBe("blocked");
+    expect(classifyRoute("GET", "/api/smooth/file?key=abc")).toBe("blocked");
+  });
+
   it("routes mobile download status and write endpoints separately from proxied pages", () => {
     expect(classifyRoute("GET", "/m/api/downloads")).toBe("downloads-status");
     expect(classifyRoute("HEAD", "/m/api/downloads")).toBe("downloads-status");

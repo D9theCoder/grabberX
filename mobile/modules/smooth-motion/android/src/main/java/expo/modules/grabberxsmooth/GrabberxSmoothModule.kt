@@ -13,6 +13,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.video.player.VideoPlayer
+import java.util.WeakHashMap
+
+internal class SmoothGate {
+  @Volatile var active = false
+}
 
 class SmoothOptions : Record {
   @Field var superOpt: String = "{}"
@@ -28,6 +33,8 @@ class SmoothOptions : Record {
 }
 
 class GrabberxSmoothModule : Module() {
+  private val gates = WeakHashMap<VideoPlayer, SmoothGate>()
+
   private val context: Context
     get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
 
@@ -39,6 +46,10 @@ class GrabberxSmoothModule : Module() {
     Function("attach") { player: VideoPlayer, options: SmoothOptions ->
       attach(player, options)
     }
+
+    Function("setActive") { player: VideoPlayer, active: Boolean ->
+      setActive(player, active)
+    }
   }
 
   private fun screenFps(): Float {
@@ -46,11 +57,19 @@ class GrabberxSmoothModule : Module() {
     return manager.getDisplay(Display.DEFAULT_DISPLAY)?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
   }
 
+  private fun gateFor(player: VideoPlayer): SmoothGate = synchronized(gates) {
+    gates.getOrPut(player) { SmoothGate() }
+  }
+
   /** Effects only reach a player that hasn't shown video yet, so this is called as it is made. */
   @OptIn(UnstableApi::class)
   private fun attach(player: VideoPlayer, options: SmoothOptions) {
-    val effect = SmoothEffect(options, screenFps())
+    val effect = SmoothEffect(options, screenFps(), gateFor(player))
     // After the player's own first `prepare`, which was posted to the same thread when it was made.
     Handler(Looper.getMainLooper()).post { player.player.setVideoEffects(listOf(effect)) }
+  }
+
+  private fun setActive(player: VideoPlayer, active: Boolean) {
+    gateFor(player).active = active
   }
 }
