@@ -1,75 +1,55 @@
 import "server-only";
 import { readdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  AccountHint,
-  AccountStats,
-  DetectedLayout,
-  Layout,
-  LibraryEntry,
-  SiteId,
-} from "@grabberx/shared/lib/spec";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import type { AccountHint, AccountStats, DetectedLayout, Layout, LibraryEntry, SiteId } from "@grabberx/shared/lib/spec";
 import { resolveLayout } from "@/lib/update-spec";
-import { renameAccountState } from "@/server/gallery-state";
 import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
 import { getDriveEngine } from "@/server/drive/engine";
 import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settings";
+import { retryTransient } from "@/server/fs-retry";
 import { isSettled } from "@/server/fs-stamp";
-import { invalidateMediaPathCache } from "@/server/media";
+import { renameAccountState } from "@/server/gallery-state";
+import { invalidateMediaPathCache, statAll } from "@/server/media";
 import { invalidateMediaIndex } from "@/server/media-index";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
-import { mapLimit } from "@/server/pool";
+import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
+import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns, renameFolderInRuns, saveSettings } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
 
 const STATS_CACHE_MAX = 64;
-const STAT_BATCH = 64;
+const LAYOUTS_CACHE_MAX = 512;
 /** While a run writes into an account its folders change every second; recount at most this often. */
 const ACTIVE_RECOUNT_MS = 15_000;
 const YEAR_FOLDER = /^\d{4}$/;
 const MONTH_FOLDER = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-const FOLDER_NAME_MESSAGE =
-  "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
+const FOLDER_NAME_MESSAGE = "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
 
-interface StatsCacheEntry {
-  signature: string;
-  stats: AccountStats;
-  at: number;
-}
+const statsCache = new Map<string, { signature: string; stats: AccountStats; at: number }>();
 
-const statsCache = new Map<string, StatsCacheEntry>();
-
-async function isDirectory(path: string): Promise<boolean> {
-  const info = await stat(path).catch(() => null);
-  return info?.isDirectory() ?? false;
-}
-
-async function mtimeMsOrZero(path: string): Promise<number> {
-  const info = await stat(path).catch(() => null);
-  return info?.mtimeMs ?? 0;
-}
+const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
+const mtimeMsOrZero = async (path: string) => (await stat(path).catch(() => null))?.mtimeMs ?? 0;
+const entriesOf = (dir: string) => readdir(dir, { withFileTypes: true }).catch(() => []);
+const archiveOf = async (dir: string) => {
+  const info = await stat(join(dir, "archive.sqlite3")).catch(() => null);
+  return info?.isFile() ? info : null;
+};
 
 /** Only media files make a folder flat: a stray sidecar or `desktop.ini` says nothing about where files go. */
 async function detectLayout(dir: string): Promise<DetectedLayout> {
   if (await isDirectory(join(dir, "Image"))) {
-    const entries = await readdir(join(dir, "Image"), { withFileTypes: true }).catch(() => []);
-    const hasYear = entries.some((entry) => entry.isDirectory() && YEAR_FOLDER.test(entry.name));
-    return hasYear ? "byTypeYear" : "byType";
+    const entries = await entriesOf(join(dir, "Image"));
+    return entries.some((entry) => entry.isDirectory() && YEAR_FOLDER.test(entry.name)) ? "byTypeYear" : "byType";
   }
   if (await isDirectory(join(dir, "Video"))) return "byType";
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await entriesOf(dir);
   if (entries.some((entry) => entry.isDirectory() && MONTH_FOLDER.test(entry.name))) return "byMonth";
-  const loose = entries.some(
-    (entry) => entry.isFile() && (IMAGE_EXTENSION.test(entry.name) || VIDEO_EXTENSION.test(entry.name)),
-  );
-  return loose ? "flat" : "unknown";
+  return entries.some((entry) => entry.isFile() && mediaKindOf(entry.name)) ? "flat" : "unknown";
 }
-
-const IMAGE_EXTENSION = /\.(jpe?g|png|webp|gif)$/i;
-const VIDEO_EXTENSION = /\.(mp4|webm|mov|m4v)$/i;
 
 export async function resolveFolderLayout(folder: string): Promise<Layout> {
   const settings = await getSettings();
@@ -84,67 +64,43 @@ export async function resolveFolderLayout(folder: string): Promise<Layout> {
  * and `.part` leftovers out, so a by-type account and a flat account with the same media report the same
  * numbers.
  */
-async function walkByExtension(dir: string): Promise<AccountStats> {
-  const totals: AccountStats = { images: 0, videos: 0, bytes: 0 };
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+async function walkByExtension(dir: string, totals: AccountStats = { images: 0, videos: 0, bytes: 0 }): Promise<AccountStats> {
   const media: { path: string; image: boolean }[] = [];
-  for (const entry of entries) {
+  for (const entry of await entriesOf(dir)) {
     if (entry.name.startsWith(".")) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const nested = await walkByExtension(full);
-      totals.images += nested.images;
-      totals.videos += nested.videos;
-      totals.bytes += nested.bytes;
-      continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) await walkByExtension(path, totals);
+    else if (entry.isFile()) {
+      const kind = mediaKindOf(entry.name);
+      if (kind) media.push({ path, image: kind === "image" });
     }
-    const isImage = IMAGE_EXTENSION.test(entry.name);
-    if (entry.isFile() && (isImage || VIDEO_EXTENSION.test(entry.name))) media.push({ path: full, image: isImage });
   }
-  // Stats in batches: one at a time took seconds on a big account, while the run itself kept the disk busy.
-  for (let index = 0; index < media.length; index += STAT_BATCH) {
-    const batch = media.slice(index, index + STAT_BATCH);
-    const infos = await Promise.all(batch.map((item) => stat(item.path).catch(() => null)));
-    batch.forEach((item, position) => {
-      const info = infos[position];
-      if (!info) return;
-      if (item.image) totals.images += 1;
-      else totals.videos += 1;
-      totals.bytes += info.size;
-    });
-  }
+  const infos = await statAll(media.map((item) => item.path));
+  media.forEach(({ image }, index) => {
+    const info = infos[index];
+    if (!info) return;
+    if (image) totals.images += 1;
+    else totals.videos += 1;
+    totals.bytes += info.size;
+  });
   return totals;
 }
 
 /** A new file only bumps the mtime of the folder that holds it, so year subfolders must be part of the key. */
 async function subfolderMtimes(dir: string): Promise<number[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  return Promise.all(
-    entries.filter((entry) => entry.isDirectory()).map((entry) => mtimeMsOrZero(join(dir, entry.name))),
-  );
+  const entries = await entriesOf(dir);
+  return Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => mtimeMsOrZero(join(dir, entry.name))));
 }
 
 async function accountStats(folder: string, dir: string): Promise<AccountStats> {
-  const signature = (
-    await Promise.all([
-      mtimeMsOrZero(dir),
-      subfolderMtimes(dir),
-      subfolderMtimes(join(dir, "Image")),
-      subfolderMtimes(join(dir, "Video")),
-    ])
-  )
-    .flat()
-    .join(":");
+  const parts = await Promise.all([mtimeMsOrZero(dir), subfolderMtimes(dir), subfolderMtimes(join(dir, "Image")), subfolderMtimes(join(dir, "Video"))]);
+  const signature = parts.flat().join(":");
   const cached = statsCache.get(folder);
   if (cached && cached.signature === signature) return cached.stats;
   if (cached && Date.now() - cached.at < ACTIVE_RECOUNT_MS && runQueue.findActive(folder)) return cached.stats;
 
   const stats = await walkByExtension(dir);
-  if (statsCache.size >= STATS_CACHE_MAX) {
-    const oldest = statsCache.keys().next().value;
-    if (oldest !== undefined) statsCache.delete(oldest);
-  }
-  statsCache.set(folder, { signature, stats, at: Date.now() });
+  remember(statsCache, folder, { signature, stats, at: Date.now() }, STATS_CACHE_MAX);
   return stats;
 }
 
@@ -152,30 +108,20 @@ interface AccountListCache {
   root: { path: string; mtimeMs: number; names: string[] } | null;
   /** Keyed by account folder path. Working out a layout lists `Image/`, which can hold thousands of files. */
   layouts: Map<string, { mtimeMs: number; imageMtimeMs: number; layout: DetectedLayout }>;
-  subscribed: boolean;
-}
-
-const ACCOUNT_LIST = Symbol.for("gather.library.accounts");
-const LAYOUTS_CACHE_MAX = 512;
-
-function forgetAccountList(): void {
-  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
-  const cache = holder[ACCOUNT_LIST];
-  if (cache) {
-    cache.root = null;
-    cache.layouts.clear();
-  }
-  invalidateMediaPathCache();
 }
 
 function accountList(): AccountListCache {
-  const holder = globalThis as unknown as Record<symbol, AccountListCache | undefined>;
-  const cache = (holder[ACCOUNT_LIST] ??= { root: null, layouts: new Map(), subscribed: false });
-  if (!cache.subscribed) {
-    cache.subscribed = true;
+  return globalSingleton("library.accounts", (): AccountListCache => {
     folderChanges.on("changed", forgetAccountList);
-  }
-  return cache;
+    return { root: null, layouts: new Map() };
+  });
+}
+
+function forgetAccountList(): void {
+  const cache = accountList();
+  cache.root = null;
+  cache.layouts.clear();
+  invalidateMediaPathCache();
 }
 
 /** The folders in the media root, listed again only when something is added to it or removed. */
@@ -184,8 +130,7 @@ async function accountFolderNames(mediaRoot: string): Promise<string[]> {
   const mtimeMs = await mtimeMsOrZero(mediaRoot);
   if (cache.root?.path === mediaRoot && cache.root.mtimeMs === mtimeMs) return cache.root.names;
   const readAt = Date.now();
-  const entries = await readdir(mediaRoot, { withFileTypes: true }).catch(() => []);
-  const names = entries.filter((entry) => entry.isDirectory() && !isReserved(entry.name)).map((entry) => entry.name);
+  const names = (await entriesOf(mediaRoot)).filter((entry) => entry.isDirectory() && !isReserved(entry.name)).map((entry) => entry.name);
   cache.root = mtimeMs > 0 && isSettled(mtimeMs, readAt) ? { path: mediaRoot, mtimeMs, names } : null;
   return names;
 }
@@ -197,13 +142,8 @@ async function layoutOf(dir: string): Promise<DetectedLayout> {
   if (hit && hit.mtimeMs === mtimeMs && hit.imageMtimeMs === imageMtimeMs) return hit.layout;
   const readAt = Date.now();
   const layout = await detectLayout(dir);
-  if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) {
-    if (layouts.size >= LAYOUTS_CACHE_MAX) {
-      const oldest = layouts.keys().next().value;
-      if (oldest !== undefined) layouts.delete(oldest);
-    }
-    layouts.set(dir, { mtimeMs, imageMtimeMs, layout });
-  } else layouts.delete(dir);
+  if (isSettled(Math.max(mtimeMs, imageMtimeMs), readAt)) remember(layouts, dir, { mtimeMs, imageMtimeMs, layout }, LAYOUTS_CACHE_MAX);
+  else layouts.delete(dir);
   return layout;
 }
 
@@ -212,17 +152,14 @@ export async function listAccounts(): Promise<LibraryEntry[]> {
   const names = await accountFolderNames(settings.mediaRoot);
   const found = await mapLimit(names, 16, async (name): Promise<LibraryEntry | null> => {
     const dir = join(settings.mediaRoot, name);
-    const archive = await stat(join(dir, "archive.sqlite3")).catch(() => null);
-    if (!archive?.isFile()) return null;
-    return { folder: name, lastRunAt: archive.mtime.toISOString(), layout: await layoutOf(dir) };
+    const archive = await archiveOf(dir);
+    return archive ? { folder: name, lastRunAt: archive.mtime.toISOString(), layout: await layoutOf(dir) } : null;
   });
   const accounts = found.filter((account): account is LibraryEntry => account !== null);
   if (await isDriveEnabled()) {
     const existing = new Set(accounts.map((account) => account.folder.toLowerCase()));
-    const remoteAccounts = await listDriveAccounts();
-    for (const remote of remoteAccounts) {
-      if (isReserved(remote.account) || !isValidFolderName(remote.account)) continue;
-      if (existing.has(remote.account.toLowerCase())) continue;
+    for (const remote of await listDriveAccounts()) {
+      if (isReserved(remote.account) || !isValidFolderName(remote.account) || existing.has(remote.account.toLowerCase())) continue;
       accounts.push({
         folder: remote.account,
         ...(remote.lastSyncedAt > 0 ? { lastRunAt: new Date(remote.lastSyncedAt).toISOString() } : {}),
@@ -231,14 +168,11 @@ export async function listAccounts(): Promise<LibraryEntry[]> {
       });
     }
   }
-  accounts.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
-  return accounts;
+  return accounts.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
 }
 
 export async function getAccountStats(folder: string): Promise<AccountStats> {
-  const settings = await getSettings();
-  const dir = resolveAccountDir(settings.mediaRoot, folder);
-  return accountStats(folder, dir);
+  return accountStats(folder, resolveAccountDir((await getSettings()).mediaRoot, folder));
 }
 
 export function forgetAccountStats(): void {
@@ -252,23 +186,26 @@ export function invalidateAccountStats(folder: string): void {
   forgetAccountList();
 }
 
-/** Windows refuses a rename while something holds the folder open (Explorer, an indexer); usually transient. */
-const RENAME_BACKOFF_MS = [0, 150, 450];
-
-async function renameWithRetry(from: string, to: string): Promise<void> {
-  let lastError: unknown = new Error("rename never ran");
-  for (const delay of RENAME_BACKOFF_MS) {
-    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-    try {
-      await rename(from, to);
-      return;
-    } catch (error) {
-      lastError = error;
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code !== "EPERM" && code !== "EBUSY") throw error;
-    }
+/** Keeps what belongs to a moved folder attached to it. Each part is best effort: the move itself has happened. */
+async function moveAccountRecords(source: string, target: string, pausedAccounts: string[]): Promise<void> {
+  const warn = (what: string) => (error: unknown) => {
+    console.warn(`grabberX: could not ${what} after moving a folder.`, error);
+    return false;
+  };
+  // Pause state and run history stay with the folder, so automatic updates stay paused and non-X or renamed
+  // accounts keep their site, handle, and Up-to-date status.
+  const key = source.toLowerCase();
+  if (pausedAccounts.some((name) => name.toLowerCase() === key)) {
+    const updated = pausedAccounts.map((name) => (name.toLowerCase() === key ? target : name));
+    await saveSettings({ pausedAccounts: updated }).catch(warn("update paused accounts"));
   }
-  throw lastError;
+  await renameFolderInRuns(source, target).catch(warn("update run history"));
+  await renameAccountState(source, target).catch(warn("move favorites"));
+  if (await isDriveEnabled()) {
+    const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
+    await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));
+    getDriveEngine().renameAccountStatus(source, target);
+  }
 }
 
 /**
@@ -279,16 +216,10 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 export async function moveAccountFolder(from: string, to: string): Promise<void> {
   const source = from.trim();
   const target = to.trim();
-  if (source === target) {
-    throw new Error(`"${target}" is already this folder's name. Type a different name.`);
-  }
-  if (!isValidFolderName(source) || isReserved(source)) {
-    throw new Error(`"${source}" isn't a folder in the library.`);
-  }
+  if (source === target) throw new Error(`"${target}" is already this folder's name. Type a different name.`);
+  if (!isValidFolderName(source) || isReserved(source)) throw new Error(`"${source}" isn't a folder in the library.`);
   if (!isValidFolderName(target)) throw new Error(FOLDER_NAME_MESSAGE);
-  if (isReserved(target)) {
-    throw new Error(`"${target}" is used by the app itself. Choose a different folder name.`);
-  }
+  if (isReserved(target)) throw new Error(`"${target}" is used by the app itself. Choose a different folder name.`);
 
   const settings = await getSettings();
   const sourceDir = resolveAccountDir(settings.mediaRoot, source);
@@ -298,26 +229,18 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
   // of the move. A run caught between its enqueue claim and its queue registration could still slip
   // past this check; that window is a single request, not worth a cross-module lock yet.
   for (const folder of [source, target]) {
-    if (runQueue.findActive(folder)) {
-      throw new Error(
-        `An update for ${folder} is queued or running. Wait for it to finish, then move again.`,
-      );
-    }
+    if (runQueue.findActive(folder)) throw new Error(`An update for ${folder} is queued or running. Wait for it to finish, then move again.`);
   }
-
-  if (!(await isDirectory(sourceDir))) {
-    throw new Error(`"${source}" isn't a folder in the library anymore. Refresh and try again.`);
-  }
-
+  if (!(await isDirectory(sourceDir))) throw new Error(`"${source}" isn't a folder in the library anymore. Refresh and try again.`);
   // A case-only rename would trip the existence check on Windows, where asking for the target
   // finds the source. The file system treats it as a rename regardless.
-  const caseOnly = source.toLowerCase() === target.toLowerCase();
-  if (!caseOnly && (await isDirectory(targetDir))) {
+  if (source.toLowerCase() !== target.toLowerCase() && (await isDirectory(targetDir))) {
     throw new Error(`"${target}" already exists. Choose a different folder name.`);
   }
 
   try {
-    await renameWithRetry(sourceDir, targetDir);
+    // Windows refuses a rename while something holds the folder open (Explorer, an indexer); usually transient.
+    await retryTransient(() => rename(sourceDir, targetDir), { attempts: 3, delayMs: 200 });
   } catch (error) {
     console.error(`grabberX: could not move ${source} to ${target}.`, error);
     throw new Error(`"${source}" couldn't be moved. Close anything using the folder and try again.`);
@@ -329,61 +252,18 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
     invalidateMediaIndex(sourceDir);
     invalidateMediaIndex(targetDir);
   }
-
-  // Keep pause state and run history attached to the moved folder so automatic updates stay paused
-  // and non-X / renamed accounts keep their site, handle, and Up-to-date status.
-  const sourceKey = source.toLowerCase();
-  if (settings.pausedAccounts.some((name) => name.toLowerCase() === sourceKey)) {
-    const updatedPaused = settings.pausedAccounts.map((name) =>
-      name.toLowerCase() === sourceKey ? target : name,
-    );
-    await saveSettings({ pausedAccounts: updatedPaused }).catch((error: unknown) => {
-      console.warn("grabberX: could not update paused accounts after moving a folder.", error);
-    });
-  }
-  await renameFolderInRuns(source, target).catch((error: unknown) => {
-    console.warn("grabberX: could not update run history after moving a folder.", error);
-  });
-  await renameAccountState(source, target).catch((error: unknown) => {
-    console.warn("grabberX: could not move favorites after moving a folder.", error);
-  });
-  if (await isDriveEnabled()) {
-    const wasSelected = await renameDriveAccountSetting(source, target).catch((error: unknown) => {
-      console.warn("grabberX: could not update Google Drive settings after moving a folder.", error);
-      return false;
-    });
-    await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch((error: unknown) => {
-      console.warn("grabberX: could not update Google Drive catalog after moving a folder.", error);
-    });
-    getDriveEngine().renameAccountStatus(source, target);
-  }
+  await moveAccountRecords(source, target, settings.pausedAccounts);
 }
 
-interface FolderState {
-  exists: boolean;
-  lastRunAt?: string;
-}
-
-async function inspectFolder(dir: string): Promise<FolderState> {
+async function inspectFolder(dir: string): Promise<{ exists: boolean; lastRunAt?: string }> {
   if (!(await isDirectory(dir))) return { exists: false };
-  const archive = await stat(join(dir, "archive.sqlite3")).catch(() => null);
-  if (archive?.isFile()) {
-    return { exists: true, lastRunAt: archive.mtime.toISOString() };
-  }
-  if (await isDirectory(join(dir, "Image"))) return { exists: true };
-  if (await isDirectory(join(dir, "Video"))) return { exists: true };
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const hasFiles = entries.some(
-    (entry) => entry.isFile() && !entry.name.startsWith("archive.sqlite3"),
-  );
-  return { exists: hasFiles };
+  const archive = await archiveOf(dir);
+  if (archive) return { exists: true, lastRunAt: archive.mtime.toISOString() };
+  if ((await isDirectory(join(dir, "Image"))) || (await isDirectory(join(dir, "Video")))) return { exists: true };
+  return { exists: (await entriesOf(dir)).some((entry) => entry.isFile() && !entry.name.startsWith("archive.sqlite3")) };
 }
 
-export async function getAccountHint(input: {
-  site: SiteId;
-  account: string;
-  folder?: string;
-}): Promise<AccountHint> {
+export async function getAccountHint(input: { site: SiteId; account: string; folder?: string }): Promise<AccountHint> {
   const account = input.account.trim();
   if (account === "") return { kind: "empty" };
 
@@ -391,17 +271,13 @@ export async function getAccountHint(input: {
   if (!validated.ok) return { kind: "invalid", message: validated.message };
 
   const override = input.folder?.trim();
-  if (override && !isValidFolderName(override)) {
-    return { kind: "invalid", message: FOLDER_NAME_MESSAGE };
-  }
+  if (override && !isValidFolderName(override)) return { kind: "invalid", message: FOLDER_NAME_MESSAGE };
   const folder = override || folderNameFor({ site: input.site, account: validated.account });
-
   if (isReserved(folder)) return { kind: "reserved", folder };
 
-  const settings = await getSettings();
   let dir: string;
   try {
-    dir = resolveAccountDir(settings.mediaRoot, folder);
+    dir = resolveAccountDir((await getSettings()).mediaRoot, folder);
   } catch {
     return { kind: "new", folder, resolvedLayout: { kind: "byType" } };
   }

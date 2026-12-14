@@ -4,8 +4,8 @@ import type { ChildProcess } from "node:child_process";
 import { readdir, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
-import { parseLine } from "@/lib/parse-line";
 import type { RunEvent } from "@grabberx/shared/lib/spec";
+import { parseLine } from "@/lib/parse-line";
 
 export interface StartProcessOptions {
   exe: string;
@@ -30,28 +30,72 @@ export interface ProcessHandle {
 
 export type StartProcess = (options: StartProcessOptions) => ProcessHandle;
 
-function delay(ms: number): Promise<void> {
+export function killTreeWindows(pid: number): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
+    // taskkill /T also kills the second process a PyInstaller one-file exe (or a Chocolatey shim) starts;
+    // child.kill() would only kill the bootloader and leave the real program holding the archive lock.
+    const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => resolve());
+    killer.on("close", () => resolve());
   });
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid !== undefined) void killTreeWindows(child.pid);
+  else child.kill("SIGKILL");
 }
 
-export function killTreeWindows(pid: number): Promise<void> {
+export interface CollectResult {
+  code: number | null;
+  timedOut: boolean;
+  spawnError?: string;
+}
+
+/**
+ * Runs a short-lived program once, handing its output to the callbacks; `onOut` returns false to give up on it. After
+ * `timeoutMs` its whole process tree is killed, and the answer does not wait for it.
+ */
+export function collect(
+  exe: string,
+  args: string[],
+  { timeoutMs, input, onOut, onErr }: { timeoutMs: number; input?: string; onOut?: (chunk: Buffer) => boolean | void; onErr?: (chunk: Buffer) => void },
+): Promise<CollectResult> {
   return new Promise((resolve) => {
-    // taskkill /T also kills the second process a PyInstaller one-file exe starts; child.kill()
-    // would only kill the bootloader and leave the downloader holding the archive lock.
-    const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
-      shell: false,
-      windowsHide: true,
-      stdio: "ignore",
+    let child: ChildProcess;
+    try {
+      // The program is a user setting or a found binary, not a project file, so it must not be traced into the build.
+      child = spawn(/*turbopackIgnore: true*/ exe, args, { shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (error) {
+      resolve({ code: null, timedOut: false, spawnError: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+    const finish = (code: number | null, spawnError?: string) => {
+      clearTimeout(timer);
+      resolve({ code, timedOut, ...(spawnError ? { spawnError } : {}) });
+    };
+    let abandoned = false;
+    const abandon = () => {
+      // Output can keep arriving while the kill is under way.
+      if (abandoned) return;
+      abandoned = true;
+      killTree(child);
+      finish(null);
+    };
+    timer = setTimeout(() => {
+      timedOut = true;
+      abandon();
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (onOut?.(chunk) === false) abandon();
     });
-    killer.on("error", () => resolve());
-    killer.on("close", () => resolve());
+    child.stderr?.on("data", (chunk: Buffer) => onErr?.(chunk));
+    child.on("error", (error: NodeJS.ErrnoException) => finish(null, error.code ?? error.message));
+    child.on("close", (code) => finish(code));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
 }
 
@@ -74,37 +118,25 @@ export const startProcess: StartProcess = (options) => {
       shell: false,
       windowsHide: true,
       detached: process.platform !== "win32",
-      env: {
-        ...process.env,
-        PYTHONIOENCODING: "utf-8",
-        PYTHONUNBUFFERED: "1",
-        ...options.env,
-      },
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUNBUFFERED: "1", ...options.env },
     });
   } catch (error) {
-    finish({ exitCode: null, spawnError: messageOf(error) });
+    finish({ exitCode: null, spawnError: error instanceof Error ? error.message : String(error) });
     return { pid: undefined, done, stop: async () => {} };
   }
 
-  child.on("error", (error: NodeJS.ErrnoException) => {
-    finish({ exitCode: null, spawnError: error.code ?? error.message });
-  });
-  child.on("close", (code) => {
-    finish({ exitCode: code });
-  });
+  child.on("error", (error: NodeJS.ErrnoException) => finish({ exitCode: null, spawnError: error.code ?? error.message }));
+  child.on("close", (code) => finish({ exitCode: code }));
 
-  const wire = (stream: "stdout" | "stderr"): void => {
-    const source = stream === "stdout" ? child.stdout : child.stderr;
-    if (!source) return;
-    const lines = createInterface({ input: source, crlfDelay: Infinity });
-    lines.on("line", (line) => {
+  for (const stream of ["stdout", "stderr"] as const) {
+    const source = child[stream];
+    if (!source) continue;
+    createInterface({ input: source, crlfDelay: Infinity }).on("line", (line) => {
       options.onRaw(stream, line);
       const event = parseLine(stream, line);
       if (event) options.onEvent(event);
     });
-  };
-  wire("stdout");
-  wire("stderr");
+  }
 
   const stop = async (): Promise<void> => {
     const pid = child.pid;
@@ -116,15 +148,11 @@ export const startProcess: StartProcess = (options) => {
         try {
           process.kill(-pid, "SIGKILL");
         } catch {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            /* already gone */
-          }
+          child.kill("SIGKILL");
         }
       }
     }
-    await Promise.race([done, delay(5000)]);
+    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 5000).unref?.())]);
     // If the kill never reports back, resolve anyway so the queue cannot hang on a lost process.
     finish({ exitCode: null });
   };
@@ -137,25 +165,13 @@ export const PART_FILE = /\.part(-.*)?$/i;
 /** Deletes gallery-dl's leftover `*.part` / `*.part-*` files recursively. Returns the count. */
 export async function sweepPartFiles(dir: string): Promise<number> {
   if (!isAbsolute(dir)) return 0;
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
   let removed = 0;
-  for (const entry of entries) {
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      removed += await sweepPartFiles(full);
-      continue;
-    }
-    if (!entry.isFile() || !PART_FILE.test(entry.name)) continue;
-    try {
-      await unlink(full);
-      removed += 1;
-    } catch {
-      /* already gone */
+    if (entry.isDirectory()) removed += await sweepPartFiles(full);
+    else if (entry.isFile() && PART_FILE.test(entry.name)) {
+      // A failure means it is already gone.
+      removed += await unlink(full).then(() => 1, () => 0);
     }
   }
   return removed;

@@ -13,3 +13,21 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, task: (
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
+
+/** Runs tasks one after another, so two read-change-write passes never overwrite each other. A failure doesn't stop the line. */
+export function serial(): <T>(task: () => Promise<T> | T) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(task: () => Promise<T> | T) => {
+    const next = tail.then(task);
+    tail = next.catch(() => {});
+    return next;
+  };
+}
+
+/** Sets a key in a map used as a cache, moving it to the newest place and dropping the oldest over `max`. */
+export function remember<K, V>(cache: Map<K, V>, key: K, value: V, max: number): V {
+  cache.delete(key);
+  if (cache.size >= max) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+  return value;
+}

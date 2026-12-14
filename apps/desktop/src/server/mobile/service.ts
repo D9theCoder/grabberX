@@ -1,18 +1,19 @@
 import "server-only";
-import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import { appPort, mobilePort } from "@/server/env";
+import { listDevices, revokeAllDevices } from "@/server/mobile/devices";
+import type { DeviceInfo } from "@/server/mobile/devices";
 import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createMobileHooks, serveMobileMedia } from "@/server/mobile/hooks";
 import { isPrivatePeer, lanAddresses } from "@/server/mobile/network";
 import type { LanAddress } from "@/server/mobile/network";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
-import { listDevices, revokeAllDevices } from "@/server/mobile/devices";
-import type { DeviceInfo } from "@/server/mobile/devices";
 import { ensureMobileTls, generateLeafCert } from "@/server/mobile/tls";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { serial } from "@/server/pool";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, readJson, writeAtomic } from "@/server/store";
 
 export const AUTO_OFF_CHOICES = [0, 1, 8] as const;
 export type AutoOffHours = (typeof AUTO_OFF_CHOICES)[number];
@@ -22,22 +23,18 @@ interface SavedMobile {
   autoOffAt: number | null;
 }
 
-interface TlsState {
-  ca: { keyPem: string; certPem: string } | null;
-  certHosts: Set<string>;
-}
-
 interface Running {
   handle: GatewayHandle;
   timer: NodeJS.Timeout | null;
   autoOffAt: number | null;
-  tlsState: TlsState;
+  ca: { keyPem: string; certPem: string } | null;
+  /** The addresses the leaf certificate names. */
+  certHosts: Set<string>;
 }
 
 // The Settings Server Action and instrumentation.ts can be bundled separately; one listener and one lock must exist.
 const globalKey = Symbol.for("gather.mobile.service");
-const lockKey = Symbol.for("gather.mobile.service.lock");
-type WithRunning = typeof globalThis & { [globalKey]?: Running | null; [lockKey]?: Promise<void> };
+type WithRunning = typeof globalThis & { [globalKey]?: Running | null };
 
 const running = (): Running | null => (globalThis as WithRunning)[globalKey] ?? null;
 const setRunning = (value: Running | null) => {
@@ -45,37 +42,16 @@ const setRunning = (value: Running | null) => {
 };
 
 /** Serializes listener start/stop transitions so overlapping calls never race on the gateway port. */
-function withTransitionLock<T>(fn: () => Promise<T>): Promise<T> {
-  const holder = globalThis as WithRunning;
-  const previous = holder[lockKey] ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(fn);
-  holder[lockKey] = next.then(
-    () => undefined,
-    () => undefined,
-  );
-  return next;
-}
+const transition = globalSingleton("mobile.service.lock", serial);
 
-function mobileFile(): string {
-  return join(gatherHome(), "mobile.json");
-}
+const mobileFile = () => join(gatherHome(), "mobile.json");
 
 async function readSaved(): Promise<SavedMobile> {
-  try {
-    const json = JSON.parse(await readFile(mobileFile(), "utf8")) as Partial<SavedMobile>;
-    return {
-      enabled: json.enabled === true,
-      autoOffAt: typeof json.autoOffAt === "number" ? json.autoOffAt : null,
-    };
-  } catch {
-    return { enabled: false, autoOffAt: null };
-  }
+  const json = (await readJson(mobileFile())) as Partial<SavedMobile> | undefined;
+  return { enabled: json?.enabled === true, autoOffAt: typeof json?.autoOffAt === "number" ? json.autoOffAt : null };
 }
 
-async function writeSaved(saved: SavedMobile): Promise<void> {
-  await mkdir(gatherHome(), { recursive: true });
-  await writeAtomic(mobileFile(), JSON.stringify(saved, null, 2));
-}
+const writeSaved = (saved: SavedMobile) => writeAtomic(mobileFile(), JSON.stringify(saved, null, 2));
 
 function stopListener(): Promise<void> {
   const current = running();
@@ -87,28 +63,30 @@ function stopListener(): Promise<void> {
 
 /** Closes the mobile gateway on server shutdown without altering saved settings or paired devices. */
 export function stopMobileGateway(): Promise<void> {
-  return withTransitionLock(() => stopListener());
+  return transition(stopListener);
+}
+
+const certHostsFor = (...extra: string[]) => new Set(["127.0.0.1", "localhost", ...lanAddresses().map((entry) => entry.address), ...extra]);
+
+/** A new leaf certificate that also names `host`, or null when there is no CA to sign it. */
+function leafFor(current: Pick<Running, "ca" | "certHosts">, host: string): { key: string; cert: string } | null {
+  if (!current.ca) return null;
+  const hosts = certHostsFor(host);
+  const leaf = generateLeafCert(current.ca, [...hosts]);
+  current.certHosts = hosts;
+  return { key: leaf.keyPem, cert: leaf.certPem };
 }
 
 async function startListener(autoOffAt: number | null): Promise<void> {
   if (running()) return;
-  const hosts = lanAddresses().map((entry) => entry.address);
-  const tls = await ensureMobileTls(hosts).catch((error) => {
+  const certHosts = certHostsFor();
+  const tls = await ensureMobileTls(lanAddresses().map((entry) => entry.address)).catch((error) => {
     console.error("grabberX: could not generate a local TLS certificate for the mobile gallery.", error);
     return null;
   });
-  const tlsState: TlsState = {
-    ca: tls ? { keyPem: tls.caKeyPem, certPem: tls.caCertPem } : null,
-    certHosts: new Set(["127.0.0.1", "localhost", ...hosts]),
-  };
-  const ensureHost = (localAddress: string): { key: string; cert: string } | null => {
-    if (!tlsState.ca || !localAddress || tlsState.certHosts.has(localAddress)) return null;
-    if (!isPrivatePeer(localAddress)) return null;
-    const nextHosts = new Set(["127.0.0.1", "localhost", ...lanAddresses().map((entry) => entry.address), localAddress]);
-    const leaf = generateLeafCert(tlsState.ca, [...nextHosts]);
-    tlsState.certHosts = nextHosts;
-    return { key: leaf.keyPem, cert: leaf.certPem };
-  };
+  const certs = { ca: tls ? { keyPem: tls.caKeyPem, certPem: tls.caCertPem } : null, certHosts };
+  const ensureHost = (localAddress: string) =>
+    !localAddress || certs.certHosts.has(localAddress) || !isPrivatePeer(localAddress) ? null : leafFor(certs, localAddress);
   const handle = await startGateway({
     port: mobilePort(),
     upstreamPort: appPort(),
@@ -118,31 +96,26 @@ async function startListener(autoOffAt: number | null): Promise<void> {
   });
   let timer: NodeJS.Timeout | null = null;
   if (autoOffAt !== null) {
-    const wait = Math.max(0, autoOffAt - Date.now());
     // setTimeout cannot hold more than about 24 days; the longest choice here is 8 hours.
-    timer = setTimeout(() => void disableMobileAccess({ forget: false }), wait);
+    timer = setTimeout(() => void disableMobileAccess({ forget: false }), Math.max(0, autoOffAt - Date.now()));
     timer.unref();
   }
-  setRunning({ handle, timer, autoOffAt, tlsState });
+  // `certs` itself is kept, so what `ensureHost` adds and what a pairing adds stay one list.
+  setRunning(Object.assign(certs, { handle, timer, autoOffAt }));
 }
 
 /** Called once from instrumentation.ts. Does nothing unless the user turned sharing on and it has not run out. */
 export function startMobileIfEnabled(): Promise<void> {
-  return withTransitionLock(async () => {
+  return transition(async () => {
     const saved = await readSaved();
     if (!saved.enabled) return;
-    if (saved.autoOffAt !== null && saved.autoOffAt <= Date.now()) {
-      await writeSaved({ enabled: false, autoOffAt: null });
-      return;
-    }
-    await startListener(saved.autoOffAt).catch((error) => {
-      console.error("grabberX: could not start the mobile gallery.", error);
-    });
+    if (saved.autoOffAt !== null && saved.autoOffAt <= Date.now()) return writeSaved({ enabled: false, autoOffAt: null });
+    await startListener(saved.autoOffAt).catch((error) => console.error("grabberX: could not start the mobile gallery.", error));
   });
 }
 
 export function enableMobileAccess(hours: AutoOffHours): Promise<void> {
-  return withTransitionLock(async () => {
+  return transition(async () => {
     const autoOffAt = hours === 0 ? null : Date.now() + hours * 3600_000;
     await stopListener();
     await startListener(autoOffAt);
@@ -151,7 +124,7 @@ export function enableMobileAccess(hours: AutoOffHours): Promise<void> {
 }
 
 export function disableMobileAccess({ forget }: { forget: boolean }): Promise<void> {
-  return withTransitionLock(async () => {
+  return transition(async () => {
     await stopListener();
     resetPairingState();
     await writeSaved({ enabled: false, autoOffAt: null });
@@ -197,20 +170,13 @@ export async function createPairingOffer(address?: string): Promise<PairingOffer
   if (!chosen) return null;
   // If the PC gained a new LAN or Tailscale IP after the gateway started, refresh the leaf cert SANs
   // so HTTPS pairing doesn't fail with ERR_CERT_COMMON_NAME_INVALID.
-  if (!current.tlsState.certHosts.has(chosen.address)) {
-    if (current.tlsState.ca && current.handle.setTlsContext) {
-      const nextHosts = new Set([
-        "127.0.0.1",
-        "localhost",
-        ...lanAddresses().map((entry) => entry.address),
-        chosen.address,
-      ]);
-      const leaf = generateLeafCert(current.tlsState.ca, [...nextHosts]);
-      current.handle.setTlsContext({ key: leaf.keyPem, cert: leaf.certPem });
-      current.tlsState.certHosts = nextHosts;
+  if (!current.certHosts.has(chosen.address)) {
+    const leaf = current.handle.setTlsContext ? leafFor(current, chosen.address) : null;
+    if (leaf) {
+      current.handle.setTlsContext!(leaf);
     } else {
-      const autoOffAt = current.autoOffAt;
-      await withTransitionLock(async () => {
+      const { autoOffAt } = current;
+      await transition(async () => {
         if (!running()) return;
         await stopListener();
         await startListener(autoOffAt);
@@ -224,4 +190,3 @@ export async function createPairingOffer(address?: string): Promise<PairingOffer
   const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   return { url, svg, expiresAt, addressKind: chosen.kind };
 }
-

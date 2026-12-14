@@ -12,6 +12,7 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
+import { globalSingleton } from "@/server/singleton";
 
 /** After a missed moment: one pass, a little later, so it does not race the first page load. */
 export const CATCH_UP_DELAY_MS = 10_000;
@@ -280,48 +281,31 @@ async function defaultDeps(): Promise<SchedulerDeps> {
  * is closed in the tray has no page to speak to, so the notice goes up to the shell.
  */
 function notifyShell(body: string): void {
-  const parentPort = (process as unknown as { parentPort?: { postMessage(message: unknown): void } })
-    .parentPort;
-  if (!parentPort) return;
+  const { parentPort } = process as unknown as { parentPort?: { postMessage(message: unknown): void } };
   try {
-    parentPort.postMessage({ kind: "scheduled-pass", body });
+    parentPort?.postMessage({ kind: "scheduled-pass", body });
   } catch (error) {
     console.error("grabberX: could not pass the update notification to the shell.", error);
   }
 }
 
-interface SchedulerGlobal {
-  __gatherScheduler?: Promise<Scheduler>;
-}
-
-const globals = globalThis as unknown as SchedulerGlobal;
-
-function instance(): Promise<Scheduler> {
-  globals.__gatherScheduler ??= defaultDeps().then((deps) => new Scheduler(deps));
-  return globals.__gatherScheduler;
-}
+const holder = () => globalSingleton("scheduler", () => ({ instance: undefined as Promise<Scheduler> | undefined }));
 
 export function startScheduler(): void {
-  void instance().then(
+  void (holder().instance ??= defaultDeps().then((deps) => new Scheduler(deps))).then(
     (scheduler) => scheduler.start(),
     (error: unknown) => console.error("grabberX: could not start the update schedule.", error),
   );
 }
 
+/** The scheduler if one was started. A process without one, such as a route test, creates no timers. */
+const started = async () => holder().instance?.catch(() => undefined);
+
 export async function stopScheduler(): Promise<void> {
-  const pending = globals.__gatherScheduler;
-  if (!pending) return;
-  const scheduler = await pending.catch(() => undefined);
-  scheduler?.stop();
+  (await started())?.stop();
 }
 
-/**
- * Called after the schedule settings change. A process that never started a scheduler, such as a
- * route test, does nothing instead of creating timers.
- */
+/** Called after the schedule settings change. */
 export async function refreshScheduler(): Promise<void> {
-  const pending = globals.__gatherScheduler;
-  if (!pending) return;
-  const scheduler = await pending.catch(() => undefined);
-  await scheduler?.refresh();
+  await (await started())?.refresh();
 }

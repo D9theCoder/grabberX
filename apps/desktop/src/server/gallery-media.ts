@@ -1,22 +1,23 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
-import { accountSite, getAccountMarks, peekAccountMarks } from "@/server/gallery-state";
 import { listDriveAccountFiles } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
+import { accountSite, getAccountMarks, peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
-import { MediaPathError, parseRelativePath, resolveMediaPath } from "@/server/media";
+import { MediaPathError, parseRelativePath, resolveMediaPath, statAll } from "@/server/media";
 import { completeMeta, knownMeta } from "@/server/media-index";
+import { remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
-import { gatherHome, getSettings, listRuns, writeAtomic } from "@/server/store";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, getSettings, listRuns, readJson, writeAtomic } from "@/server/store";
 
-const STAT_BATCH = 64;
 const CACHE_MAX = 512;
 /**
  * While a run writes into an account its folders change every second. A small account is recounted often, so new files
@@ -36,19 +37,13 @@ interface Walk {
   stamp?: string;
 }
 
-interface WalkState {
-  cache: Map<string, Walk>;
-  pending: Map<string, Promise<Walk>>;
-  /** A walk older than this is read again, even if no folder changed: the user asked for a refresh. */
-  since: number;
-}
-
-const WALK_STATE = Symbol.for("gather.gallery-media");
-
-function walkState(): WalkState {
-  const holder = globalThis as unknown as Record<symbol, WalkState | undefined>;
-  return (holder[WALK_STATE] ??= { cache: new Map(), pending: new Map(), since: 0 });
-}
+const walkState = () =>
+  globalSingleton("gallery-media", () => ({
+    cache: new Map<string, Walk>(),
+    pending: new Map<string, Promise<Walk>>(),
+    /** A walk older than this is read again, even if no folder changed: the user asked for a refresh. */
+    since: 0,
+  }));
 
 async function mtimeMsOrZero(path: string): Promise<number> {
   const info = await stat(path).catch(() => null);
@@ -78,22 +73,11 @@ async function walkFolder(dir: string, prefix: string, walk: Walk): Promise<void
     const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
     if (kind) files.push({ path: `${prefix}${entry.name}`, name: entry.name, size: 0, mtimeMs: 0, addedAt: 0, kind });
   }
-  for (let index = 0; index < files.length; index += STAT_BATCH) {
-    const batch = files.slice(index, index + STAT_BATCH);
-    const infos = await Promise.all(batch.map((item) => stat(join(dir, item.name)).catch(() => null)));
-    batch.forEach((item, position) => {
-      const info = infos[position];
-      if (!info) return;
-      walk.items.push({ ...item, size: info.size, mtimeMs: info.mtimeMs, addedAt: info.birthtimeMs || info.mtimeMs });
-    });
-  }
-}
-
-/** Every media file under the account, whatever folders hold it; the Library counts follow the same rule. */
-async function walkAccount(accountDir: string): Promise<Walk> {
-  const walk: Walk = { items: [], folders: [], at: Date.now(), posts: new Map() };
-  await walkFolder(accountDir, "", walk);
-  return walk;
+  const infos = await statAll(files.map((item) => join(dir, item.name)));
+  files.forEach((item, index) => {
+    const info = infos[index];
+    if (info) walk.items.push({ ...item, size: info.size, mtimeMs: info.mtimeMs, addedAt: info.birthtimeMs || info.mtimeMs });
+  });
 }
 
 async function isCurrent(walk: Walk): Promise<boolean> {
@@ -101,11 +85,12 @@ async function isCurrent(walk: Walk): Promise<boolean> {
   return mtimes.every((mtime, index) => mtime === walk.folders[index]![1]);
 }
 
+const noAccount = () => new MediaPathError("That account doesn't exist.", 404);
+
 async function accountDirOf(account: string): Promise<string> {
-  const settings = await getSettings();
-  const { accountDir } = await resolveMediaPath(settings.mediaRoot, account, "");
+  const { accountDir } = await resolveMediaPath((await getSettings()).mediaRoot, account, "");
   const info = await stat(accountDir).catch(() => null);
-  if (!info?.isDirectory()) throw new MediaPathError("That account doesn't exist.", 404);
+  if (!info?.isDirectory()) throw noAccount();
   return accountDir;
 }
 
@@ -118,46 +103,26 @@ async function optionalAccountDirOf(account: string): Promise<string | null> {
   }
 }
 
+const driveFiles = async (account: string) => ((await isDriveEnabled()) ? listDriveAccountFiles(account) : []);
+
 async function mergeDriveItems(account: string, localItems: readonly GalleryItem[]): Promise<GalleryItem[]> {
-  if (!(await isDriveEnabled())) return [...localItems];
-  const remoteFiles = await listDriveAccountFiles(account);
-  if (remoteFiles.length === 0) return [...localItems];
   const localPaths = new Set(localItems.map((item) => item.path));
-  const merged = [...localItems];
-  for (const remote of remoteFiles) {
-    if (localPaths.has(remote.path)) continue;
-    merged.push({
-      path: remote.path,
-      name: remote.name,
-      size: remote.size,
-      mtimeMs: remote.mtimeMs,
-      addedAt: remote.mtimeMs,
-      kind: remote.kind,
-      remote: true,
-    });
-  }
-  return merged;
+  const remote = (await driveFiles(account)).filter((file) => !localPaths.has(file.path));
+  return [
+    ...localItems,
+    ...remote.map(({ path, name, size, mtimeMs, kind }) => ({ path, name, size, mtimeMs, addedAt: mtimeMs, kind, remote: true })),
+  ];
 }
 
 async function addDriveMeta(account: string, items: readonly GalleryItem[], meta: GalleryMeta): Promise<void> {
-  if (!(await isDriveEnabled())) return;
-  const remoteFiles = await listDriveAccountFiles(account);
-  if (remoteFiles.length === 0) return;
-  const byPath = new Map(remoteFiles.map((entry) => [entry.path, entry]));
+  const byPath = new Map((await driveFiles(account)).map((entry) => [entry.path, entry]));
+  if (byPath.size === 0) return;
   for (const item of items) {
     const remote = byPath.get(item.path);
     if (!remote) continue;
-    if (!meta.dimensions[item.path] && remote.width && remote.height) {
-      meta.dimensions[item.path] = [remote.width, remote.height];
-    }
-    if (meta.durations[item.path] === undefined && remote.duration !== undefined) {
-      meta.durations[item.path] = remote.duration;
-    }
+    if (!meta.dimensions[item.path] && remote.width && remote.height) meta.dimensions[item.path] = [remote.width, remote.height];
+    if (meta.durations[item.path] === undefined && remote.duration !== undefined) meta.durations[item.path] = remote.duration;
   }
-}
-
-function recountAfter(walk: Walk): number {
-  return Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + walk.items.length);
 }
 
 /** Drops every remembered folder listing. */
@@ -184,18 +149,16 @@ export async function accountStamp(account: string): Promise<string> {
     }
     base = walk.stamp;
   }
-  if (await isDriveEnabled()) {
-    const remote = await listDriveAccountFiles(account);
-    if (remote.length > 0) {
-      const rBytes = remote.reduce((sum, entry) => sum + entry.size, 0);
-      return `${base}|drive:${remote.length}:${rBytes}`;
-    }
-  }
-  if (!localDir) throw new MediaPathError("That account doesn't exist.", 404);
+  const remote = await driveFiles(account);
+  if (remote.length > 0) return `${base}|drive:${remote.length}:${remote.reduce((sum, entry) => sum + entry.size, 0)}`;
+  if (!localDir) throw noAccount();
   return base;
 }
 
-/** `allowStale` lets counts lag a running download instead of re-reading a big account every two seconds. */
+/**
+ * Every media file under the account, whatever folders hold it; the Library counts follow the same rule.
+ * `allowStale` lets counts lag a running download instead of re-reading a big account every two seconds.
+ */
 async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const dir = await accountDirOf(account);
   const key = folderKey(dir);
@@ -205,25 +168,17 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const running = pending.get(pendingKey);
   if (running) return running;
 
-  const remember = (walk: Walk) => {
-    cache.delete(key);
-    if (cache.size >= CACHE_MAX) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
-    cache.set(key, walk);
-    return walk;
-  };
-
   const load = (async () => {
     const memory = cache.get(key);
-    if (memory && allowStale && Date.now() - memory.at < recountAfter(memory) && runQueue.findActive(account)) return memory;
+    const recountAfter = Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + (memory?.items.length ?? 0));
+    if (memory && allowStale && Date.now() - memory.at < recountAfter && runQueue.findActive(account)) return memory;
     const cached = memory ?? (await savedWalk(dir));
     // A saved walk carries no time of its own (`at` is 0), so after a refresh it is read from disk once more.
-    if (cached && (since === 0 || cached.at >= since) && (await isCurrent(cached))) return memory ?? remember(cached);
-    const walk = await walkAccount(dir);
+    if (cached && (since === 0 || cached.at >= since) && (await isCurrent(cached))) return memory ?? remember(cache, key, cached, CACHE_MAX);
+    const walk: Walk = { items: [], folders: [], at: Date.now(), posts: new Map() };
+    await walkFolder(dir, "", walk);
     saveWalk(dir, walk);
-    return remember(walk);
+    return remember(cache, key, walk, CACHE_MAX);
   })().finally(() => pending.delete(pendingKey));
   pending.set(pendingKey, load);
   return load;
@@ -231,18 +186,12 @@ async function walkOf(account: string, allowStale = false): Promise<Walk> {
 
 // Reading 20,000 files' sizes and times takes most of a second after every restart, so finished walks are kept on
 // disk. One holds while every folder it read still has the mtime it had, which any added or removed file changes.
-function walkFile(dir: string): string {
-  return join(gatherHome(), "walks", `${createHash("sha1").update(folderKey(dir)).digest("hex")}.json`);
-}
+const walkFile = (dir: string) => join(gatherHome(), "walks", `${createHash("sha1").update(folderKey(dir)).digest("hex")}.json`);
 
 async function savedWalk(dir: string): Promise<Walk | null> {
-  try {
-    const saved = JSON.parse(await readFile(walkFile(dir), "utf8")) as Pick<Walk, "items" | "folders"> & { v: number };
-    if (saved.v !== 1 || saved.folders[0]?.[0] !== dir) return null;
-    return { items: saved.items, folders: saved.folders, at: 0, posts: new Map() };
-  } catch {
-    return null;
-  }
+  const saved = (await readJson(walkFile(dir))) as (Pick<Walk, "items" | "folders"> & { v: number }) | undefined;
+  if (saved?.v !== 1 || saved.folders?.[0]?.[0] !== dir) return null;
+  return { items: saved.items, folders: saved.folders, at: 0, posts: new Map() };
 }
 
 function saveWalk(dir: string, { items, folders }: Walk): void {
@@ -254,26 +203,17 @@ function saveWalk(dir: string, { items, folders }: Walk): void {
 /** Every media file of one account as one flat list. Throws MediaPathError. `allowStale` as in `walkOf`. */
 export async function listAccountMedia(account: string, allowStale = false): Promise<GalleryItem[]> {
   const localDir = await optionalAccountDirOf(account);
-  const localItems = localDir ? (await walkOf(account, allowStale)).items : [];
-  const merged = await mergeDriveItems(account, localItems);
-  if (!localDir && merged.length === 0) throw new MediaPathError("That account doesn't exist.", 404);
+  const merged = await mergeDriveItems(account, localDir ? (await walkOf(account, allowStale)).items : []);
+  if (!localDir && merged.length === 0) throw noAccount();
   return merged;
 }
 
-interface MediaFolderItems {
-  dir: string;
-  items: GalleryItem[];
-}
-
-function byFolder(accountDir: string, items: readonly GalleryItem[]): MediaFolderItems[] {
-  const folders = new Map<string, MediaFolderItems>();
+function byFolder(accountDir: string, items: readonly GalleryItem[]) {
+  const folders = new Map<string, { dir: string; items: GalleryItem[] }>();
   for (const item of items) {
     const parent = item.path.slice(0, Math.max(0, item.path.lastIndexOf("/")));
     let folder = folders.get(parent);
-    if (!folder) {
-      folder = { dir: join(accountDir, ...parseRelativePath(parent)), items: [] };
-      folders.set(parent, folder);
-    }
+    if (!folder) folders.set(parent, (folder = { dir: join(accountDir, ...parseRelativePath(parent)), items: [] }));
     folder.items.push(item);
   }
   return [...folders.values()];
@@ -288,45 +228,33 @@ function addMeta(into: GalleryMeta, items: readonly GalleryItem[], from: Gallery
   }
 }
 
-/** Sizes and lengths the media index already holds. Opens no media file. */
-export async function knownAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
+async function accountMeta(account: string, items: readonly GalleryItem[], fill: (accountDir: string, meta: GalleryMeta) => Promise<void>): Promise<GalleryMeta> {
   const accountDir = await optionalAccountDirOf(account);
   const meta: GalleryMeta = { dimensions: {}, durations: {} };
-  if (accountDir) {
+  if (accountDir) await fill(accountDir, meta);
+  await addDriveMeta(account, items, meta);
+  return meta;
+}
+
+/** Sizes and lengths the media index already holds. Opens no media file. */
+export function knownAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
+  return accountMeta(account, items, async (accountDir, meta) => {
     const folders = byFolder(accountDir, items.filter((item) => !item.remote));
     const known = await Promise.all(folders.map((folder) => knownMeta(folder.dir, folder.items)));
     folders.forEach((folder, index) => addMeta(meta, folder.items, known[index]!));
-  }
-  await addDriveMeta(account, items, meta);
-  return meta;
+  });
 }
 
 /** Fills in every image size the index is missing. */
-export async function completeAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
-  const accountDir = await optionalAccountDirOf(account);
-  const meta: GalleryMeta = { dimensions: {}, durations: {} };
-  if (accountDir) {
+export function completeAccountMeta(account: string, items: readonly GalleryItem[]): Promise<GalleryMeta> {
+  return accountMeta(account, items, async (accountDir, meta) => {
     // completeMeta drops index entries for names it is not given, so it always gets whole folders.
-    const folders = new Map(
-      byFolder(accountDir, (await walkOf(account)).items).map((folder) => [folder.dir, folder.items]),
-    );
-    const localOnly = items.filter((item) => !item.remote);
-    for (const wanted of byFolder(accountDir, localOnly)) {
-      const whole = folders.get(wanted.dir);
-      if (whole) addMeta(meta, wanted.items, await completeMeta(wanted.dir, whole));
+    const whole = new Map(byFolder(accountDir, (await walkOf(account)).items).map((folder) => [folder.dir, folder.items]));
+    for (const wanted of byFolder(accountDir, items.filter((item) => !item.remote))) {
+      const all = whole.get(wanted.dir);
+      if (all) addMeta(meta, wanted.items, await completeMeta(wanted.dir, all));
     }
-  }
-  await addDriveMeta(account, items, meta);
-  return meta;
-}
-
-function postsOf(walk: Walk, site: SiteId | undefined): GalleryPost[] {
-  let posts = walk.posts.get(site);
-  if (!posts) {
-    posts = sortPosts(toPosts(walk.items, site), "newest");
-    walk.posts.set(site, posts);
-  }
-  return posts;
+  });
 }
 
 /**
@@ -337,17 +265,17 @@ async function accountPosts(account: string, site: SiteId | undefined) {
   const localDir = await optionalAccountDirOf(account);
   const walk = localDir ? await walkOf(account, true) : null;
   const items = await mergeDriveItems(account, walk?.items ?? []);
-  if (!walk && items.length === 0) throw new MediaPathError("That account doesn't exist.", 404);
-  const posts = walk && items.length === walk.items.length ? postsOf(walk, site) : sortPosts(toPosts(items, site), "newest");
+  if (!walk && items.length === 0) throw noAccount();
+  const group = () => sortPosts(toPosts(items, site), "newest");
+  if (!walk || items.length !== walk.items.length) return { items, posts: group() };
+  let posts = walk.posts.get(site);
+  if (!posts) walk.posts.set(site, (posts = group()));
   return { items, posts };
 }
 
 /** Counts, sizes, new and favorite counts and cover files for the sidebar and Library cards. */
 export async function getAccountCard(account: string, site?: SiteId, { readOnly = false } = {}): Promise<AccountCard> {
-  const [{ items, posts }, marks] = await Promise.all([
-    accountPosts(account, site),
-    readOnly ? peekAccountMarks(account) : getAccountMarks(account),
-  ]);
+  const [{ items, posts }, marks] = await Promise.all([accountPosts(account, site), readOnly ? peekAccountMarks(account) : getAccountMarks(account)]);
   const favorites = new Set(marks.favorites);
   const card: AccountCard = {
     folder: account,
@@ -390,12 +318,7 @@ export async function listFavorites({ readOnly = false } = {}): Promise<Favorite
         const items = posts.filter((post) => favorites.has(post.key)).flatMap((post) => post.items);
         if (items.length === 0) return null;
         const meta = await knownAccountMeta(account.folder, items);
-        const resume = Object.fromEntries(
-          items.flatMap((item) => {
-            const point = marks.resume[item.path];
-            return point ? [[item.path, point] as const] : [];
-          }),
-        );
+        const resume = Object.fromEntries(items.flatMap((item) => (marks.resume[item.path] ? [[item.path, marks.resume[item.path]!] as const] : [])));
         return { account: account.folder, ...(site ? { site } : {}), items, meta, resume };
       } catch (error) {
         console.warn(`grabberX: could not list favorites of ${account.folder}.`, error);

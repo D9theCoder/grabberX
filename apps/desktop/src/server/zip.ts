@@ -13,84 +13,41 @@ export interface ZipEntry {
 /** Plain zip, no zip64: 4 GB and 65,535 files at most. Callers check before streaming. */
 export const ZIP_MAX_BYTES = 0xffffffff - 64 * 1024 * 1024;
 export const ZIP_MAX_FILES = 0xfffe;
-
-function dosDateTime(date: Date): { time: number; date: number } {
-  // DOS date field stores (year - 1980) in 7 bits (0..127 => 1980..2107).
-  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
-  return {
-    time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
-    date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
-  };
-}
+const UINT32_MAX = 0xffffffff;
 
 // Bit 3: sizes and CRC follow the data. Bit 11: names are UTF-8.
 const FLAGS = 0x0808;
 
-function localHeader(name: Buffer, stamp: { time: number; date: number }): Buffer {
-  const header = Buffer.alloc(30);
-  header.writeUInt32LE(0x04034b50, 0);
-  header.writeUInt16LE(20, 4);
-  header.writeUInt16LE(FLAGS, 6);
-  header.writeUInt16LE(0, 8);
-  header.writeUInt16LE(stamp.time, 10);
-  header.writeUInt16LE(stamp.date, 12);
-  header.writeUInt16LE(name.length, 26);
-  return Buffer.concat([header, name]);
-}
-
-function descriptor(crc: number, size: number): Buffer {
-  const out = Buffer.alloc(16);
-  out.writeUInt32LE(0x08074b50, 0);
-  out.writeUInt32LE(crc >>> 0, 4);
-  out.writeUInt32LE(size, 8);
-  out.writeUInt32LE(size, 12);
+/** A zip record: little-endian fields one after another, each two or four bytes wide. */
+function pack(...fields: [width: 2 | 4, value: number][]): Buffer {
+  const out = Buffer.alloc(fields.reduce((sum, [width]) => sum + width, 0));
+  let at = 0;
+  for (const [width, value] of fields) at = width === 2 ? out.writeUInt16LE(value, at) : out.writeUInt32LE(value >>> 0, at);
   return out;
 }
 
-function centralRecord(name: Buffer, stamp: { time: number; date: number }, crc: number, size: number, offset: number): Buffer {
-  const record = Buffer.alloc(46);
-  record.writeUInt32LE(0x02014b50, 0);
-  record.writeUInt16LE(20, 4);
-  record.writeUInt16LE(20, 6);
-  record.writeUInt16LE(FLAGS, 8);
-  record.writeUInt16LE(0, 10);
-  record.writeUInt16LE(stamp.time, 12);
-  record.writeUInt16LE(stamp.date, 14);
-  record.writeUInt32LE(crc >>> 0, 16);
-  record.writeUInt32LE(size, 20);
-  record.writeUInt32LE(size, 24);
-  record.writeUInt16LE(name.length, 28);
-  record.writeUInt32LE(offset, 42);
-  return Buffer.concat([record, name]);
-}
-
-function endRecord(count: number, size: number, offset: number): Buffer {
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(count, 8);
-  end.writeUInt16LE(count, 10);
-  end.writeUInt32LE(size, 12);
-  end.writeUInt32LE(offset, 16);
-  return end;
+/** The DOS time and date fields, with (year - 1980) in 7 bits. */
+function dosStamp(date: Date): [2, number][] {
+  const year = Math.min(2107, Math.max(1980, date.getFullYear()));
+  return [
+    [2, (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2)],
+    [2, ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()],
+  ];
 }
 
 function uniqueZipName(raw: string, used: Set<string>): string {
-  const key = raw.toLowerCase();
-  if (!used.has(key)) {
-    used.add(key);
-    return raw;
-  }
   const dot = raw.lastIndexOf(".");
   const stem = dot > 0 ? raw.slice(0, dot) : raw;
   const ext = dot > 0 ? raw.slice(dot) : "";
-  let n = 2;
-  while (used.has(`${stem}_${n}${ext}`.toLowerCase())) n += 1;
-  const unique = `${stem}_${n}${ext}`;
-  used.add(unique.toLowerCase());
-  return unique;
+  let name = raw;
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${stem}_${n}${ext}`;
+  used.add(name.toLowerCase());
+  return name;
 }
 
-const UINT32_MAX = 0xffffffff;
+function checkSize(...sizes: number[]): void {
+  if (sizes.some((size) => size > UINT32_MAX)) throw new Error("Zip archive exceeded the 4 GB limit while streaming.");
+}
 
 /**
  * Streams the files into a stored (uncompressed) zip. Photos and videos are already compressed, so storing
@@ -103,10 +60,11 @@ export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Arr
     let offset = 0;
     for (const entry of entries) {
       const name = Buffer.from(uniqueZipName(entry.name, usedNames), "utf8");
-      const stamp = dosDateTime(entry.mtime);
-      const header = localHeader(name, stamp);
+      const stamp = dosStamp(entry.mtime);
       const start = offset;
-      if (start > UINT32_MAX) throw new Error("Zip archive exceeded the 4 GB limit while streaming.");
+      checkSize(start);
+      // Local file header; CRC and sizes are zero because they follow the data.
+      const header = Buffer.concat([pack([4, 0x04034b50], [2, 20], [2, FLAGS], [2, 0], ...stamp, [4, 0], [4, 0], [4, 0], [2, name.length], [2, 0]), name]);
       yield header;
       offset += header.length;
       let crc = 0;
@@ -115,22 +73,24 @@ export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Arr
         const bytes = chunk as Buffer;
         crc = crc32(bytes, crc);
         written += bytes.length;
-        if (written > UINT32_MAX || offset + written > UINT32_MAX) {
-          throw new Error("Zip archive exceeded the 4 GB limit while streaming.");
-        }
+        checkSize(written, offset + written);
         yield bytes;
       }
-      const tail = descriptor(crc, written);
+      // Data descriptor.
+      const tail = pack([4, 0x08074b50], [4, crc], [4, written], [4, written]);
       yield tail;
       offset += written + tail.length;
-      central.push(centralRecord(name, stamp, crc, written, start));
+      // Central directory record.
+      central.push(
+        pack([4, 0x02014b50], [2, 20], [2, 20], [2, FLAGS], [2, 0], ...stamp, [4, crc], [4, written], [4, written], [2, name.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, start]),
+        name,
+      );
     }
     const directory = Buffer.concat(central);
-    if (offset > UINT32_MAX || directory.length > UINT32_MAX) {
-      throw new Error("Zip archive exceeded the 4 GB limit while streaming.");
-    }
+    checkSize(offset, directory.length);
     yield directory;
-    yield endRecord(central.length, directory.length, offset);
+    const count = central.length / 2;
+    yield pack([4, 0x06054b50], [2, 0], [2, 0], [2, count], [2, count], [4, directory.length], [4, offset], [2, 0]);
   }
 
   const iterator = generate();

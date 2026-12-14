@@ -226,13 +226,16 @@ export function keepStream(stream: SmoothStream, work: Work, fromStart: boolean)
     });
     return { part, file };
   });
+  // A copy that can't be opened must not reach the player; the failure is logged below, once the stream ends.
+  opened.catch(() => {});
   const tee = new Transform({
     transform(chunk: Buffer, _encoding, done) {
+      const pass = () => done(null, chunk);
       void opened.then(({ file }) => {
-        if (failed || file.destroyed) return done(null, chunk);
+        if (failed || file.destroyed) return pass();
         // Passed on once written, so a slow disk slows the stream rather than filling memory.
-        file.write(chunk, () => done(null, chunk));
-      });
+        file.write(chunk, pass);
+      }, pass);
     },
   });
   const passed = new Promise<boolean>((resolve) => {

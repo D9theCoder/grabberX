@@ -1,379 +1,223 @@
 import "server-only";
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  createSign,
-  generateKeyPairSync,
-  randomBytes,
-  X509Certificate,
-} from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, createSign, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import type { KeyObject } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { gatherHome, readJson, writeAtomic } from "@/server/store";
 
 // ASN.1 DER primitives for X.509 v3 certificate generation (RFC 5280) signed with ECDSA P-256 + SHA-256.
 
-function derLength(len: number): Buffer {
-  if (len < 128) return Buffer.from([len]);
+/** The big-endian bytes of a non-negative integer, at least one. */
+function bigEndian(value: number): number[] {
   const bytes: number[] = [];
-  let n = len;
-  while (n > 0) {
-    bytes.unshift(n & 0xff);
-    n >>= 8;
-  }
-  return Buffer.from([0x80 | bytes.length, ...bytes]);
+  do {
+    bytes.unshift(value % 256);
+    value = Math.floor(value / 256);
+  } while (value > 0);
+  return bytes;
 }
 
-function derTlv(tag: number, content: Buffer): Buffer {
-  return Buffer.concat([Buffer.from([tag]), derLength(content.length), content]);
+function tlv(tag: number, ...content: (Buffer | number[])[]): Buffer {
+  const body = Buffer.concat(content.map((part) => Buffer.from(part)));
+  const length = body.length < 128 ? [body.length] : [0x80 | bigEndian(body.length).length, ...bigEndian(body.length)];
+  return Buffer.concat([Buffer.from([tag, ...length]), body]);
 }
 
-function derSeq(...items: Buffer[]): Buffer {
-  return derTlv(0x30, Buffer.concat(items));
+const seq = (...items: Buffer[]) => tlv(0x30, ...items);
+const bool = (value: boolean) => tlv(0x01, [value ? 0xff : 0x00]);
+const octets = (content: Buffer) => tlv(0x04, content);
+const bits = (content: Buffer | number[], unused = 0) => tlv(0x03, [unused], content);
+
+/** A positive INTEGER: no leading zeros, except the one that keeps the top bit from reading as a sign. */
+function int(value: number | Buffer): Buffer {
+  let bytes = typeof value === "number" ? Buffer.from(bigEndian(value)) : value;
+  while (bytes.length > 1 && bytes[0] === 0 && (bytes[1]! & 0x80) === 0) bytes = bytes.subarray(1);
+  return tlv(0x02, bytes[0]! & 0x80 ? [0] : [], bytes);
 }
 
-function derSet(...items: Buffer[]): Buffer {
-  return derTlv(0x31, Buffer.concat(items));
+function oid(dotted: string): Buffer {
+  const [first, second, ...rest] = dotted.split(".").map(Number);
+  // Base 128, with the top bit set on every byte but the last.
+  const base128 = (value: number) => {
+    const bytes = [value & 0x7f];
+    for (let left = Math.floor(value / 128); left > 0; left = Math.floor(left / 128)) bytes.unshift((left & 0x7f) | 0x80);
+    return bytes;
+  };
+  return tlv(0x06, [40 * first! + second!, ...rest.flatMap(base128)]);
 }
 
-function derExplicit(tagNum: number, inner: Buffer): Buffer {
-  return derTlv(0xa0 | tagNum, inner);
+/** UTCTime up to 2049, GeneralizedTime after, as RFC 5280 asks. */
+function time(date: Date): Buffer {
+  const stamp = date.toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:T]/g, "");
+  const year = date.getUTCFullYear();
+  return year >= 1950 && year <= 2049 ? tlv(0x17, Buffer.from(stamp.slice(2), "ascii")) : tlv(0x18, Buffer.from(stamp, "ascii"));
 }
 
-function derImplicit(tagNum: number, content: Buffer): Buffer {
-  return derTlv(0x80 | tagNum, content);
+function name(commonName: string): Buffer {
+  const rdn = (id: string, value: string) => tlv(0x31, seq(oid(id), tlv(0x0c, Buffer.from(value, "utf8"))));
+  return seq(rdn("2.5.4.10", "grabberX"), rdn("2.5.4.3", commonName));
 }
 
-function derInt(value: number | Buffer): Buffer {
-  let buf: Buffer;
-  if (typeof value === "number") {
-    if (value === 0) {
-      buf = Buffer.from([0]);
-    } else {
-      const bytes: number[] = [];
-      let n = value;
-      while (n > 0) {
-        bytes.unshift(n & 0xff);
-        n = Math.floor(n / 256);
-      }
-      buf = Buffer.from(bytes);
-    }
-  } else {
-    buf = Buffer.from(value);
-  }
-  while (buf.length > 1 && buf[0] === 0 && (buf[1]! & 0x80) === 0) {
-    buf = buf.subarray(1);
-  }
-  if (buf[0]! & 0x80) {
-    buf = Buffer.concat([Buffer.from([0x00]), buf]);
-  }
-  return derTlv(0x02, buf);
-}
-
-function derBool(value: boolean): Buffer {
-  return Buffer.from([0x01, 0x01, value ? 0xff : 0x00]);
-}
-
-function derOctetString(content: Buffer): Buffer {
-  return derTlv(0x04, content);
-}
-
-function derBitString(content: Buffer, unusedBits = 0): Buffer {
-  return derTlv(0x03, Buffer.concat([Buffer.from([unusedBits]), content]));
-}
-
-function derUtf8String(text: string): Buffer {
-  return derTlv(0x0c, Buffer.from(text, "utf8"));
-}
-
-function derOid(oid: string): Buffer {
-  const parts = oid.split(".").map(Number);
-  const bytes: number[] = [40 * parts[0]! + parts[1]!];
-  for (let i = 2; i < parts.length; i++) {
-    let v = parts[i]!;
-    if (v === 0) {
-      bytes.push(0);
-      continue;
-    }
-    const sub: number[] = [];
-    while (v > 0) {
-      sub.unshift(v & 0x7f);
-      v = Math.floor(v / 128);
-    }
-    for (let j = 0; j < sub.length - 1; j++) sub[j]! |= 0x80;
-    bytes.push(...sub);
-  }
-  return derTlv(0x06, Buffer.from(bytes));
-}
-
-function derUtcOrGenTime(date: Date): Buffer {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  const hh = String(date.getUTCHours()).padStart(2, "0");
-  const mm = String(date.getUTCMinutes()).padStart(2, "0");
-  const ss = String(date.getUTCSeconds()).padStart(2, "0");
-  if (y >= 1950 && y <= 2049) {
-    const yy = String(y % 100).padStart(2, "0");
-    return derTlv(0x17, Buffer.from(`${yy}${m}${d}${hh}${mm}${ss}Z`, "ascii"));
-  }
-  return derTlv(0x18, Buffer.from(`${y}${m}${d}${hh}${mm}${ss}Z`, "ascii"));
-}
-
-function derName(commonName: string, orgName = "grabberX"): Buffer {
-  const rdn = (oid: string, val: string) => derSet(derSeq(derOid(oid), derUtf8String(val)));
-  return derSeq(rdn("2.5.4.10", orgName), rdn("2.5.4.3", commonName));
-}
-
-function derExtension(oid: string, critical: boolean, valueDer: Buffer): Buffer {
-  return critical
-    ? derSeq(derOid(oid), derBool(true), derOctetString(valueDer))
-    : derSeq(derOid(oid), derOctetString(valueDer));
-}
+const extension = (id: string, critical: boolean, value: Buffer) => seq(oid(id), ...(critical ? [bool(true)] : []), octets(value));
 
 // ecdsa-with-SHA256 (1.2.840.10045.4.3.2) — RFC 5758 specifies parameters MUST be omitted
-const ALG_ECDSA_SHA256 = derSeq(derOid("1.2.840.10045.4.3.2"));
+const ALG_ECDSA_SHA256 = seq(oid("1.2.840.10045.4.3.2"));
 
-function readTlv(der: Buffer, offset: number): { tag: number; contentStart: number; contentEnd: number; nextOffset: number } {
+function readTlv(der: Buffer, offset: number): { tag: number; start: number; end: number } {
   if (offset + 2 > der.length) throw new Error("Truncated DER element.");
-  const tag = der[offset]!;
-  const lenByte = der[offset + 1]!;
-  let len = lenByte;
-  let contentStart = offset + 2;
-  if (lenByte & 0x80) {
-    const octets = lenByte & 0x7f;
-    if (octets === 0 || contentStart + octets > der.length) throw new Error("Invalid DER length.");
-    len = 0;
-    for (let i = 0; i < octets; i++) len = len * 256 + der[contentStart + i]!;
-    contentStart += octets;
+  let length = der[offset + 1]!;
+  let start = offset + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count === 0 || start + count > der.length) throw new Error("Invalid DER length.");
+    length = 0;
+    for (let i = 0; i < count; i++) length = length * 256 + der[start + i]!;
+    start += count;
   }
-  const contentEnd = contentStart + len;
-  if (contentEnd > der.length) throw new Error("DER element exceeds buffer.");
-  return { tag, contentStart, contentEnd, nextOffset: contentEnd };
+  if (start + length > der.length) throw new Error("DER element exceeds buffer.");
+  return { tag: der[offset]!, start, end: start + length };
 }
 
-function spkiBitStringValue(spkiDer: Buffer): Buffer {
-  const outer = readTlv(spkiDer, 0);
-  if (outer.tag !== 0x30) throw new Error("Expected SPKI SEQUENCE.");
-  const alg = readTlv(spkiDer, outer.contentStart);
-  if (alg.tag !== 0x30) throw new Error("Expected AlgorithmIdentifier SEQUENCE.");
-  const bit = readTlv(spkiDer, alg.nextOffset);
-  if (bit.tag !== 0x03 || bit.contentStart >= bit.contentEnd) throw new Error("Expected subjectPublicKey BIT STRING.");
-  if (spkiDer[bit.contentStart] !== 0) throw new Error("Unexpected unused bits in subjectPublicKey.");
-  return spkiDer.subarray(bit.contentStart + 1, bit.contentEnd);
+/** The key identifier of RFC 5280 4.2.1.2: SHA-1 of the SubjectPublicKeyInfo's bit string, without the unused-bits byte. */
+function keyIdentifierOf(spki: Buffer): Buffer {
+  const algorithm = readTlv(spki, readTlv(spki, 0).start);
+  const key = readTlv(spki, algorithm.end);
+  if (key.tag !== 0x03 || spki[key.start] !== 0) throw new Error("Expected subjectPublicKey BIT STRING.");
+  return createHash("sha1").update(spki.subarray(key.start + 1, key.end)).digest();
 }
 
-function extractCertSubjectDer(certDer: Buffer): Buffer {
-  const cert = readTlv(certDer, 0);
-  if (cert.tag !== 0x30) throw new Error("Expected Certificate SEQUENCE.");
-  const tbs = readTlv(certDer, cert.contentStart);
-  if (tbs.tag !== 0x30) throw new Error("Expected TBSCertificate SEQUENCE.");
-  let pos = tbs.contentStart;
-  const first = readTlv(certDer, pos);
-  if (first.tag === 0xa0) pos = first.nextOffset;
-  pos = readTlv(certDer, pos).nextOffset; // serialNumber
-  pos = readTlv(certDer, pos).nextOffset; // signature
-  pos = readTlv(certDer, pos).nextOffset; // issuer
-  pos = readTlv(certDer, pos).nextOffset; // validity
-  const subject = readTlv(certDer, pos);
-  if (subject.tag !== 0x30) throw new Error("Expected Subject Name SEQUENCE.");
-  return certDer.subarray(pos, subject.nextOffset);
+/** The subject Name of a certificate, byte for byte, to use as the issuer of what it signs. */
+function subjectOf(cert: Buffer): Buffer {
+  const tbs = readTlv(cert, readTlv(cert, 0).start);
+  let pos = tbs.start;
+  const first = readTlv(cert, pos);
+  if (first.tag === 0xa0) pos = first.end;
+  // Past serialNumber, signature, issuer and validity.
+  for (let skipped = 0; skipped < 4; skipped++) pos = readTlv(cert, pos).end;
+  return cert.subarray(pos, readTlv(cert, pos).end);
 }
 
-function keyIdentifierOf(spkiDer: Buffer): Buffer {
-  return createHash("sha1").update(spkiBitStringValue(spkiDer)).digest();
+const toPem = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${(der.toString("base64").match(/.{1,64}/g) ?? []).join("\n")}\n-----END CERTIFICATE-----\n`;
+
+interface CertRequest {
+  issuer: Buffer;
+  subject: Buffer;
+  issuerKey: KeyObject;
+  /** How long it is valid, counted from now; it starts a day early for a phone with a slow clock. */
+  days: number;
+  now: Date;
+  extensions: (subjectKeyId: Buffer) => Buffer[];
 }
 
-function toPem(label: string, der: Buffer): string {
-  const b64 = der.toString("base64");
-  const lines = b64.match(/.{1,64}/g) ?? [];
-  return `-----BEGIN ${label}-----\n${lines.join("\n")}\n-----END ${label}-----\n`;
+function certificate(spki: Buffer, request: CertRequest): Buffer {
+  const at = (days: number) => time(new Date(request.now.getTime() + days * 24 * 3600_000));
+  const serial = randomBytes(16);
+  serial[0] = (serial[0]! & 0x7f) | 0x01;
+  const tbs = seq(
+    tlv(0xa0, int(2)), // v3
+    int(serial),
+    ALG_ECDSA_SHA256,
+    request.issuer,
+    seq(at(-1), at(request.days)),
+    request.subject,
+    spki,
+    tlv(0xa3, seq(...request.extensions(keyIdentifierOf(spki)))),
+  );
+  return seq(tbs, ALG_ECDSA_SHA256, bits(createSign("SHA256").update(tbs).end().sign(request.issuerKey)));
 }
 
-function signCertificate(tbsDer: Buffer, issuerKey: KeyObject): Buffer {
-  const signer = createSign("SHA256");
-  signer.update(tbsDer);
-  signer.end();
-  const sig = signer.sign(issuerKey);
-  return derSeq(tbsDer, ALG_ECDSA_SHA256, derBitString(sig));
-}
-
-function randomSerial(): Buffer {
-  const bytes = randomBytes(16);
-  bytes[0] = (bytes[0]! & 0x7f) | 0x01;
-  return derInt(bytes);
-}
-
-function ipv4Bytes(ip: string): Buffer | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
-  if (!nums.every((n) => n >= 0 && n <= 255)) return null;
-  return Buffer.from(nums);
-}
-
-function ipv6Bytes(raw: string): Buffer | null {
-  const ip = raw.split("%", 1)[0] ?? "";
-  if (!ip.includes(":")) return null;
-  const halves = ip.split("::");
-  if (halves.length > 2) return null;
-
-  const parseGroups = (part: string): number[] | null => {
-    if (part === "") return [];
-    const tokens = part.split(":");
-    const words: number[] = [];
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i]!;
-      if (token.includes(".")) {
-        if (i !== tokens.length - 1) return null;
-        const v4 = ipv4Bytes(token);
-        if (!v4) return null;
-        words.push((v4[0]! << 8) | v4[1]!, (v4[2]! << 8) | v4[3]!);
-      } else if (/^[0-9a-f]{1,4}$/i.test(token)) {
-        words.push(Number.parseInt(token, 16));
-      } else {
-        return null;
-      }
-    }
-    return words;
-  };
-
-  const head = parseGroups(halves[0]!);
-  const tail = halves.length === 2 ? parseGroups(halves[1]!) : [];
-  if (!head || !tail) return null;
-  if (halves.length === 1 && head.length !== 8) return null;
-  if (halves.length === 2 && head.length + tail.length >= 8) return null;
-
-  const zeros = 8 - head.length - tail.length;
-  const groups = halves.length === 2 ? [...head, ...new Array<number>(zeros).fill(0), ...tail] : head;
-  const out = Buffer.alloc(16);
-  for (let i = 0; i < 8; i++) out.writeUInt16BE(groups[i]!, i * 2);
-  return out;
-}
-
-function ipBytes(host: string): Buffer | null {
-  return ipv4Bytes(host) ?? ipv6Bytes(host);
-}
-
-export interface CaBundle {
-  caKeyPem: string;
-  caCertPem: string;
-  caCertDer: Buffer;
-  caSubjectDer: Buffer;
-  caSpkiDer: Buffer;
-}
+const newKeyPair = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const pkcs8 = (key: KeyObject) => key.export({ type: "pkcs8", format: "pem" }).toString();
+const CA_NAME = "grabberX Local Root CA";
 
 export function generateRootCa(now = new Date()): { keyPem: string; certPem: string; certDer: Buffer } {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const spkiDer = publicKey.export({ type: "spki", format: "der" });
-  const ski = keyIdentifierOf(spkiDer);
-  const subject = derName("grabberX Local Root CA");
-  const notBefore = new Date(now.getTime() - 24 * 3600_000);
-  const notAfter = new Date(now.getTime() + 3650 * 24 * 3600_000); // 10 years
-
-  // KeyUsage: keyCertSign (bit 5) | cRLSign (bit 6) -> 0x06 with 1 unused bit
-  const keyUsageVal = derBitString(Buffer.from([0x06]), 1);
-  const basicConstraintsVal = derSeq(derBool(true), derInt(0));
-  const skiVal = derOctetString(ski);
-  const akiVal = derSeq(derImplicit(0, ski));
-
-  const extensions = derSeq(
-    derExtension("2.5.29.19", true, basicConstraintsVal),
-    derExtension("2.5.29.15", true, keyUsageVal),
-    derExtension("2.5.29.14", false, skiVal),
-    derExtension("2.5.29.35", false, akiVal),
-  );
-
-  const tbs = derSeq(
-    derExplicit(0, derInt(2)), // v3
-    randomSerial(),
-    ALG_ECDSA_SHA256,
-    subject,
-    derSeq(derUtcOrGenTime(notBefore), derUtcOrGenTime(notAfter)),
-    subject,
-    spkiDer,
-    derExplicit(3, extensions),
-  );
-
-  const certDer = signCertificate(tbs, privateKey);
-  const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const certPem = toPem("CERTIFICATE", certDer);
-  return { keyPem, certPem, certDer };
+  const { privateKey, publicKey } = newKeyPair();
+  const certDer = certificate(publicKey.export({ type: "spki", format: "der" }), {
+    issuer: name(CA_NAME),
+    subject: name(CA_NAME),
+    issuerKey: privateKey,
+    days: 3650,
+    now,
+    extensions: (keyId) => [
+      extension("2.5.29.19", true, seq(bool(true), int(0))),
+      // KeyUsage: keyCertSign (bit 5) | cRLSign (bit 6) -> 0x06 with 1 unused bit
+      extension("2.5.29.15", true, bits([0x06], 1)),
+      extension("2.5.29.14", false, octets(keyId)),
+      extension("2.5.29.35", false, seq(tlv(0x80, keyId))),
+    ],
+  });
+  return { keyPem: pkcs8(privateKey), certPem: toPem(certDer), certDer };
 }
 
-export function generateLeafCert(
-  ca: { keyPem: string; certPem: string },
-  hosts: string[],
-  now = new Date(),
-): { keyPem: string; certPem: string } {
+function ipv4Bytes(ip: string): number[] | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  const nums = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
+  return nums.every((n) => n >= 0 && n <= 255) ? nums : null;
+}
+
+function ipv6Bytes(raw: string): number[] | null {
+  const ip = raw.split("%", 1)[0] ?? "";
+  const halves = ip.split("::");
+  if (!ip.includes(":") || halves.length > 2) return null;
+
+  // Each group as two bytes; an IPv4 tail is already four.
+  const groups = (part: string): number[] | null => {
+    if (part === "") return [];
+    const bytes: number[] = [];
+    for (const [index, token] of part.split(":").entries()) {
+      const v4 = token.includes(".") && index === part.split(":").length - 1 ? ipv4Bytes(token) : null;
+      if (v4) bytes.push(...v4);
+      else if (/^[0-9a-f]{1,4}$/i.test(token)) bytes.push(Number.parseInt(token, 16) >> 8, Number.parseInt(token, 16) & 0xff);
+      else return null;
+    }
+    return bytes;
+  };
+
+  const head = groups(halves[0]!);
+  const tail = halves.length === 2 ? groups(halves[1]!) : [];
+  if (!head || !tail) return null;
+  if (halves.length === 1) return head.length === 16 ? head : null;
+  const zeros = 16 - head.length - tail.length;
+  return zeros >= 2 ? [...head, ...new Array<number>(zeros).fill(0), ...tail] : null;
+}
+
+export function generateLeafCert(ca: { keyPem: string; certPem: string }, hosts: string[], now = new Date()): { keyPem: string; certPem: string } {
   const issuerKey = createPrivateKey(ca.keyPem);
-  const issuerPubSpki = createPublicKey(issuerKey).export({ type: "spki", format: "der" });
-  const issuerSki = keyIdentifierOf(issuerPubSpki);
-  let issuerName = derName("grabberX Local Root CA");
+  const issuerKeyId = keyIdentifierOf(createPublicKey(issuerKey).export({ type: "spki", format: "der" }));
+  let issuer = name(CA_NAME);
   if (ca.certPem) {
     const caCert = new X509Certificate(ca.certPem);
-    if (!caCert.checkPrivateKey(issuerKey)) {
-      throw new Error("CA private key does not match CA certificate.");
-    }
-    issuerName = extractCertSubjectDer(caCert.raw);
+    if (!caCert.checkPrivateKey(issuerKey)) throw new Error("CA private key does not match CA certificate.");
+    issuer = subjectOf(caCert.raw);
   }
 
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const spkiDer = publicKey.export({ type: "spki", format: "der" });
-  const leafSki = keyIdentifierOf(spkiDer);
+  // Subject alternative names: [2] is a DNS name, [7] an IP address.
+  const names = new Set(["localhost", "127.0.0.1", ...hosts.map((host) => host.trim().toLowerCase()).filter(Boolean)]);
+  const sans = [...names].map((host) => {
+    const ip = ipv4Bytes(host) ?? ipv6Bytes(host);
+    return ip ? tlv(0x87, ip) : tlv(0x82, Buffer.from(host, "ascii"));
+  });
 
-  const subjectName = derName("grabberX Mobile Gallery");
-  const notBefore = new Date(now.getTime() - 24 * 3600_000);
-  // Apple/Chromium enforce max 398 days for leaf certificates
-  const notAfter = new Date(now.getTime() + 365 * 24 * 3600_000);
-
-  const sanItems: Buffer[] = [derImplicit(2, Buffer.from("localhost", "ascii")), derImplicit(7, Buffer.from([127, 0, 0, 1]))];
-  const seen = new Set<string>(["localhost", "127.0.0.1"]);
-  for (const host of hosts) {
-    const clean = host.trim();
-    const key = clean.toLowerCase();
-    if (!clean || seen.has(key)) continue;
-    seen.add(key);
-    const ip = ipBytes(clean);
-    if (ip) sanItems.push(derImplicit(7, ip));
-    else sanItems.push(derImplicit(2, Buffer.from(clean, "ascii")));
-  }
-
-  // KeyUsage: digitalSignature (bit 0) -> 0x80 with 7 unused bits
-  const keyUsageVal = derBitString(Buffer.from([0x80]), 7);
-  // ExtendedKeyUsage: serverAuth (1.3.6.1.5.5.7.3.1)
-  const extKeyUsageVal = derSeq(derOid("1.3.6.1.5.5.7.3.1"));
-  const basicConstraintsVal = derSeq(); // cA = FALSE
-  const sanVal = derSeq(...sanItems);
-  const skiVal = derOctetString(leafSki);
-  const akiVal = derSeq(derImplicit(0, issuerSki));
-
-  const extensions = derSeq(
-    derExtension("2.5.29.19", true, basicConstraintsVal),
-    derExtension("2.5.29.15", true, keyUsageVal),
-    derExtension("2.5.29.37", false, extKeyUsageVal),
-    derExtension("2.5.29.17", false, sanVal),
-    derExtension("2.5.29.14", false, skiVal),
-    derExtension("2.5.29.35", false, akiVal),
-  );
-
-  const tbs = derSeq(
-    derExplicit(0, derInt(2)),
-    randomSerial(),
-    ALG_ECDSA_SHA256,
-    issuerName,
-    derSeq(derUtcOrGenTime(notBefore), derUtcOrGenTime(notAfter)),
-    subjectName,
-    spkiDer,
-    derExplicit(3, extensions),
-  );
-
-  const certDer = signCertificate(tbs, issuerKey);
-  const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const certPem = toPem("CERTIFICATE", certDer);
-  return { keyPem, certPem };
+  const { privateKey, publicKey } = newKeyPair();
+  const certDer = certificate(publicKey.export({ type: "spki", format: "der" }), {
+    issuer,
+    subject: name("grabberX Mobile Gallery"),
+    issuerKey,
+    // Apple/Chromium enforce max 398 days for leaf certificates
+    days: 365,
+    now,
+    extensions: (keyId) => [
+      extension("2.5.29.19", true, seq()), // cA = FALSE
+      // KeyUsage: digitalSignature (bit 0) -> 0x80 with 7 unused bits
+      extension("2.5.29.15", true, bits([0x80], 7)),
+      // ExtendedKeyUsage: serverAuth
+      extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"))),
+      extension("2.5.29.17", false, seq(...sans)),
+      extension("2.5.29.14", false, octets(keyId)),
+      extension("2.5.29.35", false, seq(tlv(0x80, issuerKeyId))),
+    ],
+  });
+  return { keyPem: pkcs8(privateKey), certPem: toPem(certDer) };
 }
 
 interface StoredCa {
@@ -382,47 +226,32 @@ interface StoredCa {
   createdAt: string;
 }
 
-function caFile(): string {
-  return join(gatherHome(), "mobile-ca.json");
+/** The saved CA while it is a CA, matches its key and has more than a month left. */
+async function savedCa(file: string): Promise<StoredCa | null> {
+  const raw = (await readJson(file)) as Partial<StoredCa> | undefined;
+  if (typeof raw?.keyPem !== "string" || typeof raw.certPem !== "string") return null;
+  try {
+    const parsed = new X509Certificate(raw.certPem);
+    const usable = parsed.ca && parsed.checkPrivateKey(createPrivateKey(raw.keyPem)) && parsed.validToDate.getTime() > Date.now() + 30 * 24 * 3600_000;
+    return usable ? { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString() } : null;
+  } catch {
+    return null;
+  }
 }
 
-export async function ensureMobileTls(hosts: string[]): Promise<{
-  caKeyPem: string;
-  caCertPem: string;
-  caCertDer: Buffer;
-  leafKeyPem: string;
-  leafCertPem: string;
-}> {
-  let ca: StoredCa | null = null;
-  try {
-    const raw = JSON.parse(await readFile(caFile(), "utf8")) as Partial<StoredCa>;
-    if (typeof raw.keyPem === "string" && typeof raw.certPem === "string") {
-      const parsed = new X509Certificate(raw.certPem);
-      if (
-        parsed.ca &&
-        parsed.checkPrivateKey(createPrivateKey(raw.keyPem)) &&
-        parsed.validToDate.getTime() > Date.now() + 30 * 24 * 3600_000
-      ) {
-        ca = { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString() };
-      }
-    }
-  } catch {
-    ca = null;
-  }
-
+export async function ensureMobileTls(hosts: string[]) {
+  const file = join(gatherHome(), "mobile-ca.json");
+  let ca = await savedCa(file);
   if (!ca) {
     const fresh = generateRootCa();
     ca = { keyPem: fresh.keyPem, certPem: fresh.certPem, createdAt: new Date().toISOString() };
-    await mkdir(gatherHome(), { recursive: true });
-    await writeAtomic(caFile(), JSON.stringify(ca, null, 2));
+    await writeAtomic(file, JSON.stringify(ca, null, 2));
   }
-
-  const caCertDer = new X509Certificate(ca.certPem).raw;
   const leaf = generateLeafCert(ca, hosts);
   return {
     caKeyPem: ca.keyPem,
     caCertPem: ca.certPem,
-    caCertDer,
+    caCertDer: new X509Certificate(ca.certPem).raw,
     leafKeyPem: leaf.keyPem,
     leafCertPem: leaf.certPem,
   };

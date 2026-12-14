@@ -6,7 +6,9 @@ import type { SiteId } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { serial } from "@/server/pool";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, writeJson } from "@/server/store";
 import { notifySyncChange } from "@/server/sync-bus";
 
 /** Favorites, seen markers and video resume points, kept in the app's state folder; never in media folders. */
@@ -33,33 +35,25 @@ interface State {
 type ReadResult = { kind: "ok"; state: State } | { kind: "missing" } | { kind: "corrupt" };
 
 // Next can load this module in more than one chunk; one chain keeps two copies from overwriting each other.
-const CHAIN = Symbol.for("gather.gallery-state");
+const shared = () =>
+  globalSingleton("gallery-state", () => ({
+    chain: serial(),
+    /** The parsed file, kept until it changes. Readers only: a change always starts from a fresh read. */
+    cached: null as { stamp: string; state: State } | null,
+  }));
 
-interface Shared {
-  chain: Promise<unknown>;
-  /** The parsed file, kept until it changes. Readers only: a change always starts from a fresh read. */
-  cached?: { stamp: string; state: State } | null;
-}
-
-function holder(): Shared {
-  const global = globalThis as unknown as Record<symbol, Shared | undefined>;
-  return (global[CHAIN] ??= { chain: Promise.resolve() });
-}
-
-function stateFile(): string {
-  return join(gatherHome(), "gallery.json");
-}
+const stateFile = () => join(gatherHome(), "gallery.json");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isTime(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
+const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const emptyAccount = (): Account => ({ favorites: new Set(), resume: new Map() });
+const emptyState = (): State => ({ baseline: Date.now(), accounts: new Map() });
 
 function parseAccount(value: Record<string, unknown>): Account {
-  const account: Account = { favorites: new Set(), resume: new Map() };
+  const account = emptyAccount();
   if (isTime(value.seenAt)) account.seenAt = value.seenAt;
   if (isTime(value.openedAt)) account.openedAt = value.openedAt;
   const site = SITES.find((known) => known === value.site);
@@ -102,36 +96,29 @@ async function readState(): Promise<ReadResult> {
 
 async function writeState(state: State): Promise<void> {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, account]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, site, favorites, resume }]) => [
       key,
-      {
-        ...(account.seenAt === undefined ? {} : { seenAt: account.seenAt }),
-        ...(account.openedAt === undefined ? {} : { openedAt: account.openedAt }),
-        ...(account.site === undefined ? {} : { site: account.site }),
-        favorites: [...account.favorites],
-        resume: Object.fromEntries(account.resume),
-      },
+      // JSON leaves out what is undefined.
+      { seenAt, openedAt, site, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   const file = stateFile();
-  holder().cached = null;
-  await writeAtomic(file, `${JSON.stringify({ baseline: state.baseline, accounts }, null, 2)}\n`);
+  shared().cached = null;
+  await writeJson(file, { baseline: state.baseline, accounts });
   reading = null;
   const info = await stat(file).catch(() => null);
-  holder().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
+  shared().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
 }
 
 async function readCached(): Promise<ReadResult> {
   const file = stateFile();
   const info = await stat(file).catch(() => null);
   const stamp = info ? fileStamp(file, info) : null;
-  const cached = holder().cached;
+  const { cached } = shared();
   if (cached && cached.stamp === stamp) return { kind: "ok", state: cached.state };
   const readAt = Date.now();
   const read = await readState();
-  if (read.kind === "ok" && info && stamp && isSettled(info.mtimeMs, readAt)) {
-    holder().cached = { stamp, state: read.state };
-  }
+  if (read.kind === "ok" && info && stamp && isSettled(info.mtimeMs, readAt)) shared().cached = { stamp, state: read.state };
   return read;
 }
 
@@ -145,38 +132,24 @@ function readShared(): Promise<ReadResult> {
   return reading;
 }
 
-function chained<T>(task: () => Promise<T>): Promise<T> {
-  const shared = holder();
-  const next = shared.chain.then(task);
-  shared.chain = next.catch(() => {});
-  return next;
-}
-
 /** Applies a change and saves it. `change` returns false when there is nothing new to write. */
-function update(change: (state: State) => boolean, options: { notify?: boolean } = {}): Promise<void> {
-  const { notify = true } = options;
-  return chained(async () => {
+function update(change: (state: State) => boolean, { notify = true } = {}): Promise<void> {
+  return shared().chain(async () => {
     const read = await readState();
-    if (read.kind === "corrupt") {
-      // Kept aside rather than overwritten: it may hold favorites worth recovering by hand.
-      await rename(stateFile(), `${stateFile()}.corrupt-${Date.now()}`);
-    }
-    const state = read.kind === "ok" ? read.state : { baseline: Date.now(), accounts: new Map<string, Account>() };
+    // Kept aside rather than overwritten: it may hold favorites worth recovering by hand.
+    if (read.kind === "corrupt") await rename(stateFile(), `${stateFile()}.corrupt-${Date.now()}`);
+    const state = read.kind === "ok" ? read.state : emptyState();
     const changed = change(state);
-    if (changed || read.kind !== "ok") {
-      await writeState(state);
-      if (changed && notify) notifySyncChange();
-    }
+    if (!changed && read.kind === "ok") return;
+    await writeState(state);
+    if (changed && notify) notifySyncChange();
   });
 }
 
 function accountOf(state: State, account: string): Account {
   const key = folderKey(account);
   let entry = state.accounts.get(key);
-  if (!entry) {
-    entry = { favorites: new Set(), resume: new Map() };
-    state.accounts.set(key, entry);
-  }
+  if (!entry) state.accounts.set(key, (entry = emptyAccount()));
   return entry;
 }
 
@@ -194,7 +167,7 @@ async function load({ save = true } = {}): Promise<State> {
   } catch (error) {
     console.warn("grabberX: could not read gallery.json.", error);
   }
-  return { baseline: Date.now(), accounts: new Map() };
+  return emptyState();
 }
 
 function marksOf(state: State, account: string): AccountMarks {
@@ -227,14 +200,12 @@ export async function accountSite(account: string, fromHistory: SiteId | undefin
   await update((state) => {
     accountOf(state, account).site = fromHistory;
     return true;
-  }).catch((error: unknown) => {
-    console.warn("grabberX: could not remember an account's site.", error);
-  });
+  }).catch((error: unknown) => console.warn("grabberX: could not remember an account's site.", error));
   return fromHistory;
 }
 
-export async function setFavorites(account: string, keys: readonly string[], on: boolean): Promise<void> {
-  await update((state) => {
+export function setFavorites(account: string, keys: readonly string[], on: boolean): Promise<void> {
+  return update((state) => {
     const { favorites } = accountOf(state, account);
     const before = favorites.size;
     for (const key of keys) {
@@ -245,15 +216,15 @@ export async function setFavorites(account: string, keys: readonly string[], on:
   });
 }
 
-export async function markSeen(account: string, at: number = Date.now()): Promise<void> {
-  await update((state) => {
+export function markSeen(account: string, at: number = Date.now()): Promise<void> {
+  return update((state) => {
     accountOf(state, account).seenAt = at;
     return true;
   });
 }
 
-export async function recordOpened(account: string, at: number = Date.now()): Promise<void> {
-  await update(
+export function recordOpened(account: string, at: number = Date.now()): Promise<void> {
+  return update(
     (state) => {
       accountOf(state, account).openedAt = at;
       return true;
@@ -276,19 +247,18 @@ export async function saveResume(account: string, path: string, position: number
   );
 }
 
-export async function forgetFile(account: string, path: string): Promise<void> {
-  await update((state) => {
+export function forgetFile(account: string, path: string): Promise<void> {
+  return update((state) => {
     const entry = state.accounts.get(folderKey(account));
     if (!entry) return false;
     const resumed = entry.resume.delete(path);
     // A post-id key stays: the post's other files may still be there. A path key belongs to this file alone.
-    const favorite = entry.favorites.delete(path);
-    return resumed || favorite;
+    return entry.favorites.delete(path) || resumed;
   });
 }
 
-export async function renameAccountState(from: string, to: string): Promise<void> {
-  await update((state) => {
+export function renameAccountState(from: string, to: string): Promise<void> {
+  return update((state) => {
     const fromKey = folderKey(from);
     const toKey = folderKey(to);
     if (fromKey === toKey) return false;

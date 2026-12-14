@@ -1,10 +1,11 @@
 import "server-only";
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
-import type { MediaFile } from "@grabberx/shared/lib/media-types";
+import type { MediaFile, MediaKind } from "@grabberx/shared/lib/media-types";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 import { listAccounts } from "@/server/library";
+import { statAll } from "@/server/media";
 import { completeMeta, recordDuration } from "@/server/media-index";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
@@ -24,47 +25,34 @@ const START_DELAY_MS = 5_000;
 const IMAGE_CONCURRENCY = 3;
 const VIDEO_CONCURRENCY = 2;
 const BUSY_WAIT_MS = 300;
-const STAT_CONCURRENCY = 64;
 const BUDGET_WINDOW_BYTES = 768 * 1024 * 1024;
 /** Reset the warm-up byte budget every 24 hours so long-lived tray sessions keep warming new downloads. */
 const BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-interface VideoBatch {
-  dir: string;
-  files: MediaFile[];
-}
-
 const queue: string[] = [];
-const videoQueue: VideoBatch[] = [];
+const videoQueue: { dir: string; files: MediaFile[] }[] = [];
 const failedPosters = new Set<string>();
 let running = false;
 let started = false;
 let warmedBytes = 0;
 let budgetStartedAt = Date.now();
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function refreshBudget(): void {
+function spent(): boolean {
   const now = Date.now();
   if (now - budgetStartedAt >= BUDGET_WINDOW_MS) {
     warmedBytes = 0;
     budgetStartedAt = now;
   }
+  return warmedBytes >= BUDGET_WINDOW_BYTES;
+}
+
+async function stepAside() {
+  while (thumbnailsBusy()) await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
 }
 
 function enqueue(dir: string) {
-  refreshBudget();
   if (!queue.includes(dir)) queue.push(dir);
   void drain();
-}
-
-function enqueueVideos(dir: string, files: MediaFile[]) {
-  const existing = videoQueue.find((batch) => batch.dir === dir);
-  if (existing) {
-    existing.files = files;
-    return;
-  }
-  videoQueue.push({ dir, files });
 }
 
 async function drain() {
@@ -72,9 +60,7 @@ async function drain() {
   running = true;
   try {
     // Images go first for every queued folder; video posters wait until no image folder is waiting.
-    while (queue.length > 0 || videoQueue.length > 0) {
-      refreshBudget();
-      if (warmedBytes >= BUDGET_WINDOW_BYTES) break;
+    while ((queue.length > 0 || videoQueue.length > 0) && !spent()) {
       if (queue.length > 0) await warmTree(queue.shift()!);
       else await warmVideos(videoQueue.shift()!);
     }
@@ -85,55 +71,57 @@ async function drain() {
   }
 }
 
+/** Hands items out in order to a few workers; none takes a new one once the byte budget is spent. */
+async function warmEach<T>(items: T[], concurrency: number, work: (item: T) => Promise<void>): Promise<void> {
+  await mapLimit(items, concurrency, async (item) => {
+    if (!spent()) await work(item);
+  });
+}
+
 async function warmTree(dir: string) {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const candidates: { name: string; kind: NonNullable<ReturnType<typeof mediaKindOf>> }[] = [];
-  for (const entry of entries) {
+  const candidates: { name: string; kind: MediaKind }[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
     if (entry.name.startsWith(".")) continue;
-    if (entry.isDirectory()) {
-      await warmTree(join(dir, entry.name));
-      continue;
-    }
+    if (entry.isDirectory()) await warmTree(join(dir, entry.name));
     const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
     if (kind) candidates.push({ name: entry.name, kind });
   }
-  // A few at a time, like the gallery's own walk: one by one, a big account's folder took thousands of round trips.
-  const stats = await mapLimit(candidates, STAT_CONCURRENCY, ({ name }) => stat(join(dir, name)).catch(() => null));
-  const files: MediaFile[] = [];
-  for (const [index, { name, kind }] of candidates.entries()) {
+  const stats = await statAll(candidates.map(({ name }) => join(dir, name)));
+  const files: MediaFile[] = candidates.flatMap(({ name, kind }, index) => {
     const info = stats[index];
-    if (info) files.push({ name, size: info.size, mtimeMs: info.mtimeMs, kind });
-  }
+    return info ? [{ name, size: info.size, mtimeMs: info.mtimeMs, kind }] : [];
+  });
   if (files.length === 0) return;
   await completeMeta(dir, files);
-  const newestFirst = (a: MediaFile, b: MediaFile) => compareNames(b.name, a.name);
-  const images = files.filter((file) => file.kind === "image").sort(newestFirst);
-  await runPool(images, IMAGE_CONCURRENCY, async (file) => {
+  const newestFirst = files.toSorted((a, b) => compareNames(b.name, a.name));
+  await warmEach(newestFirst.filter((file) => file.kind === "image"), IMAGE_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
     if (await hasThumbnail(full, 480, file)) return;
-    while (thumbnailsBusy()) await sleep(BUSY_WAIT_MS);
-    const bytes = await getThumbnail(full, 480, file, "idle");
-    if (bytes) warmedBytes += bytes.length;
+    await stepAside();
+    warmedBytes += (await getThumbnail(full, 480, file, "idle"))?.length ?? 0;
   });
-  if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
+  if (spent()) return;
 
   // ffmpeg is optional; without it the desktop browser captures a poster the first time the tile is viewed.
   // Videos wait in their own queue so one account's ffmpeg pass never delays another account's images.
-  const videos = files.filter((file) => file.kind === "video").sort(newestFirst);
-  if (videos.length > 0) enqueueVideos(dir, videos);
+  const videos = newestFirst.filter((file) => file.kind === "video");
+  if (videos.length === 0) return;
+  const waiting = videoQueue.find((batch) => batch.dir === dir);
+  if (waiting) waiting.files = videos;
+  else videoQueue.push({ dir, files: videos });
 }
 
-async function warmVideos({ dir, files }: VideoBatch) {
+async function warmVideos({ dir, files }: { dir: string; files: MediaFile[] }) {
   if (!(await thumbnailsAvailable())) return;
   const ffmpeg = await findFfmpeg();
   if (ffmpeg === null) return;
-  await runPool(files, VIDEO_CONCURRENCY, async (file) => {
+  await warmEach(files, VIDEO_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
     if (await hasThumbnail(full, 480, file)) return;
     const key = `${full}|${file.size}|${Math.floor(file.mtimeMs)}`;
     // A corrupt or unreadable video is tried once per session, not after every run.
     if (failedPosters.has(key)) return;
-    while (thumbnailsBusy()) await sleep(BUSY_WAIT_MS);
+    await stepAside();
     const poster = await captureVideoPoster(ffmpeg, full, file);
     if (poster === null) {
       failedPosters.add(key);
@@ -144,23 +132,10 @@ async function warmVideos({ dir, files }: VideoBatch) {
   });
 }
 
-/** Hands items out in order to a few workers; each stops taking new ones once the byte budget is spent. */
-async function runPool<T>(items: T[], concurrency: number, work: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      refreshBudget();
-      if (warmedBytes >= BUDGET_WINDOW_BYTES) return;
-      await work(items[next++]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-}
-
 export function startThumbWarmer(): void {
   if (started || process.env.GATHER_NO_WARM === "1") return;
   started = true;
-  folderChanges.on("changed", (dir: string) => enqueue(dir));
+  folderChanges.on("changed", enqueue);
   setTimeout(() => {
     void (async () => {
       const settings = await getSettings();

@@ -1,10 +1,11 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { readImageSize } from "@/server/image-size";
-import { gatherHome } from "@/server/store";
+import { mapLimit, remember, serial } from "@/server/pool";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, readJson, writeAtomic } from "@/server/store";
 import { readDimensions } from "@/server/thumbs";
 
 /**
@@ -40,128 +41,71 @@ const CONCURRENCY = 8;
 
 // Next can load this module in more than one chunk. The memory map and pending timers live on globalThis so
 // the warmer, the media routes and the pages see one index, as the mobile gateway state does.
-interface IndexState {
-  memory: Map<string, FolderIndex>;
-  pendingSaves: Map<string, { timer: ReturnType<typeof setTimeout>; folder: string; index: FolderIndex }>;
-  writeChains: Map<string, Promise<void>>;
-  tempCounter: number;
-}
+const indexState = () =>
+  globalSingleton("media-index", () => ({
+    memory: new Map<string, FolderIndex>(),
+    pendingSaves: new Map<string, { timer: ReturnType<typeof setTimeout>; folder: string; index: FolderIndex }>(),
+    write: serial(),
+  }));
 
-const INDEX_STATE = Symbol.for("gather.media-index");
-
-function indexState(): IndexState {
-  const holder = globalThis as unknown as Record<symbol, IndexState | undefined>;
-  return (holder[INDEX_STATE] ??= {
-    memory: new Map(),
-    pendingSaves: new Map(),
-    writeChains: new Map(),
-    tempCounter: 0,
-  });
-}
-
-function folderCacheKey(folder: string): string {
-  return process.platform === "win32" ? folder.toLowerCase() : folder;
-}
-
-function indexDir(): string {
-  return join(gatherHome(), "index");
-}
-
-function indexFile(folder: string): string {
-  const key = createHash("sha1").update(folder.toLowerCase()).digest("hex");
-  return join(indexDir(), `${key}.json`);
-}
+const folderCacheKey = (folder: string) => (process.platform === "win32" ? folder.toLowerCase() : folder);
+const indexFile = (folder: string) => join(gatherHome(), "index", `${createHash("sha1").update(folder.toLowerCase()).digest("hex")}.json`);
 
 async function load(folder: string): Promise<FolderIndex> {
-  const memory = indexState().memory;
+  const { memory } = indexState();
   const key = folderCacheKey(folder);
-  const cached = memory.get(key);
-  if (cached) {
-    memory.delete(key);
-    memory.set(key, cached);
-    return cached;
+  let index = memory.get(key);
+  if (!index) {
+    const parsed = (await readJson(indexFile(folder))) as FolderIndex | undefined;
+    index = parsed?.v === 1 && parsed.entries && typeof parsed.entries === "object" ? parsed : { v: 1, entries: {} };
   }
-  let index: FolderIndex = { v: 1, entries: {} };
-  try {
-    const parsed = JSON.parse(await readFile(indexFile(folder), "utf8")) as FolderIndex;
-    if (parsed?.v === 1 && parsed.entries && typeof parsed.entries === "object") index = parsed;
-  } catch {
-    /* no index yet */
-  }
-  if (memory.size >= MEMORY_MAX) {
-    const oldest = memory.keys().next().value;
-    if (oldest !== undefined) memory.delete(oldest);
-  }
-  memory.set(key, index);
-  return index;
-}
-
-function scheduleSave(folder: string, index: FolderIndex) {
-  const state = indexState();
-  const key = folderCacheKey(folder);
-  const existing = state.pendingSaves.get(key);
-  if (existing) clearTimeout(existing.timer);
-  const timer = setTimeout(() => {
-    state.pendingSaves.delete(key);
-    void persist(folder, index).catch((error: unknown) => console.error("grabberX: could not save the media index.", error));
-  }, SAVE_DELAY_MS);
-  timer.unref?.();
-  state.pendingSaves.set(key, { timer, folder, index });
+  return remember(memory, key, index, MEMORY_MAX);
 }
 
 function persist(folder: string, index: FolderIndex): Promise<void> {
-  const state = indexState();
-  const key = folderCacheKey(folder);
   const payload = JSON.stringify(index);
-  const previous = state.writeChains.get(key) ?? Promise.resolve();
-  const next = previous
-    .catch(() => {})
-    .then(async () => {
-      await mkdir(indexDir(), { recursive: true });
-      const file = indexFile(folder);
-      state.tempCounter += 1;
-      const temp = `${file}.${process.pid}.${state.tempCounter}.tmp`;
-      await writeFile(temp, payload);
-      await rename(temp, file).catch(() => rm(temp, { force: true }));
-    });
-  state.writeChains.set(key, next);
-  return next;
+  return indexState()
+    .write(() => writeAtomic(indexFile(folder), payload))
+    .catch((error: unknown) => console.error("grabberX: could not save the media index.", error));
+}
+
+function scheduleSave(folder: string, index: FolderIndex) {
+  const { pendingSaves } = indexState();
+  const key = folderCacheKey(folder);
+  clearTimeout(pendingSaves.get(key)?.timer);
+  const timer = setTimeout(() => {
+    pendingSaves.delete(key);
+    void persist(folder, index);
+  }, SAVE_DELAY_MS);
+  timer.unref?.();
+  pendingSaves.set(key, { timer, folder, index });
 }
 
 /** Flushes all pending debounced media-index writes to disk (used on clean shutdown). */
 export async function flushMediaIndex(): Promise<void> {
-  const state = indexState();
-  const pending = [...state.pendingSaves.entries()];
-  state.pendingSaves.clear();
-  const tasks: Promise<void>[] = [];
-  for (const [, entry] of pending) {
-    clearTimeout(entry.timer);
-    tasks.push(
-      persist(entry.folder, entry.index).catch((error: unknown) => {
-        console.error("grabberX: could not flush the media index.", error);
-      }),
-    );
+  const { pendingSaves, write } = indexState();
+  for (const { timer, folder, index } of pendingSaves.values()) {
+    clearTimeout(timer);
+    void persist(folder, index);
   }
-  tasks.push(...[...state.writeChains.values()].map((p) => p.catch(() => {})));
-  await Promise.all(tasks);
+  pendingSaves.clear();
+  await write(() => {});
 }
 
 /** Drops in-memory cache and pending saves for a folder tree (e.g. after moving/renaming an account folder). */
 export function invalidateMediaIndex(dirPrefix: string): void {
-  const state = indexState();
+  const { memory, pendingSaves } = indexState();
   const prefix = folderCacheKey(dirPrefix).replace(/[\\/]+$/, "");
-  const matches = (key: string) =>
-    key === prefix || key.startsWith(`${prefix}\\`) || key.startsWith(`${prefix}/`);
-  for (const key of [...state.memory.keys()]) {
-    if (matches(key)) state.memory.delete(key);
-  }
-  for (const [key, entry] of [...state.pendingSaves.entries()]) {
-    if (matches(key)) {
-      clearTimeout(entry.timer);
-      state.pendingSaves.delete(key);
-    }
+  const matches = (key: string) => key === prefix || key.startsWith(`${prefix}\\`) || key.startsWith(`${prefix}/`);
+  for (const key of [...memory.keys()]) if (matches(key)) memory.delete(key);
+  for (const [key, entry] of [...pendingSaves]) {
+    if (!matches(key)) continue;
+    clearTimeout(entry.timer);
+    pendingSaves.delete(key);
   }
 }
+
+const stampOf = (file: MediaFile): Entry => ({ s: file.size, m: Math.floor(file.mtimeMs) });
 
 function fresh(entry: Entry | undefined, file: MediaFile): entry is Entry {
   return entry !== undefined && entry.s === file.size && entry.m === Math.floor(file.mtimeMs);
@@ -190,32 +134,17 @@ export async function knownMeta(folder: string, files: readonly MediaFile[]): Pr
 export async function completeMeta(folder: string, files: readonly MediaFile[]): Promise<FolderMeta> {
   const index = await load(folder);
   const todo = files.filter((file) => file.kind === "image" && !fresh(index.entries[file.name], file));
-  let next = 0;
-  async function worker() {
-    while (next < todo.length) {
-      const file = todo[next++]!;
-      const full = join(folder, file.name);
-      const size = (await readImageSize(full)) ?? (await readDimensions(full));
-      const previous = index.entries[file.name];
-      index.entries[file.name] = {
-        s: file.size,
-        m: Math.floor(file.mtimeMs),
-        ...(size ? { w: size[0], h: size[1] } : {}),
-        ...(previous?.d ? { d: previous.d } : {}),
-      };
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
+  await mapLimit(todo, CONCURRENCY, async (file) => {
+    const full = join(folder, file.name);
+    const size = (await readImageSize(full)) ?? (await readDimensions(full));
+    const previous = index.entries[file.name];
+    index.entries[file.name] = { ...stampOf(file), ...(size ? { w: size[0], h: size[1] } : {}), ...(previous?.d ? { d: previous.d } : {}) };
+  });
   // Files that are gone take their entries with them, so an index never outgrows its folder.
   const names = new Set(files.map((file) => file.name));
-  let dropped = false;
-  for (const name of Object.keys(index.entries)) {
-    if (!names.has(name)) {
-      delete index.entries[name];
-      dropped = true;
-    }
-  }
-  if (todo.length > 0 || dropped) scheduleSave(folder, index);
+  const gone = Object.keys(index.entries).filter((name) => !names.has(name));
+  for (const name of gone) delete index.entries[name];
+  if (todo.length > 0 || gone.length > 0) scheduleSave(folder, index);
   return collect(index, files);
 }
 
@@ -223,8 +152,7 @@ export async function recordDuration(folder: string, file: MediaFile, seconds: n
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60 * 60 * 24) return;
   const index = await load(folder);
   const entry = index.entries[file.name];
-  const base: Entry = fresh(entry, file) ? entry : { s: file.size, m: Math.floor(file.mtimeMs) };
-  index.entries[file.name] = { ...base, d: Math.round(seconds * 10) / 10 };
+  index.entries[file.name] = { ...(fresh(entry, file) ? entry : stampOf(file)), d: Math.round(seconds * 10) / 10 };
   scheduleSave(folder, index);
 }
 
@@ -234,5 +162,5 @@ export function resetMediaIndexMemory(): void {
   state.memory.clear();
   for (const entry of state.pendingSaves.values()) clearTimeout(entry.timer);
   state.pendingSaves.clear();
-  state.writeChains.clear();
+  state.write = serial();
 }

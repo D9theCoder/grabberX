@@ -3,14 +3,19 @@ import { createHash } from "node:crypto";
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { mapLimit } from "@/server/pool";
+import { globalSingleton } from "@/server/singleton";
 import { gatherHome } from "@/server/store";
 
 export const THUMB_SIZES = [240, 480] as const;
 export type ThumbSize = (typeof THUMB_SIZES)[number];
+type FileInfo = { size: number; mtimeMs: number };
 
 // The warmer fills the cache ahead of time, so it needs room for a whole library of 480 px thumbnails (~30 KB each).
 const CACHE_LIMIT_BYTES = 1024 * 1024 * 1024;
 const PRUNE_EVERY = 200;
+/** About 1,500 thumbnails of 480 px: several screens of scrolling, served without touching the disk. */
+const HOT_LIMIT_BYTES = 48 * 1024 * 1024;
+const POSTER_MAX_BYTES = 2 * 1024 * 1024;
 
 type Sharp = typeof import("sharp").default;
 
@@ -35,8 +40,7 @@ function loadSharp(): Promise<Sharp | null> {
 }
 
 export function parseThumbSize(raw: string | null): ThumbSize | null {
-  const value = Number(raw);
-  return (THUMB_SIZES as readonly number[]).includes(value) ? (value as ThumbSize) : null;
+  return THUMB_SIZES.find((size) => size === Number(raw)) ?? null;
 }
 
 export function thumbCacheDir(): string {
@@ -44,24 +48,22 @@ export function thumbCacheDir(): string {
 }
 
 /** The key changes with the file's size and modified time, so an edited file never serves a stale thumbnail. */
-export function thumbKey(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }): string {
-  return createHash("sha1")
-    .update(`${fullPath}|${size}|${file.size}|${Math.floor(file.mtimeMs)}`)
-    .digest("hex");
+export function thumbKey(fullPath: string, size: ThumbSize, file: FileInfo): string {
+  return createHash("sha1").update(`${fullPath}|${size}|${file.size}|${Math.floor(file.mtimeMs)}`).digest("hex");
 }
+
+const cachePath = (fullPath: string, size: ThumbSize, file: FileInfo) => join(thumbCacheDir(), `${thumbKey(fullPath, size, file)}.webp`);
 
 /** Deletes the oldest thumbnails once the cache is over its cap. Runs now and then, never on a read. */
 export async function pruneThumbCache(limit: number = CACHE_LIMIT_BYTES): Promise<void> {
   const dir = thumbCacheDir();
   const names = await readdir(dir).catch(() => []);
-  const files = (
-    await mapLimit(names, 8, async (name) => {
-      const info = await stat(join(dir, name)).catch(() => null);
-      return info ? { path: join(dir, name), size: info.size, atimeMs: info.mtimeMs } : null;
-    })
-  ).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  const found = await mapLimit(names, 8, async (name) => {
+    const info = await stat(join(dir, name)).catch(() => null);
+    return info ? { path: join(dir, name), size: info.size, mtimeMs: info.mtimeMs } : null;
+  });
+  const files = found.filter((entry) => entry !== null).sort((a, b) => a.mtimeMs - b.mtimeMs);
   let total = files.reduce((sum, entry) => sum + entry.size, 0);
-  files.sort((a, b) => a.atimeMs - b.atimeMs);
   for (const entry of files) {
     if (total <= limit) break;
     await rm(entry.path, { force: true });
@@ -79,7 +81,7 @@ export type Priority = "now" | "idle";
 class Gate {
   private active = 0;
   private activeIdle = 0;
-  private readonly waiting: { now: Array<() => void>; idle: Array<() => void> } = { now: [], idle: [] };
+  private readonly waiting: Record<Priority, Array<() => void>> = { now: [], idle: [] };
 
   constructor(private readonly limit: number) {}
 
@@ -103,54 +105,32 @@ class Gate {
 
   private pump() {
     while (this.active < this.limit) {
-      const now = this.waiting.now.shift();
-      if (now) {
-        this.active += 1;
-        now();
-        continue;
+      let next = this.waiting.now.shift();
+      if (!next) {
+        if (this.activeIdle >= 1) return;
+        next = this.waiting.idle.shift();
+        if (!next) return;
+        this.activeIdle += 1;
       }
-      if (this.activeIdle >= 1 || this.waiting.idle.length === 0) return;
       this.active += 1;
-      this.activeIdle += 1;
-      this.waiting.idle.shift()!();
+      next();
     }
   }
 }
 
 // The gate and in-flight map live on globalThis: Next can load this module in more than one chunk, and the
 // grid and the warmer must share one gate for the warmer to step aside.
-interface ThumbState {
-  gate: Gate;
-  inFlight: Map<string, Promise<Buffer | null>>;
-  writesSincePrune: number;
-  /** The thumbnails used last, by cache path, oldest first. */
-  hot: Map<string, Buffer>;
-  hotBytes: number;
-  /** Cache folders already made, so a write doesn't ask for them again. */
-  madeDirs: Set<string>;
-}
-
-const THUMB_STATE = Symbol.for("gather.thumbs");
-
-function thumbState(): ThumbState {
-  const holder = globalThis as unknown as Record<symbol, ThumbState | undefined>;
-  const state = (holder[THUMB_STATE] ??= {
+const thumbState = () =>
+  globalSingleton("thumbs", () => ({
     gate: new Gate(3),
-    inFlight: new Map(),
+    inFlight: new Map<string, Promise<Buffer | null>>(),
     writesSincePrune: 0,
-    hot: new Map(),
+    /** The thumbnails used last, by cache path, oldest first. */
+    hot: new Map<string, Buffer>(),
     hotBytes: 0,
-    madeDirs: new Set(),
-  });
-  // A dev reload can hand back a state made before these fields existed.
-  state.hot ??= new Map();
-  state.hotBytes ??= 0;
-  state.madeDirs ??= new Set();
-  return state;
-}
-
-/** About 1,500 thumbnails of 480 px: several screens of scrolling, served without touching the disk. */
-const HOT_LIMIT_BYTES = 48 * 1024 * 1024;
+    /** Cache folders already made, so a write doesn't ask for them again. */
+    madeDirs: new Set<string>(),
+  }));
 
 function forgetHot(cached: string): void {
   const state = thumbState();
@@ -199,43 +179,35 @@ export function thumbnailsBusy(): boolean {
 async function store(cached: string, output: Buffer) {
   const dir = thumbCacheDir();
   const state = thumbState();
-  if (!state.madeDirs.has(dir)) {
+  const makeDir = async () => {
     await mkdir(dir, { recursive: true });
     state.madeDirs.add(dir);
-  }
+  };
+  if (!state.madeDirs.has(dir)) await makeDir();
   const temp = `${cached}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     await writeFile(temp, output);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     // The cache folder was deleted while the app ran.
-    await mkdir(dir, { recursive: true });
+    await makeDir();
     await writeFile(temp, output);
   }
   await rename(temp, cached).catch(() => rm(temp, { force: true }));
   keepHot(cached, output);
-  state.writesSincePrune += 1;
-  if (state.writesSincePrune >= PRUNE_EVERY) {
+  if (++state.writesSincePrune >= PRUNE_EVERY) {
     state.writesSincePrune = 0;
     void pruneThumbCache().catch(() => {});
   }
 }
 
-function cachePath(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }): string {
-  return join(thumbCacheDir(), `${thumbKey(fullPath, size, file)}.webp`);
-}
-
-export async function hasThumbnail(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }) {
+export async function hasThumbnail(fullPath: string, size: ThumbSize, file: FileInfo) {
   const cached = cachePath(fullPath, size, file);
-  if (thumbState().hot.has(cached)) return true;
-  return access(cached).then(
-    () => true,
-    () => false,
-  );
+  return thumbState().hot.has(cached) || access(cached).then(() => true, () => false);
 }
 
 /** A cached thumbnail only, never a new one. Video posters come from a browser capture or the ffmpeg warmer. */
-export async function cachedThumbnail(fullPath: string, size: ThumbSize, file: { size: number; mtimeMs: number }) {
+export function cachedThumbnail(fullPath: string, size: ThumbSize, file: FileInfo) {
   return readThumb(cachePath(fullPath, size, file));
 }
 
@@ -244,13 +216,11 @@ export async function thumbnailsAvailable(): Promise<boolean> {
   return (await loadSharp()) !== null;
 }
 
+const toWebp = (image: ReturnType<Sharp>, side: number) =>
+  image.resize({ width: side, height: side, fit: "inside", withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+
 /** Returns WebP bytes, or null when thumbnails are unavailable (sharp missing, or the file can't be decoded). */
-export async function getThumbnail(
-  fullPath: string,
-  size: ThumbSize,
-  file: { size: number; mtimeMs: number },
-  priority: Priority = "now",
-): Promise<Buffer | null> {
+export async function getThumbnail(fullPath: string, size: ThumbSize, file: FileInfo, priority: Priority = "now"): Promise<Buffer | null> {
   const cached = cachePath(fullPath, size, file);
   const hit = await readThumb(cached);
   if (hit) return hit;
@@ -267,11 +237,7 @@ export async function getThumbnail(
       if (sharp === null) return null;
       let output: Buffer;
       try {
-        output = await sharp(fullPath, { failOn: "none" })
-          .rotate()
-          .resize({ width: size, height: size, fit: "inside", withoutEnlargement: true })
-          .webp({ quality: 72 })
-          .toBuffer();
+        output = await toWebp(sharp(fullPath, { failOn: "none" }).rotate(), size);
       } catch (error) {
         console.error("grabberX: could not make a thumbnail.", error);
         return null;
@@ -284,29 +250,17 @@ export async function getThumbnail(
   return job;
 }
 
-const POSTER_MAX_BYTES = 2 * 1024 * 1024;
-
 /**
  * Stores a video's poster frame, captured by a browser or the ffmpeg warmer. The bytes are decoded and
  * re-encoded, so whatever the source sends, only a real image of at most 480 px lands in the cache. Returns
  * the stored WebP length, or null when the bytes aren't a usable image.
  */
-export async function savePoster(
-  fullPath: string,
-  file: { size: number; mtimeMs: number },
-  bytes: Uint8Array,
-  priority: Priority = "now",
-): Promise<number | null> {
+export async function savePoster(fullPath: string, file: FileInfo, bytes: Uint8Array, priority: Priority = "now"): Promise<number | null> {
   if (bytes.length === 0 || bytes.length > POSTER_MAX_BYTES) return null;
   const sharp = await loadSharp();
   if (sharp === null) return null;
   try {
-    const output = await thumbState().gate.run(priority, () =>
-      sharp(bytes, { failOn: "error", limitInputPixels: 4096 * 4096 })
-        .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 72 })
-        .toBuffer(),
-    );
+    const output = await thumbState().gate.run(priority, () => toWebp(sharp(bytes, { failOn: "error", limitInputPixels: 4096 * 4096 }), 480));
     await store(cachePath(fullPath, 480, file), output);
     return output.length;
   } catch {

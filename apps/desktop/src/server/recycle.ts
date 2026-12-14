@@ -1,7 +1,7 @@
 import "server-only";
-import { spawn } from "node:child_process";
 import { mkdir, rename } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { collect } from "@/server/runner";
 
 const RECYCLE_TIMEOUT_MS = 120_000;
 
@@ -19,50 +19,25 @@ const SCRIPT = [
  * Moves files to the Windows Recycle Bin from the PC itself, for a phone, which has no desktop shell to do it.
  * One PowerShell process per batch. Returns, in order, whether each path went.
  */
-export function sendToRecycleBin(fullPaths: readonly string[]): Promise<boolean[]> {
-  if (fullPaths.length === 0) return Promise.resolve([]);
+export async function sendToRecycleBin(fullPaths: readonly string[]): Promise<boolean[]> {
+  if (fullPaths.length === 0) return [];
   // End-to-end tests run the real server; this keeps their deletes out of the user's Recycle Bin.
   const testBin = process.env.GATHER_TEST_RECYCLE_DIR;
   if (testBin) return moveToTestBin(testBin, fullPaths);
-  return new Promise((resolve) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT], {
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    let out = "";
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      const lines = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line === "ok" || line === "fail");
-      resolve(fullPaths.map((_, index) => lines[index] === "ok"));
-    };
-    const timer = setTimeout(() => {
-      child.kill();
-      finish();
-    }, RECYCLE_TIMEOUT_MS);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      out += chunk;
-    });
-    child.on("error", (error) => {
-      console.error("grabberX: could not start PowerShell to recycle files.", error);
-      finish();
-    });
-    child.on("close", finish);
-    child.stdin.end(Buffer.from(JSON.stringify(fullPaths), "utf8").toString("base64"));
+  let out = "";
+  const { spawnError } = await collect("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT], {
+    timeoutMs: RECYCLE_TIMEOUT_MS,
+    input: Buffer.from(JSON.stringify(fullPaths), "utf8").toString("base64"),
+    onOut: (chunk) => {
+      out += chunk.toString("utf8");
+    },
   });
+  if (spawnError) console.error("grabberX: could not start PowerShell to recycle files.", spawnError);
+  const lines = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line === "ok" || line === "fail");
+  return fullPaths.map((_, index) => lines[index] === "ok");
 }
 
 async function moveToTestBin(bin: string, fullPaths: readonly string[]): Promise<boolean[]> {
   await mkdir(bin, { recursive: true });
-  return Promise.all(
-    fullPaths.map((path, index) =>
-      rename(path, join(bin, `${Date.now()}-${index}-${basename(path)}`)).then(
-        () => true,
-        () => false,
-      ),
-    ),
-  );
+  return Promise.all(fullPaths.map((path, index) => rename(path, join(bin, `${Date.now()}-${index}-${basename(path)}`)).then(() => true, () => false)));
 }

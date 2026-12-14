@@ -1,11 +1,10 @@
 import "server-only";
-import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { devRoot } from "@/server/dev-root";
 import { envFfmpeg, isPackaged } from "@/server/env";
+import { collect } from "@/server/runner";
 import { savePoster } from "@/server/thumbs";
 
 /**
@@ -28,88 +27,33 @@ function fetchedFfmpeg(): string | undefined {
   return existsSync(/*turbopackIgnore: true*/ path) ? path : undefined;
 }
 
-/** Windows' Chocolatey shim spawns the real ffmpeg, so killing only the shim can leave the decoder running. */
-function killTree(child: ChildProcess): void {
-  if (process.platform !== "win32" || child.pid === undefined) {
-    child.kill();
-    return;
-  }
-  const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-    shell: false,
-    windowsHide: true,
-    stdio: "ignore",
-  });
-  killer.on("error", () => child.kill());
-}
-
-export function findFfmpeg(): Promise<string | null> {
-  if (detected !== null) return detected;
+async function detect(): Promise<string | null> {
   const override = envFfmpeg();
-  if (override === undefined && isPackaged()) {
-    detected = Promise.resolve(null);
-    return detected;
-  }
+  if (override === undefined && isPackaged()) return null;
   const binary = override ?? fetchedFfmpeg() ?? "ffmpeg";
   // A full path that exists is trusted without running it: the first launch of a 100 MB exe stalls the whole
   // server for over a second while Windows scans it. Only a PATH lookup has to be tried.
-  if (isAbsolute(binary)) {
-    detected = access(/*turbopackIgnore: true*/ binary).then(
-      () => binary,
-      () => null,
-    );
-    return detected;
-  }
-  detected = new Promise((resolve) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (value: string | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    let child: ChildProcess;
-    try {
-      child = spawn(/*turbopackIgnore: true*/ binary, ["-version"], { shell: false, windowsHide: true, stdio: "ignore" });
-    } catch {
-      finish(null);
-      return;
-    }
-    timer = setTimeout(() => {
-      killTree(child);
-      finish(null);
-    }, DETECT_TIMEOUT_MS);
-    child.on("error", () => finish(null));
-    child.on("close", (code) => finish(code === 0 ? binary : null));
-  });
-  return detected;
+  if (isAbsolute(binary)) return access(/*turbopackIgnore: true*/ binary).then(() => binary, () => null);
+  return (await collect(binary, ["-version"], { timeoutMs: DETECT_TIMEOUT_MS })).code === 0 ? binary : null;
+}
+
+export function findFfmpeg(): Promise<string | null> {
+  return (detected ??= detect());
 }
 
 /** One frame at most 480 px on its longer side, as PNG, so `savePoster` can validate and re-encode it. */
 export function posterArgs(fullPath: string, seekSeconds = "0.1"): string[] {
   return [
-    "-hide_banner",
-    "-loglevel",
-    "info",
-    "-nostats",
-    "-nostdin",
-    "-ss",
-    seekSeconds,
-    "-threads",
-    "1",
-    "-i",
-    fullPath,
-    "-frames:v",
-    "1",
+    "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin",
+    "-ss", seekSeconds,
+    "-threads", "1",
+    "-i", fullPath,
+    "-frames:v", "1",
     "-an",
-    "-vf",
-    "scale=w='min(480,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease",
-    "-pix_fmt",
-    "rgb24",
-    "-f",
-    "image2pipe",
-    "-vcodec",
-    "png",
+    "-vf", "scale=w='min(480,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease",
+    "-pix_fmt", "rgb24",
+    "-f", "image2pipe",
+    "-vcodec", "png",
     "pipe:1",
   ];
 }
@@ -128,11 +72,7 @@ export interface VideoPoster {
 }
 
 /** Captures one frame, stores the 480 px poster, and reports the length when ffmpeg logged it. */
-export async function captureVideoPoster(
-  binary: string,
-  fullPath: string,
-  file: { size: number; mtimeMs: number },
-): Promise<VideoPoster | null> {
+export async function captureVideoPoster(binary: string, fullPath: string, file: { size: number; mtimeMs: number }): Promise<VideoPoster | null> {
   // Very short clips (< 0.1 s, e.g. 1-frame MP4 loops) seek past EOF at -ss 0.1; fall back to frame 0.
   const first = await readFrame(binary, fullPath, "0.1");
   const frame = first.frame ?? (first.spawnFailed ? null : (await readFrame(binary, fullPath, "0")).frame);
@@ -141,61 +81,25 @@ export async function captureVideoPoster(
   return stored === null ? null : { bytes: stored, seconds: frame.seconds };
 }
 
-interface ReadFrameResult {
-  frame: { png: Buffer; seconds: number | null } | null;
-  spawnFailed?: boolean;
-}
-
-function readFrame(binary: string, fullPath: string, seekSeconds = "0.1"): Promise<ReadFrameResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (value: ReadFrameResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    let child: ChildProcess;
-    try {
-      child = spawn(/*turbopackIgnore: true*/ binary, posterArgs(fullPath, seekSeconds), {
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch {
-      finish({ frame: null, spawnFailed: true });
-      return;
-    }
-    const chunks: Buffer[] = [];
-    const log: Buffer[] = [];
-    let size = 0;
-    let logSize = 0;
-    timer = setTimeout(() => {
-      killTree(child);
-      finish({ frame: null });
-    }, CAPTURE_TIMEOUT_MS);
-    child.stdout?.on("data", (chunk: Buffer) => {
+async function readFrame(binary: string, fullPath: string, seekSeconds: string) {
+  const chunks: Buffer[] = [];
+  const log: Buffer[] = [];
+  let size = 0;
+  let logSize = 0;
+  const { code, spawnError } = await collect(binary, posterArgs(fullPath, seekSeconds), {
+    timeoutMs: CAPTURE_TIMEOUT_MS,
+    onOut: (chunk) => {
       size += chunk.length;
-      if (size > MAX_FRAME_BYTES) {
-        killTree(child);
-        finish({ frame: null });
-        return;
-      }
+      if (size > MAX_FRAME_BYTES) return false;
       chunks.push(chunk);
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
+      return true;
+    },
+    onErr: (chunk) => {
       if (logSize >= MAX_LOG_BYTES) return;
       logSize += chunk.length;
       log.push(chunk);
-    });
-    child.on("error", () => finish({ frame: null, spawnFailed: true }));
-    child.on("close", (code) => {
-      if (code !== 0 || chunks.length === 0) {
-        finish({ frame: null });
-        return;
-      }
-      finish({ frame: { png: Buffer.concat(chunks), seconds: durationFromLog(Buffer.concat(log).toString("utf8")) } });
-    });
+    },
   });
+  const frame = code === 0 && chunks.length > 0 ? { png: Buffer.concat(chunks), seconds: durationFromLog(Buffer.concat(log).toString("utf8")) } : null;
+  return { frame, spawnFailed: spawnError !== undefined };
 }

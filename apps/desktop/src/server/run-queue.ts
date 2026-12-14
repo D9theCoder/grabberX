@@ -2,47 +2,39 @@ import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { buildCommand, stepTargetDir, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
+import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
 import { pickErrorKind } from "@/lib/error-kind";
 import { classifyError } from "@/lib/parse-line";
-import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { compareRunIds } from "@/lib/run-order";
-import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
-import { folderNameFor } from "@grabberx/shared/lib/sites";
-import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
-import type {
-  ErrorKind,
-  JobSpec,
-  Run,
-  RunEvent,
-  RunStatus,
-  Settings,
-  Step,
-  StreamEvent,
-} from "@grabberx/shared/lib/spec";
-import { PartWatcher, partKey } from "@/server/part-watch";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
+import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
-import { folderChanged } from "@/server/warm-signal";
+import { serial } from "@/server/pool";
 import { startProcess, sweepPartFiles } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
-import { dropCheckResult } from "@/server/update-check-store";
-import { probeTotal as defaultProbeTotal, totalCacheKey } from "@/server/total-probe";
-import type { ProbeOptions, ProbeTotal } from "@/server/total-probe";
-import { startWorkers } from "@/server/workers";
 import {
   appendLog,
   claimQueueLock,
   getRun,
   getSettings as loadSettings,
-  setAccountPaused,
   isValidRunId,
   listRuns,
   pruneRuns,
   saveCachedTotal as defaultSaveCachedTotal,
   saveRun,
+  setAccountPaused,
 } from "@/server/store";
+import { probeTotal as defaultProbeTotal, totalCacheKey } from "@/server/total-probe";
+import type { ProbeOptions, ProbeTotal } from "@/server/total-probe";
+import { dropCheckResult } from "@/server/update-check-store";
+import { folderChanged } from "@/server/warm-signal";
+import { startWorkers } from "@/server/workers";
 
 const BUFFERED_EVENTS = 500;
 const LOG_FLUSH_MS = 250;
@@ -50,24 +42,15 @@ const LOG_FLUSH_BYTES = 64 * 1024;
 const FINISHED_KEPT = 50;
 const PROGRESS_TICK_MS = 1000;
 
-const TERMINAL: ReadonlySet<RunStatus> = new Set([
-  "done",
-  "failed",
-  "stopped",
-  "interrupted",
-]);
-
 export function isTerminalStatus(status: RunStatus): boolean {
-  return TERMINAL.has(status);
+  return status === "done" || status === "failed" || status === "stopped" || status === "interrupted";
 }
 
 function normalizeFolder(folder: string): string {
   return process.platform === "win32" ? folder.toLowerCase() : folder;
 }
 
-function sameFolder(a: Run, b: Run): boolean {
-  return normalizeFolder(folderNameFor(a.spec)) === normalizeFolder(folderNameFor(b.spec));
-}
+const folderOf = (run: Run) => normalizeFolder(folderNameFor(run.spec));
 
 /**
  * Scheduling rule. Deliberately a separate pure function: the exact policy is expected to change
@@ -75,20 +58,17 @@ function sameFolder(a: Run, b: Run): boolean {
  */
 export function canStart(next: Run, running: Run[], limit: number): boolean {
   // Previews (spec.simulate) wait like downloads: --simulate still opens the account's archive.sqlite3.
-  return running.length < limit && !running.some((run) => sameFolder(run, next));
+  return running.length < limit && !running.some((run) => folderOf(run) === folderOf(next));
 }
 
+/** Local time as `2026-01-31T23-59-59`, which is safe in a file name. */
 function timeStamp(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
-  return [
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-    `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`,
-  ].join("T");
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day}T${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 }
 
-function cloneRun(run: Run): Run {
-  return structuredClone(run);
-}
+const cloneRun = (run: Run): Run => structuredClone(run);
 
 interface QueueDeps {
   getSettings?: () => Promise<Settings>;
@@ -99,13 +79,23 @@ interface QueueDeps {
   pauseAccount?: (folder: string) => Promise<unknown>;
 }
 
+/** What a subscriber that joins late is told, plus the run's place in line and its record writes. */
+interface Feed {
+  order?: number;
+  events: RunEvent[];
+  counts?: RunEvent;
+  progress?: RunEvent;
+  status?: RunEvent;
+  write: ReturnType<typeof serial>;
+}
+
 interface ActiveRun {
   run: Run;
   stopRequested: boolean;
   handle?: ProcessHandle;
   finished: Promise<void>;
   tracker: ProgressTracker;
-  mediaRoot: string;
+  settings: Settings;
   /** File-size lookups still in flight, so the closing numbers wait for them. */
   pendingStats: Set<Promise<void>>;
   /** Follows the current step's unfinished files; read once per tick for the speed. */
@@ -115,35 +105,29 @@ interface ActiveRun {
   probeAbort?: AbortController;
   /** Set once the run passed its count and asked for a fresh one, so it asks at most once. */
   totalRefreshed?: boolean;
-  settings: Settings;
   /** Kinds seen so far, not the lines: a verbose run can log error lines without end. */
   errorKinds: Set<ErrorKind>;
   /** A line said the account is deleted, suspended or taken down. */
   gone?: boolean;
   logBuffer: string[];
   logBytes: number;
-  logChain: Promise<void>;
+  logWrite: ReturnType<typeof serial>;
   logTimer?: NodeJS.Timeout;
-  lateFlush?: NodeJS.Timeout;
 }
 
 export class RunQueue {
   private readonly deps: Required<QueueDeps>;
   private readonly ready: Promise<void>;
   private readonly runs = new Map<string, Run>();
+  private readonly feeds = new Map<string, Feed>();
   /** Ids claimed by an enqueue that has not finished saving yet; see `allocateRunId`. */
   private readonly reserved = new Set<string>();
-  private readonly requestOrder = new Map<string, number>();
   private requestCount = 0;
   private readonly active = new Map<string, ActiveRun>();
-  private readonly buffers = new Map<string, RunEvent[]>();
-  private readonly latestCounts = new Map<string, RunEvent>();
-  private readonly latestStatus = new Map<string, RunEvent>();
-  private readonly latestProgress = new Map<string, RunEvent>();
-  private readonly statusWrites = new Map<string, Promise<void>>();
   private readonly listeners = new Map<string, Set<(event: StreamEvent) => void>>();
   private readonly finished: string[] = [];
-  private idLock: Promise<void> = Promise.resolve();
+  /** So two enqueues in the same tick cannot both claim the same id. */
+  private readonly idLock = serial();
   private pumping = false;
   private closing = false;
   private pumpAgain = false;
@@ -169,12 +153,9 @@ export class RunQueue {
   async enqueue(spec: JobSpec, options: { scheduled?: boolean; remote?: boolean } = {}): Promise<Run> {
     await this.ready;
     const settings = await this.deps.getSettings();
-    const steps = buildCommand(spec, {
-      mediaRoot: settings.mediaRoot,
-      cookies: settings.cookies,
-    });
-    const id = await this.nextRunId(folderNameFor(spec));
-    this.requestOrder.set(id, (this.requestCount += 1));
+    const steps = buildCommand(spec, { mediaRoot: settings.mediaRoot, cookies: settings.cookies });
+    const id = await this.idLock(() => this.allocateRunId(folderNameFor(spec)));
+    const order = (this.requestCount += 1);
     const run: Run = {
       id,
       spec,
@@ -189,16 +170,14 @@ export class RunQueue {
     // later pump starts a download the user was told could not start.
     try {
       await saveRun(run);
-    } catch (error) {
+    } finally {
+      // Once the record is on disk, `runs` guards the id and the reservation is no longer needed.
       this.reserved.delete(id);
-      this.requestOrder.delete(id);
-      throw error;
     }
-    // The record is on disk, so `runs` now guards the id and the reservation is no longer needed.
-    this.reserved.delete(id);
-    this.runs.set(run.id, run);
-    this.buffers.set(run.id, []);
-    this.latestStatus.set(run.id, { t: "status", status: "queued", stepIndex: 0 });
+    this.runs.set(id, run);
+    const feed = this.feedOf(id);
+    feed.order = order;
+    feed.status = { t: "status", status: "queued", stepIndex: 0 };
     if (!spec.simulate) dropCheckResult(folderNameFor(spec));
     await this.pump();
     return cloneRun(run);
@@ -220,30 +199,26 @@ export class RunQueue {
     const active = this.active.get(id);
     if (!active) return false;
     active.stopRequested = true;
-    if (run.status !== "stopping") {
-      await this.setStatus(run, "stopping");
-    }
+    if (run.status !== "stopping") await this.setStatus(run, "stopping");
     await active.handle?.stop();
     await active.finished;
     return true;
   }
 
+  private async stopEach(ids: string[]): Promise<number> {
+    return (await Promise.all(ids.map((id) => this.stop(id)))).filter(Boolean).length;
+  }
+
   /** Cancels every run currently waiting in the queue, leaving running downloads alone. */
   async clearQueued(): Promise<number> {
     await this.ready;
-    const queuedIds = this.queuedInOrder().map((run) => run.id);
-    if (queuedIds.length === 0) return 0;
-    const results = await Promise.all(queuedIds.map((id) => this.stop(id)));
-    return results.filter(Boolean).length;
+    return this.stopEach(this.queuedInOrder().map((run) => run.id));
   }
 
   /** Stops all queued runs first (so nothing new starts) and then stops every running download. */
   async stopAll(): Promise<number> {
     await this.ready;
-    const queuedCount = await this.clearQueued();
-    const activeIds = [...this.active.keys()];
-    const activeResults = await Promise.all(activeIds.map((id) => this.stop(id)));
-    return queuedCount + activeResults.filter(Boolean).length;
+    return (await this.clearQueued()) + (await this.stopEach([...this.active.keys()]));
   }
 
   /**
@@ -253,7 +228,7 @@ export class RunQueue {
   async shutdown(): Promise<void> {
     await this.ready;
     this.closing = true;
-    await Promise.all([...this.active.keys()].map((id) => this.stop(id)));
+    await this.stopEach([...this.active.keys()]);
   }
 
   get(id: string): Run | undefined {
@@ -261,22 +236,22 @@ export class RunQueue {
     return run ? cloneRun(run) : undefined;
   }
 
+  private activeRuns(): Run[] {
+    return [...this.runs.values()].filter((run) => isActiveStatus(run.status));
+  }
+
   list(): Run[] {
-    return [...this.runs.values()].filter((run) => isActiveStatus(run.status)).map(cloneRun);
+    return this.activeRuns().map(cloneRun);
   }
 
   findActive(folder: string): Run | undefined {
     const wanted = normalizeFolder(folder);
-    for (const run of this.runs.values()) {
-      if (!isActiveStatus(run.status)) continue;
-      if (normalizeFolder(folderNameFor(run.spec)) === wanted) return cloneRun(run);
-    }
-    return undefined;
+    const found = this.activeRuns().find((run) => folderOf(run) === wanted);
+    return found && cloneRun(found);
   }
 
   queuePosition(id: string): number {
-    const index = this.queuedInOrder().findIndex((run) => run.id === id);
-    return index === -1 ? 0 : index + 1;
+    return this.queuedInOrder().findIndex((run) => run.id === id) + 1;
   }
 
   /**
@@ -288,11 +263,10 @@ export class RunQueue {
     return [...this.runs.values()]
       .filter((run) => run.status === "queued")
       .sort((a, b) => {
-        const left = this.requestOrder.get(a.id);
-        const right = this.requestOrder.get(b.id);
-        if (left !== undefined && right !== undefined) return left - right;
+        const left = this.feeds.get(a.id)?.order;
+        const right = this.feeds.get(b.id)?.order;
         // No request number (not queued through enqueue): fall back to the id, oldest first.
-        return compareRunIds(b.id, a.id);
+        return left !== undefined && right !== undefined ? left - right : compareRunIds(b.id, a.id);
       });
   }
 
@@ -304,31 +278,21 @@ export class RunQueue {
 
   subscribe(id: string, listener: (event: StreamEvent) => void): () => void {
     let set = this.listeners.get(id);
-    if (!set) {
-      set = new Set();
-      this.listeners.set(id, set);
-    }
+    if (!set) this.listeners.set(id, (set = new Set()));
     set.add(listener);
     return () => {
       const current = this.listeners.get(id);
-      if (!current) return;
-      current.delete(listener);
-      if (current.size === 0) this.listeners.delete(id);
+      current?.delete(listener);
+      if (current?.size === 0) this.listeners.delete(id);
     };
   }
 
   snapshot(id: string): { run: Run; events: RunEvent[] } | undefined {
     const run = this.runs.get(id);
     if (!run) return undefined;
-    const events = [...(this.buffers.get(id) ?? [])];
-    const counts = this.latestCounts.get(id);
-    if (counts) events.push(counts);
-    const progress = this.latestProgress.get(id);
-    if (progress) events.push(progress);
-    const status =
-      this.latestStatus.get(id) ??
-      ({ t: "status", status: run.status, stepIndex: run.stepIndex } satisfies RunEvent);
-    events.push(status);
+    const feed = this.feeds.get(id);
+    const status = feed?.status ?? ({ t: "status", status: run.status, stepIndex: run.stepIndex } satisfies RunEvent);
+    const events = [...(feed?.events ?? []), feed?.counts, feed?.progress, status].filter((event) => event !== undefined);
     return { run: cloneRun(run), events };
   }
 
@@ -337,16 +301,14 @@ export class RunQueue {
    * whole pass has finished, without polling. An unknown or already finished run resolves at once.
    */
   waitFor(id: string): Promise<Run | undefined> {
-    const finished = this.runs.get(id);
-    if (!finished || isTerminalStatus(finished.status)) {
-      return Promise.resolve(finished ? cloneRun(finished) : undefined);
-    }
-    return new Promise<Run | undefined>((resolve) => {
+    const found = this.runs.get(id);
+    if (!found || isTerminalStatus(found.status)) return Promise.resolve(this.get(id));
+    return new Promise((resolve) => {
       const settle = (): void => {
         const run = this.runs.get(id);
         if (run && !isTerminalStatus(run.status)) return;
         unsubscribe();
-        resolve(run ? cloneRun(run) : undefined);
+        resolve(this.get(id));
       };
       const unsubscribe = this.subscribe(id, settle);
       // The status can change between the read above and the subscription.
@@ -354,24 +316,18 @@ export class RunQueue {
     });
   }
 
-  /** Serialized so two enqueues in the same tick cannot both claim the same id. */
-  private nextRunId(folder: string): Promise<string> {
-    const allocated = this.idLock.then(() => this.allocateRunId(folder));
-    this.idLock = allocated.then(
-      () => {},
-      () => {},
-    );
-    return allocated;
+  private feedOf(id: string): Feed {
+    let feed = this.feeds.get(id);
+    if (!feed) this.feeds.set(id, (feed = { events: [], write: serial() }));
+    return feed;
   }
 
   private async allocateRunId(folder: string): Promise<string> {
     const base = `${timeStamp(new Date())}_${folder}`;
     let id = base;
-    let attempt = 1;
     // `reserved` covers the window where an enqueue has claimed an id but has not saved (and so has
     // not registered) it yet. Without it, two enqueues in one second would pick the same id.
-    while (this.runs.has(id) || this.reserved.has(id) || (await getRun(id)) !== undefined) {
-      attempt += 1;
+    for (let attempt = 2; this.runs.has(id) || this.reserved.has(id) || (await getRun(id)) !== undefined; attempt++) {
       id = `${base}-${attempt}`;
     }
     this.reserved.add(id);
@@ -400,8 +356,7 @@ export class RunQueue {
           // one can end, meanwhile. Both are read fresh for every candidate.
           if (run.status !== "queued") continue;
           const running = [...this.active.values()].map((entry) => entry.run);
-          if (!canStart(run, running, settings.concurrency)) continue;
-          await this.beginRun(run, settings);
+          if (canStart(run, running, settings.concurrency)) await this.beginRun(run, settings);
         }
       } while (this.pumpAgain);
     } finally {
@@ -427,21 +382,21 @@ export class RunQueue {
       stopRequested: false,
       finished: Promise.resolve(),
       tracker: new ProgressTracker(Date.now()),
-      mediaRoot: settings.mediaRoot,
       settings,
       pendingStats: new Set(),
       errorKinds: new Set(),
       logBuffer: [],
       logBytes: 0,
-      logChain: Promise.resolve(),
+      logWrite: serial(),
     };
     // `finished` is a real promise before the first await: a Stop that lands during the status write
     // below must wait for the work, not resolve against a placeholder. The gate holds the run until
     // the "running" status is saved, and `execute` then sees any stop that arrived meanwhile.
     active.finished = gate.then(() =>
-      this.execute(active, settings).catch((error: unknown) =>
-        this.failUnexpected(active, settings, error),
-      ),
+      this.execute(active).catch(async (error: unknown) => {
+        console.error("grabberX: a run failed unexpectedly.", error);
+        await this.finalize(active, "failed", "unknown");
+      }),
     );
     this.active.set(run.id, active);
     active.progressTimer = setInterval(() => {
@@ -449,7 +404,7 @@ export class RunQueue {
       this.publishProgress(active);
     }, PROGRESS_TICK_MS);
     active.progressTimer.unref?.();
-    this.startProbe(active, settings);
+    this.startProbe(active);
     try {
       await this.setStatus(run, "running");
     } finally {
@@ -457,8 +412,8 @@ export class RunQueue {
     }
   }
 
-  private async execute(active: ActiveRun, settings: Settings): Promise<void> {
-    const { run } = active;
+  private async execute(active: ActiveRun): Promise<void> {
+    const { run, settings } = active;
     for (let index = 0; index < run.steps.length; index += 1) {
       // Checked before the write too: once Stop has set "stopping", writing "running" would undo it.
       if (active.stopRequested) break;
@@ -467,7 +422,7 @@ export class RunQueue {
       // process starts once a stop was requested.
       if (active.stopRequested) break;
       const step = run.steps[index]!;
-      const handle = await this.startStep(active, settings, step);
+      const handle = await this.startStep(active, step);
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
       if (active.stopRequested) await handle.stop();
@@ -476,44 +431,32 @@ export class RunQueue {
       if (step.workers) await this.removeWorkerParts(run, settings);
       if (result.exitCode !== null) run.exitCode = result.exitCode;
       if (active.stopRequested) break;
-      if (result.spawnError) {
-        await this.sweep(active.run, settings);
-        await this.finalize(active, settings, "failed", {
-          errorKind: result.spawnError === "ENOENT" ? "binaryMissing" : "unknown",
-        });
-        return;
-      }
-      if (result.exitCode !== 0) {
-        await this.sweep(active.run, settings);
-        const gone = await this.pauseIfGone(active);
-        await this.finalize(active, settings, "failed", {
-          errorKind: gone ? "notFound" : pickErrorKind(active.errorKinds),
-        });
+      if (result.spawnError || result.exitCode !== 0) {
+        await this.sweep(run, settings);
+        let errorKind: ErrorKind;
+        if (result.spawnError) errorKind = result.spawnError === "ENOENT" ? "binaryMissing" : "unknown";
+        else errorKind = (await this.pauseIfGone(active)) ? "notFound" : pickErrorKind(active.errorKinds);
+        await this.finalize(active, "failed", errorKind);
         return;
       }
     }
-
-    if (active.stopRequested) {
-      await this.sweep(active.run, settings);
-      await this.finalize(active, settings, "stopped");
-      return;
-    }
-    await this.sweep(active.run, settings);
-    await this.finalize(active, settings, "done");
+    await this.sweep(run, settings);
+    await this.finalize(active, active.stopRequested ? "stopped" : "done");
   }
 
   /** One gallery-dl process, or for a parallel step its workers as one handle, log lines tagged "[2/4]". */
-  private async startStep(active: ActiveRun, settings: Settings, step: Step): Promise<ProcessHandle> {
+  private async startStep(active: ActiveRun, step: Step): Promise<ProcessHandle> {
+    const { settings } = active;
     const start = (argv: string[], tag?: string): ProcessHandle =>
       this.deps.startProcess({
         exe: settings.galleryDlPath,
         argv,
         cwd: settings.mediaRoot,
         onEvent: (event) => this.handleEvent(active, event),
-        onRaw: (stream, line) => this.handleRaw(active, stream, tag ? `${tag} ${line}` : line),
+        onRaw: (_stream, line) => this.log(active, tag ? `${tag} ${line}` : line),
       });
     const workers = step.workers;
-    await this.watchPartsOf(active, settings, step);
+    await this.watchPartsOf(active, step);
     if (!workers || workers.length < 2) return start(step.argv);
     // gallery-dl creates a missing folder in a way that fails if another worker created it a moment earlier.
     // A preview writes nothing, so it creates no folder either.
@@ -522,7 +465,7 @@ export class RunQueue {
         await mkdir(stepTargetDir(active.run.spec, settings, step.label), { recursive: true });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        this.handleRaw(active, "stderr", `grabberX: could not create the folder for parallel downloads (${reason}); downloading one file at a time.`);
+        this.log(active, `grabberX: could not create the folder for parallel downloads (${reason}); downloading one file at a time.`);
         return start(step.argv);
       }
     }
@@ -539,40 +482,33 @@ export class RunQueue {
     }
   }
 
+  /** Counts and status belong to the queue, not to the parser, so only the other events arrive here. */
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
-    switch (event.t) {
-      case "file":
-        if (event.kind === "saved") {
-          run.counts.saved += 1;
-          this.recordSavedFile(active, event.path);
-        } else {
-          run.counts.skipped += 1;
-          active.tracker.recordSkip(Date.now(), postIdOf(event.path));
-        }
-        this.buffer(run.id, event);
-        this.emit(run.id, event);
-        this.emitCounts(run);
-        break;
-      case "log":
-        if (event.level === "error") {
-          run.counts.failed += 1;
-          const kind = classifyError(event.line);
-          if (kind) active.errorKinds.add(kind);
-          if (isAccountGoneLine(event.line, run.spec)) active.gone = true;
-        }
-        this.buffer(run.id, event);
-        this.emit(run.id, event);
-        if (event.level === "error") this.emitCounts(run);
-        break;
-      case "wait":
-        this.buffer(run.id, event);
-        this.emit(run.id, event);
-        break;
-      default:
-        // counts and status belong to the queue, not to the parser.
-        break;
+    let counted = false;
+    if (event.t === "file") {
+      counted = true;
+      if (event.kind === "saved") {
+        run.counts.saved += 1;
+        this.recordSavedFile(active, event.path);
+      } else {
+        run.counts.skipped += 1;
+        active.tracker.recordSkip(Date.now(), postIdOf(event.path));
+      }
+    } else if (event.t === "log" && event.level === "error") {
+      counted = true;
+      run.counts.failed += 1;
+      const kind = classifyError(event.line);
+      if (kind) active.errorKinds.add(kind);
+      if (isAccountGoneLine(event.line, run.spec)) active.gone = true;
+    } else if (event.t !== "log" && event.t !== "wait") {
+      return;
     }
+    const { events } = this.feedOf(run.id);
+    events.push(event);
+    if (events.length > BUFFERED_EVENTS) events.splice(0, events.length - BUFFERED_EVENTS);
+    this.emit(run.id, event);
+    if (counted) this.emitCounts(run);
   }
 
   /** The size comes from the file itself: gallery-dl prints only the path. A file that cannot be read counts as 0 bytes. */
@@ -582,18 +518,14 @@ export class RunQueue {
       active.tracker.record(Date.now(), 0, { post });
       return;
     }
-    const full = resolve(active.mediaRoot, path);
+    const full = resolve(active.settings.mediaRoot, path);
     const key = partKey(full);
     // A date layout only reveals its folders as files land in them.
     void active.parts?.watch(dirname(full));
     const lookup: Promise<void> = stat(full)
-      .then(
-        (info) => active.tracker.record(Date.now(), info.size, { key, post }),
-        () => active.tracker.record(Date.now(), 0, { key, post }),
-      )
-      .finally(() => {
-        active.pendingStats.delete(lookup);
-      });
+      .then((info) => info.size, () => 0)
+      .then((size) => active.tracker.record(Date.now(), size, { key, post }))
+      .finally(() => void active.pendingStats.delete(lookup));
     active.pendingStats.add(lookup);
   }
 
@@ -602,11 +534,11 @@ export class RunQueue {
    * fixed layout names that folder up front; other layouts add theirs as files are saved. Awaited before the
    * step starts, so `.part` files left by an earlier run are seeded, not counted as this run's download.
    */
-  private async watchPartsOf(active: ActiveRun, settings: Settings, step: Step): Promise<void> {
+  private async watchPartsOf(active: ActiveRun, step: Step): Promise<void> {
     await this.stopWatchingParts(active);
-    const { spec } = active.run;
+    const { run, settings, tracker } = active;
+    const { spec } = run;
     if (spec.simulate) return;
-    const tracker = active.tracker;
     const parts = new PartWatcher({
       seed: (key, size) => tracker.seedPart(key, size),
       grow: (key, size) => tracker.recordPart(Date.now(), key, size),
@@ -629,9 +561,8 @@ export class RunQueue {
 
   /** One reading at a time: a slow disk must not pile up overlapping reads. */
   private pollParts(active: ActiveRun): void {
-    const parts = active.parts;
-    if (active.partPoll || !parts) return;
-    active.partPoll = parts
+    if (active.partPoll || !active.parts) return;
+    active.partPoll = active.parts
       .poll()
       .catch(() => {})
       .finally(() => {
@@ -650,11 +581,11 @@ export class RunQueue {
    * The account media count is read in the background: a slow or failed lookup never delays the download,
    * it only means no progress bar.
    */
-  private startProbe(active: ActiveRun, settings: Settings, options: ProbeOptions = {}): void {
+  private startProbe(active: ActiveRun, options: ProbeOptions = {}): void {
     const abort = new AbortController();
     active.probeAbort = abort;
     void this.deps
-      .probeTotal(active.run.spec, settings, abort.signal, options)
+      .probeTotal(active.run.spec, active.settings, abort.signal, options)
       .then((total) => {
         if (total === undefined || abort.signal.aborted || !this.active.has(active.run.id)) return;
         active.tracker.setTotal(total);
@@ -670,65 +601,36 @@ export class RunQueue {
     // More posts than the count means the count is old (cached before the account grew); the bar would sit at 99%.
     if (!final && progress.total !== undefined && (progress.processed ?? 0) > progress.total && !active.totalRefreshed) {
       active.totalRefreshed = true;
-      this.startProbe(active, active.settings, { refresh: true });
+      this.startProbe(active, { refresh: true });
     }
     run.progress = progress;
     const event: RunEvent = { t: "progress", progress };
-    this.latestProgress.set(run.id, event);
+    this.feedOf(run.id).progress = event;
     this.emit(run.id, event);
   }
 
-  private handleRaw(active: ActiveRun, _stream: "stdout" | "stderr", line: string): void {
+  /** Lines are written in batches. One timer at a time, so lines that arrive after the run ended still land. */
+  private log(active: ActiveRun, line: string): void {
     const chunk = `${line}\n`;
     active.logBuffer.push(chunk);
     active.logBytes += chunk.length;
-    if (active.logBytes >= LOG_FLUSH_BYTES) {
-      void this.flushLog(active);
-      return;
-    }
-    if (!this.active.has(active.run.id)) {
-      // Finalize already cleared the interval. Late lines share one single-shot flush instead of
-      // arming an interval nobody would clear, or writing once per line.
-      if (!active.lateFlush) {
-        active.lateFlush = setTimeout(() => {
-          active.lateFlush = undefined;
-          void this.flushLog(active);
-        }, LOG_FLUSH_MS);
-      }
-      return;
-    }
-    if (active.logTimer) return;
-    active.logTimer = setInterval(() => {
-      void this.flushLog(active);
-    }, LOG_FLUSH_MS);
-    active.logTimer.unref?.();
+    if (active.logBytes >= LOG_FLUSH_BYTES) void this.flushLog(active);
+    else active.logTimer ??= setTimeout(() => void this.flushLog(active), LOG_FLUSH_MS);
   }
 
   private flushLog(active: ActiveRun): Promise<void> {
-    if (active.logBuffer.length === 0) return active.logChain;
+    clearTimeout(active.logTimer);
+    active.logTimer = undefined;
     const chunk = active.logBuffer.join("");
     active.logBuffer = [];
     active.logBytes = 0;
-    const id = active.run.id;
-    active.logChain = active.logChain
-      .then(() => appendLog(id, chunk))
-      .catch((error: unknown) => {
-        console.error("grabberX: could not write the run log.", error);
-      });
-    return active.logChain;
-  }
-
-  private buffer(id: string, event: RunEvent): void {
-    const events = this.buffers.get(id) ?? [];
-    events.push(event);
-    if (events.length > BUFFERED_EVENTS) events.splice(0, events.length - BUFFERED_EVENTS);
-    this.buffers.set(id, events);
+    return active.logWrite(() =>
+      appendLog(active.run.id, chunk).catch((error: unknown) => console.error("grabberX: could not write the run log.", error)),
+    );
   }
 
   private emit(id: string, event: StreamEvent): void {
-    const listeners = this.listeners.get(id);
-    if (!listeners) return;
-    for (const listener of [...listeners]) {
+    for (const listener of [...(this.listeners.get(id) ?? [])]) {
       try {
         listener(event);
       } catch (error) {
@@ -738,13 +640,8 @@ export class RunQueue {
   }
 
   private emitCounts(run: Run): void {
-    const event: RunEvent = {
-      t: "counts",
-      saved: run.counts.saved,
-      skipped: run.counts.skipped,
-      failed: run.counts.failed,
-    };
-    this.latestCounts.set(run.id, event);
+    const event: RunEvent = { t: "counts", ...run.counts };
+    this.feedOf(run.id).counts = event;
     this.emit(run.id, event);
   }
 
@@ -753,42 +650,23 @@ export class RunQueue {
    * land in the opposite order, leaving a stale status on disk (History would then show a run as
    * running long after it ended). Chaining also keeps the status events in order.
    */
-  private setStatus(
-    run: Run,
-    status: RunStatus,
-    stepIndex: number = run.stepIndex,
-  ): Promise<void> {
+  private setStatus(run: Run, status: RunStatus, stepIndex: number = run.stepIndex): Promise<void> {
     run.status = status;
     run.stepIndex = stepIndex;
     const event: RunEvent = { t: "status", status, stepIndex };
-    this.latestStatus.set(run.id, event);
-    const previous = this.statusWrites.get(run.id) ?? Promise.resolve();
-    const write: Promise<void> = previous
-      .catch(() => {})
-      .then(() => saveRun(run))
-      .catch((error: unknown) => {
-        console.error("grabberX: could not save the run record.", error);
-      })
-      .then(() => {
-        this.emit(run.id, event);
-      });
-    this.statusWrites.set(run.id, write);
-    return write;
+    const feed = this.feedOf(run.id);
+    feed.status = event;
+    return feed.write(async () => {
+      await saveRun(run).catch((error: unknown) => console.error("grabberX: could not save the run record.", error));
+      this.emit(run.id, event);
+    });
   }
 
-  private async finalize(
-    active: ActiveRun,
-    settings: Settings,
-    status: RunStatus,
-    extra: { errorKind?: ErrorKind } = {},
-  ): Promise<void> {
-    const { run } = active;
+  private async finalize(active: ActiveRun, status: RunStatus, errorKind?: ErrorKind): Promise<void> {
+    const { run, settings } = active;
     if (!this.active.has(run.id)) return;
     this.active.delete(run.id);
-    if (active.progressTimer) {
-      clearInterval(active.progressTimer);
-      active.progressTimer = undefined;
-    }
+    clearInterval(active.progressTimer);
     active.probeAbort?.abort();
     await this.stopWatchingParts(active);
     await Promise.all([...active.pendingStats]);
@@ -796,20 +674,12 @@ export class RunQueue {
     this.publishProgress(active, true, completed);
     if (completed && totalEligible(run.spec) && (run.progress?.processed ?? 0) > 0) {
       // Replace any inflated profile media_count in the cache with the actual downloadable post count.
-      await this.deps
-        .saveCachedTotal(totalCacheKey(run.spec), run.progress!.processed!)
-        .catch(() => {});
-    }
-    if (active.logTimer) {
-      clearInterval(active.logTimer);
-      active.logTimer = undefined;
+      await this.deps.saveCachedTotal(totalCacheKey(run.spec), run.progress!.processed!).catch(() => {});
     }
     run.endedAt = new Date().toISOString();
-    if (extra.errorKind) run.errorKind = extra.errorKind;
-    if (status === "done" && !run.spec.simulate && !run.spec.postId && cutoffSiteOf(run.spec) !== null) {
-      const tip = await this.deps
-        .readArchiveTip(settings.mediaRoot, folderNameFor(run.spec))
-        .catch(() => undefined);
+    if (errorKind) run.errorKind = errorKind;
+    if (completed && !run.spec.simulate && !run.spec.postId && cutoffSiteOf(run.spec) !== null) {
+      const tip = await this.deps.readArchiveTip(settings.mediaRoot, folderNameFor(run.spec)).catch(() => undefined);
       const newest = tipForSpec(run.spec, tip);
       if (newest) run.newestPostId = newest;
     }
@@ -827,9 +697,7 @@ export class RunQueue {
   private async pauseIfGone(active: ActiveRun): Promise<boolean> {
     const { run, errorKinds } = active;
     if (!active.gone || !coversWholeAccount(run.spec)) return false;
-    if (run.counts.saved > 0 || run.counts.skipped > 0 || errorKinds.has("auth") || errorKinds.has("rateLimit")) {
-      return false;
-    }
+    if (run.counts.saved > 0 || run.counts.skipped > 0 || errorKinds.has("auth") || errorKinds.has("rateLimit")) return false;
     try {
       await this.deps.pauseAccount(folderNameFor(run.spec));
       run.pausedAccount = true;
@@ -837,15 +705,6 @@ export class RunQueue {
       console.warn("grabberX: could not pause the updates of a missing account.", error);
     }
     return true;
-  }
-
-  private async failUnexpected(
-    active: ActiveRun,
-    settings: Settings,
-    error: unknown,
-  ): Promise<void> {
-    console.error("grabberX: a run failed unexpectedly.", error);
-    await this.finalize(active, settings, "failed", { errorKind: "unknown" });
   }
 
   private async sweep(run: Run, settings: Settings): Promise<void> {
@@ -861,39 +720,22 @@ export class RunQueue {
   private rememberFinished(id: string): void {
     this.finished.push(id);
     while (this.finished.length > FINISHED_KEPT) {
-      const oldest = this.finished.shift();
-      if (!oldest) break;
+      const oldest = this.finished.shift()!;
       this.runs.delete(oldest);
-      this.buffers.delete(oldest);
-      this.latestCounts.delete(oldest);
-      this.latestStatus.delete(oldest);
-      this.latestProgress.delete(oldest);
-      this.statusWrites.delete(oldest);
-      this.requestOrder.delete(oldest);
+      this.feeds.delete(oldest);
     }
   }
 
   private async markInterrupted(): Promise<void> {
     if (!(await claimQueueLock())) return;
-    const persisted = await listRuns(Number.MAX_SAFE_INTEGER);
-    const stale = persisted.filter((run) => isActiveStatus(run.status));
+    const stale = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => isActiveStatus(run.status));
     if (stale.length === 0) return;
-    let settings: Settings | undefined;
-    try {
-      settings = await this.deps.getSettings();
-    } catch {
-      settings = undefined;
-    }
+    const settings = await this.deps.getSettings().catch(() => undefined);
     for (const run of stale) {
       run.status = "interrupted";
-      run.endedAt = run.endedAt ?? new Date().toISOString();
-      try {
-        await saveRun(run);
-      } catch (error) {
-        console.error("grabberX: could not mark a run as interrupted.", error);
-      }
-      if (!settings) continue;
-      await this.sweep(run, settings);
+      run.endedAt ??= new Date().toISOString();
+      await saveRun(run).catch((error: unknown) => console.error("grabberX: could not mark a run as interrupted.", error));
+      if (settings) await this.sweep(run, settings);
     }
   }
 }

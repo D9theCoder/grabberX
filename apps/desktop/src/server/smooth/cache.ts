@@ -1,25 +1,23 @@
 import "server-only";
-import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { GB, SMOOTH_ID, smoothCacheSchema } from "@grabberx/shared/lib/smooth-cache";
 import type { SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import { MediaPathError, statMediaFile } from "@/server/media";
-import { gatherHome, writeAtomic } from "@/server/store";
+import { globalSingleton } from "@/server/singleton";
+import { gatherHome, readJson, writeAtomic, writeJson } from "@/server/store";
 
 const settingsFile = () => join(gatherHome(), "smooth-cache.json");
 export const smoothCacheDir = () => join(gatherHome(), "smooth-cache");
 
 export async function getCacheSettings(): Promise<SmoothCacheSettings> {
-  try {
-    return smoothCacheSchema.parse(JSON.parse(await readFile(settingsFile(), "utf8")));
-  } catch {
-    return smoothCacheSchema.parse({});
-  }
+  const saved = smoothCacheSchema.safeParse(await readJson(settingsFile()));
+  return saved.success ? saved.data : smoothCacheSchema.parse({});
 }
 
 export async function saveCacheSettings(input: unknown): Promise<SmoothCacheSettings> {
   const parsed = smoothCacheSchema.parse(input);
-  await writeAtomic(settingsFile(), `${JSON.stringify(parsed, null, 2)}\n`);
+  await writeJson(settingsFile(), parsed);
   await sweepCopies();
   return parsed;
 }
@@ -63,20 +61,15 @@ export async function partPath(key: string): Promise<string> {
 }
 
 export async function readCopy(key: string): Promise<Copy | null> {
-  try {
-    const meta = JSON.parse(await readFile(metaPath(key), "utf8")) as CopyMeta;
-    const info = await stat(copyPath(key));
-    return info.size > 0 ? { ...meta, key, bytes: info.size } : null;
-  } catch {
-    return null;
-  }
+  const meta = (await readJson(metaPath(key))) as CopyMeta | undefined;
+  const info = meta && (await stat(copyPath(key)).catch(() => null));
+  return meta && info && info.size > 0 ? { ...meta, key, bytes: info.size } : null;
 }
 
 export async function listCopies(): Promise<Copy[]> {
   const names = await readdir(smoothCacheDir()).catch(() => []);
   const keys = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5)).filter(isCopyKey);
-  const copies = await Promise.all(keys.map(readCopy));
-  return copies.filter((copy): copy is Copy => copy !== null);
+  return (await Promise.all(keys.map(readCopy))).filter((copy) => copy !== null);
 }
 
 /** `fasterWillDo`: a copy with more frames than asked for, for a frame rate that only follows the screen. */
@@ -87,9 +80,7 @@ export async function findCopy(base: string, fps: number, fasterWillDo: boolean)
   return faster[0] ?? null;
 }
 
-async function writeMeta(key: string, meta: CopyMeta): Promise<void> {
-  await writeAtomic(metaPath(key), JSON.stringify(meta));
-}
+const writeMeta = (key: string, meta: CopyMeta) => writeAtomic(metaPath(key), JSON.stringify(meta));
 
 export async function publishCopy(finished: string, key: string, meta: CopyMeta): Promise<void> {
   await rename(finished, copyPath(key));
@@ -152,14 +143,14 @@ export async function sweepCopies(now = Date.now()): Promise<void> {
 }
 
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
-const TIMER_KEY = Symbol.for("gather.smooth.sweep");
 
 /** Expired copies go within the hour, whether or not anything else is happening. */
 export function startCacheSweeper(): void {
-  const holder = globalThis as unknown as Record<symbol, NodeJS.Timeout | undefined>;
-  if (holder[TIMER_KEY]) return;
-  const sweep = () => void sweepCopies().catch((error: unknown) => console.error("grabberX: could not tidy the smoothed videos.", error));
-  holder[TIMER_KEY] = setInterval(sweep, SWEEP_EVERY_MS);
-  holder[TIMER_KEY].unref();
-  sweep();
+  globalSingleton("smooth.sweep", () => {
+    const sweep = () => void sweepCopies().catch((error: unknown) => console.error("grabberX: could not tidy the smoothed videos.", error));
+    const timer = setInterval(sweep, SWEEP_EVERY_MS);
+    timer.unref();
+    sweep();
+    return timer;
+  });
 }
