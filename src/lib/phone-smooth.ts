@@ -1,12 +1,19 @@
 import { z } from "zod";
-import { INTERPOLATION_TARGETS, withAlgorithm } from "@/lib/interpolation";
+import { INTERPOLATION_TARGETS, MAX_SPEED_FPS, withAlgorithm } from "@/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings, InterpolationTarget } from "@/lib/interpolation";
 import type { SmoothItem } from "@/lib/smooth-cache";
 
 /** Smooth motion made on the PC for a phone: what the phone asks for, and what the PC answers. */
 
-/** A phone's decoder, and the memory its frames wait in, keep up with no more than this. */
-export const PHONE_MAX_SPEED_FPS = 240;
+/**
+ * The choices for the most frames a second of video a phone's slow motion is given. Its screen shows that many times the
+ * playback speed: 480 keeps 120 a second on screen down to 0.25×.
+ */
+export const PHONE_SPEED_LIMITS = [240, 360, 480, 600] as const;
+export type PhoneSpeedLimit = (typeof PHONE_SPEED_LIMITS)[number];
+export const DEFAULT_PHONE_SPEED_LIMIT: PhoneSpeedLimit = 480;
+/** What a phone app from before the setting was given, and still is. */
+const UNSAID_SPEED_LIMIT = 240;
 
 /**
  * As it travels, in the address or in a small JSON body, so every value is text. The algorithm, the frame rate and
@@ -19,6 +26,7 @@ export const phoneSmoothSchema = z.object({
   target: z.enum(INTERPOLATION_TARGETS),
   match: z.enum(["0", "1"]),
   screen: z.string().regex(/^\d{1,4}$/),
+  limit: z.string().regex(/^\d{3}$/).optional(),
 });
 
 export type PhoneSmoothAsk = z.infer<typeof phoneSmoothSchema>;
@@ -38,6 +46,11 @@ export type PhoneSmoothInfo =
 
 export function phoneSmoothSettings(saved: InterpolationSettings, ask: PhoneSmoothAsk): InterpolationSettings {
   return { ...withAlgorithm(saved, ask.method), target: ask.target, matchSpeed: ask.match === "1" };
+}
+
+/** The phone's own limit, within what the PC makes for itself. */
+export function phoneSpeedLimit(ask: Pick<PhoneSmoothAsk, "limit">): number {
+  return Math.min(Number(ask.limit ?? UNSAID_SPEED_LIMIT), MAX_SPEED_FPS);
 }
 
 /** A rate the screen can't show isn't worth making, so a faster target stands for the screen's own. */

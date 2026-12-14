@@ -688,15 +688,16 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   (`isPostLinkRun`). Windows has no share target without an MSIX package, so the desktop has none.
 - **Smooth motion.** The viewer's menu has **Smooth motion** and **Method** under Video (picking a method turns smooth
   motion on). Settings → **Motion** has the PC's open-svpflow choices (including
-  **Match playback speed**, capped at 240 fps in video time, nothing cached), each option group folded under **All
-  settings**. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
+  **Match playback speed**, nothing cached), each option group folded under **All
+  settings**. With speed matching on, **Slow motion limit** under it sets the most frames made for each second of video:
+  240, 360, 480 (as it comes) or 600. It holds for both **Made on** choices. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
   bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.
   The phone keeps its own settings and has no NVIDIA Optical Flow. **Half-size motion search** is on unless switched off.
   A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
   then as it is.
   **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
-  Optical Flow, RIFE, EMA-VFI), **Frame rate** and, for the first two, **Match playback speed**, and the viewer's menu
-  has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
+  Optical Flow, RIFE, EMA-VFI), **Frame rate** and, for the first two, **Match playback speed** with its limit, and the
+  viewer's menu has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
   NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds; RIFE and EMA-VFI leave the
   original playing and say how far the PC has got, then change over at the same place. That line shows with the bars.
   Anything that stops the PC doing it is said the same way, and the original plays.

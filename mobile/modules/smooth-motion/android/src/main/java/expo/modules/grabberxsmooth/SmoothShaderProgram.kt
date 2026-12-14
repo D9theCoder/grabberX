@@ -304,6 +304,7 @@ internal class SmoothShaderProgram(
 
   // Only what changes the cost of a frame: the frame rate and method don't, and a cap learnt for one holds for another.
   private val settingsKey = "${options.superOpt}|${options.analyseOpt}|${options.halfSearch}|${options.maxShort}"
+  private val speed = if (options.speed > 0) options.speed else 1.0
 
   override fun setInputListener(inputListener: GlShaderProgram.InputListener) {
     this.inputListener = inputListener
@@ -415,10 +416,9 @@ internal class SmoothShaderProgram(
     }
     val rate = meter.rate() ?: return engine
     val target = options.target
-    val speed = if (options.speed > 0) options.speed else 1.0
     val worthIt =
       if (target == 0) 2.0 / speed > 1.0 + 1e-3 && rate.fps * 2 <= screenFps + 1
-      else rate.fps < minOf(minOf(target.toDouble(), screenFps.toDouble()) / speed, MAX_SPEED_FPS) - 0.5
+      else rate.fps < minOf(minOf(target.toDouble(), screenFps.toDouble()) / speed, options.maxFps) - 0.5
     if (!worthIt) {
       if (engine != null || opening != null || replacing != null) {
         drainToSourceTicks()
@@ -489,14 +489,16 @@ internal class SmoothShaderProgram(
   }
 
   private fun expectedOutputFps(rate: Rate): Double {
-    val speed = if (options.speed > 0) options.speed else 1.0
     val wanted = if (options.target == 0) rate.fps * 2.0 / speed else minOf(options.target.toDouble(), screenFps.toDouble()) / speed
-    return minOf(MAX_SPEED_FPS, wanted)
+    return minOf(options.maxFps, wanted)
   }
 
-  /** Weighted compute load: motion search runs per source frame and costs far more than drawing one frame. */
+  /**
+   * Weighted compute load for each second of watching: motion search runs per source frame and costs far more than
+   * drawing one frame. Counted by the clock and not the video's time, so a cap learnt at one speed holds at another.
+   */
   private fun videoLoad(sourceFps: Double, outputFps: Double): Double =
-    workWidth.toDouble() * workHeight * (sourceFps * 4.0 + maxOf(0.0, outputFps - sourceFps))
+    workWidth.toDouble() * workHeight * (sourceFps * 4.0 + maxOf(0.0, outputFps - sourceFps)) * speed
 
   /** The smallest load lately found too slow for a tier. A hot phone or a busy moment is forgotten after a while. */
   private fun capFor(tier: Int): Double {
@@ -556,16 +558,14 @@ internal class SmoothShaderProgram(
   }
 
   /**
-   * "Double" asks for a rate relative to the video's, 2 / speed, which in slow motion is up to 20 smoothed frames for
-   * each source frame, each drawn into a frame-sized buffer of its own. Capped like the other targets, so slow motion
-   * never asks for more than a phone can keep in memory.
+   * "Double" asks for a rate relative to the video's, 2 / speed, which the app can't cap before the video's own rate is
+   * known, so it is capped here like the other targets.
    */
   private fun smoothOpt(rate: Rate): String {
     if (options.target != 0) return options.smoothOpt
-    val speed = if (options.speed > 0) options.speed else 1.0
-    if (rate.fps * 2 / speed <= MAX_SPEED_FPS) return options.smoothOpt
+    if (rate.fps * 2 / speed <= options.maxFps) return options.smoothOpt
     return try {
-      val capped = JSONObject().put("num", MAX_SPEED_FPS.toLong()).put("den", 1).put("abs", true)
+      val capped = JSONObject().put("num", options.maxFps.toLong()).put("den", 1).put("abs", true)
       JSONObject(options.smoothOpt).put("rate", capped).toString()
     } catch (e: JSONException) {
       options.smoothOpt
@@ -614,7 +614,18 @@ internal class SmoothShaderProgram(
     }
   }
 
-  private fun behind(engine: Engine): Int = maxOf(5, ceil(engine.source.fps * 0.14).toInt()).coerceAtMost(9)
+  /**
+   * How many source frames the output is held back, so frames are drawn while later ones arrive. In slow motion each
+   * source frame stays on screen longer, so fewer give as long to draw in. Each also brings more frames to hold, about
+   * 3 MB apiece at 1080p, so they are kept to what fits in a third of the app's heap.
+   */
+  private fun behind(engine: Engine): Int {
+    val usual = maxOf(5, ceil(engine.source.fps * 0.14).toInt()).coerceAtMost(9)
+    val wanted = if (speed < 1) maxOf(2, ceil(usual * speed).toInt()) else usual
+    val drawnEach = maxOf(1, ceil(1.0 / engine.step).toInt() - 1)
+    val fits = (Runtime.getRuntime().maxMemory() / 3 / engine.bytes / drawnEach).toInt() - 1
+    return wanted.coerceAtMost(fits).coerceAtLeast(1)
+  }
 
   private fun keptLimit(engine: Engine): Int = maxOf(KEPT, behind(engine) + LOOKAHEAD + 4)
 
@@ -1017,7 +1028,6 @@ internal class SmoothShaderProgram(
     /** Minimum kept source frames; grown dynamically for 60 fps sources. */
     const val KEPT = 12
     const val OUTPUTS = 8
-    const val MAX_SPEED_FPS = 240.0
     const val MAX_ENGINE_TIER = 3
     /**
      * How long a new engine is left unjudged. Its first frames take up to a second while the graphics card's programs

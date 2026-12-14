@@ -18,6 +18,8 @@ import {
   TARGET_LABELS,
 } from "@/lib/interpolation";
 import type { InterpolationSettings, OptionField, OptionValue } from "@/lib/interpolation";
+import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@/lib/phone-smooth";
+import type { PhoneSpeedLimit } from "@/lib/phone-smooth";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
@@ -43,7 +45,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, pc, pcMethod, settings } = useSmooth();
+  const { on, pc, pcMethod, speedLimit, settings } = useSmooth();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -239,6 +241,15 @@ export function SmoothSettings() {
             onChange={(matchSpeed) => change({ matchSpeed })}
           />
         ) : null}
+        {speedMatters && settings.matchSpeed ? (
+          <SelectRow
+            label="Slow motion limit"
+            hint="The most frames made for each second of video. A higher limit stays smooth at slower speeds."
+            value={String(speedLimit)}
+            options={PHONE_SPEED_LIMITS.map((limit) => ({ value: String(limit), label: `${limit} fps` }))}
+            onChange={(value) => changeWho({ speedLimit: Number(value) as PhoneSpeedLimit })}
+          />
+        ) : null}
         {searching ? (
           <SelectRow
             label="Method"
@@ -296,6 +307,7 @@ export function SmoothSettings() {
                     action: "Reset",
                     onConfirm: () => {
                       setErrors({});
+                      setSmooth({ speedLimit: DEFAULT_PHONE_SPEED_LIMIT });
                       change({ ...DEFAULT_INTERPOLATION, target: settings.target });
                     },
                   })

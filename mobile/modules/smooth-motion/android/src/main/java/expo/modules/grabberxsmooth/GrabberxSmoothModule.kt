@@ -30,7 +30,9 @@ class SmoothOptions : Record {
   @Field var target: Int = 60
   /** Playback speed the rate in `smoothOpt` was chosen for; 1 when speed matching is off. */
   @Field var speed: Double = 1.0
-  /** "svpflow", or "lsfg", which uses only `lsfgShaders` and the fields after it, `maxShort`, `target` and `speed`. */
+  /** The most frames a second of video to make, which only slow motion reaches. */
+  @Field var maxFps: Double = 480.0
+  /** "svpflow", or "lsfg", which uses `lsfgShaders`, the fields after it, `maxShort`, `target`, `speed` and `maxFps`. */
   @Field var engine: String = "svpflow"
   /** The file of the user's LSFG shaders, as the PC translated them. */
   @Field var lsfgShaders: String = ""

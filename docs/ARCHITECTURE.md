@@ -978,9 +978,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   engine is opened beside the video with lighter settings; after that half the frames are made, and at last the video
   plays as it is. The lighter level is remembered until the app restarts.
 - **Playback speed (`matchSpeed`, on by default):** when open-svpflow (block search or NVIDIA Optical Flow) runs, the
-  frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, 240 fps on the phone) so slow
-  motion stays smooth on screen and sped-up playback skips unneeded work. Speed changes are debounced (~400 ms); on the
-  PC, the current smoothed stream keeps playing until its replacement is ready. RIFE and EMA-VFI ignore playback speed.
+  frame rate in video time scales as `target / speed` (capped at 600 fps on the PC, and on the phone at its **Slow
+  motion limit**, 480 unless changed) so slow motion stays smooth on screen and sped-up playback skips unneeded work.
+  Speed changes are debounced (~400 ms); on the PC, the current smoothed stream keeps playing until its replacement is
+  ready. RIFE and EMA-VFI ignore playback speed.
+- **Memory in slow motion (phone):** at 480 a 30 fps video at 0.25× has 15 new frames to each of its own. open-svpflow
+  holds each in the app's heap (about 3 MB at 1080p), so it holds back fewer source frames as playback slows, within a
+  third of the heap. LSFG's frames are shared pictures on the graphics card (about 8 MB), so it asks for as many places
+  as twice the frames made of one source frame, 16 to 42, and makes no more than 20 of one.
 - **Size limit:** a video larger than the limit (1080p unless changed, `workingSize` in `src/lib/interpolation.ts`)
   is scaled down before smoothing, on both apps. On the PC measured (RTX 4060 Laptop, 4K at 120 fps) the full size
   ran at 0.55 times real time, 1080p at 2.
@@ -1034,8 +1039,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   (`GET /m/api/smooth/file`), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
   `smooth.clear` on `/m/api/act`).
 - **For a phone:** with **Made on: Your PC** the phone plays what the PC makes. It names the algorithm (block search,
-  NVIDIA optical flow, RIFE, EMA-VFI), the frame rate and speed matching, capped at its screen and at 240 fps of video
-  time; the rest is the PC's Motion settings, so the two share copies. `GET /m/api/smooth/info` says what to play: a
+  NVIDIA optical flow, RIFE, EMA-VFI), the frame rate and speed matching, capped at its screen and at its slow motion
+  limit (`limit`, in frames a second of video; 240 from a phone app that sends none); the rest is the PC's Motion
+  settings, so the two share copies. `GET /m/api/smooth/info` says what to play: a
   saved copy, else a stream (`/m/api/smooth/stream`), else, for the AI engines, the original while the phone asks for a
   copy (`POST /m/api/smooth/make`) and follows it. A stream is the PC player's fragmented MP4, so the phone cannot move
   in it or learn its length: every seek asks for a new one from there, and the phone keeps its own timeline. At 1× a

@@ -36,6 +36,7 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_create(
     height: jint,
     flow_scale: jfloat,
     performance: jboolean,
+    outputs: jint,
     shaders: JString,
     cache: JString,
 ) -> jlong {
@@ -45,7 +46,7 @@ pub extern "system" fn Java_expo_modules_grabberxsmooth_LsfgNative_create(
         return 0;
     };
     let quality = Quality { flow_scale: flow_scale.clamp(0.25, 1.0), performance: performance != 0, hdr: false, first_iteration: false };
-    match Engine::new(width.max(64) as u32, height.max(64) as u32, quality, &shaders, &cache) {
+    match Engine::new(width.max(64) as u32, height.max(64) as u32, quality, outputs.clamp(1, 64) as usize, &shaders, &cache) {
         Ok(engine) => Box::into_raw(Box::new(engine)) as jlong,
         Err(error) => {
             throw(&mut env, &error);

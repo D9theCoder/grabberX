@@ -24,7 +24,7 @@ import {
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
 import { clearDriveCache } from "@/server/drive/cache";
-import { PHONE_MAX_SPEED_FPS, phoneSmoothSchema, phoneSmoothSettings } from "@/lib/phone-smooth";
+import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@/lib/phone-smooth";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
@@ -795,11 +795,11 @@ async function onOfflineThumb(req: IncomingMessage, res: ServerResponse): Promis
 
 const onSmooth = read("The processed videos couldn't be read.", async () => ({ body: { ok: true, library: await smoothLibrary() } }));
 
-/** A phone's choices on top of the PC's Motion settings, at no more frames than a phone can play. */
+/** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
 function describeForPhone(ask: PhoneSmoothAsk, speed: number) {
   return describeSmooth(ask.account, ask.path, screenRateOf(ask.screen), true, speed, {
     adjust: (saved) => phoneSmoothSettings(saved, ask),
-    maxFps: PHONE_MAX_SPEED_FPS,
+    maxFps: phoneSpeedLimit(ask),
   });
 }
 

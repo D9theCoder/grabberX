@@ -1,6 +1,8 @@
 import { ALGORITHM_CHOICES, DEFAULT_INTERPOLATION, interpolationSettingsSchema } from "@/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings } from "@/lib/interpolation";
 import type { OfflineIndexFile } from "@/lib/offline";
+import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@/lib/phone-smooth";
+import type { PhoneSpeedLimit } from "@/lib/phone-smooth";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
@@ -169,6 +171,8 @@ export interface Smooth {
   pc: boolean;
   /** What the PC makes them with. */
   pcMethod: AlgorithmChoice;
+  /** The most frames a second of video that slow motion is given, on this phone or from the PC. */
+  speedLimit: PhoneSpeedLimit;
 }
 
 export function loadSmooth(): Smooth {
@@ -179,9 +183,10 @@ export function loadSmooth(): Smooth {
       settings: interpolationSettingsSchema.parse(value.settings ?? {}),
       pc: value.pc === true,
       pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
+      speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
     };
   } catch {
-    return { on: false, settings: DEFAULT_INTERPOLATION, pc: false, pcMethod: "search" };
+    return { on: false, settings: DEFAULT_INTERPOLATION, pc: false, pcMethod: "search", speedLimit: DEFAULT_PHONE_SPEED_LIMIT };
   }
 }
 

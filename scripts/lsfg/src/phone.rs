@@ -18,8 +18,6 @@ pub type Result<T> = std::result::Result<T, String>;
 
 /// Source frames' pictures being copied in at once: one being read while the next is drawn, and one to spare.
 pub const INPUTS: usize = 3;
-/// Frames made and not yet shown. Slow motion on a 120 Hz screen asks for the most.
-pub const OUTPUTS: usize = 16;
 /// Source frames' work in flight, and how many back a scene cut can still be asked about.
 const RING: usize = 8;
 const THUMB: (u32, u32) = (64, 36);
@@ -131,7 +129,7 @@ fn layers() -> vk::ImageSubresourceLayers {
 
 impl Engine {
     /// Compiles every shader, which takes seconds the first time, so it isn't called on the player's thread.
-    pub fn new(width: u32, height: u32, quality: Quality, bundle: &Path, cache: &Path) -> Result<Self> {
+    pub fn new(width: u32, height: u32, quality: Quality, outputs: usize, bundle: &Path, cache: &Path) -> Result<Self> {
         let shaders = read_bundle(bundle)?;
         let plan = Plan::new(width, height, quality);
         // SAFETY: every handle is made here, used while the engine lives, and destroyed in `drop`.
@@ -201,7 +199,7 @@ impl Engine {
                 input_turns: [None; INPUTS],
                 turns: Vec::new(),
                 outputs: Vec::new(),
-                free: (0..OUTPUTS).collect(),
+                free: (0..outputs).collect(),
                 pushes: 0,
                 egl: None,
             };
@@ -333,8 +331,10 @@ impl Engine {
             self.command_pool = device
                 .create_command_pool(&vk::CommandPoolCreateInfo::default().queue_family_index(family).flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER), None)
                 .map_err(fail("commands"))?;
+            // Every output is free until the first frame is drawn.
+            let outputs = self.free.len();
             let commands = device
-                .allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(self.command_pool).command_buffer_count((RING + OUTPUTS + 1) as u32))
+                .allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(self.command_pool).command_buffer_count((RING + outputs + 1) as u32))
                 .map_err(fail("commands"))?;
             let signalled = vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
             for &command in commands.iter().take(RING) {
@@ -351,12 +351,12 @@ impl Engine {
                 let picture = self.picture()?;
                 self.inputs.push(picture);
             }
-            for &command in commands.iter().skip(RING).take(OUTPUTS) {
+            for &command in commands.iter().skip(RING).take(outputs) {
                 let picture = self.picture()?;
                 let fence = device.create_fence(&signalled, None).map_err(fail("fence"))?;
                 self.outputs.push(Output { picture, command, fence });
             }
-            self.prepare(commands[RING + OUTPUTS])
+            self.prepare(commands[RING + outputs])
         }
     }
 
@@ -676,7 +676,7 @@ impl Engine {
 
     /// The output is shown or given up. It is used again only after all the others, by when OpenGL has drawn it.
     pub fn give(&mut self, slot: usize) {
-        if slot < OUTPUTS && !self.free.contains(&slot) {
+        if slot < self.outputs.len() && !self.free.contains(&slot) {
             self.free.push_back(slot);
         }
     }

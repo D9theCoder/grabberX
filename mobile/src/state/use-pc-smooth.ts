@@ -77,7 +77,7 @@ export function usePcSmooth({
   player: RefObject<VideoPlayer | null>;
   resume: { current: Resume | null };
 }): PcSmooth | null {
-  const { settings, pcMethod } = useSmooth();
+  const { settings, pcMethod, speedLimit } = useSmooth();
   const screen = Math.round(screenFps());
   const rate = phoneSmoothSpeed(pcMethod, settings.matchSpeed, speed);
   const ask: PhoneSmoothAsk = {
@@ -87,6 +87,7 @@ export function usePcSmooth({
     target: phoneTarget(settings.target, screen),
     match: settings.matchSpeed ? "1" : "0",
     screen: String(screen),
+    limit: String(speedLimit),
   };
   const [shown, setShown] = useState<Shown | null>(null);
   const [seeking, setSeeking] = useState<number | null>(null);
@@ -97,7 +98,7 @@ export function usePcSmooth({
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Streams made for the same moment twice still need their own address, or the player keeps the old one. */
   const sequence = useRef(0);
-  const madeFor = `${file.id} ${ask.method} ${ask.target} ${ask.match} ${rate} ${moves}`;
+  const madeFor = `${file.id} ${ask.method} ${ask.target} ${ask.match} ${ask.limit} ${rate} ${moves}`;
 
   useEffect(
     () => () => {

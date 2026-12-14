@@ -15,6 +15,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -228,8 +229,14 @@ internal class LsfgShaderProgram(
 
   private fun outputFps(source: Rate): Double {
     val wanted = if (options.target == 0) source.fps * 2 / speed else minOf(options.target.toDouble(), screenFps.toDouble()) / speed
-    return minOf(MAX_SPEED_FPS, wanted)
+    return minOf(wanted, options.maxFps, source.fps * MAX_PER_SOURCE)
   }
+
+  /**
+   * Places for frames made and not yet shown. Those of one source frame still wait while the next one's are drawn, so
+   * twice as many as are made of a source frame, about 8 MB each at 1080p.
+   */
+  private fun places(): Int = (2 * ceil(1 / step).toInt() + 2).coerceIn(MIN_PLACES, 2 * MAX_PER_SOURCE + 2)
 
   private fun quality(tier: Int): LsfgQuality {
     val own = LsfgQuality(options.lsfgFlowScale.toFloat(), options.lsfgPerformance)
@@ -253,8 +260,9 @@ internal class LsfgShaderProgram(
   private fun open(tier: Int): LsfgOpening = LsfgOpening(tier).also { slot ->
     val (w, h) = workWidth to workHeight
     val quality = quality(tier)
+    val places = places()
     slot.future = worker().submit<Long> {
-      slot.keep(LsfgNative.create(w, h, quality.flowScale, quality.performance, options.lsfgShaders, pipelineCache))
+      slot.keep(LsfgNative.create(w, h, quality.flowScale, quality.performance, places, options.lsfgShaders, pipelineCache))
     }
   }
 
@@ -578,7 +586,9 @@ internal class LsfgShaderProgram(
     const val KEPT = 6
     const val OUTPUTS = 8
     const val MAX_TIER = 2
-    const val MAX_SPEED_FPS = 240.0
+    const val MIN_PLACES = 16
+    /** The most frames made of one source frame, which only slow motion reaches. */
+    const val MAX_PER_SOURCE = 20
     const val SNAP = 1e-3f
     const val WINDOW = 24
     const val STALLED_MISSES = 12

@@ -116,8 +116,8 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - The library reads ahead of the frame asked for. A source that can't block until a frame exists (the phone's) must
   bound it with `set_end`, or wrong frames are drawn and cached.
 - Settings are `src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
-  it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, 240 fps on
-  phone; RIFE/EMA-VFI ignore speed; `keepSpeeds` in `smooth-cache.ts` defaults off). Both players have an algorithm /
+  it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
+  phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in `smooth-cache.ts` defaults off). Both players have an algorithm /
   method picker (`algorithm-picker.tsx` on PC, **Method** in `mobile/src/gallery/viewer.tsx`).
   `SMOOTH_FULL=1 npx vitest run src/server/smooth` runs every option through the real library.
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.

@@ -12,7 +12,9 @@ export interface SmoothOptions {
   target: number;
   /** Playback speed the rate in `smoothOpt` was chosen for; 1 when speed matching is off. */
   speed: number;
-  /** Absent means open-svpflow. LSFG reads the fields below and `maxShort`, `target` and `speed`. */
+  /** The most frames a second of video to make, which only slow motion reaches. */
+  maxFps: number;
+  /** Absent means open-svpflow. LSFG reads the fields below and `maxShort`, `target`, `speed` and `maxFps`. */
   engine?: "svpflow" | "lsfg";
   /** The file of the user's own LSFG shaders, as the PC translated them. */
   lsfgShaders?: string;
