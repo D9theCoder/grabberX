@@ -1,0 +1,169 @@
+import type { OfflineIndexAccount, OfflineIndexFile, OfflineIndexResponse } from "@grabberx/shared/lib/offline";
+
+/** The PC's library as the phone last saw it. This is what is kept on the phone. */
+export interface Listing {
+  version: string;
+  fetchedAt: number;
+  accounts: OfflineIndexAccount[];
+  files: OfflineIndexFile[];
+}
+
+/**
+ * Folds the PC's answer into what the phone holds. Null means the changes can't be applied (nothing to apply
+ * them to, or the result doesn't match the PC's file count) and the whole list has to be asked for.
+ */
+export function applyIndex(previous: Listing | null, response: OfflineIndexResponse, now: number): Listing | null {
+  const base = { version: response.version, fetchedAt: now, accounts: response.accounts };
+  if (!response.incremental) return { ...base, files: response.files };
+  if (!previous) return null;
+
+  let files = previous.files;
+  const removed = response.removed ?? [];
+  if (response.files.length > 0 || removed.length > 0) {
+    const byId = new Map(files.map((file) => [file.id, file]));
+    for (const id of removed) byId.delete(id);
+    for (const file of response.files) byId.set(file.id, file);
+    files = [...byId.values()];
+  }
+  return files.length === response.totalFiles ? { ...base, files } : null;
+}
+
+/** The listing as it is once these files are gone, so they leave the screen before the PC is asked again. */
+export function withoutFiles(listing: Listing, ids: ReadonlySet<string>): Listing {
+  const gone = listing.files.filter((file) => ids.has(file.id));
+  if (gone.length === 0) return listing;
+  const accounts = listing.accounts.map((account) => {
+    const own = gone.filter((file) => file.account === account.folder);
+    if (own.length === 0) return account;
+    const videos = own.filter((file) => file.kind === "video").length;
+    return {
+      ...account,
+      imageCount: Math.max(0, account.imageCount - (own.length - videos)),
+      videoCount: Math.max(0, account.videoCount - videos),
+      totalBytes: Math.max(0, account.totalBytes - own.reduce((sum, file) => sum + file.size, 0)),
+    };
+  });
+  return { ...listing, accounts, files: listing.files.filter((file) => !ids.has(file.id)) };
+}
+
+export function withFavorites(listing: Listing, folder: string, keys: readonly string[], on: boolean): Listing {
+  const accounts = listing.accounts.map((account) => {
+    if (account.folder !== folder) return account;
+    const favorites = new Set(account.favorites);
+    for (const key of keys) {
+      if (on) favorites.add(key);
+      else favorites.delete(key);
+    }
+    return { ...account, favorites: [...favorites] };
+  });
+  return { ...listing, accounts };
+}
+
+type CompactFile = [
+  account: number,
+  folder: number,
+  filename: string,
+  kind: 0 | 1,
+  size: number,
+  mtime: number,
+  width?: number | null,
+  height?: number | null,
+  duration?: number | null,
+  customV?: string | null,
+  customId?: string | null,
+];
+
+interface CompactListing {
+  f: 2;
+  version: string;
+  fetchedAt: number;
+  accounts: OfflineIndexAccount[];
+  a: string[];
+  d: string[];
+  files: CompactFile[];
+}
+
+const defaultVersion = (size: number, mtime: number) => `${size.toString(16)}-${mtime.toString(16)}`;
+const defaultId = (account: string, folder: string, filename: string) =>
+  folder ? `${account}/${folder}/${filename}` : `${account}/${filename}`;
+
+/** The listing as stored on the phone: account and folder names once, and ids and versions only when they aren't derivable. */
+export function serializeListing(listing: Listing): string {
+  const accountIndex = new Map<string, number>();
+  const folderIndex = new Map<string, number>();
+  const a: string[] = [];
+  const d: string[] = [];
+  const intern = (map: Map<string, number>, list: string[], value: string) => {
+    let index = map.get(value);
+    if (index === undefined) {
+      index = list.length;
+      list.push(value);
+      map.set(value, index);
+    }
+    return index;
+  };
+  const files = listing.files.map((file) => {
+    const tuple: CompactFile = [
+      intern(accountIndex, a, file.account),
+      intern(folderIndex, d, file.folder),
+      file.filename,
+      file.kind === "video" ? 1 : 0,
+      file.size,
+      file.mtime,
+      file.width ?? null,
+      file.height ?? null,
+      file.duration ?? null,
+      file.v !== defaultVersion(file.size, file.mtime) ? file.v : null,
+      file.id !== defaultId(file.account, file.folder, file.filename) ? file.id : null,
+    ];
+    let end = tuple.length;
+    while (end > 6 && tuple[end - 1] == null) end--;
+    return tuple.slice(0, end) as CompactFile;
+  });
+  const payload: CompactListing = { f: 2, version: listing.version, fetchedAt: listing.fetchedAt, accounts: listing.accounts, a, d, files };
+  return JSON.stringify(payload);
+}
+
+function expandFiles(value: CompactListing): OfflineIndexFile[] | null {
+  const files: OfflineIndexFile[] = [];
+  for (const row of value.files) {
+    if (!Array.isArray(row)) return null;
+    const [aIdx, dIdx, filename, kind, size, mtime, width, height, duration, customV, customId] = row;
+    const account = value.a[aIdx];
+    const folder = value.d[dIdx];
+    if (typeof account !== "string" || typeof folder !== "string" || typeof filename !== "string") return null;
+    if (typeof size !== "number" || typeof mtime !== "number") return null;
+    const file: OfflineIndexFile = {
+      id: customId ?? defaultId(account, folder, filename),
+      account,
+      folder,
+      filename,
+      kind: kind === 1 ? "video" : "image",
+      size,
+      mtime,
+      v: customV ?? defaultVersion(size, mtime),
+    };
+    if (width != null) file.width = width;
+    if (height != null) file.height = height;
+    if (duration != null) file.duration = duration;
+    files.push(file);
+  }
+  return files;
+}
+
+/** A damaged or outdated file on the phone counts as no listing. Both the compact and the older plain format are read. */
+export function parseListing(text: string): Listing | null {
+  try {
+    const value = JSON.parse(text) as (Partial<Listing> & Partial<CompactListing>) | null;
+    if (typeof value?.version !== "string" || !Array.isArray(value.accounts) || !Array.isArray(value.files)) return null;
+    if (value.f === 2) {
+      if (!Array.isArray(value.a) || !Array.isArray(value.d)) return null;
+      const files = expandFiles(value as CompactListing);
+      if (!files) return null;
+      return { version: value.version, fetchedAt: Number(value.fetchedAt) || 0, accounts: value.accounts, files };
+    }
+    return { version: value.version, fetchedAt: Number(value.fetchedAt) || 0, accounts: value.accounts, files: value.files as OfflineIndexFile[] };
+  } catch {
+    return null;
+  }
+}

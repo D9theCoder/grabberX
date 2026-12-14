@@ -1,11 +1,12 @@
 # AGENTS.md
 
-Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is media downloaded
-from X/Twitter and other sites (`src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
-Git versions the app (`src/`, `docs/`, `mobile/`, `electron/`, `scripts/`, `e2e/`, `build/`, `.github/`, config
-files) and `AGENTS.md`. All media folders are
-git-ignored via `/*/` in `.gitignore` (the app folders are re-included one by one), so never `git add -A`
-blindly and never assume account folders are tracked.
+Media-scraping workspace that also holds **grabberX**: a small Next.js app for the PC (`apps/desktop`) and its
+Android app (`apps/mobile`). Content is media downloaded from X/Twitter and other sites
+(`packages/shared/src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX). The repo
+root is the media root of a run from source.
+Git versions the code (`apps/`, `packages/`, `electron/`, `scripts/`, `build/`, `docs/`, `.github/`, the root config
+files) and `AGENTS.md`. All media folders are git-ignored via `/*/` in `.gitignore` (the code folders are re-included
+one by one), so never `git add -A` blindly and never assume account folders are tracked.
 
 ## The grabberX app
 
@@ -14,8 +15,20 @@ Local front end that builds the `gallery-dl` commands below from a form and runs
 `docs/design-system/` (tokens and component specs) before changing it. Read `docs/DESIGN-RULES.md` before designing or
 changing any screen or user-facing copy; where it disagrees with `docs/DESIGN.md`, `DESIGN-RULES.md` wins.
 
+The code is **one npm workspace** (root `package.json`, one `package-lock.json`):
+
+| Folder | What it is |
+| --- | --- |
+| `apps/desktop` (`@grabberx/desktop`) | The Next.js app: `src/`, the Playwright specs in `e2e/`, its Next, TypeScript, Vitest and Playwright configs |
+| `apps/mobile` (`grabberx-mobile`) | The Android app (Expo) |
+| `packages/shared` (`@grabberx/shared`) | The code both apps use |
+| `electron/` | The Windows shell. **Not** in the workspace: it has its own `package.json` and lockfile |
+| `scripts/`, `build/`, `docs/` | Build and packaging scripts, packaging assets and fetched binaries, documents |
+
+Run these from the root:
+
 ```powershell
-npm run dev        # next dev -H 127.0.0.1 -p 3210
+npm run dev        # next dev -H 127.0.0.1 -p 3210 apps/desktop
 npm run build; npm start   # production, same host and port
 npm test           # vitest: command shape, update cutoffs, run queue, path/host/gateway guards
 npm run test:e2e   # playwright: real pages in Chromium against a dev server
@@ -25,53 +38,72 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 
 - Packaging (Windows installer): `npm run dist` builds `release\grabberX-Setup-<version>.exe`; `npm run pack` makes the
   unpacked app. Read `docs/PACKAGING.md` first. The shell is in `electron/` (own `package.json`, `npm ci
-  --prefix electron`). In the packaged app every path comes from `GATHER_*` variables (`src/server/env.ts`) and a
-  missing one is an error, never a `process.cwd()` fallback.
-- E2E tests live in `e2e/` and drive the running app with Playwright (dev dependency). The config
-  starts its own dev server on `127.0.0.1:3290` with empty temporary `GATHER_*` folders (Next allows one dev
-  server per folder, so stop `npm run dev` first). First run on a
+  --prefix electron`), outside the workspace so that `app.asar` carries only the shell's own packages. In the packaged
+  app every path comes from `GATHER_*` variables (`apps/desktop/src/server/env.ts`): a missing `GATHER_HOME`,
+  `GATHER_MEDIA_ROOT` or `GATHER_GALLERY_DL` is an error, never a `process.cwd()` fallback.
+- A run from source keeps its media, `.gather` and `build/` at the repo root, whether Next is started from the root or
+  from `apps/desktop`: `devRoot()` (`apps/desktop/src/server/dev-root.ts`) walks up to the `package.json` that has
+  `workspaces`. Use it, never `process.cwd()`, for a path under the repo. It throws in the packaged app.
+- E2E tests live in `apps/desktop/e2e/` and drive the running app with Playwright (dev dependency). The config
+  (`apps/desktop/playwright.config.ts`) starts its own dev server on `127.0.0.1:3290` with empty temporary `GATHER_*`
+  folders (Next allows one dev server per app folder, so stop `npm run dev` first). First run on a
   new machine needs `npx playwright install chromium` (browsers live outside the repo, in
   `%USERPROFILE%\AppData\Local\ms-playwright`). Traces and reports go to git-ignored folders.
 - Playwright exists because a page can render correct HTML on the server and still crash in the
-  browser: `e2e/pages.spec.ts` asserts no `pageerror` and no Next `global-error` fallback ("This page
+  browser: `apps/desktop/e2e/pages.spec.ts` asserts no `pageerror` and no Next `global-error` fallback ("This page
   couldn't load") on Download, Library, History and Settings. Add a case there whenever a component starts
   or stops receiving a new prop shape, and use it to reproduce any report that `curl` cannot.
 
-- The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`src/components/ui/group.tsx`), Base UI for
+- The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`apps/desktop/src/components/ui/group.tsx`), Base UI for
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `src/components/liquid-glass` (upstream's files except a 60 fps frame cap — keep it when updating via
-  `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`), used through `components/ui/glass.tsx`.
+  `apps/desktop/src/components/liquid-glass` (upstream's files except a 60 fps frame cap — keep it when updating via
+  `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`, run in `apps/desktop`, where
+  `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
   A change to a shared control has to work in both looks.
-- Open desktop pages stay current through `AutoSync` and `/api/sync` (`src/server/page-version.ts`). A page reloads only
+- Open desktop pages stay current through `AutoSync` and `/api/sync` (`apps/desktop/src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go
-  through `requestRefresh` (`src/lib/refresh.ts`).
+  through `requestRefresh` (`apps/desktop/src/lib/refresh.ts`).
 - Nothing may move except as the direct result of an input (`docs/DESIGN.md` §4.2). Never swap a hint for "Saved"
   (pass `saved` to `Row`/`InputRow`/`Switch`), wrap a changing button label in `SwapLabel`, and give anything that
   arrives late its place first. `html` keeps `scrollbar-gutter: stable`; a full-screen layer locks scrolling with
   `lockPageScroll`, a dimming backdrop carries `data-scrim`. Headless Chromium hides scrollbars, so a check for
-  sideways movement must launch with `ignoreDefaultArgs: ["--hide-scrollbars"]` (`e2e/shift.spec.ts`).
-- It binds to `127.0.0.1:3210` only. `src/proxy.ts` rejects any other `Host`. With a `src/` folder,
-  Next ignores a `proxy.ts` at the repo root, so keep it inside `src/`.
-- An Update stops at the newest saved post (`cutoffSiteOf` in `src/lib/twitter-id.ts`): by post id from
+  sideways movement must launch with `ignoreDefaultArgs: ["--hide-scrollbars"]` (`apps/desktop/e2e/shift.spec.ts`).
+- It binds to `127.0.0.1:3210` only. `apps/desktop/src/proxy.ts` rejects any other `Host`. With a `src/` folder,
+  Next ignores a `proxy.ts` at the app's root (`apps/desktop`), so keep it inside `src/`.
+- An Update stops at the newest saved post (`cutoffSiteOf` in `packages/shared/src/lib/twitter-id.ts`): by post id from
   `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, by the last full run's date for Bluesky and Reddit
   user pages. Add a site only if its listing runs newest first; likes, reposts, albums and feeds sorted any other way
   must stay out, or an update misses files.
-- **Check for updates** (`src/server/update-check.ts`) runs each account's update command with `--no-download`,
+- **Check for updates** (`apps/desktop/src/server/update-check.ts`) runs each account's update command with `--no-download`,
   which also records every new file in the archive. It must only ever see a throwaway copy of `archive.sqlite3`
   (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
 - A push to `main` publishes a **pre-release**; installed apps update only after it is promoted
   (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
-- Import boundaries are lint errors (`eslint.config.mjs`): `src/lib` reaches no layer above it, components load no
-  server code. CI caps lint warnings at 50.
+- Import boundaries are lint errors (`eslint.config.mjs`): `apps/desktop/src/lib` reaches no layer above it, `packages/shared` imports
+  nothing from an app, components load no server code. CI caps lint warnings at 50.
 - The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
   `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
-  virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list.
-- `src/lib/` is pure and shared with the browser (`command.ts` builds argv, `parse-line.ts` reads
-  output). `src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
+  virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list. Next mirrors the
+  workspace in its standalone output, so `server.js` is in `apps/desktop/.next/standalone/apps/desktop/`, while
+  `boot.cjs` and the hoisted `node_modules` are at the top of `standalone/`.
+- **Workspace installs** run from the root: `npm ci` for everything, `npm ci -w apps/mobile` for the phone's packages
+  only, as CI does. `overrides` work only in the root `package.json`. The PC app has React 19.3.1 and the phone 19.3.0,
+  so both are installed (the phone's in `apps/mobile/node_modules`) and the phone's bundle must hold only its own
+  (`experiments.autolinkingModuleResolution: true` in `apps/mobile/app.json`). `@babel/runtime` 7 must stay where the
+  phone resolves it, although a PC package brings 8 (`apps/mobile/dependencies.test.mjs`). Never add the repo root to
+  Metro's `watchFolders`: a media library of many gigabytes can sit there.
+- `apps/desktop/AGENTS.md` holds only the upgrade reminder that `next dev` writes into the project it runs. It is
+  committed, so a dev run leaves the tree clean. Instructions for this repository go in this file; `agentRules: false`
+  in `apps/desktop/next.config.ts` stops Next from writing its other block there.
+- **`packages/shared` (`@grabberx/shared`)** holds the code both apps use, imported as
+  `@grabberx/shared/lib/<module>` and `@grabberx/shared/gallery/<module>`. It may use only `zod`: no DOM, React, Next
+  or Node (its `tsconfig.json` and a lint rule reject them).
+- `apps/desktop/src/lib/` is pure and the PC's own (`parse-line.ts` reads output; `command.ts` in `packages/shared`
+  builds argv). `apps/desktop/src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
   `.gather/` (git-ignored); the app never opens an `archive.sqlite3` for writing.
 - Cache Components is off on purpose (ADR-8). Every page that reads live state exports
   `dynamic = "force-dynamic"`, otherwise Next prerenders it at build time.
@@ -82,24 +114,25 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   a client component: server render and hydration land on different minutes and React reports a
   hydration mismatch. Library and History take `now={Date.now()}` and refresh it after mount.
 - `buildCommand` output for the default settings must equal the commands under "Command shape", except that it
-  adds `-d <media root>` and `--no-colors` and makes the archive path absolute (`src/lib/command.test.ts` checks
+  adds `-d <media root>` and `--no-colors` and makes the archive path absolute (`packages/shared/src/lib/command.test.ts` checks
   this). Change one, change the other.
 - Stop runs `taskkill /T /F` on the gallery-dl process tree, then deletes `*.part` files; do not
   replace it with `child.kill()` (the PyInstaller bootloader would survive).
-- `globals.css` limits Tailwind's class scan to `src/` (`source("../")`). Without it Tailwind scans the whole
-  root, media folders included, and the first page of `npm run dev` takes 30-40 s to compile. Classes used outside
-  `src/` are not generated.
-- Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
-  `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
-  (`RESERVED` in `src/server/paths.ts`).
-- **Experimental Google Drive sync** (`src/server/drive/`, `src/lib/drive.ts`, ADR-21): off by default (`drive.json`,
-  `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in
+- `apps/desktop/src/app/globals.css` limits Tailwind's class scan to `apps/desktop/src/` (`source("../")`). Without it
+  the scan can reach the media folders, and the first page of `npm run dev` takes 30-40 s to compile. Classes used
+  outside `apps/desktop/src/` are not generated.
+- Account folders and code folders share the repo root. The reserved names (`RESERVED` in
+  `apps/desktop/src/server/paths.ts`) are `apps`, `packages`, `electron`, `scripts`, `build`, `docs`, `node_modules`,
+  `release`, `test-results`, `playwright-report`, every dot-folder, and `src`, `public`, `e2e` and `mobile`. Nothing
+  tracked is in those last four any more, but a checkout from before `apps/` still holds ignored files in them.
+- **Experimental Google Drive sync** (`apps/desktop/src/server/drive/`, `packages/shared/src/lib/drive.ts`, ADR-21): off
+  by default (`drive.json`, `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in
   `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
   journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
   Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`
-  (fake server in `src/test/fake-drive.ts`).
-- **Drive encryption** (ADR-21, `src/server/drive/{crypto,keys,sealed}.ts`): uploads are encrypted by default and wait
+  (fake server in `apps/desktop/src/test/fake-drive.ts`).
+- **Drive encryption** (ADR-21, `apps/desktop/src/server/drive/{crypto,keys,sealed}.ts`): uploads are encrypted by default and wait
   until there is a key; never fall back to a plain copy. Keys live only in `GATHER_HOME/drive-key.json`, are only ever
   added, and a damaged file is never rewritten; no phone route may carry one. The file format and the `appProperties`
   names are what existing copies on Drive are made of: change them only with a new format version that still reads the
@@ -110,38 +143,39 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is in git.
 
 - `npm run build:svpflow` builds `build/svpflow/bin` (needs Rust and git); `node scripts/svpflow/build.mjs --android`
-  builds the phone's libraries into `mobile/modules/smooth-motion` (needs the NDK; `npm run apk` runs it). `npm run
-  dist` and `pack` build the PC's and install it as `resources\smooth` (`GATHER_SMOOTH`).
+  builds the phone's libraries into `apps/mobile/modules/smooth-motion` (needs the NDK; `npm run apk -w apps/mobile`
+  runs it). `npm run dist` and `pack` build the PC's and install it as `resources\smooth` (`GATHER_SMOOTH`).
 - On the PC, `grabberx-smooth` runs both ffmpegs itself. Never pipe raw frames through Node: they are gigabytes a second.
 - The library reads ahead of the frame asked for. A source that can't block until a frame exists (the phone's) must
   bound it with `set_end`, or wrong frames are drawn and cached.
-- Settings are `src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
+- Settings are `packages/shared/src/lib/interpolation.ts`, shared by both apps: add an option to `OPTION_FIELDS` and both screens show
   it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
-  phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in `smooth-cache.ts` defaults off). Both players have an algorithm /
-  method picker (`algorithm-picker.tsx` on PC, **Method** in `mobile/src/gallery/viewer.tsx`).
-  `SMOOTH_FULL=1 npx vitest run src/server/smooth` runs every option through the real library.
+  phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in
+  `packages/shared/src/lib/smooth-cache.ts` defaults off). Both players have an algorithm / method picker
+  (`algorithm-picker.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
+  `SMOOTH_FULL=1 npm test -- src/server/smooth` runs every option through the real library.
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
-- `scripts/svpflow/smooth/src/android.rs` and `mobile/modules/smooth-motion` share the JNI names; change both together.
+- `scripts/svpflow/smooth/src/android.rs` and `apps/mobile/modules/smooth-motion` share the JNI names; change both together.
 - The phone's players and native module have no tests and no emulator runs them: check them on a device.
 - A phone can hand the work to the PC (Settings → Motion → **Made on**, ADR-24 "For a phone"). The phone picks the
-  algorithm, frame rate and speed matching (`src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
-  kept at 1× whatever the PC's own `keep` says, and never at another speed. `mobile/src/core/pc-smooth.ts` decides what
-  plays. `src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
+  algorithm, frame rate and speed matching (`packages/shared/src/lib/phone-smooth.ts`); everything else is the PC's settings. A copy is
+  kept at 1× whatever the PC's own `keep` says, and never at another speed. `apps/mobile/src/core/pc-smooth.ts` decides
+  what plays. `apps/desktop/src/server/mobile/hooks.smooth.test.ts` runs the PC's side through the real library.
 - Saved copies are made on the PC (the phone lists, plays and deletes them), and the RIFE and EMA-VFI engines are PC
   only (ADR-24). From source the engine is set up in `ai/` in the
   state folder, or wherever `GATHER_SMOOTH_AI` points. Keep that folder out of the project root (or in `build/`): Python
   and PyTorch are tens of thousands of files.
 - `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
-  `src/server/smooth/render.ts` reads. Change both together.
+  `apps/desktop/src/server/smooth/render.ts` reads. Change both together.
 - Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
 - **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
   the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
   into `build/lsfg/bin` (needs Rust, git and Visual Studio's C++ tools; packaged as `resources\lsfg`, `GATHER_LSFG`);
-  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk` runs it). The pass graph in
+  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk -w apps/mobile` runs it). The pass graph in
   `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
   `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names; change both together. A phone gets the shaders
   from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair.
-- Changing what shapes a smoothed picture means changing `baseOf` in `src/server/smooth/request.ts`, or an old copy is
+- Changing what shapes a smoothed picture means changing `baseOf` in `apps/desktop/src/server/smooth/request.ts`, or an old copy is
   served for the new settings.
 
 ## Library gallery
@@ -153,18 +187,20 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   is a post key.
 - Post keys and dates come from file names (`postInfoOf`, per site). Changing what it returns for a site changes
   stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
-- `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `src/lib/gallery.ts`
+- `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `packages/shared/src/lib/gallery.ts`
   turns that off. The phone has its own switch.
 - Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
-  `src/server/gallery-state.ts`. The desktop reaches it through Server Actions in `src/app/library/`; a phone
+  `apps/desktop/src/server/gallery-state.ts`. The desktop reaches it through Server Actions in
+  `apps/desktop/src/app/library/`; a phone
   reaches it through the gateway (see Mobile gallery). Renaming an account folder must call `renameAccountState`,
   deleting a file `forgetFile`.
 - The user does not choose a folder layout. A new run gets `resolveFolderLayout` (the latest real run's, else what
   is on disk, else by type) through `prepareNewRunSpec`, which overrides whatever the client sent; `Run again`
   keeps the recorded layout.
-- Press and hold to select is one hook, `src/components/gallery/use-hold-select.ts`, for the PC and phone
-  galleries; the rules and numbers are in `docs/DESIGN.md` §6.5. No timer while select mode is on.
-- The specs create accounts, delete files and save favorites. `playwright.config.ts` gives them temporary folders;
+- Press and hold to select is `apps/desktop/src/components/gallery/use-hold-select.ts` on the PC and
+  `apps/mobile/src/gallery/use-select-gesture.ts` on the phone. Both take their numbers from
+  `packages/shared/src/gallery/hold-select.ts`; the rules are in `docs/DESIGN.md` §6.5. No timer while select mode is on.
+- The specs create accounts, delete files and save favorites. `apps/desktop/playwright.config.ts` gives them temporary folders;
   keep it that way, because the repo's `.gather` holds the real settings and library path.
 
 ## Mobile gallery (opt-in)
@@ -172,16 +208,16 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
 Settings → Phones shares the library with an Android phone on the same network (or Tailscale). Read
 ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md` §8.1 before changing it.
 
-- The phone side is the native app in `mobile/` (Expo, own `package.json`; read `mobile/README.md` and ADR-18). The
-  PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are history.
-  The app imports `src/lib` and `src/components/gallery`, so keep what it imports free of DOM and Node APIs, and run
-  `npm run typecheck` in `mobile/` after changing them. It has two local native modules, both missing in Expo Go:
-  `mobile/modules/liquid-glass` (the glass) and `mobile/modules/system` (Android's share sheet, Battery Saver, fast
-  file names). A shared link is read by `src/lib/shared-link.ts`; a run of one post is never what Update repeats
+- The phone side is the native app in `apps/mobile/` (Expo, own `package.json`; read `apps/mobile/README.md` and
+  ADR-18). The PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are
+  history. The app shares code with the PC only through `packages/shared`, so keep that free of DOM and Node APIs, and
+  run `npm run typecheck` in `apps/mobile/` after changing it. It has two local native modules, both missing in Expo Go:
+  `apps/mobile/modules/liquid-glass` (the glass) and `apps/mobile/modules/system` (Android's share sheet, Battery Saver, fast
+  file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
 
-- A gateway (`src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
+- A gateway (`apps/desktop/src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding
   it to the allowlist in `classifyRoute` and its test.
 - Pairing is a single-use 5-minute token carried in the URL fragment; each phone then holds a hashed, revocable
@@ -196,14 +232,14 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
   (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
-  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `src/server/mobile/hooks.ts`;
+  `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `apps/desktop/src/server/mobile/hooks.ts`;
   without `account` it lists every account's state, for the phone's List view). The PC's processed videos come from
   `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`. Smoothing made for a phone is
   `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` for RIFE and EMA-VFI: session only,
   no switch, because they add copies to the PC's cache and change nothing in the library.
 - Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
-  - `src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
+  - `apps/desktop/src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
     builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
     deltas) and fills it in an image lane, a video lane and a thumbnail lane. Videos wait while a `gallery-dl` run is
     active; `pauseImages`/`pauseVideos` hold a lane by hand; both lanes wait on battery when `onlyWhenPluggedIn`;
@@ -215,19 +251,19 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
     `GET /m/api/offline/plan` (`?since=&epoch=`), `GET /m/api/offline/thumb`, `GET`/`HEAD /m/api/offline/file` (`200`/
     `206`/`304`/`416`, `202` not ready, `422` gave up, `501` no ffmpeg). The index carries no copy state; add one for a
     phone only through the plan.
-  - Phone: `mobile/src/core/sync-engine.ts` (`SyncEngine`) keeps the phone's thumbnails and copies matching the plan
+  - Phone: `apps/mobile/src/core/sync-engine.ts` (`SyncEngine`) keeps the phone's thumbnails and copies matching the plan
     while the app is in front, and reads what it holds from the phone's disk.
   - The PC's offline engine has no tests.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
-  (`src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone
-  deletes go to the Recycle Bin through `src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
+  (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone
+  deletes go to the Recycle Bin through `apps/desktop/src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
   they land in a temp folder instead of the real bin.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Phones). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Download form's full `JobSpec` for any site, a site account, a link, or a single X
   post) or `POST /m/api/downloads/stop` (stops phone-started runs only via `RunQueue.stop`). Every start goes through
-  `prepareRunSpec` (`src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
+  `prepareRunSpec` (`apps/desktop/src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
   never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
   hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
   favorites, `/m/api/act`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
@@ -324,20 +360,14 @@ Add-Type -AssemblyName System.Drawing
 Get-ChildItem "<acct>\Image" -File | ForEach-Object { $i=[System.Drawing.Image]::FromFile($_.FullName); "{0} {1}x{2}" -f $_.Name,$i.Width,$i.Height; $i.Dispose() }
 ```
 
-<!-- BEGIN:nextjs-agent-rules -->
-
 ## This is NOT the Next.js you know
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read
+the relevant guide in `node_modules/next/dist/docs/` (at the repo root, where the workspace installs `next`) before
+writing any code. Heed deprecation notices.
 
 ## Next.js upgrade reminders
 
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the
+`experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining
+upgrades.

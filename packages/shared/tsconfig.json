@@ -1,0 +1,24 @@
+{
+  // What makes this package shareable: no "dom" in `lib` and no ambient types, so a browser or Node global in the
+  // source is a compile error. The tests are left out because vitest's types bring Node's in; the root tsconfig
+  // includes them.
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["esnext"],
+    "types": [],
+    "skipLibCheck": true,
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true
+  },
+  "include": ["globals.d.ts", "src"],
+  "exclude": ["src/**/*.test.ts"]
+}

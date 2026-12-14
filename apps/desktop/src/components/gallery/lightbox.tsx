@@ -1,0 +1,1238 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+  RefObject,
+} from "react";
+import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
+import type { FileDetails } from "@/app/library/[account]/actions";
+import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
+import { Filmstrip } from "@/components/gallery/filmstrip";
+import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
+import { postInfoOf } from "@grabberx/shared/lib/post-info";
+import { lockPageScroll } from "@/components/gallery/scroll-lock";
+import { resumePointFor } from "@grabberx/shared/gallery/sections";
+import type { ViewerFile } from "@grabberx/shared/gallery/sections";
+import { mediaUrl, versionOf, viewUrl } from "@/components/gallery/thumbnail";
+import { SmoothNotice } from "@/components/gallery/smooth-notice";
+import { useSmoothVideo } from "@/components/gallery/use-smooth-video";
+import { isWarm, warmImage } from "@/components/gallery/warm";
+import { useJustOn } from "@/components/gallery/use-just-on";
+import { useZoom } from "@/components/gallery/use-zoom";
+import type { ZoomPinch } from "@/components/gallery/use-zoom";
+import { useViewerTransition } from "@/components/gallery/viewer-transition";
+import type { HeroTarget } from "@/components/gallery/viewer-transition";
+import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
+import { COHESION } from "@/components/liquid-glass/engine";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { useGlass } from "@/components/look-provider";
+import { Alert } from "@/components/ui/alert";
+import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
+import {
+  updateVideoPrefs,
+  useAutoplay,
+  useIdleReveal,
+  useIsFullscreen,
+  useSkipFlash,
+  useVideoPrefs,
+  useVideoSettings,
+} from "@/components/gallery/video-hooks";
+import { DEFAULT_SPEED, SKIP_SECONDS, tapRegion } from "@grabberx/shared/gallery/video-player";
+import {
+  CloudIcon,
+  CopyIcon,
+  CrossIcon,
+  DownloadIcon,
+  ExternalIcon,
+  FolderIcon,
+  InfoIcon,
+  PlayIcon,
+  SmoothIcon,
+  StarIcon,
+  StopIcon,
+} from "@/components/icons";
+import { useContextMenu } from "@/components/context-menu";
+import type { MenuEntry } from "@/components/context-menu";
+import { Button } from "@/components/ui/button";
+import { usePresence } from "@/components/use-presence";
+import { cn } from "@/lib/cn";
+import { formatBytes } from "@grabberx/shared/lib/format";
+import type { ResumePoint } from "@grabberx/shared/lib/gallery";
+import { animate, DURATION, finishedOf } from "@/lib/motion";
+import { doubleTapScale, FIT_VIEW, mediaBoundsOf, zoomAt } from "@/components/gallery/zoom";
+
+/** Where the viewer's flight starts and ends. Without a tile it fades. */
+export interface LightboxHero {
+  open: (file: ViewerFile) => HeroTarget | null;
+  /** Scrolls the file's tile into view if it is not, then gives it. */
+  close: (file: ViewerFile) => Promise<HeroTarget | null>;
+}
+
+export interface LightboxProps {
+  /** Every file of the grid, in its order. */
+  files: readonly ViewerFile[];
+  index: number;
+  /** Keyed by file id. */
+  dimensions: Record<string, [number, number]>;
+  onIndexChange: (index: number) => void;
+  /** Called once the viewer has played its exit. */
+  onClose: () => void;
+  hero?: LightboxHero;
+  onDeleted: (id: string) => void;
+  isFavorite: (file: ViewerFile) => boolean;
+  onToggleFavorite: (file: ViewerFile) => void;
+  resumeOf: (file: ViewerFile) => ResumePoint | undefined;
+  onResume: (file: ViewerFile, position: number, duration: number) => void;
+  /** The gallery's own right-click items for the file on show; the lightbox adds Delete. */
+  menuEntries?: (file: ViewerFile) => MenuEntry[];
+}
+
+const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const SLIDESHOW_INTERVAL_MS = 4000;
+// A single click on a video plays or pauses it, but only once it is clear the click is not half of a double click.
+const SINGLE_CLICK_MS = 250;
+const RESUME_SAVE_MS = 5000;
+const RAPID_NAV_MS = 220;
+const DISSOLVE_MS = 500;
+/** The longest the previous picture is held while the next one loads. */
+const HOLD_LIMIT_MS = 700;
+const WHEEL_SWIPE = 50;
+const FRAME_HEIGHT = 56;
+
+/** The picture left on top while the file under it loads. */
+interface Cover {
+  src: string;
+  /** A thumbnail, stretched to the stage; a full file keeps its own size. */
+  fill: boolean;
+  /** How long it takes to leave once the file is ready. */
+  fade: number;
+  /** Where it sat in the stage, which is shorter for a video than for a picture. */
+  box?: { left: number; top: number; width: number; height: number; stageWidth: number };
+}
+
+const boxOf = (media: HTMLElement): NonNullable<Cover["box"]> => ({
+  left: media.offsetLeft,
+  top: media.offsetTop,
+  width: media.offsetWidth,
+  height: media.offsetHeight,
+  stageWidth: media.parentElement?.clientWidth ?? 0,
+});
+
+const thumbOf = (file: ViewerFile) => mediaUrl(file.account, "", file.item.path, 480, versionOf(file.item));
+
+const frameGap = (before: ViewerFile, file: ViewerFile) => (before.account === file.account && before.postKey === file.postKey ? 2 : 12);
+
+function FilmFrame({ file }: { file: ViewerFile }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <PlayIcon className="m-auto size-4" />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- the cached thumbnail from our own route
+    <img src={thumbOf(file)} alt="" decoding="async" draggable={false} onError={() => setMissing(true)} className="size-full object-cover" />
+  );
+}
+
+export function Lightbox({
+  files,
+  index,
+  dimensions,
+  onIndexChange,
+  onClose,
+  hero,
+  onDeleted,
+  isFavorite,
+  onToggleFavorite,
+  resumeOf,
+  onResume,
+  menuEntries,
+}: LightboxProps) {
+  const menu = useContextMenu();
+  const current = files[index];
+  const file = current?.item;
+  const account = current?.account ?? "";
+  const relative = file?.path ?? "";
+  const id = current?.id ?? "";
+
+  const dialog = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const opener = useRef<Element | null>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const previousArrow = useRef<HTMLSpanElement>(null);
+  const nextArrow = useRef<HTMLSpanElement>(null);
+  const statusBar = useRef<HTMLDivElement>(null);
+  const exiting = useRef(false);
+  const navigation = useRef({ at: 0, held: false, slideshow: false, scrubbing: false, index });
+  /** The picture last painted, which can cover the next one until that is ready. */
+  const painted = useRef<Omit<Cover, "fade"> | null>(null);
+  const stepRef = useRef<(step: number) => void>(() => {});
+  const swipeWheel = useRef({ sum: 0, at: 0, stepped: false });
+
+  const [scale, setScale] = useState(1);
+  const [ghost, setGhost] = useState<Cover | null>(null);
+  const [shownId, setShownId] = useState("");
+  const [scrubbing, setScrubbing] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [details, setDetails] = useState<FileDetails | null>(null);
+  const [size, setSize] = useState<[number, number] | null>(null);
+  const [loop, setLoop] = useState(false);
+  const prefs = useVideoPrefs();
+  const [speed, setSpeed] = useState(DEFAULT_SPEED);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const fullscreen = useIsFullscreen();
+  const { flash, skip } = useSkipFlash();
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [slideshow, setSlideshow] = useState(false);
+  const glass = useGlass();
+  const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const { shown: confirmShown } = usePresence(confirming, confirmRef);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchStart = useRef<ZoomPinch | null>(null);
+  const panning = useRef(false);
+  const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  // Its line takes room under the stage, so it has to be there before the opening flight measures the stage.
+  const [resumed, setResumed] = useState(() => current !== undefined && resumeOf(current) !== undefined);
+  const deletedId = useRef("");
+  // The playback and slideshow effects outlive many renders; they read the latest props from here.
+  const latest = useRef({ current, resumeOf, onResume, onIndexChange });
+  useEffect(() => {
+    latest.current = { current, resumeOf, onResume, onIndexChange };
+  });
+
+  const activeMedia = useCallback(
+    (): HTMLElement | null => (file?.kind === "video" ? video.current : image.current),
+    [file?.kind],
+  );
+
+  const setVideo = useCallback((node: HTMLVideoElement | null) => {
+    video.current = node;
+    setVideoEl(node);
+  }, []);
+
+  const zoom = useZoom({ stage, media: activeMedia, onScale: setScale });
+  const unlockScroll = useRef<(() => void) | null>(null);
+  // Before the transition below: it measures where the picture lands, which must be with the scrollbar already gone.
+  useLayoutEffect(() => {
+    unlockScroll.current = lockPageScroll();
+    return () => unlockScroll.current?.();
+  }, []);
+  const heroRef = useRef(hero);
+  heroRef.current = hero;
+  const transition = useViewerTransition({
+    root: dialog,
+    stage,
+    backdrop,
+    bars: [
+      { ref: header, from: -1 },
+      { ref: strip, from: 1 },
+      { ref: controls, from: 1 },
+      { ref: previousArrow, from: 0 },
+      { ref: nextArrow, from: 0 },
+      { ref: statusBar, from: 1 },
+    ],
+    getOpenTarget: () => (latest.current.current ? (heroRef.current?.open(latest.current.current) ?? null) : null),
+    getCloseTarget: async () => (latest.current.current ? ((await heroRef.current?.close(latest.current.current)) ?? null) : null),
+    ready: size !== null,
+    // A video fills the stage however small the file is; only a picture stays at its own size.
+    getNaturalSize: () => (file?.kind === "video" ? null : dimensions[id]),
+  });
+
+  const frameWidth = useCallback(
+    (entry: ViewerFile) => {
+      const known = dimensions[entry.id];
+      const aspect = known ? known[0] / known[1] : entry.item.kind === "video" ? 16 / 9 : 3 / 2;
+      return Math.round(Math.min(120, Math.max(32, FRAME_HEIGHT * aspect)));
+    },
+    [dimensions],
+  );
+
+  useVideoSettings(videoEl, { speed, volume: prefs.volume, muted: prefs.muted });
+  useAutoplay(videoEl, prefs.autoplay);
+  // Counts the picks made in the player, each of which makes the video again.
+  const [algorithmPicks, setAlgorithmPicks] = useState(0);
+  const smooth = useSmoothVideo(videoEl, prefs.smooth && file?.kind === "video" && !file.remote, account, file?.path ?? "", speed, algorithmPicks);
+
+  function cancelPendingClick() {
+    if (clickTimer.current) {
+      clearTimeout(clickTimer.current);
+      clickTimer.current = null;
+    }
+  }
+
+  useEffect(() => cancelPendingClick, [id]);
+
+  useEffect(() => {
+    opener.current = document.activeElement;
+    dialog.current?.focus();
+    return () => {
+      const target = opener.current;
+      // The grid focuses the tile of the file last shown itself; refocusing the one that opened the viewer would undo that.
+      if (target instanceof HTMLElement && target.isConnected && !target.matches("[data-index]")) {
+        target.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    zoom.discard();
+    setSize(null);
+    setDetails(null);
+    setConfirming(false);
+    setStatus("");
+    setResumed(current !== undefined && resumeOf(current) !== undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- zoom is stable and only a new file resets
+  }, [id]);
+
+  // The delete box takes its focused button with it; without this the keyboard shortcuts would die with it.
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (wasConfirming.current && !confirming) dialog.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
+
+  // A fullscreen video gets the whole screen: only the picture and its control bar stay.
+  const immersive = fullscreen && file?.kind === "video";
+  const idle = useIdleReveal(immersive);
+  useGlassOverMedia(glass ? dialog : null, `${id}:${showDetails}:${immersive}`);
+  const ghostElement = useRef<HTMLImageElement>(null);
+  const starPop = useJustOn(current ? isFavorite(current) : false);
+
+  // Collapsing the chrome takes a focused button with it, and the keyboard shortcuts with that.
+  useEffect(() => {
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
+  }, [immersive]);
+
+  useEffect(() => {
+    const element = videoEl;
+    const shown = latest.current.current;
+    if (!element || !shown) return;
+    let ready = false;
+    // Only a file that was played or sought is saved, so opening one never overwrites its point.
+    let watched = false;
+    let savedAt = Date.now();
+    const save = () => {
+      if (!ready || !watched || !Number.isFinite(element.duration) || element.duration <= 0) return;
+      // Saving while the viewer moves off a deleted file would bring its resume point back.
+      if (deletedId.current === shown.id) return;
+      savedAt = Date.now();
+      latest.current.onResume(shown, element.currentTime, element.duration);
+    };
+    const start = () => {
+      ready = true;
+      const point = latest.current.resumeOf(shown);
+      const resumable = point !== undefined && resumePointFor(point.position, element.duration) !== null;
+      if (resumable) element.currentTime = point.position;
+      setResumed(resumable);
+      if (!element.paused) watched = true;
+    };
+    const touch = () => {
+      if (ready) watched = true;
+    };
+    const tick = () => {
+      if (Date.now() - savedAt >= RESUME_SAVE_MS) save();
+    };
+    if (element.readyState >= 1) start();
+    else element.addEventListener("loadedmetadata", start, { once: true });
+    element.addEventListener("playing", touch);
+    element.addEventListener("seeking", touch);
+    element.addEventListener("timeupdate", tick);
+    element.addEventListener("pause", save);
+    return () => {
+      element.removeEventListener("loadedmetadata", start);
+      element.removeEventListener("playing", touch);
+      element.removeEventListener("seeking", touch);
+      element.removeEventListener("timeupdate", tick);
+      element.removeEventListener("pause", save);
+      save();
+    };
+  }, [videoEl]);
+
+  useEffect(() => {
+    if ((!showDetails && !confirming) || relative === "") return;
+    let cancelled = false;
+    void getFileDetails(account, relative).then((result) => {
+      if (!cancelled) setDetails(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, relative, showDetails, confirming]);
+
+  useEffect(() => {
+    if (scrubbing) return;
+    for (const step of [1, -1, 2, -2]) {
+      const neighbour = files[index + step];
+      if (neighbour?.item.kind === "image") warmImage(viewUrl(neighbour.account, neighbour.item));
+    }
+  }, [files, index, scrubbing]);
+
+  useEffect(() => {
+    const element = stage.current;
+    if (!element || !file) return;
+    function onWheel(event: WheelEvent) {
+      event.preventDefault();
+      // A two-finger swipe sideways turns the page, once per swipe; its momentum is part of the same one.
+      if (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY) && zoom.view().scale <= 1.01) {
+        const swipe = swipeWheel.current;
+        const now = performance.now();
+        if (now - swipe.at > 200) Object.assign(swipe, { sum: 0, stepped: false });
+        swipe.at = now;
+        swipe.sum += event.deltaX;
+        if (!swipe.stepped && Math.abs(swipe.sum) > WHEEL_SWIPE) {
+          swipe.stepped = true;
+          stepRef.current(Math.sign(swipe.sum));
+        }
+        return;
+      }
+      const rect = element!.getBoundingClientRect();
+      zoom.wheel(event, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
+    }
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [file, zoom, id]);
+
+  function toggleActualSize(event: { clientX: number; clientY: number }) {
+    const element = activeMedia();
+    if (!element || !stage.current) return;
+    if (zoom.view().scale > 1.01) {
+      zoom.reset(true);
+      return;
+    }
+    const rect = stage.current.getBoundingClientRect();
+    const intrinsicWidth =
+      element instanceof HTMLVideoElement
+        ? element.videoWidth
+        : element instanceof HTMLImageElement
+          ? element.naturalWidth
+          : 0;
+    const target = doubleTapScale(intrinsicWidth, element.clientWidth, 2);
+    zoom.animateTo(
+      zoomAt(
+        FIT_VIEW,
+        target,
+        event.clientX - rect.left - rect.width / 2,
+        event.clientY - rect.top - rect.height / 2,
+        mediaBoundsOf(stage.current, element),
+      ),
+    );
+  }
+
+  function onStageClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (file?.kind !== "video") return;
+    cancelPendingClick();
+    if (event.detail > 1) return;
+    clickTimer.current = setTimeout(() => {
+      clickTimer.current = null;
+      const element = video.current;
+      if (!element) return;
+      if (element.paused) void element.play().catch(() => {});
+      else element.pause();
+    }, SINGLE_CLICK_MS);
+  }
+
+  // A video never zooms on double click: the outer thirds skip and the middle does nothing. Images keep the zoom toggle.
+  function onStageDoubleClick(event: ReactMouseEvent<HTMLDivElement>) {
+    cancelPendingClick();
+    const stageEl = stage.current;
+    if (file?.kind === "video") {
+      if (!stageEl) return;
+      const rect = stageEl.getBoundingClientRect();
+      const region = tapRegion(event.clientX, rect.left, rect.width);
+      if (region !== "middle") skip(video.current, region === "back" ? -SKIP_SECONDS : SKIP_SECONDS);
+      return;
+    }
+    toggleActualSize(event);
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!file || exiting.current) return;
+    zoom.grab();
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 1) {
+      dragOrigin.current = { x: event.clientX, y: event.clientY };
+      dragged.current = false;
+    }
+    if (pointers.current.size === 2 && stage.current) {
+      const [a, b] = [...pointers.current.values()];
+      const rect = stage.current.getBoundingClientRect();
+      pinchStart.current = {
+        startDistance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+        startPx: (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
+        startPy: (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
+        startView: zoom.view(),
+      };
+      dragged.current = true;
+    }
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const previous = pointers.current.get(event.pointerId);
+    if (!previous) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 2 && pinchStart.current && stage.current) {
+      const [a, b] = [...pointers.current.values()];
+      const rect = stage.current.getBoundingClientRect();
+      zoom.pinch(
+        pinchStart.current,
+        Math.hypot(a!.x - b!.x, a!.y - b!.y),
+        (a!.x + b!.x) / 2 - rect.left - rect.width / 2,
+        (a!.y + b!.y) / 2 - rect.top - rect.height / 2,
+      );
+      dragged.current = true;
+      return;
+    }
+    if (zoom.view().scale > 1.01) {
+      const dx = event.clientX - previous.x;
+      const dy = event.clientY - previous.y;
+      if (dragOrigin.current && Math.hypot(event.clientX - dragOrigin.current.x, event.clientY - dragOrigin.current.y) > 3) {
+        dragged.current = true;
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+      }
+      panning.current = true;
+      zoom.pan(dx, dy, performance.now());
+    }
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    pointers.current.delete(event.pointerId);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const wasPinching = pinchStart.current !== null;
+    if (pointers.current.size < 2) pinchStart.current = null;
+    if (pointers.current.size === 0) {
+      dragOrigin.current = null;
+      if (wasPinching || panning.current) zoom.release(performance.now(), !wasPinching);
+      panning.current = false;
+    }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void dialog.current?.requestFullscreen?.().catch(() => {});
+  }
+
+  const go = useCallback(
+    (step: number, held = false) => {
+      const next = index + step;
+      if (next < 0 || next >= files.length) return;
+      navigation.current.held = held;
+      navigation.current.slideshow = false;
+      onIndexChange(next);
+    },
+    [index, files.length, onIndexChange],
+  );
+  stepRef.current = go;
+
+  function onScrub(on: boolean) {
+    navigation.current.scrubbing = on;
+    setScrubbing(on);
+    // The thumbnail the scrub was showing stays until the file itself is ready.
+    const shown = latest.current.current;
+    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, fade: DURATION.fast } : null);
+  }
+
+  const jumpRandom = useCallback(() => {
+    if (files.length <= 1) return;
+    let next = Math.floor(Math.random() * (files.length - 1));
+    if (next >= index) next += 1;
+    onIndexChange(next);
+  }, [files.length, index, onIndexChange]);
+
+  // Auto-advance during slideshow (paused while zoomed, confirming delete, or viewing a video).
+  useEffect(() => {
+    if (!slideshow || confirming || scale > 1.01 || file?.kind === "video" || files.length <= 1) return;
+    const timer = setTimeout(() => {
+      navigation.current.slideshow = true;
+      latest.current.onIndexChange((index + 1) % files.length);
+    }, SLIDESHOW_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [slideshow, confirming, scale, file?.kind, files.length, index]);
+
+  // The picture that was on show stays on top until the next one is decoded, so no step ever shows an empty stage.
+  // It then dissolves: slowly in a slideshow, quickly on a single step, at once when files are going by fast.
+  useLayoutEffect(() => {
+    const state = navigation.current;
+    const previousIndex = state.index;
+    const now = performance.now();
+    const rapid = state.held || now - state.at < RAPID_NAV_MS;
+    state.index = index;
+    state.at = now;
+    if (previousIndex === index || exiting.current || state.scrubbing || !painted.current) return;
+    const ready = current?.item.kind === "image" && isWarm(viewUrl(current.account, current.item));
+    const fade = state.slideshow ? DISSOLVE_MS : rapid || ready ? 0 : DURATION.fast;
+    const { box } = painted.current;
+    setGhost({ ...painted.current, box: box?.stageWidth === stage.current?.clientWidth ? box : undefined, fade });
+    // Only a change of file replays it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
+  useEffect(() => {
+    if (!ghost) return;
+    if (shownId !== id) {
+      const timer = setTimeout(() => setGhost(null), HOLD_LIMIT_MS);
+      return () => clearTimeout(timer);
+    }
+    const element = ghostElement.current;
+    if (!element || ghost.fade === 0) {
+      setGhost(null);
+      return;
+    }
+    let cancelled = false;
+    void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: ghost.fade, easing: "linear" })).then(() => {
+      if (!cancelled) setGhost(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ghost, shownId, id]);
+
+  const requestClose = useCallback(async () => {
+    if (exiting.current) return;
+    exiting.current = true;
+    zoom.reset(false);
+    // The page's scrollbar comes back now, so the tile the viewer flies to is where it will stay.
+    unlockScroll.current?.();
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    await transition.exit();
+    onClose();
+  }, [transition, onClose, zoom]);
+
+  function startOver() {
+    const element = video.current;
+    if (element && current) {
+      element.currentTime = 0;
+      onResume(current, 0, element.duration);
+    }
+    setResumed(false);
+    dialog.current?.focus();
+  }
+
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (exiting.current) {
+      event.preventDefault();
+      return;
+    }
+    if (immersive) idle.reveal();
+    // An open menu in the viewer takes arrows and Escape for itself.
+    if ((event.target as Element).closest("[role=menu]")) return;
+    if (event.key === "Tab") {
+      const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const current = document.activeElement;
+      if (event.shiftKey && (current === first || current === dialog.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && current === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (confirming) setConfirming(false);
+      else if (!document.fullscreenElement) void requestClose();
+      return;
+    }
+    if (confirming) return;
+    const target = event.target as HTMLElement;
+    const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+    if (typing) return;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      go(-1, event.repeat);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      go(1, event.repeat);
+    } else if (event.key === "Delete" && file && !file.remote) {
+      event.preventDefault();
+      setSlideshow(false);
+      setConfirming(true);
+    } else if ((event.key === "r" || event.key === "R") && files.length > 1) {
+      event.preventDefault();
+      jumpRandom();
+    } else if (event.key === "f" || event.key === "F") {
+      event.preventDefault();
+      toggleFullscreen();
+    } else if ((event.key === "l" || event.key === "L") && current && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      onToggleFavorite(current);
+    } else if (event.key === "i" || event.key === "I") {
+      event.preventDefault();
+      setShowDetails((open) => !open);
+    } else if (event.key === " " && file?.kind === "video" && target.tagName !== "VIDEO" && target.tagName !== "BUTTON") {
+      event.preventDefault();
+      const element = video.current;
+      if (element) void (element.paused ? element.play() : element.pause());
+    } else if ((event.key === "+" || event.key === "=") && file) {
+      zoom.zoomBy(1.5);
+    } else if (event.key === "-" && file) {
+      zoom.zoomBy(1 / 1.5);
+    } else if (event.key === "0" && file) {
+      zoom.reset(true);
+    }
+  }
+
+  async function copyPath() {
+    const current = details?.ok ? details : await getFileDetails(account, relative);
+    if (!current.ok) {
+      setStatus(current.error);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(current.absolutePath);
+      setStatus("Path copied");
+    } catch {
+      setStatus("The path couldn't be copied.");
+    }
+  }
+
+  function openInExplorer() {
+    if (!file) return;
+    void showInFolder(account, "", file.path).then(
+      (ok) => setStatus(ok ? (window.gatherShell ? "Shown in folder" : "Opened the account folder") : "The folder couldn't be opened."),
+      () => setStatus("The folder couldn't be opened."),
+    );
+  }
+
+  async function confirmDelete() {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const info = await getFileDetails(account, relative);
+      if (!info.ok) {
+        setStatus(info.error);
+        return;
+      }
+      let trashed = false;
+      if (info.recycle) {
+        const shell = window.gatherShell;
+        if (!shell?.trashItem) {
+          setStatus("Moving a file to the Recycle Bin needs the desktop app.");
+          return;
+        }
+        if (!(await shell.trashItem(info.absolutePath))) {
+          setStatus("The file couldn't be moved to the Recycle Bin.");
+          return;
+        }
+        trashed = true;
+      }
+      const result = await deleteFile(account, relative, trashed);
+      if (!result.ok) {
+        setStatus(result.error);
+        return;
+      }
+      setConfirming(false);
+      deletedId.current = id;
+      onDeleted(id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!current || !file) return null;
+
+  const favorite = isFavorite(current);
+  const post = postInfoOf(file.name, current.site);
+  const postDate = post?.date ?? null;
+  const source = viewUrl(account, file);
+  /** The saved smoothed copy while it is what plays; a stream that is still being made has nothing to download. */
+  const smoothed = smooth.url?.startsWith("/api/smooth/file") ? smooth.url : null;
+  const recycle = details?.ok ? details.recycle : false;
+  const zoomed = scale > 1.01;
+  const loadFailed = loadFailedId === id;
+  const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
+  const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true } : ghost;
+
+  return (
+    <div
+      ref={dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${file.name}, ${index + 1} of ${files.length}`}
+      data-viewer
+      // The glass reads this to draw dark: the viewer's ground is dark whatever the app's theme is.
+      data-theme={glass ? "dark" : undefined}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onPointerMoveCapture={immersive ? idle.reveal : undefined}
+      onPointerDownCapture={immersive ? idle.reveal : undefined}
+      className={`fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)] ${
+        immersive && !idle.visible ? "cursor-none" : ""
+      }`}
+    >
+      <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
+      {immersive ? null : (
+        <div ref={header} data-viewer-part="header" className="flex flex-wrap items-center justify-between gap-x-4 border-b border-on-stage/20 px-2 py-1">
+          <div className="flex min-w-0 items-center gap-3">
+            {glassGroup(
+              glass,
+              "Viewer",
+              <ToolbarButton label="Close (Esc)" onClick={() => void requestClose()} className="flex-none">
+                <CrossIcon />
+              </ToolbarButton>,
+            )}
+            <ViewerTitle glass={glass}>
+              <span className="flex-none text-label font-semibold tabular-nums" aria-live="polite">
+                {index + 1} of {files.length}
+              </span>
+              <span className="truncate font-mono text-code text-on-stage/80">{file.name}</span>
+              {file.remote ? (
+                <span title="On Google Drive" className="inline-flex flex-none items-center text-on-stage/75">
+                  <CloudIcon className="size-3.5" />
+                </span>
+              ) : null}
+              {current.parts > 1 ? (
+                <span className="flex-none text-small text-on-stage/80 tabular-nums">
+                  {current.part + 1} of {current.parts} in this post
+                </span>
+              ) : null}
+            </ViewerTitle>
+          </div>
+          <Toolbar label="Viewer actions" className="ml-auto flex-wrap justify-end">
+            {glassGroup(
+              glass,
+              "This file",
+              <>
+                <ToolbarButton
+                  label={favorite ? "Remove from favorites (L)" : "Add to favorites (L)"}
+                  pressed={favorite}
+                  onClick={() => onToggleFavorite(current)}
+                >
+                  <StarIcon className={cn(starPop && "motion-pop-in")} fill={favorite ? "currentColor" : "none"} />
+                </ToolbarButton>
+                <ToolbarButton
+                  label="Download"
+                  onClick={(event) => {
+                    // With a smoothed copy on screen there are two files to choose from.
+                    if (smoothed === null) downloadFiles(account, "", [file.path]);
+                    else
+                      menu.open(event, file.name, [
+                        { label: "Download smoothed video", onSelect: () => downloadSmoothed(smoothed) },
+                        { label: "Download original video", onSelect: () => downloadFiles(account, "", [file.path]) },
+                      ]);
+                  }}
+                >
+                  <DownloadIcon />
+                </ToolbarButton>
+              </>,
+            )}
+            {glassGroup(
+              glass,
+              "View",
+              <>
+                {file.kind === "video" ? (
+                  <>
+                    <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
+                      <LoopIcon />
+                    </ToolbarButton>
+                    <ToolbarButton
+                      label="Autoplay"
+                      pressed={prefs.autoplay}
+                      onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
+                    >
+                      <AutoplayIcon />
+                    </ToolbarButton>
+                  </>
+                ) : null}
+                {files.length > 1 ? (
+                  <ToolbarButton
+                    label={slideshow ? "Stop slideshow" : "Slideshow"}
+                    pressed={slideshow}
+                    onClick={() => setSlideshow((on) => !on)}
+                  >
+                    {slideshow ? <StopIcon /> : <PlayIcon />}
+                  </ToolbarButton>
+                ) : null}
+                <ToolbarButton label="Details (I)" pressed={showDetails} onClick={() => setShowDetails((open) => !open)}>
+                  <InfoIcon />
+                </ToolbarButton>
+              </>,
+            )}
+            {glassGroup(
+              glass,
+              "More",
+              <>
+                {file.remote ? null : (
+                  <>
+                    <ToolbarButton label="Show in folder" onClick={openInExplorer}>
+                      <FolderIcon />
+                    </ToolbarButton>
+                    <ToolbarButton label="Copy path" onClick={() => void copyPath()}>
+                      <CopyIcon />
+                    </ToolbarButton>
+                    <ToolbarButton label="Delete" onClick={() => setConfirming(true)}>
+                      <TrashIcon />
+                    </ToolbarButton>
+                  </>
+                )}
+                <ToolbarButton label="Fullscreen (F)" onClick={toggleFullscreen}>
+                  <ExpandIcon />
+                </ToolbarButton>
+              </>,
+            )}
+          </Toolbar>
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Holds the picture and the video bar, so its height and the arrows' middle are the same for both kinds. */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1">
+        <SkipFlash flash={flash} />
+        {/* Beside the stage, not in it, so pressing its button isn't taken for a press on the picture. */}
+        {file.kind === "video" && !scrubbing ? (
+          <SmoothNotice key={id} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
+        ) : null}
+        <div
+          ref={stage}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onClickCapture={(event) => {
+            if (dragged.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              dragged.current = false;
+            }
+          }}
+          onClick={onStageClick}
+          onDoubleClick={onStageDoubleClick}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            menu.open(event, file.name, [
+              ...(menuEntries?.(current) ?? []),
+              ...(smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }]),
+              ...(file.remote
+                ? []
+                : [
+                    "separator" as const,
+                    { label: "Delete", icon: <TrashIcon />, shortcut: "Del", danger: true, onSelect: () => setConfirming(true) },
+                  ]),
+            ]);
+          }}
+          style={{ touchAction: "none" }}
+          className={`relative flex min-w-0 flex-1 items-center justify-center ${cover?.box && !zoomed ? "" : "overflow-hidden"} ${
+            zoomed ? "cursor-grab active:cursor-grabbing" : file.kind === "image" ? "cursor-zoom-in" : ""
+          }`}
+        >
+          {cover ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a cached picture standing in until the file is ready
+            <img
+              ref={ghostElement}
+              src={cover.src}
+              alt=""
+              draggable={false}
+              style={cover.box ? { ...mediaStyle, left: cover.box.left, top: cover.box.top, width: cover.box.width, height: cover.box.height } : mediaStyle}
+              className={cn(
+                "pointer-events-none absolute z-10 select-none object-contain",
+                cover.box ? "" : cover.fill ? "inset-0 size-full" : "max-h-full max-w-full",
+              )}
+            />
+          ) : null}
+          {scrubbing ? null : file.kind === "image" ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the original file from our own route, shown at full size
+            <img
+              key={id}
+              ref={image}
+              data-viewer-media=""
+              src={source}
+              alt={file.name}
+              draggable={false}
+              decoding="async"
+              onLoad={(event) => {
+                const element = event.currentTarget;
+                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
+                // Decoded off the main thread first, so the cover leaves only when this can be drawn in the same frame.
+                void Promise.resolve(element.decode?.())
+                  .catch(() => {})
+                  .then(() => {
+                    if (image.current !== element) return;
+                    painted.current = { src: source, fill: false, box: boxOf(element) };
+                    setSize([element.naturalWidth, element.naturalHeight]);
+                    setShownId(id);
+                  });
+              }}
+              onError={() => setLoadFailedId(id)}
+              style={mediaStyle}
+              className="max-h-full max-w-full select-none object-contain"
+            />
+          ) : (
+            <video
+              key={id}
+              ref={setVideo}
+              src={smooth.url ?? source}
+              poster={smooth.still ?? thumbOf(current)}
+              playsInline
+              loop={loop}
+              onLoadedMetadata={(event) => {
+                setLoadFailedId((currentFailed) => (currentFailed === id ? null : currentFailed));
+                painted.current = { src: thumbOf(current), fill: true, box: boxOf(event.currentTarget) };
+                setSize([event.currentTarget.videoWidth, event.currentTarget.videoHeight]);
+                setShownId(id);
+              }}
+              onError={() => (smooth.url ? smooth.fail() : setLoadFailedId(id))}
+              style={mediaStyle}
+              // Fills the stage, so the poster, the first frame and the flight into them are all one size.
+              className="size-full object-contain"
+            >
+              <track kind="captions" />
+            </video>
+          )}
+          {file.remote && shownId !== id && !loadFailed ? (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-stage/85 px-3 py-1 text-small text-on-stage/90"
+            >
+              Loading from Google Drive…
+            </div>
+          ) : null}
+          {loadFailed ? (
+            <div
+              role="alert"
+              className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-stage/90 px-6 text-center"
+            >
+              <p className="m-0 text-label text-on-stage">
+                {file.remote ? "Couldn't load this file from Google Drive." : "Couldn't load this file."}
+              </p>
+              {file.remote ? (
+                <p className="m-0 max-w-md text-small text-on-stage/75">
+                  Check your internet connection or sign in again under Settings → Drive.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        </div>
+
+        {file.kind === "video" ? (
+          // Fullscreen lays the bar over the picture so hiding it never resizes the video.
+          <div
+            ref={controls}
+            data-viewer-part={immersive ? undefined : "controls"}
+            {...(immersive ? idle.holdProps : {})}
+            className={
+              immersive
+                ? `absolute inset-x-0 bottom-0 z-20 bg-stage/85 transition-opacity duration-150 ${
+                    idle.visible ? "" : "pointer-events-none opacity-0"
+                  }`
+                : undefined
+            }
+          >
+            <VideoControls
+              video={videoEl}
+              prefs={prefs}
+              smooth={file.remote ? "unavailable" : smooth.state}
+              onAlgorithm={() => setAlgorithmPicks((count) => count + 1)}
+              speed={speed}
+              onSpeedChange={setSpeed}
+              onSkip={(delta) => skip(video.current, delta)}
+              onFullscreen={toggleFullscreen}
+              fullscreen={fullscreen}
+              onPointerDone={() => dialog.current?.focus()}
+            />
+          </div>
+        ) : null}
+        {file.kind === "video" && resumed && !immersive ? (
+          <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
+            <span className="text-on-stage/80">Resumed where you left off</span>
+            <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
+              Start over
+            </button>
+          </p>
+        ) : null}
+
+        {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
+        <span ref={previousArrow} data-viewer-part="arrow" className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
+          {glassGroup(
+            glass,
+            "Previous file",
+            <ToolbarButton label="Previous" onClick={() => go(-1)} disabled={index === 0} className="bg-stage/60">
+              <PrevIcon />
+            </ToolbarButton>,
+          )}
+        </span>
+        <span ref={nextArrow} data-viewer-part="arrow" className="absolute top-1/2 right-2 z-10 -translate-y-1/2">
+          {glassGroup(
+            glass,
+            "Next file",
+            <ToolbarButton label="Next" onClick={() => go(1)} disabled={index === files.length - 1} className="bg-stage/60">
+              <NextIcon />
+            </ToolbarButton>,
+          )}
+        </span>
+        </div>
+        {files.length > 1 && !immersive ? (
+          <div ref={strip} data-viewer-part="strip" className="min-w-0 flex-none">
+            <Filmstrip
+              files={files}
+              index={index}
+              height={FRAME_HEIGHT}
+              widthOf={frameWidth}
+              gapOf={frameGap}
+              labelOf={(entry, position) => `File ${position + 1}: ${entry.item.name}`}
+              renderThumb={(entry) => <FilmFrame file={entry} />}
+              onScrub={onScrub}
+              onPick={(position) => {
+                navigation.current.held = false;
+                navigation.current.slideshow = false;
+                onIndexChange(position);
+                // The clicked frame can leave the strip; without this the keyboard shortcuts would die with it.
+                dialog.current?.focus();
+              }}
+            />
+          </div>
+        ) : null}
+        </div>
+
+        {showDetails && !immersive ? (
+          <aside aria-label="Details" data-viewer-part="details" className="motion-fade-in w-80 flex-none overflow-y-auto border-l border-on-stage/20 p-4 text-label">
+            <dl className="m-0 flex flex-col gap-3">
+              <Detail
+                term="Posted"
+                value={postDate ? postDate.toLocaleDateString(undefined, { dateStyle: "long" }) : "Unknown"}
+              />
+              <Detail term="Account" value={account} mono />
+              <Detail term="Dimensions" value={size ? `${size[0]} × ${size[1]}` : "…"} />
+              <Detail term="Size" value={formatBytes(file.size)} />
+              <Detail term="File" value={file.name} mono />
+              {details?.ok ? <Detail term="Path" value={details.absolutePath} mono /> : null}
+              <div>
+                <dt className="text-small text-on-stage/70">Original post</dt>
+                <dd className="m-0">
+                  {post?.url ? (
+                    <a
+                      href={post.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-1 underline underline-offset-4"
+                    >
+                      {post.label}
+                      <ExternalIcon className="size-3.5" />
+                    </a>
+                  ) : (
+                    "Unknown"
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </aside>
+        ) : null}
+
+        {glass ? (
+          <Alert
+            open={confirming}
+            title={`Delete ${file.name}?`}
+            confirmLabel="Delete"
+            busy={busy}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => void confirmDelete()}
+          >
+            {recycle ? "It moves to the Recycle Bin." : "It is deleted for good."} grabberX still remembers it in the archive,
+            so a later update will not download it again.
+          </Alert>
+        ) : confirmShown ? (
+          <div ref={confirmRef} className="motion-fade-in fixed inset-0 z-40 flex items-center justify-center bg-stage/85 p-4">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="delete-title"
+              aria-describedby="delete-body"
+              className="motion-dialog-in w-full max-w-md rounded-lg border border-on-stage/40 bg-stage p-6"
+            >
+              <h2 id="delete-title" className="m-0 text-title">
+                Delete {file.name}?
+              </h2>
+              <p id="delete-body" className="mt-2 mb-0 text-body text-on-stage/80">
+                {recycle ? "It moves to the Recycle Bin." : "It is deleted for good."} grabberX still remembers it in the
+                archive, so a later update will not download it again.
+              </p>
+              <div className="mt-6 flex justify-end gap-3">
+                <Button variant="secondary" autoFocus onClick={() => setConfirming(false)} disabled={busy}>
+                  Cancel
+                </Button>
+                <Button variant="secondary" className="text-danger" loading={busy} onClick={() => void confirmDelete()}>
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {transition.overlay}
+
+      {/* A failed action still has to be readable in fullscreen. */}
+      {immersive && !status ? null : (
+        <div ref={statusBar} data-viewer-part="status" role="status" aria-live="polite" className="min-h-6 border-t border-on-stage/20 px-4 py-1 text-small text-on-stage/80">
+          {status}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The kit's glass pictures what lies behind it and keeps that picture until the glass itself changes. In the viewer
+ * what changes is behind it (it fades in, the photo is swapped), so the glass is told to look again.
+ */
+function useGlassOverMedia(viewer: RefObject<HTMLDivElement | null> | null, shown: string) {
+  useEffect(() => {
+    const root = viewer?.current;
+    if (!root) return;
+    // Glass bodies that overlap on screen melt into one, and the page under the viewer has buttons of its own there.
+    const merging = COHESION.on;
+    COHESION.on = false;
+    const look = () => root.querySelectorAll("[data-glass-host]").forEach((host) => host.dispatchEvent(new Event("glass-measure")));
+    // After the entrance and the page turn have come to rest.
+    const timers = [200, 500, 1000].map((delay) => window.setTimeout(look, delay));
+    // A picture or a video frame that arrives later. These don't bubble, so they're caught on the way down.
+    root.addEventListener("load", look, true);
+    root.addEventListener("loadeddata", look, true);
+    return () => {
+      COHESION.on = merging;
+      timers.forEach(clearTimeout);
+      root.removeEventListener("load", look, true);
+      root.removeEventListener("loadeddata", look, true);
+    };
+  }, [viewer, shown]);
+}
+
+/** The file's place and name: in the header's row, or on its own card of glass over the picture. */
+function ViewerTitle({ glass, children }: { glass: boolean; children: ReactNode }) {
+  if (!glass) return children;
+  return <GlassCard className="pointer-events-auto flex h-12 min-w-0 items-center gap-3 rounded-full px-4">{children}</GlassCard>;
+}
+
+function Detail({ term, value, mono = false }: { term: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <dt className="text-small text-on-stage/70">{term}</dt>
+      <dd className={`m-0 break-all ${mono ? "font-mono text-code" : ""}`}>{value}</dd>
+    </div>
+  );
+}

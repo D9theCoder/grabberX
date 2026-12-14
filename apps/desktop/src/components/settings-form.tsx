@@ -1,0 +1,539 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import {
+  checkCookies,
+  checkGalleryDl,
+  checkGalleryDlUpdate,
+  saveSettingsAction,
+  updateGalleryDl,
+} from "@/app/actions";
+import { AppName, AppUpdate } from "@/components/app-update";
+import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
+import { GlassSettingsGroup } from "@/components/glass-settings-group";
+import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
+import { GlassLens } from "@/components/liquid-glass/glass-lens";
+import { useGlass } from "@/components/look-provider";
+import { Button } from "@/components/ui/button";
+import { Group, InputRow, Row } from "@/components/ui/group";
+import { Notice } from "@/components/ui/notice";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
+import { StackedText } from "@/components/ui/stacked-text";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/cn";
+import type { SettingsTab } from "@/lib/settings-tabs";
+import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check";
+import type { CookieCheckKind } from "@/lib/cookie-check";
+import { LOOKS, setLook, useLook } from "@/lib/look";
+import type { Look } from "@/lib/look";
+import { useShell } from "@/lib/shell";
+import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
+import { useTheme } from "@/lib/theme";
+import type { ThemePreference } from "@/lib/theme";
+
+type FieldKey =
+  | "galleryDlPath"
+  | "mediaRoot"
+  | "cookies"
+  | "profile"
+  | "defaultMedia"
+  | "historyRetention"
+  | "concurrency"
+  | "closeToTray"
+  | "groupPosts";
+
+/** The verdict beside Check cookies. A pressed button always answers, a pass included. */
+const COOKIE_STATUS = [
+  { value: "idle", text: "Not checked yet.", tone: "text-ink-2" },
+  { value: "checking", text: "Asking x.com…", tone: "text-ink-2" },
+  { value: "ok", text: "Signed in. x.com accepts these cookies.", tone: "text-ink" },
+  { value: "signedOut", text: "Signed out of x.com.", tone: "text-danger" },
+  { value: "unreadable", text: "The cookies can't be read.", tone: "text-danger" },
+  { value: "unknown", text: "Couldn't tell. Try again.", tone: "text-warn" },
+] as const;
+
+const TABS = [
+  { id: "general", label: "General", Icon: SlidersIcon },
+  { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
+  { id: "motion", label: "Motion", Icon: SmoothIcon },
+  { id: "phones", label: "Phones", Icon: PhoneIcon },
+  { id: "offline", label: "Offline", Icon: CloudDownIcon },
+  { id: "drive", label: "Drive", Icon: CloudIcon },
+] as const satisfies ReadonlyArray<{ id: SettingsTab; label: string; Icon: unknown }>;
+
+function Panel({ id, current, children }: { id: SettingsTab; current: SettingsTab; children: ReactNode }) {
+  // Kept mounted: each form holds its own saved state, and switching tabs must not throw it away.
+  return (
+    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== current} className="flex flex-col gap-5">
+      {children}
+    </div>
+  );
+}
+
+export function SettingsForm({
+  desktop = false,
+  initial,
+  appVersion,
+  versionPromise,
+  initialTab = "general",
+  motionSlot,
+  mobileSlot,
+  offlineSlot,
+  driveSlot,
+}: {
+  /** The desktop app is asking, so its rows are there from the first paint. */
+  desktop?: boolean;
+  initial: Settings;
+  appVersion: string;
+  /** The installed gallery-dl version, shown once the page's server render has found it. */
+  versionPromise?: Promise<string | null>;
+  initialTab?: SettingsTab;
+  motionSlot?: ReactNode;
+  mobileSlot?: ReactNode;
+  offlineSlot?: ReactNode;
+  driveSlot?: ReactNode;
+}) {
+  const shell = useShell();
+  const inShell = desktop || shell !== undefined;
+  const { preference, choose } = useTheme();
+  const look = useLook();
+  const glass = useGlass();
+  const [update, setUpdate] = useState<{ tone: "info" | "danger"; text: string; canUpdate?: boolean } | null>(null);
+  const [checkingUpdate, startCheckUpdate] = useTransition();
+  const [updating, startUpdate] = useTransition();
+  const [settings, setSettings] = useState(initial);
+  const [draft, setDraft] = useState({
+    galleryDlPath: initial.galleryDlPath,
+    mediaRoot: initial.mediaRoot,
+    profile: initial.cookies.profile ?? "",
+    historyRetention: String(initial.historyRetention),
+  });
+  const [saved, setSaved] = useState<FieldKey | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [check, setCheck] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
+  const [checking, startCheck] = useTransition();
+  const [installed, setInstalled] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [cookieCheck, setCookieCheck] = useState<CookieCheckKind | null>(null);
+  const [checkingCookies, startCookieCheck] = useTransition();
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(null), 1500);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
+  // The installed version sits beside the update button, so show it without asking for a click.
+  // A missing or broken path stays quiet here; pressing Check is what reports it.
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve(versionPromise).then((version) => {
+      if (cancelled) return;
+      if (version) setInstalled(version);
+      else if (version === null) setMissing(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [versionPromise]);
+
+  async function save(key: FieldKey, patch: Partial<Settings>) {
+    const result = await saveSettingsAction(patch);
+    if (result.ok) {
+      setSettings(result.data);
+      setErrors((current) => ({ ...current, [key]: undefined }));
+      setSaved(key);
+    } else {
+      setErrors((current) => ({ ...current, [key]: result.error }));
+    }
+  }
+
+  function onCheck() {
+    setCheck(null);
+    startCheck(async () => {
+      const result = await checkGalleryDl(draft.galleryDlPath);
+      if (!result.ok) {
+        setCheck({ tone: "danger", text: result.error });
+        return;
+      }
+      setInstalled(result.data.version);
+      setMissing(false);
+      setCheck({ tone: "info", text: `Found gallery-dl ${result.data.version}.` });
+    });
+  }
+
+  async function browseMediaRoot() {
+    const picked = await shell?.pickFolder(draft.mediaRoot);
+    if (!picked || picked === settings.mediaRoot) return;
+    setDraft((current) => ({ ...current, mediaRoot: picked }));
+    await save("mediaRoot", { mediaRoot: picked });
+  }
+
+  function onCheckUpdate() {
+    setUpdate(null);
+    startCheckUpdate(async () => {
+      const result = await checkGalleryDlUpdate();
+      setUpdate(
+        result.ok
+          ? { tone: "info", text: result.data.message, canUpdate: !result.data.upToDate }
+          : { tone: "danger", text: result.error },
+      );
+    });
+  }
+
+  function onUpdate() {
+    startUpdate(async () => {
+      const result = await updateGalleryDl();
+      setUpdate(
+        result.ok
+          ? { tone: "info", text: `Updated. Now running gallery-dl ${result.data.version}.` }
+          : { tone: "danger", text: result.error },
+      );
+      if (result.ok) setInstalled(result.data.version);
+    });
+  }
+
+  function onCheckCookies() {
+    setCookieCheck(null);
+    startCookieCheck(async () => {
+      const result = await checkCookies();
+      setCookieCheck(result.ok ? result.data.kind : "unknown");
+    });
+  }
+
+  // Settings has no account to check, so the probe uses X, the primary site.
+  const cookieLabels = { browser: browserLabel(settings.cookies.browser), site: cookieSiteLabel("x") };
+  const cookieMessage = cookieCheck ? cookieNotice(cookieCheck, cookieLabels) : null;
+
+  const cookieStatus = checkingCookies ? "checking" : cookieCheck === null || cookieCheck === "skipped" ? "idle" : cookieCheck;
+
+  const attention: Partial<Record<SettingsTab, boolean>> = { general: cookieMessage !== null, downloads: missing };
+
+  function showTab(next: SettingsTab) {
+    setTab(next);
+    window.history.replaceState(null, "", next === "general" ? "/settings" : `/settings?tab=${next}`);
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const next = TABS[(TABS.findIndex((entry) => entry.id === tab) + step + TABS.length) % TABS.length]!;
+    showTab(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  }
+
+  return (
+    <>
+      <h1 className="sr-only">Settings</h1>
+      <div
+        role="tablist"
+        aria-label="Settings"
+        onKeyDown={onTabKey}
+        data-glass-host={glass ? "" : undefined}
+        className={cn(
+          "sticky z-10 flex justify-center",
+          glass
+            ? "isolate top-2.5 mx-auto mt-2.5 w-fit gap-1 rounded-full bg-sunken p-1"
+            : "top-0 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
+        )}
+      >
+        {/* The kit's travelling lens, on the app's own tabs: they stay tabs, with their panels and keys. */}
+        {glass ? <GlassLens value={tab} /> : null}
+        {TABS.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            id={`tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => showTab(id)}
+            className={cn(
+              "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
+              glass ? "rounded-full" : "rounded-md",
+              tab === id ? "text-accent" : "text-ink-2",
+              !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
+            )}
+          >
+            {glass && tab === id ? (
+              <span aria-hidden="true" data-glass-highlight="" className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700" />
+            ) : null}
+            <span className="relative z-20 flex flex-col items-center gap-1">
+              <Icon className="size-5" />
+              {label}
+            </span>
+            {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
+            {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
+          </button>
+        ))}
+      </div>
+
+      <div className="mx-auto w-full max-w-150 px-5 py-6 sm:px-6">
+        <Panel id="general" current={tab}>
+          <Group>
+            <Row label="Appearance" hint="System follows Windows.">
+              <Segmented
+                label="Theme"
+                size="sm"
+                value={preference}
+                onChange={(value) => choose(value as ThemePreference)}
+                options={[
+                  { value: "system", label: "System" },
+                  { value: "light", label: "Light" },
+                  { value: "dark", label: "Dark" },
+                ]}
+              />
+            </Row>
+            <Row label="Look">
+              {/* Remounted once the saved choice is read, so the thumb is placed there instead of sliding to it. */}
+              <Segmented
+                key={look ?? "unread"}
+                label="Look"
+                size="sm"
+                value={look ?? ""}
+                onChange={(value) => setLook(value as Look)}
+                options={[...LOOKS]}
+              />
+            </Row>
+            <InputRow
+              wide
+              label="Library folder"
+              value={draft.mediaRoot}
+              error={errors.mediaRoot}
+              hint="Account folders live here."
+              saved={saved === "mediaRoot"}
+              onChange={(event) => setDraft({ ...draft, mediaRoot: event.target.value })}
+              onBlur={() => draft.mediaRoot !== settings.mediaRoot && save("mediaRoot", { mediaRoot: draft.mediaRoot })}
+              after={inShell ? <Button onClick={browseMediaRoot}>Browse…</Button> : null}
+            />
+            <Switch
+              className="min-h-11.5 px-3.5 py-2.5"
+              label="Group a post's files"
+              checked={settings.groupPosts}
+              onChange={(next) => void save("groupPosts", { groupPosts: next })}
+              saved={saved === "groupPosts"}
+              hint={errors.groupPosts ?? "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."}
+            />
+          </Group>
+
+          {glass ? <GlassSettingsGroup /> : null}
+
+          <Group
+            title="Sign-in"
+            foot={
+              // A check's advice takes the foot's place, which is as tall as the longest of them: nothing below moves.
+              <span role={cookieMessage ? "alert" : undefined} className={cn("block", cookieMessage && "text-danger")}>
+                <StackedText
+                  current={cookieMessage || cookieStatus === "unknown" ? cookieStatus : "idle"}
+                  options={[
+                    { value: "idle", text: "Sign in to a site in this browser first. gallery-dl reads its cookies on every run." },
+                    { value: "unreadable", text: cookieNotice("unreadable", cookieLabels) ?? "" },
+                    { value: "signedOut", text: cookieNotice("signedOut", cookieLabels) ?? "" },
+                    { value: "unknown", text: "Check that you're online and gallery-dl is found, then try again." },
+                  ]}
+                />
+              </span>
+            }
+          >
+            <Row label="Cookies from" saved={saved === "cookies"}>
+              <Select<CookieBrowser>
+                label="Cookies from"
+                value={settings.cookies.browser}
+                onChange={(browser) => {
+                  setCookieCheck(null);
+                  void save("cookies", { cookies: { ...settings.cookies, browser } });
+                }}
+                options={[
+                  { value: "firefox", label: "Firefox" },
+                  { value: "chrome", label: "Chrome" },
+                  { value: "edge", label: "Edge" },
+                  { value: "none", label: "None" },
+                ]}
+              />
+            </Row>
+            <InputRow
+              wide
+              label="Browser profile"
+              placeholder="default"
+              value={draft.profile}
+              error={errors.cookies}
+              hint="Leave empty for the default profile."
+              saved={saved === "profile"}
+              onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
+              onBlur={() => {
+                if (draft.profile === (settings.cookies.profile ?? "")) return;
+                // The last verdict was about the other profile.
+                setCookieCheck(null);
+                void save("profile", { cookies: { ...settings.cookies, profile: draft.profile.trim() || undefined } });
+              }}
+            />
+            {settings.cookies.browser === "none" ? null : (
+              <Row
+                label="x.com sign-in"
+                hint={
+                  <span role="status" className={cn("block", COOKIE_STATUS.find((s) => s.value === cookieStatus)?.tone)}>
+                    <StackedText current={cookieStatus} options={COOKIE_STATUS} />
+                  </span>
+                }
+              >
+                <Button loading={checkingCookies} onClick={onCheckCookies}>
+                  Check cookies
+                </Button>
+              </Row>
+            )}
+          </Group>
+
+          {inShell ? (
+            <Group title="Window">
+              <Switch
+                className="min-h-11.5 px-3.5 py-2.5"
+                label="Keep grabberX in the tray when the window closes"
+                checked={settings.closeToTray}
+                onChange={(next) => void save("closeToTray", { closeToTray: next })}
+                saved={saved === "closeToTray"}
+                hint={
+                  errors.closeToTray ??
+                  (settings.closeToTray
+                    ? "Closing hides the window. Automatic updates and app updates keep working. Quit from the tray icon."
+                    : "Closing quits grabberX. Automatic updates and app updates wait until you open it again.")
+                }
+              />
+            </Group>
+          ) : null}
+
+          <Group
+            title="About"
+            foot={
+              // The installer ships gallery-dl (GPL-2.0), so its source is linked here (docs/PACKAGING.md).
+              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                gallery-dl source code
+              </a>
+            }
+          >
+            {inShell ? (
+              <AppUpdate shell={shell} version={appVersion} />
+            ) : (
+              <Row label={<AppName version={appVersion} />} />
+            )}
+            {inShell ? (
+              <Row label="Logs">
+                <Button onClick={() => void shell?.openLogs()}>Open the logs folder</Button>
+              </Row>
+            ) : null}
+          </Group>
+        </Panel>
+
+        <Panel id="downloads" current={tab}>
+          <Group title="New downloads">
+            <Row label="Media" saved={saved === "defaultMedia"}>
+              <Segmented
+                label="Default media"
+                size="sm"
+                value={settings.defaultMedia}
+                onChange={(value) => save("defaultMedia", { defaultMedia: value as Media })}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "images", label: "Photos" },
+                  { value: "videos", label: "Videos" },
+                ]}
+              />
+            </Row>
+            <Row
+              label="Runs at the same time"
+              hint="Runs share one X session and one rate limit, so more at once mostly means more waiting."
+              saved={saved === "concurrency"}
+            >
+              <Segmented
+                label="Runs at the same time"
+                size="sm"
+                value={String(settings.concurrency)}
+                onChange={(value) => save("concurrency", { concurrency: Number(value) })}
+                options={["1", "2", "3"]}
+              />
+            </Row>
+            <InputRow
+              label="History retention (runs)"
+              type="number"
+              min={10}
+              max={2000}
+              value={draft.historyRetention}
+              error={errors.historyRetention}
+              hint="Older records and logs are deleted. Files are never touched."
+              saved={saved === "historyRetention"}
+              onChange={(event) => setDraft({ ...draft, historyRetention: event.target.value })}
+              onBlur={() =>
+                Number(draft.historyRetention) !== settings.historyRetention &&
+                save("historyRetention", { historyRetention: Number(draft.historyRetention) })
+              }
+            />
+          </Group>
+
+          <AutomaticUpdatesForm initial={settings} />
+
+          <div className="flex flex-col gap-2">
+            <Group title="gallery-dl">
+              <InputRow
+                wide
+                label="gallery-dl path"
+                value={draft.galleryDlPath}
+                error={errors.galleryDlPath}
+                hint="The standalone gallery-dl.exe."
+                saved={saved === "galleryDlPath"}
+                onChange={(event) => setDraft({ ...draft, galleryDlPath: event.target.value })}
+                onBlur={() => draft.galleryDlPath !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: draft.galleryDlPath })}
+              />
+              <Row
+                label="Version"
+                hint={installed ? `gallery-dl ${installed}` : missing ? "Not found at this path." : "Reading the version…"}
+              >
+                <Button loading={checking} onClick={onCheck}>
+                  Check
+                </Button>
+                <Button loading={checkingUpdate} onClick={onCheckUpdate}>
+                  Look for updates
+                </Button>
+              </Row>
+            </Group>
+            {check ? <Notice tone={check.tone}>{check.text}</Notice> : null}
+            {update ? (
+              // Under the result, not beside "Look for updates": a button arriving in that row moved the two already there.
+              <Notice
+                tone={update.tone}
+                action={
+                  update.canUpdate ? (
+                    <Button variant="primary" loading={updating} onClick={onUpdate}>
+                      Update now
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {update.text}
+              </Notice>
+            ) : null}
+          </div>
+        </Panel>
+
+        <Panel id="motion" current={tab}>
+          {motionSlot}
+        </Panel>
+
+        <Panel id="phones" current={tab}>
+          {mobileSlot}
+        </Panel>
+
+        <Panel id="offline" current={tab}>
+          {offlineSlot}
+        </Panel>
+
+        <Panel id="drive" current={tab}>
+          {driveSlot}
+        </Panel>
+      </div>
+    </>
+  );
+}

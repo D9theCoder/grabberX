@@ -1,0 +1,32 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.grabberxsmooth'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.grabberxsmooth"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Expo links its modules as prebuilt libraries unless told to build them from source.
+  // Node is asked where expo-video is, because the workspace install puts it wherever npm hoisted it.
+  def expoVideoPackage = providers.exec {
+    workingDir(rootDir)
+    commandLine("node", "--print", "require.resolve('expo-video/package.json')")
+  }.standardOutput.asText.get().trim()
+  def expoVideo = new groovy.json.JsonSlurper().parse(file(expoVideoPackage)).version
+  implementation findProject(':expo-video') ?: "host.exp.exponent:expo.modules.video:$expoVideo"
+
+  // Keep in step with expo-video's Media3.
+  def media3 = "1.9.1"
+  implementation "androidx.media3:media3-exoplayer:$media3"
+  // ExoPlayer looks this one up by name when a video has effects.
+  implementation "androidx.media3:media3-effect:$media3"
+}

@@ -3,26 +3,25 @@
 /*/
 !/.claude/
 !/docs/
-!/src/
-!/public/
-!/e2e/
 !/scripts/
 !/electron/
-!/mobile/
+!/apps/
+!/packages/
 !/build/
 !/.github/
 
 # Next.js app
 /node_modules/
-/.next/
+/apps/*/node_modules/
+/apps/desktop/.next/
 /out/
 /release/
 /electron/node_modules/
-/mobile/node_modules/
-/mobile/.expo/
-/mobile/dist/
-/mobile/expo-env.d.ts
-/mobile/e2e/.artifacts/
+/packages/*/node_modules/
+/apps/mobile/.expo/
+/apps/mobile/dist/
+/apps/mobile/expo-env.d.ts
+/apps/mobile/e2e/.artifacts/
 /build/gallery-dl/
 /build/ffmpeg/
 *.tsbuildinfo
@@ -31,16 +30,17 @@ next-env.d.ts
 npm-debug.log*
 
 # Playwright artifacts (the browser binaries live in %USERPROFILE%\AppData\Local\ms-playwright)
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
+/apps/desktop/test-results/
+/apps/desktop/playwright-report/
+/apps/desktop/blob-report/
+/apps/desktop/playwright/.cache/
 
 # Worktrees created for parallel threads (linked checkouts, not source)
 /.claude/worktrees/
 
 # gather runtime state (settings, run records, logs)
 /.gather/
+/apps/desktop/.gather/
 
 # gallery-dl state and debris (belt-and-braces if a folder is un-ignored)
 **/archive.sqlite3
@@ -64,5 +64,5 @@ desktop.ini
 /scripts/lsfg/target/
 # A downloaded AI engine used to try RIFE and EMA-VFI from source
 /build/ai-home/
-/mobile/modules/smooth-motion/android/src/main/jniLibs/
+/apps/mobile/modules/smooth-motion/android/src/main/jniLibs/
 **/__pycache__/

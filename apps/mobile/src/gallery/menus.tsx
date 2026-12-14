@@ -1,0 +1,113 @@
+import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
+import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
+import { needs } from "../core/runs";
+import { useLibrary } from "../state/library-context";
+import {
+  AllFilesIcon,
+  ByNameIcon,
+  BySizeIcon,
+  GearIcon,
+  PauseBarsIcon,
+  RecentIcon,
+  ReloadIcon,
+  RenameIcon,
+  ResumeIcon,
+} from "../ui/menu-icons";
+import { Menu, SheetHeading, SheetRow } from "../ui/overlays";
+
+/** What an album does less often; what is used often is on the album itself. */
+export function AccountMenu({
+  open,
+  onClose,
+  access,
+  away,
+  busy,
+  paused,
+  onPause,
+  onRename,
+}: {
+  open: boolean;
+  onClose: () => void;
+  access: PhoneAccess;
+  away: boolean;
+  busy: boolean;
+  /** Null until the PC has said. */
+  paused: boolean | null;
+  onPause: (paused: boolean) => void;
+  onRename: () => void;
+}) {
+  const choose = (run: () => void) => () => {
+    onClose();
+    run();
+  };
+  const why = (allowed: boolean, hint: string) => (away ? "Can't reach your PC." : allowed ? null : hint);
+
+  return (
+    <Menu open={open} onClose={onClose}>
+      <SheetRow
+        label={paused ? "Resume automatic updates" : "Pause automatic updates"}
+        icon={paused ? ResumeIcon : PauseBarsIcon}
+        disabled={busy || away || paused === null || !access.canChangeSettings}
+        hint={why(access.canChangeSettings, needs("canChangeSettings"))}
+        onPress={choose(() => onPause(!paused))}
+      />
+      <SheetRow
+        label="Rename folder"
+        icon={RenameIcon}
+        disabled={busy || away || !access.canManageFiles}
+        hint={why(access.canManageFiles, needs("canManageFiles"))}
+        onPress={choose(onRename)}
+      />
+    </Menu>
+  );
+}
+
+export const LIBRARY_ICONS = { opened: RecentIcon, updated: ReloadIcon, name: ByNameIcon, size: BySizeIcon, files: AllFilesIcon };
+
+export function LibraryMenu({
+  open,
+  onClose,
+  busy,
+  onUpdateAll,
+  onSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  busy: boolean;
+  onUpdateAll: () => void;
+  onSettings: () => void;
+}) {
+  const { prefs, setSort, access, problem, listing } = useLibrary();
+  const list = prefs.view === "list";
+  // Covers don't order by file count.
+  const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
+  const away = problem?.kind === "unreachable";
+  const choose = (run: () => void) => () => {
+    onClose();
+    run();
+  };
+
+  return (
+    <Menu open={open} onClose={onClose}>
+      <SheetHeading>Sort accounts</SheetHeading>
+      {(list ? LIST_SORTS : LIBRARY_SORTS).map(({ value, label }) => (
+        <SheetRow
+          key={value}
+          label={label}
+          icon={LIBRARY_ICONS[value]}
+          checked={sort === value}
+          onPress={choose(() => setSort(value))}
+        />
+      ))}
+      <SheetHeading>Library</SheetHeading>
+      <SheetRow
+        label="Update all"
+        icon={ReloadIcon}
+        disabled={busy || away || !listing?.accounts.length || !access.canDownload}
+        hint={away ? "Can't reach your PC." : access.canDownload ? null : needs("canDownload")}
+        onPress={choose(onUpdateAll)}
+      />
+      <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />
+    </Menu>
+  );
+}

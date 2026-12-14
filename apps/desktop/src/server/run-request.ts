@@ -1,0 +1,64 @@
+import "server-only";
+import { z } from "zod";
+import { parallelBlock } from "@grabberx/shared/lib/command";
+import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
+import type { JobSpec } from "@grabberx/shared/lib/spec";
+import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
+import { resolveFolderLayout } from "@/server/library";
+import { isReserved, isValidFolderName } from "@/server/paths";
+
+export const accountHintInput = z.object({
+  site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit", "url"]),
+  account: z.string().max(2048),
+  folder: z.string().max(64).optional(),
+});
+
+export function folderProblem(folder: string): string | null {
+  if (!isValidFolderName(folder)) {
+    return "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
+  }
+  if (isReserved(folder)) {
+    return `"${folder}" is used by the app itself. Choose a different folder name in Options → Folder name.`;
+  }
+  return null;
+}
+
+type PreparedRun = { ok: true; spec: JobSpec } | { ok: false; error: string };
+
+// The desktop Run screen and a paired phone start runs through this one check, so a phone can never
+// queue anything the desktop form would refuse.
+export function prepareRunSpec(input: unknown): PreparedRun {
+  const parsed = parseJobSpec(input);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+
+  const validated = validateAccount(parsed.data.site, parsed.data.account);
+  if (!validated.ok) return { ok: false, error: validated.message };
+  const spec: JobSpec = { ...parsed.data, account: validated.account };
+
+  let folder: string;
+  try {
+    folder = folderNameFor(spec);
+  } catch {
+    return {
+      ok: false,
+      error: "That account can't be used as a folder name. Pick one in Options → Folder name.",
+    };
+  }
+  const problem = folderProblem(folder);
+  if (problem) return { ok: false, error: problem };
+  return { ok: true, spec };
+}
+
+/** A new run from the desktop or phone form: the PC decides the folder layout, whatever the client sent. */
+export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
+  const prepared = prepareRunSpec(input);
+  if (!prepared.ok) return prepared;
+  const spec: JobSpec = { ...prepared.spec, layout: await resolveFolderLayout(folderNameFor(prepared.spec)) };
+  // The form judged parallel downloads by its own idea of the layout; History must not claim a blocked count.
+  if (parallelBlock(spec) !== null) {
+    const advanced = { ...spec.advanced };
+    delete advanced.parallel;
+    spec.advanced = advanced;
+  }
+  return { ok: true, spec };
+}

@@ -8,7 +8,7 @@ const repoRoot = path.join(__dirname, "..");
 const home = process.env.GATHER_HOME || path.join(app.getPath("appData"), "gather");
 app.setPath("userData", path.join(home, "electron"));
 
-const serverDir = app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(repoRoot, ".next", "standalone");
+const serverDir = app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(repoRoot, "apps", "desktop", ".next", "standalone");
 const seedGalleryDlPath =
   process.env.GATHER_GALLERY_DL_SEED ||
   (app.isPackaged

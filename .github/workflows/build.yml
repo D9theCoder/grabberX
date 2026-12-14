@@ -69,6 +69,27 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
+  # The phone app's typecheck and tests. Only the mobile workspace's packages are installed, so an import that resolves
+  # just because the PC app's packages are there fails here, and on Linux so does one written in the wrong case. It needs
+  # no job first: the release bump that prepare commits changes versions only.
+  mobile-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci -w apps/mobile --no-audit --no-fund
+      - run: npm run typecheck
+        working-directory: apps/mobile
+      - run: npm test
+        working-directory: apps/mobile
+
   windows:
     needs: prepare
     if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
@@ -172,7 +193,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
@@ -188,12 +208,14 @@ jobs:
       - name: Build LSFG for the phone
         run: node scripts/lsfg/build.mjs --android
 
+      - name: Install the phone app's packages
+        run: npm ci -w apps/mobile --no-audit --no-fund
+
       - name: Build the APK
-        working-directory: mobile
+        working-directory: apps/mobile
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
           NODE_ENV=production npx expo prebuild --platform android --clean --no-install
           chmod +x android/gradlew
           NODE_ENV=production ./android/gradlew -p android assembleRelease \
@@ -208,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-          certs="$("$apksigner" verify --print-certs mobile/dist/grabberX.apk)"
+          certs="$("$apksigner" verify --print-certs apps/mobile/dist/grabberX.apk)"
           echo "$certs"
           if [[ "$certs" != *"fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"* ]]; then
             echo "The APK is signed with a different key, so phones could not install it as an update." >&2
@@ -219,16 +241,17 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
+        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" apps/mobile/dist/grabberX.apk --clobber
 
   # Makes a main build's pre-release the latest release once both the installer and the APK are on it, so installed
-  # apps and phones update to every green build on main. A failed or skipped build leaves it a pre-release.
-  # Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
+  # apps and phones update to every green build on main. A failed or skipped build or phone check leaves it a
+  # pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
   promote:
-    needs: [prepare, windows, android]
+    needs: [prepare, mobile-check, windows, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.prepare.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success'
+      needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
+      needs.windows.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,0 +1,248 @@
+import { accountSections, favoriteSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
+import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
+import { postKeyOf } from "@grabberx/shared/lib/gallery";
+import type { GalleryFilter, GalleryItem, GallerySort } from "@grabberx/shared/lib/gallery";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
+import type { SiteId } from "@grabberx/shared/lib/spec";
+import type { Listing } from "./listing";
+
+export interface AlbumCard {
+  folder: string;
+  files: number;
+  bytes: number;
+  /** When the PC last downloaded into it. */
+  updatedAt?: string;
+  /** The first file of the newest post. */
+  cover?: OfflineIndexFile;
+}
+
+export type LibrarySort = "opened" | "updated" | "name" | "size" | "files";
+
+export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
+  { value: "opened", label: "Last opened" },
+  { value: "updated", label: "Last updated" },
+  { value: "name", label: "Name" },
+  { value: "size", label: "Size" },
+];
+/** The list can also order by file count, as the PC's. */
+export const LIST_SORTS: { value: LibrarySort; label: string }[] = [...LIBRARY_SORTS, { value: "files", label: "Files" }];
+
+export const COLUMN_CHOICES = [2, 3, 5] as const;
+export type Columns = (typeof COLUMN_CHOICES)[number];
+
+const NO_FILES: readonly OfflineIndexFile[] = [];
+
+// Keyed by the file array rather than the listing: a favorite changes the listing object but not its files, and
+// those are what costs a pass over thousands of entries.
+const grouped = new WeakMap<readonly OfflineIndexFile[], Map<string, OfflineIndexFile[]>>();
+// Both keyed by one account's files, which keep their array while they don't change (`filesByAccount`).
+const covers = new WeakMap<readonly OfflineIndexFile[], { site: SiteId | undefined; cover: OfflineIndexFile | undefined }>();
+const views = new WeakMap<readonly OfflineIndexFile[], { key: string; view: AccountView }>();
+let lastGrouped: Map<string, OfflineIndexFile[]> | null = null;
+
+const sameFile = (a: OfflineIndexFile, b: OfflineIndexFile) =>
+  a === b || (a.id === b.id && a.v === b.v && a.size === b.size && a.mtime === b.mtime && a.width === b.width && a.height === b.height && a.duration === b.duration);
+
+/** Every account's files, grouped in one pass per file list. The arrays are shared: don't change them. */
+export function filesByAccount(listing: Listing): ReadonlyMap<string, readonly OfflineIndexFile[]> {
+  let map = grouped.get(listing.files);
+  if (!map) {
+    map = new Map();
+    for (const file of listing.files) {
+      const own = map.get(file.account);
+      if (own) own.push(file);
+      else map.set(file.account, [file]);
+    }
+    // A new list mostly repeats the last one: what was worked out from an unchanged account still holds.
+    for (const [account, own] of map) {
+      const before = lastGrouped?.get(account);
+      if (before && before.length === own.length && before.every((file, i) => sameFile(file, own[i]!))) map.set(account, before);
+    }
+    grouped.set(listing.files, map);
+    lastGrouped = map;
+  }
+  return map;
+}
+
+export function galleryItem(file: OfflineIndexFile): GalleryItem {
+  return {
+    path: offlineRelPath(file.folder, file.filename),
+    name: file.filename,
+    size: file.size,
+    mtimeMs: file.mtime,
+    addedAt: file.mtime,
+    kind: file.kind,
+  };
+}
+
+/** One pass per account: sorting 20,000 files with a locale-aware compare is far too slow on a phone. */
+function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): OfflineIndexFile | undefined {
+  let cover: OfflineIndexFile | undefined;
+  let coverKey = "";
+  let coverAt = -Infinity;
+  for (const file of files) {
+    const info = postInfoOf(file.filename, site);
+    const key = info?.id ?? file.id;
+    const postedAt = info?.date?.getTime() ?? file.mtime;
+    if (cover && key === coverKey) {
+      if (compareNames(file.filename, cover.filename) < 0) cover = file;
+      coverAt = Math.max(coverAt, postedAt);
+    } else if (postedAt > coverAt) {
+      cover = file;
+      coverKey = key;
+      coverAt = postedAt;
+    }
+  }
+  return cover;
+}
+
+/** Reading every file name for the newest post is the cost of a cover, so it is paid once per account's files. */
+function cachedCover(site: SiteId | undefined, files: readonly OfflineIndexFile[]) {
+  const held = covers.get(files);
+  if (held && held.site === site) return held.cover;
+  const cover = coverOf(files, site);
+  covers.set(files, { site, cover });
+  return cover;
+}
+
+export function albumCards(listing: Listing): AlbumCard[] {
+  const byAccount = filesByAccount(listing);
+  return listing.accounts.map((account) => {
+    const files = byAccount.get(account.folder) ?? NO_FILES;
+    return {
+      folder: account.folder,
+      files: files.length,
+      bytes: account.totalBytes,
+      ...(account.lastRunAt ? { updatedAt: account.lastRunAt } : {}),
+      cover: cachedCover(account.site, files),
+    };
+  });
+}
+
+export function sortCards(cards: readonly AlbumCard[], sort: LibrarySort, openedAt: Readonly<Record<string, number>>): AlbumCard[] {
+  const byName = (a: AlbumCard, b: AlbumCard) => compareNames(a.folder, b.folder);
+  const updated = (a: AlbumCard, b: AlbumCard) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+  return [...cards].sort((a, b) => {
+    if (sort === "size") return b.bytes - a.bytes || byName(a, b);
+    if (sort === "files") return b.files - a.files || byName(a, b);
+    if (sort === "updated") return updated(a, b) || byName(a, b);
+    if (sort === "opened") return (openedAt[b.folder] ?? 0) - (openedAt[a.folder] ?? 0) || updated(a, b) || byName(a, b);
+    return byName(a, b);
+  });
+}
+
+export interface AccountView {
+  sections: GridSection[];
+  /** Every file in the grid's order, a post's files together. */
+  files: ViewerFile[];
+  /** The index data behind a viewer file, by its id. */
+  source: Map<string, OfflineIndexFile>;
+}
+
+export const FILTERS: { value: GalleryFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "photos", label: "Photos" },
+  { value: "videos", label: "Videos" },
+  { value: "favorites", label: "Favorites" },
+];
+export const SORTS: { value: GallerySort; label: string }[] = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+];
+
+export function accountView(
+  listing: Listing,
+  folder: string,
+  { filter = "all", sort = "newest", grouped = true }: { filter?: GalleryFilter; sort?: GallerySort; grouped?: boolean } = {},
+): AccountView {
+  const account = listing.accounts.find((candidate) => candidate.folder === folder);
+  const site = account?.site;
+  const own = filesByAccount(listing).get(folder) ?? NO_FILES;
+  // The same object back means the grid has nothing to lay out or draw again.
+  const key = JSON.stringify([folder, site, filter, sort, grouped, account?.favorites]);
+  const held = views.get(own);
+  if (held?.key === key) return held.view;
+  const source = new Map<string, OfflineIndexFile>();
+  const items: GalleryItem[] = [];
+  for (const file of own) {
+    source.set(file.id, file);
+    items.push(galleryItem(file));
+  }
+  const sections = accountSections({
+    account: folder,
+    site,
+    items,
+    filter,
+    sort,
+    favorites: new Set(account?.favorites),
+    // "New since your last visit" is marked on the PC, and the listing doesn't carry it.
+    seenAt: Number.MAX_SAFE_INTEGER,
+    grouped,
+  });
+  const view = { sections, files: viewerFiles(sections), source };
+  views.set(own, { key, view });
+  return view;
+}
+
+/** Favorite posts of every account, one section per account, as the PC's own list. */
+export function favoritesView(listing: Listing, grouped = true): AccountView {
+  const byAccount = filesByAccount(listing);
+  const source = new Map<string, OfflineIndexFile>();
+  const favorites = new Set<string>();
+  const groups = listing.accounts
+    .filter((account) => account.favorites?.length)
+    .map((account) => {
+      for (const key of account.favorites!) favorites.add(fileIdOf(account.folder, key));
+      // Only the favorite posts' files go on to be grouped and sorted: a few stars in a big album is the usual case.
+      const wanted = new Set(account.favorites);
+      const items: GalleryItem[] = [];
+      for (const file of byAccount.get(account.folder) ?? NO_FILES) {
+        const item = galleryItem(file);
+        if (!wanted.has(postKeyOf(item, account.site))) continue;
+        source.set(file.id, file);
+        items.push(item);
+      }
+      return { account: account.folder, site: account.site, items, meta: { dimensions: {}, durations: {} }, resume: {} };
+    })
+    .sort((a, b) => compareNames(a.account, b.account));
+  const sections = favoriteSections(groups, favorites, grouped);
+  return { sections, files: viewerFiles(sections), source };
+}
+
+export type GridRow =
+  | { type: "month"; key: string; title: string; count: number; posts: number }
+  | { type: "tiles"; key: string; tiles: { tile: GridTile; index: number }[] };
+
+export interface GridRows {
+  rows: GridRow[];
+  /** Which rows are month titles, for the sticky header. */
+  sticky: number[];
+  /** The row holding each tile, by tile index. */
+  rowOfTile: number[];
+}
+
+/** Flattens month sections into the rows a recycling list draws. Tile indexes match `ViewerFile.tile`. */
+export function gridRows(sections: readonly GridSection[], columns: number): GridRows {
+  const rows: GridRow[] = [];
+  const sticky: number[] = [];
+  const rowOfTile: number[] = [];
+  let index = 0;
+  for (const section of sections) {
+    sticky.push(rows.length);
+    rows.push({
+      type: "month",
+      key: section.id,
+      title: section.title,
+      posts: new Set(section.tiles.map((tile) => tile.post.key)).size,
+      count: section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0),
+    });
+    for (let start = 0; start < section.tiles.length; start += columns) {
+      const tiles = section.tiles.slice(start, start + columns).map((tile) => ({ tile, index: index++ }));
+      for (let i = 0; i < tiles.length; i++) rowOfTile.push(rows.length);
+      rows.push({ type: "tiles", key: `${section.id}:${start}`, tiles });
+    }
+  }
+  return { rows, sticky, rowOfTile };
+}

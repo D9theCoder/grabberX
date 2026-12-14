@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
@@ -6,6 +7,7 @@ import nextTs from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
+  { settings: { next: { rootDir: "apps/desktop" } } },
   {
     files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
     rules: {
@@ -28,7 +30,7 @@ export default defineConfig([
   },
   // Import boundaries. `src/lib` is shared with the browser, so it reaches no layer above it.
   {
-    files: ["src/lib/**/*.{ts,tsx}"],
+    files: ["apps/desktop/src/lib/**/*.{ts,tsx}"],
     ignores: ["**/*.test.ts"],
     rules: {
       "no-restricted-imports": [
@@ -38,8 +40,25 @@ export default defineConfig([
     },
   },
   {
+    // Both apps compile the shared package, so it can use nothing that only one of them has. Its tsconfig.json rejects
+    // browser and Node globals; this rejects the imports.
+    files: ["packages/shared/src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: builtinModules,
+          patterns: [
+            { group: ["node:*", "server-only", "next", "next/*", "react", "react/*", "react-dom", "react-dom/*"], message: "packages/shared runs on the PC, in the browser and on the phone." },
+            { group: ["@/*", "@/**", "../../**"], message: "packages/shared imports nothing from an app." },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // A component may name a server type, never load server code.
-    files: ["src/components/**/*.{ts,tsx}"],
+    files: ["apps/desktop/src/components/**/*.{ts,tsx}"],
     ignores: ["**/*.test.ts"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
@@ -54,5 +73,5 @@ export default defineConfig([
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   // The Liquid Glass kit is vendored and never edited, so linting it could only ever report what we can't change.
-  globalIgnores([".next/**", "out/**", "build/**", "release/**", "next-env.d.ts", "electron/node_modules/**", "electron/dist/**", "src/components/liquid-glass/**"]),
+  globalIgnores(["**/.next/**", "out/**", "build/**", "release/**", "**/next-env.d.ts", "electron/node_modules/**", "electron/dist/**", "apps/mobile/**", "apps/desktop/src/components/liquid-glass/**"]),
 ]);

@@ -2,15 +2,19 @@
   "name": "grabberx",
   "version": "1.1.10",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3210",
-    "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 3210",
-    "lint": "eslint src e2e electron scripts *.ts *.mts",
-    "typecheck": "next typegen && node scripts/typecheck.mjs",
-    "test": "vitest run",
-    "test:e2e": "playwright test",
-    "build:standalone": "next build && node scripts/prepare-standalone.mjs",
+    "dev": "next dev -H 127.0.0.1 -p 3210 apps/desktop",
+    "build": "next build apps/desktop",
+    "start": "next start -H 127.0.0.1 -p 3210 apps/desktop",
+    "lint": "eslint apps/desktop/src apps/desktop/e2e apps/desktop/*.ts apps/desktop/*.mts packages/shared/src electron scripts",
+    "typecheck": "next typegen apps/desktop && node scripts/typecheck.mjs",
+    "test": "vitest run -c apps/desktop/vitest.config.mts",
+    "test:e2e": "playwright test -c apps/desktop/playwright.config.ts",
+    "build:standalone": "next build apps/desktop && node scripts/prepare-standalone.mjs",
     "electron:install": "npm install --prefix electron",
     "fetch:gallery-dl": "node scripts/fetch-gallery-dl.mjs",
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
@@ -20,30 +24,11 @@
     "pack": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run build:svpflow && npm run build:lsfg && electron-builder --win --dir",
     "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run build:svpflow && npm run build:lsfg && electron-builder --win"
   },
-  "dependencies": {
-    "@base-ui/react": "^1.9.0",
-    "@ui-sdk/core": "^0.1.0-beta.13",
-    "@ui-sdk/react": "^0.1.0-beta.13",
-    "next": "16.5.1",
-    "qrcode": "^1.5.4",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "server-only": "^0.0.1",
-    "sharp": "^0.35.5",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
-    "@tailwindcss/turbopack": "4.3.5",
-    "@types/node": "^22.20.5",
-    "@types/qrcode": "^1.5.6",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
     "electron": "^45.3.0",
     "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.1",
-    "tailwindcss": "4.3.5",
     "typescript": "~6.0.3",
     "vitest": "^5.1.0"
   },
@@ -55,6 +40,8 @@
     "tar": "^8.1.8",
     "temp": {
       "rimraf": "^6.1.5"
-    }
+    },
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0"
   }
 }

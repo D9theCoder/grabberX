@@ -1,0 +1,501 @@
+/** Everything the phone asks the PC, and everything it asks it to do. */
+import { z } from "zod";
+import type { PhoneDrive } from "@grabberx/shared/lib/drive";
+import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
+import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
+import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
+import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
+import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@grabberx/shared/lib/offline";
+import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import type { AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { applyIndex } from "./listing";
+import type { Listing } from "./listing";
+
+/** A PC that is off never refuses the connection, it just never answers. */
+export const REACH_TIMEOUT_MS = 3000;
+const SHORT_TIMEOUT_MS = 8000;
+/** The PC reads every run record, and the first time after a start takes it a moment. */
+const RECORDS_TIMEOUT_MS = 20_000;
+/** A cold scan of a big library takes a while, and so does starting a run that has to look at the disk. */
+const LONG_TIMEOUT_MS = 60_000;
+/** The PC moves files to the Recycle Bin one by one before it answers. */
+const DELETE_TIMEOUT_MS = 120_000;
+/** The PC refuses a bigger body on `/m/api/act` (16 KB), which long paths reach well before the file limit. */
+const ACT_BODY_BYTES = 15_000;
+const COOKIE_NAME = "gather_m";
+const UNREACHABLE = "Can't reach your PC.";
+const UNREADABLE = "This version of grabberX on the PC sent something this app couldn't read.";
+
+export interface Session {
+  baseUrl: string;
+  token: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly kind: "unreachable" | "unauthorized" | "refused",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface MediaSource {
+  uri: string;
+  headers: Record<string, string>;
+  /** Names the file and its version but not the PC's address, so the phone's cache survives a new IP. */
+  cacheKey: string;
+}
+
+/** Runs a request and reads its body under one deadline. */
+export async function request<T>(fetchImpl: Fetch, url: string, init: RequestInit, timeoutMs: number, read: (response: Response) => Promise<T>) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new ApiError("unreachable", UNREACHABLE));
+    }, timeoutMs);
+  });
+  try {
+    // The cookie travels as a header we set ourselves, so no cookie jar can add a stale one.
+    return await Promise.race([fetchImpl(url, { ...init, credentials: "omit", signal: controller.signal }).then(read), deadline]);
+  } catch (error) {
+    throw error instanceof ApiError ? error : new ApiError("unreachable", UNREACHABLE);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function errorFrom(response: Response): Promise<ApiError> {
+  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  if (response.status === 401) return new ApiError("unauthorized", body?.error ?? "This phone is no longer paired.");
+  return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`);
+}
+
+export const authHeaders = (session: Session): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${session.token}` });
+
+async function json<T>(response: Response): Promise<T> {
+  if (!response.ok) throw await errorFrom(response);
+  return (await response.json()) as T;
+}
+
+function get<T>(session: Session, path: string, timeoutMs: number, fetchImpl: Fetch): Promise<T> {
+  return request(fetchImpl, `${session.baseUrl}${path}`, { headers: authHeaders(session) }, timeoutMs, (response) => json<T>(response));
+}
+
+function post<T>(session: Session, path: string, body: unknown, timeoutMs: number, fetchImpl: Fetch): Promise<T> {
+  const init = { method: "POST", headers: { ...authHeaders(session), "content-type": "application/json" }, body: JSON.stringify(body) };
+  return request(fetchImpl, `${session.baseUrl}${path}`, init, timeoutMs, (response) => json<T>(response));
+}
+
+const PAIRING_LINK = /^(https?):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d{1,5})?\/m\/pair\/?#([^\s#]+)$/i;
+const PAIRING_TOKEN = /^[a-z2-7]{26}$/;
+const NOT_A_LINK = "That isn't a grabberX pairing link. In grabberX on the PC, open Settings, then Phones, then Pair a phone.";
+
+export function parsePairingLink(text: string): { ok: true; baseUrl: string; token: string } | { ok: false; error: string } {
+  const match = PAIRING_LINK.exec(text.trim());
+  const token = match?.[4]?.toLowerCase() ?? "";
+  if (!match || !PAIRING_TOKEN.test(token)) return { ok: false, error: NOT_A_LINK };
+  const scheme = match[1]!.toLowerCase();
+  const host = match[2]!.toLowerCase();
+  const port = match[3] ?? "";
+  // Android apps don't trust the PC's self-made certificate, and the gateway answers both on one port.
+  // A Tailscale Serve address has a real certificate and no plain HTTP, so it stays as it is.
+  const keepHttps = scheme === "https" && host.endsWith(".ts.net") && port === "";
+  return { ok: true, baseUrl: `${keepHttps ? "https" : "http"}://${host}${port}`, token };
+}
+
+export async function pair(link: string, fetchImpl: Fetch = fetch): Promise<Session> {
+  const parsed = parsePairingLink(link);
+  if (!parsed.ok) throw new ApiError("refused", parsed.error);
+  // The PC names the paired phone from the user agent.
+  const headers = { "content-type": "application/json", "user-agent": "grabberX (Android)" };
+  const init = { method: "POST", headers, body: JSON.stringify({ token: parsed.token }) };
+  return request(fetchImpl, `${parsed.baseUrl}/m/api/pair`, init, SHORT_TIMEOUT_MS, async (response) => {
+    // A 401 here means the code was wrong or used, not that a session ended.
+    if (!response.ok) throw new ApiError("refused", (await errorFrom(response)).message);
+    const token = new RegExp(`(?:^|[,;]\\s*)${COOKIE_NAME}=([^;,\\s]+)`).exec(response.headers.get("set-cookie") ?? "")?.[1];
+    if (!token) throw new ApiError("refused", "The PC didn't send a session. Make a new code and try again.");
+    return { baseUrl: parsed.baseUrl, token };
+  });
+}
+
+/** Answers within a few seconds whether the PC is there, still knows this phone, and what it lets it do. */
+export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): Promise<PhoneAccess> {
+  return request(fetchImpl, `${session.baseUrl}/m/api/access`, { headers: authHeaders(session) }, REACH_TIMEOUT_MS, async (response) => {
+    if (!response.ok) throw await errorFrom(response);
+    const body = (await response.json().catch(() => null)) as { access?: Partial<PhoneAccess> } | null;
+    return { ...NO_PHONE_ACCESS, ...body?.access };
+  });
+}
+
+export function logout(session: Session, fetchImpl: Fetch = fetch): Promise<unknown> {
+  return post(session, "/m/api/logout", {}, REACH_TIMEOUT_MS, fetchImpl);
+}
+
+export function fetchPlan(session: Session, since: { epoch: string; seq: number } | null, fetchImpl: Fetch = fetch): Promise<OfflinePlanResponse> {
+  const query = since ? `?since=${since.seq}&epoch=${encodeURIComponent(since.epoch)}` : "";
+  return get(session, `/m/api/offline/plan${query}`, LONG_TIMEOUT_MS, fetchImpl);
+}
+
+/** The status and size the PC would answer with for a media URL, without downloading it. */
+export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number; bytes: number }> {
+  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
+    status: response.status,
+    bytes: Number(response.headers.get("content-length") ?? 0),
+  }));
+}
+
+export async function saveFavorites(session: Session, account: string, keys: readonly string[], on: boolean, fetchImpl: Fetch = fetch): Promise<void> {
+  for (let at = 0; at < keys.length; at += FAVORITE_BATCH) {
+    await post(session, "/m/api/favorites", { account, keys: keys.slice(at, at + FAVORITE_BATCH), on }, SHORT_TIMEOUT_MS, fetchImpl);
+  }
+}
+
+/** Splits a delete into requests the PC accepts: no more than its file limit, no bigger than its body limit. */
+export function deleteBatches(account: string, paths: readonly string[]): string[][] {
+  const encoder = new TextEncoder();
+  const size = (value: string) => encoder.encode(JSON.stringify(value)).length + 1;
+  const base = size(account) + 64;
+  const batches: string[][] = [];
+  let bytes = base;
+  for (const path of paths) {
+    const add = size(path);
+    const batch = batches[batches.length - 1];
+    if (!batch || batch.length >= PHONE_DELETE_BATCH || bytes + add > ACT_BODY_BYTES) {
+      batches.push([path]);
+      bytes = base + add;
+    } else {
+      batch.push(path);
+      bytes += add;
+    }
+  }
+  return batches;
+}
+
+/** Moves files to the PC's Recycle Bin. Reports what went even when a later request fails; `error` says why it stopped. */
+export async function deleteFiles(session: Session, account: string, paths: readonly string[], fetchImpl: Fetch = fetch) {
+  const result = { deleted: [] as string[], failed: 0, error: null as string | null };
+  let sent = 0;
+  for (const batch of deleteBatches(account, paths)) {
+    try {
+      const body = { action: "files.delete", account, paths: batch };
+      const answer = await post<PhoneActionResult>(session, "/m/api/act", body, DELETE_TIMEOUT_MS, fetchImpl);
+      if (!answer.ok) throw new ApiError("refused", answer.error);
+      result.deleted.push(...(answer.deleted ?? []));
+      result.failed += answer.failed?.length ?? 0;
+      sent += batch.length;
+    } catch (error) {
+      result.failed += paths.length - sent;
+      result.error = error instanceof Error ? error.message : "That didn't work on the PC. Try again.";
+      break;
+    }
+  }
+  return result;
+}
+
+export type ListingResult = { kind: "unchanged" } | { kind: "disabled" } | { kind: "listing"; listing: Listing };
+
+export async function fetchListing(session: Session, previous: Listing | null, fetchImpl: Fetch = fetch): Promise<ListingResult> {
+  const query = previous ? `?since=${encodeURIComponent(previous.version)}` : "";
+  const headers = { ...authHeaders(session), ...(previous ? { "if-none-match": `"${previous.version}"` } : {}) };
+  const url = `${session.baseUrl}/m/api/offline/index${query}`;
+  const response = await request(fetchImpl, url, { headers }, LONG_TIMEOUT_MS, async (answer) =>
+    answer.status === 304 ? null : json<OfflineIndexResponse>(answer),
+  );
+  if (response === null) return { kind: "unchanged" };
+  if (!response.enabled) return { kind: "disabled" };
+  const listing = applyIndex(previous, response, Date.now());
+  if (listing) return { kind: "listing", listing };
+  if (previous === null) throw new ApiError("refused", "The PC sent a list this app couldn't read.");
+  // The changes don't add up to what the PC has: ask again for everything.
+  return fetchListing(session, null, fetchImpl);
+}
+
+/** The newest runs, and whether this phone may start one. */
+export async function fetchDownloads(session: Session, fetchImpl: Fetch = fetch): Promise<MobileDownloadsResponse> {
+  const body = await get<MobileDownloadsResponse>(session, "/m/api/downloads", SHORT_TIMEOUT_MS, fetchImpl);
+  return { ok: true, canDownload: body.canDownload === true, runs: Array.isArray(body.runs) ? body.runs : [] };
+}
+
+export async function fetchHint(session: Session, query: { site: SiteId; account: string; folder?: string }, fetchImpl: Fetch = fetch) {
+  const params = new URLSearchParams({ site: query.site, account: query.account });
+  if (query.folder) params.set("folder", query.folder);
+  const body = await get<{ hint?: AccountHint }>(session, `/m/api/downloads/hint?${params.toString()}`, SHORT_TIMEOUT_MS, fetchImpl);
+  if (!body.hint) throw new ApiError("refused", UNREADABLE);
+  return body.hint;
+}
+
+export async function startRun(session: Session, spec: JobSpec, fetchImpl: Fetch = fetch): Promise<{ runId: string }> {
+  type Answer = { ok?: boolean; runId?: string; error?: string };
+  const body = await post<Answer>(session, "/m/api/downloads", { mode: "run", spec }, LONG_TIMEOUT_MS, fetchImpl);
+  if (!body.ok || !body.runId) throw new ApiError("refused", body.error ?? "The download couldn't be started.");
+  return { runId: body.runId };
+}
+
+/** Stops a run this phone started; needs only "Can start downloads". */
+export async function stopOwnRun(session: Session, runId: string, fetchImpl: Fetch = fetch): Promise<void> {
+  const body = await post<{ ok?: boolean; error?: string }>(session, "/m/api/downloads/stop", { runId }, LONG_TIMEOUT_MS, fetchImpl);
+  if (!body.ok) throw new ApiError("refused", body.error ?? "The run couldn't be stopped.");
+}
+
+export type ActionDone = Extract<PhoneActionResult, { ok: true }>;
+
+/** Asks the PC to change something. Rejects with the PC's own reason when it won't. */
+export async function act(session: Session, action: PhoneAction, fetchImpl: Fetch = fetch): Promise<ActionDone> {
+  const body = await post<PhoneActionResult>(session, "/m/api/act", action, LONG_TIMEOUT_MS, fetchImpl);
+  if (!body.ok) throw new ApiError("refused", body.error);
+  return body;
+}
+
+/** A read an older grabberX on the PC doesn't have: it answers with no JSON, so the callers can fall back. */
+function readRecords(session: Session, path: string, fetchImpl: Fetch) {
+  const url = `${session.baseUrl}${path}`;
+  return request(fetchImpl, url, { headers: authHeaders(session) }, RECORDS_TIMEOUT_MS, async (response) => {
+    if (response.status === 401) throw await errorFrom(response);
+    return { status: response.status, body: (await response.json().catch(() => null)) as Record<string, unknown> | null };
+  });
+}
+
+export interface History {
+  runs: MobileRunSummary[];
+  /** How many the PC has; null when only the newest few could be read. */
+  total: number | null;
+}
+
+/** Up to 300 runs, or the 20 the status route gives if the PC can't send them. */
+export async function fetchHistory(session: Session, fetchImpl: Fetch = fetch): Promise<History> {
+  const { body } = await readRecords(session, "/m/api/history", fetchImpl);
+  if (Array.isArray(body?.runs) && typeof body.total === "number") return { runs: body.runs as MobileRunSummary[], total: body.total };
+  return { runs: (await fetchDownloads(session, fetchImpl)).runs, total: null };
+}
+
+export interface RunDetail {
+  run: MobileRunSummary;
+  outcome: { tone: "info" | "danger"; text: string } | null;
+  settings: [string, string][];
+  /** Null when the PC didn't say. */
+  log: string[] | null;
+}
+
+/** Null when the run is no longer in History. */
+export async function fetchRun(session: Session, id: string, fetchImpl: Fetch = fetch): Promise<RunDetail | null> {
+  const { status, body } = await readRecords(session, `/m/api/history/${encodeURIComponent(id)}`, fetchImpl);
+  if (status === 404 && body) return null;
+  if (body?.run && Array.isArray(body.settings) && Array.isArray(body.log)) return body as unknown as RunDetail;
+  const run = (await fetchDownloads(session, fetchImpl)).runs.find((item) => item.id === id);
+  if (!run) throw new ApiError("refused", UNREADABLE);
+  const tone = run.status === "failed" ? "danger" : "info";
+  return { run, outcome: run.errorMessage ? { tone, text: run.errorMessage } : null, settings: [], log: null };
+}
+
+const settingsSchema = z.object({
+  settings: z.object({
+    cookies: z.object({ browser: z.enum(["firefox", "chrome", "edge", "none"]), profile: z.string().optional() }),
+    defaultMedia: z.enum(["images", "videos", "all"]),
+    historyRetention: z.number(),
+    concurrency: z.number(),
+    schedule: z.object({
+      enabled: z.boolean(),
+      frequency: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("daily"), time: z.string() }),
+        z.object({ kind: z.literal("everyHours"), hours: z.number() }),
+      ]),
+    }),
+  }),
+  offline: z.object({
+    enabled: z.boolean(),
+    quality: z.enum(["high", "balanced", "compact"]),
+    phoneBudgetMB: z.number(),
+    pcCacheMB: z.number(),
+    onlyWhenPluggedIn: z.boolean(),
+    // Missing from a PC that predates the setting.
+    gpuAllVideos: z.boolean().optional(),
+  }),
+  // Missing from a PC that predates Google Drive on phones.
+  drive: z
+    .object({
+      enabled: z.boolean(),
+      signedIn: z.boolean(),
+      email: z.string().nullable(),
+      cacheLimitMB: z.number(),
+      cacheBytes: z.number(),
+      headline: z.string(),
+      detail: z.string().nullable(),
+      accounts: z.array(z.object({ folder: z.string(), selected: z.boolean(), summary: z.string() })),
+    })
+    .optional(),
+});
+
+export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule">;
+
+export interface PcSettings {
+  settings: PhoneSettings;
+  offline: Pick<OfflineSettings, "enabled" | "quality" | "phoneBudgetMB" | "pcCacheMB" | "onlyWhenPluggedIn"> & Partial<Pick<OfflineSettings, "gpuAllVideos">>;
+  drive?: PhoneDrive;
+}
+
+export async function fetchSettings(session: Session, fetchImpl: Fetch = fetch): Promise<PcSettings> {
+  const parsed = settingsSchema.safeParse((await readRecords(session, "/m/api/settings", fetchImpl)).body);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
+/** Whether scheduled updates skip this account; null when the PC didn't say. */
+export async function fetchPaused(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<boolean | null> {
+  const { body } = await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}`, fetchImpl);
+  return typeof body?.paused === "boolean" ? body.paused : null;
+}
+
+export interface AccountState {
+  folder: string;
+  upToDate: boolean;
+  lastRunFailed: boolean;
+  lastRunAt?: string;
+  paused: boolean;
+}
+
+const accountStatesSchema = z.array(
+  z.object({
+    folder: z.string(),
+    upToDate: z.boolean(),
+    lastRunFailed: z.boolean(),
+    lastRunAt: z.string().optional(),
+    paused: z.boolean(),
+  }),
+);
+
+/** What each account's updates came to. Null from a PC too old to answer for all of them at once. */
+export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fetch): Promise<AccountState[] | null> {
+  const parsed = accountStatesSchema.safeParse((await readRecords(session, "/m/api/account", fetchImpl)).body?.accounts);
+  return parsed.success ? parsed.data : null;
+}
+
+const smoothItemSchema = z.object({
+  id: z.string(),
+  account: z.string(),
+  path: z.string(),
+  version: z.string(),
+  madeWith: z.string(),
+  state: z.enum(["waiting", "processing", "failed", "saved"]),
+  progress: z.number(),
+  left: z.number().nullable(),
+  note: z.string().nullable(),
+  bytes: z.number().nullable(),
+  addedAt: z.number(),
+});
+
+const smoothLibrarySchema = z.object({
+  items: z.array(smoothItemSchema),
+  usedBytes: z.number(),
+  limitBytes: z.number(),
+});
+
+/** The smoothed videos the PC keeps and makes. Null from a PC too old to show them to a phone. */
+export async function fetchSmoothLibrary(session: Session, fetchImpl: Fetch = fetch): Promise<SmoothLibrary | null> {
+  const { status, body } = await readRecords(session, "/m/api/smooth", fetchImpl);
+  if (status === 404) return null;
+  const parsed = smoothLibrarySchema.safeParse(body?.library);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
+export const smoothFileSource = (session: Session, id: string) => ({
+  uri: `${session.baseUrl}/m/api/smooth/file?key=${encodeURIComponent(id)}`,
+  headers: authHeaders(session),
+});
+
+const phoneSmoothInfoSchema = z.union([
+  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({ ok: z.literal(true), needed: z.literal(false) }),
+  z.object({
+    ok: z.literal(true),
+    needed: z.literal(true),
+    duration: z.number(),
+    saved: z.string().nullable(),
+    ai: z.object({ ready: z.boolean(), item: smoothItemSchema.nullable() }).nullable(),
+  }),
+]);
+
+/** What the PC would do to smooth one video for this phone. Null from a PC too old to do it. */
+export async function fetchPhoneSmooth(session: Session, ask: PhoneSmoothAsk, speed: number, fetchImpl: Fetch = fetch): Promise<PhoneSmoothInfo | null> {
+  const query = new URLSearchParams({ ...ask, speed: String(speed) });
+  const { status, body } = await readRecords(session, `/m/api/smooth/info?${query.toString()}`, fetchImpl);
+  // A PC that knows the route says why in its answer; an older one has nothing to say.
+  if (status === 404 && body === null) return null;
+  const parsed = phoneSmoothInfoSchema.safeParse(body);
+  if (!parsed.success) throw new ApiError("refused", UNREADABLE);
+  return parsed.data;
+}
+
+/** The smoothed video from `start` seconds on, made as it is read. `turn` keeps two requests for one moment apart. */
+export function smoothStreamSource(session: Session, ask: PhoneSmoothAsk, speed: number, start: number, turn: number) {
+  const query = new URLSearchParams({ ...ask, speed: String(speed), start: start.toFixed(3), turn: String(turn) });
+  return { uri: `${session.baseUrl}/m/api/smooth/stream?${query.toString()}`, headers: authHeaders(session) };
+}
+
+export function makePhoneSmooth(session: Session, ask: PhoneSmoothAsk, fetchImpl: Fetch = fetch): Promise<unknown> {
+  return post(session, "/m/api/smooth/make", ask, SHORT_TIMEOUT_MS, fetchImpl);
+}
+
+/** Which LSFG shaders the PC can give this phone: their name, why it has none, or null from a PC too old to have any. */
+export async function fetchLsfgShaders(session: Session, fetchImpl: Fetch = fetch): Promise<{ id: string } | { error: string } | null> {
+  const { status, body } = await readRecords(session, "/m/api/smooth/lsfg", fetchImpl);
+  if (status === 404 && body === null) return null;
+  const parsed = z.object({ ok: z.literal(true), id: z.string().regex(/^[0-9a-f]{16}$/) }).safeParse(body);
+  if (parsed.success) return { id: parsed.data.id };
+  return { error: typeof body?.error === "string" ? body.error : UNREADABLE };
+}
+
+export const lsfgShadersSource = (session: Session) => ({ uri: `${session.baseUrl}/m/api/smooth/lsfg?bundle=1`, headers: authHeaders(session) });
+
+type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
+
+const source = (session: Session, path: string, tag: string): MediaSource => ({
+  uri: `${session.baseUrl}${path}`,
+  headers: authHeaders(session),
+  cacheKey: `${tag}:${path}`,
+});
+
+function mediaPath(file: FileRef, extra: Record<string, string> = {}): string {
+  const query = new URLSearchParams({ account: file.account, path: offlineRelPath(file.folder, file.filename), ...extra, v: file.v });
+  return `/api/media?${query.toString()}`;
+}
+
+/** The 480 px thumbnail the PC's grid shows. A video the PC has no poster of yet is a 404. */
+export const onlineThumbSource = (session: Session, file: FileRef) => source(session, mediaPath(file, { thumb: "480" }), "thumb480");
+
+/** The 320 px thumbnail kept for offline use. The PC makes a video's poster when asked. */
+export const offlineThumbSource = (session: Session, file: FileRef) =>
+  source(session, offlineThumbUrl(file.account, file.folder, file.filename, file.v), "thumb");
+
+export const originalSource = (session: Session, file: FileRef) => source(session, mediaPath(file), "file");
+
+export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">) =>
+  source(session, offlineFileUrl(entry.account, "", entry.path, entry.v), "copy");
+
+/**
+ * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
+ * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, and the PC's URL
+ * still finds what the image cache kept from when it was there.
+ *
+ * Each place is made only when asked for: a tile uses one, and there are dozens of tiles to a flick.
+ */
+export function thumbSources(
+  session: Session,
+  file: FileRef & Pick<OfflineIndexFile, "kind">,
+  saved: string | null,
+  away: boolean,
+): (() => MediaSource | { uri: string })[] {
+  const kept = saved ? [() => ({ uri: saved })] : [];
+  const sharp = () => onlineThumbSource(session, file);
+  const small = () => offlineThumbSource(session, file);
+  if (away) return [...kept, sharp, small];
+  return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
+}

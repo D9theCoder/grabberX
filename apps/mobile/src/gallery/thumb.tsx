@@ -1,0 +1,112 @@
+import { Image } from "expo-image";
+import type { ImageSource } from "expo-image";
+import { memo, useMemo, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { thumbSources } from "../core/api";
+import type { Session } from "../core/api";
+import type { SyncEngine } from "../core/sync-engine";
+import { useMedia } from "../state/library-context";
+import { PlayIcon } from "../ui/icons";
+import { Text } from "../ui/text";
+import { useColors } from "../ui/theme";
+
+// How far down the list a file's thumbnail was found, so a recycled tile and a flying picture go straight there.
+const found = new Map<string, { step: number; connection: unknown }>();
+
+const keyOf = (file: OfflineIndexFile, away: boolean) => `${file.id}|${file.v}|${away}`;
+
+// Width over height of each thumbnail that has loaded, which is that of its file.
+const shapes = new Map<string, number>();
+
+export const shapeOf = (id: string): number | undefined => shapes.get(id);
+
+let drawn: ((id: string) => void) | null = null;
+
+/** Says that something `whenDrawn` may be waiting for is now on screen. */
+export function markDrawn(id: string): void {
+  drawn?.(id);
+}
+
+/** Calls `done` once each of `ids` has been marked drawn, or after `patience` ms. Returns how to give up. */
+export function whenDrawn(ids: Iterable<string>, patience: number, done: () => void): () => void {
+  const left = new Set(ids);
+  const stop = () => {
+    clearTimeout(timer);
+    if (drawn === seen) drawn = null;
+  };
+  const finish = () => {
+    stop();
+    done();
+  };
+  const seen = (id: string) => {
+    if (left.delete(id) && left.size === 0) finish();
+  };
+  const timer = setTimeout(finish, patience);
+  drawn = seen;
+  return stop;
+}
+
+/** The thumbnail a tile of this file is showing. */
+export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
+  const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away);
+  return sources[Math.min(found.get(keyOf(file, away))?.step ?? 0, sources.length - 1)]!();
+}
+
+/** Fills its parent with the file's thumbnail. */
+export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
+  const { session, connection, sync, away } = useMedia();
+  const key = keyOf(file, away);
+  const attempt = `${key}|${connection}`;
+  const [failure, setFailure] = useState({ attempt: "", step: 0 });
+  const earlier = found.get(key);
+  const step = failure.attempt === attempt ? failure.step : earlier?.connection === connection ? earlier.step : 0;
+  const saved = sync?.thumbUri(file) ?? null;
+  // Online, a copy that arrives matters only once the PC's thumbnail has failed.
+  const usable = away || step > 0 ? saved : null;
+  // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
+  const source = useMemo(
+    () => (session ? thumbSources(session, file, usable, away)[step]?.() : undefined),
+    [session, file.id, file.v, usable, away, step],
+  );
+
+  if (!session) return null;
+  if (!source) return <Missing video={file.kind === "video"} label={away ? "Not saved" : file.filename} />;
+  return (
+    <Image
+      source={source}
+      recyclingKey={attempt}
+      cachePolicy="memory-disk"
+      contentFit="cover"
+      transition={0}
+      onLoad={({ source: { width, height } }) => {
+        if (width && height) shapes.set(file.id, width / height);
+      }}
+      onDisplay={() => markDrawn(file.id)}
+      onError={() => {
+        const next = step + 1;
+        if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });
+        setFailure({ attempt, step: next });
+      }}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+});
+
+/** Apart, so the thumbnails that do load don't each listen for the colour scheme. */
+function Missing({ video, label }: { video: boolean; label: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.missing}>
+      {video ? <PlayIcon color={colors.ink2} size={20} /> : null}
+      <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: colors.ink2 }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  missing: { flex: 1, alignItems: "center", justifyContent: "center", padding: 4, gap: 4 },
+  name: { fontSize: 11, maxWidth: "100%" },
+});

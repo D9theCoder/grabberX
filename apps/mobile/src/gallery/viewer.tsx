@@ -1,0 +1,1151 @@
+/**
+ * One file over the whole screen, as the PC's phone view draws it: swipe sideways for the next file, up for
+ * details, down to close. A tap hides the bars on a photo and plays or pauses a video. It opens out of its tile
+ * and flies back into it.
+ */
+import { Image } from "expo-image";
+import type { ImageLoadEventData, ImageSource } from "expo-image";
+import { setStatusBarStyle } from "expo-status-bar";
+import type { VideoPlayer } from "expo-video";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ViewerFile } from "@grabberx/shared/gallery/sections";
+import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
+import { ALGORITHM_CHOICES, ALGORITHMS, methodOf, withMethod } from "@grabberx/shared/lib/interpolation";
+import { containRect } from "@grabberx/shared/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
+import { originalSource } from "../core/api";
+import type { Session } from "../core/api";
+import type { AccountView } from "../core/library";
+import { useLibrary } from "../state/library-context";
+import { syncLsfg, useLsfg } from "../state/lsfg";
+import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import type { VideoClip } from "../state/media-ready";
+import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
+import { usePcSmooth } from "../state/use-pc-smooth";
+import type { Resume } from "../state/use-pc-smooth";
+import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
+import { GlassItem, HoldMenu } from "../ui/controls";
+import { fly, holdAway, whileLanding } from "../ui/flight";
+import type { Flight } from "../ui/flight";
+import { Backdrop, Glass } from "../ui/glass";
+import { BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { useLook } from "../ui/look";
+import { AutoplayIcon, LoopIcon, SendIcon } from "../ui/menu-icons";
+import { Menu } from "../ui/overlays";
+import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
+import { useBackLayer } from "../ui/portal";
+import { Sheet, SheetHeading, SheetRow } from "../ui/overlays";
+import { Text } from "../ui/text";
+import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
+import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
+import { shapeOf, thumbOf } from "./thumb";
+import type { FileActions } from "./use-file-actions";
+import { useFullscreen } from "./use-fullscreen";
+import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
+import type { ViewerMotion } from "./use-viewer-gestures";
+import { SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
+import { viewerTitle, ViewerDetails } from "./viewer-info";
+
+/** The black between two pages while swiping. */
+const LSFG_LABEL = "Lossless Scaling";
+const PAGE_GAP = 16;
+const BARS = { duration: 200, easing: EASE_OUT };
+/** Zoomed past this, the screen-sized picture starts to look soft. */
+const SHARP_AT = 1.8;
+const SHARPEN_MS = 80;
+// How long the filmstrip has to rest on a photo before it is decoded. A finger passing by loads nothing.
+const REST_MS = 100;
+/** A speed change settles before remaking the smoothed player for it. */
+const SPEED_SETTLE_MS = 400;
+
+export interface HeroSpot {
+  /** Where the tile is, in the window. */
+  rect: Rect;
+  /** The picture that tile shows. */
+  key: string;
+}
+
+export interface ViewerHero {
+  /**
+   * Where the file's tile is on screen, at once, from what the grid already knows. Null when no tile of it is in
+   * sight, or only part of one when `whole` is asked for; undefined while the grid hasn't been measured and only
+   * `find` can tell.
+   */
+  findSync: (fileId: string, whole?: boolean) => HeroSpot | null | undefined;
+  /** The same after measuring, scrolling the tile into view first when `reveal`. */
+  find: (fileId: string, reveal: boolean) => Promise<HeroSpot | null>;
+}
+
+export function Viewer({
+  view,
+  startIndex,
+  actions,
+  hero,
+  entrance = true,
+  onClose,
+  onDeleted,
+}: {
+  view: AccountView;
+  startIndex: number;
+  actions: FileActions;
+  hero?: ViewerHero;
+  /** False when the viewer is redrawn in place, as after a delete. */
+  entrance?: boolean;
+  onClose: () => void;
+  /** Without it the viewer has no Delete, as in Favorites. */
+  onDeleted?: (index: number, ids: Set<string>) => void;
+}) {
+  const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs } = useLibrary();
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { glass, solid } = useLook();
+  const [size, setSize] = useState({ width: window.width, height: window.height });
+  const [index, setIndex] = useState(startIndex);
+  const [bars, setBars] = useState(true);
+  const [details, setDetails] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const [toolbarHeight, setToolbarHeight] = useState(0);
+  const [menu, setMenu] = useState(false);
+  const [menuView, setMenuView] = useState<"main" | "method">("main");
+  const [loop, setLoop] = useState(false);
+  const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
+  const [smoothSpeed, setSmoothSpeedState] = useState<number>(DEFAULT_SPEED);
+  const [scrubbing, setScrubbing] = useState(false);
+  // Zoomed in far enough to be worth decoding every pixel.
+  const [sharp, setSharp] = useState(false);
+  const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
+  // Mounted a moment after the flight in has set off, to come up with the bars.
+  const [stripped, setStripped] = useState(!entrance);
+  const [full, setFull] = useState(false);
+  // Goes up with every touch of the controls in full screen, which keeps them up a while longer.
+  const [touched, setTouched] = useState(0);
+  // While the picture is in flight, the pages hold back their own copy of it.
+  const [phase, setPhase] = useState<"opening" | "open" | "closing">(entrance ? "opening" : "open");
+  // Width over height learned from loaded pictures, for files the PC's listing has no size for.
+  const [measured, setMeasured] = useState<Record<string, number>>({});
+  // Pictures that arrived in full, from the PC, the phone's cache or a saved copy.
+  const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
+  const [clip, setClip] = useState<{ id: string; player: VideoPlayer } | null>(null);
+  const more = useAnchorBody();
+  const stageBox = useRef<Rect | null>(null);
+  const entered = useRef(false);
+  // Whether it has finished opening. Until then only what the flight needs is mounted.
+  const opened = useRef(!entrance);
+  const leaving = useRef(false);
+  const mounted = useRef(true);
+  const enterFlight = useRef<Flight | null>(null);
+  const closeFlight = useRef<Flight | null>(null);
+  const fading = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseAway = useRef<(() => void) | null>(null);
+  // The sheet and the menu are mounted the first time they are asked for.
+  const detailsUsed = useRef(false);
+  if (details) detailsUsed.current = true;
+  const menuUsed = useRef(false);
+  if (menu) menuUsed.current = true;
+
+  const file = view.files[index]!;
+  const data = view.source.get(file.id)!;
+  const isVideo = data.kind === "video";
+  // The PC lists no size for most videos; their thumbnail has the right shape.
+  const known = data.width && data.height ? data.width / data.height : (measured[file.id] ?? (isVideo ? shapeOf(data.id) : undefined));
+  const fullOn = full && isVideo;
+  // Videos passing by under a scrubbing finger are not loaded: only the one it started from stays.
+  const scrubbedFrom = useRef(index);
+  if (!scrubbing) scrubbedFrom.current = index;
+
+  // The backdrop's strength, and the bars', as the viewer comes and goes.
+  const shown = useSharedValue(entrance ? 0 : 1);
+  const arrived = useSharedValue(entrance ? 0 : 1);
+  const barsOn = useSharedValue(1);
+  const lift = useSharedValue(0);
+
+  const motion = useViewerGestures({
+    count: view.files.length,
+    startIndex,
+    size,
+    aspect: known ?? size.width / size.height,
+    video: isVideo,
+    onIndex: setIndex,
+    onTap: () => {
+      if (fullOn) {
+        setBars((on) => !on);
+        return;
+      }
+      if (isVideo) {
+        togglePlay();
+        return;
+      }
+      setDetails(false);
+      setBars((on) => !on);
+    },
+    onSkip: skip,
+    onToggle: () => togglePlay(),
+    onDismiss: () => {
+      if (fullOn) {
+        leaveFull();
+        motion.restore();
+      } else if (details) {
+        setDetails(false);
+        motion.restore();
+      } else {
+        void close();
+      }
+    },
+    onSwipeUp: () => {
+      if (fullOn) return;
+      setBars(true);
+      setDetails(true);
+    },
+    onZoomSettled: (scale) => setSharp((on) => scale > SHARP_AT || (on && scale > 1.01)),
+  });
+
+  const away = problem?.kind === "unreachable";
+  const smooth = useSmooth();
+  const method = methodOf(smooth.settings);
+  const lsfg = smooth.settings.engine === "lsfg";
+  const shaders = useLsfg().path;
+  const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
+  // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
+  const onPhone = smooth.on && !smooth.pc;
+  const matchingSpeed = onPhone && smooth.settings.matchSpeed;
+  const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const resume = useRef<Resume | null>(null);
+  const copy = sync?.copyUri(data) ?? null;
+  // A saved copy that wouldn't play, so the PC's file is used instead.
+  const [badCopy, setBadCopy] = useState<string | null>(null);
+  const videoCopy = copy === badCopy ? null : copy;
+  const original = useMemo(
+    () => (session && data.kind === "video" ? videoClipOf(session, data, videoCopy, away) : null),
+    // `connection` is here to retry a video that failed while the PC was away.
+    [session, data, connection, away, videoCopy],
+  );
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const pc = usePcSmooth({
+    session,
+    file: data,
+    original,
+    active: canSmooth && smooth.on && smooth.pc && isVideo && !away,
+    paused: scrubbing,
+    mounted: clip?.id === data.id,
+    speed: smoothSpeed,
+    player: playerRef,
+    resume,
+  });
+  const videoSource = pc ? pc.clip : original;
+  // Not the last file's player: it is released as soon as its page lets it go.
+  const player = clip && videoSource && clip.id === data.id ? clip.player : null;
+  // The PC's listing may have no size for a video; the player knows it once it has loaded.
+  const track = player?.videoTrack?.size;
+  const shape = known ?? (track ? track.width / track.height : undefined);
+  // Kept from the last video that had one, so the screen doesn't turn back and forth while the next one loads.
+  const wide = useRef(false);
+  if (shape !== undefined) wide.current = shape > 1;
+  useFullscreen(fullOn, wide.current);
+  // Going in or out of full screen can turn the screen, so a zoom from before would be aimed at the wrong place.
+  const wasFull = useRef(fullOn);
+  useEffect(() => {
+    if (wasFull.current === fullOn) return;
+    wasFull.current = fullOn;
+    motion.unzoom();
+  }, [fullOn]);
+
+  // Before the first render of the page, so it finds its photo on the way instead of asking for it a second time.
+  useState(() => {
+    if (session) prepare(session, data, copy, away);
+  });
+  const opening = phase === "opening";
+  // The files either side are got ready while this one is looked at: two each way for photos, one for videos, which
+  // each need a player. Not during the flight in, which should have the phone to itself.
+  useEffect(() => {
+    if (!session || scrubbing || opening) return;
+    // Furthest first, so the nearest are the last to be pushed out.
+    for (const step of [2, -2, -1, 1]) {
+      const entry = view.files[index + step];
+      const next = entry && view.source.get(entry.id);
+      if (!next || (next.kind === "video" && Math.abs(step) > 1)) continue;
+      prepare(session, next, sync?.copyUri(next) ?? null, away);
+    }
+  }, [index, scrubbing, opening, away, session]);
+  // So a photo the strip stopped on is there already when the finger lifts.
+  useEffect(() => {
+    if (!session || !scrubbing || isVideo) return;
+    const rest = setTimeout(() => prepare(session, data, copy, away), REST_MS);
+    return () => clearTimeout(rest);
+  }, [index, scrubbing, away, session]);
+
+  function leaveFull() {
+    setFull(false);
+    setBars(true);
+  }
+
+  useEffect(() => {
+    if (full && !isVideo) leaveFull();
+  }, [full, isVideo]);
+  useEffect(() => {
+    if (!fullOn || !bars) return;
+    const timer = setTimeout(() => {
+      if (player?.playing) setBars(false);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [fullOn, bars, touched, player]);
+
+  playerRef.current = player;
+  const videoSourceRef = useRef<VideoClip | null>(null);
+  videoSourceRef.current = videoSource;
+
+  useEffect(() => {
+    if (speed === smoothSpeed) return;
+    const timer = setTimeout(() => {
+      if (matchingSpeed && playerRef.current && videoSourceRef.current) {
+        resume.current = { uri: videoSourceRef.current.uri, at: playerRef.current.currentTime, playing: playerRef.current.playing };
+      }
+      setSmoothSpeed(speed);
+      if (matchingSpeed) videoPlayers.drain();
+      setSmoothSpeedState(speed);
+    }, SPEED_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [speed, smoothSpeed, matchingSpeed]);
+
+  useEffect(
+    () => () => {
+      if (setSmoothSpeed(DEFAULT_SPEED)) videoPlayers.drain();
+    },
+    [],
+  );
+
+  function openMenu() {
+    rememberAnchor(null, more);
+    setMenuView("main");
+    setMenu(true);
+  }
+
+  function changeSmooth(next: Parameters<typeof setSmooth>[0]) {
+    // Whatever plays next picks up from here. Where the PC changes the address itself, it says so again.
+    if (player && original) resume.current = { uri: original.uri, at: (pc?.timeline?.offset ?? 0) + player.currentTime, playing: player.playing };
+    setSmoothSpeed(speed);
+    setSmoothSpeedState(speed);
+    setSmooth(next);
+    videoPlayers.drain();
+  }
+
+  function togglePlay() {
+    if (player?.playing) player.pause();
+    else player?.play();
+  }
+
+  function skip(direction: -1 | 1) {
+    if (!player) return;
+    const line = pc?.timeline;
+    if (line) line.seek((line.seeking ?? line.offset + player.currentTime) + direction * SKIP_SECONDS);
+    else player.seekBy(direction * SKIP_SECONDS);
+    setFlash((previous) => {
+      const again = previous && previous.direction === direction && Date.now() - previous.id < 800;
+      return { id: Date.now(), direction, seconds: (again ? previous.seconds : 0) + SKIP_SECONDS };
+    });
+  }
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 600);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  useEffect(() => {
+    barsOn.value = withTiming(bars ? 1 : 0, BARS);
+  }, [bars, barsOn]);
+  useEffect(() => {
+    lift.value = withTiming(details ? -Math.round(Math.max(0, sheetHeight - FILMSTRIP_HEIGHT) / 2) : 0, BASE);
+  }, [details, sheetHeight, lift]);
+  useEffect(() => {
+    setSharp(false);
+    setFlash(null);
+  }, [index]);
+  // Worklets take these out of `motion`: the whole object holds the gesture, which can't go to the UI thread.
+  const { dragX, dragY, pulled } = motion;
+
+  /** The viewer hides at most one tile, so taking the next one gives the last one back. */
+  function claimAway(key: string | null) {
+    releaseAway.current?.();
+    releaseAway.current = key === null ? null : holdAway(key);
+  }
+
+  // Whatever is still on its way when the viewer goes must not touch the grid again.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      enterFlight.current?.cancel();
+      closeFlight.current?.cancel();
+      if (fading.current) clearTimeout(fading.current);
+      claimAway(null);
+    };
+  }, []);
+
+  // The copy that flew in goes only once the page under it is showing, so no frame has neither.
+  useLayoutEffect(() => {
+    if (phase !== "open") return;
+    enterFlight.current?.end(false);
+    enterFlight.current = null;
+  }, [phase]);
+
+  // The tile of the file on screen stays empty, as if the picture had come out of it.
+  useEffect(() => {
+    if (phase !== "open" || scrubbing) return;
+    let current = true;
+    const take = (found: HeroSpot | null) => {
+      if (current && mounted.current && !leaving.current) claimAway(found?.key ?? null);
+    };
+    const found = hero?.findSync(file.id);
+    if (found !== undefined) take(found);
+    else void hero?.find(file.id, false).then(take);
+    return () => {
+      current = false;
+    };
+  }, [file.id, phase, scrubbing]);
+
+  // Light over the black while the viewer is up; the screens underneath take it back as it starts to leave.
+  useEffect(() => {
+    setStatusBarStyle(phase === "closing" ? "auto" : "light");
+  }, [phase]);
+  useEffect(() => () => setStatusBarStyle("auto"), []);
+
+  /** What flies: the photo itself if it is decoded already, over the thumbnail the tile is showing. */
+  function flyer(session: Session) {
+    const thumb = thumbOf(data, session, sync, away);
+    const picture = isVideo ? null : readyPicture(session, data);
+    // A file of unknown size flies as a square; waiting to learn its shape would hold up the opening.
+    return { source: picture ?? thumb, placeholder: thumb, shape: known ?? (picture ? picture.width / picture.height : 1) };
+  }
+
+  /** The picture grows out of its tile while the black fades in behind it; the bars follow a moment later. */
+  function enter(box: Rect) {
+    const start = (found: HeroSpot | null) => {
+      if (!mounted.current || leaving.current) return;
+      shown.value = withTiming(1, BASE);
+      arrived.value = withDelay(60, withTiming(1, BARS));
+      requestAnimationFrame(() => requestAnimationFrame(() => mounted.current && setStripped(true)));
+      if (!found || !session) {
+        opened.current = true;
+        setPhase("open");
+        return;
+      }
+      claimAway(found.key);
+      const { source, placeholder, shape } = flyer(session);
+      const flight = fly({ source, placeholder, from: found.rect, to: containRect(box, shape), spring: "open" });
+      enterFlight.current = flight;
+      void flight.landed.then(() => {
+        if (!mounted.current || leaving.current) return;
+        opened.current = true;
+        setPhase("open");
+      });
+    };
+    const found = hero?.findSync(file.id);
+    if (found !== undefined) start(found);
+    else if (hero) void hero.find(file.id, false).then(start);
+    else start(null);
+  }
+
+  function fadeOut(timing: typeof BASE | typeof FAST) {
+    claimAway(null);
+    setPhase("closing");
+    shown.value = withTiming(0, timing);
+    fading.current = setTimeout(onClose, timing.duration);
+  }
+
+  /** The picture flies back into its tile from wherever the finger left it. */
+  async function close() {
+    if (leaving.current || !mounted.current) return;
+    leaving.current = true;
+    setMenu(false);
+    setDetails(false);
+    player?.pause();
+    arrived.value = withTiming(0, FAST);
+    // Closed while still opening: there is no picture at rest to fly back, so it just fades.
+    if (!opened.current) {
+      enterFlight.current?.cancel();
+      enterFlight.current = null;
+      fadeOut(FAST);
+      return;
+    }
+    const box = stageBox.current;
+    // A tile in full view is flown to in this same tick. Only one that has to be scrolled to is waited for.
+    const found = box ? (hero?.findSync(file.id, true) ?? (await hero?.find(file.id, true)) ?? null) : null;
+    if (!mounted.current) return;
+    if (!box || !found || !session) {
+      fadeOut(BASE);
+      return;
+    }
+    const { source, placeholder, shape } = flyer(session);
+    const picture = containRect(box, shape);
+    const scale = motion.scale.value * (1 - motion.pulled.value * DISMISS_SHRINK);
+    const from = {
+      left: picture.left + (picture.width * (1 - scale)) / 2 + motion.x.value + motion.dragX.value,
+      top: picture.top + (picture.height * (1 - scale)) / 2 + motion.y.value + motion.dragY.value,
+      width: picture.width * scale,
+      height: picture.height * scale,
+    };
+    // What is dimmed now is where the fade starts from.
+    shown.value = shown.value * (1 - motion.pulled.value * 0.9);
+    motion.pulled.value = 0;
+    claimAway(found.key);
+    const flight = fly({ source, placeholder, from, to: found.rect, spring: "close" });
+    closeFlight.current = flight;
+    // The grid takes touches from here on. If one moves it, the tile gets its picture back there and then.
+    const stop = whileLanding(() => {
+      flight.cancel();
+      claimAway(null);
+    });
+    setPhase("closing");
+    shown.value = withTiming(0, BASE);
+    await flight.landed;
+    stop();
+    if (!mounted.current) return;
+    closeFlight.current = null;
+    // The tile shows again in the frame the copy goes, so neither a double nor a gap is ever seen.
+    claimAway(null);
+    flight.end(false);
+    onClose();
+  }
+
+  useBackLayer(phase !== "closing", () => (fullOn ? leaveFull() : void close()));
+
+  const backdrop = useAnimatedStyle(() => ({ opacity: shown.value * (1 - pulled.value * 0.9) }));
+  const fromTop = useAnimatedStyle(() => {
+    const on = arrived.value * barsOn.value;
+    return { opacity: on * (1 - Math.min(1, pulled.value * 8)), transform: [{ translateY: -8 * (1 - on) }] };
+  });
+  const fromBottom = useAnimatedStyle(() => {
+    const on = arrived.value * barsOn.value;
+    return { opacity: on * (1 - Math.min(1, pulled.value * 8)), transform: [{ translateY: 8 * (1 - on) }] };
+  });
+  // A file dragged away, or lifted over its details, takes the stage along, so the stage can always clip.
+  const staged = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.value }, { translateY: dragY.value + lift.value }, { scale: 1 - pulled.value * DISMISS_SHRINK }],
+  }));
+
+  // The same function for as long as the viewer lives, or the strip draws itself again with every change here.
+  const picking = useRef((_next: number) => {});
+  picking.current = (next) => {
+    motion.show(next);
+    setIndex(next);
+  };
+  const pick = useCallback((next: number) => picking.current(next), []);
+
+  if (!session) return null;
+  const title = viewerTitle(file);
+  // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
+  const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
+  const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
+  let note: string | null = null;
+  if (away) {
+    if (copy) note = "Can't reach your PC. Showing the saved offline copy.";
+    else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
+    else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
+  }
+  // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
+  const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
+
+  const download = {
+    label: "Download",
+    off: actions.busy,
+    blocked: actions.blocked.transfer,
+    icon: <SaveIcon color={ON_STAGE} />,
+    onPress: () => void actions.save([data]),
+  };
+  const star = {
+    label: "Favorite",
+    pressed: favorite,
+    blocked: actions.blocked.favorite,
+    icon: (
+      <Pop on={favorite}>
+        <StarIcon color={ON_STAGE} filled={favorite} />
+      </Pop>
+    ),
+    onPress: () => void actions.favorite(file.account, [file.postKey], !favorite),
+  };
+  const info = {
+    label: "Details",
+    pressed: details,
+    icon: <InfoIcon color={ON_STAGE} />,
+    onPress: () => setDetails((on) => !on),
+  };
+  const trash = onDeleted
+    ? {
+        label: "Delete",
+        off: actions.busy,
+        blocked: actions.blocked.remove,
+        icon: <TrashIcon color={ON_STAGE} />,
+        onPress: () => actions.remove(file.account, [data], (ids) => onDeleted(index, ids)),
+      }
+    : null;
+  const groups = [[download], [star, info], trash ? [trash] : []];
+
+  return (
+    <View accessibilityViewIsModal style={StyleSheet.absoluteFill} pointerEvents={phase === "closing" ? "none" : "auto"}>
+      {/* What the viewer's glass shows, so it never looks through to the grid underneath. */}
+      <Backdrop active={glass && !solid} style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: STAGE }, backdrop]} />
+      </Backdrop>
+      <View style={styles.fill}>
+        {/* Full screen keeps the header's place in the tree, so the stage under it is not mounted again. */}
+        <Animated.View style={[styles.header, { paddingTop: insets.top }, fullOn && styles.gone, fromTop]} pointerEvents={bars ? "auto" : "none"}>
+          <Round label="Close" onPress={() => void close()}>
+            <BackIcon color={ON_STAGE} />
+          </Round>
+          <View style={styles.titles} accessibilityLiveRegion="polite">
+            <Text numberOfLines={1} style={[type.body, styles.day]}>
+              {title.day}
+            </Text>
+            <Text numberOfLines={1} style={[type.small, styles.sub]}>
+              {title.sub}
+            </Text>
+          </View>
+          <MenuAnchor
+            body={more}
+            label={
+              <View style={styles.tool}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </View>
+            }
+          >
+            <HoldMenu onOpen={openMenu}>
+              <Round label="More options" onPress={openMenu}>
+                <MoreIcon color={ON_STAGE} strokeWidth={3} />
+              </Round>
+            </HoldMenu>
+          </MenuAnchor>
+        </Animated.View>
+
+        <Animated.View
+          collapsable={false}
+          style={[styles.fill, styles.clip, staged]}
+          onLayout={(event) => {
+            // The viewer covers the window from its corner, so this is already where the stage is in the window.
+            const { x, y, width, height } = event.nativeEvent.layout;
+            stageBox.current = { left: x, top: y, width, height };
+            setSize((current) => (current.width === width && current.height === height ? current : { width, height }));
+            if (entrance && !entered.current) {
+              entered.current = true;
+              enter(stageBox.current);
+            }
+          }}
+        >
+          <GestureDetector gesture={motion.gesture}>
+            <Animated.View style={StyleSheet.absoluteFill} collapsable={false}>
+              <View style={[StyleSheet.absoluteFill, phase !== "open" && styles.hidden]}>
+                {pages.map((page) => {
+                  const entry = view.files[page]!;
+                  const source = view.source.get(entry.id)!;
+                  return (
+                    <Page key={entry.id} page={page} motion={motion} width={size.width}>
+                      <PageContent
+                        session={session}
+                        file={entry}
+                        data={source}
+                        thumb={thumbOf(source, session, sync, away)}
+                        connection={connection}
+                        away={away}
+                        copy={sync?.copyUri(source) ?? null}
+                        preview={scrubbing}
+                        sharp={sharp && page === index}
+                        onLoaded={(aspect) => {
+                          if (aspect) setMeasured((current) => (current[entry.id] ? current : { ...current, [entry.id]: aspect }));
+                          setLoaded((current) => (current.has(entry.id) ? current : new Set(current).add(entry.id)));
+                        }}
+                        // The PC may be gone before anything else has noticed.
+                        onFailed={() => void refresh()}
+                      />
+                      {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
+                      {page === index && videoSource && (!scrubbing || index === scrubbedFrom.current) ? (
+                        <ViewerVideo
+                          key={smoothKey}
+                          source={videoSource}
+                          resume={resume}
+                          onBroken={pc && videoSource.uri !== original?.uri ? pc.fail : videoCopy ? () => setBadCopy(videoCopy) : undefined}
+                          autoplay={prefs.videoAutoplay}
+                          muted={prefs.videoMuted}
+                          loop={loop && !pc?.timeline}
+                          // A stream would be asked of the PC again from where it began, so looping goes back to the start.
+                          onEnd={loop && pc?.timeline ? () => pc.timeline?.seek(0, true) : undefined}
+                          speed={speed}
+                          onPlayer={(made) => setClip(made && { id: entry.id, player: made })}
+                        />
+                      ) : null}
+                    </Page>
+                  );
+                })}
+              </View>
+            </Animated.View>
+          </GestureDetector>
+          <SkipFlash flash={flash} />
+          {message ? (
+            <View style={styles.message} pointerEvents="none">
+              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText]}>
+                {message}
+              </Text>
+            </View>
+          ) : null}
+        </Animated.View>
+
+        {(videoSource || pc) && !details ? (
+          <Animated.View
+            style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
+            pointerEvents={bars ? "auto" : "none"}
+            onTouchStart={fullOn ? () => setTouched((count) => count + 1) : undefined}
+          >
+            {player ? (
+              <VideoControls
+                key={data.id}
+                player={player}
+                duration={data.duration}
+                timeline={pc?.timeline ?? null}
+                muted={prefs.videoMuted}
+                speed={speed}
+                onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
+                onSpeed={setSpeed}
+                onSkip={skip}
+                full={fullOn}
+                onFullscreen={() => {
+                  if (fullOn) return leaveFull();
+                  setDetails(false);
+                  setBars(true);
+                  setFull(true);
+                }}
+              />
+            ) : null}
+          </Animated.View>
+        ) : null}
+
+        <Animated.View style={[styles.filmstrip, fullOn && styles.aside, fromBottom]} pointerEvents={bars ? "auto" : "none"}>
+          {stripped ? (
+            <Filmstrip view={view} index={index} onScrub={setScrubbing} onPick={pick} />
+          ) : null}
+        </Animated.View>
+        <Animated.View
+          accessibilityRole="toolbar"
+          style={[styles.toolbar, { paddingBottom: Math.max(16, insets.bottom) }, fullOn && styles.aside, fromBottom]}
+          pointerEvents={bars ? "auto" : "none"}
+          onLayout={(event) => setToolbarHeight(event.nativeEvent.layout.height)}
+        >
+          {groups.map((group, at) => (
+            <Group key={at}>
+              {group.map((tool) => (
+                <Tool key={tool.label} {...tool} onBlocked={(why) => actions.say(why, true)} />
+              ))}
+            </Group>
+          ))}
+        </Animated.View>
+      </View>
+
+      {detailsUsed.current ? (
+        <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
+          <Sheet inline onStage scrim={false} open={details}onClose={() => setDetails(false)} onHeight={setSheetHeight}>
+            <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
+          </Sheet>
+        </View>
+      ) : null}
+
+      {menuUsed.current ? (
+        <Menu onStage open={menu} onClose={() => setMenu(false)}>
+          {menuView === "method" ? (
+            <>
+              <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
+              <SheetHeading>{smooth.pc ? "Algorithm" : "Method"}</SheetHeading>
+              {smooth.pc
+                ? ALGORITHM_CHOICES.map((entry) => (
+                    <SheetRow
+                      key={entry.id}
+                      label={entry.label}
+                      hint={entry.hint}
+                      checked={smooth.pcMethod === entry.id}
+                      onPress={() => {
+                        setMenu(false);
+                        changeSmooth({ on: true, pcMethod: entry.id });
+                      }}
+                    />
+                  ))
+                : ALGORITHMS.map((entry) => (
+                    <SheetRow
+                      key={entry.value}
+                      label={entry.label}
+                      hint={entry.hint}
+                      checked={!lsfg && method === entry.value}
+                      onPress={() => {
+                        setMenu(false);
+                        changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) });
+                      }}
+                    />
+                  ))}
+              {smooth.pc ? null : (
+                <SheetRow
+                  label={LSFG_LABEL}
+                  hint={lsfg && !shaders ? "Getting it ready on your PC…" : "Your copy of Lossless Scaling, prepared by your PC."}
+                  checked={lsfg}
+                  onPress={() => {
+                    setMenu(false);
+                    changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg" } });
+                    if (session) void syncLsfg(session).then(() => videoPlayers.drain());
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <SheetRow
+                label="Share"
+                icon={SendIcon}
+                disabled={actions.busy || Boolean(actions.blocked.transfer)}
+                hint={actions.blocked.transfer}
+                onPress={() => {
+                  setMenu(false);
+                  void actions.share(data);
+                }}
+              />
+              {isVideo ? <SheetHeading>Video</SheetHeading> : null}
+              {isVideo ? (
+                <SheetRow
+                  label="Loop"
+                  icon={LoopIcon}
+                  checked={loop}
+                  onPress={() => {
+                    setMenu(false);
+                    setLoop((on) => !on);
+                  }}
+                />
+              ) : null}
+              {isVideo && canSmooth ? (
+                <SheetRow
+                  label="Smooth motion"
+                  icon={SmoothIcon}
+                  checked={smooth.on}
+                  onPress={() => {
+                    setMenu(false);
+                    changeSmooth({ on: !smooth.on });
+                  }}
+                />
+              ) : null}
+              {isVideo && canSmooth ? (
+                <SheetRow
+                  label={smooth.pc ? "Algorithm" : "Method"}
+                  hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}
+                  icon={SmoothIcon}
+                  onPress={() => setMenuView("method")}
+                />
+              ) : null}
+              {isVideo ? (
+                <SheetRow
+                  label="Autoplay"
+                  icon={AutoplayIcon}
+                  checked={prefs.videoAutoplay}
+                  onPress={() => {
+                    setMenu(false);
+                    setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay });
+                  }}
+                />
+              ) : null}
+            </>
+          )}
+        </Menu>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Holds a player only as long as a video's page is on screen. It comes from the pool, so a video the finger has just
+ * gone down on is already loading. Until its first frame the surface is clear and the thumbnail under it shows.
+ */
+function ViewerVideo({
+  source,
+  autoplay,
+  muted,
+  loop,
+  speed,
+  onPlayer,
+  onBroken,
+  onEnd,
+  resume,
+}: {
+  source: VideoClip;
+  resume: { current: Resume | null };
+  autoplay: boolean;
+  muted: boolean;
+  loop: boolean;
+  speed: number;
+  onPlayer: (player: VideoPlayer | null) => void;
+  /** Given when there is something else to try if this source won't play. */
+  onBroken?: () => void;
+  onEnd?: () => void;
+}) {
+  const [player, setPlayer] = useState<VideoPlayer | null>(null);
+  const loaded = useRef(source.uri);
+  /** Where the source being loaded is to go on from. */
+  const from = useRef<Resume | null>(null);
+  const broken = useRef(onBroken);
+  broken.current = onBroken;
+  const ended = useRef(onEnd);
+  ended.current = onEnd;
+  useLayoutEffect(() => {
+    const taken = videoPlayers.take(source);
+    setSmoothActive(taken, true);
+    // Loaded ahead of time and failed then: worth one more go now that someone wants it.
+    if (taken.status === "error") void taken.replaceAsync(source).catch(() => {});
+    taken.timeUpdateEventInterval = 0.25;
+    taken.muted = muted;
+    taken.loop = loop;
+    taken.playbackRate = speed;
+    from.current = resume.current?.uri === source.uri ? resume.current : null;
+    resume.current = null;
+    if (autoplay || from.current?.playing) taken.play();
+    const watching = taken.addListener("statusChange", ({ status }) => {
+      if (status === "error") broken.current?.();
+      if (status === "readyToPlay" && from.current) {
+        // Even a move to 0 asks a stream's PC for it again.
+        if (from.current.at > 0) taken.currentTime = from.current.at;
+        from.current = null;
+      }
+    });
+    const ending = taken.addListener("playToEnd", () => ended.current?.());
+    setPlayer(taken);
+    onPlayer(taken);
+    return () => {
+      watching.remove();
+      ending.remove();
+      onPlayer(null);
+      setSmoothActive(taken, false);
+      videoPlayers.give(taken);
+    };
+  }, []);
+  // Another address for the same video: the PC's stream from another point, or its saved copy. It goes into the same
+  // player, which keeps its last frame up until the new one has a picture.
+  useEffect(() => {
+    if (!player || loaded.current === source.uri) return;
+    loaded.current = source.uri;
+    const next = resume.current?.uri === source.uri ? resume.current : null;
+    resume.current = null;
+    from.current = null;
+    let current = true;
+    void player
+      .replaceAsync(source)
+      .then(() => {
+        if (current && next && next.at > 0) player.currentTime = next.at;
+      })
+      .catch(() => {
+        if (current) broken.current?.();
+      });
+    if (next?.playing) player.play();
+    return () => {
+      current = false;
+    };
+  }, [player, source.uri]);
+  useEffect(() => {
+    if (!player) return;
+    player.muted = muted;
+    player.loop = loop;
+    player.playbackRate = speed;
+  }, [player, muted, loop, speed]);
+  return player ? <VideoSurface player={player} /> : null;
+}
+
+/** A button in the header: plain in Classic, on a circle of glass in Liquid Glass. */
+function Round({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+  const { glass } = useLook();
+  const button = (
+    <GlassItem accessibilityRole="button" accessibilityLabel={label} to={0.9} dim={0.6} onPress={onPress} style={styles.tool}>
+      {children}
+    </GlassItem>
+  );
+  return glass ? (
+    <Glass clear control radius={TOUCH / 2}>
+      {button}
+    </Glass>
+  ) : (
+    button
+  );
+}
+
+/** Classic spreads the tools evenly; Liquid Glass puts those that belong together in one capsule. */
+function Group({ children }: { children: ReactNode[] }) {
+  const { glass } = useLook();
+  if (!glass) return <>{children}</>;
+  if (children.length === 0) return <View style={styles.tool} />;
+  return (
+    <Glass clear control radius={TOUCH / 2 + 4} style={styles.capsule}>
+      {children}
+    </Glass>
+  );
+}
+
+function Tool({
+  label,
+  icon,
+  off,
+  pressed,
+  blocked,
+  onPress,
+  onBlocked,
+}: {
+  label: string;
+  icon: ReactNode;
+  off?: boolean;
+  pressed?: boolean;
+  /** Why it can't be done. The button looks off, and pressing it says why. */
+  blocked?: string | null;
+  onPress: () => void;
+  onBlocked: (why: string) => void;
+}) {
+  return (
+    <GlassItem
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off || Boolean(blocked), selected: pressed }}
+      disabled={off}
+      to={0.9}
+      onPress={() => (blocked ? onBlocked(blocked) : onPress())}
+      style={styles.tool}
+    >
+      <View style={(off || blocked) && styles.off}>{icon}</View>
+    </GlassItem>
+  );
+}
+
+function Page({ page, motion, width, children }: { page: number; motion: ViewerMotion; width: number; children: ReactNode }) {
+  const { pager, active, x, y, scale, pulled } = motion;
+  const style = useAnimatedStyle(() => {
+    const offset = (page - pager.value) * (width + PAGE_GAP);
+    if (active.value !== page) {
+      // The neighbours get out of the way while a file is dragged off.
+      return { opacity: pulled.value > 0.01 ? 0 : 1, transform: [{ translateX: offset }, { translateY: 0 }, { scale: 1 }] };
+    }
+    return { opacity: 1, transform: [{ translateX: offset + x.value }, { translateY: y.value }, { scale: scale.value }] };
+  });
+  return <Animated.View style={[StyleSheet.absoluteFill, style]}>{children}</Animated.View>;
+}
+
+const PageContent = memo(
+  function PageContent({
+    session,
+    file,
+    data,
+    thumb,
+    connection,
+    away,
+    copy,
+    preview,
+    sharp,
+    onLoaded,
+    onFailed,
+  }: {
+    session: Session;
+    file: ViewerFile;
+    data: OfflineIndexFile;
+    thumb: ImageSource;
+    connection: number;
+    away: boolean;
+    /** The offline copy on this phone, when there is one. */
+    copy: string | null;
+    /** The filmstrip is passing by: the thumbnail is enough. */
+    preview: boolean;
+    /** Zoomed in, so every pixel is needed. */
+    sharp: boolean;
+    /** The picture is on screen in full; the aspect is its width over height. */
+    onLoaded: (aspect: number | null) => void;
+    onFailed: () => void;
+  }) {
+    const [failed, setFailed] = useState(-1);
+    const original = originalSource(session, data);
+    const prepared = usePreparedPicture(original.uri, preview);
+    const still = data.kind === "video" || preview;
+    // A photo already decoded when it is first wanted shows at once; one that arrives later fades in.
+    const fade = useRef<number | null>(null);
+    if (!still) fade.current ??= prepared !== null && prepared !== "coming" ? 0 : SHARPEN_MS;
+    // Only the copy: the PC is away, or its file wouldn't load.
+    const local = copy !== null && (away || failed === connection);
+    // Null while the decoded photo is on its way: asking for it here too would fetch it twice.
+    const full = prepared === "coming" ? null : (prepared ?? original);
+    const arrived = (event: ImageLoadEventData) =>
+      onLoaded(event.source.width && event.source.height ? event.source.width / event.source.height : null);
+    return (
+      <>
+        {/* Always underneath and never given another source: a view that swaps its picture shows black for a frame. */}
+        <Image
+          accessibilityLabel={data.kind === "video" ? undefined : file.item.name}
+          source={thumb}
+          cachePolicy="memory-disk"
+          contentFit="contain"
+          transition={0}
+          style={StyleSheet.absoluteFill}
+        />
+        {/* The copy on the phone comes first, and the PC's own file comes in over it. */}
+        {!still && copy ? (
+          <Image source={{ uri: copy }} contentFit="contain" cachePolicy="memory-disk" transition={fade.current} onLoad={arrived} style={StyleSheet.absoluteFill} />
+        ) : null}
+        {!still && !local && full ? (
+          <Image
+            key={connection}
+            source={full}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={fade.current}
+            onLoad={arrived}
+            onError={() => {
+              setFailed(connection);
+              if (!away) onFailed();
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {/* Decoding at full size is slow, so it waits until a zoom asks for the detail. */}
+        {!still && sharp ? (
+          <Image
+            source={local ? { uri: copy } : original}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            allowDownscaling={false}
+            transition={0}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+      </>
+    );
+  },
+  (a, b) =>
+    a.session === b.session &&
+    a.data === b.data &&
+    a.thumb.uri === b.thumb.uri &&
+    a.connection === b.connection &&
+    a.away === b.away &&
+    a.copy === b.copy &&
+    a.preview === b.preview &&
+    a.sharp === b.sharp,
+);
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  clip: { overflow: "hidden" },
+  hidden: { opacity: 0 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4, minHeight: 56 },
+  titles: { flex: 1, alignItems: "center" },
+  day: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
+  sub: { color: ON_STAGE, opacity: 0.7, fontVariant: ["tabular-nums"] },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 4 },
+  capsule: { flexDirection: "row", gap: 8, padding: 4 },
+  tool: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
+  off: { opacity: 0.35 },
+  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 10, padding: 8 },
+  messageText: { color: ON_STAGE, textAlign: "center" },
+  details: { position: "absolute", left: 0, right: 0 },
+  // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
+  videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
+  overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+  gone: { display: "none" },
+  // Out of sight at its own size, so the filmstrip keeps its place.
+  aside: { position: "absolute", left: 0, right: 0, bottom: -1000 },
+  filmstrip: { height: FILMSTRIP_HEIGHT },
+});

@@ -1,0 +1,21 @@
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const src = (path: string) => here(`./src/${path}`);
+
+export default defineConfig({
+  // The repo root: the suite also covers packages/shared and the Electron shell.
+  root: here("../.."),
+  resolve: {
+    alias: {
+      // `server-only` throws outside the Next.js server bundle, so tests swap in an empty module.
+      "server-only": src("test/server-only.ts"),
+      "@": src(""),
+    },
+  },
+  test: {
+    environment: "node",
+    include: ["apps/desktop/src/**/*.test.ts", "packages/shared/src/**/*.test.ts", "electron/**/*.test.ts"],
+  },
+});

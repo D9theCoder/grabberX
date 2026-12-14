@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { accountView, albumCards, filesByAccount, sortCards } from "./library";
+import type { Listing } from "./listing";
+import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
+
+const snowflake = (ms: number) => ((BigInt(ms) - 1288834974657n) << 22n).toString();
+
+function file(account: string, day: number): OfflineIndexFile {
+  const filename = `${snowflake(Date.UTC(2025, 5, day, 12))}_1.jpg`;
+  return { id: `${account}/Image/${filename}`, account, folder: "Image", filename, kind: "image", size: 1000, mtime: 0, v: "1" };
+}
+
+const account = (folder: string, count: number): OfflineIndexAccount => ({
+  site: "x",
+  folder,
+  layout: "byType",
+  imageCount: count,
+  videoCount: 0,
+  totalBytes: count * 1000,
+});
+
+function listing(): Listing {
+  const files = [file("a", 1), file("b", 2), file("a", 3), file("b", 4), file("a", 5)];
+  return { version: "1", fetchedAt: 0, accounts: [account("a", 3), account("b", 2), account("empty", 0)], files };
+}
+
+describe("filesByAccount", () => {
+  it("groups once per file list and keeps each account's files in the list's order", () => {
+    const list = listing();
+    const grouped = filesByAccount(list);
+    expect(grouped.get("a")?.map((f) => f.id)).toEqual([list.files[0]!.id, list.files[2]!.id, list.files[4]!.id]);
+    expect(grouped.get("b")?.length).toBe(2);
+    expect(filesByAccount(list)).toBe(grouped);
+    // A favorite makes a new listing around the same files.
+    expect(filesByAccount(withFavorites(list, "a", ["x"], true))).toBe(grouped);
+    expect(filesByAccount({ ...list, files: [...list.files] })).not.toBe(grouped);
+  });
+});
+
+describe("accountView", () => {
+  it("holds only the account's own files, and none for one without files", () => {
+    const list = listing();
+    const view = accountView(list, "a");
+    expect(view.files.length).toBe(3);
+    expect([...view.source.values()].every((f) => f.account === "a")).toBe(true);
+    expect(accountView(list, "empty").files.length).toBe(0);
+    expect(accountView(list, "nobody").files.length).toBe(0);
+  });
+
+  it("hands back the same view until that account's own files change", () => {
+    const list = listing();
+    const view = accountView(list, "a");
+    const other = withoutFiles(list, new Set([list.files[1]!.id]));
+    expect(accountView(other, "a")).toBe(view);
+    expect(accountView(withFavorites(other, "a", ["x"], true), "a")).not.toBe(view);
+  });
+
+  it("sees a file taken away, as the cached groups must not keep it", () => {
+    const list = listing();
+    expect(accountView(list, "a").files.length).toBe(3);
+    const gone = withoutFiles(list, new Set([list.files[0]!.id]));
+    expect(accountView(gone, "a").files.length).toBe(2);
+  });
+});
+
+describe("albumCards", () => {
+  it("covers each account with its newest post, and none for an empty one", () => {
+    const list = listing();
+    const cards = albumCards(list);
+    expect(cards.map((card) => [card.folder, card.files])).toEqual([
+      ["a", 3],
+      ["b", 2],
+      ["empty", 0],
+    ]);
+    expect(cards[0]!.cover?.id).toBe(list.files[4]!.id);
+    expect(cards[1]!.cover?.id).toBe(list.files[3]!.id);
+    expect(cards[2]!.cover).toBeUndefined();
+  });
+
+  it("keeps the same covers after a favorite and finds new ones when the files change", () => {
+    const list = listing();
+    const first = albumCards(list);
+    const afterFavorite = albumCards(withFavorites(list, "a", ["x"], true));
+    expect(afterFavorite.map((card) => card.cover)).toEqual(first.map((card) => card.cover));
+
+    const newer = file("a", 20);
+    const next = albumCards({ ...list, files: [...list.files, newer] });
+    expect(next[0]!.cover?.id).toBe(newer.id);
+    expect(next[0]!.files).toBe(4);
+  });
+
+  it("reads the cover again when the account's site changed under the same files", () => {
+    const list = listing();
+    albumCards(list);
+    const other = { ...list, accounts: list.accounts.map((item) => (item.folder === "a" ? { ...item, site: "bluesky" as const } : item)) };
+    expect(albumCards(other)[0]!.files).toBe(3);
+  });
+
+  it("round-trips compact v2 listing serialization and still reads legacy v1 JSON", () => {
+    const list = listing();
+    list.files[0] = { ...list.files[0]!, width: 1440, height: 1800 };
+    list.files[1] = { ...list.files[1]!, kind: "video", duration: 12.5, v: "custom-v" };
+    const compact = serializeListing(list);
+    const plain = JSON.stringify(list);
+    expect(compact.length).toBeLessThan(plain.length);
+    expect(parseListing(compact)).toEqual(list);
+    expect(parseListing(plain)).toEqual(list);
+  });
+});
+
+describe("sortCards", () => {
+  const cards = [
+    { folder: "b", files: 1, bytes: 5, updatedAt: "2026-02-01T00:00:00.000Z" },
+    { folder: "a", files: 3, bytes: 1 },
+    { folder: "c", files: 2, bytes: 9, updatedAt: "2026-03-01T00:00:00.000Z" },
+  ];
+  const order = (sort: Parameters<typeof sortCards>[1], openedAt: Record<string, number> = {}) =>
+    sortCards(cards, sort, openedAt).map((card) => card.folder);
+
+  it("orders as the PC's Library does", () => {
+    expect(order("name")).toEqual(["a", "b", "c"]);
+    expect(order("size")).toEqual(["c", "b", "a"]);
+    expect(order("files")).toEqual(["a", "c", "b"]);
+    expect(order("updated")).toEqual(["c", "b", "a"]);
+    // Never opened here: the last downloaded comes first.
+    expect(order("opened", { a: 1 })).toEqual(["a", "c", "b"]);
+  });
+});
