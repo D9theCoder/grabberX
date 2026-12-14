@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@\//, replacement: `${here("../src")}/` },
+      { find: /^@grabberx\/shared\//, replacement: `${here("../packages/shared/src")}/` },
       { find: /^zod$/, replacement: here("./node_modules/zod/index.js") },
     ],
   },

@@ -2,7 +2,7 @@
 
 Media-scraping workspace with a small Next.js app, **grabberX**, in the same root. Content is media downloaded
 from X/Twitter and other sites (`src/lib/sites.ts`), per account, with `gallery-dl` (in a terminal or through grabberX).
-Git versions the app (`src/`, `docs/`, `mobile/`, `electron/`, `scripts/`, `e2e/`, `build/`, `.github/`, config
+Git versions the app (`src/`, `docs/`, `mobile/`, `electron/`, `scripts/`, `e2e/`, `build/`, `.github/`, `packages/`, config
 files) and `AGENTS.md`. All media folders are
 git-ignored via `/*/` in `.gitignore` (the app folders are re-included one by one), so never `git add -A`
 blindly and never assume account folders are tracked.
@@ -70,6 +70,12 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
   `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
   virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list.
+- **`packages/shared` (`@grabberx/shared`, an npm workspace)** holds the code the phone app also uses: `src/lib/` and the
+  pure `src/gallery/` files. The files of the same names in `src/lib/` and `src/components/gallery/` are one-line
+  re-exports, kept until imports move to the package: edit the package file. It may use only `zod`: no DOM, React, Next
+  or Node (its `tsconfig.json` and a lint rule reject them). `mobile/` has no link to it and reads its folder, so a new
+  way of importing it has to work in `mobile/tsconfig.json`, `metro.config.js`, `vitest.config.mts` and
+  `e2e/load-app.mjs`.
 - `src/lib/` is pure and shared with the browser (`command.ts` builds argv, `parse-line.ts` reads
   output). `src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
   `.gather/` (git-ignored); the app never opens an `archive.sqlite3` for writing.
@@ -90,7 +96,7 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   root, media folders included, and the first page of `npm run dev` takes 30-40 s to compile. Classes used outside
   `src/` are not generated.
 - Account folders and app folders share the root: `src`, `public`, `docs`, `node_modules`, `build`, `e2e`,
-  `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, and every dot-folder are reserved names
+  `electron`, `mobile`, `release`, `scripts`, `test-results`, `playwright-report`, `apps`, `packages`, and every dot-folder are reserved names
   (`RESERVED` in `src/server/paths.ts`).
 - **Experimental Google Drive sync** (`src/server/drive/`, `src/lib/drive.ts`, ADR-21): off by default (`drive.json`,
   `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in

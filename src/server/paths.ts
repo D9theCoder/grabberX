@@ -13,6 +13,8 @@ export const RESERVED: ReadonlySet<string> = new Set([
   "mobile",
   "release",
   "scripts",
+  "apps",
+  "packages",
   "test-results",
   "playwright-report",
   ".next",

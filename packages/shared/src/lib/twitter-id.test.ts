@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ADVANCED } from "@/lib/spec";
+import { DEFAULT_ADVANCED } from "./spec";
 import {
   archiveTipFromEntries,
   checkpointFromIso,
@@ -9,7 +9,7 @@ import {
   postFilterFlagsFor,
   snowflakeIdFromIso,
   tipForSpec,
-} from "@/lib/twitter-id";
+} from "./twitter-id";
 
 describe("parseTwitterArchiveEntry", () => {
   it("parses standard and retweet gallery-dl archive keys", () => {

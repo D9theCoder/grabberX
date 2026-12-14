@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSharedLink, isPostLinkRun, postFolderOf, readSharedLink } from "@/lib/shared-link";
+import { findSharedLink, isPostLinkRun, postFolderOf, readSharedLink } from "./shared-link";
 
 describe("readSharedLink", () => {
   it("reads an X post and the account behind it, dropping the tracking", () => {

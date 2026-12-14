@@ -9,6 +9,8 @@
 !/scripts/
 !/electron/
 !/mobile/
+!/apps/
+!/packages/
 !/build/
 !/.github/
 
@@ -19,6 +21,7 @@
 /release/
 /electron/node_modules/
 /mobile/node_modules/
+/packages/*/node_modules/
 /mobile/.expo/
 /mobile/dist/
 /mobile/expo-env.d.ts

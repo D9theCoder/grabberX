@@ -31,6 +31,7 @@
   "include": [
     "next-env.d.ts",
     "src",
+    "packages/shared/src",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

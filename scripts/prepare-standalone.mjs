@@ -19,7 +19,7 @@ if (!(await exists(join(standalone, "server.js")))) {
 
 // The tracer can pull these in (instrumentation.ts, or a build that ran the queue in the project folder).
 // .gather holds run history and must never reach an installer; the rest is source the server does not read.
-for (const folder of [".gather", "src", "docs", "e2e", "scripts", "electron", "build", "release", "playwright.config.ts"]) {
+for (const folder of [".gather", "src", "packages", "docs", "e2e", "scripts", "electron", "build", "release", "playwright.config.ts"]) {
   await rm(join(standalone, folder), { recursive: true, force: true });
 }
 

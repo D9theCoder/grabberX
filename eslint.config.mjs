@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
@@ -34,6 +35,23 @@ export default defineConfig([
       "no-restricted-imports": [
         "error",
         { patterns: [{ group: ["@/server/**", "@/components/**", "@/app/**"], message: "src/lib stays below the app, the components and the server." }] },
+      ],
+    },
+  },
+  {
+    // Both apps compile the shared package, so it can use nothing that only one of them has. Its tsconfig.json rejects
+    // browser and Node globals; this rejects the imports.
+    files: ["packages/shared/src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: builtinModules,
+          patterns: [
+            { group: ["node:*", "server-only", "next", "next/*", "react", "react/*", "react-dom", "react-dom/*"], message: "packages/shared runs on the PC, in the browser and on the phone." },
+            { group: ["@/*", "@/**", "../../**"], message: "packages/shared imports nothing from an app." },
+          ],
+        },
       ],
     },
   },

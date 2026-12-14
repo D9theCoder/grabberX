@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dayGroupOf, runSummary, timeLabel } from "@/lib/history-groups";
-import type { Run } from "@/lib/spec";
+import { dayGroupOf, runSummary, timeLabel } from "./history-groups";
+import type { Run } from "./spec";
 
 const NOW = new Date(2026, 11, 8, 15, 0);
 

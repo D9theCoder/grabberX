@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultSpec } from "@/lib/spec";
-import type { Advanced, JobSpec } from "@/lib/spec";
-import { parseJobSpec } from "@/lib/spec-schema";
-import { postFilterFlagsFor } from "@/lib/twitter-id";
+import { createDefaultSpec } from "./spec";
+import type { Advanced, JobSpec } from "./spec";
+import { parseJobSpec } from "./spec-schema";
+import { postFilterFlagsFor } from "./twitter-id";
 
 const spec = (advanced: Partial<Advanced>, extra: Partial<JobSpec> = {}) => {
   const base = createDefaultSpec({ defaultMedia: "all", cookies: { browser: "none" } });

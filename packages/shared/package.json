@@ -1,0 +1,12 @@
+{
+  "name": "@grabberx/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./lib/*": "./src/lib/*.ts",
+    "./gallery/*": "./src/gallery/*.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

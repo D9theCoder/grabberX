@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildCommand, formatCommand, parallelBlock, probeArgv, stepTargetDir, workerArgv, workerCount } from "@/lib/command";
-import { DEFAULT_ADVANCED, type JobSpec, type Settings } from "@/lib/spec";
+import { buildCommand, formatCommand, parallelBlock, probeArgv, stepTargetDir, workerArgv, workerCount } from "./command";
+import { DEFAULT_ADVANCED, type JobSpec, type Settings } from "./spec";
 
 const ROOT = "D:/Photos/p/scrapper";
 

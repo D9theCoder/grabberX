@@ -29,3 +29,5 @@ function check(config) {
 check("tsconfig.json");
 // What `next build` checks. Without `noUncheckedIndexedAccess` some types narrow differently, so it can fail alone.
 check("tsconfig.build.json");
+// The shared package without "dom" or Node types.
+check("packages/shared/tsconfig.json");

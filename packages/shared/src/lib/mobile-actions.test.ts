@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PHONE_ACT_BODY_BYTES, PHONE_DELETE_BATCH, phoneActionSchema, phoneDeleteBatches } from "@/lib/mobile-actions";
+import { PHONE_ACT_BODY_BYTES, PHONE_DELETE_BATCH, phoneActionSchema, phoneDeleteBatches } from "./mobile-actions";
 
 const account = "someaccount";
 const request = (paths: string[]) => ({ action: "files.delete" as const, account, paths });

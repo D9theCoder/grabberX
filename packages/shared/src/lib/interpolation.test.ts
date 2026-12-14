@@ -13,7 +13,7 @@ import {
   withAlgorithm,
   withMethod,
   workingSize,
-} from "@/lib/interpolation";
+} from "./interpolation";
 
 const settings = (patch: object) => interpolationSettingsSchema.parse(patch);
 const parsed = (patch: object, fps = 30) => {

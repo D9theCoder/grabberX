@@ -2,11 +2,14 @@
   "name": "grabberx",
   "version": "1.1.10",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3210",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3210",
-    "lint": "eslint src e2e electron scripts *.ts *.mts",
+    "lint": "eslint src packages/shared/src e2e electron scripts *.ts *.mts",
     "typecheck": "next typegen && node scripts/typecheck.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -22,6 +25,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@grabberx/shared": "*",
     "@ui-sdk/core": "^0.1.0-beta.13",
     "@ui-sdk/react": "^0.1.0-beta.13",
     "next": "16.5.1",
