@@ -15,7 +15,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@/components/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@/components/gallery/video-player";
-import { ALGORITHMS, methodOf, withMethod } from "@/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, methodOf, withMethod } from "@/lib/interpolation";
 import { containRect } from "@/lib/motion-core";
 import type { Rect } from "@/lib/motion-core";
 import type { OfflineIndexFile } from "@/lib/offline";
@@ -27,6 +27,8 @@ import { useLibrary } from "../state/library-context";
 import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
+import { usePcSmooth } from "../state/use-pc-smooth";
+import type { Resume } from "../state/use-pc-smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
 import { GlassItem, HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
@@ -128,7 +130,7 @@ export function Viewer({
   const [measured, setMeasured] = useState<Record<string, number>>({});
   // Pictures that arrived in full, from the PC, the phone's cache or a saved copy.
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
-  const [clip, setClip] = useState<{ uri: string; player: VideoPlayer } | null>(null);
+  const [clip, setClip] = useState<{ id: string; player: VideoPlayer } | null>(null);
   const more = useAnchorBody();
   const stageBox = useRef<Rect | null>(null);
   const entered = useRef(false);
@@ -205,20 +207,36 @@ export function Viewer({
   const away = problem?.kind === "unreachable";
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
-  const matchingSpeed = smooth.on && smooth.settings.matchSpeed;
-  const smoothKey = smooth.on ? `1 ${method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
+  // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
+  const onPhone = smooth.on && !smooth.pc;
+  const matchingSpeed = onPhone && smooth.settings.matchSpeed;
+  const smoothKey = onPhone ? `1 ${method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const resume = useRef<Resume | null>(null);
   const copy = sync?.copyUri(data) ?? null;
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
   const videoCopy = copy === badCopy ? null : copy;
-  const videoSource = useMemo(
+  const original = useMemo(
     () => (session && data.kind === "video" ? videoClipOf(session, data, videoCopy, away) : null),
     // `connection` is here to retry a video that failed while the PC was away.
     [session, data, connection, away, videoCopy],
   );
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const pc = usePcSmooth({
+    session,
+    file: data,
+    original,
+    active: canSmooth && smooth.on && smooth.pc && isVideo && !away,
+    paused: scrubbing,
+    mounted: clip?.id === data.id,
+    speed: smoothSpeed,
+    player: playerRef,
+    resume,
+  });
+  const videoSource = pc ? pc.clip : original;
   // Not the last file's player: it is released as soon as its page lets it go.
-  const player = clip && clip.uri === videoSource?.uri ? clip.player : null;
+  const player = clip && videoSource && clip.id === data.id ? clip.player : null;
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
   const track = player?.videoTrack?.size;
   const shape = known ?? (track ? track.width / track.height : undefined);
@@ -274,7 +292,6 @@ export function Viewer({
     return () => clearTimeout(timer);
   }, [fullOn, bars, touched, player]);
 
-  const playerRef = useRef<VideoPlayer | null>(null);
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
   videoSourceRef.current = videoSource;
@@ -306,7 +323,8 @@ export function Viewer({
   }
 
   function changeSmooth(next: Parameters<typeof setSmooth>[0]) {
-    if (player && videoSource) resume.current = { uri: videoSource.uri, at: player.currentTime, playing: player.playing };
+    // Whatever plays next picks up from here. Where the PC changes the address itself, it says so again.
+    if (player && original) resume.current = { uri: original.uri, at: (pc?.timeline?.offset ?? 0) + player.currentTime, playing: player.playing };
     setSmoothSpeed(speed);
     setSmoothSpeedState(speed);
     setSmooth(next);
@@ -320,7 +338,9 @@ export function Viewer({
 
   function skip(direction: -1 | 1) {
     if (!player) return;
-    player.seekBy(direction * SKIP_SECONDS);
+    const line = pc?.timeline;
+    if (line) line.seek((line.seeking ?? line.offset + player.currentTime) + direction * SKIP_SECONDS);
+    else player.seekBy(direction * SKIP_SECONDS);
     setFlash((previous) => {
       const again = previous && previous.direction === direction && Date.now() - previous.id < 800;
       return { id: Date.now(), direction, seconds: (again ? previous.seconds : 0) + SKIP_SECONDS };
@@ -524,7 +544,8 @@ export function Viewer({
     else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
     else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
   }
-  const message = actions.message?.text ?? note;
+  // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
+  const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
 
   const download = {
     label: "Download",
@@ -639,15 +660,17 @@ export function Viewer({
                       {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
                       {page === index && videoSource && (!scrubbing || index === scrubbedFrom.current) ? (
                         <ViewerVideo
-                          key={`${videoSource.uri} ${smoothKey}`}
+                          key={smoothKey}
                           source={videoSource}
                           resume={resume}
-                          onBroken={videoCopy ? () => setBadCopy(videoCopy) : undefined}
+                          onBroken={pc && videoSource.uri !== original?.uri ? pc.fail : videoCopy ? () => setBadCopy(videoCopy) : undefined}
                           autoplay={prefs.videoAutoplay}
                           muted={prefs.videoMuted}
-                          loop={loop}
+                          loop={loop && !pc?.timeline}
+                          // A stream would be asked of the PC again from where it began, so looping goes back to the start.
+                          onEnd={loop && pc?.timeline ? () => pc.timeline?.seek(0, true) : undefined}
                           speed={speed}
-                          onPlayer={setClip}
+                          onPlayer={(made) => setClip(made && { id: entry.id, player: made })}
                         />
                       ) : null}
                     </Page>
@@ -666,7 +689,7 @@ export function Viewer({
           ) : null}
         </Animated.View>
 
-        {videoSource && !details ? (
+        {(videoSource || pc) && !details ? (
           <Animated.View
             style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
             pointerEvents={bars ? "auto" : "none"}
@@ -674,9 +697,10 @@ export function Viewer({
           >
             {player ? (
               <VideoControls
-                key={videoSource.uri}
+                key={data.id}
                 player={player}
                 duration={data.duration}
+                timeline={pc?.timeline ?? null}
                 muted={prefs.videoMuted}
                 speed={speed}
                 onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
@@ -728,19 +752,32 @@ export function Viewer({
           {menuView === "method" ? (
             <>
               <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
-              <SheetHeading>Method</SheetHeading>
-              {ALGORITHMS.map((entry) => (
-                <SheetRow
-                  key={entry.value}
-                  label={entry.label}
-                  hint={entry.hint}
-                  checked={method === entry.value}
-                  onPress={() => {
-                    setMenu(false);
-                    changeSmooth({ on: true, settings: withMethod(smooth.settings, entry.value) });
-                  }}
-                />
-              ))}
+              <SheetHeading>{smooth.pc ? "Algorithm" : "Method"}</SheetHeading>
+              {smooth.pc
+                ? ALGORITHM_CHOICES.map((entry) => (
+                    <SheetRow
+                      key={entry.id}
+                      label={entry.label}
+                      hint={entry.hint}
+                      checked={smooth.pcMethod === entry.id}
+                      onPress={() => {
+                        setMenu(false);
+                        changeSmooth({ on: true, pcMethod: entry.id });
+                      }}
+                    />
+                  ))
+                : ALGORITHMS.map((entry) => (
+                    <SheetRow
+                      key={entry.value}
+                      label={entry.label}
+                      hint={entry.hint}
+                      checked={method === entry.value}
+                      onPress={() => {
+                        setMenu(false);
+                        changeSmooth({ on: true, settings: withMethod(smooth.settings, entry.value) });
+                      }}
+                    />
+                  ))}
             </>
           ) : (
             <>
@@ -779,8 +816,8 @@ export function Viewer({
               ) : null}
               {isVideo && canSmooth ? (
                 <SheetRow
-                  label="Method"
-                  hint={ALGORITHMS.find((entry) => entry.value === method)?.label}
+                  label={smooth.pc ? "Algorithm" : "Method"}
+                  hint={smooth.pc ? pcChoice?.label : ALGORITHMS.find((entry) => entry.value === method)?.label}
                   icon={SmoothIcon}
                   onPress={() => setMenuView("method")}
                 />
@@ -804,12 +841,6 @@ export function Viewer({
   );
 }
 
-interface Resume {
-  uri: string;
-  at: number;
-  playing: boolean;
-}
-
 /**
  * Holds a player only as long as a video's page is on screen. It comes from the pool, so a video the finger has just
  * gone down on is already loading. Until its first frame the surface is clear and the thumbnail under it shows.
@@ -822,6 +853,7 @@ function ViewerVideo({
   speed,
   onPlayer,
   onBroken,
+  onEnd,
   resume,
 }: {
   source: VideoClip;
@@ -830,11 +862,19 @@ function ViewerVideo({
   muted: boolean;
   loop: boolean;
   speed: number;
-  onPlayer: (clip: { uri: string; player: VideoPlayer } | null) => void;
+  onPlayer: (player: VideoPlayer | null) => void;
   /** Given when there is something else to try if this source won't play. */
   onBroken?: () => void;
+  onEnd?: () => void;
 }) {
   const [player, setPlayer] = useState<VideoPlayer | null>(null);
+  const loaded = useRef(source.uri);
+  /** Where the source being loaded is to go on from. */
+  const from = useRef<Resume | null>(null);
+  const broken = useRef(onBroken);
+  broken.current = onBroken;
+  const ended = useRef(onEnd);
+  ended.current = onEnd;
   useLayoutEffect(() => {
     const taken = videoPlayers.take(source);
     setSmoothActive(taken, true);
@@ -844,25 +884,50 @@ function ViewerVideo({
     taken.muted = muted;
     taken.loop = loop;
     taken.playbackRate = speed;
-    let from = resume.current?.uri === source.uri ? resume.current : null;
+    from.current = resume.current?.uri === source.uri ? resume.current : null;
     resume.current = null;
-    if (autoplay || from?.playing) taken.play();
+    if (autoplay || from.current?.playing) taken.play();
     const watching = taken.addListener("statusChange", ({ status }) => {
-      if (status === "error") onBroken?.();
-      if (status === "readyToPlay" && from) {
-        taken.currentTime = from.at;
-        from = null;
+      if (status === "error") broken.current?.();
+      if (status === "readyToPlay" && from.current) {
+        // Even a move to 0 asks a stream's PC for it again.
+        if (from.current.at > 0) taken.currentTime = from.current.at;
+        from.current = null;
       }
     });
+    const ending = taken.addListener("playToEnd", () => ended.current?.());
     setPlayer(taken);
-    onPlayer({ uri: source.uri, player: taken });
+    onPlayer(taken);
     return () => {
       watching.remove();
+      ending.remove();
       onPlayer(null);
       setSmoothActive(taken, false);
       videoPlayers.give(taken);
     };
   }, []);
+  // Another address for the same video: the PC's stream from another point, or its saved copy. It goes into the same
+  // player, which keeps its last frame up until the new one has a picture.
+  useEffect(() => {
+    if (!player || loaded.current === source.uri) return;
+    loaded.current = source.uri;
+    const next = resume.current?.uri === source.uri ? resume.current : null;
+    resume.current = null;
+    from.current = null;
+    let current = true;
+    void player
+      .replaceAsync(source)
+      .then(() => {
+        if (current && next && next.at > 0) player.currentTime = next.at;
+      })
+      .catch(() => {
+        if (current) broken.current?.();
+      });
+    if (next?.playing) player.play();
+    return () => {
+      current = false;
+    };
+  }, [player, source.uri]);
   useEffect(() => {
     if (!player) return;
     player.muted = muted;

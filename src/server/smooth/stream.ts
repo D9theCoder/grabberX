@@ -49,7 +49,7 @@ export interface SmoothPlan {
 }
 
 /** Null when the video needs nothing, or can't be read. */
-export function planOf(probe: VideoProbe, settings: InterpolationSettings, screenFps = 60, speed = 1): SmoothPlan | null {
+export function planOf(probe: VideoProbe, settings: InterpolationSettings, screenFps = 60, speed = 1, maxFps?: number): SmoothPlan | null {
   const { fps, durationSec } = probe;
   if (fps === null || fps <= 0 || durationSec === null || durationSec <= 0) return null;
   const source = rateOf(fps);
@@ -58,7 +58,7 @@ export function planOf(probe: VideoProbe, settings: InterpolationSettings, scree
     if (!needsInterpolation(settings, fps, screenFps)) return null;
     output = settings.target === "x2" ? { num: source.num * 2, den: source.den } : rateOf(outputFps(settings, fps, screenFps));
   } else {
-    const wanted = speedFps(settings, fps, screenFps, speed);
+    const wanted = speedFps(settings, fps, screenFps, speed, maxFps);
     if (wanted === null) return null;
     output = rateOf(wanted);
   }
@@ -270,10 +270,10 @@ async function probeOnce(ffmpeg: string, file: string): Promise<VideoProbe | nul
 }
 
 /** Everything a stream needs that is slow to find out, or null with why not. */
-export async function prepareSmooth(ffmpeg: string, file: string, settings: InterpolationSettings, screenFps?: number, speed = 1) {
+export async function prepareSmooth(ffmpeg: string, file: string, settings: InterpolationSettings, screenFps?: number, speed = 1, maxFps?: number) {
   const probe = await probeOnce(ffmpeg, file);
   if (!probe) return null;
-  const plan = planOf(probe, settings, screenFps, speed);
+  const plan = planOf(probe, settings, screenFps, speed, maxFps);
   if (!plan) return null;
   const codec: VideoCodec = (await detectGpuEncoder(ffmpeg)) ?? "libx264";
   return { plan, codec };

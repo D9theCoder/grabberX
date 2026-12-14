@@ -24,9 +24,16 @@ import {
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@/lib/mobile-actions";
 import { clearDriveCache } from "@/server/drive/cache";
-import { clearCopies, copyPath, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
-import { cancelJob } from "@/server/smooth/jobs";
+import { PHONE_MAX_SPEED_FPS, phoneSmoothSchema, phoneSmoothSettings } from "@/lib/phone-smooth";
+import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@/lib/phone-smooth";
+import { aiEngineReady } from "@/server/smooth/ai-runtime";
+import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
+import { cancelJob, enqueue, jobItem } from "@/server/smooth/jobs";
+import { openLiveSmooth } from "@/server/smooth/live";
 import { smoothLibrary } from "@/server/smooth/overview";
+import { describeSmooth } from "@/server/smooth/request";
+import { screenRateOf, speedOf } from "@/server/smooth/screen";
+import { smoothToolsDir } from "@/server/smooth/stream";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
@@ -785,6 +792,104 @@ async function onOfflineThumb(req: IncomingMessage, res: ServerResponse): Promis
 
 const onSmooth = read("The processed videos couldn't be read.", async () => ({ body: { ok: true, library: await smoothLibrary() } }));
 
+/** A phone's choices on top of the PC's Motion settings, at no more frames than a phone can play. */
+function describeForPhone(ask: PhoneSmoothAsk, speed: number) {
+  return describeSmooth(ask.account, ask.path, screenRateOf(ask.screen), true, speed, {
+    adjust: (saved) => phoneSmoothSettings(saved, ask),
+    maxFps: PHONE_MAX_SPEED_FPS,
+  });
+}
+
+const NOT_ASKABLE = "That request wasn't valid.";
+
+const onSmoothInfo = read("Smooth motion couldn't be checked.", async (url) => {
+  const ask = phoneSmoothSchema.safeParse(Object.fromEntries(url.searchParams));
+  if (!ask.success) return { status: 400, body: { ok: false, error: NOT_ASKABLE } };
+  const described = await describeForPhone(ask.data, speedOf(url.searchParams.get("speed")));
+  if (described.kind === "error") return { status: described.status, body: { ok: false, error: described.error } };
+  if (described.kind === "unneeded") return { body: { ok: true, needed: false } };
+  const { work, settings } = described;
+  const copy = await findCopy(work.base, work.fps, settings.target === "screen" && work.plan.speed === 1);
+  const info: PhoneSmoothInfo = {
+    ok: true,
+    needed: true,
+    duration: work.plan.duration,
+    saved: copy?.key ?? null,
+    ai: copy || settings.engine === "svpflow" ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
+  };
+  return { body: info };
+});
+
+async function onSmoothStream(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  // A HEAD must not set the graphics card to work.
+  if ((req.method ?? "GET").toUpperCase() === "HEAD") {
+    res.writeHead(200, { ...securityHeaders(), "content-type": "video/mp4" });
+    res.end();
+    return;
+  }
+  const gone = new AbortController();
+  // Closing after the last byte is the normal end, and must not count as the phone hanging up.
+  res.once("close", () => {
+    if (!res.writableFinished) gone.abort();
+  });
+
+  const params = new URL(req.url ?? "/", "http://gateway.invalid").searchParams;
+  const ask = phoneSmoothSchema.safeParse(Object.fromEntries(params));
+  if (!ask.success) return json(res, 400, { ok: false, error: NOT_ASKABLE });
+  try {
+    const described = await describeForPhone(ask.data, speedOf(params.get("speed")));
+    if (described.kind === "error") return json(res, described.status, { ok: false, error: described.error });
+    if (described.kind === "unneeded") return json(res, 409, { ok: false, error: "That video doesn't need smoothing." });
+    const { work, settings } = described;
+    if (settings.engine !== "svpflow") return json(res, 409, { ok: false, error: "That video has to be processed first." });
+    const libs = smoothToolsDir();
+    if (libs === null) return json(res, 501, { ok: false, error: "Smooth motion isn't available in this build." });
+    const copy = await findCopy(work.base, work.fps, settings.target === "screen" && work.plan.speed === 1);
+    // A phone's video is always kept at 1×, whatever the PC keeps of its own, and never at another speed.
+    const live = await openLiveSmooth(libs, work, Number(params.get("start")) || 0, !copy && work.plan.speed === 1, gone.signal);
+    if (live === null) return;
+    res.writeHead(200, { ...securityHeaders(), "content-type": "video/mp4", "cache-control": "no-store" });
+    // `pipeline` stops the work when the phone goes away mid-video.
+    pipeline(live.body, res, () => {});
+  } catch (error) {
+    console.error("grabberX: smooth motion didn't start for a phone.", error);
+    if (res.headersSent) res.destroy();
+    else json(res, 500, { ok: false, error: "Smooth motion couldn't run on this video." });
+  }
+}
+
+// Changes nothing in the library, so no switch: any paired phone may ask, as any may ask for a thumbnail.
+async function onSmoothMake(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!requireWriteAccess(req, res, () => true).ok) return;
+  const raw = await readBody(req, PHONE_ACT_BODY_BYTES);
+  if (raw === null) return json(res, 413, { ok: false, error: "That request was too large." });
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json(res, 400, { ok: false, error: NOT_ASKABLE });
+  }
+  const ask = phoneSmoothSchema.safeParse(body);
+  if (!ask.success) return json(res, 400, { ok: false, error: NOT_ASKABLE });
+  try {
+    const described = await describeForPhone(ask.data, 1);
+    if (described.kind === "error") return json(res, described.status, { ok: false, error: described.error });
+    if (described.kind === "ready") {
+      if (described.settings.engine !== "svpflow" && !aiEngineReady()) {
+        return json(res, 409, { ok: false, error: "Set up the AI engine on the PC first, under Settings, then Motion." });
+      }
+      enqueue(described.work, true);
+    }
+    json(res, 200, { ok: true });
+  } catch (error) {
+    console.error("grabberX: a video couldn't be queued for a phone.", error);
+    json(res, 500, { ok: false, error: "That video couldn't be queued." });
+  }
+}
+
 async function onSmoothFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
     return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
@@ -1012,5 +1117,8 @@ export function createMobileHooks(): GatewayHooks {
     onOfflineFile: (req, res) => void onOfflineFile(req, res),
     onSmooth: (req, res) => void onSmooth(req, res),
     onSmoothFile: (req, res) => void onSmoothFile(req, res),
+    onSmoothInfo: (req, res) => void onSmoothInfo(req, res),
+    onSmoothStream: (req, res) => void onSmoothStream(req, res),
+    onSmoothMake: (req, res) => void onSmoothMake(req, res),
   };
 }

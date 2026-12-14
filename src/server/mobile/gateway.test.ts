@@ -56,7 +56,7 @@ describe("classifyRoute", () => {
     }
   });
 
-  it("routes the processed videos, read only", () => {
+  it("routes the processed videos, with one POST to make one", () => {
     expect(classifyRoute("GET", "/m/api/smooth")).toBe("smooth");
     expect(classifyRoute("GET", "/m/api/smooth/file?key=abc")).toBe("smooth-file");
     expect(classifyRoute("HEAD", "/m/api/smooth/file")).toBe("smooth-file");
@@ -64,6 +64,11 @@ describe("classifyRoute", () => {
       expect(classifyRoute("POST", path), path).toBe("blocked");
       expect(classifyRoute("DELETE", path), path).toBe("blocked");
     }
+    expect(classifyRoute("GET", "/m/api/smooth/info?path=a")).toBe("smooth-info");
+    expect(classifyRoute("GET", "/m/api/smooth/stream?path=a")).toBe("smooth-stream");
+    expect(classifyRoute("POST", "/m/api/smooth/make")).toBe("smooth-make");
+    expect(classifyRoute("GET", "/m/api/smooth/make")).toBe("blocked");
+    expect(classifyRoute("POST", "/m/api/smooth/stream")).toBe("blocked");
     // The desktop's own routes stay out of a phone's reach.
     expect(classifyRoute("GET", "/api/smooth/library")).toBe("blocked");
     expect(classifyRoute("GET", "/api/smooth/file?key=abc")).toBe("blocked");

@@ -3,13 +3,11 @@ import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
 import { engineOptions, phoneHalfSearch } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
+import { PHONE_MAX_SPEED_FPS } from "@/lib/phone-smooth";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
 import { loadSmooth, saveSmooth } from "./storage";
 import type { Smooth } from "./storage";
-
-/** Higher than this queues too many frames in memory on a phone. */
-const PHONE_MAX_SPEED_FPS = 240;
 
 let current: Smooth | null = null;
 let playbackSpeed = 1;
@@ -40,9 +38,15 @@ export function setSmoothSpeed(speed: number): boolean {
   return true;
 }
 
+/** Videos come from the PC already smoothed, so the phone does none of it. */
+export function smoothsOnPc(): boolean {
+  const { on, pc } = read();
+  return on && pc;
+}
+
 export function applySmooth(player: VideoPlayer) {
-  const { on, settings } = read();
-  if (!on) return;
+  const { on, pc, settings } = read();
+  if (!on || pc) return;
   const speed = settings.matchSpeed ? playbackSpeed : 1;
   const options = optionsOf(settings, speed);
   if (options) attachSmooth(player, options);

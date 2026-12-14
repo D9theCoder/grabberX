@@ -32,6 +32,9 @@ export type RouteClass =
   | "offline-file"
   | "smooth"
   | "smooth-file"
+  | "smooth-info"
+  | "smooth-stream"
+  | "smooth-make"
   | "ca"
   | "session"
   | "blocked";
@@ -52,6 +55,8 @@ const READ_ROUTES: Record<string, RouteClass> = {
   "/m/api/offline/file": "offline-file",
   "/m/api/smooth": "smooth",
   "/m/api/smooth/file": "smooth-file",
+  "/m/api/smooth/info": "smooth-info",
+  "/m/api/smooth/stream": "smooth-stream",
   "/api/media": "session",
 };
 
@@ -86,6 +91,8 @@ export function classifyRoute(method: string | undefined, rawUrl: string | undef
     if (path === "/m/api/favorites") return "favorites-set";
     // Every other change a phone may ask for; the hook checks the action against the phone's switches.
     if (path === "/m/api/act") return "act";
+    // Adds a smoothed copy to the PC's cache for the phone to play, and changes nothing in the library.
+    if (path === "/m/api/smooth/make") return "smooth-make";
     // The one read-only POST: the file names to put in a zip. It writes nothing on the PC.
     if (path === "/api/media/zip") return "session";
     return "blocked";
@@ -228,6 +235,12 @@ export interface GatewayHooks {
   onSmooth?(req: IncomingMessage, res: ServerResponse): void;
   /** `GET /m/api/smooth/file?key=`: one saved smoothed video, in ranges. */
   onSmoothFile?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/smooth/info`: what the PC would do to smooth one video for this phone. */
+  onSmoothInfo?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/smooth/stream`: the smoothed video from `start` on, made while the phone reads it. */
+  onSmoothStream?(req: IncomingMessage, res: ServerResponse): void;
+  /** `POST /m/api/smooth/make`: processes a video whole, for the methods that can't stream. */
+  onSmoothMake?(req: IncomingMessage, res: ServerResponse): void;
   /** Handles `GET`/`HEAD /api/media` without going through the app. Absent, the request is passed on to it. */
   onMedia?(req: IncomingMessage, res: ServerResponse): void;
   /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
@@ -322,6 +335,8 @@ const SESSION_HOOKS = {
   "offline-thumb": "onOfflineThumb",
   smooth: "onSmooth",
   "smooth-file": "onSmoothFile",
+  "smooth-info": "onSmoothInfo",
+  "smooth-stream": "onSmoothStream",
   "offline-file": "onOfflineFile",
 } as const;
 
@@ -350,12 +365,14 @@ export function createGatewayHandler(options: GatewayOptions) {
       case "downloads-start":
       case "downloads-stop":
       case "favorites-set":
-      case "act": {
+      case "act":
+      case "smooth-make": {
         const handler = {
           "downloads-start": options.onDownloadStart,
           "downloads-stop": options.onDownloadStop,
           "favorites-set": options.onFavoritesSet,
           act: options.onAct,
+          "smooth-make": options.onSmoothMake,
         }[route];
         if (!handler) return reply(res, 404, "Not found.\n");
         if (!isSameOriginPost(req.headers)) return refuse(res, 403, WRONG_ORIGIN);

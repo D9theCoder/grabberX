@@ -1032,7 +1032,15 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   one new frame between two (296 ms without TensorRT), and full 319 ms (861 ms).
 - **Phone:** lists the copies and jobs (`GET /m/api/smooth`, session only), plays a finished one over the network
   (`GET /m/api/smooth/file`), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
-  `smooth.clear` on `/m/api/act`). It asks for no new copy and keeps none.
+  `smooth.clear` on `/m/api/act`).
+- **For a phone:** with **Made on: Your PC** the phone plays what the PC makes. It names the algorithm (block search,
+  NVIDIA optical flow, RIFE, EMA-VFI), the frame rate and speed matching, capped at its screen and at 240 fps of video
+  time; the rest is the PC's Motion settings, so the two share copies. `GET /m/api/smooth/info` says what to play: a
+  saved copy, else a stream (`/m/api/smooth/stream`), else, for the AI engines, the original while the phone asks for a
+  copy (`POST /m/api/smooth/make`) and follows it. A stream is the PC player's fragmented MP4, so the phone cannot move
+  in it or learn its length: every seek asks for a new one from there, and the phone keeps its own timeline. At 1× a
+  copy is always kept, even with `keep` off; at any other speed nothing is, whatever `keepSpeeds` says. No phone switch
+  guards it: it adds to a size-limited cache and changes nothing in the library.
 - **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
-  these engines.
+  these engines itself. A PC too old for these routes leaves the phone playing the original, and says so.
 - **Revisit if:** people want the queue to survive a restart, or to keep the copies on their phone.

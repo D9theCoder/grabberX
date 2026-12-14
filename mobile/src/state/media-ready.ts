@@ -10,7 +10,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { createPlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
-import { applySmooth } from "./smooth";
+import { applySmooth, smoothsOnPc } from "./smooth";
 
 export interface VideoClip {
   uri: string;
@@ -60,6 +60,8 @@ function wantPicture(session: Session, file: OfflineIndexFile) {
 /** Gets a file ready to be opened: its photo decoded, or its video loading in a waiting player. */
 export function prepare(session: Session, file: OfflineIndexFile, copy: string | null, away: boolean) {
   if (file.kind === "video") {
+    // The PC is asked for another address once the video is on screen, so this one would be fetched for nothing.
+    if (smoothsOnPc()) return;
     const clip = videoClipOf(session, file, copy, away);
     if (clip) videoPlayers.preload(clip);
   } else if (!away) {

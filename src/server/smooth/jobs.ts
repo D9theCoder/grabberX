@@ -212,9 +212,8 @@ export function keepStream(stream: SmoothStream, work: Work, fromStart: boolean)
     if (Date.now() - began >= WATCHED_MS) enqueue(work);
   };
   if (!fromStart) {
-    void stream.done.then((whole) => {
-      if (!whole) finishLater();
-    });
+    // Watched to its end or not, this stream lacks the beginning, so the copy still has to be made.
+    void stream.done.then(finishLater);
     return stream.body;
   }
 

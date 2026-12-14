@@ -29,8 +29,14 @@ export type Described =
   | { kind: "unneeded"; settings: InterpolationSettings; followsSpeed: boolean }
   | { kind: "ready"; settings: InterpolationSettings; followsSpeed: boolean; work: Work };
 
+/** What a phone's request changes: its own choices on top of the saved settings, and what it can play. */
+export interface Asker {
+  adjust: (saved: InterpolationSettings) => InterpolationSettings;
+  maxFps: number;
+}
+
 /** What smoothing this video would make, with the settings as they are now. */
-export async function describeSmooth(account: string, path: string, screenFps: number | undefined, needsLibs: boolean, speed = 1): Promise<Described> {
+export async function describeSmooth(account: string, path: string, screenFps: number | undefined, needsLibs: boolean, speed = 1, asker?: Asker): Promise<Described> {
   let file: Awaited<ReturnType<typeof statMediaFile>>;
   try {
     file = await statMediaFile(account, path);
@@ -40,14 +46,15 @@ export async function describeSmooth(account: string, path: string, screenFps: n
   }
   if (!mimeTypeOf(file.name)?.startsWith("video/")) return { kind: "error", error: "Only videos can be smoothed.", status: 400 };
 
-  const settings = await getSmoothSettings();
+  const saved = await getSmoothSettings();
+  const settings = asker ? asker.adjust(saved) : saved;
   const ffmpeg = await findFfmpeg();
   if (ffmpeg === null || (needsLibs && settings.engine === "svpflow" && smoothToolsDir() === null)) {
     return { kind: "error", error: "Smooth motion isn't available in this build.", status: 501 };
   }
   // An AI engine's video is made once, at the rate for 1×, and played at any speed.
   const followsSpeed = settings.engine === "svpflow" && settings.matchSpeed;
-  const ready = await prepareSmooth(ffmpeg, file.full, settings, screenFps, followsSpeed ? speed : 1);
+  const ready = await prepareSmooth(ffmpeg, file.full, settings, screenFps, followsSpeed ? speed : 1, asker?.maxFps);
   if (!ready) return { kind: "unneeded", settings, followsSpeed };
   const { plan, codec } = ready;
   const version = etagOf(file.info).replaceAll('"', "");

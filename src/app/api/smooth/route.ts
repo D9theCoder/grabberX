@@ -1,10 +1,11 @@
 import { Readable } from "node:stream";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { findCopy, getCacheSettings } from "@/server/smooth/cache";
-import { jobItem, keepStream } from "@/server/smooth/jobs";
+import { jobItem } from "@/server/smooth/jobs";
+import { openLiveSmooth } from "@/server/smooth/live";
 import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
-import { smoothToolsDir, spanOf, startStream } from "@/server/smooth/stream";
+import { smoothToolsDir } from "@/server/smooth/stream";
 
 export const dynamic = "force-dynamic";
 
@@ -50,35 +51,17 @@ export async function GET(request: Request): Promise<Response> {
   const libs = smoothToolsDir();
   if (libs === null) return fail("Smooth motion isn't available in this build.", 501);
 
-  if (request.signal.aborted) return new Response(null, { status: 499 });
-  const span = spanOf(work.plan, Number(params.get("start")) || 0);
-  let stream: Awaited<ReturnType<typeof startStream>>;
+  const cache = await getCacheSettings();
+  const keep = !copy && cache.keep && (work.plan.speed === 1 || cache.keepSpeeds);
+  let live: Awaited<ReturnType<typeof openLiveSmooth>>;
   try {
-    stream = await startStream(work.ffmpeg, libs, work.file, work.plan, span, settings, work.codec);
+    live = await openLiveSmooth(libs, work, Number(params.get("start")) || 0, keep, request.signal);
   } catch (error) {
     console.error("grabberX: smooth motion didn't start.", error);
     return fail("Smooth motion couldn't run on this video.", 500);
   }
-  if (request.signal.aborted) {
-    stream.stop();
-    return new Response(null, { status: 499 });
-  }
-  request.signal.addEventListener("abort", stream.stop, { once: true });
-  stream.body.once("end", () => {
-    const errors = stream.errors();
-    if (errors && process.env.NODE_ENV !== "production") console.log(`smooth: ${errors}`);
-  });
-  const cache = await getCacheSettings();
-  if (request.signal.aborted) {
-    stream.stop();
-    return new Response(null, { status: 499 });
-  }
-  const keep = !copy && cache.keep && (work.plan.speed === 1 || cache.keepSpeeds);
-  const body = keep ? keepStream(stream, work, span.startOutput === 0) : stream.body;
-  body.once("close", () => {
-    if (!body.readableEnded) stream.stop();
-  });
-  return new Response(Readable.toWeb(body) as ReadableStream, {
-    headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store", "X-Smooth-Start": span.start.toFixed(6) },
+  if (live === null) return new Response(null, { status: 499 });
+  return new Response(Readable.toWeb(live.body) as ReadableStream, {
+    headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store", "X-Smooth-Start": live.start.toFixed(6) },
   });
 }

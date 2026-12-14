@@ -694,6 +694,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   The phone keeps its own settings and has no NVIDIA Optical Flow. **Half-size motion search** is on unless switched off.
   A video the phone can't keep up with is drawn with lighter settings than the ones chosen, then with fewer new frames,
   then as it is.
+  **Made on** chooses **This phone** or **Your PC**. With the PC, Settings shows **Algorithm** (Block search, NVIDIA
+  Optical Flow, RIFE, EMA-VFI), **Frame rate** and, for the first two, **Match playback speed**, and the viewer's menu
+  has **Algorithm** in place of **Method**. The video starts from the PC's saved copy when there is one. Block search and
+  NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds; RIFE and EMA-VFI leave the
+  original playing and say how far the PC has got, then change over at the same place. That line shows with the bars.
+  Anything that stops the PC doing it is said the same way, and the original plays.
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

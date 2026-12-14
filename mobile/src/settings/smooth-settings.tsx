@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ALGORITHM_CHOICES,
   ALGORITHMS,
   DEFAULT_INTERPOLATION,
   effectiveValues,
@@ -17,6 +18,7 @@ import {
 import type { InterpolationSettings, OptionField, OptionValue } from "@/lib/interpolation";
 import { videoPlayers } from "../state/media-ready";
 import { setSmooth, useSmooth } from "../state/smooth";
+import type { Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
 import { confirm } from "../ui/overlays";
@@ -37,7 +39,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, settings } = useSmooth();
+  const { on, pc, pcMethod, settings } = useSmooth();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -79,6 +81,13 @@ export function SmoothSettings() {
 
   const preset = PRESET_VALUES[settings.preset];
   const algorithm = Number(effectiveValues(settings)["smooth.algo"] ?? 13);
+  // RIFE and EMA-VFI make one video and play it at any speed.
+  const speedMatters = !pc || pcMethod === "search" || pcMethod === "nvof";
+
+  function changeWho(next: Partial<Smooth>) {
+    setSmooth(next);
+    videoPlayers.drain();
+  }
 
   function option(field: OptionField) {
     const value = settings.values[field.id];
@@ -115,23 +124,43 @@ export function SmoothSettings() {
 
   return (
     <>
-      <Group footer="A change applies the next time a video is opened. A video already this smooth plays as it is.">
-        <SwitchRow
-          label="Smooth motion"
-          value={on}
-          onChange={(next) => {
-            setSmooth({ on: next });
-            videoPlayers.drain();
-          }}
-        />
-        <Row label="Quality">
+      <Group
+        footer={
+          pc
+            ? "The PC makes the video with its own Motion settings, sends it here and keeps a copy of it at 1× speed. It has to be reachable."
+            : "A change applies the next time a video is opened. A video already this smooth plays as it is."
+        }
+      >
+        <SwitchRow label="Smooth motion" value={on} onChange={(next) => changeWho({ on: next })} />
+        <Row label="Made on">
           <Segmented
-            label="Quality"
-            value={settings.preset}
-            options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
-            onChange={(value) => change({ preset: value })}
+            label="Made on"
+            value={pc ? "pc" : "phone"}
+            options={[
+              { value: "phone", label: "This phone" },
+              { value: "pc", label: "Your PC" },
+            ]}
+            onChange={(value) => changeWho({ pc: value === "pc" })}
           />
         </Row>
+        {pc ? (
+          <SelectRow
+            label="Algorithm"
+            hint={ALGORITHM_CHOICES.find((entry) => entry.id === pcMethod)?.hint}
+            value={pcMethod}
+            options={ALGORITHM_CHOICES.map((entry) => ({ value: entry.id, label: entry.label, hint: entry.hint }))}
+            onChange={(value) => changeWho({ pcMethod: value })}
+          />
+        ) : (
+          <Row label="Quality">
+            <Segmented
+              label="Quality"
+              value={settings.preset}
+              options={INTERPOLATION_PRESETS.map((value) => ({ value, label: PRESET_LABELS[value] }))}
+              onChange={(value) => change({ preset: value })}
+            />
+          </Row>
+        )}
         <SelectRow
           label="Frame rate"
           value={settings.target}
@@ -139,35 +168,43 @@ export function SmoothSettings() {
           options={INTERPOLATION_TARGETS.filter((value) => value !== "screen").map((value) => ({ value, label: TARGET_LABELS[value] }))}
           onChange={(target) => change({ target })}
         />
-        <SelectRow
-          label="Picture size"
-          hint="A bigger video is scaled down first."
-          value={settings.size}
-          options={SIZE_LIMITS.map((value) => ({ value, label: SIZE_LIMIT_LABELS[value] }))}
-          onChange={(size) => change({ size })}
-        />
-        <SwitchRow
-          label="Match playback speed"
-          hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
-          value={settings.matchSpeed}
-          onChange={(matchSpeed) => change({ matchSpeed })}
-        />
-        <SelectRow
-          label="Method"
-          hint={ALGORITHMS.find((entry) => entry.value === algorithm)?.hint}
-          value={String(algorithm)}
-          options={ALGORITHMS.map((entry) => ({ value: String(entry.value), label: entry.label, hint: entry.hint }))}
-          onChange={(value) => setOption("smooth.algo", Number(value))}
-        />
-        <SwitchRow
-          label="Half-size motion search"
-          hint="Faster, a little less exact."
-          value={phoneHalfSearch(settings)}
-          onChange={(halfSearch) => change({ halfSearch })}
-        />
+        {pc ? null : (
+          <SelectRow
+            label="Picture size"
+            hint="A bigger video is scaled down first."
+            value={settings.size}
+            options={SIZE_LIMITS.map((value) => ({ value, label: SIZE_LIMIT_LABELS[value] }))}
+            onChange={(size) => change({ size })}
+          />
+        )}
+        {speedMatters ? (
+          <SwitchRow
+            label="Match playback speed"
+            hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
+            value={settings.matchSpeed}
+            onChange={(matchSpeed) => change({ matchSpeed })}
+          />
+        ) : null}
+        {pc ? null : (
+          <SelectRow
+            label="Method"
+            hint={ALGORITHMS.find((entry) => entry.value === algorithm)?.hint}
+            value={String(algorithm)}
+            options={ALGORITHMS.map((entry) => ({ value: String(entry.value), label: entry.label, hint: entry.hint }))}
+            onChange={(value) => setOption("smooth.algo", Number(value))}
+          />
+        )}
+        {pc ? null : (
+          <SwitchRow
+            label="Half-size motion search"
+            hint="Faster, a little less exact."
+            value={phoneHalfSearch(settings)}
+            onChange={(halfSearch) => change({ halfSearch })}
+          />
+        )}
       </Group>
 
-      {settled ? (
+      {settled && !pc ? (
         <>
           <Group title="All settings">
             {GROUPS.map((group) => (

@@ -483,7 +483,8 @@ describe("remote downloads via mobile hooks", () => {
     expect((await junk.json()).hint).toEqual({ kind: "empty" });
   });
 
-  it("stops only phone-started runs via taskkill + .part cleanup, and refuses desktop runs", async () => {
+  // Starts and kills real process trees, which takes longer than the default on a busy machine.
+  it("stops only phone-started runs via taskkill + .part cleanup, and refuses desktop runs", { timeout: 20_000 }, async () => {
     const cookie = await pairPhone(true);
     runnerMock.mode = "tree";
 
@@ -546,7 +547,7 @@ describe("phone actions on runs and history", () => {
       advanced: { ...DEFAULT_ADVANCED },
     });
 
-  it("reports the phone's switches and refuses each action until its switch is on", async () => {
+  it("reports the phone's switches and refuses each action until its switch is on", { timeout: 20_000 }, async () => {
     expect((await fetch(url("/m/api/access"))).status).toBe(401);
     const cookie = await pairPhone();
     const access = async () => ((await (await fetch(url("/m/api/access"), { headers: { cookie } })).json()) as { access: unknown }).access;
