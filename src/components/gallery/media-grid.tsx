@@ -435,7 +435,7 @@ export function MediaGrid({
     [tiles, selecting, open],
   );
 
-  const onToggleFavorite = useCallback(
+  const toggleFavoriteNow = useCallback(
     (index: number) => {
       const tile = tiles[index];
       if (!tile) return;
@@ -539,7 +539,9 @@ export function MediaGrid({
     (ids: readonly string[]) => {
       const groups = new Map<string, string[]>();
       for (const file of filesOf(ids)) {
-        groups.set(file.account, [...(groups.get(file.account) ?? []), file.item.path]);
+        let paths = groups.get(file.account);
+        if (!paths) groups.set(file.account, (paths = []));
+        paths.push(file.item.path);
       }
       return groups;
     },
@@ -715,7 +717,7 @@ export function MediaGrid({
     [filesById, favoriteAll, download, copyPathsOf, requestDelete],
   );
 
-  const onTileMenu = useCallback(
+  const tileMenuNow = useCallback(
     (index: number, event: ReactMouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -733,6 +735,18 @@ export function MediaGrid({
     },
     [tiles, filesById, selecting, selected, menu, bulkEntries, fileEntries],
   );
+
+  // Every tile gets these two. They change with the selection and the favorites, but only read them on a click,
+  // so the tiles get stable wrappers: otherwise a drag-select re-renders every drawn tile on every pointer move.
+  const tileHandlers = useRef({ tileMenuNow, toggleFavoriteNow });
+  useLayoutEffect(() => {
+    tileHandlers.current = { tileMenuNow, toggleFavoriteNow };
+  }, [tileMenuNow, toggleFavoriteNow]);
+  const onTileMenu = useCallback(
+    (index: number, event: ReactMouseEvent) => tileHandlers.current.tileMenuNow(index, event),
+    [],
+  );
+  const onToggleFavorite = useCallback((index: number) => tileHandlers.current.toggleFavoriteNow(index), []);
 
   function onGridMenu(event: ReactMouseEvent) {
     if (event.defaultPrevented) return;
@@ -778,7 +792,8 @@ export function MediaGrid({
       }
       if (deleted.length > 0) {
         setRemoved((current) => new Set([...current, ...deleted]));
-        setSelected((current) => new Set([...current].filter((id) => !deleted.includes(id))));
+        const gone = new Set(deleted);
+        setSelected((current) => new Set([...current].filter((id) => !gone.has(id))));
         router.refresh();
       }
       say(
@@ -900,7 +915,11 @@ export function MediaGrid({
   }
 
   const selectedCount = selected.size;
-  const zipProblem = selectedCount > 1 ? zipProblemFor([...selected]) : null;
+  // Memoised: a drag-select or a scroll re-renders the grid often, and this walks the whole selection.
+  const zipProblem = useMemo(
+    () => (selected.size > 1 ? zipProblemFor([...selected]) : null),
+    [selected, zipProblemFor],
+  );
 
   return (
     <div className="flex flex-col">
