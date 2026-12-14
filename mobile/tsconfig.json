@@ -7,6 +7,9 @@
     "noUnusedParameters": true,
     "paths": {
       "@/*": ["../src/*"],
+      // Files in ../src import these, and CI checks the phone app with no node_modules at the root to find them in.
+      // Metro reads these paths too but skips a `.d.ts` target, so this one only gives the typecheck its types.
+      "react": ["./node_modules/@types/react/index.d.ts"],
       "zod": ["./node_modules/zod"]
     }
   },

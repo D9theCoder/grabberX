@@ -69,6 +69,29 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
+  # The phone app's typecheck and tests. Only mobile/ is installed, so an import that resolves just because the PC
+  # app's packages are there fails here, and on Linux so does one written in the wrong case. It needs no job first:
+  # the release bump that prepare commits changes versions only.
+  mobile-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
   windows:
     needs: prepare
     if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
@@ -222,13 +245,14 @@ jobs:
         run: gh release upload "${{ needs.prepare.outputs.release_tag }}" mobile/dist/grabberX.apk --clobber
 
   # Makes a main build's pre-release the latest release once both the installer and the APK are on it, so installed
-  # apps and phones update to every green build on main. A failed or skipped build leaves it a pre-release.
-  # Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
+  # apps and phones update to every green build on main. A failed or skipped build or phone check leaves it a
+  # pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
   promote:
-    needs: [prepare, windows, android]
+    needs: [prepare, mobile-check, windows, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.prepare.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success'
+      needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
+      needs.windows.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

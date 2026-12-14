@@ -87,15 +87,16 @@ Differences from the plan below:
   certificate also starts with little SmartScreen reputation, so a warning can persist for a while.
 - **CI:** `.github/workflows/build.yml` (Node from `.nvmrc`) runs typecheck, lint, unit tests and the page tests,
   builds the installer, smoke-tests the unpacked app (`scripts/smoke-packaged.mjs`), uploads the installer and, on a
-  push to `main` or a `v*` tag, creates a GitHub **pre-release**.
+  push to `main` or a `v*` tag, creates a GitHub **pre-release**. Beside it, the `mobile-check` job installs only
+  `mobile/` on Linux and runs the phone app's typecheck and tests.
 - **Android app:** after the release exists, a second job (`android`) builds `grabberX.apk` from the release's tag with
   `npm run apk`, checks that it is signed with the usual key, and attaches it to the same release. Its version comes
   from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop release is
   unaffected; re-run the job to add the APK. Phones install it through Obtainium (`mobile/README.md`, ADR-22).
 - **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. On a push to `main`,
-  a last job (`promote`) makes the release the latest one once both the installer and the APK are on it, so every
-  green build on `main` reaches installed apps and phones. If either build fails or is skipped, the release stays a
-  pre-release. A `v*` tag pushed by hand also stays one; promote it with
+  a last job (`promote`) makes the release the latest one once both the installer and the APK are on it and
+  `mobile-check` has passed, so every green build on `main` reaches installed apps and phones. If a build or the check
+  fails or is skipped, the release stays a pre-release. A `v*` tag pushed by hand also stays one; promote it with
   `gh release edit v<version> --prerelease=false --latest`.
 - **Not done:** a real signed build and a real release-to-release update (both need accounts outside this
   repo), and an automated test of the tray flow.
