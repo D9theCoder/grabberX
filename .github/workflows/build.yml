@@ -185,6 +185,9 @@ jobs:
       - name: Build open-svpflow for the phone
         run: node scripts/svpflow/build.mjs --android
 
+      - name: Build LSFG for the phone
+        run: node scripts/lsfg/build.mjs --android
+
       - name: Build the APK
         working-directory: mobile
         shell: bash

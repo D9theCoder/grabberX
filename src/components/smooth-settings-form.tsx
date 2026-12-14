@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   clearSmoothCopiesAction,
   deleteSmoothCopyAction,
+  lsfgStatusAction,
   removeAiAction,
   saveSmoothCacheAction,
   saveSmoothSettingsAction,
@@ -32,6 +33,9 @@ import {
   ENGINES,
   INTERPOLATION_PRESETS,
   INTERPOLATION_TARGETS,
+  isLiveEngine,
+  LSFG_FLOW_SCALES,
+  lsfgQuality,
   MOTION_SOURCE_LABELS,
   MOTION_SOURCES,
   OPTION_FIELDS,
@@ -57,7 +61,7 @@ import type {
   SizeLimit,
 } from "@/lib/interpolation";
 import { SMOOTH_LISTED, smoothCacheSchema } from "@/lib/smooth-cache";
-import type { AiStatus, SmoothCacheSettings, SmoothLibrary } from "@/lib/smooth-cache";
+import type { AiStatus, LsfgStatus, SmoothCacheSettings, SmoothLibrary } from "@/lib/smooth-cache";
 import type { ActionResult } from "@/lib/spec";
 
 const NVOF_GROUP = "NVIDIA Optical Flow";
@@ -73,6 +77,7 @@ const SWITCH_ROW = "min-h-11.5 px-3.5 py-2.5";
 
 const ENGINE_HINTS: Record<Engine, string> = {
   svpflow: "Smooths a video while it plays.",
+  lsfg: "The frame generator from your own copy of Lossless Scaling. Smooths a video while it plays.",
   rife: "A neural network, better at bodies, hair and liquid. A video is processed before it plays smoothly.",
   ema: "A heavier neural network, much slower than RIFE. A video is processed before it plays smoothly.",
 };
@@ -168,15 +173,43 @@ function engineText(status: AiStatus | null): string {
   return status.note ?? "";
 }
 
+/** A path typed by hand, saved when the field is left. */
+function DllPath({ value, status, saved, onChange }: { value: string; status: LsfgStatus; saved: boolean; onChange: (path: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+
+  function commit() {
+    if (draft.trim() !== value) onChange(draft.trim());
+  }
+
+  return (
+    <InputRow
+      wide
+      label="Lossless.dll"
+      hint={status.dll ? `Found at ${status.dll}` : "Not found. Install Lossless Scaling, or paste the full path to Lossless.dll."}
+      saved={saved}
+      placeholder="Found automatically"
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
+  );
+}
+
 export function SmoothSettingsForm({
   initial,
   available,
+  initialLsfg,
   initialCache,
   initialLibrary,
   aiInstalled,
 }: {
   initial: InterpolationSettings;
   available: boolean;
+  initialLsfg: LsfgStatus;
   initialCache: SmoothCacheSettings;
   initialLibrary: SmoothLibrary;
   /** Known before the page shows, so the AI engine's box has its place from the start. */
@@ -191,6 +224,7 @@ export function SmoothSettingsForm({
   const [extraDraft, setExtraDraft] = useState(initial.extra);
   const [extraError, setExtraError] = useState<{ key: string; text: string } | null>(null);
   const [rate, setRate] = useState<number | null>(null);
+  const [lsfg, setLsfg] = useState(initialLsfg);
   const root = useRef<HTMLDivElement>(null);
   const { library, ai, reload } = useSmoothLibrary(initialLibrary, root);
   useEffect(() => {
@@ -256,6 +290,15 @@ export function SmoothSettingsForm({
 
   const patch = (key: string, change: Partial<InterpolationSettings>) => save(key, { ...latest.current, ...change });
 
+  function setDll(lsfgDll: string) {
+    patch("lsfgDll", { lsfgDll });
+    // Behind the save, so what it looks for is the path just given.
+    queue.current = queue.current.then(async () => {
+      const result = await lsfgStatusAction();
+      if (result.ok) setLsfg(result.data);
+    });
+  }
+
   function setOption(id: string, value: OptionValue | null) {
     const values = { ...latest.current.values };
     if (value === null) delete values[id];
@@ -269,7 +312,10 @@ export function SmoothSettingsForm({
   const algorithm = Number(effective["smooth.algo"] ?? 13);
   const groups = OPTION_GROUPS.filter((group) => (nvof ? !SEARCH_GROUPS.has(group) : group !== NVOF_GROUP));
   const searching = settings.engine === "svpflow";
-  const showAi = !searching || aiInstalled || (ai !== null && (ai.state === "ready" || ai.state === "installing" || ai.state === "failed"));
+  const live = isLiveEngine(settings.engine);
+  const quality = lsfgQuality(settings);
+  const unavailable = searching && !available ? "Smooth motion isn't part of this build." : settings.engine === "lsfg" && !lsfg.built ? "LSFG isn't part of this build." : null;
+  const showAi = !live || aiInstalled || (ai !== null && (ai.state === "ready" || ai.state === "installing" || ai.state === "failed"));
   const aiAction = ai?.state === "absent" ? "Download" : ai?.state === "installing" ? "Stop" : ai?.state === "ready" ? "Remove" : ai?.state === "failed" ? "Try again" : null;
 
   function option(field: OptionField) {
@@ -296,11 +342,11 @@ export function SmoothSettingsForm({
 
   return (
     <div ref={root} className="flex flex-col gap-5">
-      {!searching || available ? null : <Notice tone="danger">Smooth motion isn&apos;t part of this build.</Notice>}
+      {unavailable ? <Notice tone="danger">{unavailable}</Notice> : null}
       {failed ? <Notice tone="danger">{failed}</Notice> : null}
       <Group
         foot={
-          searching
+          live
             ? "Turn smooth motion on from a video's controls. A change here applies the next time a video starts."
             : "Turn smooth motion on from a video's controls to process it. A change here applies to videos processed after it."
         }
@@ -363,7 +409,7 @@ export function SmoothSettingsForm({
         </Row>
         <Row
           label="Picture size"
-          hint={searching ? "A bigger video is scaled down first. 4K is too much to smooth while it plays." : "A bigger video is scaled down first, which saves time and graphics memory."}
+          hint={live ? "A bigger video is scaled down first. 4K is too much to smooth while it plays." : "A bigger video is scaled down first, which saves time and graphics memory."}
           saved={saved === "size"}
         >
           <Select
@@ -409,6 +455,34 @@ export function SmoothSettingsForm({
                 onChange={(halfSearch) => patch("halfSearch", { halfSearch })}
               />
             )}
+          </>
+        ) : settings.engine === "lsfg" ? (
+          <>
+            <Switch
+              className={SWITCH_ROW}
+              label="Match playback speed"
+              hint="Makes more frames in slow motion and fewer when sped up, so the screen stays as smooth."
+              saved={saved === "matchSpeed"}
+              checked={settings.matchSpeed}
+              onChange={(matchSpeed) => patch("matchSpeed", { matchSpeed })}
+            />
+            <Row label="Motion detail" hint="How much of the picture motion is measured on. Lower is faster." saved={saved === "lsfgFlowScale"}>
+              <Select
+                label="Motion detail"
+                value={String(quality.flowScale)}
+                options={LSFG_FLOW_SCALES.map((value) => ({ value: String(value), label: value === 1 ? "Full" : `${value * 100}%` }))}
+                onChange={(value) => patch("lsfgFlowScale", { lsfgFlowScale: Number(value) })}
+              />
+            </Row>
+            <Switch
+              className={SWITCH_ROW}
+              label="Performance mode"
+              hint="Lossless Scaling's lighter network: faster, a little less exact."
+              saved={saved === "lsfgPerformance"}
+              checked={quality.performance}
+              onChange={(lsfgPerformance) => patch("lsfgPerformance", { lsfgPerformance })}
+            />
+            <DllPath value={settings.lsfgDll} status={lsfg} saved={saved === "lsfgDll"} onChange={setDll} />
           </>
         ) : (
           <>
@@ -479,8 +553,8 @@ export function SmoothSettingsForm({
       <Group title="Keeping processed videos">
         <Switch
           className={SWITCH_ROW}
-          label="Keep open-svpflow videos"
-          hint="They play at once the next time. RIFE and EMA-VFI videos are always kept."
+          label="Keep videos smoothed while playing"
+          hint="open-svpflow and LSFG: they play at once the next time. RIFE and EMA-VFI videos are always kept."
           saved={saved === "keep"}
           checked={cache.keep}
           onChange={(keep) => saveCache("keep", keep)}

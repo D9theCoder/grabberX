@@ -1,11 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { engineOptions } from "@/lib/interpolation";
+import { engineOptions, isLiveEngine, lsfgQuality } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import { madeWith } from "@/lib/smooth-cache";
 import { etagOf, MediaPathError, mimeTypeOf, statMediaFile } from "@/server/media";
 import { copyKey } from "@/server/smooth/cache";
 import type { Work } from "@/server/smooth/jobs";
+import { dllStamp, findLosslessDll, LSFG_MISSING, lsfgToolsDir } from "@/server/smooth/lsfg";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { prepareSmooth, smoothToolsDir } from "@/server/smooth/stream";
 import type { SmoothPlan } from "@/server/smooth/stream";
@@ -14,7 +15,8 @@ import { findFfmpeg } from "@/server/video-poster";
 /** Everything but the frame rate that shapes the frames made. */
 function baseOf(account: string, path: string, version: string, plan: SmoothPlan, settings: InterpolationSettings): string {
   let engine: unknown[];
-  if (settings.engine === "rife") engine = [settings.rifeModel, settings.rifeHalfMotion, settings.cut];
+  if (settings.engine === "lsfg") engine = [dllStamp(settings.lsfgDll), lsfgQuality(settings)];
+  else if (settings.engine === "rife") engine = [settings.rifeModel, settings.rifeHalfMotion, settings.cut];
   else if (settings.engine === "ema") engine = [settings.emaModel, settings.emaTwice, settings.cut];
   else {
     const options = engineOptions(settings, plan.source.num / plan.source.den, plan.output.num / plan.output.den);
@@ -47,13 +49,18 @@ export async function describeSmooth(account: string, path: string, screenFps: n
   if (!mimeTypeOf(file.name)?.startsWith("video/")) return { kind: "error", error: "Only videos can be smoothed.", status: 400 };
 
   const saved = await getSmoothSettings();
-  const settings = asker ? asker.adjust(saved) : saved;
+  let settings = asker ? asker.adjust(saved) : saved;
   const ffmpeg = await findFfmpeg();
-  if (ffmpeg === null || (needsLibs && settings.engine === "svpflow" && smoothToolsDir() === null)) {
+  if (ffmpeg === null || (needsLibs && settings.engine === "svpflow" && smoothToolsDir() === null) || (needsLibs && settings.engine === "lsfg" && lsfgToolsDir() === null)) {
     return { kind: "error", error: "Smooth motion isn't available in this build.", status: 501 };
   }
+  if (settings.engine === "lsfg") {
+    const dll = findLosslessDll(settings.lsfgDll);
+    if (needsLibs && dll === null) return { kind: "error", error: LSFG_MISSING, status: 501 };
+    settings = { ...settings, lsfgDll: dll ?? "" };
+  }
   // An AI engine's video is made once, at the rate for 1×, and played at any speed.
-  const followsSpeed = settings.engine === "svpflow" && settings.matchSpeed;
+  const followsSpeed = isLiveEngine(settings.engine) && settings.matchSpeed;
   const ready = await prepareSmooth(ffmpeg, file.full, settings, screenFps, followsSpeed ? speed : 1, asker?.maxFps);
   if (!ready) return { kind: "unneeded", settings, followsSpeed };
   const { plan, codec } = ready;

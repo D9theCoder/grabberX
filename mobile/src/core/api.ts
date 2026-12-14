@@ -444,6 +444,17 @@ export function makePhoneSmooth(session: Session, ask: PhoneSmoothAsk, fetchImpl
   return post(session, "/m/api/smooth/make", ask, SHORT_TIMEOUT_MS, fetchImpl);
 }
 
+/** Which LSFG shaders the PC can give this phone: their name, why it has none, or null from a PC too old to have any. */
+export async function fetchLsfgShaders(session: Session, fetchImpl: Fetch = fetch): Promise<{ id: string } | { error: string } | null> {
+  const { status, body } = await readRecords(session, "/m/api/smooth/lsfg", fetchImpl);
+  if (status === 404 && body === null) return null;
+  const parsed = z.object({ ok: z.literal(true), id: z.string().regex(/^[0-9a-f]{16}$/) }).safeParse(body);
+  if (parsed.success) return { id: parsed.data.id };
+  return { error: typeof body?.error === "string" ? body.error : UNREADABLE };
+}
+
+export const lsfgShadersSource = (session: Session) => ({ uri: `${session.baseUrl}/m/api/smooth/lsfg?bundle=1`, headers: authHeaders(session) });
+
 type FileRef = Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">;
 
 const source = (session: Session, path: string, tag: string): MediaSource => ({

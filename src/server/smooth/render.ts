@@ -4,11 +4,12 @@ import type { ChildProcessByStdio } from "node:child_process";
 import { setPriority, constants as osConstants } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
+import { ENGINE_LABELS } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import { killTree } from "@/server/offline/ffmpeg";
 import type { VideoCodec } from "@/server/offline/ffmpeg";
 import { aiWorker } from "@/server/smooth/ai-runtime";
-import { colourOf, decodeArgs, encodeArgs, helperArgs, smoothHelper, spanOf } from "@/server/smooth/stream";
+import { colourOf, decodeArgs, encodeArgs, helperArgs, helperOf, spanOf } from "@/server/smooth/stream";
 import type { SmoothPlan } from "@/server/smooth/stream";
 
 /** A whole video smoothed into a file, for the cache. */
@@ -76,8 +77,8 @@ function run(exe: string, args: string[], env: NodeJS.ProcessEnv, read: (line: s
   };
 }
 
-/** open-svpflow, run to the end instead of as fast as a player reads. */
-export function renderSvpflow(libs: string, request: RenderRequest): Render {
+/** open-svpflow or LSFG, run to the end instead of as fast as a player reads. */
+export function renderLive(libs: string, request: RenderRequest): Render {
   const { ffmpeg, file, out, plan, settings, codec } = request;
   const span = spanOf(plan, 0);
   const args = [
@@ -86,14 +87,14 @@ export function renderSvpflow(libs: string, request: RenderRequest): Render {
     "--encode", ...encodeArgs(file, plan, span, codec, { to: out, report: true }),
   ];
   return run(
-    join(libs, smoothHelper()),
+    join(libs, helperOf(settings)),
     args,
     process.env,
     (line) => {
       const time = /^out_time_us=(\d+)/.exec(line);
       if (time) request.onProgress(Math.min(1, Number(time[1]) / 1_000_000 / plan.duration));
     },
-    () => "open-svpflow couldn't finish this video.",
+    () => `${ENGINE_LABELS[settings.engine]} couldn't finish this video.`,
   );
 }
 

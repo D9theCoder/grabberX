@@ -1044,3 +1044,20 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
   these engines itself. A PC too old for these routes leaves the phone playing the original, and says so.
 - **Revisit if:** people want the queue to survive a restart, or to keep the copies on their phone.
+
+### ADR-25: LSFG runs from the user's own Lossless Scaling, on the PC and the phone
+
+- **Context:** Lossless Scaling's frame generator (LSFG 3.1) is a set of DirectX compute shaders and their weights
+  inside `Lossless.dll`. It is proprietary, and the user owns a copy.
+- **Decision:** a third engine, `lsfg`, that reads the DLL at run time. grabberX ships only its own programs.
+  - PC: `grabberx-lsfg` takes the same ffmpeg pipes as `grabberx-smooth` and runs the DXBC as it is in Direct3D 11.
+  - Phone: the PC translates the shaders to SPIR-V (dxbc-spirv, MIT) and sends them once per DLL version. The player
+    shares hardware buffers between OpenGL and Vulkan, so no frame passes through the processor. Source frames go out
+    one frame late; a frame not drawn in time is left out; a card that keeps missing steps down to lighter settings.
+  - The order of the passes follows lsfg-vk 1.0.0 (MIT). Versions from 2.0 are CC BY-NC-ND and are not used.
+- **Measured** (animation clips, VMAF): level with open-svpflow Best at double the rate, slightly ahead from 4x.
+  RTX 4060 Laptop, 1080p: 30 to 240 fps runs just over real time. iQOO 12, 1080p, 30 to 120: 11 ms of 33 at the
+  phone's default (three quarters, performance), 23 ms at three quarters quality, 34 ms at full quality.
+- **Consequences:** needs Lossless Scaling installed on the PC, and only LSFG 3.1 is supported: no MIT source describes
+  the older ones. The phone needs the PC once. Nothing taken from the DLL may be committed or packaged.
+- **Revisit if:** a Lossless Scaling update changes the shaders' numbers or bindings; the helper then says so.

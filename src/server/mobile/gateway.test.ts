@@ -69,6 +69,8 @@ describe("classifyRoute", () => {
     expect(classifyRoute("POST", "/m/api/smooth/make")).toBe("smooth-make");
     expect(classifyRoute("GET", "/m/api/smooth/make")).toBe("blocked");
     expect(classifyRoute("POST", "/m/api/smooth/stream")).toBe("blocked");
+    expect(classifyRoute("GET", "/m/api/smooth/lsfg?bundle=1")).toBe("smooth-lsfg");
+    expect(classifyRoute("POST", "/m/api/smooth/lsfg")).toBe("blocked");
     // The desktop's own routes stay out of a phone's reach.
     expect(classifyRoute("GET", "/api/smooth/library")).toBe("blocked");
     expect(classifyRoute("GET", "/api/smooth/file?key=abc")).toBe("blocked");

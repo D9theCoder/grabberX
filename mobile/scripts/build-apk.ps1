@@ -46,6 +46,7 @@ function Get-InputsHash([string[]]$paths) {
 }
 
 Invoke-Step "Building smooth motion" { node "$repo\scripts\svpflow\build.mjs" --android }
+Invoke-Step "Building LSFG" { node "$repo\scripts\lsfg\build.mjs" --android }
 
 Write-Host "== Copying the app to $work"
 foreach ($dir in "mobile\src", "mobile\assets", "mobile\modules", "src\lib", "src\components\gallery") {

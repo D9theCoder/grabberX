@@ -34,6 +34,7 @@ describe("what the phone asks for", () => {
   it("asks for another speed only where the PC can make it while it plays", () => {
     expect(phoneSmoothSpeed("search", true, 0.5)).toBe(0.5);
     expect(phoneSmoothSpeed("nvof", true, 2)).toBe(2);
+    expect(phoneSmoothSpeed("lsfg", true, 0.5)).toBe(0.5);
     expect(phoneSmoothSpeed("rife", true, 0.5)).toBe(1);
     expect(phoneSmoothSpeed("search", false, 0.5)).toBe(1);
   });

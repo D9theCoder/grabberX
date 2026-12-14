@@ -21,6 +21,7 @@ const ffmpegPath =
   path.join(app.isPackaged ? process.resourcesPath : path.join(repoRoot, "build"), "ffmpeg", "ffmpeg.exe");
 const smoothPath =
   process.env.GATHER_SMOOTH || (app.isPackaged ? path.join(process.resourcesPath, "smooth") : path.join(repoRoot, "build", "svpflow", "bin"));
+const lsfgPath = process.env.GATHER_LSFG || (app.isPackaged ? path.join(process.resourcesPath, "lsfg") : path.join(repoRoot, "build", "lsfg", "bin"));
 const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
@@ -250,6 +251,7 @@ function startServerProcess(port) {
     GATHER_GALLERY_DL: galleryDlPath,
     ...(fs.existsSync(ffmpegPath) ? { GATHER_FFMPEG: ffmpegPath } : {}),
     ...(fs.existsSync(smoothPath) ? { GATHER_SMOOTH: smoothPath } : {}),
+    ...(fs.existsSync(lsfgPath) ? { GATHER_LSFG: lsfgPath } : {}),
     GATHER_APP_VERSION: app.getVersion(),
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,
     // Thumbnails, image headers and file reads all share libuv's pool; the default 4 lets a big folder starve page loads.

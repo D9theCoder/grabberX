@@ -1,11 +1,12 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { engineOptions, phoneHalfSearch } from "@/lib/interpolation";
+import { engineOptions, lsfgQuality } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import { PHONE_MAX_SPEED_FPS } from "@/lib/phone-smooth";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
+import { lsfgShaders } from "./lsfg";
 import { loadSmooth, saveSmooth } from "./storage";
 import type { Smooth } from "./storage";
 
@@ -60,13 +61,31 @@ function optionsOf(settings: InterpolationSettings, speed: number): SmoothOption
   const cap = Math.round(screenFps());
   const raw = settings.target === "screen" ? cap : Number(settings.target);
   const target = settings.target === "x2" ? 0 : Math.min(raw, cap);
+  if (target === 0 && 2 / speed <= 1 + 1e-6) return null;
+  const maxShort = settings.size === "full" ? 0 : Number(settings.size);
+  // Until the PC has sent its shaders, open-svpflow stands in.
+  const shaders = settings.engine === "lsfg" ? lsfgShaders() : null;
+  if (shaders) {
+    const quality = lsfgQuality(settings, "phone");
+    return {
+      engine: "lsfg",
+      lsfgShaders: shaders,
+      lsfgFlowScale: quality.flowScale,
+      lsfgPerformance: quality.performance,
+      superOpt: "{}",
+      analyseOpt: "{}",
+      smoothOpt: "{}",
+      halfSearch: false,
+      maxShort,
+      target,
+      speed,
+    };
+  }
   // The video's rate isn't known yet. The phone's side passes a video through when it is already fast enough.
-  const options = engineOptions(settings, 1);
+  const options = engineOptions(settings, 1, undefined, undefined, "phone");
   const smooth = JSON.parse(options.smooth) as { rate?: { num: number; den?: number; abs?: boolean } };
   if (target === 0) {
-    const ratio = 2 / speed;
-    if (ratio <= 1 + 1e-6) return null;
-    if (speed !== 1) smooth.rate = fractionOf(ratio);
+    if (speed !== 1) smooth.rate = fractionOf(2 / speed);
   } else if (smooth.rate?.abs) {
     smooth.rate = { ...fractionOf(Math.min(PHONE_MAX_SPEED_FPS, target / speed)), abs: true };
   }
@@ -74,8 +93,8 @@ function optionsOf(settings: InterpolationSettings, speed: number): SmoothOption
     superOpt: options.super,
     analyseOpt: options.analyse,
     smoothOpt: JSON.stringify(smooth),
-    halfSearch: phoneHalfSearch(settings),
-    maxShort: settings.size === "full" ? 0 : Number(settings.size),
+    halfSearch: options.halfSearch,
+    maxShort,
     target,
     speed,
   };

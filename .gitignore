@@ -59,6 +59,8 @@ desktop.ini
 
 # Smooth motion builds (scripts/svpflow/build.mjs)
 /build/svpflow/
+# LSFG builds (scripts/lsfg/build.mjs)
+/build/lsfg/
 /scripts/lsfg/target/
 # A downloaded AI engine used to try RIFE and EMA-VFI from source
 /build/ai-home/

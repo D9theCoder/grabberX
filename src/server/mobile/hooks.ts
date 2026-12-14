@@ -33,7 +33,10 @@ import { openLiveSmooth } from "@/server/smooth/live";
 import { smoothLibrary } from "@/server/smooth/overview";
 import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
-import { smoothToolsDir } from "@/server/smooth/stream";
+import { toolsDirFor } from "@/server/smooth/stream";
+import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
+import { getSmoothSettings } from "@/server/smooth/settings";
+import { isLiveEngine } from "@/lib/interpolation";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { recycleAccountFiles } from "@/server/file-commands";
@@ -815,10 +818,32 @@ const onSmoothInfo = read("Smooth motion couldn't be checked.", async (url) => {
     needed: true,
     duration: work.plan.duration,
     saved: copy?.key ?? null,
-    ai: copy || settings.engine === "svpflow" ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
+    ai: copy || isLiveEngine(settings.engine) ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
   };
   return { body: info };
 });
+
+/**
+ * The user's own LSFG shaders, translated for a phone. `?bundle=1` sends them; without it, only which ones there are,
+ * so a phone that holds the same ones downloads nothing.
+ */
+async function onSmoothLsfg(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
+    return json(res, 401, { ok: false, error: "Pair this phone from grabberX on the PC first." });
+  }
+  const headOnly = (req.method ?? "GET").toUpperCase() === "HEAD";
+  try {
+    const dll = findLosslessDll((await getSmoothSettings()).lsfgDll);
+    if (dll === null) return json(res, 404, { ok: false, error: "Lossless Scaling wasn't found on the PC." }, {}, headOnly);
+    const bundle = await lsfgShaderBundle(dll);
+    if (new URL(req.url ?? "/", "http://gateway.invalid").searchParams.get("bundle") !== "1") return json(res, 200, { ok: true, id: bundle.id }, {}, headOnly);
+    const { size } = await stat(bundle.path);
+    serveFileRange(req, res, { path: bundle.path, size, contentType: "application/octet-stream" }, { "cache-control": "no-store" }, headOnly);
+  } catch (error) {
+    console.error("grabberX: could not prepare LSFG for a phone.", error);
+    json(res, 500, { ok: false, error: "The PC couldn't prepare LSFG for this phone." }, {}, headOnly);
+  }
+}
 
 async function onSmoothStream(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!authorizeSession(readSessionCookie(req.headers.cookie), peerOf(req))) {
@@ -844,8 +869,8 @@ async function onSmoothStream(req: IncomingMessage, res: ServerResponse): Promis
     if (described.kind === "error") return json(res, described.status, { ok: false, error: described.error });
     if (described.kind === "unneeded") return json(res, 409, { ok: false, error: "That video doesn't need smoothing." });
     const { work, settings } = described;
-    if (settings.engine !== "svpflow") return json(res, 409, { ok: false, error: "That video has to be processed first." });
-    const libs = smoothToolsDir();
+    if (!isLiveEngine(settings.engine)) return json(res, 409, { ok: false, error: "That video has to be processed first." });
+    const libs = toolsDirFor(work.settings);
     if (libs === null) return json(res, 501, { ok: false, error: "Smooth motion isn't available in this build." });
     const copy = await findCopy(work.base, work.fps, settings.target === "screen" && work.plan.speed === 1);
     // A phone's video is always kept at 1×, whatever the PC keeps of its own, and never at another speed.
@@ -878,7 +903,7 @@ async function onSmoothMake(req: IncomingMessage, res: ServerResponse): Promise<
     const described = await describeForPhone(ask.data, 1);
     if (described.kind === "error") return json(res, described.status, { ok: false, error: described.error });
     if (described.kind === "ready") {
-      if (described.settings.engine !== "svpflow" && !aiEngineReady()) {
+      if (!isLiveEngine(described.settings.engine) && !aiEngineReady()) {
         return json(res, 409, { ok: false, error: "Set up the AI engine on the PC first, under Settings, then Motion." });
       }
       enqueue(described.work, true);
@@ -1120,5 +1145,6 @@ export function createMobileHooks(): GatewayHooks {
     onSmoothInfo: (req, res) => void onSmoothInfo(req, res),
     onSmoothStream: (req, res) => void onSmoothStream(req, res),
     onSmoothMake: (req, res) => void onSmoothMake(req, res),
+    onSmoothLsfg: (req, res) => void onSmoothLsfg(req, res),
   };
 }

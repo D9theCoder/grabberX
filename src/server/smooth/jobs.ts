@@ -3,14 +3,15 @@ import { createWriteStream } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
+import { isLiveEngine } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 import type { SmoothItem } from "@/lib/smooth-cache";
 import { runFfmpeg } from "@/server/offline/ffmpeg";
 import type { VideoCodec } from "@/server/offline/ffmpeg";
 import { findCopy, partPath, publishCopy } from "@/server/smooth/cache";
-import { renderAi, renderSvpflow } from "@/server/smooth/render";
+import { renderAi, renderLive } from "@/server/smooth/render";
 import type { Render } from "@/server/smooth/render";
-import { smoothToolsDir, watchLiveStreams } from "@/server/smooth/stream";
+import { toolsDirFor, watchLiveStreams } from "@/server/smooth/stream";
 import type { SmoothPlan, SmoothStream } from "@/server/smooth/stream";
 
 /** Videos being made into saved copies, one at a time: the graphics card is the limit. */
@@ -65,9 +66,9 @@ function queue(): Queue {
   return found;
 }
 
-/** open-svpflow jobs share the card with the stream being watched, so they wait; it can redo one in little time. */
+/** A live engine's jobs share the card with the stream being watched, so they wait; it can redo one in little time. */
 function pause(state: Queue): void {
-  const job = state.jobs.find((entry) => entry.state === "processing" && entry.settings.engine === "svpflow");
+  const job = state.jobs.find((entry) => entry.state === "processing" && isLiveEngine(entry.settings.engine));
   if (!job?.render) return;
   job.paused = true;
   job.render.stop();
@@ -82,7 +83,7 @@ const metaOf = (work: Work, askedAt = Date.now()) => {
 async function pump(): Promise<void> {
   const state = queue();
   if (state.busy) return;
-  const job = state.jobs.find((entry) => entry.state === "waiting" && (entry.settings.engine !== "svpflow" || state.live === 0));
+  const job = state.jobs.find((entry) => entry.state === "waiting" && (!isLiveEngine(entry.settings.engine) || state.live === 0));
   if (!job) return;
   state.busy = true;
   Object.assign(job, { state: "processing", progress: 0, note: "Starting", first: null });
@@ -95,9 +96,9 @@ async function pump(): Promise<void> {
       return;
     }
     part = await partPath(job.key);
-    const libs = smoothToolsDir();
+    const libs = toolsDirFor(job.settings);
     if (!wanted()) return;
-    if (job.paused || (job.settings.engine === "svpflow" && state.live > 0)) {
+    if (job.paused || (isLiveEngine(job.settings.engine) && state.live > 0)) {
       Object.assign(job, { state: "waiting", paused: false, note: null });
       return;
     }
@@ -117,9 +118,9 @@ async function pump(): Promise<void> {
         job.note = text;
       },
     };
-    if (job.settings.engine === "svpflow") {
+    if (isLiveEngine(job.settings.engine)) {
       if (libs === null) throw new Error("Smooth motion isn't available in this build.");
-      job.render = renderSvpflow(libs, request);
+      job.render = renderLive(libs, request);
     } else {
       job.render = renderAi(request);
     }
@@ -169,7 +170,7 @@ export function cancelAllJobs(): void {
 }
 
 export function cancelAiJobs(): void {
-  for (const job of [...queue().jobs]) if (job.settings.engine !== "svpflow") cancelJob(job.key);
+  for (const job of [...queue().jobs]) if (!isLiveEngine(job.settings.engine)) cancelJob(job.key);
 }
 
 function itemOf(job: Job): SmoothItem {

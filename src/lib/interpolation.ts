@@ -201,10 +201,38 @@ const FIELD_IDS = new Set(OPTION_FIELDS.map((field) => field.id));
 
 type Preset = { halfSearch: boolean; values: Record<string, OptionValue> };
 
+/** Which device draws the frames: a phone's card has far less to spend, and reads only two frames ahead. */
+export type SmoothDevice = "pc" | "phone";
+
+// Every frame in between (`scene.mode` 0) rather than the automatic pattern, which repeated a few frames in a hundred on
+// 24 fps video, and no fall back to method 13 on busy motion (`scene.force13`), which lost detail where it showed most.
+const PLAIN_PATTERN = { "smooth.scene.mode": 0 };
+const CAREFUL = { "smooth.algo": 23, ...PLAIN_PATTERN, "smooth.scene.force13": false };
+const SHORTCUTS = { "super.fast": 1, "analyse.fast": 1, "smooth.fast": 1 };
+const FAST: Preset = { halfSearch: true, values: { "super.gpu": 1, ...SHORTCUTS, "smooth.algo": 13, ...PLAIN_PATTERN } };
+
 export const PRESET_VALUES: Record<InterpolationPreset, Preset> = {
-  fast: { halfSearch: true, values: { "super.gpu": 1, "super.fast": 1, "analyse.fast": 1, "smooth.fast": 1, "smooth.algo": 13 } },
-  balanced: { halfSearch: false, values: { "super.gpu": 1, "smooth.algo": 13 } },
-  best: { halfSearch: false, values: { "super.gpu": 1, "super.pel": 2, "analyse.block.size": 1616, "analyse.refine.thsad": 200, "smooth.algo": 23 } },
+  fast: FAST,
+  balanced: { halfSearch: false, values: { "super.gpu": 1, "analyse.block.overlap": 3, "smooth.mask.peel": true, ...CAREFUL } },
+  best: { halfSearch: false, values: { "super.gpu": 1, "super.pel": 2, "analyse.block.size": 808, "smooth.mask.peel": true, ...CAREFUL } },
+};
+
+/**
+ * A phone searches at half size, where a block of 16 is 32 pixels of the picture, so it takes smaller or more
+ * overlapped blocks and pays for them with the library's shortcuts. `mask.peel` waits for 12 frames to come, more than
+ * a phone's player reads ahead.
+ */
+const PHONE_HALF_VALUES: Record<InterpolationPreset, Preset["values"]> = {
+  fast: FAST.values,
+  balanced: { "super.gpu": 1, ...SHORTCUTS, "analyse.block.overlap": 3, ...CAREFUL },
+  best: { "super.gpu": 1, "super.pel": 2, ...SHORTCUTS, "analyse.block.size": 808, ...CAREFUL },
+};
+
+/** At full size the small blocks are too slow for a phone. */
+const PHONE_FULL_VALUES: Record<InterpolationPreset, Preset["values"]> = {
+  fast: FAST.values,
+  balanced: { "super.gpu": 1, ...CAREFUL },
+  best: { "super.gpu": 1, "super.pel": 2, "analyse.block.size": 1616, "analyse.refine.thsad": 200, ...CAREFUL },
 };
 
 const extraSchema = z.string().max(2000, "That is too long.").refine(isObjectText, "Write it as a JSON object, like {\"algo\": 13}.");
@@ -232,13 +260,29 @@ export type MotionSource = (typeof MOTION_SOURCES)[number];
 export const MOTION_SOURCE_LABELS: Record<MotionSource, string> = { search: "Block search", nvof: "NVIDIA Optical Flow" };
 
 /**
- * What makes the new frames. open-svpflow keeps up with playback; RIFE and EMA-VFI are neural networks that process a
- * whole video first. Those two run on the PC only, so the phone ignores this and its settings.
+ * What makes the new frames. open-svpflow and LSFG (the frame generator inside the user's own copy of Lossless Scaling)
+ * keep up with playback; RIFE and EMA-VFI are neural networks that process a whole video first, on the PC only.
  */
-export const ENGINES = ["svpflow", "rife", "ema"] as const;
+export const ENGINES = ["svpflow", "lsfg", "rife", "ema"] as const;
 export type Engine = (typeof ENGINES)[number];
 
-export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", rife: "RIFE", ema: "EMA-VFI" };
+export const ENGINE_LABELS: Record<Engine, string> = { svpflow: "open-svpflow", lsfg: "LSFG", rife: "RIFE", ema: "EMA-VFI" };
+
+/** Whether a video can be watched while this engine smooths it. */
+export function isLiveEngine(engine: Engine): boolean {
+  return engine === "svpflow" || engine === "lsfg";
+}
+
+/** The sizes LSFG can search motion at, as shares of the picture's. */
+export const LSFG_FLOW_SCALES = [0.25, 0.5, 0.75, 1] as const;
+
+/** A phone's card takes the lighter network at three quarters of the picture; the PC's has time for everything. */
+export function lsfgQuality(settings: Pick<InterpolationSettings, "lsfgFlowScale" | "lsfgPerformance">, device: SmoothDevice = "pc") {
+  return {
+    flowScale: settings.lsfgFlowScale ?? (device === "phone" ? 0.75 : 1),
+    performance: settings.lsfgPerformance ?? device === "phone",
+  };
+}
 
 /** The released weights worth choosing between: the newest, the one its author recommends, a lighter and a heavier one. */
 export const RIFE_MODELS = ["4.26", "4.25", "4.25.lite", "4.26.heavy"] as const;
@@ -267,7 +311,13 @@ export const interpolationSettingsSchema = z.object({
   /** How different two frames must be, from 0 to 1, to count as a cut that nothing is drawn across. 0 is off. */
   cut: z.number().min(0).max(1).catch(0.15).default(0.15),
   tensorrt: z.boolean().catch(true).default(true),
-  /** Makes more frames in slow motion and fewer when sped up. Only open-svpflow is fast enough for it. */
+  /** Null follows the device: the whole picture on the PC, three quarters on a phone. */
+  lsfgFlowScale: z.number().min(0.25).max(1).nullable().catch(null).default(null),
+  /** LSFG's lighter network. Null follows the device: off on the PC, on on a phone. */
+  lsfgPerformance: z.boolean().nullable().catch(null).default(null),
+  /** Where the user's own Lossless.dll is, when it isn't where Steam or its installer puts it. The PC's only. */
+  lsfgDll: z.string().max(500).catch("").default(""),
+  /** Makes more frames in slow motion and fewer when sped up. Only a live engine is fast enough for it. */
   matchSpeed: z.boolean().catch(true).default(true),
   motion: z.enum(MOTION_SOURCES).catch("search").default("search"),
   target: z.enum(INTERPOLATION_TARGETS).catch("60").default("60"),
@@ -340,8 +390,10 @@ export function phoneHalfSearch(settings: Pick<InterpolationSettings, "halfSearc
 }
 
 /** The preset with the person's own choices on top. */
-export function effectiveValues(settings: InterpolationSettings): Record<string, OptionValue> {
-  return { ...PRESET_VALUES[settings.preset].values, ...settings.values };
+export function effectiveValues(settings: InterpolationSettings, device: SmoothDevice = "pc"): Record<string, OptionValue> {
+  const preset =
+    device === "pc" ? PRESET_VALUES[settings.preset].values : (phoneHalfSearch(settings) ? PHONE_HALF_VALUES : PHONE_FULL_VALUES)[settings.preset];
+  return { ...preset, ...settings.values };
 }
 
 export interface EngineOptions {
@@ -378,6 +430,7 @@ export function speedFps(settings: Pick<InterpolationSettings, "target">, source
 export const ALGORITHM_CHOICES = [
   { id: "search", label: "Block search", hint: "Plays while it is made." },
   { id: "nvof", label: "NVIDIA Optical Flow", hint: "Plays while it is made, on an NVIDIA card." },
+  { id: "lsfg", label: "Lossless Scaling", hint: "Plays while it is made, with your copy of Lossless Scaling." },
   { id: "rife", label: "RIFE", hint: "Processed before it plays." },
   { id: "ema", label: "EMA-VFI", hint: "Processed before it plays. The slowest." },
 ] as const;
@@ -388,8 +441,8 @@ export function algorithmOf(settings: Pick<InterpolationSettings, "engine" | "mo
 }
 
 export function withAlgorithm(settings: InterpolationSettings, choice: AlgorithmChoice): InterpolationSettings {
-  if (choice === "rife" || choice === "ema") return { ...settings, engine: choice };
-  return { ...settings, engine: "svpflow", motion: choice };
+  if (choice === "search" || choice === "nvof") return { ...settings, engine: "svpflow", motion: choice };
+  return { ...settings, engine: choice };
 }
 
 /** open-svpflow's own method of drawing the frames in between. */
@@ -402,9 +455,15 @@ export function withMethod(settings: InterpolationSettings, method: number): Int
 }
 
 /** `rate` replaces the one the target stands for, as a playback speed does. */
-export function engineOptions(settings: InterpolationSettings, sourceFps: number, screenFps = DEFAULT_SCREEN_FPS, rate?: { num: number; den: number }): EngineOptions {
+export function engineOptions(
+  settings: InterpolationSettings,
+  sourceFps: number,
+  screenFps = DEFAULT_SCREEN_FPS,
+  rate?: { num: number; den: number },
+  device: SmoothDevice = "pc",
+): EngineOptions {
   const trees: Record<OptionFilter, Tree> = { super: {}, analyse: {}, smooth: {} };
-  const values = effectiveValues(settings);
+  const values = effectiveValues(settings, device);
   // Field order, so a switch is placed before the numbers that sit under it.
   for (const field of OPTION_FIELDS) {
     const value = values[field.id];
@@ -429,7 +488,7 @@ export function engineOptions(settings: InterpolationSettings, sourceFps: number
     super: JSON.stringify(trees.super),
     analyse: JSON.stringify(trees.analyse),
     smooth: JSON.stringify(trees.smooth),
-    halfSearch: settings.halfSearch ?? PRESET_VALUES[settings.preset].halfSearch,
+    halfSearch: device === "phone" ? phoneHalfSearch(settings) : (settings.halfSearch ?? PRESET_VALUES[settings.preset].halfSearch),
     nvof: settings.motion === "nvof",
   };
 }

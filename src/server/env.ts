@@ -70,6 +70,11 @@ export function envSmooth(): string | undefined {
   return fromEnv("GATHER_SMOOTH");
 }
 
+/** The folder with the program that runs LSFG. Missing means the player offers no LSFG. */
+export function envLsfg(): string | undefined {
+  return fromEnv("GATHER_LSFG");
+}
+
 /** Where the downloaded AI engine is, for trying it without another download. Otherwise it is `ai` in the state folder. */
 export function envSmoothAi(): string | undefined {
   return fromEnv("GATHER_SMOOTH_AI");

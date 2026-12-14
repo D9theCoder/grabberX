@@ -24,6 +24,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
+import { syncLsfg, useLsfg } from "../state/lsfg";
 import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
@@ -53,6 +54,7 @@ import { SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from ".
 import { viewerTitle, ViewerDetails } from "./viewer-info";
 
 /** The black between two pages while swiping. */
+const LSFG_LABEL = "Lossless Scaling";
 const PAGE_GAP = 16;
 const BARS = { duration: 200, easing: EASE_OUT };
 /** Zoomed past this, the screen-sized picture starts to look soft. */
@@ -207,11 +209,13 @@ export function Viewer({
   const away = problem?.kind === "unreachable";
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
+  const lsfg = smooth.settings.engine === "lsfg";
+  const shaders = useLsfg().path;
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
   const onPhone = smooth.on && !smooth.pc;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
-  const smoothKey = onPhone ? `1 ${method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const resume = useRef<Resume | null>(null);
   const copy = sync?.copyUri(data) ?? null;
   // A saved copy that wouldn't play, so the PC's file is used instead.
@@ -771,13 +775,25 @@ export function Viewer({
                       key={entry.value}
                       label={entry.label}
                       hint={entry.hint}
-                      checked={method === entry.value}
+                      checked={!lsfg && method === entry.value}
                       onPress={() => {
                         setMenu(false);
-                        changeSmooth({ on: true, settings: withMethod(smooth.settings, entry.value) });
+                        changeSmooth({ on: true, settings: withMethod({ ...smooth.settings, engine: "svpflow" }, entry.value) });
                       }}
                     />
                   ))}
+              {smooth.pc ? null : (
+                <SheetRow
+                  label={LSFG_LABEL}
+                  hint={lsfg && !shaders ? "Getting it ready on your PC…" : "Your copy of Lossless Scaling, prepared by your PC."}
+                  checked={lsfg}
+                  onPress={() => {
+                    setMenu(false);
+                    changeSmooth({ on: true, settings: { ...smooth.settings, engine: "lsfg" } });
+                    if (session) void syncLsfg(session).then(() => videoPlayers.drain());
+                  }}
+                />
+              )}
             </>
           ) : (
             <>
@@ -817,7 +833,7 @@ export function Viewer({
               {isVideo && canSmooth ? (
                 <SheetRow
                   label={smooth.pc ? "Algorithm" : "Method"}
-                  hint={smooth.pc ? pcChoice?.label : ALGORITHMS.find((entry) => entry.value === method)?.label}
+                  hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}
                   icon={SmoothIcon}
                   onPress={() => setMenuView("method")}
                 />

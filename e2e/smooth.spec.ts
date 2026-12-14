@@ -231,11 +231,12 @@ test("slow motion asks for more frames, and the player's picker changes the algo
   await dialog.getByRole("button", { name: "Interpolation algorithm" }).click();
   const picker = dialog.getByRole("menu", { name: "Interpolation algorithm" });
   await expect(picker.getByRole("menuitemradio", { name: /^Block search/ })).toBeChecked();
-  await picker.getByRole("menuitemradio", { name: /^23 · Fewest halos/ }).click();
-  await expect(picker.getByRole("menuitemradio", { name: /^23 · Fewest halos/ })).toBeChecked();
+  // 23 is what the default preset already uses, so another one is picked.
+  await picker.getByRole("menuitemradio", { name: /^13 · Fewest artifacts/ }).click();
+  await expect(picker.getByRole("menuitemradio", { name: /^13 · Fewest artifacts/ })).toBeChecked();
   await expect.poll(() => streams.length, { timeout: 30_000 }).toBeGreaterThan(before);
   const stored = () => readFile(join(process.env.GATHER_HOME!, "interpolation.json"), "utf8").then(JSON.parse, () => null);
-  expect((await stored()).values["smooth.algo"]).toBe(23);
+  expect((await stored()).values["smooth.algo"]).toBe(13);
   await expect.poll(async () => (await state(page)).paused).toBe(false);
 
   // Escape closes the list, not the viewer.
@@ -250,7 +251,7 @@ test("slow motion asks for more frames, and the player's picker changes the algo
   await expect.poll(async () => (await state(page)).src).toContain("/api/media");
   await picker.getByRole("menuitemradio", { name: /^Block search/ }).click();
   await expect.poll(async () => (await state(page)).src, { timeout: 30_000 }).toMatch(/^blob:/);
-  await picker.getByRole("menuitemradio", { name: /^13 · Fewest artifacts/ }).click();
+  await picker.getByRole("menuitemradio", { name: /^23 · Fewest halos/ }).click();
   await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

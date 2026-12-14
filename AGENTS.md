@@ -134,6 +134,13 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
 - `worker.py` is run with `-I` and reports `stage …`, `progress done total` and `error …` lines on stderr, which
   `src/server/smooth/render.ts` reads. Change both together.
 - Don't download with `fetch` in the server: Next's copy of it holds the whole response in memory.
+- **LSFG** (ADR-25) runs the shaders in the user's own `Lossless.dll`. Never commit, package or log the DLL, its DXBC,
+  the translated SPIR-V or anything taken from them. `npm run build:lsfg` builds the PC helper and the shader translator
+  into `build/lsfg/bin` (needs Rust, git and Visual Studio's C++ tools; packaged as `resources\lsfg`, `GATHER_LSFG`);
+  `node scripts/lsfg/build.mjs --android` builds the phone's library (`npm run apk` runs it). The pass graph in
+  `scripts/lsfg/src/plan.rs` follows lsfg-vk **1.0.0** (MIT); don't copy later lsfg-vk code, which has another licence.
+  `scripts/lsfg/src/android.rs` and `LsfgNative.kt` share the JNI names; change both together. A phone gets the shaders
+  from `GET /m/api/smooth/lsfg` (session only) and deletes them on unpair.
 - Changing what shapes a smoothed picture means changing `baseOf` in `src/server/smooth/request.ts`, or an old copy is
   served for the new settings.
 

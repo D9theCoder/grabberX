@@ -10,6 +10,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { createPlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
+import { forgetLsfg } from "./lsfg";
 import { applySmooth, smoothsOnPc } from "./smooth";
 
 export interface VideoClip {
@@ -26,6 +27,8 @@ export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
   () => {
     // No builder options: expo-video applies `videoChangeFrameRateStrategy` off the main thread, which crashes.
     const player = createVideoPlayer(null);
+    // Voices keep their pitch at other speeds, as on the PC. expo-video's Android player starts with this off.
+    player.preservesPitch = true;
     applySmooth(player);
     // Android waits for two seconds of video before it starts. From a PC on the same network a tenth is plenty.
     player.bufferOptions = { minBufferForPlayback: 0.1, preferredForwardBufferDuration: 10, prioritizeTimeOverSizeThreshold: true };
@@ -98,10 +101,11 @@ export function usePreparedPicture(uri: string, passing: boolean): ImageRef | "c
   return late?.of === entry ? late.value : "coming";
 }
 
-/** For unpairing: nothing of the library may stay on the phone. */
+/** For unpairing: nothing of the library, or of the PC, may stay on the phone. */
 export async function forgetPreparedMedia() {
   pictures.clear();
   videoPlayers.drain();
+  forgetLsfg();
   // Refused while a player is still in use.
   await clearVideoCacheAsync().catch(() => {});
 }

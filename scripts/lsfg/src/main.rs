@@ -8,6 +8,7 @@
 #![cfg(windows)]
 
 mod convert;
+mod cut;
 mod dll;
 mod gpu;
 mod graph;
@@ -157,23 +158,10 @@ fn ffmpeg(exe: &Path, args: &[OsString]) -> Command {
 
 type Frame = Arc<Vec<u8>>;
 
-/// Whether the two frames belong to different shots, judged by how much the spread of brightness and the pixels
-/// themselves changed. Drawing between two shots would melt one into the other.
+/// Sampled at one pixel in 64 of the brightness plane.
 fn is_cut(before: &[u8], after: &[u8], width: usize, height: usize) -> bool {
-    let (mut from, mut to) = ([0i64; 32], [0i64; 32]);
-    let (mut difference, mut count) = (0i64, 0i64);
-    for y in (0..height).step_by(8) {
-        for x in (0..width).step_by(8) {
-            let (a, b) = (before[y * width + x], after[y * width + x]);
-            from[usize::from(a >> 3)] += 1;
-            to[usize::from(b >> 3)] += 1;
-            difference += i64::from(a.abs_diff(b));
-            count += 1;
-        }
-    }
-    let moved = from.iter().zip(&to).map(|(a, b)| (a - b).abs()).sum::<i64>() / 2;
-    let mean = difference / count.max(1);
-    mean > 70 || (mean > 22 && moved * 100 > count * 35)
+    let places = (0..height).step_by(8).flat_map(|y| (0..width).step_by(8).map(move |x| y * width + x));
+    cut::is_cut(places.map(|at| (before[at], after[at])))
 }
 
 enum Out {
@@ -333,8 +321,24 @@ fn run() -> Result<()> {
     if status.success() || stop.load(Ordering::Relaxed) { Ok(()) } else { Err(format!("the encoder ended with {status}")) }
 }
 
+/// `--dll PATH --dump FOLDER` writes the shaders out as `<id>.dxbc`, for the translator that readies them for a phone.
+fn dump(args: &[OsString]) -> Option<Result<()>> {
+    let after = |flag: &str| args.iter().position(|value| value == flag).and_then(|at| args.get(at + 1)).map(PathBuf::from);
+    let folder = after("--dump")?;
+    Some(after("--dll").ok_or_else(|| "--dll is required".into()).and_then(|dll| {
+        let mut ids: Vec<u32> = plan::shaders(false).chain(plan::shaders(true)).map(|(id, _)| id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for (id, code) in ids.iter().zip(dll::shaders(&dll, &ids)?) {
+            std::fs::write(folder.join(format!("{id}.dxbc")), code).map_err(|error| format!("cannot write a shader: {error}"))?;
+        }
+        Ok(())
+    }))
+}
+
 fn main() {
-    let result = run();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let result = dump(&args).unwrap_or_else(run);
     if let Err(error) = &result {
         eprintln!("lsfg: {error}");
     }

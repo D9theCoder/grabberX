@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { formatBytes } from "@/lib/format";
-import { ENGINE_LABELS, PRESET_LABELS } from "@/lib/interpolation";
+import { ENGINE_LABELS, lsfgQuality, PRESET_LABELS } from "@/lib/interpolation";
 import type { InterpolationSettings } from "@/lib/interpolation";
 
 /** Smoothed videos kept on the PC, so they play at once the next time. */
@@ -73,10 +73,17 @@ export interface AiStatus {
   folder: string;
 }
 
+/** Whether this PC can run LSFG: the app's program for it, and the user's own Lossless.dll. */
+export interface LsfgStatus {
+  built: boolean;
+  dll: string | null;
+}
+
 export function madeWith(settings: InterpolationSettings, fps: number): string {
   const rate = `${Math.round(fps * 100) / 100} fps`;
   if (settings.engine === "rife") return `${ENGINE_LABELS.rife} ${settings.rifeModel}, ${rate}`;
   if (settings.engine === "ema") return `${ENGINE_LABELS.ema} ${settings.emaModel}, ${rate}`;
+  if (settings.engine === "lsfg") return `${ENGINE_LABELS.lsfg}${lsfgQuality(settings).performance ? " performance" : ""} ${Math.round(lsfgQuality(settings).flowScale * 100)}%, ${rate}`;
   return `${ENGINE_LABELS.svpflow} ${PRESET_LABELS[settings.preset]}, ${rate}`;
 }
 

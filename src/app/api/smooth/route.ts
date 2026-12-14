@@ -1,11 +1,12 @@
 import { Readable } from "node:stream";
+import { isLiveEngine } from "@/lib/interpolation";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { findCopy, getCacheSettings } from "@/server/smooth/cache";
 import { jobItem } from "@/server/smooth/jobs";
 import { openLiveSmooth } from "@/server/smooth/live";
 import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
-import { smoothToolsDir } from "@/server/smooth/stream";
+import { toolsDirFor } from "@/server/smooth/stream";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +45,11 @@ export async function GET(request: Request): Promise<Response> {
       duration: work.plan.duration,
       hasAudio: work.plan.hasAudio,
       saved: copy ? `/api/smooth/file?key=${copy.key}` : null,
-      ai: copy || settings.engine === "svpflow" ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
+      ai: copy || isLiveEngine(settings.engine) ? null : { ready: aiEngineReady(), item: jobItem(work.key) },
     });
   }
-  if (settings.engine !== "svpflow") return fail("That video has to be processed first.", 409);
-  const libs = smoothToolsDir();
+  if (!isLiveEngine(settings.engine)) return fail("That video has to be processed first.", 409);
+  const libs = toolsDirFor(work.settings);
   if (libs === null) return fail("Smooth motion isn't available in this build.", 501);
 
   const cache = await getCacheSettings();

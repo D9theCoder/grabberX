@@ -15,7 +15,7 @@ export const PHONE_MAX_SPEED_FPS = 240;
 export const phoneSmoothSchema = z.object({
   account: z.string().min(1).max(64),
   path: z.string().min(1).max(1024),
-  method: z.enum(["search", "nvof", "rife", "ema"] satisfies AlgorithmChoice[]),
+  method: z.enum(["search", "nvof", "lsfg", "rife", "ema"] satisfies AlgorithmChoice[]),
   target: z.enum(INTERPOLATION_TARGETS),
   match: z.enum(["0", "1"]),
   screen: z.string().regex(/^\d{1,4}$/),
@@ -50,5 +50,5 @@ export function phoneTarget(target: InterpolationTarget, screenFps: number): Int
  * at any speed, so for them a change of speed asks for nothing new.
  */
 export function phoneSmoothSpeed(method: AlgorithmChoice, matchSpeed: boolean, speed: number): number {
-  return matchSpeed && (method === "search" || method === "nvof") ? speed : 1;
+  return matchSpeed && (method === "search" || method === "nvof" || method === "lsfg") ? speed : 1;
 }

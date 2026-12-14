@@ -1,12 +1,14 @@
 "use server";
 
-import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, methodOf, withAlgorithm, withMethod } from "@/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings } from "@/lib/interpolation";
-import type { SmoothCacheSettings } from "@/lib/smooth-cache";
+import type { LsfgStatus, SmoothCacheSettings } from "@/lib/smooth-cache";
 import type { ActionResult } from "@/lib/spec";
 import { aiEngineReady, installAiEngine, removeAiEngine, stopAiInstall } from "@/server/smooth/ai-runtime";
 import { clearCopies, removeCopy, saveCacheSettings } from "@/server/smooth/cache";
 import { cancelAiJobs, cancelJob, enqueue } from "@/server/smooth/jobs";
+import { findLosslessDll, LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
+import { toolsDirFor } from "@/server/smooth/stream";
 import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf } from "@/server/smooth/screen";
 import { getSmoothSettings, saveSmoothSettings } from "@/server/smooth/settings";
@@ -26,9 +28,20 @@ export async function saveSmoothSettingsAction(input: unknown): Promise<ActionRe
 export interface SmoothChoice {
   algorithm: AlgorithmChoice;
   method: number;
+  /** Whether this PC can run LSFG, so it is offered only where it works. */
+  lsfg: boolean;
 }
 
-const choiceOf = (settings: InterpolationSettings): SmoothChoice => ({ algorithm: algorithmOf(settings), method: methodOf(settings) });
+const choiceOf = (settings: InterpolationSettings): SmoothChoice => ({
+  algorithm: algorithmOf(settings),
+  method: methodOf(settings),
+  lsfg: toolsDirFor({ engine: "lsfg", lsfgDll: settings.lsfgDll }) !== null,
+});
+
+/** For the Motion page, after the path to Lossless.dll is changed. */
+export async function lsfgStatusAction(): Promise<ActionResult<LsfgStatus>> {
+  return answer(async () => lsfgStatus((await getSmoothSettings()).lsfgDll), "Lossless Scaling couldn't be looked for.");
+}
 
 /** What the player's picker shows as chosen. */
 export async function getSmoothChoiceAction(): Promise<ActionResult<SmoothChoice>> {
@@ -40,6 +53,7 @@ export async function chooseSmoothAction(change: { algorithm?: string; method?: 
   return answer(async () => {
     let settings = await getSmoothSettings();
     const algorithm = ALGORITHM_CHOICES.find((entry) => entry.id === change.algorithm);
+    if (algorithm?.id === "lsfg" && findLosslessDll(settings.lsfgDll) === null) throw new Error(LSFG_MISSING);
     if (algorithm) settings = withAlgorithm(settings, algorithm.id);
     if (ALGORITHMS.some((entry) => entry.value === change.method)) settings = withMethod(settings, change.method!);
     return choiceOf(await saveSmoothSettings(settings));
@@ -56,7 +70,7 @@ export async function processSmoothAction(account: string, path: string, screen:
     const described = await describeSmooth(String(account), String(path), screenRateOf(screen), true);
     if (described.kind === "error") throw new Error(described.error);
     if (described.kind === "unneeded") return null;
-    if (described.settings.engine !== "svpflow" && !aiEngineReady()) throw new Error("Set up the AI engine under Settings, Motion, first.");
+    if (!isLiveEngine(described.settings.engine) && !aiEngineReady()) throw new Error("Set up the AI engine under Settings, Motion, first.");
     enqueue(described.work, true);
     return null;
   }, "That video couldn't be queued.");

@@ -70,7 +70,7 @@ export function AlgorithmPicker({
           <GlassMenuGroup>
             <GlassMenuLabel>Algorithm</GlassMenuLabel>
             <GlassMenuRadioGroup value={choice.algorithm} onValueChange={(algorithm) => onChoose({ algorithm: algorithm as AlgorithmChoice })}>
-              {ALGORITHM_CHOICES.map((entry) => (
+              {ALGORITHM_CHOICES.filter((entry) => entry.id !== "lsfg" || choice.lsfg || choice.algorithm === "lsfg").map((entry) => (
                 <Choice key={entry.id} value={entry.id} label={entry.label} hint={entry.hint} />
               ))}
             </GlassMenuRadioGroup>

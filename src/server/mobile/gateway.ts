@@ -35,6 +35,7 @@ export type RouteClass =
   | "smooth-info"
   | "smooth-stream"
   | "smooth-make"
+  | "smooth-lsfg"
   | "ca"
   | "session"
   | "blocked";
@@ -57,6 +58,7 @@ const READ_ROUTES: Record<string, RouteClass> = {
   "/m/api/smooth/file": "smooth-file",
   "/m/api/smooth/info": "smooth-info",
   "/m/api/smooth/stream": "smooth-stream",
+  "/m/api/smooth/lsfg": "smooth-lsfg",
   "/api/media": "session",
 };
 
@@ -241,6 +243,8 @@ export interface GatewayHooks {
   onSmoothStream?(req: IncomingMessage, res: ServerResponse): void;
   /** `POST /m/api/smooth/make`: processes a video whole, for the methods that can't stream. */
   onSmoothMake?(req: IncomingMessage, res: ServerResponse): void;
+  /** `GET /m/api/smooth/lsfg`: the user's own LSFG shaders, translated for the phone. */
+  onSmoothLsfg?(req: IncomingMessage, res: ServerResponse): void;
   /** Handles `GET`/`HEAD /api/media` without going through the app. Absent, the request is passed on to it. */
   onMedia?(req: IncomingMessage, res: ServerResponse): void;
   /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
@@ -338,6 +342,7 @@ const SESSION_HOOKS = {
   "smooth-info": "onSmoothInfo",
   "smooth-stream": "onSmoothStream",
   "offline-file": "onOfflineFile",
+  "smooth-lsfg": "onSmoothLsfg",
 } as const;
 
 const NOT_PAIRED = "Pair this phone from grabberX on the PC first.";
