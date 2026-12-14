@@ -7,6 +7,7 @@ import {
   INTERPOLATION_TARGETS,
   OPTION_FIELDS,
   OPTION_GROUPS,
+  phoneHalfSearch,
   PRESET_LABELS,
   PRESET_VALUES,
   SIZE_LIMIT_LABELS,
@@ -161,7 +162,7 @@ export function SmoothSettings() {
         <SwitchRow
           label="Half-size motion search"
           hint="Faster, a little less exact."
-          value={settings.halfSearch ?? preset.halfSearch}
+          value={phoneHalfSearch(settings)}
           onChange={(halfSearch) => change({ halfSearch })}
         />
       </Group>

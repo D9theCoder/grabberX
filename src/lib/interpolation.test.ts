@@ -6,6 +6,7 @@ import {
   interpolationSettingsSchema,
   methodOf,
   needsInterpolation,
+  phoneHalfSearch,
   speedFps,
   withAlgorithm,
   withMethod,
@@ -108,6 +109,13 @@ describe("the player's picker", () => {
     for (const choice of ["search", "nvof", "rife", "ema"] as const) {
       expect(algorithmOf(withAlgorithm(picked, choice))).toBe(choice);
       expect(methodOf(withAlgorithm(picked, choice))).toBe(23);
+    }
+  });
+
+  it("defaults phones to half-size motion search for every preset unless overridden", () => {
+    for (const preset of ["fast", "balanced", "best"] as const) {
+      expect(phoneHalfSearch(settings({ preset }))).toBe(true);
+      expect(phoneHalfSearch(settings({ preset, halfSearch: false }))).toBe(false);
     }
   });
 });

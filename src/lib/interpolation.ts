@@ -334,6 +334,11 @@ function place(tree: Tree, path: readonly string[], value: OptionValue): void {
   node[path[path.length - 1]!] = value;
 }
 
+/** A phone's processor can't search 1080p motion as fast as it plays, so it searches at half size unless asked. */
+export function phoneHalfSearch(settings: Pick<InterpolationSettings, "halfSearch">): boolean {
+  return settings.halfSearch ?? true;
+}
+
 /** The preset with the person's own choices on top. */
 export function effectiveValues(settings: InterpolationSettings): Record<string, OptionValue> {
   return { ...PRESET_VALUES[settings.preset].values, ...settings.values };

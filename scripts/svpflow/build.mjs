@@ -49,6 +49,12 @@ const PATCHES = [
     file: "crates/svpflow-host/src/opencl.rs",
     edits: [["\"libOpenCL.so.1\"", "if cfg!(target_os = \"android\") { \"libOpenCL.so\" } else { \"libOpenCL.so.1\" }"]],
   },
+  {
+    // The motion search passes its header's address as a signed number, and Android tags heap addresses in the top
+    // byte, so every one reads as negative there. Refusing those meant smooth motion never started on such a phone.
+    file: "crates/svpflow2/src/metadata.rs",
+    edits: [["    let Ok(address) = usize::try_from(handle) else {\n        return VectorRecord::Invalid;\n    };\n", "    let address = handle as usize;\n"]],
+  },
 ];
 
 function fetchSource() {
