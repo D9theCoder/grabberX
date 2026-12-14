@@ -4,7 +4,7 @@ import { hideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
-import { statMediaFile } from "@/server/media";
+import { MediaPathError, statMediaFile } from "@/server/media";
 import { sendToRecycleBin } from "@/server/recycle";
 
 /**
@@ -16,14 +16,22 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
   const deleted: string[] = [];
   const failed: string[] = [];
   const found: { path: string; full: string }[] = [];
+  const missing: string[] = [];
   for (const path of new Set(paths)) {
     try {
       found.push({ path, full: (await statMediaFile(account, path)).full });
-    } catch {
-      failed.push(path);
+    } catch (error) {
+      // Deleted on the PC (or elsewhere) since the phone last listed it: the phone still wants it gone.
+      if (error instanceof MediaPathError && error.status === 404) missing.push(path);
+      else failed.push(path);
     }
   }
   const driveEnabled = await isDriveEnabled();
+  for (const path of missing) {
+    deleted.push(path);
+    await forgetFile(account, path).catch(() => {});
+    if (driveEnabled) await hideDriveFile(account, path).catch(() => {});
+  }
   const sent = await sendToRecycleBin(found.map((file) => file.full));
   for (const [index, file] of found.entries()) {
     const gone = sent[index] || !(await stat(file.full).catch(() => null));
