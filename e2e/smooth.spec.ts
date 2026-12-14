@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -253,6 +253,36 @@ test("slow motion asks for more frames, and the player's picker changes the algo
   await picker.getByRole("menuitemradio", { name: /^13 · Fewest artifacts/ }).click();
   await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// The kit's stylesheet for menus arrives with the first glass menu opened and stays for the life of the page, so the
+// order matters: a menu elsewhere first, then the player's list, without a reload in between.
+test("the player's algorithm list can be read after a glass menu has been open elsewhere", async ({ page }) => {
+  // The library lists an account that has a download record.
+  await writeFile(join(process.env.GATHER_MEDIA_ROOT!, account, "archive.sqlite3"), "");
+  await page.addInitScript(() => localStorage.setItem("gather-look", "glass"));
+  await page.goto("/settings?tab=motion");
+  await page.getByRole("button", { name: "Frame rate", exact: true }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("link", { name: "Library" }).first().click();
+  await page.getByRole("link", { name: new RegExp(account) }).first().click();
+  await page.locator("button[data-index]").first().click();
+
+  const dialog = page.locator("[role=dialog]").first();
+  await dialog.getByRole("button", { name: "Interpolation algorithm" }).click();
+  const list = dialog.getByRole("menu", { name: "Interpolation algorithm" });
+  const row = list.getByRole("menuitemradio", { name: /^Block search/ });
+  // Playwright calls a see-through element visible, so what reaches the screen is added up here.
+  await expect
+    .poll(() => row.evaluate((element) => {
+      let shown = 1;
+      for (let node: Element | null = element; node; node = node.parentElement) shown *= Number(getComputedStyle(node).opacity);
+      return shown;
+    }))
+    .toBe(1);
+  expect(await list.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("an AI engine that isn't set up says so instead of playing", async ({ page }) => {

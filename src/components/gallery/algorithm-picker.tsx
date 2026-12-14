@@ -64,7 +64,9 @@ export function AlgorithmPicker({
       <GlassMenuTrigger asChild>{children}</GlassMenuTrigger>
       {choice ? (
         // The viewer leaves the keys of anything in a menu to the menu.
-        <GlassMenuContent side="top" align="end" aria-label="Interpolation algorithm" className={PANEL}>
+        // Without the kit's popup mark: its stylesheet, which comes with any glass menu and stays, hides the rows of a
+        // marked list until a glass surface fades them in, and this list has none.
+        <GlassMenuContent side="top" align="end" aria-label="Interpolation algorithm" className={PANEL} data-glass-popup={undefined}>
           <GlassMenuGroup>
             <GlassMenuLabel>Algorithm</GlassMenuLabel>
             <GlassMenuRadioGroup value={choice.algorithm} onValueChange={(algorithm) => onChoose({ algorithm: algorithm as AlgorithmChoice })}>
