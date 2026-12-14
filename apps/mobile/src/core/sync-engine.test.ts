@@ -8,7 +8,7 @@ import type { Folder, SyncPc, SyncStore } from "./sync-engine";
 const session = { baseUrl: "http://pc:3211", token: "t" };
 const BYTES = 100;
 
-const entry = (n: number, over: Partial<OfflinePlanEntry> = {}): OfflinePlanEntry => ({
+const entry = (n: number): OfflinePlanEntry => ({
   id: `a/${n}.jpg`,
   account: "a",
   path: `${n}.jpg`,
@@ -16,7 +16,6 @@ const entry = (n: number, over: Partial<OfflinePlanEntry> = {}): OfflinePlanEntr
   kind: "image",
   bytes: BYTES,
   state: "ready",
-  ...over,
 });
 
 const planOf = (entries: OfflinePlanEntry[], over: Partial<OfflinePlanResponse> = {}): OfflinePlanResponse => ({
@@ -44,9 +43,10 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
   let plan = planOf(entries);
   let reachable = true;
   let free = 10 * 1024 ** 3;
-  const answerFor = (url: string) => {
-    const path = new URL(url).searchParams.get("path")!;
-    return url.includes("/offline/thumb") ? { status: 200 } : (answers[path] ?? { status: 200 });
+  const answerFor = (url: string) =>
+    url.includes("/offline/thumb") ? { status: 200 } : (answers[new URL(url).searchParams.get("path")!] ?? { status: 200 });
+  const needPc = () => {
+    if (!reachable) throw new ApiError("unreachable", "Can't reach your PC.");
   };
   const store: SyncStore = {
     list: (folder) => [...disk[folder].keys()],
@@ -72,11 +72,11 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
   };
   const pc: SyncPc = {
     async plan() {
-      if (!reachable) throw new ApiError("unreachable", "Can't reach your PC.");
+      needPc();
       return plan;
     },
     async probe(_session, url) {
-      if (!reachable) throw new ApiError("unreachable", "Can't reach your PC.");
+      needPc();
       return { status: answerFor(url).status, bytes: BYTES };
     },
   };
@@ -95,13 +95,17 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
   };
 }
 
+type World = ReturnType<typeof world>;
+
 const settle = () => vi.advanceTimersByTimeAsync(1000);
 const saved = (n: number) => copyFileName(fileKey(entry(n)), "img", BYTES);
 const engines: SyncEngine[] = [];
-function run(...args: Parameters<typeof world>) {
+/** Starts an engine, after `before` has set up the phone or the PC. */
+function run(entries: OfflinePlanEntry[], answers?: Record<string, { status: number; arrives?: number }>, before?: (made: World) => void) {
   vi.useFakeTimers();
-  const made = world(...args);
+  const made = world(entries, answers);
   engines.push(made.engine);
+  before?.(made);
   made.engine.load();
   made.engine.start();
   return made;
@@ -122,138 +126,108 @@ describe("SyncEngine copies", () => {
   });
 
   it("drops the answer of a 202, and asks again later", async () => {
-    const world = run([entry(1)], { "1.jpg": { status: 202 } });
+    const { disk, transfers, answers } = run([entry(1)], { "1.jpg": { status: 202 } });
     await settle();
-    expect(world.disk.copies.size).toBe(0);
-    expect(world.transfers).toHaveLength(1);
-    world.answers["1.jpg"] = { status: 200 };
+    expect(disk.copies.size).toBe(0);
+    expect(transfers).toHaveLength(1);
+    answers["1.jpg"] = { status: 200 };
     await vi.advanceTimersByTimeAsync(90_000);
-    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
   });
 
   it.each([422, 501])("gives up on a copy the PC answers %i for, and keeps going", async (status) => {
-    const world = run([entry(2), entry(1)], { "2.jpg": { status } });
+    const { engine, disk, transfers } = run([entry(2), entry(1)], { "2.jpg": { status } });
     await vi.advanceTimersByTimeAsync(60 * 60_000);
-    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
-    expect(world.transfers.filter((t) => t.url.includes("2.jpg"))).toHaveLength(1);
-    expect(world.engine.snapshot().copies.failed).toBe(1);
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
+    expect(transfers.filter((t) => t.url.includes("2.jpg"))).toHaveLength(1);
+    expect(engine.snapshot().copies.failed).toBe(1);
   });
 
   it("keeps a broken download and continues it", async () => {
-    const world = run([entry(1)], { "1.jpg": { status: 200, arrives: 60 } });
+    const { disk, transfers, answers } = run([entry(1)], { "1.jpg": { status: 200, arrives: 60 } });
     await settle();
-    expect([...world.disk.copies]).toEqual([[`${fileKey(entry(1))}.img.part`, 60]]);
-    delete world.answers["1.jpg"];
+    expect([...disk.copies]).toEqual([[`${fileKey(entry(1))}.img.part`, 60]]);
+    delete answers["1.jpg"];
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(world.transfers.at(-1)!.from).toBe(60);
-    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
+    expect(transfers.at(-1)!.from).toBe(60);
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
   });
 
   it("stops and reports a removed phone", async () => {
-    const world = run([entry(1)], { "1.jpg": { status: 401 } });
+    const { transfers, onRevoked } = run([entry(1)], { "1.jpg": { status: 401 } });
     await settle();
-    expect(world.onRevoked).toHaveBeenCalledTimes(1);
-    const before = world.transfers.length;
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+    const before = transfers.length;
     await vi.advanceTimersByTimeAsync(60 * 60_000);
-    expect(world.transfers).toHaveLength(before);
+    expect(transfers).toHaveLength(before);
   });
 
   it("lists the folders only when it loads", async () => {
-    const world = run([entry(1), entry(2)]);
-    const listed = vi.spyOn(world.store, "list");
+    const { engine, store, disk, setPlan } = run([entry(1), entry(2)]);
+    const listed = vi.spyOn(store, "list");
     await settle();
-    world.setPlan(planOf([entry(1)], { seq: 2 }));
-    world.engine.nudge();
+    setPlan(planOf([entry(1)], { seq: 2 }));
+    engine.nudge();
     await settle();
     expect(listed).not.toHaveBeenCalled();
-    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
   });
 
-  it("removes what leaves the plan and what was deleted", async () => {
-    const world = run([entry(2), entry(1)]);
+  it("applies a plan delta, removing what left it, and forgets what was deleted", async () => {
+    const { engine, disk, setPlan } = run([entry(2), entry(1)]);
     await settle();
-    world.setPlan(planOf([], { full: false, seq: 2, removed: [entry(2).id] }));
+    setPlan(planOf([], { full: false, seq: 2, removed: [entry(2).id] }));
     await vi.advanceTimersByTimeAsync(61_000);
-    expect([...world.disk.copies.keys()]).toEqual([saved(1)]);
-    world.engine.forget([entry(1)]);
-    expect(world.disk.copies.size).toBe(0);
-    expect(world.engine.copyUri(entry(1))).toBeNull();
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
+    engine.forget([entry(1)]);
+    expect(disk.copies.size).toBe(0);
+    expect(engine.copyUri(entry(1))).toBeNull();
   });
 
-  it("downloads nothing while paused, and carries on when resumed", async () => {
-    vi.useFakeTimers();
-    const made = world([entry(1)]);
-    engines.push(made.engine);
-    made.engine.setPaused(true);
-    made.engine.load();
-    made.engine.start();
+  it.each<[string, (engine: SyncEngine, on: boolean) => void, object]>([
+    ["paused", (engine, on) => engine.setPaused(on), { phase: "paused" }],
+    ["Battery Saver is on", (engine, on) => engine.setBatterySaving(on), { phase: "waiting", waiting: "battery" }],
+  ])("downloads nothing while %s, says so, and carries on after", async (_name, hold, shown) => {
+    const { engine, disk, transfers } = run([entry(1)], {}, (made) => hold(made.engine, true));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(made.transfers).toHaveLength(0);
-    expect(made.engine.snapshot().phase).toBe("paused");
-    made.engine.setPaused(false);
+    expect(transfers).toHaveLength(0);
+    expect(engine.snapshot()).toMatchObject(shown);
+    hold(engine, false);
     await settle();
-    expect(made.disk.copies.size).toBe(1);
-  });
-
-  it("waits out Battery Saver, saying so", async () => {
-    vi.useFakeTimers();
-    const made = world([entry(1)]);
-    engines.push(made.engine);
-    made.engine.setBatterySaving(true);
-    made.engine.load();
-    made.engine.start();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(made.transfers).toHaveLength(0);
-    expect(made.engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "battery" });
-    made.engine.setBatterySaving(false);
-    await settle();
-    expect(made.disk.copies.size).toBe(1);
+    expect(disk.copies.size).toBe(1);
   });
 
   it("waits for the PC, then carries on without being asked", async () => {
-    vi.useFakeTimers();
-    const made = world([entry(1)]);
-    engines.push(made.engine);
-    made.setReachable(false);
-    made.engine.start();
+    const { engine, disk, setReachable } = run([entry(1)], {}, (made) => made.setReachable(false));
     await settle();
-    expect(made.engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "pc" });
-    made.setReachable(true);
+    expect(engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "pc" });
+    setReachable(true);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(made.disk.copies.size).toBe(1);
+    expect(disk.copies.size).toBe(1);
   });
 
   it("says when the phone is full", async () => {
-    vi.useFakeTimers();
-    const made = world([entry(1)]);
-    engines.push(made.engine);
-    made.setFree(1000);
-    made.engine.start();
+    const { engine, disk } = run([entry(1)], {}, (made) => made.setFree(1000));
     await settle();
-    expect(made.engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "storage" });
-    expect(made.disk.copies.size).toBe(0);
+    expect(engine.snapshot()).toMatchObject({ phase: "waiting", waiting: "storage" });
+    expect(disk.copies.size).toBe(0);
   });
 
   it("shows what a restart left on the disk before the PC is asked, and doesn't fetch it again", async () => {
-    vi.useFakeTimers();
-    const made = world([entry(1)]);
-    engines.push(made.engine);
-    made.disk.copies.set(saved(1), BYTES);
-    made.engine.load();
-    expect(made.engine.copyUri(entry(1))).not.toBeNull();
-    made.engine.start();
+    const { engine, transfers } = run([entry(1)], {}, (made) => void made.disk.copies.set(saved(1), BYTES));
+    expect(engine.copyUri(entry(1))).not.toBeNull();
     await settle();
-    expect(made.transfers).toHaveLength(0);
+    expect(transfers).toHaveLength(0);
   });
 
   it("deletes nothing while offline sync is off on the PC", async () => {
-    const world = run([entry(1)]);
+    const { engine, disk, setPlan } = run([entry(1)]);
     await settle();
-    world.setPlan(planOf([], { enabled: false }));
-    world.engine.nudge();
+    setPlan(planOf([], { enabled: false }));
+    engine.nudge();
     await settle();
-    expect(world.disk.copies.size).toBe(1);
-    expect(world.engine.snapshot().phase).toBe("disabled");
+    expect(disk.copies.size).toBe(1);
+    expect(engine.snapshot().phase).toBe("disabled");
   });
 });
 
@@ -261,13 +235,32 @@ describe("SyncEngine thumbnails", () => {
   const file = (n: number) => ({ id: `a/${n}.jpg`, account: "a", folder: "", filename: `${n}.jpg`, v: "v1" }) as OfflineIndexFile;
 
   it("saves one for each file and drops those of files that are gone", async () => {
-    const world = run([]);
-    world.engine.setFiles([file(1), file(2)]);
+    const { engine, disk } = run([]);
+    engine.setFiles([file(1), file(2)]);
     await settle();
-    expect(world.engine.thumbUri(file(1))).toBe(`file:///thumbs/${fileKey(file(1))}`);
-    expect(world.engine.snapshot().thumbs).toEqual({ done: 2, total: 2 });
-    world.engine.setFiles([file(2)]);
+    expect(engine.thumbUri(file(1))).toBe(`file:///thumbs/${fileKey(file(1))}`);
+    expect(engine.snapshot().thumbs).toEqual({ done: 2, total: 2 });
+    engine.setFiles([file(2)]);
     await settle();
-    expect([...world.disk.thumbs.keys()]).toEqual([fileKey(file(2))]);
+    expect([...disk.thumbs.keys()]).toEqual([fileKey(file(2))]);
+  });
+});
+
+describe("stopping while the PC doesn't answer", () => {
+  it("doesn't wait for the plan, so unpairing can delete what was saved at once", async () => {
+    const onPlanChanged = vi.fn();
+    const plan = vi.fn(() => new Promise<never>(() => {}));
+    const engine = new SyncEngine({
+      session,
+      store: world([]).store,
+      pc: { plan, probe: async () => ({ status: 200, bytes: 0 }) },
+      onPlanChanged,
+      onRevoked: () => {},
+    });
+    engine.start();
+    await vi.waitFor(() => expect(plan).toHaveBeenCalled());
+
+    await engine.stop();
+    expect(onPlanChanged).not.toHaveBeenCalled();
   });
 });

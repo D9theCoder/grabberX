@@ -76,6 +76,21 @@ const tilesOf = (nodes) => matching(nodes, TILE);
 const clearTiles = (nodes) => tilesOf(nodes).filter((tile) => tile.top > device.height * 0.13 && tile.bottom < device.height * 0.86);
 const tabsShown = (nodes) => TABS.filter((label) => nodes.some((node) => node.desc === label && node.y > device.height * 0.85));
 const card = (account) => new RegExp(`^${account}, \\d+ files?$`);
+const coversOf = (nodes) => ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]).filter(Boolean);
+const photoTiles = async () => clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+const assertAlive = async (pid, message = "The app crashed or restarted.") => assert((await device.pid()) === pid, message);
+
+async function assertNoFaults() {
+  const { faults } = await device.faults();
+  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+}
+
+/** Scrolls to `wanted` and taps it. */
+async function press(wanted, options) {
+  const node = await device.scrollTo(wanted, options);
+  await device.tap(node.x, node.y);
+  await sleep(700);
+}
 
 async function openApp() {
   await device.relaunch();
@@ -99,6 +114,9 @@ async function assertPictures(png, tiles) {
 
 /** The right picture is about 1 level of 255 from its file once both are shrunk; any other is 20 or more. */
 const ANOTHER = 10;
+
+/** An album's cover is the top of its card. */
+const assertCovers = (png, cards) => assertPictures(png, cards.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })));
 
 /** Each tile shows the file its label names: a recycled one can be left with the picture it had before. */
 async function assertOwnPictures(png, tiles) {
@@ -124,10 +142,9 @@ async function pairs() {
   await device.waitFor(card("aurora"), 60_000);
   await sleep(2500);
   const png = await shot("01-library");
-  const nodes = await device.nodes();
-  const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
-  assert(covers.every(Boolean), "Not every account is in the library.");
-  await assertPictures(png, covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })));
+  const covers = coversOf(await device.nodes());
+  assert(covers.length === ACCOUNTS.length, "Not every account is in the library.");
+  await assertCovers(png, covers);
   return `Paired; ${covers.length} accounts with covers`;
 }
 
@@ -215,11 +232,6 @@ async function liquidGlass() {
   await device.tap(choice.x, choice.y);
   await sleep(1500);
 
-  const press = async (wanted, options) => {
-    const node = await device.scrollTo(wanted, options);
-    await device.tap(node.x, node.y);
-    await sleep(700);
-  };
   const choose = async (label, options) => {
     await press(label, options);
     assert(matching(await device.nodes(), label).some((node) => node.checked), `${label} didn't become the choice.`);
@@ -274,9 +286,8 @@ async function liquidGlass() {
   await device.scrollTo("Transparency", { up: true });
   assert((await slider("Transparency")).value === "Standard", "Reset didn't bring back the standard glass.");
 
-  assert((await device.pid()) === pid, "The app restarted while the glass was being changed.");
-  const { faults } = await device.faults();
-  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+  await assertAlive(pid, "The app restarted while the glass was being changed.");
+  await assertNoFaults();
   return `3 styles, tint, ${changed.length} sliders, 3 bend shapes, 2 switches, tab color and Reset; no crash`;
 }
 
@@ -353,6 +364,10 @@ async function downloadOff(look, dark) {
   assert(tabsShown(nodes).length === 4, `${what}: the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
   const run = matching(nodes, FINISHED_RUN)[0];
   assert(run && run.bottom < tabsTop(nodes), `${what}: the recent runs aren't clear of the tab bar.`);
+  assertCleanText(nodes, what);
+}
+
+function assertCleanText(nodes, what) {
   const problems = textProblems(nodes);
   assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
 }
@@ -405,8 +420,7 @@ async function downloadOn(look, dark, deep) {
   assert(preview.left >= 15 * dp && download.right <= device.width - 15 * dp, `${what}: the buttons go past the page's margins.`);
   assert(download.bottom < tabsTop(nodes) - 8 * dp, `${what}: the buttons are too close to the tab bar (${download.bottom} against ${tabsTop(nodes)}).`);
   assert(!preview.enabled && !download.enabled, `${what}: the buttons are on with nothing entered.`);
-  const problems = textProblems(nodes);
-  assert(problems.length === 0, `${what}: ${problems.slice(0, 3).join("; ")}`);
+  assertCleanText(nodes, what);
 
   if (deep) {
     await device.tapOn("Account");
@@ -421,9 +435,7 @@ async function downloadOn(look, dark, deep) {
     if (look === "glass") await assertStatusBarClear(look, `${dark ? "dark" : "light"}-scrolled`);
     if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
     await sleep(600);
-    nodes = await device.nodes();
-    const closed = textProblems(nodes);
-    assert(closed.length === 0, `${what}, with the keyboard closed: ${closed.slice(0, 3).join("; ")}`);
+    assertCleanText(await device.nodes(), `${what}, with the keyboard closed`);
   }
 }
 
@@ -627,12 +639,9 @@ async function noSwipeBack(look) {
       assert(stackAt(nodes) === under, `${name}: ${how} left the stack on ${stackAt(nodes)}, not ${under}.`);
       assert(tabsShown(nodes).length === 4, `${name}: after ${how} the tab bar shows only ${tabsShown(nodes).join(", ")}.`);
       if (under === "library") {
-        const covers = ACCOUNTS.map(({ name }) => matching(nodes, card(name))[0]);
-        assert(covers.every(Boolean), `${name}: not every album's card is back.`);
-        await assertPictures(
-          await shot(`25-after-back-${look}-${name}`),
-          covers.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })),
-        );
+        const covers = coversOf(nodes);
+        assert(covers.length === ACCOUNTS.length, `${name}: not every album's card is back.`);
+        await assertCovers(await shot(`25-after-back-${look}-${name}`), covers);
       }
     };
     await leave("Android's Back", async () => {
@@ -643,8 +652,7 @@ async function noSwipeBack(look) {
     await leave("the header's Back button", (button) => device.tap(button.x, button.y));
   }
 
-  const { faults } = await device.faults();
-  assert(faults.length === 0, `The log has errors: ${faults[0]}`);
+  await assertNoFaults();
   return `settings, run and album stay under a swipe from the left side${held ? "" : " (no root: held drags skipped)"}; Android's Back and the header's button leave them`;
 }
 
@@ -654,7 +662,7 @@ async function sidewaysTouches() {
   await openAlbum("aurora");
   await device.drag(0.3);
   await sleep(2000);
-  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  const tiles = await photoTiles();
   assert(tiles.length >= 6, "Not enough tiles to tap.");
   const pid = await device.pid();
 
@@ -686,7 +694,7 @@ async function sidewaysTouches() {
   // Drag to select takes sideways touches too, and also leaves the album where it is.
   await device.tapOn("Select");
   await device.waitFor("Select items");
-  const row = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"))[0];
+  const row = (await photoTiles())[0];
   await device.swipe(from, row.y, width * 0.9, row.y, 700);
   await sleep(1200);
   nodes = await device.nodes();
@@ -695,7 +703,7 @@ async function sidewaysTouches() {
   await device.tapOn("Cancel");
   await sleep(1000);
   assert(stackAt(await device.nodes()) === "account", "Cancel didn't come back to the album.");
-  assert((await device.pid()) === pid, "The app crashed or restarted.");
+  await assertAlive(pid);
 
   // A slider's own drag, begun at the left side, moves the slider and not the screen.
   await openApp();
@@ -703,9 +711,7 @@ async function sidewaysTouches() {
   await device.tapOn("Settings");
   await waitForBack();
   await sleep(1500);
-  const fine = await device.scrollTo("Fine-tune");
-  await device.tap(fine.x, fine.y);
-  await sleep(700);
+  await press("Fine-tune");
   const before = await slider("Blur");
   const begin = Math.round(before.track.left + 16 * device.density);
   await device.swipe(begin, before.track.y, width * 0.8, before.track.y, 600);
@@ -713,10 +719,8 @@ async function sidewaysTouches() {
   const after = await slider("Blur");
   assert(stackAt(await device.nodes()) === "settings", "Dragging a slider from the left side took Settings away.");
   assert(after.value && after.value !== before.value, `Dragging the slider from the left side left it at ${before.value}.`);
-  const reset = await device.scrollTo("Reset the glass");
-  await device.tap(reset.x, reset.y);
-  await sleep(700);
-  assert((await device.pid()) === again, "The app crashed or restarted.");
+  await press("Reset the glass");
+  await assertAlive(again);
   return "paging the viewer both ways, a drag to select and a slider's drag, from the left side, keep their screens open";
 }
 
@@ -724,7 +728,7 @@ async function rapidOpenClose() {
   await openAlbum("aurora");
   await device.drag(0.3);
   await sleep(2500);
-  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  const tiles = await photoTiles();
   assert(tiles.length >= 6, "Not enough tiles to tap.");
   const baseline = await shot("13-before-rapid-open-close");
   await assertPictures(baseline, tiles);
@@ -741,7 +745,7 @@ async function rapidOpenClose() {
   await sleep(2500);
 
   const nodes = await device.nodes();
-  assert((await device.pid()) === pid, "The app crashed or restarted.");
+  await assertAlive(pid);
   assert(matching(nodes, "Close").length === 0, "A viewer was left open.");
   assert(matching(nodes, "Back to Library").length === 1, "The app left the album.");
   const png = await shot("14-after-rapid-open-close");
@@ -757,18 +761,16 @@ async function rapidOpenClose() {
 
   // The same with an album's cover, which flies from its card.
   await openApp();
-  const cards = ACCOUNTS.map(({ name }) => card(name));
-  const covers = (nodes) => cards.map((wanted) => matching(nodes, wanted)[0]).filter(Boolean);
-  const start = covers(await device.nodes());
+  const start = coversOf(await device.nodes());
   const flights = [0.2, 0.35, 0.5, 0.25, 0.7].map((wait, i) => {
     const cover = start[i % start.length];
     return `input tap ${cover.x} ${cover.y}; sleep ${wait}; input keyevent 4; sleep 0.6`;
   });
   await device.shell(flights.join("; "));
   await sleep(2500);
-  const after = covers(await device.nodes());
+  const after = coversOf(await device.nodes());
   assert(after.length === ACCOUNTS.length, "The app didn't come back to the library.");
-  await assertPictures(await shot("15-covers-after-rapid-open-close"), after.map((node) => ({ ...node, height: Math.round(node.width * 0.8) })));
+  await assertCovers(await shot("15-covers-after-rapid-open-close"), after);
   return `10 photo and 5 album open/Back cycles; all ${tiles.length} tiles and ${after.length} covers drawn, no crash`;
 }
 
@@ -808,7 +810,7 @@ async function frameTiming() {
   const pid = await device.pid();
   await device.drag(0.3);
   await sleep(2000);
-  const tiles = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+  const tiles = await photoTiles();
   await measure("open and close a photo ×6", async () => {
     for (let i = 0; i < 6; i++) {
       const tile = tiles[(i * 4 + 1) % tiles.length];
@@ -906,7 +908,7 @@ async function frameTiming() {
 
     const drawn = async (name) => {
       await sleep(1500);
-      const shown = clearTiles(await device.nodes()).filter((tile) => tile.desc.startsWith("Photo"));
+      const shown = await photoTiles();
       assert(shown.length > 0, `The grid is blank ${name.replaceAll("-", " ")}.`);
       const png = await shot(name);
       await assertPictures(png, shown);
@@ -941,7 +943,7 @@ async function frameTiming() {
     columns = `; grid ${was} → ${more} → ${fewer} → ${upright} (vertical) columns, never blank or showing the wrong picture`;
   }
 
-  assert((await device.pid()) === pid, "The app crashed or restarted.");
+  await assertAlive(pid);
   return `${frameResults.length} scenarios; viewer starts ${latency["tap to first frame ms"]} ms after the tap${canPinch ? columns : "; pinch skipped (no root)"}`;
 }
 

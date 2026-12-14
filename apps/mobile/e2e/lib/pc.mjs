@@ -266,8 +266,8 @@ export class ThrowawayPc {
     await new Promise((resolve) => this.proxy.listen(this.proxyPort, "127.0.0.1", resolve));
   }
 
-  /** A pairing link from the desktop's own Settings → Phones, pointed at the proxy. */
-  async pairingLink() {
+  /** Runs `use` on the desktop's own Settings → Phones. */
+  async #onPhonesPage(use) {
     const { chromium } = require("@playwright/test");
     const browser = await chromium.launch();
     try {
@@ -276,24 +276,25 @@ export class ThrowawayPc {
       await page.goto(`http://127.0.0.1:${this.port}/settings?tab=phones`);
       // A click before the page has come alive does nothing.
       await page.waitForLoadState("networkidle");
-      await page.getByRole("button", { name: "Pair a phone" }).click();
-      await page.getByRole("button", { name: "Show code" }).click();
-      const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
-      return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+      return await use(page);
     } finally {
       await browser.close();
     }
   }
 
-  /** Turns "Can start downloads" on or off for the paired phone, in the desktop's own Settings → Phones. */
-  async allowDownloads(on) {
-    const { chromium } = require("@playwright/test");
-    const browser = await chromium.launch();
-    try {
-      const page = await browser.newPage();
-      page.setDefaultTimeout(120_000);
-      await page.goto(`http://127.0.0.1:${this.port}/settings?tab=phones`);
-      await page.waitForLoadState("networkidle");
+  /** A pairing link from there, pointed at the proxy. */
+  pairingLink() {
+    return this.#onPhonesPage(async (page) => {
+      await page.getByRole("button", { name: "Pair a phone" }).click();
+      await page.getByRole("button", { name: "Show code" }).click();
+      const link = new URL((await page.getByTestId("pairing-link").textContent()).trim());
+      return `http://127.0.0.1:${this.proxyPort}${link.pathname}${link.hash}`;
+    });
+  }
+
+  /** Turns "Can start downloads" on or off for the paired phone. */
+  allowDownloads(on) {
+    return this.#onPhonesPage(async (page) => {
       await page.getByRole("button", { name: /Last seen/ }).first().click();
       const download = page.getByRole("switch", { name: /Can start downloads/ });
       await download.waitFor();
@@ -301,9 +302,7 @@ export class ThrowawayPc {
       // The answer comes back once the PC has written it down.
       for (let i = 0; i < 100 && (await download.getAttribute("aria-checked")) !== String(on); i++) await sleep(200);
       if ((await download.getAttribute("aria-checked")) !== String(on)) throw new Error(`"Can start downloads" didn't turn ${on ? "on" : "off"}.`);
-    } finally {
-      await browser.close();
-    }
+    });
   }
 
   /** Waits for the PC to finish making thumbnails and offline copies, so they don't compete with what is measured. */

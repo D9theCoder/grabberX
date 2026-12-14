@@ -30,71 +30,58 @@ describe("readSharedLink", () => {
     expect(link.account?.input ?? null).toBe(account);
   });
 
-  it("reads profiles", () => {
-    expect(readSharedLink("https://x.com/someone")).toMatchObject({ account: { site: "x", input: "someone" }, post: null });
-    expect(readSharedLink("https://www.instagram.com/some.one/?hl=en")?.account).toEqual({ site: "instagram", input: "some.one" });
-    expect(readSharedLink("https://bsky.app/profile/name.bsky.social")?.account?.input).toBe("name.bsky.social");
-    expect(readSharedLink("https://www.pixiv.net/en/users/12345")?.account).toEqual({ site: "pixiv", input: "12345" });
-    expect(readSharedLink("https://www.reddit.com/user/someone/")?.account?.input).toBe("someone");
-    expect(readSharedLink("https://www.tiktok.com/@some.one?_t=1")?.account).toEqual({
-      site: "url",
-      input: "https://www.tiktok.com/@some.one",
-    });
+  it.each([
+    ["https://x.com/someone", "x", "someone"],
+    ["https://www.instagram.com/some.one/?hl=en", "instagram", "some.one"],
+    ["https://bsky.app/profile/name.bsky.social", "bluesky", "name.bsky.social"],
+    ["https://www.pixiv.net/en/users/12345", "pixiv", "12345"],
+    ["https://www.reddit.com/user/someone/", "reddit", "someone"],
+    ["https://www.tiktok.com/@some.one?_t=1", "url", "https://www.tiktok.com/@some.one"],
+  ])("reads the profile %s", (raw, site, input) => {
+    expect(readSharedLink(raw)).toMatchObject({ account: { site, input }, post: null });
   });
 
-  it("reads posts of the other sites", () => {
-    for (const raw of [
-      "https://www.tiktok.com/@some.one/video/7300000000000000000",
-      "https://vm.tiktok.com/ZMabc/",
-      "https://vt.tiktok.com/ZSabc/",
-      "https://www.pixiv.net/en/artworks/12345678",
-      "https://www.reddit.com/r/pics/comments/abc/title/",
-      "https://www.reddit.com/r/pics/s/abc",
-      "https://redd.it/abc",
-      "https://bsky.app/profile/name.bsky.social/post/3abc",
-    ]) {
-      expect(readSharedLink(raw)?.post, raw).toBeTruthy();
-    }
+  it.each([
+    "https://www.tiktok.com/@some.one/video/7300000000000000000",
+    "https://vm.tiktok.com/ZMabc/",
+    "https://vt.tiktok.com/ZSabc/",
+    "https://www.pixiv.net/en/artworks/12345678",
+    "https://www.reddit.com/r/pics/comments/abc/title/",
+    "https://www.reddit.com/r/pics/s/abc",
+    "https://redd.it/abc",
+    "https://bsky.app/profile/name.bsky.social/post/3abc",
+  ])("reads the post %s", (raw) => {
+    expect(readSharedLink(raw)?.post).toBeTruthy();
   });
 
-  it("finds no account in pages that are not profiles", () => {
-    for (const raw of ["https://x.com/home", "https://www.instagram.com/explore/", "https://www.reddit.com/r/pics/"]) {
-      expect(readSharedLink(raw), raw).toMatchObject({ account: null, post: null });
-    }
+  it.each(["https://x.com/home", "https://www.instagram.com/explore/", "https://www.reddit.com/r/pics/"])("finds no account in %s", (raw) => {
+    expect(readSharedLink(raw)).toMatchObject({ account: null, post: null });
   });
 
   it("keeps another site's link as it is", () => {
-    expect(readSharedLink("https://example.com/a?b=1")).toEqual({
-      url: "https://example.com/a?b=1",
-      name: null,
-      account: null,
-      post: null,
-    });
+    expect(readSharedLink("https://example.com/a?b=1")).toEqual({ url: "https://example.com/a?b=1", name: null, account: null, post: null });
   });
 
-  it("is null for what is not a link", () => {
-    expect(readSharedLink("someone")).toBeNull();
-    expect(readSharedLink("name.bsky.social")).toBeNull();
+  it.each(["someone", "name.bsky.social"])("is null for %s, which is not a link", (raw) => {
+    expect(readSharedLink(raw)).toBeNull();
   });
 });
 
 describe("findSharedLink", () => {
   it("picks the post out of the words an app puts around it", () => {
-    const link = findSharedLink("See https://example.com and this post (https://x.com/someone/status/12?s=20).");
-    expect(link?.post?.id).toBe("12");
-  });
-
-  it("is null without a link", () => {
+    expect(findSharedLink("See https://example.com and this post (https://x.com/someone/status/12?s=20).")?.post?.id).toBe("12");
     expect(findSharedLink("no link here")).toBeNull();
   });
 });
 
 describe("postFolderOf", () => {
-  it("uses the account's folder, else the site's", () => {
-    expect(postFolderOf(readSharedLink("https://www.instagram.com/some.one/p/abc/")!)).toBe("some.one");
-    expect(postFolderOf(readSharedLink("https://www.instagram.com/p/abc/")!)).toBe("instagram_posts");
-    expect(postFolderOf(readSharedLink("https://www.tiktok.com/@some.one/video/1")!)).toBe("tiktok.com__some.one");
-    expect(postFolderOf(readSharedLink("https://vm.tiktok.com/abc/")!)).toBe("tiktok_posts");
+  it.each([
+    ["https://www.instagram.com/some.one/p/abc/", "some.one"],
+    ["https://www.instagram.com/p/abc/", "instagram_posts"],
+    ["https://www.tiktok.com/@some.one/video/1", "tiktok.com__some.one"],
+    ["https://vm.tiktok.com/abc/", "tiktok_posts"],
+  ])("puts %s in %s", (raw, folder) => {
+    expect(postFolderOf(readSharedLink(raw)!)).toBe(folder);
   });
 });
 

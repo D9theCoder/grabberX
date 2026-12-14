@@ -23,17 +23,25 @@ function check(name, measured, budget, pass) {
 
 const at = (sorted, fraction) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))];
 
+/** The times of `count` runs in milliseconds, sorted, after `warm` untimed ones. */
+function sample(run, count, warm = 5) {
+  for (let i = 0; i < warm; i++) run();
+  const times = [];
+  for (let i = 0; i < count; i++) {
+    const start = performance.now();
+    run();
+    times.push(performance.now() - start);
+  }
+  return times.sort((a, b) => a - b);
+}
+
 /** Milliseconds per call, as the median and the slowest 5% of 40 batches. */
 function perCall(run, batch = 20_000, batches = 40) {
   let n = 0;
-  for (let i = 0; i < batch * 3; i++) run(n++);
-  const times = [];
-  for (let b = 0; b < batches; b++) {
-    const start = performance.now();
+  const runBatch = () => {
     for (let i = 0; i < batch; i++) run(n++);
-    times.push((performance.now() - start) / batch);
-  }
-  times.sort((a, b) => a - b);
+  };
+  const times = sample(runBatch, batches, 3).map((ms) => ms / batch);
   return { median: at(times, 0.5), p95: at(times, 0.95) };
 }
 
@@ -172,14 +180,7 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
 // 5. Opening the big album: grouping it, cutting it into rows, and placing the rows.
 {
   const timed = (name, budget, run) => {
-    for (let i = 0; i < 5; i++) run();
-    const times = [];
-    for (let i = 0; i < 25; i++) {
-      const start = performance.now();
-      run();
-      times.push(performance.now() - start);
-    }
-    times.sort((a, b) => a - b);
+    const times = sample(run, 25);
     const median = at(times, 0.5);
     check(name, `${median.toFixed(2)} ms (p95 ${at(times, 0.95).toFixed(2)} ms)`, `< ${budget} ms`, median < budget);
   };
@@ -223,17 +224,7 @@ const sizes = COLUMN_CHOICES.map((columns) => tileSize(411, columns));
     visit++;
     return { ...library, files: library.files.map((file) => ({ ...file, mtime: visit })) };
   };
-  const median = (run, count = 30) => {
-    for (let i = 0; i < 5; i++) run();
-    const times = [];
-    for (let i = 0; i < count; i++) {
-      const start = performance.now();
-      run();
-      times.push(performance.now() - start);
-    }
-    times.sort((a, b) => a - b);
-    return at(times, 0.5);
-  };
+  const median = (run, count = 30) => at(sample(run, count), 0.5);
 
   accountView(library, "acct7");
   const ofLibrary = median(() => (sink += accountView(unseen(library), "acct7").files.length));

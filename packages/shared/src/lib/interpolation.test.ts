@@ -15,11 +15,15 @@ import {
   workingSize,
 } from "./interpolation";
 
+const PRESETS = ["fast", "balanced", "best"] as const;
 const settings = (patch: object) => interpolationSettingsSchema.parse(patch);
-const parsed = (patch: object, fps = 30) => {
-  const options = engineOptions(settings(patch), fps);
-  return { super: JSON.parse(options.super), analyse: JSON.parse(options.analyse), smooth: JSON.parse(options.smooth), halfSearch: options.halfSearch };
-};
+const read = (options: ReturnType<typeof engineOptions>) => ({
+  super: JSON.parse(options.super),
+  analyse: JSON.parse(options.analyse),
+  smooth: JSON.parse(options.smooth),
+  halfSearch: options.halfSearch,
+});
+const parsed = (patch: object, fps = 30) => read(engineOptions(settings(patch), fps));
 
 describe("engineOptions", () => {
   it("sends the balanced preset at 60 fps by default", () => {
@@ -54,8 +58,7 @@ describe("engineOptions", () => {
   });
 
   it("asks for the screen's rate when the target follows it", () => {
-    const options = engineOptions(settings({ target: "screen" }), 30, 165);
-    expect(JSON.parse(options.smooth).rate).toEqual({ num: 165, den: 1, abs: true });
+    expect(read(engineOptions(settings({ target: "screen" }), 30, 165)).smooth.rate).toEqual({ num: 165, den: 1, abs: true });
     expect(needsInterpolation({ target: "screen" }, 143.9, 144)).toBe(false);
     expect(needsInterpolation({ target: "screen" }, 144, 165)).toBe(true);
     expect(needsInterpolation({ target: "screen" }, 60)).toBe(false);
@@ -72,13 +75,10 @@ describe("engineOptions", () => {
 });
 
 describe("a phone's presets", () => {
-  const phone = (patch: object) => {
-    const options = engineOptions(settings(patch), 30, 60, undefined, "phone");
-    return { analyse: JSON.parse(options.analyse), smooth: JSON.parse(options.smooth), halfSearch: options.halfSearch };
-  };
+  const phone = (patch: object) => read(engineOptions(settings(patch), 30, 60, undefined, "phone"));
 
   it("never lifts overlays, which reads further ahead than a phone holds", () => {
-    for (const preset of ["fast", "balanced", "best"] as const) {
+    for (const preset of PRESETS) {
       for (const halfSearch of [true, false]) expect(phone({ preset, halfSearch }).smooth.mask).toBeUndefined();
     }
   });
@@ -86,6 +86,13 @@ describe("a phone's presets", () => {
   it("takes small blocks only while it searches at half size", () => {
     expect(phone({ preset: "best" })).toMatchObject({ analyse: { block: { w: 8, h: 8 }, fast: 1 }, halfSearch: true });
     expect(phone({ preset: "best", halfSearch: false })).toMatchObject({ analyse: { block: { w: 16, h: 16 } }, halfSearch: false });
+  });
+
+  it("searches at half size for every preset unless overridden", () => {
+    for (const preset of PRESETS) {
+      expect(phoneHalfSearch(settings({ preset }))).toBe(true);
+      expect(phoneHalfSearch(settings({ preset, halfSearch: false }))).toBe(false);
+    }
   });
 });
 
@@ -103,31 +110,34 @@ describe("LSFG", () => {
 });
 
 describe("workingSize", () => {
-  it("scales a larger video down, keeping its shape", () => {
-    expect(workingSize("1080", 2160, 3840)).toEqual({ width: 1080, height: 1920, scaled: true });
-    expect(workingSize("1080", 3840, 1600)).toEqual({ width: 1920, height: 800, scaled: true });
-    expect(workingSize("1080", 2160, 2160)).toEqual({ width: 1080, height: 1080, scaled: true });
-    expect(workingSize("1440", 2160, 3840)).toEqual({ width: 1440, height: 2560, scaled: true });
+  it.each([
+    ["1080", 2160, 3840, 1080, 1920, true],
+    ["1080", 3840, 1600, 1920, 800, true],
+    ["1080", 2160, 2160, 1080, 1080, true],
+    ["1440", 2160, 3840, 1440, 2560, true],
+    // Never scaled up, and both sides even.
+    ["1080", 721, 481, 720, 480, false],
+    ["full", 2160, 3840, 2160, 3840, false],
+  ] as const)("works at %s for %i×%i on %i×%i", (size, fromWidth, fromHeight, width, height, scaled) => {
+    expect(workingSize(size, fromWidth, fromHeight)).toEqual({ width, height, scaled });
   });
 
-  it("never scales up and keeps both sides even", () => {
-    expect(workingSize("1080", 721, 481)).toEqual({ width: 720, height: 480, scaled: false });
-    expect(workingSize("full", 2160, 3840)).toEqual({ width: 2160, height: 3840, scaled: false });
+  it("defaults to 1080", () => {
     expect(settings({}).size).toBe("1080");
   });
 });
 
 describe("matching the playback speed", () => {
-  it("asks for as many frames a second on screen as at 1×", () => {
-    expect(speedFps(settings({ target: "120" }), 30, 60, 0.5)).toBe(240);
-    expect(speedFps(settings({ target: "120" }), 30, 60, 2)).toBe(60);
-    expect(speedFps(settings({ target: "screen" }), 30, 165, 0.75)).toBe(220);
-    expect(speedFps(settings({ target: "x2" }), 30, 60, 0.25)).toBe(240);
-  });
-
-  it("stops at the most that was tried, and asks for nothing the video already has", () => {
-    expect(speedFps(settings({ target: "120" }), 30, 60, 0.1)).toBe(600);
-    expect(speedFps(settings({ target: "60" }), 30, 60, 2)).toBeNull();
+  it.each([
+    ["120", 60, 0.5, 240],
+    ["120", 60, 2, 60],
+    ["screen", 165, 0.75, 220],
+    ["x2", 60, 0.25, 240],
+    // Stops at the most that was tried, and asks for nothing the video already has.
+    ["120", 60, 0.1, 600],
+    ["60", 60, 2, null],
+  ])("target %s on a %i Hz screen at %f× asks for %s fps", (target, screen, speed, fps) => {
+    expect(speedFps(settings({ target }), 30, screen, speed)).toBe(fps);
   });
 
   it("replaces the rate the engine is told", () => {
@@ -142,13 +152,6 @@ describe("the player's picker", () => {
     for (const choice of ["search", "nvof", "lsfg", "rife", "ema"] as const) {
       expect(algorithmOf(withAlgorithm(picked, choice))).toBe(choice);
       expect(methodOf(withAlgorithm(picked, choice))).toBe(23);
-    }
-  });
-
-  it("defaults phones to half-size motion search for every preset unless overridden", () => {
-    for (const preset of ["fast", "balanced", "best"] as const) {
-      expect(phoneHalfSearch(settings({ preset }))).toBe(true);
-      expect(phoneHalfSearch(settings({ preset, halfSearch: false }))).toBe(false);
     }
   });
 });
