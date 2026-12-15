@@ -1116,3 +1116,29 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - `next dev` writes its upgrade reminder into the project it runs, so `apps/desktop/AGENTS.md` is committed;
     `agentRules: false` turns off its other block.
 - **Revisit if:** both apps can use one React version, or a third app needs the shared code.
+
+### ADR-27: The phone's background parts are one native module that asks the PC
+
+- **Context:** download notifications, the app lock and the home screen widget all have to work while the app is
+  closed, where no JavaScript runs. The PC never reaches the phone (ADR-11), and the lockfile can't take a new package
+  without an install.
+- **Decision:** `apps/mobile/modules/phone-services` (Kotlin, autolinked like `system`) holds all three, with Android's
+  own APIs and one AndroidX library (`androidx.biometric`), fetched by Gradle like the rest of the build:
+  - **Notifications:** a `JobScheduler` job asks `GET /m/api/downloads` every 15 minutes (Android's shortest) and about
+    every minute while a run is queued or going, then posts what ended since the last look. Run ids already looked at
+    are kept (300), and a new pairing or a newly turned-on choice first notes what's there without announcing it.
+    Simulated runs never notify; a scheduled update that found nothing new doesn't either.
+  - **The PC session** goes from the app to the module on every start. Its token is sealed with an AES key that stays
+    in the Android Keystore, so a backup of the app's files can't replay it.
+  - **App lock:** `BiometricPrompt` with a fingerprint, face or the screen lock (`BIOMETRIC_WEAK | DEVICE_CREDENTIAL`),
+    asked again when turning the lock off. A phone whose screen lock was removed turns the lock off rather than shut
+    its owner out. On Android 13 and later the recent apps screen shows a blank card while the lock is on.
+  - **Widget:** the app writes `widget.json` (up to 40 pictures: a saved copy or thumbnail on the phone, and the PC's
+    480 px thumbnail) when the library changes and when it is left. The widget draws a random photo or the latest four
+    from the phone's copies first and the PC only when it answers; a session goes only to its own PC.
+  - The choices live in the module's `SharedPreferences`, not `prefs.json`, so the job and the widget read them with
+    the app closed.
+- **Account health** is worked out on the PC: a whole-account run that saved and skipped nothing and logged a private,
+  missing or suspended account stores `accountProblem`, and the library entry carries `health` (`account-health.ts`).
+  A renamed account can't be told from a deleted one (the PC keeps no user ids), so both read "Not found, renamed?".
+- **Revisit if:** the PC gets a way to reach the phone (push), or the widget needs more than one account at a time.

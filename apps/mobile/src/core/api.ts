@@ -9,7 +9,8 @@ import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/share
 import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
-import type { AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
+import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
 
@@ -363,6 +364,8 @@ export interface AccountState {
   lastRunFailed: boolean;
   lastRunAt?: string;
   paused: boolean;
+  /** What is wrong with the account; absent when nothing is, and from an older PC. */
+  health?: AccountHealth;
 }
 
 const accountStatesSchema = z.array(
@@ -372,6 +375,8 @@ const accountStatesSchema = z.array(
     lastRunFailed: z.boolean(),
     lastRunAt: z.string().optional(),
     paused: z.boolean(),
+    // A kind a newer PC adds reads as plain "Failed" rather than losing the whole list.
+    health: z.enum(ACCOUNT_HEALTHS).optional().catch("failed"),
   }),
 );
 

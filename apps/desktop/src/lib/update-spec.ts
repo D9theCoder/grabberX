@@ -1,4 +1,5 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
+import { healthOf } from "@grabberx/shared/lib/account-health";
 import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
@@ -89,6 +90,7 @@ export function enrichLibraryEntry(
   const sited = accountRuns.find((run) => !run.spec.simulate) ?? accountRuns[0];
   const site = sited?.spec.site ?? (latestAny ? (siteForUrl(latestAny.spec.account)?.id ?? "url") : undefined);
   const lastRunAt = newerIso(entry.lastRunAt, latest?.endedAt ?? latest?.startedAt);
+  const health = latest && healthOf(latest, isWholeAccountRun(latest.spec));
 
   return {
     ...entry,
@@ -96,6 +98,7 @@ export function enrichLibraryEntry(
     ...(site ? { site } : {}),
     ...(latest ? { lastRunStatus: latest.status } : {}),
     lastRunFailed: latest !== undefined && (latest.status === "failed" || latest.counts.failed > 0),
+    ...(health ? { health } : {}),
     upToDate: !hasActive && latest?.status === "done" && latest.counts.failed === 0 && isWholeAccountRun(latest.spec),
   };
 }

@@ -40,6 +40,11 @@ export interface Settings {
 
 export type RunStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped" | "interrupted";
 export type ErrorKind = "auth" | "notFound" | "rateLimit" | "diskFull" | "binaryMissing" | "unknown";
+/**
+ * What a whole-account run that got nothing learned about the account itself: its posts are protected, its handle
+ * wasn't found (renamed or deleted), or the site says it is suspended or taken down.
+ */
+export type AccountProblem = "private" | "missing" | "suspended";
 
 export interface Counts {
   saved: number;
@@ -81,6 +86,8 @@ export interface Run {
   errorKind?: ErrorKind;
   /** The run found the account gone and paused its updates. */
   pausedAccount?: boolean;
+  /** Set only on a whole-account run that saved and skipped nothing. */
+  accountProblem?: AccountProblem;
   progress?: RunProgress;
   /** Highest stored post id in archive.sqlite3 when this run finished done (cutoff-capable sites). */
   newestPostId?: string;
@@ -106,6 +113,9 @@ export interface AccountStats {
 
 export type DetectedLayout = "byType" | "byTypeYear" | "byMonth" | "flat" | "unknown";
 
+/** Why an account's updates aren't working, most specific first (see account-health.ts). */
+export type AccountHealth = AccountProblem | "signIn" | "limited" | "failed";
+
 export interface LibraryEntry {
   folder: string;
   lastRunAt?: string;
@@ -118,6 +128,8 @@ export interface LibraryEntry {
   lastRunStatus?: RunStatus;
   /** True when the latest non-preview run failed or recorded file failures. */
   lastRunFailed?: boolean;
+  /** What is wrong with the account, from the latest non-preview run; absent when nothing is. */
+  health?: AccountHealth;
   /** True when the account exists only on Google Drive (no local folder or archive.sqlite3). */
   remote?: boolean;
 }

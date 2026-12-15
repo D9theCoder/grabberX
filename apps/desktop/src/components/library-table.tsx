@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import { siteDef } from "@grabberx/shared/lib/sites";
@@ -63,7 +64,7 @@ export function LibraryTable({
     if (siteFilter !== "all" && row.entry.site !== siteFilter) return false;
     if (statusFilter === "upToDate" && !row.entry.upToDate) return false;
     if (statusFilter === "needsUpdate" && row.entry.upToDate) return false;
-    if (statusFilter === "failed" && !row.entry.lastRunFailed) return false;
+    if (statusFilter === "failed" && !row.entry.lastRunFailed && !row.entry.health) return false;
     if (statusFilter === "paused" && !isPaused(row.entry.folder)) return false;
     return true;
   });
@@ -104,7 +105,17 @@ export function LibraryTable({
     const ran = entry.lastRunAt ? relative(entry.lastRunAt) : "";
     if (busy === entry.folder) return <span>Starting…</span>;
     if (found) return <span className="font-medium text-accent">{found}</span>;
-    if (isPaused(entry.folder)) return <span>Paused</span>;
+    const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
+    if (isPaused(entry.folder)) {
+      return <span title={health?.long}>{health ? `Paused · ${health.short}` : "Paused"}</span>;
+    }
+    if (health) {
+      return (
+        <span className="text-danger" title={health.long}>
+          {health.short}
+        </span>
+      );
+    }
     if (entry.lastRunFailed) return <span className="text-danger">Failed{ran ? ` ${ran}` : ""}</span>;
     if (entry.upToDate) return <span title={ran ? `Last run ${ran}` : undefined}>Up to date</span>;
     return <span>{ran ? `Last run ${ran}` : "No runs yet"}</span>;

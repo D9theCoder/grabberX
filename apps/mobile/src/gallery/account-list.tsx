@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, TextStyle, ViewInstance, ViewStyle } from "react-native";
+import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { siteDef } from "@grabberx/shared/lib/sites";
@@ -51,7 +52,7 @@ const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
   all: () => true,
   needsUpdate: (state) => !state.upToDate,
   upToDate: (state) => state.upToDate,
-  failed: (state) => state.lastRunFailed,
+  failed: (state) => state.lastRunFailed || state.health !== undefined,
   paused: (state) => state.paused,
 };
 
@@ -62,7 +63,10 @@ const EMPTY_STATUS = { text: " ", danger: false };
 
 function describeState(state: AccountState, now: Date): { text: string; danger: boolean } {
   const ran = state.lastRunAt ? formatRelative(state.lastRunAt, now) : "";
-  if (state.paused) return { text: "Paused", danger: false };
+  // "Failed" alone says no more than the row's time does, so it keeps the old wording below.
+  const health = state.health && state.health !== "failed" ? HEALTH_COPY[state.health].short : null;
+  if (state.paused) return { text: health ? `Paused · ${health}` : "Paused", danger: false };
+  if (health) return { text: health, danger: true };
   if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
   if (state.upToDate) return { text: "Up to date", danger: false };
   return { text: ran ? `Last run ${ran}` : "No runs yet", danger: false };
