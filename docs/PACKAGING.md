@@ -114,6 +114,8 @@ Differences from the plan below:
   `mobile-check` has passed, so every green build on `main` reaches installed apps and phones. If a build or the check
   fails or is skipped, the release stays a pre-release. A `v*` tag pushed by hand also stays one; promote it with
   `gh release edit v<version> --prerelease=false --latest`.
+- **Start with Windows:** the switch in Settings writes the user's `Run` registry entry through Electron, with
+  `--at-login`, which starts grabberX hidden. `scripts/installer.nsh` removes the entry on an uninstall, not on an update.
 - **Beta first:** put `[beta]` in the message of the last commit you push (for a pull request, in the merge or squash
   commit's message). The release then stays a pre-release: only grabberX Beta on the phone is offered it. Promote it
   with the command above when it is good, or push a later version without `[beta]`.
