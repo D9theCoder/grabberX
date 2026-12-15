@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
@@ -259,6 +260,14 @@ export function LibraryView({
             {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
             {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
           </p>
+          <nav aria-label="Library tools" className="flex gap-3 text-ink-2">
+            <Link href="/library?view=duplicates" className="hover:text-ink hover:underline">
+              Duplicates
+            </Link>
+            <Link href="/library?view=storage" className="hover:text-ink hover:underline">
+              Storage
+            </Link>
+          </nav>
           {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
         </div>
       </div>

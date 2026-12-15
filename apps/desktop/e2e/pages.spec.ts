@@ -17,6 +17,7 @@ for (const [path, title] of [
   ["/", "Download from an account"],
   ["/library", "Library"],
   ["/library?view=favorites", "Favorites"],
+  ["/library?view=duplicates", "Duplicates"],
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/settings/videos", "Processed videos"],
@@ -614,4 +615,18 @@ test("a missing album says so without a client error", async ({ page }) => {
   await visit(page, "/library?view=album&id=000000000000");
   await expect(page.getByText("That album doesn't exist any more.")).toBeVisible();
   await expectNoCrash(page);
+});
+
+test("the duplicate finder finds a copy without a client error", async ({ page }) => {
+  const account = "example_dupes_e2e";
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng(), "Image/1800000000000000002_1.png": solidPng() });
+  try {
+    await visit(page, "/library?view=duplicates");
+    await page.getByRole("button", { name: /Find duplicates|Look again/ }).click();
+    await expect(page.getByText("Same file").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("radio", { name: new RegExp(`Keep ${account}/`) })).toHaveCount(2);
+    await expectNoCrash(page);
+  } finally {
+    await removeAccount(account);
+  }
 });

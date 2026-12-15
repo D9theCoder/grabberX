@@ -4,8 +4,10 @@ import { loadLibraryRows } from "@/app/library/library-data";
 import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
 import { AlbumGallery } from "@/components/gallery/album-gallery";
+import { DuplicatesView } from "@/components/duplicates-view";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
 import { LibraryView } from "@/components/library-view";
+import { duplicateScan } from "@/server/duplicates";
 import { listAlbumGroups, listFavorites } from "@/server/gallery-media";
 import { albumSummaries } from "@/server/gallery-state";
 import { isAlbumId } from "@grabberx/shared/lib/albums";
@@ -30,6 +32,15 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
         <BackToLibrary className="self-start" />
         <h1 className="m-0 text-display">Favorites</h1>
         <FavoritesGallery groups={await listFavorites()} grouped={(await getSettings()).groupPosts} />
+      </main>
+    );
+  }
+
+  if (view === "duplicates") {
+    return (
+      <main className={PAGE}>
+        <BackToLibrary className="self-start" />
+        <DuplicatesView initial={duplicateScan()} />
       </main>
     );
   }

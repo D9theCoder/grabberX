@@ -22,7 +22,7 @@ type Sharp = typeof import("sharp").default;
 let sharpModule: Promise<Sharp | null> | null = null;
 
 /** sharp ships native binaries. If they fail to load, thumbnails switch off and the grid scales the original. */
-function loadSharp(): Promise<Sharp | null> {
+export function loadSharp(): Promise<Sharp | null> {
   sharpModule ??= import("sharp")
     .then((module) => {
       // sharp keeps decoded files in a cache and holds their handles; on Windows that blocks deleting or moving them.

@@ -439,6 +439,24 @@ Empty: "Nothing in this album yet. Select files in any account, then choose Add 
 album doesn't exist any more." Albums live in `gallery.json` with the favorites, keyed by account and post key, so
 they follow an account rename and lose a file's own entry when it is deleted.
 
+### 6.3.2 Duplicates (`/library?view=duplicates`)
+
+Reached from **Duplicates** under the Library's title. "Find duplicates" (then "Look again") checks every local file
+of every account in the background; the line under the title says where it is ("Checking 1,204 of 8,000 files…")
+and then what it found ("3 groups among 8,000 files. Deleting the spares frees 412 MB." or "No duplicates among
+8,000 files."). That line always holds one line, so nothing below it moves.
+
+- **Same file**: the same size and SHA-1 (files over 512 MB: the same size and first and last megabytes).
+- **Same picture**: photos whose difference hashes (dHash) are at most 4 bits apart, the same photo saved again at
+  another size or quality. A group with both is a "Same picture" group.
+
+Each group lists its files as squares with the account and "1200 × 800 · 2.1 MB". The one to keep is ringed with
+**Keep** on it: the most pixels, then the largest file, then the one that came first. A click on another picks it.
+**Delete the other one / the other 3** asks as any delete does and moves the rest to the Recycle Bin (from source:
+deletes them), through the same path as the gallery, so favorites, albums and Drive follow. Sixty groups show at
+once, then **Show more groups**. Fingerprints are kept in `fingerprints.json` in the state folder by file version, so
+a later scan reads only new or changed files.
+
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",
