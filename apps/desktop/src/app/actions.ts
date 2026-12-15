@@ -12,6 +12,7 @@ import { lastLine, runGalleryDl } from "@/server/gallery-dl";
 import { forgetWalks } from "@/server/gallery-media";
 import { forgetAccountStats, getAccountHint } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
+import { pruneThumbCache } from "@/server/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { refreshScheduler } from "@/server/scheduler";
@@ -113,6 +114,7 @@ export async function saveSettingsAction(patch: unknown): Promise<ActionResult<S
       await runQueue.resume().catch((error: unknown) => {
         console.error("grabberX: could not start queued runs after saving the settings.", error);
       });
+      if ("thumbCacheMB" in patch) void pruneThumbCache().catch(() => {});
       revalidate("/", "/library", "/settings");
       return succeed(settings);
     },

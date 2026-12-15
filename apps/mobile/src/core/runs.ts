@@ -30,7 +30,7 @@ export function runLine(run: MobileRunSummary, now: number): string {
   const parts: string[] = [run.postId ? `Post ${run.postId}` : MEDIA_WORDS[run.media]];
   if (run.simulate) parts.push("Preview");
   if (run.scheduled) parts.push("Scheduled");
-  if (run.status === "queued") parts.push(run.position > 0 ? `#${run.position} in line` : "Waiting");
+  if (run.status === "queued") parts.push(run.hold ? run.hold : run.position > 0 ? `#${run.position} in line` : "Waiting");
   else if (isActiveStatus(run.status) && run.steps > 1 && run.step) parts.push(`${run.step} ${run.stepIndex + 1} of ${run.steps}`);
   else {
     const at = run.endedAt ?? run.startedAt;

@@ -21,13 +21,15 @@ export interface TaskSummary {
   scheduled: boolean;
   /** 1-based place in the queue; 0 once the run has started. */
   position: number;
+  /** Why it waits, when it is not just for its turn. */
+  hold?: string;
   startedAt?: string;
 }
 
 export const RUNS_CHANGED_EVENT = "gather-runs-changed";
 
 /** Running runs first (oldest start first), then the queue in the order it will start. */
-export function summarizeTasks(runs: Run[], positionOf: (id: string) => number): TaskSummary[] {
+export function summarizeTasks(runs: Run[], positionOf: (id: string) => number, holdOf: (id: string) => string | undefined = () => undefined): TaskSummary[] {
   const tasks = runs.filter((run) => isActiveStatus(run.status)).map((run): TaskSummary => {
     const fraction = progressFraction(run.progress, false);
     return {
@@ -45,6 +47,7 @@ export function summarizeTasks(runs: Run[], positionOf: (id: string) => number):
       simulate: run.spec.simulate === true,
       scheduled: run.scheduled === true,
       position: run.status === "queued" ? positionOf(run.id) : 0,
+      hold: holdOf(run.id),
       startedAt: run.startedAt,
     };
   });
@@ -61,6 +64,7 @@ const STEP_WORDS: Record<Step["label"], string> = { images: "Images", videos: "V
 
 /** The quiet detail beside a task's status. */
 export function taskDetail(task: TaskSummary): string {
+  if (task.status === "queued" && task.hold) return task.hold;
   if (task.status === "queued") return task.position > 0 ? `#${task.position} in line` : "Waiting";
   const parts: string[] = [];
   if (task.step) {

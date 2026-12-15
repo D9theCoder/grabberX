@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { clip,expect, flipTwice, makeAccount, removeAccount, solidPng, test, accountFor, visit } from "./helpers";
+import { rm } from "node:fs/promises";
+import { clip, expect, flipTwice, makeAccount, mediaPath, removeAccount, solidPng, stored, test, accountFor, visit } from "./helpers";
 
 /**
  * Every page must render without the client-side error boundary: the app's own crash screen (`src/app/error.tsx`), or
@@ -19,6 +20,7 @@ for (const [path, title] of [
   ["/library?view=favorites", "Favorites"],
   ["/library?view=duplicates", "Duplicates"],
   ["/library?view=storage", "Storage"],
+  ["/library?view=search", "Find posts"],
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/settings/videos", "Processed videos"],
@@ -644,4 +646,76 @@ test("storage lists an account's photos without a client error", async ({ page }
   } finally {
     await removeAccount(account);
   }
+});
+
+test.describe("an open account page during a download", () => {
+  const account = "e2e_live";
+  accountFor(account, async () => ({ "Image/1990000000000000001_1.png": solidPng(), "Image/1990000000000000002_1.png": solidPng() }));
+
+  test("shows added and removed files from a list of changes, without loading the page again", async ({ page }) => {
+    await visit(page, `/library/${account}`);
+    await expect(page.getByText(/^2 files, /)).toBeVisible();
+    await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+    const reloads: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes(`/library/${account}`) && !request.url().includes("/api/")) reloads.push(request.url());
+    });
+
+    const changes = page.waitForResponse((response) => response.url().includes("/api/library/changes"));
+    await makeAccount(account, { "Image/1990000000000000003_1.png": solidPng() });
+    const { files } = (await (await changes).json()) as { files: { base?: string; items: { name: string }[]; meta: { dimensions: object } } };
+    expect(files.base).toBeTruthy();
+    expect(files.items.map((item) => item.name)).toEqual(["1990000000000000003_1.png"]);
+    expect(files.meta.dimensions).toEqual({ "Image/1990000000000000003_1.png": [160, 120] });
+    await expect(page.getByText(/^3 files, /)).toBeVisible();
+
+    await rm(mediaPath(account, "Image/1990000000000000001_1.png"));
+    await expect(page.getByText(/^2 files, /)).toBeVisible({ timeout: 20_000 });
+    expect(reloads).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+  });
+});
+
+test.describe("finding posts", () => {
+  const account = "e2e_search";
+  accountFor(account, async () => ({
+    "Image/1990000000000000011_1.png": solidPng(),
+    "Image/1990000000000000011_1.png.json": JSON.stringify({ category: "twitter", tweet_id: 1, content: "Quiet harbour at dawn" }),
+    "Image/1990000000000000012_1.png": solidPng(),
+  }));
+
+  test("by a word of the caption, from the Library", async ({ page }) => {
+    await visit(page, "/library");
+    await page.getByRole("searchbox", { name: "Find an account" }).fill("harbour");
+    await page.getByRole("link", { name: "Look for it in posts" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^1 post$/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: account })).toBeVisible();
+    await page.getByRole("searchbox", { name: "Find posts" }).fill("nothing like it");
+    await expect(page.getByText("No post matches.")).toBeVisible();
+  });
+});
+
+test("favorites and albums can be exported and imported again", async ({ page }) => {
+  await visit(page, "/settings");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export…" }).click();
+  const file = await (await download).path();
+  await page.getByLabel("File to import").setInputFiles(file);
+  await expect(page.getByText("Everything in it was here already.")).toBeVisible();
+  await page.getByLabel("File to import").setInputFiles({ name: "other.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await expect(page.getByText("That isn't a grabberX favorites and albums file.")).toBeVisible();
+});
+
+test("the request limit settings take a List's address and refuse anything else", async ({ page }) => {
+  await visit(page, "/settings?tab=downloads");
+  const field = page.getByRole("textbox", { name: "Check X accounts with a List" });
+  await field.fill("https://x.com/someone");
+  await field.blur();
+  await expect(page.getByText("Paste a List's address, like x.com/i/lists/1234567890.")).toBeVisible();
+  await field.fill("https://x.com/i/lists/1234567890");
+  await field.blur();
+  await expect(field).toHaveValue("1234567890");
+  await field.fill("");
+  await field.blur();
+  await expect.poll(async () => (await stored("settings.json"))?.xList).toBe("");
 });

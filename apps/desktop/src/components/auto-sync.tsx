@@ -12,9 +12,20 @@ const RECONNECT_MS = 4000;
  * checks only if the stream disconnects. `version` is what the page was rendered from; the page reloads only when
  * the server pushes a different one, and a hidden window closes its stream until it comes back into view.
  */
-export function AutoSync({ scope, version }: { scope: SyncScope; version: string }) {
+export function AutoSync({
+  scope,
+  version,
+  catchUp,
+}: {
+  scope: SyncScope;
+  version: string;
+  /** Brings the page up to date without reloading it. The page reloads when this resolves to false or fails. */
+  catchUp?: () => Promise<boolean>;
+}) {
   const router = useRouter();
   const rendered = useRef(version);
+  // Catching up takes a while, and another change can come in meanwhile: one at a time, then look again.
+  const catching = useRef(false);
   useEffect(() => {
     rendered.current = version;
   }, [version]);
@@ -28,9 +39,19 @@ export function AutoSync({ scope, version }: { scope: SyncScope; version: string
     let asked = rendered.current;
 
     const applyVersion = (nextVersion: string) => {
-      if (!alive || nextVersion === rendered.current || nextVersion === asked) return;
+      if (!alive || catching.current || nextVersion === rendered.current || nextVersion === asked) return;
       asked = nextVersion;
-      startTransition(() => router.refresh());
+      const reload = () => startTransition(() => router.refresh());
+      if (!catchUp) return reload();
+      catching.current = true;
+      void catchUp()
+        .catch(() => false)
+        .then((done) => {
+          catching.current = false;
+          if (!alive) return;
+          if (done) void checkOnce();
+          else reload();
+        });
     };
 
     const closeStream = () => {
@@ -110,7 +131,7 @@ export function AutoSync({ scope, version }: { scope: SyncScope; version: string
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(RUNS_CHANGED_EVENT, onWake);
     };
-  }, [router, scope]);
+  }, [router, scope, catchUp]);
 
   return null;
 }

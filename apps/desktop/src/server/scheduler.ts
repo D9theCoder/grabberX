@@ -11,7 +11,12 @@ import {
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
-import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
+import { overdue, paceOf } from "@/lib/update-pace";
+import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { newOnList } from "@/lib/x-list";
+import type { ListSweep } from "@/lib/x-list";
+import { checkedOf } from "@/server/check-history";
+import type { CheckHistory } from "@/server/check-history";
 import { globalSingleton } from "@/server/singleton";
 
 /** After a missed moment: one pass, a little later, so it does not race the first page load. */
@@ -23,6 +28,9 @@ export const MAX_RETRIES = 12;
 /** How often an idle scheduler re-reads the clock and the saved plan, so a sleeping PC catches up. */
 export const TICK_MS = 30_000;
 
+/** How far back a pass reads the X List. */
+const LIST_BACK_MS = 3 * 24 * 60 * 60_000;
+
 const ALL_RUNS = Number.MAX_SAFE_INTEGER;
 
 export interface SchedulerDeps {
@@ -32,6 +40,13 @@ export interface SchedulerDeps {
   listAccounts(): Promise<LibraryEntry[]>;
   listRuns(limit: number): Promise<Run[]>;
   readArchiveTip?(mediaRoot: string, folder: string): Promise<ArchiveTip | undefined>;
+  /** When the account's newest saved posts were made, newest first. */
+  readPostTimes?(mediaRoot: string, folder: string): Promise<number[]>;
+  /** When each account was last known to be up to date. */
+  checkHistory?(): Promise<CheckHistory>;
+  /** What the X List shows, when one is set up. */
+  sweep?(settings: Settings, since: number): Promise<ListSweep | null>;
+  remember?(folder: string, checkedAt: number): Promise<void>;
   /** Runs that are queued, running or stopping right now. */
   activeRuns(): Run[];
   findActive(folder: string): Run | undefined;
@@ -179,15 +194,25 @@ export class Scheduler {
     const deps = this.deps;
     const [accounts, runs] = await Promise.all([deps.listAccounts(), deps.listRuns(ALL_RUNS)]);
     const paused = new Set(settings.pausedAccounts.map(folderKey));
-    const ordered = [...accounts].sort((a, b) =>
-      a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0,
+    const now = deps.now().getTime();
+    const history = (await deps.checkHistory?.().catch(() => undefined)) ?? { accounts: {} };
+    const grouped = groupRunsByFolder(runs);
+    const candidates = await Promise.all(
+      accounts
+        // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
+        .filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)))
+        .map(async (entry) => {
+          const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);
+          const postTimes = (await deps.readPostTimes?.(settings.mediaRoot, entry.folder).catch(() => [])) ?? [];
+          return { entry, known, overdue: overdue(known.checkedAt, paceOf(postTimes, now), now) };
+        }),
     );
+    // Longest overdue first: when a site stops the pass short, the next one starts with those it left out.
+    candidates.sort((a, b) => Number(b.overdue > a.overdue) - Number(a.overdue > b.overdue) || (a.entry.folder < b.entry.folder ? -1 : 1));
+    const sweep = settings.xList ? await deps.sweep?.(settings, now - LIST_BACK_MS).catch(() => null) : null;
 
     const ids: string[] = [];
-    for (const entry of ordered) {
-      // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
-      if (entry.remote) continue;
-      if (paused.has(folderKey(entry.folder))) continue;
+    for (const { entry, known, overdue: late } of candidates) {
       // An account that is already queued or running is left alone: a second run would wait behind
       // the first, and the queue refuses two at once on one archive anyway.
       if (deps.findActive(entry.folder)) continue;
@@ -199,6 +224,12 @@ export class Scheduler {
         console.warn(`grabberX: the scheduled update skipped ${entry.folder}: ${built.error}`);
         continue;
       }
+      const listed = sweep ? newOnList(sweep, { spec: built.data.spec, ...known }, now) : null;
+      if (listed === 0) {
+        await deps.remember?.(entry.folder, now);
+        continue;
+      }
+      if (listed === null && settings.skipQuietAccounts && late < 1) continue;
       try {
         const run = await deps.enqueue(built.data.spec, { scheduled: true });
         ids.push(run.id);
@@ -253,11 +284,15 @@ export class Scheduler {
 }
 
 async function defaultDeps(): Promise<SchedulerDeps> {
-  const [queueModule, store, library, archive] = await Promise.all([
+  const [queueModule, store, library, archive, checks, list, { requestBudget }, { startProcess }] = await Promise.all([
     import("@/server/run-queue"),
     import("@/server/store"),
     import("@/server/library"),
     import("@/server/archive"),
+    import("@/server/check-history"),
+    import("@/server/x-list"),
+    import("@/server/request-budget"),
+    import("@/server/runner"),
   ]);
   const queue = queueModule.runQueue;
   return {
@@ -267,6 +302,13 @@ async function defaultDeps(): Promise<SchedulerDeps> {
     listAccounts: library.listAccounts,
     listRuns: store.listRuns,
     readArchiveTip: archive.readArchiveTip,
+    readPostTimes: archive.readPostTimes,
+    checkHistory: checks.readCheckHistory,
+    sweep: (settings, since) => list.sweepList({ startProcess, budget: requestBudget, now: Date.now }, settings, since),
+    remember: (folder, checkedAt) =>
+      checks.changeCheckHistory((history) => {
+        history.accounts[folderKey(folder)] = { ...history.accounts[folderKey(folder)], checkedAt };
+      }),
     activeRuns: () => queue.list(),
     findActive: (folder) => queue.findActive(folder),
     enqueue: (spec, options) => queue.enqueue(spec, options),

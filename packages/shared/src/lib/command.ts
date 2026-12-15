@@ -1,9 +1,9 @@
 import type { Advanced, JobSpec, Layout, Settings, Step } from "./spec";
-import { folderNameFor, siteDef, siteForUrl } from "./sites";
+import { folderNameFor, siteDef, siteForUrl, VIDEO_EXTENSIONS } from "./sites";
 import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "./twitter-id";
 
 type CommandSettings = Pick<Settings, "mediaRoot" | "cookies">;
-type StepMedia = "images" | "videos";
+type StepMedia = Step["label"];
 
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
 const TWITTER_DEFAULTS = { retweets: false, replies: true };
@@ -29,9 +29,20 @@ export function workerCount(spec: JobSpec): number {
   return Math.min(MAX_PARALLEL, Math.floor(asked));
 }
 
+/**
+ * Whether photos and videos can come from one walk of the profile, which costs half the requests of two. Not when a
+ * setting counts files of one kind: "newest N" is N of each, and "stop after N skipped" without an update cutoff could
+ * stop at N held photos before it reached the videos of an account that only ever saved photos.
+ */
+function inOnePass(spec: JobSpec): boolean {
+  const { range, abortAfterSkipped } = spec.advanced;
+  if (spec.media !== "all" || range !== undefined) return false;
+  return abortAfterSkipped === undefined || spec.postId !== undefined || (cutoffSiteOf(spec) !== null && cutoffOf(spec) !== undefined);
+}
+
 export function buildCommand(spec: JobSpec, settings: CommandSettings): Step[] {
-  return (["images", "videos"] as const)
-    .filter((label) => spec.media === "all" || spec.media === label)
+  const labels: StepMedia[] = spec.media !== "all" ? [spec.media] : inOnePass(spec) ? ["all"] : ["images", "videos"];
+  return labels
     .map((label) => withWorkers(spec, settings, { label, argv: argvFor(spec, settings, label) }));
 }
 
@@ -62,10 +73,11 @@ function withWorkers(spec: JobSpec, settings: CommandSettings, step: Step): Step
   return { ...step, workers };
 }
 
-/** The folder a step writes to, made before the workers start: gallery-dl fails if two create it at once. */
-export function stepTargetDir(spec: JobSpec, settings: Pick<Settings, "mediaRoot">, label: Step["label"]): string {
-  const media = label === "videos" ? "videos" : "images";
-  return `${rootPrefixOf(settings.mediaRoot)}${directoryFor(spec.layout, folderNameFor(spec), media).join("/")}`;
+/** The folders a step writes to, made before the workers start: gallery-dl fails if two create one at once. */
+export function stepTargetDirs(spec: JobSpec, settings: Pick<Settings, "mediaRoot">, label: Step["label"]): string[] {
+  const kinds = label === "all" ? (["images", "videos"] as const) : [label];
+  const dirs = kinds.map((kind) => `${rootPrefixOf(settings.mediaRoot)}${directoryFor(spec.layout, folderNameFor(spec), kind).join("/")}`);
+  return [...new Set(dirs)];
 }
 
 /** The step's argv with one worker's file slice (`--range i::N`) and its own folder for `.part` files. */
@@ -117,14 +129,14 @@ function argvFor(spec: JobSpec, settings: CommandSettings, media: StepMedia): st
   return [
     "-d",
     rootOf(settings.mediaRoot),
-    "-o",
-    `directory=${JSON.stringify(directoryFor(spec.layout, folder, media))}`,
+    ...directoryFlags(spec.layout, folder, media),
     ...site.mediaOptions(media),
     "--download-archive",
     `${rootPrefixOf(settings.mediaRoot)}${folder}/archive.sqlite3`,
-    ...flag("-o", site.supportsSize && advanced.imageSize !== "orig" ? `twitter.size=["${advanced.imageSize}"]` : ""),
-    ...flag("-o", onX && advanced.retweets !== TWITTER_DEFAULTS.retweets ? `twitter.retweets=${advanced.retweets}` : ""),
-    ...flag("-o", onX && advanced.replies !== TWITTER_DEFAULTS.replies ? `twitter.replies=${advanced.replies}` : ""),
+    // gallery-dl reads a site's options only under "extractor.": without it they are accepted and do nothing.
+    ...flag("-o", site.supportsSize && advanced.imageSize !== "orig" ? `extractor.twitter.size=["${advanced.imageSize}"]` : ""),
+    ...flag("-o", onX && advanced.retweets !== TWITTER_DEFAULTS.retweets ? `extractor.twitter.retweets=${advanced.retweets}` : ""),
+    ...flag("-o", onX && advanced.replies !== TWITTER_DEFAULTS.replies ? `extractor.twitter.replies=${advanced.replies}` : ""),
     ...flag("--date-after", dateFrom),
     // gallery-dl's --date-before is exclusive; the UI's "To" day is inclusive.
     ...flag("--date-before", dateTo && nextDay(dateTo)),
@@ -155,7 +167,21 @@ function nextDay(isoDate: string): string {
   return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
 }
 
-function directoryFor(layout: Layout, folder: string, media: StepMedia): string[] {
+/**
+ * gallery-dl chooses a folder once per post, before it knows the files. With photos and videos in one pass the folder
+ * depends on the file, so its `directory` postprocessor makes it choose again for each one.
+ */
+function directoryFlags(layout: Layout, folder: string, media: StepMedia): string[] {
+  const images = directoryFor(layout, folder, "images");
+  const videos = directoryFor(layout, folder, "videos");
+  if (media !== "all" || JSON.stringify(images) === JSON.stringify(videos)) {
+    return ["-o", `directory=${JSON.stringify(media === "videos" ? videos : images)}`];
+  }
+  const byKind = { [`locals().get('extension') in (${VIDEO_EXTENSIONS})`]: videos, "": images };
+  return ["-o", `directory=${JSON.stringify(byKind)}`, "-P", "directory"];
+}
+
+function directoryFor(layout: Layout, folder: string, media: "images" | "videos"): string[] {
   const type = media === "videos" ? "Video" : "Image";
   switch (layout.kind) {
     case "byType":

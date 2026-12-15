@@ -1,24 +1,24 @@
 import "server-only";
-import { createHash } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
 import type { Album } from "@grabberx/shared/lib/albums";
 import type { AccountCard, AccountMarks, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
-import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { listDriveAccountFiles } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { accountSite, getAccountMarks, getAlbum, peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
-import { MediaPathError, parseRelativePath, resolveMediaPath, statAll } from "@/server/media";
+import { MediaPathError, parseRelativePath, resolveMediaPath } from "@/server/media";
 import { completeMeta, knownMeta } from "@/server/media-index";
+import { forgetTrees, readTree } from "@/server/media-tree";
+import type { Tree } from "@/server/media-tree";
 import { remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
-import { gatherHome, getSettings, listRuns, readJson, writeAtomic } from "@/server/store";
+import { getSettings, listRuns } from "@/server/store";
 
 const CACHE_MAX = 512;
 /**
@@ -30,27 +30,16 @@ const ACTIVE_RECOUNT_MIN_MS = 3_000;
 const COVERS = 3;
 
 interface Walk {
+  /** The listing the items came from; the walk holds while it is still the current one. */
+  tree: Tree;
   items: GalleryItem[];
-  /** Every folder read, with the mtime it had just before, to tell whether the walk still holds. */
-  folders: [string, number][];
   at: number;
   /** Grouping 20k files again for every render of every account adds up. */
   posts: Map<SiteId | undefined, GalleryPost[]>;
   stamp?: string;
 }
 
-const walkState = () =>
-  globalSingleton("gallery-media", () => ({
-    cache: new Map<string, Walk>(),
-    pending: new Map<string, Promise<Walk>>(),
-    /** A walk older than this is read again, even if no folder changed: the user asked for a refresh. */
-    since: 0,
-  }));
-
-async function mtimeMsOrZero(path: string): Promise<number> {
-  const info = await stat(path).catch(() => null);
-  return info?.mtimeMs ?? 0;
-}
+const walkState = () => globalSingleton("gallery-media", () => ({ cache: new Map<string, Walk>() }));
 
 function isSafeName(name: string): boolean {
   try {
@@ -61,30 +50,11 @@ function isSafeName(name: string): boolean {
   }
 }
 
-/** Links and junctions are neither files nor directories to a Dirent, so the recursion never follows one. */
-async function walkFolder(dir: string, prefix: string, walk: Walk): Promise<void> {
-  walk.folders.push([dir, await mtimeMsOrZero(dir)]);
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const files: GalleryItem[] = [];
-  for (const entry of entries) {
-    if (!isSafeName(entry.name)) continue;
-    if (entry.isDirectory()) {
-      await walkFolder(join(dir, entry.name), `${prefix}${entry.name}/`, walk);
-      continue;
-    }
-    const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
-    if (kind) files.push({ path: `${prefix}${entry.name}`, name: entry.name, size: 0, mtimeMs: 0, addedAt: 0, kind });
-  }
-  const infos = await statAll(files.map((item) => join(dir, item.name)));
-  files.forEach((item, index) => {
-    const info = infos[index];
-    if (info) walk.items.push({ ...item, size: info.size, mtimeMs: info.mtimeMs, addedAt: info.birthtimeMs || info.mtimeMs });
+function itemsOf(tree: Tree): GalleryItem[] {
+  return tree.folders.flatMap(({ prefix, files }) => {
+    if (prefix !== "" && !isSafeName(prefix.slice(0, -1))) return [];
+    return files.filter((file) => isSafeName(file.name)).map((file) => ({ path: `${prefix}${file.name}`, ...file }));
   });
-}
-
-async function isCurrent(walk: Walk): Promise<boolean> {
-  const mtimes = await Promise.all(walk.folders.map(([dir]) => mtimeMsOrZero(dir)));
-  return mtimes.every((mtime, index) => mtime === walk.folders[index]![1]);
 }
 
 const noAccount = () => new MediaPathError("That account doesn't exist.", 404);
@@ -127,11 +97,10 @@ async function addDriveMeta(account: string, items: readonly GalleryItem[], meta
   }
 }
 
-/** Drops every remembered folder listing. */
+/** Reads every folder again the next time it is needed. */
 export function forgetWalks(): void {
-  const state = walkState();
-  state.cache.clear();
-  state.since = Date.now();
+  walkState().cache.clear();
+  forgetTrees();
 }
 
 /** Changes when a file of the account is added, removed or replaced, as the account's pages would show it. */
@@ -164,42 +133,19 @@ export async function accountStamp(account: string): Promise<string> {
 async function walkOf(account: string, allowStale = false): Promise<Walk> {
   const dir = await accountDirOf(account);
   const key = folderKey(dir);
-  const { cache, pending, since } = walkState();
-  // A caller that needs the current files must not join a load that is allowed to hand back an old one.
-  const pendingKey = `${allowStale}:${key}`;
-  const running = pending.get(pendingKey);
-  if (running) return running;
-
-  const load = (async () => {
-    const memory = cache.get(key);
-    const recountAfter = Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + (memory?.items.length ?? 0));
-    if (memory && allowStale && Date.now() - memory.at < recountAfter && runQueue.findActive(account)) return memory;
-    const cached = memory ?? (await savedWalk(dir));
-    // A saved walk carries no time of its own (`at` is 0), so after a refresh it is read from disk once more.
-    if (cached && (since === 0 || cached.at >= since) && (await isCurrent(cached))) return memory ?? remember(cache, key, cached, CACHE_MAX);
-    const walk: Walk = { items: [], folders: [], at: Date.now(), posts: new Map() };
-    await walkFolder(dir, "", walk);
-    saveWalk(dir, walk);
-    return remember(cache, key, walk, CACHE_MAX);
-  })().finally(() => pending.delete(pendingKey));
-  pending.set(pendingKey, load);
-  return load;
-}
-
-// Reading 20,000 files' sizes and times takes most of a second after every restart, so finished walks are kept on
-// disk. One holds while every folder it read still has the mtime it had, which any added or removed file changes.
-const walkFile = (dir: string) => join(gatherHome(), "walks", `${createHash("sha1").update(folderKey(dir)).digest("hex")}.json`);
-
-async function savedWalk(dir: string): Promise<Walk | null> {
-  const saved = (await readJson(walkFile(dir))) as (Pick<Walk, "items" | "folders"> & { v: number }) | undefined;
-  if (saved?.v !== 1 || saved.folders?.[0]?.[0] !== dir) return null;
-  return { items: saved.items, folders: saved.folders, at: 0, posts: new Map() };
-}
-
-function saveWalk(dir: string, { items, folders }: Walk): void {
-  void writeAtomic(walkFile(dir), JSON.stringify({ v: 1, folders, items })).catch((error: unknown) => {
-    console.warn("grabberX: could not save a folder listing.", error);
-  });
+  const { cache } = walkState();
+  const memory = cache.get(key);
+  const recountAfter = Math.min(ACTIVE_RECOUNT_MAX_MS, ACTIVE_RECOUNT_MIN_MS + (memory?.items.length ?? 0));
+  if (memory && allowStale && Date.now() - memory.at < recountAfter && runQueue.findActive(account)) return memory;
+  const at = Date.now();
+  const tree = await readTree(dir);
+  // Another call may have made the walk of this tree while this one waited.
+  const current = cache.get(key);
+  if (current?.tree === tree) {
+    current.at = at;
+    return current;
+  }
+  return remember(cache, key, { tree, items: itemsOf(tree), at, posts: new Map() }, CACHE_MAX);
 }
 
 /** Every media file of one account as one flat list. Throws MediaPathError. `allowStale` as in `walkOf`. */
@@ -306,7 +252,7 @@ export async function getAccountCard(account: string, site?: SiteId, { readOnly 
 
 /** Favorite posts of every account that has any, grouped by account. */
 export async function listFavorites({ readOnly = false } = {}): Promise<FavoriteGroup[]> {
-  return listPostGroups((marks) => marks.favorites, { readOnly });
+  return listPostGroups(keyed((marks) => marks.favorites), { readOnly, skip: (_folder, marks) => marks.favorites.length === 0 });
 }
 
 /** The posts of one of the user's albums, grouped by account like the favorites. Null when there is no such album. */
@@ -323,29 +269,41 @@ export async function listAlbumGroups(
     keys.push(post.key);
     byAccount.set(key, keys);
   }
-  const groups = await listPostGroups((_marks, folder) => byAccount.get(folderKey(folder)) ?? [], { readOnly });
+  const groups = await listPostGroups(keyed((_marks, folder) => byAccount.get(folderKey(folder)) ?? []), { readOnly, skip: (folder) => !byAccount.has(folderKey(folder)) });
   // By each account's folder as it is on disk, which an album kept under another case may not match.
   const ids = groups.flatMap(({ account }) => (byAccount.get(folderKey(account)) ?? []).map((key) => fileIdOf(account, key)));
   return { album, groups, ids };
 }
 
-/** For each account, the files of the posts `keysOf` names, with what the grid needs to show them. */
-async function listPostGroups(
-  keysOf: (marks: AccountMarks, folder: string) => readonly string[],
-  { readOnly = false } = {},
+type Choose = (posts: readonly GalleryPost[], marks: AccountMarks, folder: string) => readonly GalleryPost[];
+
+/** Chooses posts by their keys. */
+const keyed =
+  (keysOf: (marks: AccountMarks, folder: string) => readonly string[]): Choose =>
+  (posts, marks, folder) => {
+    const wanted = new Set(keysOf(marks, folder));
+    return wanted.size === 0 ? [] : posts.filter((post) => wanted.has(post.key));
+  };
+
+/**
+ * For each account, the files of the posts `choose` picks, with what the grid needs to show them. `skip` names the
+ * accounts that can't have any, whose files are then not read.
+ */
+export async function listPostGroups(
+  choose: Choose,
+  { readOnly = false, skip = () => false }: { readOnly?: boolean; skip?: (folder: string, marks: AccountMarks) => boolean } = {},
 ): Promise<FavoriteGroup[]> {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const groups = await Promise.all(
     accounts.map(async (account): Promise<FavoriteGroup | null> => {
       const marks = await (readOnly ? peekAccountMarks : getAccountMarks)(account.folder);
-      const wanted = new Set(keysOf(marks, account.folder));
-      if (wanted.size === 0) return null;
+      if (skip(account.folder, marks)) return null;
       try {
         const fromHistory = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site;
         const site = readOnly ? (fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
         const { posts } = await accountPosts(account.folder, site);
-        const items = posts.filter((post) => wanted.has(post.key)).flatMap((post) => post.items);
+        const items = choose(posts, marks, account.folder).flatMap((post) => post.items);
         if (items.length === 0) return null;
         const meta = await knownAccountMeta(account.folder, items);
         const resume = Object.fromEntries(items.flatMap((item) => (marks.resume[item.path] ? [[item.path, marks.resume[item.path]!] as const] : [])));

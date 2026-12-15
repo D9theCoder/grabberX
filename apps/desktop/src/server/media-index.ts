@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { readImageSize } from "@/server/image-size";
@@ -103,6 +104,15 @@ export function invalidateMediaIndex(dirPrefix: string): void {
     clearTimeout(entry.timer);
     pendingSaves.delete(key);
   }
+}
+
+/** Keeps the index of folders that moved, given as [from, to]. Call it after `flushMediaIndex`. */
+export async function moveMediaIndex(folders: readonly (readonly [string, string])[]): Promise<void> {
+  await mapLimit(folders, CONCURRENCY, async ([from, to]) => {
+    // `join` leaves the separator a prefix ends with; the index is named by the folder without it.
+    const [source, target] = [indexFile(from.replace(/[\\/]+$/, "")), indexFile(to)];
+    if (source !== target) await rename(source, target).catch(() => {});
+  });
 }
 
 const stampOf = (file: MediaFile): Entry => ({ s: file.size, m: Math.floor(file.mtimeMs) });

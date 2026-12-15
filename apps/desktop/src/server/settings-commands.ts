@@ -3,6 +3,7 @@ import type { Settings } from "@grabberx/shared/lib/spec";
 import { runQueue } from "@/server/run-queue";
 import { refreshScheduler } from "@/server/scheduler";
 import { saveSettings, setAccountPaused } from "@/server/store";
+import { pruneThumbCache } from "@/server/thumbs";
 
 /**
  * Settings changes the desktop Server Actions and the phone's gateway share. They never call `revalidatePath`; the
@@ -20,6 +21,7 @@ export async function saveAndApplySettings(patch: Partial<Settings>): Promise<Se
   await runQueue.resume().catch((error: unknown) => {
     console.error("grabberX: could not start queued runs after saving the settings.", error);
   });
+  if (patch.thumbCacheMB !== undefined) void pruneThumbCache().catch(() => {});
   if (patch.schedule || patch.pausedAccounts) {
     await refreshScheduler().catch((error: unknown) => {
       console.error("grabberX: could not re-plan the automatic updates.", error);

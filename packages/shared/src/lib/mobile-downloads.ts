@@ -37,6 +37,8 @@ export interface MobileRunSummary {
   counts: Counts;
   progress?: RunProgress;
   position: number;
+  /** Why a queued run waits, when it is not just for its turn. Absent from an older PC. */
+  hold?: string;
   remote: boolean;
   /** A "Preview files" run, which wrote nothing. */
   simulate?: boolean;
@@ -56,7 +58,7 @@ export interface MobileDownloadsResponse {
 export const KIND_TO_MEDIA: Record<z.infer<typeof kind>, Media> = { image: "images", video: "videos", both: "all" };
 
 /** What a phone shows of a run: no command line, no paths, no cookies. Unset fields drop out of the JSON. */
-export function summarizeMobileRun(run: Run, position: number): MobileRunSummary {
+export function summarizeMobileRun(run: Run, position: number, hold?: string): MobileRunSummary {
   return {
     id: run.id,
     account: folderNameFor(run.spec),
@@ -70,6 +72,7 @@ export function summarizeMobileRun(run: Run, position: number): MobileRunSummary
     counts: { ...run.counts },
     progress: run.progress && { ...run.progress },
     position: run.status === "queued" ? position : 0,
+    hold,
     remote: run.remote === true,
     simulate: run.spec.simulate || undefined,
     scheduled: run.scheduled || undefined,

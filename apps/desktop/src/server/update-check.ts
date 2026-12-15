@@ -8,18 +8,34 @@ import { classifyError } from "@/lib/parse-line";
 import type { ErrorKind, JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { CheckOutcome, CheckResult, UpdateCheckState } from "@/lib/update-check";
+import { clockTime, siteKey, siteName } from "@/lib/request-site";
+import { newOnList } from "@/lib/x-list";
+import type { ListSweep } from "@/lib/x-list";
 import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
+import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
+import type { AccountCheck, PendingCheck } from "@/server/check-history";
 import { listAccounts } from "@/server/library";
 import { resolveAccountDir } from "@/server/paths";
+import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
+import type { RequestBudget } from "@/server/request-budget";
 import { runQueue } from "@/server/run-queue";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns, setAccountPaused } from "@/server/store";
 import { checkStore } from "@/server/update-check-store";
+import { sweepList } from "@/server/x-list";
 
 const ACCOUNT_TIMEOUT_MS = 3 * 60_000;
+/** A site that said no this often in one check is left for the next one. */
+const LIMITS_PER_SITE = 3;
+/** A longer wait than this is not worth keeping the check open for. */
+const LONGEST_WAIT_MS = 60 * 60_000;
+/** A check cut off by closing the app goes on after this start only if it is this recent. */
+const RESUME_WITHIN_MS = 12 * 60 * 60_000;
+/** How far back a List is read for accounts that were up to date that long ago. */
+const LIST_BACK_MS = 3 * 24 * 60 * 60_000;
 
 export interface CheckerDeps {
   startProcess: StartProcess;
@@ -28,6 +44,30 @@ export interface CheckerDeps {
   getSettings: () => Promise<Settings>;
   isActive: (folder: string) => boolean;
   pauseAccount: (folder: string) => Promise<unknown>;
+  budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
+  now?: () => number;
+  /** Resolves after `ms`, or at once when the signal aborts. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+const sleepFor = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    timer.unref?.();
+    signal.addEventListener("abort", done, { once: true });
+  });
+
+/** An account waiting for its turn. */
+interface Waiting {
+  entry: LibraryEntry;
+  site: string;
+  known: AccountCheck;
 }
 
 const DEFAULT_DEPS: CheckerDeps = {
@@ -42,6 +82,8 @@ const DEFAULT_DEPS: CheckerDeps = {
 interface StepReport {
   newFiles: number;
   rateLimited: boolean;
+  /** How long the site asked for, when it said. */
+  waitSeconds?: number;
   timedOut: boolean;
   failed: boolean;
   errorKind?: ErrorKind;
@@ -54,23 +96,46 @@ const REASONS: Partial<Record<ErrorKind, string>> = {
   rateLimit: "The site is limiting requests. Check again later.",
 };
 
-/** Asks each account's update command what it would download, one account at a time, and downloads nothing. */
+/** The site said no before it answered: the account keeps its place and is asked again later. */
+const LIMITED = Symbol("limited");
+
+/**
+ * Asks each account's update command what it would download, one account at a time, and downloads nothing. The
+ * accounts asked longest ago go first, so a site that limits requests never leaves out the same ones each time, and
+ * a site is left alone while its budget is used up.
+ */
 export class UpdateChecker {
   private running: Promise<void> | null = null;
   private cancelled = false;
+  private abort = new AbortController();
   private handle: ProcessHandle | null = null;
+  private readonly deps: Required<CheckerDeps>;
 
-  constructor(private readonly deps: CheckerDeps = DEFAULT_DEPS) {}
+  constructor(deps: CheckerDeps = DEFAULT_DEPS) {
+    this.deps = { budget: requestBudget, now: Date.now, sleep: sleepFor, ...deps };
+  }
 
   snapshot(): UpdateCheckState {
     return checkStore.state;
   }
 
   start(): UpdateCheckState {
+    return this.begin();
+  }
+
+  /** Goes on with a check that closing the app cut off. */
+  async resume(): Promise<void> {
+    const { pending } = await readCheckHistory();
+    if (pending && pending.folders.length > 0 && this.deps.now() - pending.startedAt < RESUME_WITHIN_MS) this.begin(pending);
+  }
+
+  private begin(pending?: PendingCheck): UpdateCheckState {
     if (this.running) return checkStore.state;
     this.cancelled = false;
-    checkStore.state = { status: "checking", total: 0, checked: 0, results: [] };
-    this.running = this.run()
+    this.abort = new AbortController();
+    const results = pending?.results ?? [];
+    checkStore.state = { status: "checking", total: pending?.total ?? 0, checked: results.length, results };
+    this.running = this.run(pending)
       .catch((error: unknown) => console.error("grabberX: the update check stopped.", error))
       .finally(() => {
         const { state } = checkStore;
@@ -86,62 +151,132 @@ export class UpdateChecker {
   async cancel(): Promise<void> {
     if (!this.running) return;
     this.cancelled = true;
+    this.abort.abort();
     await this.handle?.stop();
     await this.running;
+    await changeCheckHistory((history) => {
+      delete history.pending;
+    });
   }
 
   idle(): Promise<void> {
     return this.running ?? Promise.resolve();
   }
 
-  private progress(patch: { total?: number; checked?: number; current?: string; add?: CheckResult }): void {
+  private progress(patch: {
+    total?: number;
+    checked?: number;
+    current?: string;
+    waiting?: { site: string; until: string };
+    add?: CheckResult;
+  }): void {
     const { state } = checkStore;
     if (state.status !== "checking") return;
     const { add, ...rest } = patch;
     checkStore.state = { ...state, ...rest, results: add ? [...state.results, add] : state.results };
   }
 
-  private async run(): Promise<void> {
-    const [settings, accounts, runs] = await Promise.all([
+  private async run(pending?: PendingCheck): Promise<void> {
+    const [settings, accounts, runs, history] = await Promise.all([
       this.deps.getSettings(),
       this.deps.listAccounts(),
       this.deps.listRuns(),
+      readCheckHistory(),
     ]);
     const paused = new Set(settings.pausedAccounts.map(folderKey));
-    const entries = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder))).sort((a, b) => a.folder.localeCompare(b.folder));
-    this.progress({ total: entries.length });
+    const left = pending ? new Set(pending.folders.map(folderKey)) : null;
+    const queue = accounts
+      .filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))))
+      .map((entry): Waiting => {
+        const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+        return { entry, site: built.ok ? siteKey(built.data.spec) : "", known: checkedOf(history, entry.folder, runs) };
+      })
+      .sort((a, b) => (a.known.checkedAt ?? 0) - (b.known.checkedAt ?? 0) || a.entry.folder.localeCompare(b.entry.folder));
+    const before = pending?.results.length ?? 0;
+    const total = before + queue.length;
+    const startedAt = pending?.startedAt ?? this.deps.now();
+    this.progress({ total });
 
-    const limitedSites = new Set<string>();
-    for (const [index, entry] of entries.entries()) {
-      if (this.cancelled) return;
-      const { folder } = entry;
-      this.progress({ current: folder });
-      const outcome = await this.checkAccount(entry, runs, settings, limitedSites).catch((error: unknown) => {
+    const sweep = await this.sweep(queue, settings);
+    const limits = new Map<string, number>();
+    while (queue.length > 0 && !this.cancelled) {
+      const next = await this.nextFree(queue, limits);
+      if (next === "wait") continue;
+      const at = queue.indexOf(next);
+      const { folder } = next.entry;
+      this.progress({ current: folder, waiting: undefined });
+      const outcome = await this.checkAccount(next, runs, settings, sweep, limits).catch((error: unknown) => {
         console.warn(`grabberX: could not check ${folder}.`, error);
         return { state: "unknown", reason: "The check didn't finish." } as const;
       });
       // A cancelled account was only half read, and one that started downloading meanwhile is no longer stale.
       if (this.cancelled) return;
+      if (outcome === LIMITED) continue;
+      queue.splice(at, 1);
       this.progress({
-        checked: index + 1,
+        checked: total - queue.length,
         ...(this.deps.isActive(folder) ? {} : { add: { folder, ...outcome } }),
+      });
+      await changeCheckHistory((saved) => {
+        const { state } = checkStore;
+        if (queue.length === 0) delete saved.pending;
+        else saved.pending = { startedAt, total, folders: queue.map(({ entry }) => entry.folder), results: state.status === "idle" ? [] : state.results };
       });
     }
   }
 
+  /** The first account in line whose site may be asked. With none, waits for the first site that may, and says so. */
+  private async nextFree(queue: readonly Waiting[], limits: ReadonlyMap<string, number>): Promise<Waiting | "wait"> {
+    let first: { site: string; until: number } | null = null;
+    const held = new Map<string, number | null>();
+    for (const waiting of queue) {
+      const { site } = waiting;
+      if (!held.has(site)) held.set(site, await this.deps.budget.heldUntil(site));
+      const until = held.get(site);
+      // A site that is not worth waiting for is handed out too: checkAccount answers for it without a request.
+      if (!until || (limits.get(site) ?? 0) >= LIMITS_PER_SITE || until - this.deps.now() > LONGEST_WAIT_MS) return waiting;
+      if (!first || until < first.until) first = { site, until };
+    }
+    this.progress({ current: undefined, waiting: { site: siteName(first!.site), until: clockTime(first!.until) } });
+    await this.deps.sleep(first!.until - this.deps.now(), this.abort.signal);
+    return "wait";
+  }
+
+  /** What the X List shows, when one is set up and at least two accounts could be answered from it. */
+  private async sweep(queue: readonly Waiting[], settings: Settings): Promise<ListSweep | null> {
+    const onX = queue.filter(({ site }) => site === "x");
+    if (!settings.xList || onX.length < 2) return null;
+    const now = this.deps.now();
+    const recent = onX.flatMap(({ known }) => (known.checkedAt && now - known.checkedAt < LIST_BACK_MS ? [known.checkedAt] : []));
+    const since = recent.length > 0 ? Math.min(...recent) : now - LIST_BACK_MS;
+    return sweepList(this.deps, settings, since, this.abort.signal).catch((error: unknown) => {
+      console.warn("grabberX: could not read the X List.", error);
+      return null;
+    });
+  }
+
   private async checkAccount(
-    entry: LibraryEntry,
+    { entry, site, known }: Waiting,
     runs: Run[],
     settings: Settings,
-    limitedSites: Set<string>,
-  ): Promise<CheckOutcome> {
+    sweep: ListSweep | null,
+    limits: Map<string, number>,
+  ): Promise<CheckOutcome | typeof LIMITED> {
     if (this.deps.isActive(entry.folder)) return { state: "unknown", reason: "It's downloading right now." };
 
+    const { budget, now } = this.deps;
     const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);
     const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip });
     if (!built.ok) return { state: "unknown", reason: built.error };
     const { spec } = built.data;
-    if (limitedSites.has(siteKey(spec))) return { state: "unknown", reason: REASONS.rateLimit! };
+
+    const listed = sweep && newOnList(sweep, { spec, ...known }, now());
+    if (listed) return { state: "stale", newFiles: Math.min(listed, NEW_FILES_CAP), more: listed >= NEW_FILES_CAP };
+    if (listed === 0) {
+      await this.remember(entry.folder, { checkedAt: now() });
+      return { state: "current" };
+    }
+    if ((await budget.heldUntil(site)) !== null) return { state: "unknown", reason: REASONS.rateLimit! };
 
     const scratch = await mkdtemp(join(tmpdir(), "grabberx-check-"));
     try {
@@ -157,10 +292,14 @@ export class UpdateChecker {
       for (const step of checkSteps(spec, settings, archiveCopy)) {
         const report = await this.runStep(step.argv, spec, settings, NEW_FILES_CAP - newFiles);
         newFiles += report.newFiles;
-        if (report.rateLimited) limitedSites.add(siteKey(spec));
+        await budget.spend(site, FIRST_PAGE + Math.floor(report.newFiles / POSTS_PER_PAGE));
+        if (report.rateLimited) {
+          await budget.limited(site, report.waitSeconds);
+          limits.set(site, (limits.get(site) ?? 0) + 1);
+        }
         const incomplete = report.rateLimited || report.timedOut || report.failed;
         if (newFiles >= NEW_FILES_CAP || (incomplete && newFiles > 0)) return { state: "stale", newFiles, more: true };
-        if (report.rateLimited) return { state: "unknown", reason: REASONS.rateLimit! };
+        if (report.rateLimited) return (limits.get(site) ?? 0) < LIMITS_PER_SITE ? LIMITED : { state: "unknown", reason: REASONS.rateLimit! };
         if (report.timedOut) return { state: "unknown", reason: "The site took too long to answer." };
         if (report.failed && report.gone && newFiles === 0 && report.errorKind !== "auth" && coversWholeAccount(spec)) {
           await this.deps.pauseAccount(entry.folder);
@@ -171,10 +310,19 @@ export class UpdateChecker {
         }
         if (this.cancelled) break;
       }
-      return newFiles > 0 ? { state: "stale", newFiles, more: false } : { state: "current" };
+      if (newFiles > 0) return { state: "stale", newFiles, more: false };
+      if (!this.cancelled) await this.remember(entry.folder, { checkedAt: now(), directAt: now() });
+      return { state: "current" };
     } finally {
       await rm(scratch, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     }
+  }
+
+  private remember(folder: string, check: AccountCheck): Promise<void> {
+    return changeCheckHistory((history) => {
+      const key = folderKey(folder);
+      history.accounts[key] = { ...history.accounts[key], ...check };
+    });
   }
 
   private async runStep(argv: string[], spec: JobSpec, settings: Settings, room: number): Promise<StepReport> {
@@ -197,6 +345,7 @@ export class UpdateChecker {
           if (report.newFiles >= room) stop();
         } else if (event.t === "wait") {
           report.rateLimited = true;
+          report.waitSeconds = event.seconds;
           stop();
         } else if (event.t === "log" && event.level === "error") {
           report.errorKind = classifyError(event.line) ?? report.errorKind;
@@ -218,11 +367,6 @@ export class UpdateChecker {
     report.failed = !stopped && result.exitCode !== 0;
     return report;
   }
-}
-
-function siteKey(spec: Pick<JobSpec, "site" | "account">): string {
-  if (spec.site !== "url") return spec.site;
-  return URL.canParse(spec.account) ? new URL(spec.account).hostname : spec.account;
 }
 
 export const updateChecker = globalSingleton("update-checker", () => new UpdateChecker());

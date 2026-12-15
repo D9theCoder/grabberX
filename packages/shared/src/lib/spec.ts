@@ -36,6 +36,14 @@ export interface Settings {
   closeToTray: boolean;
   /** Library: a post with several files is one tile. */
   groupPosts: boolean;
+  /** Automatic updates ask an account that rarely posts less often. */
+  skipQuietAccounts: boolean;
+  /** The number of an X List that holds the user's accounts, so a check can ask for all of them at once; empty is off. */
+  xList: string;
+  /** Room for thumbnails, in MB. */
+  thumbCacheMB: number;
+  /** New downloads wait while the library's disk has less than this many GB free; 0 is off. */
+  minFreeGB: number;
 }
 
 export type RunStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped" | "interrupted";

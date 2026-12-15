@@ -7,8 +7,10 @@ import { AlbumGallery } from "@/components/gallery/album-gallery";
 import { DuplicatesView } from "@/components/duplicates-view";
 import { StorageView } from "@/components/storage-view";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
+import { PostSearchView } from "@/components/gallery/post-search-view";
 import { LibraryView } from "@/components/library-view";
 import { duplicateScan } from "@/server/duplicates";
+import { searchPosts } from "@/server/post-search";
 import { storageOverview } from "@/server/storage";
 import { listAlbumGroups, listFavorites } from "@/server/gallery-media";
 import { albumSummaries } from "@/server/gallery-state";
@@ -23,7 +25,7 @@ const PAGE = "flex flex-col gap-5 px-5 pt-6 pb-16 sm:px-7";
 
 export default async function LibraryPage({ searchParams }: PageProps<"/library">) {
   await requireSetup();
-  const { view, id } = await searchParams;
+  const { view, id, q } = await searchParams;
   // Taken before anything is read, so a change made while reading is picked up by the next check.
   const version = await pageVersion("library");
 
@@ -43,6 +45,17 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
       <main className={PAGE}>
         <BackToLibrary className="self-start" />
         <DuplicatesView initial={duplicateScan()} />
+      </main>
+    );
+  }
+
+  if (view === "search") {
+    const text = (Array.isArray(q) ? q[0] : q) ?? "";
+    return (
+      <main className={PAGE}>
+        <BackToLibrary className="self-start" />
+        <h1 className="m-0 text-display">Find posts</h1>
+        <PostSearchView query={text} result={await searchPosts(text)} grouped={(await getSettings()).groupPosts} />
       </main>
     );
   }

@@ -21,6 +21,10 @@ export async function register(): Promise<void> {
     void import("@/server/mobile/service").then(({ startMobileIfEnabled }) => startMobileIfEnabled());
   }, MOBILE_DELAY_MS).unref();
   setTimeout(() => {
+    // Goes on with a check for updates that closing the app cut off.
+    void import("@/server/update-check").then(({ updateChecker }) => updateChecker.resume());
+  }, OFFLINE_DELAY_MS).unref();
+  setTimeout(() => {
     // Makes the offline copies for paired phones whenever "offline sync" is on; idle otherwise.
     void import("@/server/offline/engine").then(({ startOfflineEngine }) => startOfflineEngine());
   }, OFFLINE_DELAY_MS).unref();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCommand, formatCommand, parallelBlock, probeArgv, stepTargetDir, workerArgv, workerCount } from "./command";
+import { buildCommand, formatCommand, parallelBlock, probeArgv, stepTargetDirs, workerArgv, workerCount } from "./command";
 import { DEFAULT_ADVANCED, type Advanced, type JobSpec, type Settings } from "./spec";
 
 const ROOT = "D:/Photos/p/scrapper";
@@ -30,16 +30,22 @@ const directoryOf = (argv: string[]): string[] => {
 };
 
 /** The AGENTS.md command for one media type, plus `-d` and `--no-colors`. */
-const agentsStep = (kind: "images" | "videos", url = URL_X) => {
-  const video = kind === "videos";
+const IMAGES = "'jpg','jpeg','png','webp','gif'";
+const VIDEOS = "'mp4','webm','mov','m4v'";
+const DIRECTORY = {
+  images: ["-o", `directory=["username","Image"]`],
+  videos: ["-o", `directory=["username","Video"]`],
+  all: ["-o", `directory={"locals().get('extension') in (${VIDEOS})":["username","Video"],"":["username","Image"]}`, "-P", "directory"],
+};
+
+const agentsStep = (kind: "images" | "videos" | "all", url = URL_X) => {
   return {
     label: kind,
     argv: [
       "-d", ROOT,
-      "-o", `directory=["username","${video ? "Video" : "Image"}"]`,
-      "-o", `twitter.videos=${video}`,
-      "-o", `twitter.gifs=${video}`,
-      "--filter", video ? "extension in ('mp4','webm','mov','m4v')" : "extension in ('jpg','jpeg','png','webp')",
+      ...DIRECTORY[kind],
+      "-o", "extractor.twitter.videos=true",
+      "--filter", `extension in (${{ images: IMAGES, videos: VIDEOS, all: `${IMAGES},${VIDEOS}` }[kind]})`,
       "--download-archive", `${ROOT}/username/archive.sqlite3`,
       "--no-colors",
       "--cookies-from-browser", "firefox",
@@ -52,7 +58,7 @@ describe("buildCommand: the AGENTS.md command shape", () => {
   it.each([
     ["images", ["images"]],
     ["videos", ["videos"]],
-    ["all", ["images", "videos"]],
+    ["all", ["all"]],
   ] as const)("builds media %s", (media, kinds) => {
     expect(buildCommand(referenceSpec({ media }), settings)).toEqual(kinds.map((kind) => agentsStep(kind)));
   });
@@ -65,7 +71,30 @@ describe("buildCommand: the AGENTS.md command shape", () => {
     const post = "1834220145123456789";
     const spec = referenceSpec({ postId: post, media: "all", advanced: adv({ sincePostId: "1800000000000000000", abortAfterSkipped: 20 }) });
     const url = `https://x.com/username/status/${post}`;
-    expect(buildCommand(spec, settings)).toEqual([agentsStep("images", url), agentsStep("videos", url)]);
+    expect(buildCommand(spec, settings)).toEqual([agentsStep("all", url)]);
+  });
+});
+
+describe("buildCommand: photos and videos in one pass", () => {
+  const labels = (advanced: Partial<Advanced>, overrides: Partial<JobSpec> = {}) =>
+    buildCommand(makeSpec({ media: "all", advanced: adv(advanced), ...overrides }), settings).map((step) => step.label);
+
+  it("walks the profile once for a full download and for an update with a cutoff", () => {
+    expect(labels({})).toEqual(["all"]);
+    expect(labels({ sincePostId: "2120165612320411776", abortAfterSkipped: 20 })).toEqual(["all"]);
+    expect(labels({ sinceTime: "1763000000", abortAfterSkipped: 20 }, { site: "bluesky", account: "name.bsky.social" })).toEqual(["all"]);
+  });
+
+  it("keeps two passes where a setting counts the files of one kind", () => {
+    expect(labels({ range: 50 })).toEqual(["images", "videos"]);
+    // 20 held photos in a row must not end a run before the videos that were never saved.
+    expect(labels({ abortAfterSkipped: 20 })).toEqual(["images", "videos"]);
+  });
+
+  it("asks for one folder where the layout has one for both", () => {
+    const { argv } = buildCommand(makeSpec({ media: "all", layout: { kind: "byMonth" } }), settings)[0]!;
+    expect(directoryOf(argv)).toEqual(["username", "{date:%Y-%m}"]);
+    expect(argv).not.toContain("-P");
   });
 });
 
@@ -126,10 +155,10 @@ describe("buildCommand: options", () => {
     });
 
     expect(firstArgv(spec)).toEqual([
-      ...agentsStep("images").argv.slice(0, 12),
-      "-o", 'twitter.size=["large"]',
-      "-o", "twitter.retweets=true",
-      "-o", "twitter.replies=false",
+      ...agentsStep("images").argv.slice(0, 10),
+      "-o", 'extractor.twitter.size=["large"]',
+      "-o", "extractor.twitter.retweets=true",
+      "-o", "extractor.twitter.replies=false",
       "--date-after", "2025-01-01",
       "--date-before", "2026-01-01",
       "--sleep-request", "2",
@@ -153,7 +182,7 @@ describe("buildCommand: options", () => {
 
   it("omits flags that match the gallery-dl defaults", () => {
     const argv = firstArgv(referenceSpec({ advanced: adv({ retweets: false, replies: true, retries: 4, sleep: 0 }) }));
-    for (const flag of ["twitter.retweets=true", "twitter.replies=false", "-R", "--sleep"]) expect(argv).not.toContain(flag);
+    for (const flag of ["extractor.twitter.retweets=true", "extractor.twitter.replies=false", "-R", "--sleep"]) expect(argv).not.toContain(flag);
   });
 
   it.each([
@@ -179,16 +208,16 @@ describe("buildCommand: options", () => {
       makeSpec({ media: "all", advanced: adv({ sincePostId: "2120165612320411776", abortAfterSkipped: 20 }) }),
       settings,
     );
-    expect(steps).toHaveLength(2);
+    expect(steps).toHaveLength(1);
     for (const { argv } of steps) {
-      const pinnedAt = argv.indexOf("twitter.pinned=false");
+      const pinnedAt = argv.indexOf("extractor.twitter.pinned=false");
       expect(pinnedAt).toBeGreaterThan(0);
       expect(argv[pinnedAt - 1]).toBe("-o");
       expect(argv.indexOf("--post-filter")).toBeGreaterThan(pinnedAt);
       expect(valueAfter(argv, "--post-filter")).toBe("int(retweet_id or tweet_id) > 2120165612320411776 or abort()");
       expect(argv).toContain("-T");
     }
-    expect(formatCommand(steps[1]!.argv)).toContain(
+    expect(formatCommand(steps[0]!.argv)).toContain(
       "  --post-filter 'int(retweet_id or tweet_id) > 2120165612320411776 or abort()' `",
     );
   });
@@ -233,9 +262,8 @@ describe("formatCommand", () => {
         "gallery-dl `",
         "  -d D:/Photos/p/scrapper `",
         "  -o 'directory=[\"username\",\"Image\"]' `",
-        "  -o twitter.videos=false `",
-        "  -o twitter.gifs=false `",
-        "  --filter \"extension in ('jpg','jpeg','png','webp')\" `",
+        "  -o extractor.twitter.videos=true `",
+        "  --filter \"extension in ('jpg','jpeg','png','webp','gif')\" `",
         "  --download-archive D:/Photos/p/scrapper/username/archive.sqlite3 `",
         "  --no-colors `",
         "  --cookies-from-browser firefox `",
@@ -263,12 +291,12 @@ describe("parallel downloads", () => {
 
   it("gives each step one argv per worker, each with its slice and its own part folder", () => {
     const steps = buildCommand(bluesky(), settings);
-    expect(steps.map((step) => step.workers?.length)).toEqual([4, 4]);
+    expect(steps.map((step) => step.workers?.length)).toEqual([4]);
     const [first, , , fourth] = steps[0]!.workers!;
     const base = steps[0]!.argv;
     expect(first).toEqual([...base.slice(0, -1), "--range", "1::4", "-o", partDir(1), base.at(-1)]);
     expect(fourth).toContain("4::4");
-    expect(steps[1]!.workers![1]).toContain(partDir(2));
+    expect(steps[0]!.workers![1]).toContain(partDir(2));
   });
 
   it("keeps the single-process argv unchanged", () => {
@@ -318,8 +346,9 @@ describe("parallel downloads", () => {
   });
 
   it("names the folder to create before the workers start", () => {
-    expect(stepTargetDir(bluesky(), settings, "videos")).toBe(`${ROOT}/name.bsky.social/Video`);
-    expect(stepTargetDir(bluesky({}, { layout: { kind: "flat" } }), settings, "images")).toBe(`${ROOT}/name.bsky.social`);
+    expect(stepTargetDirs(bluesky(), settings, "videos")).toEqual([`${ROOT}/name.bsky.social/Video`]);
+    expect(stepTargetDirs(bluesky(), settings, "all")).toEqual([`${ROOT}/name.bsky.social/Image`, `${ROOT}/name.bsky.social/Video`]);
+    expect(stepTargetDirs(bluesky({}, { layout: { kind: "flat" } }), settings, "all")).toEqual([`${ROOT}/name.bsky.social`]);
   });
 });
 

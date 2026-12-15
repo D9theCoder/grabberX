@@ -48,15 +48,26 @@ releases and tells you when there is a new one. On the phone:
 
 1. Install Obtainium: download `app-arm64-v8a-release.apk` from
    <https://github.com/ImranR98/Obtainium/releases/latest>, open it, and allow installing from that source.
-2. In Obtainium, tap **Add app** and enter `https://github.com/D9theCoder/grabberX`.
-3. Leave **Include prereleases** off, and leave the APK filter empty (Obtainium only looks at `.apk` files, so the PC
-   installer is ignored).
-4. Tap **Add**, then **Install**. If grabberX is already on the phone, this updates it and keeps the pairing and offline
-   copies.
+2. In Obtainium, tap **Add app**, enter `https://github.com/D9theCoder/grabberX`, and set the options for the app you
+   want:
 
-With **Include prereleases** off, the phone is offered a version only after you promote it on the PC, the same moment
-installed PCs get it (`docs/PACKAGING.md`). Turn it on to get every push to `main` a few minutes after CI finishes.
-Releases up to 0.2.4 have no APK, so until a newer one is promoted, adding the app works only with it on.
+   | App | Include prereleases | Filter APKs by regular expression |
+   | --- | --- | --- |
+   | **grabberX** (full releases) | off | `grabberX\.apk` |
+   | **grabberX Beta** (also pre-releases) | on | `beta\.apk` |
+
+3. Tap **Add**, then **Install**. If that app is already on the phone, this updates it and keeps the pairing and offline
+   copies.
+4. For both apps, add the same address a second time with the other row's options.
+
+The two are separate apps with their own pairing, settings and offline copies, so pair each with the PC. The PC lists
+the second as "Android · grabberX Beta".
+
+**If you added grabberX before there was a beta,** open it in Obtainium, and set its APK filter to `grabberX\.apk`. A
+release now holds two APKs, and without the filter Obtainium asks which one to take.
+
+grabberX gets a version when it is promoted, the same moment installed PCs do. grabberX Beta gets it as soon as its APK
+is built, and is the only one to get a version pushed with `[beta]` in its commit message (`docs/PACKAGING.md`).
 
 The repository is public, so no GitHub token is needed.
 
@@ -67,6 +78,7 @@ yourself to try a change before pushing.
 
 ```powershell
 npm run apk -w apps/mobile     # from the repo root; writes apps\mobile\dist\grabberX.apk
+$env:GRABBERX_VARIANT = "beta"; npm run apk -w apps/mobile   # grabberX Beta, as grabberX.beta.apk
 ```
 
 Copy `apps\mobile\dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks.

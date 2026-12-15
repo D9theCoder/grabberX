@@ -11,6 +11,7 @@ import {
 } from "@/app/actions";
 import { AppName, AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
+import { BackupSettings } from "@/components/backup-settings";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
@@ -40,7 +41,11 @@ type FieldKey =
   | "historyRetention"
   | "concurrency"
   | "closeToTray"
-  | "groupPosts";
+  | "groupPosts"
+  | "thumbCacheMB"
+  | "minFreeGB"
+  | "skipQuietAccounts"
+  | "xList";
 
 type Verdict = { tone: "info" | "danger"; text: string; canUpdate?: boolean };
 
@@ -137,6 +142,19 @@ export function SettingsForm({
     }
     setErrors((current) => ({ ...current, [key]: result.ok ? undefined : result.error }));
   }
+
+  /** A number row: saves what changed, and clears an old error when the saved value is typed back. */
+  const numberField = (key: "historyRetention" | "thumbCacheMB" | "minFreeGB") => ({
+    type: "number",
+    value: String(settings[key]),
+    error: errors[key],
+    saved: saved === key,
+    onCommit: (text: string) => {
+      if (text.trim() !== "" && Number(text) !== settings[key]) void save(key, { [key]: Number(text) });
+      else setErrors((current) => ({ ...current, [key]: undefined }));
+      return text.trim() === "" ? (false as const) : undefined;
+    },
+  });
 
   /** A row whose save failed says why where its hint was. */
   const failure = (key: FieldKey, hint?: string) => ({
@@ -318,6 +336,13 @@ export function SettingsForm({
               saved={saved === "groupPosts"}
               {...failure("groupPosts", "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv.")}
             />
+            <DraftRow
+              label="Space for thumbnails (MB)"
+              min={256}
+              max={20480}
+              hint="Thumbnails nobody looked at for longest go first."
+              {...numberField("thumbCacheMB")}
+            />
           </Group>
 
           {glass ? <GlassSettingsGroup /> : null}
@@ -386,6 +411,8 @@ export function SettingsForm({
             )}
           </Group>
 
+          <BackupSettings />
+
           {inShell ? (
             <Group title="Window">
               <SwitchRow
@@ -451,21 +478,48 @@ export function SettingsForm({
             </Row>
             <DraftRow
               label="History retention (runs)"
-              type="number"
               min={10}
               max={2000}
-              value={String(settings.historyRetention)}
-              error={errors.historyRetention}
               hint="Older records and logs are deleted. Files are never touched."
-              saved={saved === "historyRetention"}
-              onCommit={(text) => {
-                if (Number(text) !== settings.historyRetention) void save("historyRetention", { historyRetention: Number(text) });
-                else setErrors((current) => ({ ...current, historyRetention: undefined }));
-              }}
+              {...numberField("historyRetention")}
+            />
+            <DraftRow
+              label="Keep free on the disk (GB)"
+              min={0}
+              max={1000}
+              step="any"
+              hint="Downloads wait, or stop, when less than this is left. 0 turns it off."
+              {...numberField("minFreeGB")}
             />
           </Group>
 
           <AutomaticUpdatesForm initial={settings} />
+
+          <Group
+            title="Request limits"
+            foot="Make a private List on x.com, add your accounts to it and paste its address. Accounts that aren't on it are still checked one by one."
+          >
+            <SwitchRow
+              label="Update quiet accounts less often"
+              checked={settings.skipQuietAccounts}
+              onChange={(next) => void save("skipQuietAccounts", { skipQuietAccounts: next })}
+              saved={saved === "skipQuietAccounts"}
+              {...failure("skipQuietAccounts", "Scheduled updates skip an account that rarely posts, for 14 days at most.")}
+            />
+            <DraftRow
+              wide
+              label="Check X accounts with a List"
+              placeholder="x.com/i/lists/…"
+              value={settings.xList}
+              error={errors.xList}
+              hint="One List shows the new posts of everyone on it, so a check asks X far less often."
+              saved={saved === "xList"}
+              onCommit={(xList) => {
+                if (xList.trim() !== settings.xList) void save("xList", { xList });
+                else setErrors((current) => ({ ...current, xList: undefined }));
+              }}
+            />
+          </Group>
 
           <div className="flex flex-col gap-2">
             <Group title="gallery-dl">

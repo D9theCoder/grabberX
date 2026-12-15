@@ -1,18 +1,20 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
-import { gatherHome } from "@/server/store";
+import { gatherHome, getSettings } from "@/server/store";
 
 export const THUMB_SIZES = [240, 480] as const;
 export type ThumbSize = (typeof THUMB_SIZES)[number];
 type FileInfo = { size: number; mtimeMs: number };
 
-// The warmer fills the cache ahead of time, so it needs room for a whole library of 480 px thumbnails (~30 KB each).
-const CACHE_LIMIT_BYTES = 1024 * 1024 * 1024;
-const PRUNE_EVERY = 200;
+const MB = 1024 * 1024;
+/** A full cache is brought down to this share of its limit, so the next thumbnail doesn't start it again. */
+const PRUNE_TO = 0.9;
+/** The warmer leaves the rest to what the user looks at. Below `PRUNE_TO`, so it never causes a cleanup by itself. */
+const WARM_TO = 0.85;
 /** About 1,500 thumbnails of 480 px: several screens of scrolling, served without touching the disk. */
 const HOT_LIMIT_BYTES = 48 * 1024 * 1024;
 const POSTER_MAX_BYTES = 2 * 1024 * 1024;
@@ -47,15 +49,34 @@ export function thumbCacheDir(): string {
   return join(gatherHome(), "thumbs");
 }
 
-/** The key changes with the file's size and modified time, so an edited file never serves a stale thumbnail. */
-export function thumbKey(fullPath: string, size: ThumbSize, file: FileInfo): string {
-  return createHash("sha1").update(`${fullPath}|${size}|${file.size}|${Math.floor(file.mtimeMs)}`).digest("hex");
+const keyed = (path: string, size: ThumbSize, file: FileInfo) =>
+  join(thumbCacheDir(), `${createHash("sha1").update(`${path}|${size}|${file.size}|${Math.floor(file.mtimeMs)}`).digest("hex")}.webp`);
+
+/**
+ * Named after the file's name, size and modified time, not its folder: an account that is renamed, or a library that
+ * is moved, keeps its thumbnails, and an edited file never serves an old one.
+ */
+const cachePath = (fullPath: string, size: ThumbSize, file: FileInfo) => keyed(basename(fullPath), size, file);
+
+/** Up to 1.1.19 the name came from the whole path. A thumbnail found under that name takes its new one. */
+const adopt = (fullPath: string, cached: string, size: ThumbSize, file: FileInfo) =>
+  rename(keyed(fullPath, size, file), cached).then(() => true, () => false);
+
+const limitBytes = async () => (await getSettings()).thumbCacheMB * MB;
+
+/**
+ * Deletes the thumbnails used longest ago once the cache is over its limit, and counts what is left. Reading the whole
+ * folder takes a while, so it runs once to learn the size, and then only when the running total passes the limit.
+ */
+export async function pruneThumbCache(limit?: number): Promise<void> {
+  const state = thumbState();
+  state.pruning ??= prune(limit ?? (await limitBytes())).finally(() => {
+    state.pruning = null;
+  });
+  return state.pruning;
 }
 
-const cachePath = (fullPath: string, size: ThumbSize, file: FileInfo) => join(thumbCacheDir(), `${thumbKey(fullPath, size, file)}.webp`);
-
-/** Deletes the oldest thumbnails once the cache is over its cap. Runs now and then, never on a read. */
-export async function pruneThumbCache(limit: number = CACHE_LIMIT_BYTES): Promise<void> {
+async function prune(limit: number): Promise<void> {
   const dir = thumbCacheDir();
   const names = await readdir(dir).catch(() => []);
   const found = await mapLimit(names, 8, async (name) => {
@@ -64,12 +85,21 @@ export async function pruneThumbCache(limit: number = CACHE_LIMIT_BYTES): Promis
   });
   const files = found.filter((entry) => entry !== null).sort((a, b) => a.mtimeMs - b.mtimeMs);
   let total = files.reduce((sum, entry) => sum + entry.size, 0);
-  for (const entry of files) {
-    if (total <= limit) break;
-    await rm(entry.path, { force: true });
-    forgetHot(entry.path);
-    total -= entry.size;
+  if (total > limit) {
+    for (const entry of files) {
+      if (total <= limit * PRUNE_TO) break;
+      await rm(entry.path, { force: true });
+      forgetHot(entry.path);
+      total -= entry.size;
+    }
   }
+  thumbState().cacheBytes = total;
+}
+
+/** Whether the background warmer may add a thumbnail nobody asked for. */
+export async function roomToWarm(): Promise<boolean> {
+  if (thumbState().cacheBytes === null) await pruneThumbCache();
+  return (thumbState().cacheBytes ?? 0) < (await limitBytes()) * WARM_TO;
 }
 
 export type Priority = "now" | "idle";
@@ -124,7 +154,11 @@ const thumbState = () =>
   globalSingleton("thumbs", () => ({
     gate: new Gate(3),
     inFlight: new Map<string, Promise<Buffer | null>>(),
-    writesSincePrune: 0,
+    /** The cache's size on disk, kept as thumbnails are added; null until it was read once. */
+    cacheBytes: null as number | null,
+    pruning: null as Promise<void> | null,
+    /** Thumbnails already marked as used since the start, so a scroll marks each file once. */
+    marked: new Set<string>(),
     /** The thumbnails used last, by cache path, oldest first. */
     hot: new Map<string, Buffer>(),
     hotBytes: 0,
@@ -153,7 +187,8 @@ function keepHot(cached: string, bytes: Buffer): void {
 
 /**
  * A thumbnail from memory or the disk cache, or null. The path carries the media file's size and modified time,
- * so what is held under it can't belong to an older version of the file.
+ * so what is held under it can't belong to an older version of the file. A read marks it as used, by its modified
+ * time, which is what decides what a full cache drops first.
  */
 async function readThumb(cached: string): Promise<Buffer | null> {
   const { hot } = thumbState();
@@ -167,8 +202,19 @@ async function readThumb(cached: string): Promise<Buffer | null> {
   // A write that finished while the file was being read holds the newer bytes.
   const written = hot.get(cached);
   if (written) return written;
-  if (bytes) keepHot(cached, bytes);
+  if (bytes) {
+    keepHot(cached, bytes);
+    markUsed(cached);
+  }
   return bytes;
+}
+
+function markUsed(cached: string): void {
+  const { marked } = thumbState();
+  if (marked.has(cached)) return;
+  marked.add(cached);
+  const now = new Date();
+  void utimes(cached, now, now).catch(() => {});
 }
 
 /** True while the grid is asking for thumbnails; the warmer waits. */
@@ -176,7 +222,8 @@ export function thumbnailsBusy(): boolean {
   return thumbState().gate.busy;
 }
 
-async function store(cached: string, output: Buffer) {
+/** `usedAt` is how recently used it counts as: one made ahead of time counts as old as its file. */
+async function store(cached: string, output: Buffer, usedAt?: number) {
   const dir = thumbCacheDir();
   const state = thumbState();
   const makeDir = async () => {
@@ -193,22 +240,24 @@ async function store(cached: string, output: Buffer) {
     await makeDir();
     await writeFile(temp, output);
   }
+  if (usedAt !== undefined) await utimes(temp, usedAt / 1000, usedAt / 1000).catch(() => {});
+  else state.marked.add(cached);
   await rename(temp, cached).catch(() => rm(temp, { force: true }));
   keepHot(cached, output);
-  if (++state.writesSincePrune >= PRUNE_EVERY) {
-    state.writesSincePrune = 0;
-    void pruneThumbCache().catch(() => {});
-  }
+  if (state.cacheBytes !== null) state.cacheBytes += output.length;
+  if (state.cacheBytes === null || state.cacheBytes > (await limitBytes())) void pruneThumbCache().catch(() => {});
 }
 
 export async function hasThumbnail(fullPath: string, size: ThumbSize, file: FileInfo) {
   const cached = cachePath(fullPath, size, file);
-  return thumbState().hot.has(cached) || access(cached).then(() => true, () => false);
+  if (thumbState().hot.has(cached)) return true;
+  return (await access(cached).then(() => true, () => false)) || adopt(fullPath, cached, size, file);
 }
 
 /** A cached thumbnail only, never a new one. Video posters come from a browser capture or the ffmpeg warmer. */
-export function cachedThumbnail(fullPath: string, size: ThumbSize, file: FileInfo) {
-  return readThumb(cachePath(fullPath, size, file));
+export async function cachedThumbnail(fullPath: string, size: ThumbSize, file: FileInfo) {
+  const cached = cachePath(fullPath, size, file);
+  return (await readThumb(cached)) ?? ((await adopt(fullPath, cached, size, file)) ? readThumb(cached) : null);
 }
 
 /** True when sharp loaded; the warmer skips work that would be thrown away. */
@@ -222,7 +271,7 @@ const toWebp = (image: ReturnType<Sharp>, side: number) =>
 /** Returns WebP bytes, or null when thumbnails are unavailable (sharp missing, or the file can't be decoded). */
 export async function getThumbnail(fullPath: string, size: ThumbSize, file: FileInfo, priority: Priority = "now"): Promise<Buffer | null> {
   const cached = cachePath(fullPath, size, file);
-  const hit = await readThumb(cached);
+  const hit = await cachedThumbnail(fullPath, size, file);
   if (hit) return hit;
 
   // Two tiles (or the grid and the warmer) asking for the same thumbnail share one decode.
@@ -242,7 +291,7 @@ export async function getThumbnail(fullPath: string, size: ThumbSize, file: File
         console.error("grabberX: could not make a thumbnail.", error);
         return null;
       }
-      await store(cached, output);
+      await store(cached, output, priority === "idle" ? file.mtimeMs : undefined);
       return output;
     })
     .finally(() => state.inFlight.delete(cached));
@@ -261,7 +310,7 @@ export async function savePoster(fullPath: string, file: FileInfo, bytes: Uint8A
   if (sharp === null) return null;
   try {
     const output = await thumbState().gate.run(priority, () => toWebp(sharp(bytes, { failOn: "error", limitInputPixels: 4096 * 4096 }), 480));
-    await store(cachePath(fullPath, 480, file), output);
+    await store(cachePath(fullPath, 480, file), output, priority === "idle" ? file.mtimeMs : undefined);
     return output.length;
   } catch {
     return null;

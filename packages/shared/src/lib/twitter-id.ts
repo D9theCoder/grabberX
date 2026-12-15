@@ -98,6 +98,35 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
   return Object.fromEntries([...highest].map(([key, id]) => [key, id.toString()]));
 }
 
+/** The newest posts whose pace is worth knowing. */
+const PACE_POSTS = 30;
+
+/**
+ * When the account's newest stored posts were made (ms), newest first, from the sites whose ids carry the time. One
+ * site only, the one with the most: a folder holding two would look twice as busy. X's reposts are left out.
+ */
+export function postTimesFromEntries(entries: Iterable<string>): number[] {
+  const ids = { x: new Set<bigint>(), instagram: new Set<bigint>(), tiktok: new Set<bigint>() };
+  for (const entry of entries) {
+    const tweet = parseTwitterArchiveEntry(entry);
+    if (tweet) {
+      if (tweet.retweetId === ZERO) ids.x.add(tweet.tweetId);
+      continue;
+    }
+    const instagram = /^instagram(\d+)$/.exec(entry)?.[1];
+    const tiktok = instagram ? undefined : /^tiktok(\d+)_\d+_/.exec(entry)?.[1];
+    if (instagram) ids.instagram.add(BigInt(instagram));
+    else if (tiktok) ids.tiktok.add(BigInt(tiktok));
+  }
+  const [site, found] = Object.entries(ids).reduce((most, next) => (next[1].size > most[1].size ? next : most));
+  const timeOf = (id: bigint) => {
+    if (site === "tiktok") return Number(id >> TIKTOK_SHIFT) * 1000;
+    const { epoch, shift } = SNOWFLAKES[site as "x" | "instagram"];
+    return Number((id >> shift) + epoch);
+  };
+  return [...found].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)).slice(0, PACE_POSTS).map(timeOf);
+}
+
 /** The cutoff a spec stops at: a post id, or for a date site a Unix time (older records keep it in `sincePostId`). */
 export function cutoffOf(spec: Pick<JobSpec, "site" | "account" | "advanced">): string | undefined {
   const { sincePostId, sinceTime } = spec.advanced;
@@ -150,7 +179,7 @@ export function postFilterFlagsFor(site: CutoffSite, sincePostId: string): strin
     bluesky: `${afterDate} or abort()`,
     reddit: `locals().get('pinned') or locals().get('stickied') or ${afterDate} or abort()`,
   };
-  return [...(site === "x" ? ["-o", "twitter.pinned=false"] : []), "--post-filter", goOn[site]];
+  return [...(site === "x" ? ["-o", "extractor.twitter.pinned=false"] : []), "--post-filter", goOn[site]];
 }
 
 /** A snowflake floor for a time, `bufferMs` early for clock skew: the fallback where a run has no `newestPostId`. */
