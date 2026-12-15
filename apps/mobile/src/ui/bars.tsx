@@ -8,11 +8,12 @@ import { useLibrary } from "../state/library-context";
 import { Notice } from "./controls";
 import { Glass, GlassRow, useRealGlass } from "./glass";
 import { useLook } from "./look";
+import { MaterialTextButton, ripple } from "./material";
 import { EASE_OUT } from "./motion";
 import { rememberAnchor } from "./anchor";
 import { useTabSpace } from "./tab-space";
 import { Text } from "./text";
-import { space, TOUCH, useColors, type, useShape, radius } from "./theme";
+import { materialType, space, TOUCH, useColors, type, useShape, radius, useMaterial } from "./theme";
 
 export interface Message {
   text: string;
@@ -92,11 +93,13 @@ function ActionButton({
   iconOnly?: boolean;
 }) {
   const colors = useColors();
+  const { material } = useLook();
   const button = useRef<ViewInstance>(null);
   // On a capsule of glass the capsule answers the press.
   const onGlass = useRealGlass() && iconOnly;
   const off = action.disabled || Boolean(action.blocked);
-  const plain = iconOnly ? colors.ink : colors.accent;
+  // Material's bottom bar draws its actions in the variant colour, as icon buttons do.
+  const plain = iconOnly || material ? (material ? colors.ink2 : colors.ink) : colors.accent;
   const color = off ? (onStage ? "rgba(252,252,252,0.4)" : colors.ink3) : onStage ? "#fcfcfc" : action.danger ? colors.danger : plain;
   return (
     <Pressable
@@ -105,16 +108,17 @@ function ActionButton({
       accessibilityLabel={action.label}
       accessibilityState={{ disabled: off }}
       disabled={action.disabled}
+      android_ripple={material ? ripple(color, true, 28) : undefined}
       onPress={() => {
         rememberAnchor(button.current);
         if (action.blocked) onBlocked(action.blocked);
         else action.onPress();
       }}
-      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && !onGlass && { opacity: 0.5 }]}
+      style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && !onGlass && !material && { opacity: 0.5 }]}
     >
       {action.icon(color)}
       {iconOnly ? null : (
-        <Text numberOfLines={1} style={[actionBarStyles.label, { color }]}>
+        <Text numberOfLines={1} style={[material ? materialType.labelMedium : actionBarStyles.label, { color }]}>
           {action.label}
         </Text>
       )}
@@ -140,10 +144,25 @@ const sink = SlideOutDown.duration(250).easing(EASE_OUT);
 
 /** What lies at the bottom while items are chosen, in the tab bar's place. */
 export function SelectionBar({ note, onLayout, children }: { note: string | null; onLayout: (event: LayoutChangeEvent) => void; children: ReactNode }) {
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const colors = useColors();
+  const m = useMaterial();
   const shape = useShape();
   const insets = useSafeAreaInsets();
+  if (material) {
+    // Material's bottom app bar: the container colour with no line, in the navigation bar's place.
+    return (
+      <Animated.View
+        entering={rise}
+        exiting={sink}
+        style={[selectionBarStyles.bar, selectionBarStyles.material, { backgroundColor: m.surfaceContainer, paddingBottom: insets.bottom + 4 }]}
+        onLayout={onLayout}
+      >
+        {note ? <Text style={[materialType.bodyMedium, selectionBarStyles.note, { color: m.onSurfaceVariant }]}>{note}</Text> : null}
+        <View>{children}</View>
+      </Animated.View>
+    );
+  }
   if (glass) {
     return (
       <Animated.View
@@ -180,6 +199,7 @@ const selectionBarStyles = StyleSheet.create({
   note: { textAlign: "center", paddingHorizontal: space.screen, paddingTop: space.tight },
   floating: { position: "absolute", left: space.medium, right: space.medium, bottom: 0, gap: space.small },
   floatingNote: { textAlign: "center", paddingHorizontal: space.screen, paddingVertical: space.small },
+  material: { borderTopWidth: 0, paddingTop: 8 },
 });
 
 export const OFFLINE_OFF_TEXT = "Phone access to the library is off. In grabberX on the PC, open Settings, then Offline, and turn on \"Allow offline sync on paired phones\".";
@@ -193,8 +213,9 @@ export const NOTICE_SPACE = 80;
  */
 export function ProblemNotice({ message, above }: { message?: { text: string; danger?: boolean } | null; above?: number }) {
   const { problem, refreshing, refresh } = useLibrary();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const colors = useColors();
+  const m = useMaterial();
   const shape = useShape();
   const tabs = useTabSpace();
   const text = !problem
@@ -205,6 +226,17 @@ export function ProblemNotice({ message, above }: { message?: { text: string; da
         ? OFFLINE_OFF_TEXT
         : problem.message;
   if (!message && text === null) return null;
+  // It floats because it arrives on its own, and nothing on the screen may move when it does.
+  const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
+  if (material) {
+    // Material's snackbar: the inverse surface, 4 dp corners, and its action in the inverse primary.
+    return (
+      <View accessibilityRole="alert" style={[place, problemNoticeStyles.snackbar, { backgroundColor: m.inverseSurface }]}>
+        <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{message ? message.text : text}</Text>
+        {message ? null : <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />}
+      </View>
+    );
+  }
   const content = message ? (
     <Text accessibilityRole="alert" style={[type.small, problemNoticeStyles.message, { color: message.danger ? colors.danger : colors.ink }]}>
       {message.text}
@@ -212,8 +244,6 @@ export function ProblemNotice({ message, above }: { message?: { text: string; da
   ) : (
     <Notice bare={glass} text={text!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} />
   );
-  // It floats because it arrives on its own, and nothing on the screen may move when it does.
-  const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
   if (glass) {
     return (
       <Glass panel radius={shape.field} style={place}>
@@ -228,4 +258,6 @@ const problemNoticeStyles = StyleSheet.create({
   float: { position: "absolute", left: 16, right: 16 },
   boxed: { borderRadius: radius.medium, borderWidth: StyleSheet.hairlineWidth, elevation: 4 },
   message: { paddingHorizontal: 14, paddingVertical: 14 },
+  snackbar: { flexDirection: "row", alignItems: "center", minHeight: 48, borderRadius: 4, paddingLeft: 16, paddingRight: 8, elevation: 3 },
+  snackText: { flex: 1, paddingVertical: 14, paddingRight: 8 },
 });

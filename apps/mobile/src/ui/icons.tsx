@@ -21,6 +21,8 @@ export function createIcon(path: string, defaultWidth = 1.75) {
 }
 
 export const BackIcon = createIcon(ICON_PATHS.back);
+/** Android's way back, an arrow, for the Material look. */
+export const ArrowBackIcon = createIcon("M20 12H4M10 6l-6 6 6 6");
 export const CloseIcon = createIcon(ICON_PATHS.cross);
 export const CheckIcon = createIcon(ICON_PATHS.check, 2.6);
 export const StackIcon = createIcon(ICON_PATHS.stack);

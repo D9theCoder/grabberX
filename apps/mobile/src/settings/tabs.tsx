@@ -10,6 +10,7 @@ import { Glass, GlassRow, useRealGlass } from "../ui/glass";
 import type { IconProps } from "../ui/icons";
 import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "../ui/lens-track";
 import { useLook } from "../ui/look";
+import { MaterialNavBar } from "../ui/material";
 import { Text } from "../ui/text";
 import { bars, space, useColors } from "../ui/theme";
 
@@ -31,10 +32,20 @@ export function SettingsTabs<Id extends string>({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const lensed = useRealGlass();
   const { selected, pill } = useLensColors();
   const index = Math.max(0, tabs.findIndex((tab) => tab.id === current));
+
+  if (material) {
+    // Material's navigation bar, as the app's own tabs are drawn in this look.
+    return (
+      <MaterialNavBar
+        style={styles.dock}
+        items={tabs.map(({ id, label, Icon }) => ({ key: id, label, current: id === current, icon: (color) => <Icon color={color} />, onPress: () => onChange(id) }))}
+      />
+    );
+  }
 
   if (!glass) {
     return (

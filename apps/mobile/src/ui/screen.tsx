@@ -103,14 +103,15 @@ export function useTopSpace(): number {
 
 /** Pull to refresh. The spinner is for a pull; a refresh the app starts itself stays quiet. */
 export function usePullRefresh(refresh: () => Promise<unknown>, enabled = true) {
-  const { accent } = useColors();
+  const { accent, surface } = useColors();
+  const { material } = useLook();
   const top = useTopSpace();
   const [pulled, setPulled] = useState(false);
   const onRefresh = () => {
     setPulled(true);
     void refresh().finally(() => setPulled(false));
   };
-  return <RefreshControl refreshing={pulled} enabled={enabled} colors={[accent]} progressViewOffset={top || undefined} onRefresh={onRefresh} />;
+  return <RefreshControl refreshing={pulled} enabled={enabled} colors={[accent]} progressBackgroundColor={material ? surface : undefined} progressViewOffset={top || undefined} onRefresh={onRefresh} />;
 }
 
 const styles = StyleSheet.create({

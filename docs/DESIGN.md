@@ -704,14 +704,15 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
-### 8.2 The Android app's two looks
+### 8.2 The Android app's looks
 
-The native app (`apps/mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1, and
+The native app (`apps/mobile/`) has a **Look** choice under Settings → General: **Classic**, which follows §8.1,
 **Liquid Glass**, which follows Apple's guidance ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials),
-[Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). It is the
-phone's version of the desktop choice in §2.1.
+[Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)), and
+**Material 3**, Android's own (§8.3). The first two are the phone's version of the desktop choice in §2.1. The choice
+is three segmented buttons the width of the screen, under the row's name.
 
-In both looks the app moves as the desktop does, with the same springs and durations (`packages/shared/src/lib/motion-core.ts`):
+In Classic and Liquid Glass the app moves as the desktop does, with the same springs and durations (`packages/shared/src/lib/motion-core.ts`):
 buttons shrink under the finger, an album opens out of its cover and a file out of its tile, sheets follow the drag.
 Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
@@ -751,6 +752,37 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   color strength, shine and shadow, **Bend shape** (Rim, Bezel, Radial), **Light follows touch**, **Buttons stretch
   when pressed**, **Shrink the tab bar on scroll**, **Selected tab color** and **Reset**. A change shows at once.
   Glass over photos and video stays dark whatever the tint. Kept on the phone.
+
+### 8.3 Material 3
+
+The third look follows Google's Material Design 3 ([m3.material.io](https://m3.material.io)) so the app sits with the
+phone's own apps. It has no settings of its own. Code: `apps/mobile/src/ui/material.tsx` for its controls, `material`
+branches in the shared ones (`useLook().material`), `src/core/material-color.ts` and `src/core/material-type.ts`.
+
+- **Colour.** On Android 12 and later the colours come from the wallpaper (dynamic colour): the system's accent and
+  neutral palettes are read from the `system` module and turned into Material's colour roles, with any missing tone
+  made by changing lightness only. Android 14 and later also give the roles themselves, which are used where they
+  exist (the surface containers' tones aren't among the palettes' shades). They are read again whenever the app comes back to the front. Older phones get a
+  scheme made from grabberX's blue (#0071e3), the tonal spot scheme of `material-color-utilities`. The page is the
+  surface, groups and fields the container colours, the accent is primary, lines are outline variant. Light and dark
+  follow the phone; over photos and video the dark scheme is used.
+- **Type.** Roboto (the system font), on Material's type scale: each size the app uses maps to a role (headline,
+  title, body, label) with its line height, weight and letter spacing.
+- **Shape and state.** Fully round buttons, 24 dp groups whose rows are separate pieces 2 dp apart with 4 dp inner
+  corners (as in Android's Settings), 12 dp fields and covers, 28 dp sheets and dialogs, 16 dp menus. A press shows
+  Android's ripple at 10 % of the content's colour instead of shrinking.
+- **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
+  container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
+  same navigation bar. Choosing items puts a bottom app bar in its place.
+- **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
+  with a check), checkbox, filled, tonal and text buttons, outlined text fields, and a slider on the video in primary.
+- **Menus** are Material's menu: a plain panel next to the control that opened it, growing from the corner by the
+  control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
+- **Sheets and questions.** Sheets rise from the bottom edge with a small handle and a 32 % scrim. Questions and
+  renames are dialogs in the middle, with text buttons at the end; a step that can't be undone is in the error colour.
+  Messages and connection problems are a snackbar.
+- **Motion.** Material's emphasized curves: things arrive over 300 ms and leave over 150 ms; a control's change of
+  state takes 250 ms. Remove animations stops all of it.
 
 ---
 

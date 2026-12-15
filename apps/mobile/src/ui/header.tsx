@@ -4,8 +4,9 @@ import { StyleSheet, View } from "react-native";
 import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton } from "./controls";
 import { Glass, GlassRow } from "./glass";
-import { BackIcon, CloseIcon } from "./icons";
+import { ArrowBackIcon, BackIcon, CloseIcon } from "./icons";
 import { useLook } from "./look";
+import { IconButton } from "./material";
 import { bars, space, TOUCH, type, useColors } from "./theme";
 import { Text } from "./text";
 
@@ -27,7 +28,8 @@ export function Header({
   children?: ReactNode;
 }) {
   const colors = useColors();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  if (material) return <TopAppBar back={back} title={title} start={start}>{children}</TopAppBar>;
   const name = title ? (
     <Text accessibilityRole="header" numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
       {title}
@@ -68,10 +70,47 @@ export function Header({
   );
 }
 
+/**
+ * Material's small top app bar: 64 dp, the way back an arrow, the screen's name in title large beside it (a screen
+ * with a large title of its own has the headline under the bar instead), actions at the end.
+ */
+function TopAppBar({ back, title, start, children }: { back?: { label: string; onPress: () => void }; title?: string; start?: ReactNode; children?: ReactNode }) {
+  const colors = useColors();
+  return (
+    <View style={styles.material}>
+      {back ? (
+        <IconButton label={`Back to ${back.label}`} icon={(color) => <ArrowBackIcon color={color} />} color={colors.ink} onPress={back.onPress} />
+      ) : start ? (
+        <View style={styles.start}>{start}</View>
+      ) : null}
+      <View style={[styles.materialTitle, !back && !start && styles.materialAlone]} pointerEvents="none">
+        {title ? (
+          <Text accessibilityRole="header" numberOfLines={1} style={[type.title, { color: colors.ink }]}>
+            {title}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.end}>{children}</View>
+    </View>
+  );
+}
+
 /** The header while choosing items: leave on the left, how many in the middle, take them all on the right. */
 export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; onCancel: () => void; onSelectAll: () => void }) {
   const colors = useColors();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  if (material) {
+    // Material's contextual top app bar: close, the count, then the action.
+    return (
+      <View style={styles.material}>
+        <IconButton label="Cancel" icon={(color) => <CloseIcon color={color} />} color={colors.ink} onPress={onCancel} />
+        <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.title, styles.materialTitle, styles.numbers, { color: colors.ink }]}>
+          {title}
+        </Text>
+        <TextButton label="Select all" onPress={onSelectAll} />
+      </View>
+    );
+  }
   if (glass) {
     return (
       <GlassRow>
@@ -175,5 +214,8 @@ const styles = StyleSheet.create({
   countText: { fontWeight: "600", fontVariant: ["tabular-nums"] },
   selectTitle: { flex: 1, textAlign: "center", fontWeight: "600", fontVariant: ["tabular-nums"] },
   titleBlock: { paddingBottom: space.medium },
+  material: { height: bars.materialHeader, flexDirection: "row", alignItems: "center", paddingHorizontal: space.tight, gap: space.tight },
+  materialTitle: { flex: 1, paddingHorizontal: space.tight },
+  materialAlone: { paddingLeft: space.medium },
   numbers: { fontVariant: ["tabular-nums"] },
 });

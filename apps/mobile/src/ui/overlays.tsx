@@ -2,12 +2,14 @@ import { rubberBand } from "@grabberx/shared/lib/motion-core";
 import * as Haptics from "expo-haptics";
 import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { titleCase, placeMenu } from "../core/look";
+import { withAlpha } from "../core/material-color";
+import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
 import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
@@ -15,17 +17,27 @@ import { Glass, InGlass, MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger } from "./menu-finger";
-import { useLook } from "./look";
-import { BASE, EASE_OUT, FAST, glassSpring, SPRING } from "./motion";
+import { useLook, useMaterialSchemes } from "./look";
+import { MaterialTextButton, ripple } from "./material";
+import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
-import { OnStage, radius, space, STAGE, type, useColors, useShape } from "./theme";
+import { materialType, OnStage, radius, space, STAGE, type, useColors, useMaterial, useShape } from "./theme";
 
 const DISMISS_DISTANCE = 90;
 const DISMISS_VELOCITY = 500;
 const SHEET_RADIUS = 38;
 const FLOAT_GAP = 8;
 const STAGE_LINE = "rgba(252,252,252,0.2)";
+/** Material's scrim: black at 32%. */
+const MATERIAL_SCRIM = "rgba(0,0,0,0.32)";
+
+/** Material's colours for an overlay, dark over a photo or video whatever the phone's theme. */
+function useOverlayScheme(onStage = false): MaterialScheme {
+  const schemes = useMaterialSchemes();
+  const scheme = useColorScheme();
+  return onStage || scheme === "dark" ? schemes.dark : schemes.light;
+}
 
 /** Keeps an overlay mounted, still showing what it did, until it has slid or faded away and calls `gone`. */
 function usePresence(open: boolean, children: ReactNode) {
@@ -76,7 +88,10 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   const colors = useColors();
   const safe = useSafeAreaInsets();
   const insets = inline ? { ...safe, bottom: 0 } : safe;
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  const m = useOverlayScheme(onStage);
+  // Material's sheets rise on its emphasized curve instead of a spring.
+  const rise = () => (material ? withTiming(0, M3.enter) : withSpring(0, SPRING.sheet));
   const screen = useWindowDimensions().height;
   const size = useSharedValue(screen);
   const offset = useSharedValue(screen);
@@ -88,7 +103,7 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   useEffect(() => {
     if (open) {
       if (!risen.current) return;
-      offset.value = withSpring(0, SPRING.sheet);
+      offset.value = rise();
       dim.value = withTiming(1, BASE);
       return;
     }
@@ -123,8 +138,12 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   const content = (
     <>
       <GestureDetector gesture={drag}>
-        <View collapsable={false} style={sheetStyles.handle}>
-          <View style={[sheetStyles.grabber, { backgroundColor: onStage ? STAGE_LINE : colors.fill }]} />
+        <View collapsable={false} style={material ? sheetStyles.materialHandle : sheetStyles.handle}>
+          {material ? (
+            <View style={[sheetStyles.materialGrabber, { backgroundColor: withAlpha(m.onSurfaceVariant, 0.4) }]} />
+          ) : (
+            <View style={[sheetStyles.grabber, { backgroundColor: onStage ? STAGE_LINE : colors.fill }]} />
+          )}
         </View>
       </GestureDetector>
       <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={sheetStyles.scroll} contentContainerStyle={{ paddingBottom: glass && !onStage ? space.medium : Math.max(space.screen, insets.bottom) }}>
@@ -136,7 +155,7 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents={open ? "box-none" : "none"}>
       {scrim ? (
-        <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.dim, shade]}>
+        <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.dim, material && sheetStyles.materialDim, shade]}>
           <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
       ) : null}
@@ -150,11 +169,16 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
             if (risen.current) return;
             risen.current = true;
             offset.value = height;
-            offset.value = withSpring(0, SPRING.sheet);
+            offset.value = rise();
             dim.value = withTiming(1, BASE);
           }}
         >
-          {onStage ? (
+          {material ? (
+            // Material's bottom sheet: the low container colour, 28 dp corners on top, no line and no float.
+            <View style={[sheetStyles.material, { backgroundColor: m.surfaceContainerLow }]}>
+              <OnStage value={Boolean(onStage)}>{content}</OnStage>
+            </View>
+          ) : onStage ? (
             <View style={[sheetStyles.panel, sheetStyles.stage]}>
               <OnStage value>{content}</OnStage>
             </View>
@@ -183,6 +207,13 @@ export function SheetHeading({ children, exact }: { children: string; exact?: bo
   const colors = useColors();
   const { glass } = useLook();
   const menu = use(InMenu);
+  if (use(InMaterialMenu)) {
+    return (
+      <Text style={[materialType.titleSmall, sheetStyles.materialHeading, { color: colors.ink2 }]} numberOfLines={1}>
+        {children}
+      </Text>
+    );
+  }
   return (
     <Text style={[type.small, menu ? sheetStyles.menuHeading : glass ? sheetStyles.glassHeading : sheetStyles.heading, { color: colors.ink2 }]} numberOfLines={1}>
       {/* A name is shown as it is written. */}
@@ -196,6 +227,26 @@ export function SheetGroups({ children }: { children: ReactNode }) {
   const colors = useColors();
   const { glass } = useLook();
   if (glass) return <>{children}</>;
+  return (
+    <View style={sheetStyles.groups}>
+      {groupRows(children).map((group, index) => (
+        <View key={group.heading?.key ?? index}>
+          {group.heading}
+          <View style={[sheetStyles.group, { backgroundColor: colors.sunken }]}>
+            {group.rows.map((row, at) => (
+              <View key={row.key ?? at} style={at > 0 && [sheetStyles.divider, { borderTopColor: colors.line }]}>
+                {row}
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A menu's rows under each heading, with nothing in the groups that have no rows. */
+function groupRows(children: ReactNode) {
   const groups: { heading: ReactElement | null; rows: ReactElement[] }[] = [];
   const read = (nodes: ReactNode) => {
     Children.forEach(nodes, (node) => {
@@ -213,24 +264,7 @@ export function SheetGroups({ children }: { children: ReactNode }) {
     });
   };
   read(children);
-  return (
-    <View style={sheetStyles.groups}>
-      {groups
-        .filter((group) => group.rows.length > 0)
-        .map((group, index) => (
-          <View key={group.heading?.key ?? index}>
-            {group.heading}
-            <View style={[sheetStyles.group, { backgroundColor: colors.sunken }]}>
-              {group.rows.map((row, at) => (
-                <View key={row.key ?? at} style={at > 0 && [sheetStyles.divider, { borderTopColor: colors.line }]}>
-                  {row}
-                </View>
-              ))}
-            </View>
-          </View>
-        ))}
-    </View>
-  );
+  return groups.filter((group) => group.rows.length > 0);
 }
 
 /** One line of a sheet. With `checked` it is one choice of a group. `hint` says why it is off. */
@@ -249,11 +283,12 @@ export function SheetRow({
   danger?: boolean;
   disabled?: boolean;
   hint?: string | null;
-  /** Shown in Liquid Glass menus. */
+  /** Shown in Liquid Glass and Material menus. */
   icon?: ComponentType<IconProps>;
 }) {
   const colors = useColors();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  const materialMenu = use(InMaterialMenu);
   const shape = useShape();
   const choose = use(ChoiceLight);
   const menu = use(InMenu);
@@ -268,6 +303,27 @@ export function SheetRow({
   };
   useLayoutEffect(place, [disabled]);
   useEffect(() => () => menu?.remove(id), []);
+  if (material) {
+    // Material's menu item, 48 dp, or a 56 dp list item in a sheet: an icon in the variant colour, a ripple, and a
+    // check at the end for the chosen one.
+    return (
+      <Pressable
+        accessibilityRole={checked === undefined ? "button" : "radio"}
+        accessibilityState={checked === undefined ? { disabled } : { checked, disabled }}
+        disabled={disabled}
+        android_ripple={ripple(colors.ink)}
+        onPress={onPress}
+        style={[sheetStyles.row, materialMenu ? sheetStyles.materialMenuRow : sheetStyles.materialRow]}
+      >
+        {Icon ? <Icon color={disabled ? colors.ink3 : danger ? colors.danger : colors.ink2} size={materialMenu ? 20 : 24} /> : null}
+        <View style={sheetStyles.fill}>
+          <Text style={[materialMenu ? materialType.labelLarge : materialType.bodyLarge, { color }]}>{label}</Text>
+          {hint ? <Text style={[materialType.bodySmall, { color: colors.ink2 }]}>{hint}</Text> : null}
+        </View>
+        {checked ? <CheckIcon color={colors.accent} size={materialMenu ? 18 : 20} /> : null}
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "radio"}
@@ -336,9 +392,19 @@ export function PromptSheet({
   hint?: string;
   onSubmit: (value: string) => void;
 } & PromptOptions) {
+  const { material } = useLook();
+  const prompt = <Prompt {...{ onClose, title, label, initial, action, hint, onSubmit }} {...options} />;
+  // Material asks for a name in a dialog, as Android's own apps do.
+  if (material) {
+    return (
+      <Dialog open={open} onClose={onClose}>
+        {prompt}
+      </Dialog>
+    );
+  }
   return (
     <Sheet open={open} onClose={onClose}>
-      <Prompt {...{ onClose, title, label, initial, action, hint, onSubmit }} {...options} />
+      {prompt}
     </Sheet>
   );
 }
@@ -367,6 +433,9 @@ function Prompt({
 } & PromptOptions) {
   const colors = useColors();
   const shape = useShape();
+  const { material } = useLook();
+  const m = useMaterial();
+  const [focused, setFocused] = useState(false);
   const [value, setValue] = useState(initial);
   const trimmed = value.trim();
   const problem = validate && trimmed !== "" ? validate(trimmed) : null;
@@ -376,6 +445,53 @@ function Prompt({
     onSubmit(trimmed);
     onClose();
   };
+  if (material) {
+    // A dialog with Material's outlined text field: the label sits in a gap of the outline, which thickens and takes
+    // the primary colour while typing, or the error colour when the text can't be saved.
+    const edge = problem ? m.error : focused ? m.primary : m.outline;
+    return (
+      <>
+        <Text accessibilityRole="header" style={[materialType.headlineSmall, { color: m.onSurface }]}>
+          {title}
+        </Text>
+        <View style={sheetStyles.field}>
+          <View style={[sheetStyles.outlined, { borderColor: edge, borderWidth: focused || problem ? 2 : 1 }]}>
+            <TextInput
+              accessibilityLabel={label}
+              defaultValue={initial}
+              onChangeText={setValue}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              placeholder={placeholder}
+              placeholderTextColor={m.onSurfaceVariant}
+              cursorColor={m.primary}
+              selectionColor={withAlpha(m.primary, 0.4)}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              multiline={multiline}
+              onSubmitEditing={multiline ? undefined : submit}
+              style={[materialType.bodyLarge, sheetStyles.materialInput, multiline && sheetStyles.code, { color: m.onSurface }]}
+            />
+            <Text style={[materialType.bodySmall, sheetStyles.notch, { color: problem ? m.error : focused ? m.primary : m.onSurfaceVariant, backgroundColor: m.surfaceContainerHigh }]}>
+              {label}
+            </Text>
+          </View>
+          {problem ? (
+            <Text accessibilityLiveRegion="polite" style={[materialType.bodySmall, sheetStyles.support, { color: m.error }]}>
+              {problem}
+            </Text>
+          ) : hint ? (
+            <Text style={[materialType.bodySmall, sheetStyles.support, { color: m.onSurfaceVariant }]}>{hint}</Text>
+          ) : null}
+        </View>
+        <View style={dialogStyles.actions}>
+          <MaterialTextButton label="Cancel" onPress={onClose} />
+          <MaterialTextButton label={action} onPress={submit} disabled={!ready} />
+        </View>
+      </>
+    );
+  }
   return (
     <View style={sheetStyles.prompt}>
       <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
@@ -456,6 +572,17 @@ const sheetStyles = StyleSheet.create({
   // A few lines high and no more, so the buttons under it stay above the keyboard.
   code: { minHeight: 112, maxHeight: 180, paddingVertical: 12, textAlignVertical: "top", fontFamily: "monospace", fontSize: 14, lineHeight: 20 },
   buttons: { flexDirection: "row", gap: space.small },
+  materialDim: { backgroundColor: MATERIAL_SCRIM },
+  material: { flexShrink: 1, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  materialHandle: { paddingTop: 16, paddingBottom: 12, alignItems: "center" },
+  materialGrabber: { width: 32, height: 4, borderRadius: 2 },
+  materialHeading: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 },
+  materialRow: { minHeight: 56, gap: 16, paddingHorizontal: 16 },
+  materialMenuRow: { minHeight: 48, gap: 12, paddingHorizontal: 12 },
+  outlined: { borderRadius: 4, marginTop: 6 },
+  materialInput: { minHeight: 52, paddingHorizontal: 15 },
+  notch: { position: "absolute", left: 11, top: -9, paddingHorizontal: 4 },
+  support: { paddingHorizontal: 16 },
 });
 
 const WIDTH = 236;
@@ -580,6 +707,9 @@ interface MenuRow {
   off: boolean;
   run: () => void;
 }
+
+/** Set inside a Material menu, whose rows are its menu items. */
+const InMaterialMenu = createContext(false);
 
 /** Set inside a menu: rows are compact, and say where they lie so that a dragged finger can choose one. */
 const InMenu = createContext<{ place: (id: string, row: MenuRow) => void; remove: (id: string) => void } | null>(null);
@@ -912,10 +1042,26 @@ const DIALOG_OUT = { duration: 150, easing: Easing.bezier(0.23, 1, 0.32, 1), red
 const DIALOG_WIDTH = 320;
 
 function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClose: () => void; onGone: () => void; children: ReactNode }) {
+  const { material } = useLook();
+  const m = useOverlayScheme();
   const scale = useSharedValue(0.92);
   const shown = useSharedValue(0);
   useBackLayer(open, onClose);
   useEffect(() => {
+    if (material) {
+      // Material's dialog fades in while growing a little, on the emphasized curves.
+      if (open) {
+        scale.value = 0.9;
+        scale.value = withTiming(1, M3.enter);
+        shown.value = withTiming(1, M3.enter);
+        return;
+      }
+      shown.value = withTiming(0, M3.exit, (done) => {
+        "worklet";
+        if (done) scheduleOnRN(onGone);
+      });
+      return;
+    }
     if (open) {
       scale.value = 0.92;
       scale.value = withSpring(1, DIALOG_IN);
@@ -930,6 +1076,19 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
   }, [open]);
   const dim = useAnimatedStyle(() => ({ opacity: shown.value }));
   const pane = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ scale: scale.value }] }));
+  if (material) {
+    // Stays above the keyboard while a name is typed into it.
+    return (
+      <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, dialogStyles.middle]} pointerEvents={open ? "box-none" : "none"}>
+        <Animated.View style={[StyleSheet.absoluteFill, sheetStyles.materialDim, dim]}>
+          <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View accessibilityViewIsModal style={[dialogStyles.material, { backgroundColor: m.surfaceContainerHigh }, pane]}>
+          {children}
+        </Animated.View>
+      </KeyboardAvoidingView>
+    );
+  }
   return (
     <View style={[StyleSheet.absoluteFill, dialogStyles.middle]} pointerEvents={open ? "box-none" : "none"}>
       <Animated.View style={[StyleSheet.absoluteFill, dialogStyles.dim, dim]}>
@@ -951,11 +1110,95 @@ const dialogStyles = StyleSheet.create({
   dim: { backgroundColor: "rgba(0,0,0,0.3)" },
   pane: { width: DIALOG_WIDTH, maxWidth: "88%" },
   inside: { padding: space.section, gap: space.screen },
+  // Material's basic dialog: 28 dp corners, 24 dp inside, between 280 and 560 dp wide.
+  material: { minWidth: 280, maxWidth: 560, width: "86%", borderRadius: 28, padding: 24, gap: 16 },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8, marginRight: -12 },
 });
 
-/** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass. */
+const MATERIAL_MENU_WIDTH = 248;
+/** Material's menu shadow, elevation level 2. */
+const MATERIAL_MENU_SHADOW = "0 1px 2px rgba(0,0,0,0.3), 0 2px 6px 2px rgba(0,0,0,0.15)";
+
+/**
+ * Material's menu: a plain panel in the container colour next to the control that opened it, growing out of the
+ * corner by that control and fading in, then fading out quicker when it closes. Groups are split by a line.
+ */
+function MaterialMenu({ open, onClose, onStage, children }: PopoverProps) {
+  const { present, shown, gone } = usePresence(open, children);
+  if (!present) return null;
+  return (
+    <Portal>
+      <MaterialPopup open={open} onClose={onClose} onStage={onStage} onGone={gone}>
+        {shown}
+      </MaterialPopup>
+    </Portal>
+  );
+}
+
+function MaterialPopup({ open, onClose, onGone, onStage = false, children }: PopoverProps & { onGone: () => void }) {
+  const screen = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { still } = useLook();
+  const m = useOverlayScheme(onStage);
+  const [anchor] = useState(lastAnchor);
+  const shown = useSharedValue(0);
+  useBackLayer(open, onClose);
+  useEffect(() => {
+    if (open) {
+      shown.value = still ? 1 : withTiming(1, M3.enter);
+      return;
+    }
+    shown.value = withTiming(0, still ? { duration: 0 } : M3.exit, (done) => {
+      "worklet";
+      if (done) scheduleOnRN(onGone);
+    });
+  }, [open]);
+  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH);
+  const grow = useAnimatedStyle(() => ({ opacity: Math.min(1, shown.value * 1.5), transform: [{ scale: 0.8 + 0.2 * shown.value }] }));
+  const groups = groupRows(children);
+  return (
+    <OnStage value={onStage}>
+      {open ? <Pressable accessibilityLabel="Close" style={popoverStyles.outside} onPress={onClose} /> : null}
+      <Animated.View
+        style={[materialMenuStyles.panel, position, { backgroundColor: m.surfaceContainer, transformOrigin: origin }, grow]}
+        pointerEvents={open ? "auto" : "none"}
+      >
+        {/* Clips what scrolls, not the shadow. */}
+        <View style={materialMenuStyles.clip}>
+          <InMaterialMenu value>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ maxHeight }} contentContainerStyle={materialMenuStyles.padding}>
+              {groups.map((group, index) => (
+                <View key={group.heading?.key ?? index}>
+                  {index > 0 ? <View style={[materialMenuStyles.divider, { backgroundColor: m.outlineVariant }]} /> : null}
+                  {group.heading}
+                  {group.rows}
+                </View>
+              ))}
+            </ScrollView>
+          </InMaterialMenu>
+        </View>
+      </Animated.View>
+    </OnStage>
+  );
+}
+
+const materialMenuStyles = StyleSheet.create({
+  panel: { position: "absolute", width: MATERIAL_MENU_WIDTH, borderRadius: 16, boxShadow: MATERIAL_MENU_SHADOW },
+  clip: { borderRadius: 16, overflow: "hidden" },
+  padding: { paddingVertical: 8 },
+  divider: { height: 1, marginVertical: 8 },
+});
+
+/** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass and Material. */
 export function Menu({ open, onClose, onStage, children }: PopoverProps) {
-  const { glass } = useLook();
+  const { glass, material } = useLook();
+  if (material) {
+    return (
+      <MaterialMenu open={open} onClose={onClose} onStage={onStage}>
+        {children}
+      </MaterialMenu>
+    );
+  }
   if (glass) {
     return (
       <Popover open={open} onClose={onClose} onStage={onStage}>
@@ -986,7 +1229,7 @@ export function confirm(question: Question) {
 
 /** Classic asks from a bottom sheet, as the PC's phone pages do; Liquid Glass from the control that was pressed. */
 export function ConfirmHost() {
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const colors = useColors();
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -1021,6 +1264,21 @@ export function ConfirmHost() {
     </>
   );
 
+  if (material) {
+    // Material's dialog: a headline, the body in the variant colour, and text buttons at the end.
+    return (
+      <Dialog open={open} onClose={close}>
+        <Text accessibilityRole="header" style={[materialType.headlineSmall, { color: colors.ink }]}>
+          {question?.title}
+        </Text>
+        <Text style={[materialType.bodyMedium, { color: colors.ink2 }]}>{question?.body}</Text>
+        <View style={dialogStyles.actions}>
+          <MaterialTextButton label="Cancel" onPress={close} />
+          <MaterialTextButton label={question?.action ?? ""} danger onPress={confirmed} />
+        </View>
+      </Dialog>
+    );
+  }
   if (glass) {
     return (
       <Dialog open={open} onClose={close}>

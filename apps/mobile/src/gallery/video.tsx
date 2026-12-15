@@ -10,7 +10,7 @@ import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabber
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import type { Timeline } from "../state/use-pc-smooth";
 import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, VolumeIcon } from "../ui/icons";
-import { useLook } from "../ui/look";
+import { useLook, useMaterialSchemes } from "../ui/look";
 import { PressScale } from "../ui/motion";
 import { Slider as GlassSlider } from "../ui/slider";
 import { Text } from "../ui/text";
@@ -197,6 +197,10 @@ function Slider({ label, value, onChange }: { label: string; value: number; onCh
     },
   });
   const gesture = useCompetingGestures(drag, press);
+  // Material's slider over a video: the played part in primary, the rest in the secondary container, from the dark
+  // scheme whatever the phone's theme.
+  const { material } = useLook();
+  const dark = useMaterialSchemes().dark;
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -205,10 +209,10 @@ function Slider({ label, value, onChange }: { label: string; value: number; onCh
         style={styles.track}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
-        <View style={styles.rail}>
-          <View style={[styles.played, { width: `${value * 100}%` }]} />
+        <View style={[styles.rail, material && { backgroundColor: dark.secondaryContainer }]}>
+          <View style={[styles.played, { width: `${value * 100}%` }, material && { backgroundColor: dark.primary }]} />
         </View>
-        <View style={[styles.knob, { left: value * width - 7 }]} />
+        <View style={[styles.knob, { left: value * width - 7 }, material && { backgroundColor: dark.primary }]} />
       </View>
     </GestureDetector>
   );

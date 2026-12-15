@@ -10,6 +10,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-na
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
 import { useLook } from "./look";
+import { MaterialCheckboxMark } from "./material";
 import { glassSpring, GLASS_SPRING } from "./motion";
 import { TOUCH } from "./theme";
 
@@ -59,6 +60,8 @@ export interface CheckboxMarkProps {
  * pass, and no SVG bitmap while unchecked). The animated cap mounts only while pressed or toggling.
  */
 export function CheckboxMark(props: CheckboxMarkProps) {
+  // Material's checkbox is plain views already.
+  if (useLook().material) return <MaterialCheckboxMark checked={props.checked} pressed={props.pressed} disabled={props.disabled} />;
   if (props.dark !== undefined && props.still !== undefined) {
     return (
       <CheckboxCap

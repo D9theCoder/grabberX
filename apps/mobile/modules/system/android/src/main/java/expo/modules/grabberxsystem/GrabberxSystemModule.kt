@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.util.Locale
 
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
@@ -31,6 +33,9 @@ class GrabberxSystemModule : Module() {
     OnNewIntent { intent -> takeSharedText(intent)?.let { sendEvent("onShare", bundleOf("text" to it)) } }
 
     Function("isPowerSaving") { isPowerSaving() }
+
+    // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
+    Function("dynamicColors") { dynamicColors() }
 
     OnCreate {
       val context = appContext.reactContext ?: return@OnCreate
@@ -57,6 +62,32 @@ class GrabberxSystemModule : Module() {
   private fun isPowerSaving(): Boolean =
     (appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
 
+  /**
+   * The phone's palettes by name, `accent1_600` to `#rrggbb`, read from the system's own colors
+   * (`android.R.color.system_accent1_600` and the rest). Null before Android 12, which has none.
+   */
+  private fun dynamicColors(): Map<String, String>? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val context = appContext.reactContext ?: return null
+    val colors = mutableMapOf<String, String>()
+    fun read(resource: String, key: String) {
+      val id = context.resources.getIdentifier(resource, "color", "android")
+      if (id != 0) colors[key] = String.format(Locale.ROOT, "#%06x", ContextCompat.getColor(context, id) and 0xffffff)
+    }
+    for (palette in listOf("accent1", "accent2", "accent3", "neutral1", "neutral2")) {
+      for (shade in listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)) {
+        read("system_${palette}_$shade", "${palette}_$shade")
+      }
+    }
+    // Android 14 also names the colour roles themselves, among them the surface tones the palettes above don't hold.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      for (role in ROLES) {
+        for (theme in listOf("light", "dark")) read("system_${role}_$theme", "role_${role}_$theme")
+      }
+    }
+    return colors
+  }
+
   /** The text another app shared, once: reading it takes it off the intent, so it isn't handled again. */
   private fun takeSharedText(intent: Intent?): String? {
     if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return null
@@ -65,5 +96,18 @@ class GrabberxSystemModule : Module() {
     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
     intent.removeExtra(Intent.EXTRA_TEXT)
     return text
+  }
+
+  companion object {
+    /** Android 14's colour roles (`android.R.color.system_<role>_light` and `_dark`) that the Material 3 look uses. */
+    private val ROLES = listOf(
+      "primary", "on_primary", "primary_container", "on_primary_container",
+      "secondary", "on_secondary", "secondary_container", "on_secondary_container",
+      "tertiary", "tertiary_container", "on_tertiary_container",
+      "error", "on_error", "error_container", "on_error_container",
+      "surface", "on_surface", "surface_variant", "on_surface_variant",
+      "surface_container_lowest", "surface_container_low", "surface_container", "surface_container_high", "surface_container_highest",
+      "outline", "outline_variant",
+    )
   }
 }
