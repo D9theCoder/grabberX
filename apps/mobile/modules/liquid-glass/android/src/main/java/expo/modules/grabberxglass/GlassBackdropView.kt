@@ -103,7 +103,13 @@ class GlassBackdropView(context: Context, appContext: AppContext) : PlacedView(c
       if (ghost == null) super.draw(canvas)
       return
     }
-    val into = node ?: RenderNode("GlassBackdrop").also { node = it }
+    val into = node ?: RenderNode("GlassBackdrop").also {
+      // Drawn into a texture once a frame, which the screen and every piece of glass then draw. React Native's views
+      // don't clip their children, so without it each piece of glass replays every view behind it for each of its
+      // layers: a list of small rows under eight pieces of glass took most of every frame of a scroll.
+      it.setUseCompositingLayer(true, null)
+      node = it
+    }
     into.setPosition(0, 0, width, height)
     val recording = into.beginRecording(width, height)
     try {

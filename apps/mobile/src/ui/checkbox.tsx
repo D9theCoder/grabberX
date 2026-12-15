@@ -4,9 +4,9 @@
  * cap is drawn, not refracted: at this size the PC's bend amounts to the box reaching the cap's edge.
  */
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
-import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { useLook } from "./look";
 import { glassSpring, GLASS_SPRING } from "./motion";
@@ -20,30 +20,51 @@ const CAP_SIZE = BOX * CAP;
 const FILL = glassSpring(18, 1);
 // In hundredths of the box, around its middle.
 const CHECK = "M-27 2L-8 20L29-20";
-const CHECK_LENGTH = Math.hypot(19, 18) + Math.hypot(37, 40);
+const STROKE = 13;
 const ACCENT = "#3291FF";
+// Where the stroke starts and ends across the cap, in points: the wipe that draws it in runs between them.
+const TICK_START = ((60 - 27 - STROKE / 2) / 120) * CAP_SIZE;
+const TICK_END = ((60 + 29 + STROKE / 2) / 120) * CAP_SIZE;
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
+// One element for every box, whose props never change. Animating the path itself (its dash offset) had Reanimated
+// hand the SVG its props again on every frame a list scrolled, and each time the SVG painted and uploaded a new bitmap.
+const TICK = (
+  <Svg width={CAP_SIZE} height={CAP_SIZE} viewBox="-60 -60 120 120">
+    <Path d={CHECK} stroke="#ffffff" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+  </Svg>
+);
 
-/** The box as it looks. Its owner handles the touches and says when it is `pressed`. */
-export function CheckboxMark({ checked, pressed, disabled }: { checked: boolean; pressed?: boolean; disabled?: boolean }) {
+/**
+ * The box as it looks. Its owner handles the touches and says when it is `pressed`. `subject` is what it ticks: when a
+ * recycled list row hands it another one, it shows that one's state at once instead of animating from the last.
+ */
+export function CheckboxMark({ checked, pressed, disabled, subject }: { checked: boolean; pressed?: boolean; disabled?: boolean; subject?: string }) {
   const dark = useColorScheme() === "dark";
   const { still } = useLook();
   const fill = useSharedValue(checked ? 1 : 0);
   const press = useSharedValue(0);
+  const ticking = useRef(subject);
 
   useEffect(() => {
-    fill.value = still ? (checked ? 1 : 0) : withSpring(checked ? 1 : 0, FILL);
-  }, [checked, still, fill]);
+    const jump = still || ticking.current !== subject;
+    ticking.current = subject;
+    fill.value = jump ? (checked ? 1 : 0) : withSpring(checked ? 1 : 0, FILL);
+  }, [checked, still, fill, subject]);
   useEffect(() => {
     press.value = still ? (pressed ? 1 : 0) : withSpring(pressed ? 1 : 0, GLASS_SPRING.press);
   }, [pressed, still, press]);
 
   const swell = useAnimatedStyle(() => ({ transform: [{ scale: 1 + (SWELL - 1) * press.value }] }));
   const filled = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, fill.value)) }));
-  const stroke = useAnimatedProps(() => {
+  // The tick draws itself in from the left: a window slides across it while the tick, inside, is held in place.
+  const reveal = useAnimatedStyle(() => {
     const drawn = Math.min(1, Math.max(0, fill.value));
-    return { strokeDashoffset: CHECK_LENGTH * (1 - drawn), opacity: drawn > 0.02 ? drawn : 0 };
+    const edge = TICK_START + (TICK_END - TICK_START) * drawn;
+    return { opacity: drawn > 0.02 ? drawn : 0, transform: [{ translateX: edge - CAP_SIZE }] };
+  });
+  const hold = useAnimatedStyle(() => {
+    const drawn = Math.min(1, Math.max(0, fill.value));
+    return { transform: [{ translateX: CAP_SIZE - (TICK_START + (TICK_END - TICK_START) * drawn) }] };
   });
 
   return (
@@ -60,18 +81,9 @@ export function CheckboxMark({ checked, pressed, disabled }: { checked: boolean;
           />
           <View style={[styles.rim, { borderColor: dark ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.7)" }]} />
         </View>
-        <Svg width={CAP_SIZE} height={CAP_SIZE} viewBox="-60 -60 120 120" style={StyleSheet.absoluteFill}>
-          <AnimatedPath
-            d={CHECK}
-            stroke="#ffffff"
-            strokeWidth={13}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-            strokeDasharray={[CHECK_LENGTH, CHECK_LENGTH]}
-            animatedProps={stroke}
-          />
-        </Svg>
+        <Animated.View style={[styles.window, reveal]}>
+          <Animated.View style={[StyleSheet.absoluteFill, hold]}>{TICK}</Animated.View>
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -82,11 +94,14 @@ export function Checkbox({
   checked,
   onChange,
   disabled,
+  subject,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** What it ticks, in a list that recycles its rows (CheckboxMark). */
+  subject?: string;
 }) {
   const [pressed, setPressed] = useState(false);
   return (
@@ -100,7 +115,7 @@ export function Checkbox({
       onPress={() => onChange(!checked)}
       style={styles.target}
     >
-      <CheckboxMark checked={checked} pressed={pressed} disabled={disabled} />
+      <CheckboxMark checked={checked} pressed={pressed} disabled={disabled} subject={subject} />
     </Pressable>
   );
 }
@@ -112,4 +127,5 @@ const styles = StyleSheet.create({
   cap: { width: CAP_SIZE, height: CAP_SIZE, borderRadius: CAP_SIZE * 0.3 },
   glass: { flex: 1, borderRadius: CAP_SIZE * 0.3, overflow: "hidden" },
   rim: { ...StyleSheet.absoluteFill, borderRadius: CAP_SIZE * 0.3, borderWidth: 1 },
+  window: { ...StyleSheet.absoluteFill, overflow: "hidden" },
 });
