@@ -32,6 +32,21 @@ export const LIST_SORTS: { value: LibrarySort; label: string }[] = [...LIBRARY_S
 export const COLUMN_CHOICES = [2, 3, 5] as const;
 export type Columns = (typeof COLUMN_CHOICES)[number];
 
+/** How many album covers go across the Library, two at a time from two to six. */
+export const HOME_COLUMN_CHOICES = [2, 4, 6] as const;
+export type HomeColumns = (typeof HOME_COLUMN_CHOICES)[number];
+
+/**
+ * How a pinch changes a grid. `fade` waits until the fingers have spread or closed far enough, then fades the grid out
+ * and the new one in, as Android's own screens do; it is the lighter of the two. `live` follows the fingers the whole
+ * way, every tile moving with them.
+ */
+export type PinchMode = "fade" | "live";
+export const PINCH_MODES: { value: PinchMode; label: string }[] = [
+  { value: "fade", label: "Fade" },
+  { value: "live", label: "Live" },
+];
+
 const NO_FILES: readonly OfflineIndexFile[] = [];
 
 // Keyed by the file array rather than the listing: a favorite changes the listing object but not its files, and

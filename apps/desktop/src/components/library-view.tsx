@@ -4,10 +4,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
 import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon } from "@/components/icons";
+import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
+import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
 import { useUpdateCheck } from "@/components/use-update-check";
+import { LIBRARY_COLUMN_OPTIONS, parseLibraryColumns, stepLibraryColumns } from "@/lib/library-columns";
+import type { LibraryColumns } from "@/lib/library-columns";
 import { newFilesLabel, staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { LibraryRow } from "@/app/library/library-data";
@@ -43,9 +47,11 @@ type View = "covers" | "table";
 interface Prefs {
   sort: SortKey;
   view: View;
+  /** How many covers across the grid. */
+  columns: LibraryColumns;
 }
 
-const DEFAULT_PREFS: Prefs = { sort: "opened", view: "covers" };
+const DEFAULT_PREFS: Prefs = { sort: "opened", view: "covers", columns: "auto" };
 
 function readPrefs(): Prefs {
   try {
@@ -53,6 +59,7 @@ function readPrefs(): Prefs {
     return {
       sort: TABLE_SORTS.find((option) => option.value === saved?.sort)?.value ?? DEFAULT_PREFS.sort,
       view: saved?.view === "table" ? "table" : DEFAULT_PREFS.view,
+      columns: parseLibraryColumns(saved?.columns),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -105,6 +112,8 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
   const check = useUpdateCheck(rows, initialCheck);
   const actions = useAccountActions({ busy, version: rows, onBusy: setBusy, onMessage: setMessage });
   const search = useSlashToSearch();
+  const covers = useRef<HTMLUListElement>(null);
+  const before = useRef<CoverSnapshot | null>(null);
 
   useEffect(() => setPrefs(readPrefs()), []);
 
@@ -116,6 +125,17 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
     } catch {
       /* the choice just isn't remembered */
     }
+  }
+
+  /** `point` is the pointer of a zoom, whose cover stays under it. */
+  function setColumns(next: LibraryColumns, point?: { x: number; y: number }) {
+    if (next === (prefs?.columns ?? DEFAULT_PREFS.columns)) return;
+    before.current = captureCovers(covers.current, point);
+    choose({ columns: next });
+  }
+
+  function stepColumns(direction: -1 | 1, point: { x: number; y: number }) {
+    setColumns(stepLibraryColumns(prefs?.columns ?? DEFAULT_PREFS.columns, coversAcross(covers.current), direction), point);
   }
 
   function queueUpdates(key: "*" | "checked", action: typeof updateAll) {
@@ -185,6 +205,14 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
             className="mr-auto w-full sm:w-52"
           />
           <Select<SortKey> label="Sort accounts" value={sort} onChange={(value) => choose({ sort: value })} options={options} />
+          {view === "covers" ? (
+            <Select<LibraryColumns>
+              label="Covers per row"
+              value={prefs?.columns ?? DEFAULT_PREFS.columns}
+              onChange={(value) => setColumns(value)}
+              options={LIBRARY_COLUMN_OPTIONS}
+            />
+          ) : null}
           <Segmented
             label="View as"
             size="sm"
@@ -240,6 +268,13 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
         <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} />
       ) : (
         <LibraryCovers
+          listRef={covers}
+          columns={prefs.columns}
+          onColumnsShown={() => {
+            settleCovers(covers.current, before.current);
+            before.current = null;
+          }}
+          onStep={stepColumns}
           rows={shown}
           cards={cards}
           stale={staleCounts}

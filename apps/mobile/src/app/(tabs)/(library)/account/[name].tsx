@@ -129,7 +129,7 @@ export default function AccountScreen() {
     () => (listing ? accountView(listing, name, { filter, sort, grouped }) : null),
     [listing, name, filter, sort, grouped],
   );
-  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns });
+  const grid = useGrid({ view, columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top);
   const { follow } = month;

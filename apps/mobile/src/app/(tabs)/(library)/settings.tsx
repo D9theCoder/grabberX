@@ -6,6 +6,7 @@ import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/share
 import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
+import { PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
 import { act, fetchSettings } from "../../../core/api";
 import type { PcSettings, Session } from "../../../core/api";
@@ -73,7 +74,7 @@ function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
 }
 
 export default function SettingsScreen() {
-  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPauseOnBatterySaver } = useLibrary();
+  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPauseOnBatterySaver, setPinchMode } = useLibrary();
   const colors = useColors();
   const top = useTopSpace();
   const { look, setLook } = useLook();
@@ -176,6 +177,16 @@ export default function SettingsScreen() {
             value={prefs.groupPosts}
             onChange={setGroupPosts}
           />
+          <Row
+            label="Pinch to zoom"
+            hint={
+              prefs.pinchMode === "fade"
+                ? "The Library and albums fade to the next size once your fingers have moved far enough. Lighter on slower phones."
+                : "Every picture in the Library and albums follows your fingers as you pinch."
+            }
+          >
+            <Segmented label="Pinch to zoom" value={prefs.pinchMode} options={PINCH_MODES} onChange={setPinchMode} />
+          </Row>
         </Group>
         {viewOnly}
         {read ? (

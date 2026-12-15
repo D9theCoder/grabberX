@@ -118,6 +118,29 @@ test("library rows fill in their stats instead of staying on the spinner", async
   }
 });
 
+test("library covers go 2, 4 or 6 across, and Ctrl+wheel over them steps the count", async ({ page }) => {
+  const accounts = ["e2e_covers_a", "e2e_covers_b", "e2e_covers_c"];
+  for (const account of accounts) await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng() });
+  try {
+    await page.addInitScript(() => localStorage.setItem("grabberx.library", JSON.stringify({ view: "covers", columns: "4" })));
+    await page.goto("/library");
+    await expect(heading(page, "Library", 1)).toBeVisible();
+    const grid = page.locator("ul:has([data-album-id])");
+    const across = () => grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+    await expect.poll(across).toBe(4);
+    await grid.hover();
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 120);
+    await page.keyboard.up("Control");
+    await expect.poll(across).toBe(6);
+    const saved = () => page.evaluate(() => (JSON.parse(localStorage.getItem("grabberx.library") ?? "{}") as { columns?: string }).columns);
+    await expect.poll(saved).toBe("6");
+    await expectNoCrash(page);
+  } finally {
+    for (const account of accounts) await removeAccount(account);
+  }
+});
+
 test("the Download page lists the library's accounts and fills the form from one", async ({ page }) => {
   // Short enough to be an X handle: a folder with no recorded site keeps the site already chosen.
   const account = "e2e_recent";

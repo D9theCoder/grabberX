@@ -13,8 +13,8 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES } from "../core/library";
-import type { LibrarySort, Columns } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, HOME_COLUMN_CHOICES } from "../core/library";
+import type { LibrarySort, Columns, HomeColumns, PinchMode } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
@@ -37,6 +37,10 @@ export interface Prefs {
   syncPaused: boolean;
   /** How many tiles across an album's grid. */
   columns: Columns;
+  /** How many album covers across the Library's grid. */
+  homeColumns: HomeColumns;
+  /** How a pinch changes a grid's column count (Settings → General). */
+  pinchMode: PinchMode;
   historyFilter: HistoryFilter;
   videoAutoplay: boolean;
   videoMuted: boolean;
@@ -52,6 +56,8 @@ export const DEFAULT_PREFS: Prefs = {
   openedAt: {},
   syncPaused: false,
   columns: 3,
+  homeColumns: 2,
+  pinchMode: "fade",
   historyFilter: "all",
   videoAutoplay: false,
   videoMuted: false,
@@ -103,6 +109,8 @@ export async function loadPrefs(): Promise<Prefs> {
       openedAt: value.openedAt ?? {},
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
+      homeColumns: HOME_COLUMN_CHOICES.find((choice) => choice === value.homeColumns) ?? DEFAULT_PREFS.homeColumns,
+      pinchMode: value.pinchMode === "live" ? "live" : DEFAULT_PREFS.pinchMode,
       historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
       videoAutoplay: value.videoAutoplay === true,
       videoMuted: value.videoMuted === true,

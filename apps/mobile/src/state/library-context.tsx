@@ -7,7 +7,7 @@ import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
-import type { Columns, LibrarySort } from "../core/library";
+import type { Columns, HomeColumns, LibrarySort, PinchMode } from "../core/library";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
@@ -68,6 +68,8 @@ interface Library {
   setView: (view: Prefs["view"]) => void;
   markOpened: (folder: string) => void;
   setColumns: (columns: Columns) => void;
+  setHomeColumns: (columns: HomeColumns) => void;
+  setPinchMode: (mode: PinchMode) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
   setVideoPrefs: (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => void;
   /** Reads the list again after something was changed on the PC. */
@@ -360,6 +362,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
+  const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
+  const setPinchMode = useCallback((pinchMode: PinchMode) => changePrefs((current) => ({ ...current, pinchMode })), [changePrefs]);
   const setHistoryFilter = useCallback(
     (historyFilter: HistoryFilter) => changePrefs((current) => ({ ...current, historyFilter })),
     [changePrefs],
@@ -468,6 +472,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setView,
       markOpened,
       setColumns,
+      setHomeColumns,
+      setPinchMode,
       setHistoryFilter,
       setVideoPrefs,
       changed: refreshAfterChange,
@@ -496,6 +502,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setView,
       markOpened,
       setColumns,
+      setHomeColumns,
+      setPinchMode,
       setHistoryFilter,
       setVideoPrefs,
       refreshAfterChange,
