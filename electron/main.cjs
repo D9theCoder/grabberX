@@ -10,7 +10,8 @@ const bundled = (packaged, ...source) => (app.isPackaged ? path.join(process.res
 const home = process.env.GATHER_HOME || path.join(app.getPath("appData"), "gather");
 app.setPath("userData", path.join(home, "electron"));
 
-const serverDir = bundled(["server"], "apps", "desktop", ".next", "standalone");
+// Packaged, the server is one archive (scripts/after-pack.cjs); from source it is the build's folder.
+const serverDir = bundled(["server.asar"], "apps", "desktop", ".next", "standalone");
 const seedGalleryDlPath = process.env.GATHER_GALLERY_DL_SEED || bundled(["gallery-dl", "gallery-dl.exe"], "build", "gallery-dl", "gallery-dl.exe");
 const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "gallery-dl.exe");
 // ffmpeg ships inside the installer, so offline video copies and video thumbnails work with nothing else installed.
@@ -267,7 +268,8 @@ function startServerProcess(port) {
   serverExited = false;
   const child = utilityProcess.fork(path.join(serverDir, "boot.cjs"), [], {
     env,
-    cwd: serverDir,
+    // No process can start inside an archive.
+    cwd: app.isPackaged ? process.resourcesPath : serverDir,
     stdio: "pipe",
     serviceName: "gather-server",
   });

@@ -25,6 +25,7 @@
     "dist": "npm run build:standalone && npm run fetch:gallery-dl && npm run fetch:ffmpeg && npm run build:svpflow && npm run build:lsfg && electron-builder --win"
   },
   "devDependencies": {
+    "@electron/asar": "^4.3.4",
     "electron": "^45.3.0",
     "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",

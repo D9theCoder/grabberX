@@ -24,16 +24,22 @@ Differences from the plan below:
   `version` equal to the root one.
 - **The standalone output mirrors the workspace.** `next build` writes `apps/desktop/.next/standalone`, with
   `server.js` and `.next` in its `apps/desktop/` and the hoisted `node_modules` at its top. That folder is what
-  becomes `resources/server`.
-- **Server files are plain files in `resources/server`**, not inside the asar. `electron-builder` never copies
-  `node_modules` through `extraResources`, so `scripts/after-pack.cjs` does it: the top `node_modules` and, when npm
-  could not hoist something, `apps/desktop/node_modules`. `scripts/prepare-standalone.mjs`
-  deletes `.gather`, `src` and other folders the tracer can pull into the standalone output; `.gather` holds
-  run history and must never be shipped.
+  becomes `resources/server.asar`.
+- **The server is one archive, `resources/server.asar`**, beside the shell's `app.asar`. `scripts/after-pack.cjs` packs
+  the whole standalone output into it after electron-builder has packed the app, keeping only sharp's `.node` file and
+  the libvips DLLs it loads outside, in `server.asar.unpacked`. It used to be about 1,800 plain files, and they were
+  what made an update slow: the installer unpacks every file to a temp folder and copies it in, the old version's
+  uninstaller moves every old file out first, and each small file costs far more than its size (in the 1.1.12 update,
+  the 1,700 small server files took 23 s to copy while 490 MB of large files took 2 s). Electron reads an asar in the
+  server's utility process like a folder, so the server runs from it unchanged, except that no process can `chdir`
+  into an archive. `scripts/prepare-standalone.mjs` deletes `.gather`, `src` and other folders the tracer can pull into
+  the standalone output (`.gather` holds run history and must never be shipped), and checks that `sharp` loads.
 - **The server starts through `boot.cjs`.** `prepare-standalone.mjs` copies `scripts/server-boot.cjs` to the top of the
-  standalone output under that name (it requires `./apps/desktop/server.js`), starts the server once to record which
-  files a boot reads (`boot-files.json`), and checks that `sharp` loads. A side thread reads those files many at once,
-  so Windows' first-read virus scans overlap instead of queueing.
+  standalone output under that name. It requires `./apps/desktop/server.js` and skips that file's `chdir` into its own
+  folder, which would fail inside the archive. Nothing reads a path relative to the working directory: Next is given
+  its folder, and grabberX's own paths come from the `GATHER_*` variables. The shell starts the server in `resources`.
+  Earlier builds read the server's files ahead at start (`boot-files.json`), because Windows scanned each loose
+  module on its first read, one at a time. With one archive there is nothing to read ahead.
 - **Logging lives in the shell**, not the server: `main.cjs` pipes the server's stdout and stderr into
   `%APPDATA%\gather\logs\gather.log` (one rotated copy). Settings has an "Open the logs folder" button.
 - **Versions:** the shell sets `GATHER_APP_VERSION`; Settings shows it under About. gallery-dl's version is

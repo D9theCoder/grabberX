@@ -97,11 +97,14 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
 - Import boundaries are lint errors (`eslint.config.mjs`): `apps/desktop/src/lib` reaches no layer above it, `packages/shared` imports
   nothing from an app, components load no server code. CI caps lint warnings at 50.
-- The packaged server starts through `boot.cjs` (`scripts/server-boot.cjs`), which reads the files listed in
-  `boot-files.json` ahead of Node: without it a first start on Windows takes about five times longer, because the
-  virus scanner checks one module at a time. `scripts/prepare-standalone.mjs` records that list. Next mirrors the
-  workspace in its standalone output, so `server.js` is in `apps/desktop/.next/standalone/apps/desktop/`, while
-  `boot.cjs` and the hoisted `node_modules` are at the top of `standalone/`.
+- The packaged server is one archive, `resources\server.asar` (`scripts/after-pack.cjs` packs Next's standalone
+  output), with only sharp's `.node` and DLLs beside it in `server.asar.unpacked`. Never ship it as loose files again:
+  an update installs, copies and deletes every file of both versions, and the ~1,800 small files made it take a minute
+  or two, while large files cost almost nothing. Whatever the server reads from its own folder must work from inside
+  an asar (no `chdir`, no child process or `worker_threads` script there, no writes). It starts through `boot.cjs`
+  (`scripts/server-boot.cjs`), which skips `server.js`'s `chdir` into the archive. Next mirrors the workspace in its
+  standalone output, so `server.js` is in `apps/desktop/.next/standalone/apps/desktop/`, while `boot.cjs` and the
+  hoisted `node_modules` are at the top of `standalone/`.
 - **Workspace installs** run from the root: `npm ci` for everything, `npm ci -w apps/mobile` for the phone's packages
   only, as CI does. `overrides` work only in the root `package.json`. The PC app has React 19.3.1 and the phone 19.3.0,
   so both are installed (the phone's in `apps/mobile/node_modules`) and the phone's bundle must hold only its own

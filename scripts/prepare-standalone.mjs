@@ -1,13 +1,8 @@
 // Copies the assets `next build` leaves out of apps/desktop/.next/standalone, so server.js can serve them itself.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-
-// The shell's own way of starting a server and waiting for it.
-const { findFreePort, waitForHealth } = createRequire(import.meta.url)("../electron/lib.cjs");
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 
 const root = process.cwd();
 const app = join(root, "apps", "desktop");
@@ -50,60 +45,5 @@ if (process.platform === "win32") {
 execFileSync(process.execPath, ["-e", "require('./node_modules/sharp')"], { cwd: standalone, stdio: "inherit" });
 
 await cp(join(root, "scripts", "server-boot.cjs"), join(standalone, "boot.cjs"));
-const bootFiles = await recordBootFiles();
-await writeFile(join(standalone, "boot-files.json"), JSON.stringify(bootFiles));
 
-console.log(`Standalone output ready in apps/desktop/.next/standalone (${bootFiles.length} files read ahead at start)`);
-
-/** Starts the server once against an empty throwaway library and lists what it read to show its first pages. */
-async function recordBootFiles() {
-  const scratch = await mkdtemp(join(tmpdir(), "grabberx-boot-"));
-  const media = join(scratch, "media");
-  const account = join(media, "sample", "Image");
-  await mkdir(account, { recursive: true });
-  await mkdir(join(scratch, "home"), { recursive: true });
-  await writeFile(join(media, "sample", "archive.sqlite3"), "");
-  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-  await writeFile(join(account, "1_1.png"), Buffer.from(pixel, "base64"));
-  await writeFile(join(scratch, "home", "settings.json"), JSON.stringify({ mediaRoot: media }));
-
-  const port = await findFreePort();
-  const server = spawn(process.execPath, ["--require", join(root, "scripts", "boot-recorder.cjs"), join("apps", "desktop", "server.js")], {
-    cwd: standalone,
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      HOSTNAME: "127.0.0.1",
-      PORT: String(port),
-      GATHER_PORT: String(port),
-      GATHER_HOME: join(scratch, "home"),
-      GATHER_MEDIA_ROOT: media,
-      GATHER_NO_WARM: "1",
-    },
-    stdio: ["ignore", "ignore", "inherit", "ipc"],
-  });
-  try {
-    const base = `http://127.0.0.1:${port}`;
-    await waitForHealth(base, { shouldGiveUp: () => server.exitCode !== null });
-    const get = (url) => fetch(`${base}${url}`).then((response) => response.arrayBuffer());
-    const thumb = "/api/media?account=sample&path=Image%2F1_1.png&thumb=480";
-    for (const url of ["/", "/library", "/library/sample", "/history", "/settings", thumb]) await get(url);
-    const read = await new Promise((resolve, reject) => {
-      server.once("message", resolve);
-      server.once("exit", () => reject(new Error("The built server stopped while its files were being listed.")));
-      server.send("list");
-    });
-
-    // What the first window asks for, and the libraries sharp loads without Node seeing a read.
-    const listed = new Set(read);
-    for (const folder of ["apps/desktop/.next/static", "node_modules/@img"]) {
-      for (const entry of await readdir(join(standalone, folder), { recursive: true, withFileTypes: true })) {
-        if (entry.isFile()) listed.add(relative(standalone, join(entry.parentPath, entry.name)));
-      }
-    }
-    return [...listed];
-  } finally {
-    server.kill();
-    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
-}
+console.log("Standalone output ready in apps/desktop/.next/standalone");

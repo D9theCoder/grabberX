@@ -7,18 +7,13 @@ directories:
   buildResources: build
   output: release
 
-# Only the shell goes into app.asar. The Next server and gallery-dl travel as plain files in resources/.
+# Only the shell goes into app.asar. The Next server becomes resources/server.asar (scripts/after-pack.cjs); gallery-dl
+# and the other programs travel as plain files in resources/.
 files:
   - "**/*"
   - "!**/*.test.*"
 
 extraResources:
-  - from: apps/desktop/.next/standalone
-    to: server
-    # The .next folder is a dot-folder and needs its own pattern. node_modules is copied by scripts/after-pack.cjs.
-    filter:
-      - "**/*"
-      - ".next/**/*"
   - from: build/gallery-dl
     to: gallery-dl
     filter:
