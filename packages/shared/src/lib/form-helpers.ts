@@ -18,10 +18,11 @@ function toIsoDate(date: Date): string {
 
 export function datePresetRange(preset: DatePreset, today: Date): { dateFrom?: string; dateTo?: string } {
   if (preset === "year") return { dateFrom: `${today.getFullYear()}-01-01` };
-  if (preset !== "30d") return {};
+  if (preset !== "30d" && preset !== "custom") return {};
   const from = new Date(today);
   from.setDate(from.getDate() - 30);
-  return { dateFrom: toIsoDate(from) };
+  // Custom starts as the last 30 days, written out, so its pickers open on recent dates instead of empty.
+  return preset === "custom" ? { dateFrom: toIsoDate(from), dateTo: toIsoDate(today) } : { dateFrom: toIsoDate(from) };
 }
 
 export const LAYOUT_LABELS: Record<Layout["kind"], string> = {
