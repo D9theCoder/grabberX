@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import { HeartIcon, MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
+import { libraryColumnsTemplate } from "@/lib/library-columns";
+import type { LibraryColumns } from "@/lib/library-columns";
+import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 
@@ -15,12 +19,22 @@ const COVER =
   "relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken transition-[scale] duration-220 ease-out group-active:scale-[0.98] motion-reduce:group-active:scale-100";
 
 export function LibraryCovers({
+  listRef,
+  columns,
+  onColumnsShown,
+  onStep,
   rows,
   cards,
   stale,
   actions,
   favorites,
 }: {
+  listRef: RefObject<HTMLUListElement | null>;
+  columns: LibraryColumns;
+  /** Called once a new `columns` is laid out, before it is painted. */
+  onColumnsShown: () => void;
+  /** Ctrl+wheel or a touchpad pinch over the grid: 1 for more across, -1 for fewer, and where the pointer is. */
+  onStep: (direction: -1 | 1, point: { x: number; y: number }) => void;
   rows: readonly LibraryRow[];
   cards: Record<string, AccountCard | null>;
   /** Folders the last update check found new files for, with how many. */
@@ -29,14 +43,42 @@ export function LibraryCovers({
   /** Favorite posts across the library; undefined leaves the Favorites tile out. */
   favorites?: number | null;
 }) {
-  const listRef = useRef<HTMLUListElement>(null);
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
+
+  // A new column count: the cover that was held stays where it was, and the others move to their new places.
+  const shownColumns = useRef(columns);
+  const columnsShown = useEffectEvent(onColumnsShown);
+  useLayoutEffect(() => {
+    if (shownColumns.current === columns) return;
+    shownColumns.current = columns;
+    columnsShown();
+  }, [columns]);
+
+  const step = useEffectEvent(onStep);
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    let state = WHEEL_STEP_START;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const result = wheelStep(state, event, performance.now());
+      state = result.state;
+      if (result.step !== 0) step(result.step, { x: event.clientX, y: event.clientY });
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [listRef]);
 
   return (
     <LibraryEnter>
-      <ul ref={listRef} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(168px,calc(50%-9px)),1fr))] gap-x-4.5 gap-y-6 p-0">
+      <ul
+        ref={listRef}
+        style={{ gridTemplateColumns: libraryColumnsTemplate(columns) }}
+        className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(168px,calc(50%-9px)),1fr))] gap-x-4.5 gap-y-6 p-0"
+      >
         {favorites === undefined ? null : (
-          <li className="min-w-0">
+          <li data-favorites-tile className="min-w-0">
             <Link href="/library?view=favorites" className={CARD}>
               <span aria-hidden="true" className={COVER}>
                 <HeartIcon className="absolute inset-0 m-auto size-9 text-accent" />

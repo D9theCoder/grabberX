@@ -32,12 +32,14 @@ import {
 } from "../core/grid-geometry";
 import type { GridFrame, GridShape, ListRow, MorphMonth, MorphTile, ReflowMonth, ReflowTile } from "../core/grid-geometry";
 import { COLUMN_CHOICES, gridRows } from "../core/library";
-import type { AccountView, Columns, GridRow } from "../core/library";
+import type { AccountView, Columns, GridRow, PinchMode } from "../core/library";
+import { fadeStep } from "../core/pinch-fade";
 import { rowTops } from "../core/selection";
 import { hasLandings, interruptLandings, windowRect } from "../ui/flight";
 import { useLook } from "../ui/look";
 import { FAST, SPRING } from "../ui/motion";
 import { markDrawn, whenDrawn } from "./thumb";
+import { useFadeThrough } from "./use-fade-through";
 import type { ViewerHero } from "./viewer";
 
 const AFTER_PINCH_MS = 400;
@@ -45,6 +47,8 @@ const AFTER_PINCH_MS = 400;
 const STRETCH = 0.18;
 // The longest the new list gets to paint itself and its pictures before what covers them fades anyway.
 const REDRAW_PATIENCE_MS = 800;
+// How long a fade pinch's new list gets to paint itself before it fades in anyway: shorter, since this is the light way.
+const FADE_PATIENCE_MS = 500;
 // Waited for along with the pictures, which can be ready before the list shows them. No file id lacks a slash.
 const LIST_PAINTED = "list";
 const LEVELS = COLUMN_CHOICES.map((_, level) => level);
@@ -139,6 +143,7 @@ export function useGrid({
   topInset,
   bottomInset,
   onColumns,
+  mode = "live",
 }: {
   view: AccountView | null;
   columns: number;
@@ -148,6 +153,8 @@ export function useGrid({
   bottomInset: number;
   /** Without it a pinch does nothing. */
   onColumns?: (columns: Columns) => void;
+  /** Whether a pinch moves every tile with the fingers, or fades to the next column count past a point. */
+  mode?: PinchMode;
 }) {
   const { glass, still } = useLook();
   const size = tileSize(width, columns);
@@ -254,6 +261,11 @@ export function useGrid({
   /** How far a choice from the menu has got, 0 to 1. */
   const glide = useSharedValue(0);
   const sizes = useMemo(() => COLUMN_CHOICES.map((choice) => tileSize(width, choice)), [width]);
+  const fade = useFadeThrough();
+  const fading = useSharedValue(mode === "fade");
+  fading.value = mode === "fade";
+  /** The pinch's scale when the fade pinch last took a step. */
+  const stepScale = useSharedValue(1);
 
   const [reflow, setReflow] = useState<Reflow | null>(null);
   const reflows = useRef(0);
@@ -379,6 +391,38 @@ export function useGrid({
     settle(target);
   }
 
+  /** A fade pinch has started or ended: the list holds still under the fingers meanwhile. */
+  function holdForPinch(on: boolean) {
+    pinchedAt.current = Date.now();
+    setPinching(on);
+  }
+
+  /**
+   * A fade pinch went far enough: the grid fades out, comes back at `target` with the spot under the fingers (x, y)
+   * where it was, and fades in once the new list has painted.
+   */
+  function fadeTo(target: number, x: number, y: number) {
+    endReflow();
+    finish.current?.();
+    const next = COLUMN_CHOICES[target]!;
+    const now = latest.current.layout;
+    const shown = now.view;
+    if (!shown || shown.files.length === 0 || next === now.columns) {
+      latest.current.onColumns?.(next);
+      fade.reset();
+      return;
+    }
+    void Haptics.selectionAsync().catch(() => {});
+    const offset = pinnedOffset(now, keptShapeOf(shown.sections, next, latest.current.width), scroll.current.offset, { x, y }, frameNow());
+    fade.out(() => {
+      fadeWaiting.current = true;
+      pending.current = { columns: next, offset, morph: 0 };
+      latest.current.onColumns?.(next);
+    });
+  }
+  /** Set from a fade pinch's fade out until its new list is in: that list fades in once it has painted. */
+  const fadeWaiting = useRef(false);
+
   /** The list is laid out the way the tiles are going, under the cover. */
   function settle(target: number) {
     const next = COLUMN_CHOICES[target]!;
@@ -494,7 +538,18 @@ export function useGrid({
     const before = previous.current;
     previous.current = layout;
     if (before?.columns !== layout.columns && !pinchOn.value) across.value = Math.max(0, COLUMN_CHOICES.indexOf(layout.columns as Columns));
-    if (!before?.view || !layout.view) return;
+    if (!before?.view || !layout.view) {
+      // A fade pinch whose grid went away (the listing refreshed, the account is gone) before its new list came in:
+      // nothing will paint to fade in, so the grid shows again at once and takes pinches again.
+      if (fadeWaiting.current) {
+        fadeWaiting.current = false;
+        pending.current = null;
+        redraw.current?.();
+        redraw.current = null;
+        fade.reset();
+      }
+      return;
+    }
     if (before.view === layout.view && before.columns === layout.columns) return;
 
     if (before.columns === layout.columns) {
@@ -513,6 +568,17 @@ export function useGrid({
       return;
     }
     if (opening) arrive(opening);
+    if (fadeWaiting.current) {
+      fadeWaiting.current = false;
+      pending.current = null;
+      redraw.current?.();
+      // After `arrive` has sent the list where it belongs, a frame later.
+      redraw.current = whenDrawn([LIST_PAINTED], FADE_PATIENCE_MS, () => {
+        redraw.current = null;
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(fade.fadeIn)));
+      });
+      return;
+    }
     const waited = pending.current;
     if (waited?.columns !== layout.columns) {
       // Whatever was drawn over the list is for a grid that is gone.
@@ -545,6 +611,13 @@ export function useGrid({
     },
     onActivate: (event) => {
       pinchOn.value = true;
+      if (fading.value) {
+        stepScale.value = 1;
+        originX.value = event.focalX;
+        originY.value = event.focalY;
+        scheduleOnRN(holdForPinch, true);
+        return;
+      }
       widened.value = false;
       cancelAnimation(level);
       began.value = across.value;
@@ -556,6 +629,19 @@ export function useGrid({
     },
     onUpdate: (event) => {
       if (!pinchOn.value || event.numberOfPointers < 2) return;
+      if (fading.value) {
+        if (fade.busy.value) return;
+        const step = fadeStep(event.scale, stepScale.value);
+        if (step === 0) return;
+        stepScale.value = event.scale;
+        const target = clamp(across.value + step, 0, sizes.length - 1);
+        if (target === across.value) return;
+        across.value = target;
+        originX.value = event.focalX;
+        originY.value = event.focalY;
+        scheduleOnRN(fadeTo, target, event.focalX, event.focalY);
+        return;
+      }
       level.value = levelAt(sizes, sizes[began.value]! * event.scale);
       stretch.value = clamp(event.scale, 1 - STRETCH, 1 + STRETCH);
       if (!widened.value && Math.abs(level.value - began.value) > 1) {
@@ -566,6 +652,10 @@ export function useGrid({
     onDeactivate: () => {
       if (!pinchOn.value) return;
       pinchOn.value = false;
+      if (fading.value) {
+        scheduleOnRN(holdForPinch, false);
+        return;
+      }
       const target = snapLevel(began.value, level.value, sizes.length);
       across.value = target;
       scheduleOnRN(releasePinch, target);
@@ -577,7 +667,8 @@ export function useGrid({
   });
   const pinchStyle = useAnimatedStyle(() => ({
     transformOrigin: [originX.value, originY.value, 0],
-    transform: [{ scale: veil.value > 0 ? 1 : stretch.value }],
+    opacity: fade.opacity.value,
+    transform: [{ scale: veil.value > 0 ? 1 : stretch.value * fade.scale.value }],
   }));
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {

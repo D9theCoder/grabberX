@@ -345,7 +345,9 @@ grabberX's job (§5.4); sorting and filtering are done here.
   100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
   carry the same count as a blue badge on the corner. An account leaves the list once a download is queued for it.
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
-  with "n new" in accent. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
+  with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
+  fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
+  nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
   that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
 - **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
   updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
@@ -493,7 +495,7 @@ flight only. Tokens: design system `tokens.json`, group `motion`; code: `apps/de
 | Zoom | Pinch and drag may pull past 1x, the maximum and the edges, and are eased back on release. A released pan glides. A mouse wheel eases toward its target (120 ms time constant) around the cursor; a trackpad pinch is not smoothed. Double tap or double click is a 250 to 400 ms spring. |
 | Open and leave an album | The pictures on a Library card fly from the card into their own tiles in the album (zoom spring, transform and `clip-path`), while the rest of the page fades in. Coming back, the tiles on screen fly into the card's cells; a cover with no matching tile only eases from 1.06. Nothing grows to the window. Without a tapped card (reload, deep link) the page only fades. Card order changes (sort) FLIP. |
 | Grid reflow | Column or size change, filter, sort, delete, and unfavoriting in Favorites move the tiles from where they were (one FLIP mechanism for both grids). Only drawn tiles move; tiles entering the window fade in. A window resize does not animate. A size or column change keeps the tile in the middle of the window where it was. |
-| Pinch the phone grid | The grid scales live around the fingers; the column count steps at 1.3x or on release past 1.12x, with a haptic tick where supported. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large. |
+| Pinch the phone grid | Two ways, Settings → General → **Pinch to zoom**. **Fade**: nothing follows the fingers; once they have spread or closed 1.3x the grid fades through to the next column count (Android's fade through: out over 90 ms, in over 210 ms from 92 percent size), with a haptic tick, and a pinch that goes on takes the next step. **Live** (default): the grid scales with the fingers, every tile in sight moving between column counts, and settles where it is let go (a quarter of the way is enough). Both keep the tile under the fingers there, in albums and in the Library's covers. Ctrl+wheel, and a trackpad pinch, step the desktop size Small, Medium, Large, and the desktop Library's covers 2, 4, 6. |
 | Desktop prev/next | No slide. The picture on screen is held until the next one is decoded (at most 700 ms), then dissolves over 120 ms; a neighbour already decoded, or a held key, swaps at once. Two files on each side are decoded ahead. A two-finger sideways swipe steps once. A slideshow dissolves over 500 ms. |
 | Menus and dialogs | Every desktop menu (right-click and app menu, a library row's ⋯, the task bubble) grows out of the corner it hangs from: scale 0.9 to 1 and a fade on the menu spring (`--ease-spring-menu`, 312 ms, a hint of overshoot). Delete dialogs scale in from 0.94 over a fading scrim. Closing is quicker than opening: 140 ms, a fade and a shrink to 0.96 (`usePresence`), so nothing vanishes in one frame. On the phone every menu, confirmation, prompt and the Offline sheet is a bottom sheet on the sheet spring, and slides back down to close. Inline confirmations (History) fade in. |
 | Chrome | The phone menu and details are bottom sheets (slide up, scrim fade, drag down to dismiss); the photo shifts up for details and the stage never resizes. The selection bar slides in as the tab bar slides out. Check marks pop, a selected tile shrinks to 0.9 and keeps its ring, the favorite star and badge pop when switched on, the zoom pill and skip cue fade. Desktop details and the delete box fade in. |
@@ -623,8 +625,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   The viewer covers it; select mode replaces it.
 - **Back.** Android Back closes the top layer first (menu, sheet, viewer details, viewer, select mode) and only then
   leaves the screen.
-- **Library.** A **Grid** / **List** switch leads the header, remembered. **Grid** is two columns of albums (a square
-  cover of the newest post, the folder name, file count and "n new" in accent). **List** is the PC's table with one
+- **Library.** A **Grid** / **List** switch leads the header, remembered. **Grid** is 2, 4 or 6 albums across (pinch;
+  remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
+  leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Download with options).
   Above the rows: the sort, Status and Site filters, **Update all** and `Update stale (n)`, or `Update selected (n)`
@@ -659,7 +662,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Delete from History**.
 - **Settings.** Tabs in a bar at the bottom, where the thumb is, in place of the app's tab bar (Liquid Glass: a floating
   capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is
-  remembered while the app runs. **General**: Look, Group a post's files, the PC's sign-in cookies, and in Liquid Glass the **Glass** group
+  remembered while the app runs. **General**: Look, Group a post's files, Pinch to zoom (Fade or Live), the PC's sign-in cookies, and in Liquid Glass the **Glass** group
   (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
   at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone, then **Processed
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
