@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
 import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
@@ -94,10 +95,26 @@ export default function LibraryScreen() {
     const { listing, grouped } = media.current;
     if (listing) accountView(listing, card.folder, { grouped });
   }, []);
-  const open = useCallback(async (card: AlbumCard, pressed: SharedValue<number>) => {
-    const { session, sync, offline, width, radius } = media.current;
-    const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
-    if (box && card.cover && session) {
+  /** Opens the album, its cover flying in from `rect`, where it is drawn now, when there is one. Both views open so. */
+  const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
+    const { session, sync, offline, width } = media.current;
+    if (rect && card.cover && session) {
+      liftOff({
+        folder: card.folder,
+        fileId: card.cover.id,
+        rect,
+        source: thumbOf(card.cover, session, sync, offline),
+        radius,
+        size: tileSize(width, Math.min(...COLUMN_CHOICES)),
+      });
+    }
+    router.push({ pathname: "/account/[name]", params: { name: card.folder } });
+  }, []);
+  const open = useCallback(
+    async (card: AlbumCard, pressed: SharedValue<number>) => {
+      const { session, radius } = media.current;
+      const box = card.cover && session ? await windowRect(covers.current.get(card.folder) ?? null) : null;
+      if (!box) return fly(card, null, 0);
       // The card is still shrunk a little under the finger (PressScale, about its middle): the copy starts where the
       // cover is drawn now, so it lifts off without a jump.
       const scale = 1 - (1 - PRESSED) * pressed.value;
@@ -110,17 +127,10 @@ export default function LibraryScreen() {
         width: side * scale,
         height: side * scale,
       };
-      liftOff({
-        folder: card.folder,
-        fileId: card.cover.id,
-        rect,
-        source: thumbOf(card.cover, session, sync, offline),
-        radius: radius * scale,
-        size: tileSize(width, Math.min(...COLUMN_CHOICES)),
-      });
-    }
-    router.push({ pathname: "/account/[name]", params: { name: card.folder } });
-  }, []);
+      fly(card, rect, radius * scale);
+    },
+    [fly],
+  );
   // A new order moves the cards on screen to their new places, as the PC's useCardFlip does.
   const geometry = useRef({ header: 0, height: 0, offset: 0, view: 0 });
   const noteHeight = useCallback((height: number) => {
@@ -175,7 +185,16 @@ export default function LibraryScreen() {
     >
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
         {list ? (
-          <AccountList cards={ranked} title={title} empty={nothing} pc={pc} onScroll={onScroll} refreshControl={pullToRefresh} />
+          <AccountList
+            cards={ranked}
+            title={title}
+            empty={nothing}
+            pc={pc}
+            onOpen={fly}
+            onPressIn={ready}
+            onScroll={onScroll}
+            refreshControl={pullToRefresh}
+          />
         ) : (
           <>
             <CardsMoving value={moving}>

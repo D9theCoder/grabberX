@@ -1,11 +1,12 @@
 /** The Library as a list: the PC's table (`src/components/library-table.tsx`), one account to a row. */
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, ViewInstance } from "react-native";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
@@ -20,13 +21,18 @@ import { usePc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
 import { NOTICE_SPACE } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
-import { PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
-import { MoreIcon, SettingsIcon } from "../ui/icons";
-import { AlbumIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
+import { TextButton } from "../ui/controls";
+import { useAway, windowRect } from "../ui/flight";
+import { GlassRow } from "../ui/glass";
+import { Capsule } from "../ui/header";
+import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
+import type { IconProps } from "../ui/icons";
+import { useLook } from "../ui/look";
+import { AlbumIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
+import { space, type, useColors, useShape } from "../ui/theme";
 import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
 import { Thumb } from "./thumb";
 
@@ -50,12 +56,15 @@ const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
 
 const rowKey = (card: AlbumCard) => card.folder;
 const STAY_PUT = { disabled: true };
+const COVER_RADIUS = 6;
 
 export function AccountList({
   cards,
   title,
   empty,
   pc,
+  onOpen,
+  onPressIn,
   onScroll,
   refreshControl,
 }: {
@@ -66,12 +75,15 @@ export function AccountList({
   /** Shown when the library has nothing to list. */
   empty: ReactElement | null;
   pc: ReturnType<typeof useAct>;
+  /** Opens an album as the grid does, its cover flying in from `rect` when the row's cover could be measured. */
+  onOpen: (card: AlbumCard, rect: Rect | null, radius: number) => void;
+  /** The finger is down on a row: the album may start getting ready. */
+  onPressIn: (card: AlbumCard) => void;
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   refreshControl: ReactElement<RefreshControlProps>;
 }) {
   const { listing, prefs, setSort, access, changed } = useLibrary();
   const colors = useColors();
-  const shape = useShape();
   const tabSpace = useTabSpace();
   const { runs, reload: reloadRuns } = useAccountRuns();
   const states = usePc("account-states", fetchAccountStates, () => null);
@@ -106,6 +118,10 @@ export function AccountList({
   const chosen = cards.filter((card) => selected.has(card.folder)).map((card) => card.folder);
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
   const stale = cards.filter((card) => known?.get(card.folder)?.upToDate === false && !known.get(card.folder)!.paused).map((card) => card.folder);
+  // When every account is stale, Update all in the header's menu says it already.
+  const someStale = stale.length > 0 && stale.length < cards.length;
+  const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
+  const sortLabel = LIST_SORTS.find((sort) => sort.value === prefs.sort)!.label;
 
   const updateBlocked = whyNot(pc.away, access, "canDownload");
 
@@ -172,6 +188,9 @@ export function AccountList({
   }
 
   const open = (folder: string) => router.push({ pathname: "/account/[name]", params: { name: folder } });
+  async function openRow(card: AlbumCard, cover: ViewInstance | null) {
+    onOpen(card, card.cover ? await windowRect(cover) : null, COVER_RADIUS);
+  }
   const now = new Date(states.at || Date.now());
 
   function statusOf(folder: string, running: RunStatus | undefined): { text: string; danger?: boolean } {
@@ -185,6 +204,20 @@ export function AccountList({
     return { text: ran ? `Last run ${ran}` : "No runs yet" };
   }
 
+  // The rows call these through one object that never changes, so a row only draws again when what it shows changes.
+  const latest = useRef({ toggle, openRow, onPressIn, updateOne, more: (folder: string) => setActing({ folder, open: true }) });
+  latest.current = { toggle, openRow, onPressIn, updateOne, more: (folder: string) => setActing({ folder, open: true }) };
+  const rowActions = useMemo<RowActions>(
+    () => ({
+      toggle: (folder) => latest.current.toggle(folder),
+      open: (card, cover) => void latest.current.openRow(card, cover),
+      ready: (card) => latest.current.onPressIn(card),
+      update: (folder) => void latest.current.updateOne(folder),
+      more: (folder) => latest.current.more(folder),
+    }),
+    [],
+  );
+
   function renderRow({ item: card, index }: { item: AlbumCard; index: number }) {
     const running = runs.get(card.folder);
     const status = statusOf(card.folder, running);
@@ -192,45 +225,19 @@ export function AccountList({
     const meta = [counted(card.files, "file"), formatBytes(card.bytes), site ? siteDef(site).label : null]
       .filter(Boolean)
       .join(", ");
-    const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
     return (
-      <View style={[styles.row, { borderRadius: shape.segment }, index % 2 === 0 && { backgroundColor: colors.sunken }]}>
-        {/* Keyed, so a row taken over by another account doesn't animate from the last one's tick. */}
-        <Checkbox key={card.folder} label={`Select ${card.folder}`} checked={selected.has(card.folder)} onChange={() => toggle(card.folder)} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${card.folder}, ${meta}, ${status.text}`}
-          onPress={() => open(card.folder)}
-          style={({ pressed }) => [styles.account, pressed && styles.pressed]}
-        >
-          <View style={[styles.cover, { backgroundColor: colors.fill }]}>{card.cover ? <Thumb file={card.cover} /> : null}</View>
-          <View style={styles.names}>
-            <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
-              {card.folder}
-            </Text>
-            <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-              {meta}
-            </Text>
-            <Text numberOfLines={1} style={[type.small, { color: status.danger ? colors.danger : colors.ink2 }]}>
-              {status.text}
-            </Text>
-          </View>
-        </Pressable>
-        <TextButton
-          label={label}
-          accessibilityLabel={`${label} ${card.folder}`}
-          off={updateBlocked !== null}
-          disabled={pc.busy !== null || running !== undefined}
-          onPress={() => void updateOne(card.folder)}
-          style={styles.update}
-        />
-        <TextButton
-          menu
-          accessibilityLabel={`More actions for ${card.folder}`}
-          icon={<MoreIcon color={colors.accent} />}
-          onPress={() => setActing({ folder: card.folder, open: true })}
-        />
-      </View>
+      <AccountRow
+        card={card}
+        striped={index % 2 === 0}
+        meta={meta}
+        status={status.text}
+        failed={status.danger === true}
+        running={running}
+        selected={selected.has(card.folder)}
+        busy={pc.busy !== null}
+        blocked={updateBlocked !== null}
+        actions={rowActions}
+      />
     );
   }
 
@@ -257,62 +264,61 @@ export function AccountList({
             {title}
             {cards.length > 0 ? (
               <View style={styles.toolbar}>
-                <View style={styles.tools}>
-                  <SecondaryButton
-                    plain
-                    label={LIST_SORTS.find((sort) => sort.value === prefs.sort)!.label}
-                    onPress={() => setPicking({ what: "sort", open: true })}
-                    style={styles.tool}
-                  />
-                  {known ? (
-                    <SecondaryButton
-                      plain
-                      label={STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label}
+                {/* How the list is sorted and filtered, and Update all: round glass, as the header's buttons. A chosen
+                    filter shows its word. What to do with the selection or the stale accounts sits by the count below. */}
+                <GlassRow>
+                  <View style={styles.tools}>
+                    <Tool menu icon={SortIcon} accessibilityLabel={`Sort: ${sortLabel}`} onPress={() => setPicking({ what: "sort", open: true })} />
+                    <Tool
+                      menu
+                      icon={FilterIcon}
+                      label={statusFilter === "all" ? undefined : statusLabel}
+                      accessibilityLabel={known ? `Status: ${statusLabel}` : "Status, once your PC answers"}
+                      disabled={!known}
                       onPress={() => setPicking({ what: "status", open: true })}
-                      style={styles.tool}
                     />
-                  ) : null}
-                  {present.length > 1 ? (
-                    <SecondaryButton
-                      plain
-                      label={siteFilter === "all" ? "All sites" : siteDef(siteFilter).label}
-                      onPress={() => setPicking({ what: "site", open: true })}
-                      style={styles.tool}
-                    />
-                  ) : null}
-                </View>
-                <View style={styles.tools}>
-                  {chosen.length > 0 ? (
-                    <>
-                      <PrimaryButton
-                        label={`Update selected (${formatCount(chosen.length)})`}
-                        disabled={pc.busy !== null}
-                        onPress={() => void update(chosen, () => setSelected(new Set()))}
-                        style={styles.tool}
+                    {present.length > 1 ? (
+                      <Tool
+                        menu
+                        icon={GlobeIcon}
+                        label={siteFilter === "all" ? undefined : siteDef(siteFilter).label}
+                        accessibilityLabel={`Site: ${siteFilter === "all" ? "All sites" : siteDef(siteFilter).label}`}
+                        onPress={() => setPicking({ what: "site", open: true })}
                       />
-                      <SecondaryButton plain label="Clear" onPress={() => setSelected(new Set())} style={styles.tool} />
-                    </>
-                  ) : (
-                    <>
-                      <SecondaryButton label="Update all" disabled={pc.busy !== null} onPress={() => void update(undefined)} style={styles.tool} />
-                      {stale.length > 0 && stale.length < cards.length ? (
-                        <SecondaryButton
+                    ) : null}
+                    <View style={styles.fill} />
+                    <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={pc.busy !== null} onPress={() => void update(undefined)} />
+                  </View>
+                </GlassRow>
+                {visible.length > 0 ? (
+                  <GlassRow>
+                    <View style={[styles.heading, { borderBottomColor: colors.line }]}>
+                      <Checkbox label="Select all visible accounts" checked={allSelected} onChange={toggleAll} />
+                      <Text numberOfLines={1} style={[type.small, styles.numbers, styles.fill, { color: colors.ink2 }]}>
+                        {chosen.length > 0 ? `${formatCount(chosen.length)} selected` : "Select all"}
+                      </Text>
+                      {chosen.length > 0 ? (
+                        <>
+                          <Tool
+                            icon={ReloadIcon}
+                            label={`Update ${formatCount(chosen.length)}`}
+                            accessibilityLabel={`Update ${counted(chosen.length, "selected account")}`}
+                            disabled={pc.busy !== null}
+                            onPress={() => void update(chosen, () => setSelected(new Set()))}
+                          />
+                          <Tool icon={CloseIcon} accessibilityLabel="Clear selection" onPress={() => setSelected(new Set())} />
+                        </>
+                      ) : someStale ? (
+                        <Tool
+                          icon={ReloadIcon}
                           label={`Update stale (${formatCount(stale.length)})`}
+                          accessibilityLabel={`Update ${counted(stale.length, "stale account")}`}
                           disabled={pc.busy !== null}
                           onPress={() => void update(stale)}
-                          style={styles.tool}
                         />
                       ) : null}
-                    </>
-                  )}
-                </View>
-                {visible.length > 0 ? (
-                  <View style={[styles.heading, { borderBottomColor: colors.line }]}>
-                    <Checkbox label="Select all visible accounts" checked={allSelected} onChange={toggleAll} />
-                    <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-                      {chosen.length > 0 ? `${formatCount(chosen.length)} selected` : "Select all"}
-                    </Text>
-                  </View>
+                    </View>
+                  </GlassRow>
                 ) : null}
               </View>
             ) : null}
@@ -397,15 +403,135 @@ export function AccountList({
   );
 }
 
+/**
+ * A button of the list's own toolbar: round glass as the header's buttons are in Liquid Glass, a plain icon in Classic.
+ * A menu it opens grows out of it; a `label` stands beside the icon.
+ */
+function Tool({
+  icon: Icon,
+  label,
+  accessibilityLabel,
+  menu,
+  disabled,
+  onPress,
+}: {
+  icon: ComponentType<IconProps>;
+  label?: string;
+  accessibilityLabel: string;
+  menu?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const { glass } = useLook();
+  const colors = useColors();
+  const button = (
+    <TextButton
+      menu={menu}
+      icon={<Icon color={disabled ? colors.ink3 : glass ? colors.ink : colors.accent} size={22} />}
+      label={label}
+      accessibilityLabel={accessibilityLabel}
+      disabled={disabled}
+      onPress={onPress}
+    />
+  );
+  return glass ? <Capsule>{button}</Capsule> : button;
+}
+
+interface RowActions {
+  toggle: (folder: string) => void;
+  open: (card: AlbumCard, cover: ViewInstance | null) => void;
+  ready: (card: AlbumCard) => void;
+  update: (folder: string) => void;
+  more: (folder: string) => void;
+}
+
+/** One account, as a row of the PC's table. */
+const AccountRow = memo(function AccountRow({
+  card,
+  striped,
+  meta,
+  status,
+  failed,
+  running,
+  selected,
+  busy,
+  blocked,
+  actions,
+}: {
+  card: AlbumCard;
+  striped: boolean;
+  meta: string;
+  status: string;
+  failed: boolean;
+  running: RunStatus | undefined;
+  selected: boolean;
+  busy: boolean;
+  blocked: boolean;
+  actions: RowActions;
+}) {
+  const colors = useColors();
+  const shape = useShape();
+  const cover = useRef<ViewInstance>(null);
+  // Hidden while its copy flies into the album, as a grid card's cover is.
+  const away = useAway(card.cover?.id ?? "");
+  const { folder } = card;
+  const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
+  return (
+    <View style={[styles.row, { borderRadius: shape.segment }, striped && { backgroundColor: colors.sunken }]}>
+      <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${folder}, ${meta}, ${status}`}
+        onPressIn={() => actions.ready(card)}
+        onPress={() => actions.open(card, cover.current)}
+        style={({ pressed }) => [styles.account, pressed && styles.pressed]}
+      >
+        <View ref={cover} collapsable={false} style={[styles.cover, { backgroundColor: colors.fill }, away && styles.away]}>
+          {card.cover ? <Thumb file={card.cover} /> : null}
+        </View>
+        <View style={styles.names}>
+          <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
+            {folder}
+          </Text>
+          <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+            {meta}
+          </Text>
+          <Text numberOfLines={1} style={[type.small, { color: failed ? colors.danger : colors.ink2 }]}>
+            {status}
+          </Text>
+        </View>
+      </Pressable>
+      <TextButton
+        label={label}
+        accessibilityLabel={`${label} ${folder}`}
+        off={blocked}
+        disabled={busy || running !== undefined}
+        onPress={() => actions.update(folder)}
+        style={styles.update}
+      />
+      <TextButton menu accessibilityLabel={`More actions for ${folder}`} icon={<MoreIcon color={colors.accent} />} onPress={() => actions.more(folder)} />
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
   toolbar: { gap: space.small, paddingBottom: space.tight },
-  tools: { flexDirection: "row", flexWrap: "wrap", gap: space.small, paddingHorizontal: space.small },
-  tool: { paddingHorizontal: space.screen, minHeight: TOUCH - 4 },
-  heading: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.tight, borderBottomWidth: StyleSheet.hairlineWidth },
+  // The header's spacing between buttons of glass, which melt into one another when closer.
+  tools: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.tight },
+  fill: { flex: 1 },
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.small,
+    paddingHorizontal: space.tight,
+    paddingBottom: space.tight,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
   account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
   pressed: { opacity: 0.5 },
-  cover: { width: 40, height: 40, borderRadius: 6, overflow: "hidden" },
+  cover: { width: 40, height: 40, borderRadius: COVER_RADIUS, overflow: "hidden" },
+  away: { opacity: 0 },
   names: { flex: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.

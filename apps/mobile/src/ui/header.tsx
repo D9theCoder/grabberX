@@ -110,7 +110,8 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
   );
 }
 
-function Capsule({ children }: { children: ReactNode }) {
+/** A header button's own round of glass. A menu it opens grows out of the whole of it. */
+export function Capsule({ children }: { children: ReactNode }) {
   const body = useAnchorBody();
   const buttons = <InToolbar value>{children}</InToolbar>;
   return (

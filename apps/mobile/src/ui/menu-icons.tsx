@@ -8,6 +8,11 @@ const box = (x: number, y: number, w: number, h: number, r: number) =>
 
 const icon = (...paths: string[]) => createIcon(paths.join(""), 1.9);
 
+export const FilterIcon = icon(
+  "M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z",
+);
+export const SortIcon = icon("M3 16l4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16");
+export const GlobeIcon = icon(circle(12, 12, 10), "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20");
 export const AllFilesIcon = icon(box(3, 3, 7, 7, 1), box(14, 3, 7, 7, 1), box(14, 14, 7, 7, 1), box(3, 14, 7, 7, 1));
 export const PhotoIcon = icon(box(3, 3, 18, 18, 2), circle(9, 9, 2), "M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21");
 export const FilmIcon = icon("M16 13l5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5", box(2, 6, 14, 12, 2));
