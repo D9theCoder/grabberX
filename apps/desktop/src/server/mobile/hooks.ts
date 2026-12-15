@@ -403,12 +403,14 @@ async function accountStates() {
   const history = groupRunsByFolder(runs);
   const paused = new Set(pausedAccounts.map((name) => name.toLowerCase()));
   return accounts.map((account) => {
-    const { folder, upToDate, lastRunFailed, lastRunAt } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active);
+    const { folder, upToDate, lastRunFailed, lastRunAt, health } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active);
     return {
       folder,
       upToDate: upToDate === true,
       lastRunFailed: lastRunFailed === true,
       ...(lastRunAt ? { lastRunAt } : {}),
+      // Older phones ignore it.
+      ...(health ? { health } : {}),
       paused: paused.has(folder.toLowerCase()),
     };
   });

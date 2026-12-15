@@ -193,6 +193,17 @@ describe("buildUpdateSpec", () => {
     ])("is not up to date when the latest run was %s", (_name, overrides, advanced, more) => {
       expect(enrichLibraryEntry(ENTRY, [run(at("20"), spec(overrides, advanced), more)]).upToDate).toBe(false);
     });
+
+    it("says what is wrong with the account from its latest real run", () => {
+      expect(enrichLibraryEntry(ENTRY, [done]).health).toBeUndefined();
+      const gone = run(at("21"), spec(), { status: "failed", errorKind: "auth", accountProblem: "private" });
+      expect(enrichLibraryEntry(ENTRY, [done, gone]).health).toBe("private");
+      const missing = run(at("21"), spec(), { status: "failed", errorKind: "notFound" });
+      expect(enrichLibraryEntry(ENTRY, [done, missing]).health).toBe("missing");
+      // One post that wasn't found says nothing about the account.
+      const post = run(at("21"), spec({ postId: "1" }), { status: "failed", errorKind: "notFound" });
+      expect(enrichLibraryEntry(ENTRY, [done, post]).health).toBe("failed");
+    });
   });
 
   it("prefers the newest real run over any preview, whatever order the history arrives in", () => {

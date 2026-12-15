@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="grabberx_widget_label">grabberX photos</string>
+  <string name="grabberx_widget_description">A random photo or your latest downloads. Choose which in grabberX, Settings, Phone.</string>
+  <string name="grabberx_widget_empty">Open grabberX to fill this widget.</string>
+</resources>

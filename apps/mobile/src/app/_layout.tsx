@@ -6,7 +6,10 @@ import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LibraryProvider, useLibrary } from "../state/library-context";
+import { markShown } from "../state/app-lock";
+import { usePhoneServices } from "../state/phone-services";
 import { watchShares } from "../state/share";
+import { AppLock } from "../ui/app-lock";
 import { ConfirmHost } from "../ui/overlays";
 import { FlightLayer } from "../ui/flight";
 import { LookProvider } from "../ui/look";
@@ -26,13 +29,15 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <LookProvider>
-          <LibraryProvider>
-            <PortalHost>
-              <Screens />
-              <ConfirmHost />
-            </PortalHost>
-            <FlightLayer />
-          </LibraryProvider>
+          <AppLock>
+            <LibraryProvider>
+              <PortalHost>
+                <Screens />
+                <ConfirmHost />
+              </PortalHost>
+              <FlightLayer />
+            </LibraryProvider>
+          </AppLock>
         </LookProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -42,6 +47,7 @@ export default function RootLayout() {
 function Screens() {
   const { booting, session } = useLibrary();
   const colors = useColors();
+  usePhoneServices();
   const [laidOut, setLaidOut] = useState(false);
 
   // Two frames after the first screen is in place, so the launch screen fades into pictures and not into a blank.
@@ -49,7 +55,7 @@ function Screens() {
     if (booting || !laidOut) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => void SplashScreen.hideAsync().catch(() => {}));
+      second = requestAnimationFrame(() => void SplashScreen.hideAsync().catch(() => {}).finally(markShown));
     });
     return () => {
       cancelAnimationFrame(first);
@@ -58,7 +64,7 @@ function Screens() {
   }, [booting, laidOut]);
 
   useEffect(() => {
-    const timer = setTimeout(() => void SplashScreen.hideAsync().catch(() => {}), SPLASH_LIMIT_MS);
+    const timer = setTimeout(() => void SplashScreen.hideAsync().catch(() => {}).finally(markShown), SPLASH_LIMIT_MS);
     return () => clearTimeout(timer);
   }, []);
 

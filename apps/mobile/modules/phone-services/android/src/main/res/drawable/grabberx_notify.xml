@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The status bar draws a notification's icon in one color, from its shape alone: an arrow into a tray. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:fillColor="#00000000"
+    android:pathData="M12,4v11M7,10.5l5,5 5,-5M4,16v3a1,1 0,0 0,1 1h14a1,1 0,0 0,1 -1v-3"
+    android:strokeWidth="2"
+    android:strokeColor="#ffffffff"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round" />
+</vector>

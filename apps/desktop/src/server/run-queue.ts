@@ -5,9 +5,9 @@ import { buildCommand, stepTargetDir, WORKER_PARTS_DIR } from "@grabberx/shared/
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
-import type { ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
+import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Settings, Step, StreamEvent } from "@grabberx/shared/lib/spec";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
-import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
+import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
 import { pickErrorKind } from "@/lib/error-kind";
 import { classifyError } from "@/lib/parse-line";
 import { compareRunIds } from "@/lib/run-order";
@@ -109,6 +109,8 @@ interface ActiveRun {
   errorKinds: Set<ErrorKind>;
   /** A line said the account is deleted, suspended or taken down. */
   gone?: boolean;
+  /** What a warning or error line said about the account itself. */
+  problem?: AccountProblem;
   logBuffer: string[];
   logBytes: number;
   logWrite: ReturnType<typeof serial>;
@@ -486,6 +488,11 @@ export class RunQueue {
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
     let counted = false;
+    // Instagram only warns that an account is private, and the run goes on to find nothing.
+    if (event.t === "log" && event.level !== "info") {
+      const problem = accountProblemOf(event.line, run.spec);
+      if (problem) active.problem = worseProblem(active.problem, problem);
+    }
     if (event.t === "file") {
       counted = true;
       if (event.kind === "saved") {
@@ -678,6 +685,10 @@ export class RunQueue {
     }
     run.endedAt = new Date().toISOString();
     if (errorKind) run.errorKind = errorKind;
+    // Only a run that reached nothing says something about the account; one that saved or skipped a file found it.
+    if (active.problem && status !== "stopped" && coversWholeAccount(run.spec) && run.counts.saved === 0 && run.counts.skipped === 0) {
+      run.accountProblem = active.problem;
+    }
     if (completed && !run.spec.simulate && !run.spec.postId && cutoffSiteOf(run.spec) !== null) {
       const tip = await this.deps.readArchiveTip(settings.mediaRoot, folderNameFor(run.spec)).catch(() => undefined);
       const newest = tipForSpec(run.spec, tip);

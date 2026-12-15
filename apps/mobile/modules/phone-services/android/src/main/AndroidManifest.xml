@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android 13 and later ask the person at runtime, when they turn notifications on in Settings. -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Keeps the download check scheduled after the phone restarts. A normal permission, granted on install. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+  <application>
+    <service
+      android:name="expo.modules.grabberxservices.RunWatchService"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+
+    <receiver
+      android:name="expo.modules.grabberxservices.PhotoWidget"
+      android:exported="false"
+      android:label="@string/grabberx_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/grabberx_widget_info" />
+    </receiver>
+  </application>
+</manifest>

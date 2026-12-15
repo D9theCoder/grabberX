@@ -1,6 +1,6 @@
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { siteForUrl } from "@grabberx/shared/lib/sites";
-import type { JobSpec } from "@grabberx/shared/lib/spec";
+import type { AccountProblem, JobSpec } from "@grabberx/shared/lib/spec";
 
 // Deliberately narrower than classifyError's "notFound": a match pauses the account, so one missing post or file,
 // or a problem with the user's own sign-in, must never pass.
@@ -25,4 +25,31 @@ export function isAccountGoneLine(line: string, spec: Pick<JobSpec, "site" | "ac
 /** A single post that is gone says nothing about its account. */
 export function coversWholeAccount(spec: Pick<JobSpec, "site" | "account" | "postId">): boolean {
   return spec.postId === undefined && !isPostLinkRun(spec);
+}
+
+// gallery-dl's own wording: X raises "<name>'s Tweets are protected", Instagram warns "<name>'s posts are private".
+const PRIVATE = [/AuthorizationError: \S+'s? Tweets are protected\b/, /'s? posts are private\b/];
+// The site's own reason that the account was closed, never a missing handle.
+const SUSPENDED = [
+  /API request failed \('(?:AccountTakedown|AccountDeactivated)/,
+  /(?<!your )\baccount (?:has been |was |is )?(?:suspended|deactivated|deleted|terminated|banned)\b/i,
+  /\b(?:taken down|takedown)\b/i,
+  /\bSuspended User\b/,
+  /HttpError: '(?:410|451) /,
+];
+
+/**
+ * What a warning or error line says about the account itself, or null. A line that only says the handle wasn't found
+ * is "missing": from the outside a rename and a deleted account look the same.
+ */
+export function accountProblemOf(line: string, spec: Pick<JobSpec, "site" | "account">): AccountProblem | null {
+  if (PRIVATE.some((pattern) => pattern.test(line))) return "private";
+  if (!isAccountGoneLine(line, spec)) return null;
+  return SUSPENDED.some((pattern) => pattern.test(line)) ? "suspended" : "missing";
+}
+
+/** The problem that says most: a closed account over a missing handle over a private one. */
+export function worseProblem(a: AccountProblem | undefined, b: AccountProblem): AccountProblem {
+  const rank: Record<AccountProblem, number> = { private: 0, missing: 1, suspended: 2 };
+  return a !== undefined && rank[a] >= rank[b] ? a : b;
 }
