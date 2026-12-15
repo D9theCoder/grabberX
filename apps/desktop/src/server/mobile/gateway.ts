@@ -23,6 +23,8 @@ const READ_HOOKS = {
   "/m/api/history": ["history", "onHistory"],
   "/m/api/settings": ["settings", "onSettings"],
   "/m/api/account": ["account", "onAccount"],
+  // A file's caption, date and post link from the metadata gallery-dl saved beside it.
+  "/m/api/post": ["post-info", "onPostInfo"],
   "/m/api/offline/index": ["offline-index", "onOfflineIndex"],
   "/m/api/offline/plan": ["offline-plan", "onOfflinePlan"],
   "/m/api/offline/thumb": ["offline-thumb", "onOfflineThumb"],

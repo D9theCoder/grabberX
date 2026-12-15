@@ -175,6 +175,30 @@ export async function statMediaFile(account: string, rawPath: string) {
   return { full: resolved.full, name, info };
 }
 
+/**
+ * Where a media file of an account belongs, whether or not it is there now (a file to bring back from the Recycle
+ * Bin). The path is checked as for any media file; its folder, when it exists, must really be inside the account.
+ */
+export async function mediaTargetPath(account: string, rawPath: string): Promise<string> {
+  const segments = parseRelativePath(rawPath);
+  const name = segments.at(-1);
+  if (name === undefined || mediaKindOf(name) === null) throw new MediaPathError("That isn't a media file.", 400);
+  const { accountDir } = await resolveMediaPath((await getSettings()).mediaRoot, account, "");
+  const realAccount = await realAccountDir(accountDir);
+  if (realAccount === null) throw new MediaPathError("That account doesn't exist.", 404);
+  // Walk up to the nearest folder that exists: a symlink there must not lead out of the account.
+  for (let depth = segments.length - 1; depth > 0; depth -= 1) {
+    const folder = resolve(accountDir, ...segments.slice(0, depth));
+    const real = await realpath(folder).catch(() => null);
+    if (real === null) continue;
+    if (!isInsideDir(real, realAccount)) throw new MediaPathError("That path isn't valid.", 400);
+    break;
+  }
+  const full = resolve(accountDir, ...segments);
+  if (!isInsideDir(full, accountDir)) throw new MediaPathError("That path isn't valid.", 400);
+  return full;
+}
+
 /** Permanent delete, for `npm run dev`. The packaged app moves files to the Recycle Bin from the shell instead. */
 export async function deleteMediaFile(account: string, rawPath: string): Promise<void> {
   const { full } = await statMediaFile(account, rawPath);

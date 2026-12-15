@@ -1,15 +1,21 @@
+import { useEffect, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { MONTH_NAMES } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
+import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
+import { fetchPostInfo } from "../core/api";
 import { counted } from "../core/look";
+import { useLibrary } from "../state/library-context";
 import { ExternalIcon } from "../ui/icons";
 import { PressScale } from "../ui/motion";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors } from "../ui/theme";
 
 const dateOf = (file: ViewerFile) => postInfoOf(file.item.name, file.site)?.date ?? new Date(file.item.mtimeMs);
+/** A long caption shows this many lines until it is tapped. */
+const CAPTION_LINES = 6;
 const two = (value: number) => String(value).padStart(2, "0");
 // By hand, not `toLocaleTimeString`: on Android that goes through Java, and the title is made on every redraw.
 const timeOf = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -22,10 +28,40 @@ export function viewerTitle(file: ViewerFile): { day: string; sub: string } {
   return { day: `${dayOf(date)}${year}`, sub: `${timeOf(date)}${part}` };
 }
 
-export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width: number; height: number } | null }) {
+/** What the PC read from gallery-dl's metadata, by file id; a few dozen, so swiping back needs no new read. */
+const savedPosts = new Map<string, PostMetadata | null>();
+const SAVED_POSTS_MAX = 64;
+
+/** The post's own metadata from the PC while `open`, or null until it comes or where gallery-dl saved none. */
+function usePostMetadata(file: ViewerFile, open: boolean): PostMetadata | null {
+  const { session } = useLibrary();
+  const [read, setRead] = useState<{ id: string; post: PostMetadata | null } | null>(null);
+  const known = savedPosts.has(file.id);
+  useEffect(() => {
+    if (!open || !session || known) return;
+    let cancelled = false;
+    fetchPostInfo(session, file.account, file.item.path)
+      .then((post) => {
+        if (savedPosts.size >= SAVED_POSTS_MAX) savedPosts.delete(savedPosts.keys().next().value!);
+        savedPosts.set(file.id, post);
+        if (!cancelled) setRead({ id: file.id, post });
+      })
+      // Not kept: the PC may only be out of reach for now.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, session, known, file.id, file.account, file.item.path]);
+  return savedPosts.get(file.id) ?? (read?.id === file.id ? read.post : null);
+}
+
+export function ViewerDetails({ file, size, open = true }: { file: ViewerFile; size: { width: number; height: number } | null; open?: boolean }) {
   const colors = useColors();
-  const date = dateOf(file);
-  const url = postInfoOf(file.item.name, file.site)?.url;
+  const post = usePostMetadata(file, open);
+  const [longCaption, setLongCaption] = useState<string | null>(null);
+  const date = post?.postedAt != null ? new Date(post.postedAt) : dateOf(file);
+  const url = post?.url ?? postInfoOf(file.item.name, file.site)?.url;
+  const caption = post?.caption ?? null;
   const rows: [string, string][] = [
     ["Account", file.account],
     ["Post", `${file.part + 1} of ${counted(file.parts, "file")}`],
@@ -38,6 +74,16 @@ export function ViewerDetails({ file, size }: { file: ViewerFile; size: { width:
       <Text style={[type.title, { color: colors.ink }]}>
         {dayOf(date)} {date.getFullYear()}, {timeOf(date)}
       </Text>
+      {caption ? (
+        <Text
+          selectable
+          numberOfLines={longCaption === file.id ? undefined : CAPTION_LINES}
+          onPress={() => setLongCaption((shown) => (shown === file.id ? null : file.id))}
+          style={[type.body, { color: colors.ink }]}
+        >
+          {caption}
+        </Text>
+      ) : null}
       <View style={styles.rows}>
         {rows.map(([name, value]) => (
           <View key={name} style={styles.row}>

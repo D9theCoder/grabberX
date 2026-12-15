@@ -18,9 +18,13 @@ import { materialType, space, TOUCH, useColors, type, useShape, radius, useMater
 export interface Message {
   text: string;
   danger?: boolean;
+  /** A button beside the text, such as Undo after a delete. */
+  action?: { label: string; onPress: () => void };
 }
 
 const MESSAGE_MS = 5000;
+/** A message with a button stays longer, so there is time to reach it. */
+const ACTION_MESSAGE_MS = 8000;
 
 /** How the last action went. It leaves on its own, unless `keep` says the action is still going. */
 export function useMessage(keep = false) {
@@ -28,11 +32,11 @@ export function useMessage(keep = false) {
 
   useEffect(() => {
     if (!message || keep) return;
-    const timer = setTimeout(() => setMessage(null), MESSAGE_MS);
+    const timer = setTimeout(() => setMessage(null), message.action ? ACTION_MESSAGE_MS : MESSAGE_MS);
     return () => clearTimeout(timer);
   }, [message, keep]);
 
-  const say = useCallback((text: string, danger?: boolean) => setMessage({ text, danger }), []);
+  const say = useCallback((text: string, danger?: boolean, action?: Message["action"]) => setMessage({ text, danger, action }), []);
   const clear = useCallback(() => setMessage(null), []);
   return { message, say, clear };
 }
@@ -211,7 +215,7 @@ export const NOTICE_SPACE = 80;
  * What is wrong with the connection, or `message` while there is one to show. It sits above the tab bar, or above
  * whatever covers the bottom `above` pixels instead.
  */
-export function ProblemNotice({ message, above }: { message?: { text: string; danger?: boolean } | null; above?: number }) {
+export function ProblemNotice({ message, above }: { message?: Message | null; above?: number }) {
   const { problem, refreshing, refresh } = useLibrary();
   const { glass, material } = useLook();
   const colors = useColors();
@@ -233,11 +237,17 @@ export function ProblemNotice({ message, above }: { message?: { text: string; da
     return (
       <View accessibilityRole="alert" style={[place, problemNoticeStyles.snackbar, { backgroundColor: m.inverseSurface }]}>
         <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{message ? message.text : text}</Text>
-        {message ? null : <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />}
+        {message?.action ? (
+          <MaterialTextButton label={message.action.label} color={m.inversePrimary} onPress={message.action.onPress} />
+        ) : message ? null : (
+          <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />
+        )}
       </View>
     );
   }
-  const content = message ? (
+  const content = message?.action ? (
+    <Notice bare text={message.text} danger={message.danger} action={message.action.label} onAction={message.action.onPress} />
+  ) : message ? (
     <Text accessibilityRole="alert" style={[type.small, problemNoticeStyles.message, { color: message.danger ? colors.danger : colors.ink }]}>
       {message.text}
     </Text>

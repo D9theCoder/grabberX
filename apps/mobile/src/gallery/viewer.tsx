@@ -9,7 +9,7 @@ import { setStatusBarStyle } from "expo-status-bar";
 import type { VideoPlayer } from "expo-video";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,7 +37,7 @@ import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { AutoplayIcon, LoopIcon, SendIcon } from "../ui/menu-icons";
+import { AutoplayIcon, HaltIcon, LoopIcon, ResumeIcon, SendIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
@@ -58,6 +58,10 @@ const PAGE_GAP = 16;
 const BARS = { duration: 200, easing: EASE_OUT };
 /** Zoomed past this, the screen-sized picture starts to look soft. */
 const SHARP_AT = 1.8;
+/** As on the PC: each photo of a slideshow stays this long. */
+const SLIDESHOW_INTERVAL_MS = 4000;
+/** Half the dissolve between two slides: out, then the next one in. */
+const SLIDE_FADE_MS = 250;
 const SHARPEN_MS = 80;
 // How long the filmstrip has to rest on a photo before it is decoded. A finger passing by loads nothing.
 const REST_MS = 100;
@@ -119,6 +123,8 @@ export function Viewer({
   const [scrubbing, setScrubbing] = useState(false);
   // Zoomed in far enough to be worth decoding every pixel.
   const [sharp, setSharp] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [slideshow, setSlideshow] = useState(false);
   const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
   // Mounted a moment after the flight in has set off, to come up with the bars.
   const [stripped, setStripped] = useState(!entrance);
@@ -164,6 +170,8 @@ export function Viewer({
   const arrived = useSharedValue(entrance ? 0 : 1);
   const barsOn = useSharedValue(1);
   const lift = useSharedValue(0);
+  // Dips the pictures out and back in between two slides of a slideshow.
+  const slideFade = useSharedValue(1);
 
   const motion = useViewerGestures({
     count: view.files.length,
@@ -202,7 +210,10 @@ export function Viewer({
       setBars(true);
       setDetails(true);
     },
-    onZoomSettled: (scale) => setSharp((on) => scale > SHARP_AT || (on && scale > 1.01)),
+    onZoomSettled: (scale) => {
+      setSharp((on) => scale > SHARP_AT || (on && scale > 1.01));
+      setZoomed(scale > 1.01);
+    },
   });
 
   const away = problem?.kind === "unreachable";
@@ -548,6 +559,28 @@ export function Viewer({
   };
   const pick = useCallback((next: number) => picking.current(next), []);
 
+  // As on the PC, a slideshow waits on a video (until it has played), a zoomed picture and anything open over the
+  // stage, and goes round.
+  const count = view.files.length;
+  const slidePaused = !slideshow || isVideo || zoomed || details || menu || scrubbing || phase !== "open" || count <= 1;
+  useEffect(() => {
+    if (slidePaused) return;
+    let swap: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      slideFade.value = withTiming(0, { duration: SLIDE_FADE_MS });
+      swap = setTimeout(() => {
+        pick((index + 1) % count);
+        slideFade.value = withTiming(1, { duration: SLIDE_FADE_MS });
+      }, SLIDE_FADE_MS);
+    }, SLIDESHOW_INTERVAL_MS);
+    return () => {
+      clearTimeout(timer);
+      if (swap) clearTimeout(swap);
+      slideFade.value = withTiming(1, { duration: SLIDE_FADE_MS });
+    };
+  }, [slidePaused, index, count, pick, slideFade]);
+  const slideStyle = useAnimatedStyle(() => ({ opacity: slideFade.value }));
+
   if (!session) return null;
   const title = viewerTitle(file);
   // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
@@ -561,6 +594,7 @@ export function Viewer({
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
   const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
+  const undo = actions.message?.action ?? null;
 
   const download = {
     label: "Download",
@@ -592,7 +626,11 @@ export function Viewer({
         off: actions.busy,
         blocked: actions.blocked.remove,
         icon: <TrashIcon color={ON_STAGE} />,
-        onPress: () => actions.remove(file.account, [data], (ids) => onDeleted(index, ids)),
+        onPress: () => {
+          // As on the PC, a delete ends the slideshow, so the next slide can't take its place under the question.
+          setSlideshow(false);
+          actions.remove(file.account, [data], (ids) => onDeleted(index, ids));
+        },
       }
     : null;
   const groups = [[download], [star, info], trash ? [trash] : []];
@@ -675,7 +713,7 @@ export function Viewer({
           }}
         >
           <GestureDetector gesture={motion.gesture}>
-            <Animated.View style={StyleSheet.absoluteFill} collapsable={false}>
+            <Animated.View style={[StyleSheet.absoluteFill, slideStyle]} collapsable={false}>
               <View style={[StyleSheet.absoluteFill, phase !== "open" && styles.hidden]}>
                 {pages.map((page) => {
                   const entry = view.files[page]!;
@@ -710,7 +748,14 @@ export function Viewer({
                           muted={prefs.videoMuted}
                           loop={loop && !pc?.timeline}
                           // A stream would be asked of the PC again from where it began, so looping goes back to the start.
-                          onEnd={loop && pc?.timeline ? () => pc.timeline?.seek(0, true) : undefined}
+                          onEnd={
+                            loop && pc?.timeline
+                              ? () => pc.timeline?.seek(0, true)
+                              : // A slideshow waits on a video until it has played, then goes on.
+                                slideshow && !loop && count > 1 && !details && !menu
+                                ? () => pick((index + 1) % count)
+                                : undefined
+                          }
                           speed={speed}
                           onPlayer={(made) => setClip(made && { id: entry.id, player: made })}
                         />
@@ -723,10 +768,15 @@ export function Viewer({
           </GestureDetector>
           <SkipFlash flash={flash} />
           {message ? (
-            <View style={styles.message} pointerEvents="none">
-              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText]}>
+            <View style={[styles.message, undo && styles.messageWithAction]} pointerEvents={undo ? "box-none" : "none"}>
+              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, undo && styles.messageTextWithAction]}>
                 {message}
               </Text>
+              {undo ? (
+                <Pressable accessibilityRole="button" onPress={undo.onPress} hitSlop={8} style={styles.messageAction}>
+                  <Text style={[type.small, styles.messageActionText]}>{undo.label}</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
         </Animated.View>
@@ -784,7 +834,7 @@ export function Viewer({
       {detailsUsed.current ? (
         <View style={[styles.details, { bottom: toolbarHeight, height: window.height * 0.75 }]} pointerEvents="box-none">
           <Sheet inline onStage scrim={false} open={details} onClose={() => setDetails(false)} onHeight={setSheetHeight}>
-            <ViewerDetails file={file} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
+            <ViewerDetails file={file} open={details} size={data.width && data.height ? { width: data.width, height: data.height } : null} />
           </Sheet>
         </View>
       ) : null}
@@ -808,6 +858,17 @@ export function Viewer({
                 hint={actions.blocked.transfer}
                 onPress={choose(() => void actions.share(data))}
               />
+              {view.files.length > 1 ? (
+                <SheetRow
+                  label={slideshow ? "Stop slideshow" : "Slideshow"}
+                  icon={slideshow ? HaltIcon : ResumeIcon}
+                  onPress={choose(() => {
+                    // The bars go while the slides run; a tap brings them back.
+                    if (!slideshow) setBars(false);
+                    setSlideshow((on) => !on);
+                  })}
+                />
+              ) : null}
               {isVideo ? (
                 <>
                   <SheetHeading>Video</SheetHeading>
@@ -1122,6 +1183,10 @@ const styles = StyleSheet.create({
   off: { opacity: 0.35 },
   message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 10, padding: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
+  messageWithAction: { flexDirection: "row", alignItems: "center", paddingVertical: 0, paddingRight: 0 },
+  messageTextWithAction: { flex: 1, textAlign: "left", paddingVertical: 8 },
+  messageAction: { minHeight: TOUCH, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  messageActionText: { color: ON_STAGE, fontWeight: "600" },
   details: { position: "absolute", left: 0, right: 0 },
   // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
   videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },

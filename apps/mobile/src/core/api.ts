@@ -8,6 +8,8 @@ import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared
 import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
+import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
+import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import type { AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { applyIndex } from "./listing";
@@ -200,6 +202,30 @@ export async function deleteFiles(session: Session, account: string, paths: read
   return result;
 }
 
+/**
+ * Undo after a delete: brings files back from the PC's Recycle Bin, in the same batches as the delete. Reports what
+ * came back even when a later request fails.
+ */
+export async function restoreFiles(session: Session, account: string, paths: readonly string[], fetchImpl: Fetch = fetch) {
+  const result = { restored: [] as string[], failed: 0, error: null as string | null };
+  let sent = 0;
+  for (const batch of deleteBatches(account, paths)) {
+    try {
+      const body = { action: "files.restore", account, paths: batch };
+      const answer = await post<PhoneActionResult>(session, "/m/api/act", body, DELETE_TIMEOUT_MS, fetchImpl);
+      if (!answer.ok) throw new ApiError("refused", answer.error);
+      result.restored.push(...(answer.restored ?? []));
+      result.failed += answer.failed?.length ?? 0;
+      sent += batch.length;
+    } catch (error) {
+      result.failed += paths.length - sent;
+      result.error = error instanceof Error ? error.message : "That didn't work on the PC. Try again.";
+      break;
+    }
+  }
+  return result;
+}
+
 export type ListingResult = { kind: "unchanged" } | { kind: "disabled" } | { kind: "listing"; listing: Listing };
 
 export async function fetchListing(session: Session, previous: Listing | null, fetchImpl: Fetch = fetch): Promise<ListingResult> {
@@ -355,6 +381,13 @@ export async function fetchSettings(session: Session, fetchImpl: Fetch = fetch):
 export async function fetchPaused(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<boolean | null> {
   const { body } = await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}`, fetchImpl);
   return typeof body?.paused === "boolean" ? body.paused : null;
+}
+
+/** A file's caption, date and post link from the metadata the PC saved beside it; null when there is none. */
+export async function fetchPostInfo(session: Session, account: string, path: string, fetchImpl: Fetch = fetch): Promise<PostMetadata | null> {
+  const query = new URLSearchParams({ account, path });
+  const { body } = await readRecords(session, `/m/api/post?${query.toString()}`, fetchImpl);
+  return readPostMetadata(body?.post);
 }
 
 export interface AccountState {

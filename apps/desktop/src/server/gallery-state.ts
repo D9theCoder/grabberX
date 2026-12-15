@@ -247,13 +247,43 @@ export async function saveResume(account: string, path: string, position: number
   );
 }
 
+/** How long a deleted file's own favorite and resume point are kept for an undo. */
+const FORGOTTEN_KEEP_MS = 30 * 60_000;
+
+/** What `forgetFile` took, by account and path, so restoring the file from the Recycle Bin can put it back. */
+const forgotten = () =>
+  globalSingleton("gallery-state.forgotten", () => new Map<string, { at: number; favorite: boolean; resume?: ResumePoint }>());
+const forgottenKey = (account: string, path: string) => `${folderKey(account)}\0${path}`;
+
 export function forgetFile(account: string, path: string): Promise<void> {
   return update((state) => {
     const entry = state.accounts.get(folderKey(account));
     if (!entry) return false;
+    const resume = entry.resume.get(path);
     const resumed = entry.resume.delete(path);
     // A post-id key stays: the post's other files may still be there. A path key belongs to this file alone.
-    return entry.favorites.delete(path) || resumed;
+    const favorite = entry.favorites.delete(path);
+    if (favorite || resumed) {
+      const kept = forgotten();
+      const now = Date.now();
+      for (const [key, value] of kept) if (now - value.at > FORGOTTEN_KEEP_MS) kept.delete(key);
+      kept.set(forgottenKey(account, path), { at: now, favorite, ...(resume ? { resume } : {}) });
+    }
+    return favorite || resumed;
+  });
+}
+
+/** Puts back what deleting a file took from its marks, after the file came back from the Recycle Bin. */
+export function rememberFile(account: string, path: string): Promise<void> {
+  const key = forgottenKey(account, path);
+  const kept = forgotten().get(key);
+  forgotten().delete(key);
+  if (!kept || Date.now() - kept.at > FORGOTTEN_KEEP_MS) return Promise.resolve();
+  return update((state) => {
+    const entry = accountOf(state, account);
+    if (kept.favorite) entry.favorites.add(path);
+    if (kept.resume) entry.resume.set(path, kept.resume);
+    return true;
   });
 }
 

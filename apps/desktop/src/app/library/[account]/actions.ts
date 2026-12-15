@@ -2,12 +2,15 @@
 
 import { stat } from "node:fs/promises";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
+import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import { hideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";
 import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
+import { restoreAccountFiles } from "@/server/file-commands";
 import { deleteMediaFile, MediaPathError, statMediaFile } from "@/server/media";
+import { postMetadataFor } from "@/server/post-metadata";
 
 export type FileDetails =
   | { ok: true; absolutePath: string; size: number; mtimeMs: number; recycle: boolean }
@@ -108,4 +111,23 @@ export async function deleteFiles(
     else failed.push(name);
   }
   return { ok: true, deleted, failed };
+}
+
+/** The post's text, date and link from the metadata gallery-dl saved beside the file; null when it saved none. */
+export async function getPostMetadata(account: string, path: string): Promise<PostMetadata | null> {
+  return postMetadataFor(account, path);
+}
+
+export type RestoreResult = { ok: true; restored: string[]; failed: string[] } | { ok: false; error: string };
+
+/** Undo after a delete: brings the files back from the Recycle Bin to where they were. */
+export async function restoreFiles(account: string, paths: string[]): Promise<RestoreResult> {
+  if (paths.length > FILE_BATCH) return { ok: false, error: "That is too many files at once." };
+  if (!isPackaged() && !process.env.GATHER_TEST_RECYCLE_DIR) return { ok: false, error: "Files deleted from source are gone for good." };
+  try {
+    return { ok: true, ...(await restoreAccountFiles(account, paths)) };
+  } catch (error) {
+    console.error("grabberX: could not restore files from the Recycle Bin.", error);
+    return { ok: false, error: "The files couldn't be brought back. Restore them from the Recycle Bin." };
+  }
 }

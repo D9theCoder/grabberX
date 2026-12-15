@@ -33,6 +33,7 @@ const ROUTES: Record<string, string[]> = {
   run: ["GET /m/api/history/2026-01-01-abc"],
   settings: ["GET /m/api/settings"],
   account: ["GET /m/api/account?account=alice"],
+  "post-info": ["GET /m/api/post?account=alice&path=Image%2F1.jpg", "HEAD /m/api/post"],
   smooth: ["GET /m/api/smooth"],
   "smooth-file": ["GET /m/api/smooth/file?key=abc", "HEAD /m/api/smooth/file"],
   "smooth-info": ["GET /m/api/smooth/info?path=a"],
@@ -67,7 +68,7 @@ const ROUTES: Record<string, string[]> = {
     ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].flatMap((method) => [`${method} /api/media`, `${method} /m`, `${method} /m/acct`]),
     "POST /m/acct/Image",
     // Read-only endpoints take no writes.
-    ...["history", "history/abc", "settings", "account"].flatMap((path) => [`POST /m/api/${path}`, `DELETE /m/api/${path}`]),
+    ...["history", "history/abc", "settings", "account", "post"].flatMap((path) => [`POST /m/api/${path}`, `DELETE /m/api/${path}`]),
     "GET /m/api/history/a/b", "GET /m/api/history/%2e%2e", "POST /m/api/smooth", "DELETE /m/api/smooth", "POST /m/api/smooth/file",
     "DELETE /m/api/smooth/file", "GET /m/api/smooth/make", "POST /m/api/smooth/stream", "POST /m/api/smooth/lsfg",
     "POST /m/api/access", "GET /m/api/act", "POST /m/api/act/../downloads", "DELETE /m/api/favorites", "POST /m/api/favorites/all",

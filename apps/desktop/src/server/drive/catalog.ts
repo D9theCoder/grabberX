@@ -176,6 +176,17 @@ export function hideDriveFile(account: string, relPath: string): Promise<void> {
   });
 }
 
+/** Undoes `hideDriveFile` for a file that came back from the Recycle Bin. */
+export function unhideDriveFile(account: string, relPath: string): Promise<void> {
+  return mutate(({ hidden }) => {
+    const key = account.toLowerCase();
+    const group = hidden.get(key);
+    if (!group?.paths.delete(normalizePath(relPath))) return false;
+    if (group.paths.size === 0) hidden.delete(key);
+    return true;
+  });
+}
+
 /**
  * Moves catalog entries and hidden-file records to the renamed account folder, and schedules a
  * non-destructive remote Drive folder rename (`PATCH`) on the next sync pass so the old name

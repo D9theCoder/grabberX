@@ -1,11 +1,11 @@
 import "server-only";
 import { stat } from "node:fs/promises";
-import { hideDriveFile } from "@/server/drive/catalog";
+import { hideDriveFile, unhideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
-import { forgetFile } from "@/server/gallery-state";
+import { forgetFile, rememberFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
-import { MediaPathError, statMediaFile } from "@/server/media";
-import { sendToRecycleBin } from "@/server/recycle";
+import { invalidateMediaPathCache, MediaPathError, mediaTargetPath, statMediaFile } from "@/server/media";
+import { restoreFromRecycleBin, sendToRecycleBin } from "@/server/recycle";
 
 /**
  * Moves a selection of one account's files to the Recycle Bin, as the desktop does, so a delete from a phone can be
@@ -45,4 +45,38 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
   }
   if (deleted.length > 0) invalidateAccountStats(account);
   return { deleted, failed };
+}
+
+/**
+ * Brings a selection of one account's files back from the Recycle Bin to where they were, for Undo after a delete,
+ * with the favorite and resume point the delete took. A file whose place is taken again, or that is no longer in the
+ * bin, stays where it is and counts as failed.
+ */
+export async function restoreAccountFiles(account: string, paths: readonly string[]): Promise<{ restored: string[]; failed: string[] }> {
+  const restored: string[] = [];
+  const failed: string[] = [];
+  const found: { path: string; full: string }[] = [];
+  for (const path of new Set(paths)) {
+    try {
+      found.push({ path, full: await mediaTargetPath(account, path) });
+    } catch {
+      failed.push(path);
+    }
+  }
+  const back = await restoreFromRecycleBin(found.map((file) => file.full));
+  const driveEnabled = await isDriveEnabled();
+  for (const [index, file] of found.entries()) {
+    if (!back[index]) {
+      failed.push(file.path);
+      continue;
+    }
+    restored.push(file.path);
+    await rememberFile(account, file.path).catch(() => {});
+    if (driveEnabled) await unhideDriveFile(account, file.path).catch(() => {});
+  }
+  if (restored.length > 0) {
+    invalidateMediaPathCache();
+    invalidateAccountStats(account);
+  }
+  return { restored, failed };
 }

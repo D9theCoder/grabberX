@@ -8,13 +8,15 @@ import type {
   ReactNode,
   RefObject,
 } from "react";
-import { deleteFile, getFileDetails } from "@/app/library/[account]/actions";
+import { deleteFile, getFileDetails, getPostMetadata } from "@/app/library/[account]/actions";
 import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
 import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
 import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
+import { postLinkLabel } from "@grabberx/shared/lib/post-metadata";
+import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import { lockPageScroll } from "@/components/gallery/scroll-lock";
 import { resumePointFor } from "@grabberx/shared/gallery/sections";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
@@ -81,7 +83,8 @@ export interface LightboxProps {
   /** Called once the viewer has played its exit. */
   onClose: () => void;
   hero?: LightboxHero;
-  onDeleted: (id: string) => void;
+  /** `recycled`: it went to the Recycle Bin, so it can be brought back. */
+  onDeleted: (id: string, recycled: boolean) => void;
   isFavorite: (file: ViewerFile) => boolean;
   onToggleFavorite: (file: ViewerFile) => void;
   resumeOf: (file: ViewerFile) => ResumePoint | undefined;
@@ -185,6 +188,8 @@ export function Lightbox({
   const [scrubbing, setScrubbing] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [details, setDetails] = useState<FileDetails | null>(null);
+  /** What gallery-dl saved about the post, for the file it was read for. */
+  const [metadata, setMetadata] = useState<{ id: string; post: PostMetadata | null } | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
   const [loop, setLoop] = useState(false);
   const prefs = useVideoPrefs();
@@ -373,6 +378,19 @@ export function Lightbox({
   }, [account, relative, showDetails, confirming]);
 
   useEffect(() => {
+    if (!showDetails || relative === "" || metadata?.id === id) return;
+    let cancelled = false;
+    getPostMetadata(account, relative)
+      .catch(() => null)
+      .then((post) => {
+        if (!cancelled) setMetadata({ id, post });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, relative, id, showDetails, metadata?.id]);
+
+  useEffect(() => {
     if (scrubbing) return;
     for (const step of [1, -1, 2, -2]) {
       const neighbour = files[index + step];
@@ -544,7 +562,19 @@ export function Lightbox({
     onIndexChange(next);
   }, [files.length, index, onIndexChange]);
 
-  // Auto-advance during slideshow (paused while zoomed, confirming delete, or viewing a video).
+  // A video in a slideshow plays to its end, then the slideshow goes on. Before this it stopped there for good.
+  useEffect(() => {
+    if (!slideshow || loop || !videoEl || files.length <= 1) return;
+    const next = () => {
+      if (confirming) return;
+      navigation.current.slideshow = true;
+      latest.current.onIndexChange((index + 1) % files.length);
+    };
+    videoEl.addEventListener("ended", next);
+    return () => videoEl.removeEventListener("ended", next);
+  }, [slideshow, loop, videoEl, files.length, index, confirming]);
+
+  // Auto-advance during slideshow (paused while zoomed, confirming delete, or viewing a video until it ends).
   useEffect(() => {
     if (!slideshow || confirming || scale > 1.01 || file?.kind === "video" || files.length <= 1) return;
     const timer = setTimeout(() => {
@@ -736,7 +766,7 @@ export function Lightbox({
       }
       setConfirming(false);
       deletedId.current = id;
-      onDeleted(id);
+      onDeleted(id, trashed);
     } catch (error) {
       console.error(error);
       setStatus("The file couldn't be deleted.");
@@ -750,7 +780,10 @@ export function Lightbox({
 
   const favorite = isFavorite(current);
   const post = postInfoOf(file.name, current.site);
-  const postDate = post?.date ?? null;
+  // The post's own metadata, where gallery-dl saved it, is better than what the file name gives.
+  const saved = metadata?.id === id ? metadata.post : null;
+  const postDate = saved?.postedAt != null ? new Date(saved.postedAt) : (post?.date ?? null);
+  const postLink = saved?.url ? { url: saved.url, label: postLinkLabel(saved.url) } : post?.url ? { url: post.url, label: post.label ?? "Open the post" } : null;
   const source = viewUrl(account, file);
   /** The saved smoothed copy while it is what plays; a stream that is still being made has nothing to download. */
   const smoothed = smooth.url?.startsWith("/api/smooth/file") ? smooth.url : null;
@@ -1108,6 +1141,12 @@ export function Lightbox({
                 term="Posted"
                 value={postDate ? postDate.toLocaleDateString(undefined, { dateStyle: "long" }) : "Unknown"}
               />
+              {saved?.caption ? (
+                <div>
+                  <dt className="text-small text-on-stage/70">Caption</dt>
+                  <dd className="m-0 break-words whitespace-pre-line">{saved.caption}</dd>
+                </div>
+              ) : null}
               <Detail term="Account" value={account} mono />
               <Detail term="Dimensions" value={size ? `${size[0]} × ${size[1]}` : "…"} />
               <Detail term="Size" value={formatBytes(file.size)} />
@@ -1116,14 +1155,14 @@ export function Lightbox({
               <div>
                 <dt className="text-small text-on-stage/70">Original post</dt>
                 <dd className="m-0">
-                  {post?.url ? (
+                  {postLink ? (
                     <a
-                      href={post.url}
+                      href={postLink.url}
                       target="_blank"
                       rel="noreferrer noopener"
                       className="inline-flex items-center gap-1 underline underline-offset-4"
                     >
-                      {post.label}
+                      {postLink.label}
                       <ExternalIcon className="size-3.5" />
                     </a>
                   ) : (
