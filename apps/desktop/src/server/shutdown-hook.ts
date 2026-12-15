@@ -33,6 +33,10 @@ export function listenForShutdown(): void {
       stopAiInstall();
       const { flushMediaIndex } = await import("@/server/media-index");
       await flushMediaIndex();
+      const { requestBudget } = await import("@/server/request-budget");
+      await requestBudget.flush();
+      const { closeCaptions } = await import("@/server/caption-index");
+      closeCaptions();
     } catch (error) {
       console.error("grabberX: shutdown could not stop every run.", error);
     }

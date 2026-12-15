@@ -240,22 +240,19 @@ describe("remote downloads via mobile hooks", () => {
     expect(runner.calls).toHaveLength(0);
   });
 
-  it("enqueues whole-account image & video passes sequentially and exposes live status", async () => {
+  it("enqueues a whole account as one pass and exposes live status", async () => {
     const cookie = await pairPhone(true);
     const res = await download(cookie, { ...account, account: "@alice_art" });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data).toMatchObject({ ok: true, runId: expect.stringMatching(/_alice_art$/) });
     expect(await queueModule.runQueue.waitFor(data.runId)).toMatchObject({ status: "done", remote: true });
-    expect(stepCalls()).toHaveLength(2);
-    expect(stepCalls()[0]).toContain("twitter.videos=false");
-    expect(stepCalls()[1]).toContain("twitter.videos=true");
-    expect(stepCalls().map((argv) => argv.at(-1))).toEqual(["https://x.com/alice_art/media", "https://x.com/alice_art/media"]);
+    expect(stepCalls().map((argv) => argv.at(-1))).toEqual(["https://x.com/alice_art/media"]);
 
     const status = await getJson<{ canDownload: boolean; runs: { id: string }[] }>("/m/api/downloads", cookie);
     expect(status.canDownload).toBe(true);
     const listed = status.runs.find((entry) => entry.id === data.runId);
-    const counts = { saved: 4, skipped: 2, failed: 0 };
+    const counts = { saved: 2, skipped: 1, failed: 0 };
     expect(listed).toMatchObject({ id: data.runId, account: "alice_art", status: "done", remote: true, counts });
     // Must not expose desktop paths or argv in mobile status.
     expect(JSON.stringify(listed)).not.toContain("galleryDlPath");
@@ -270,12 +267,11 @@ describe("remote downloads via mobile hooks", () => {
     });
     expect(res.status).toBe(200);
     expect(await finished(res)).toMatchObject({ status: "done", spec: { postId: "1834220145123456789" } });
-    expect(runner.calls).toHaveLength(2);
-    for (const [step, folder] of ["Image", "Video"].entries()) {
-      expect(runner.calls[step]).toContain(`directory=["alice_art","${folder}"]`);
-      expect(runner.calls[step]).toContain(`${box.media}/alice_art/archive.sqlite3`);
-      expect(runner.calls[step]!.at(-1)).toBe("https://x.com/alice_art/status/1834220145123456789");
-    }
+    expect(runner.calls).toHaveLength(1);
+    const directory = runner.calls[0]!.find((token) => token.startsWith("directory="));
+    for (const folder of ["Image", "Video"]) expect(directory).toContain(`["alice_art","${folder}"]`);
+    expect(runner.calls[0]).toContain(`${box.media}/alice_art/archive.sqlite3`);
+    expect(runner.calls[0]!.at(-1)).toBe("https://x.com/alice_art/status/1834220145123456789");
   });
 
   const form = (overrides: object) => ({

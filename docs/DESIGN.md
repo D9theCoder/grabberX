@@ -229,9 +229,9 @@ counts them.
 
 | Control | Default | Maps to | Hint |
 |---|---|---|---|
-| Image size | **Original** | X: `-o twitter.size=["orig"]` (default already) | "Original is the full file that was uploaded." Hidden for sites without size variants |
-| Include retweets | off | `-o twitter.retweets=false` | X only |
-| Include replies | **on** (gallery-dl default, matches AGENTS.md) | `-o twitter.replies=false` only when turned off | X only |
+| Image size | **Original** | X: `-o extractor.twitter.size=["orig"]` (default already) | "Original is the full file that was uploaded." Hidden for sites without size variants |
+| Include retweets | off | `-o extractor.twitter.retweets=false` | X only |
+| Include replies | **on** (gallery-dl default, matches AGENTS.md) | `-o extractor.twitter.replies=false` only when turned off | X only |
 | Stop when caught up | **on** for accounts already on disk, off for new | `-T 20` | "Stops after 20 files in a row are already saved." |
 | Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason. History shows "Parallel downloads: N at once" |
 | Save metadata | off | `--write-metadata` | "Writes a .json file beside each file." |
@@ -344,6 +344,8 @@ grabberX's job (§5.4); sorting and filtering are done here.
   progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
   100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
   carry the same count as a blue badge on the corner. An account leaves the list once a download is queued for it.
+  While a site needs a rest the line reads "Checked 12 of 40. Goes on at 14:32, when X takes more requests." and the check
+  goes on by itself. A download held back says why in the task list: "Waiting for X until 14:32", "Waiting for disk space".
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
@@ -474,6 +476,14 @@ The phone's Settings → Phone has **Storage on this phone**: Offline copies (co
 offline sheet does) and Played videos (expo-video's cache, **Clear**; refused while a video is open, which the
 row's hint then says). The foot gives the phone's free space.
 
+### 6.3.4 Find posts (`/library?view=search&q=…`)
+
+Reached from **Find posts** under the Library's title, or from **Look for it in posts** when no account has the name
+typed. Words match the caption; `2025`, `2025-03`, `2025-03-14`, `march 2025` and `2025-01..2025-03` match when the post
+was made; quotes make a date a word. Results come as Favorites do, one section per account, the newest 500 posts at most.
+The line under the field counts them, and says when captions are still being read. With no captions saved at all, the
+empty page says to turn on **Save metadata**.
+
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",
@@ -585,7 +595,7 @@ Content is one narrow column of groups.
 | Tab | Groups |
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder and Group a post's files · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
-| Downloads | **New downloads** (Media, Runs at the same time, History retention) · **Automatic updates** · **gallery-dl** (path; version with `Check` and `Look for updates`) |
+| Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
 | Offline | Offline copies (below) |
@@ -608,6 +618,10 @@ status and detail ("Videos 2/2 · 1,284 saved" or "#1 in line"), and Stop (runni
 opens that run in History; the footer opens History. Esc or a click outside closes it. The bubble polls
 `/api/runs` every 2 s while something runs and every 5 s otherwise, not at all in a hidden tab, and refreshes at
 once when this page starts a run.
+
+**Favorites and albums** (General): `Export…` saves favorites, albums and resume points as one file. `Import…` adds what
+such a file or a daily copy holds and removes nothing; the row's hint then says what was added. **Space for thumbnails** is
+in the first group.
 
 **About → Check for updates** (desktop only). Shows the updater's state under the row's name, always one line:
 "Checking for updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or

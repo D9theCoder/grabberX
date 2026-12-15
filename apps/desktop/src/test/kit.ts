@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { RequestListener, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, vi } from "vitest";
 import type { JobSpec, Run, Settings } from "@grabberx/shared/lib/spec";
@@ -48,6 +49,21 @@ export async function put(root: string, path: string, data: string | Buffer = "x
   return full;
 }
 
+/** An account folder whose archive holds these entries, as gallery-dl writes it. */
+export async function putArchive(root: string, folder: string, entries: readonly string[]): Promise<void> {
+  const full = await put(root, `${folder}/archive.sqlite3`, "");
+  const db = new DatabaseSync(full);
+  try {
+    db.exec("BEGIN");
+    db.exec("CREATE TABLE archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
+    const insert = db.prepare("INSERT INTO archive (entry) VALUES (?)");
+    for (const entry of entries) insert.run(entry);
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
 export function deferred<T = void>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((settle) => {
@@ -84,6 +100,10 @@ export function settingsOf(overrides: Partial<Settings> = {}): Settings {
     pausedAccounts: [],
     closeToTray: true,
     groupPosts: true,
+    skipQuietAccounts: true,
+    xList: "",
+    thumbCacheMB: 1024,
+    minFreeGB: 0,
     ...overrides,
   };
 }

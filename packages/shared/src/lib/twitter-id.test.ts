@@ -99,7 +99,7 @@ describe("tipForSpec", () => {
 
 describe("postFilterFlagsFor", () => {
   it.each([
-    ["x", "123", ["-o", "twitter.pinned=false", "--post-filter", "int(retweet_id or tweet_id) > 123 or abort()"]],
+    ["x", "123", ["-o", "extractor.twitter.pinned=false", "--post-filter", "int(retweet_id or tweet_id) > 123 or abort()"]],
     ["instagram", "456", ["--post-filter", "locals().get('pinned') or int(locals().get('post_id') or media_id) > 456 or abort()"]],
     ["fapello", "2466", ["--post-filter", "int(id) > 2466 or terminate()"]],
     ["pixiv", "999", ["--post-filter", "int(id) > 999 or abort()"]],

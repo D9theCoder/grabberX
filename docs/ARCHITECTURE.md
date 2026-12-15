@@ -164,11 +164,16 @@ type RunEvent =
   settings.json            gallery-dl path, media root, cookie browser/profile, defaults
   runs/<id>.json           Run record, written on status change (atomic: write tmp → rename)
   runs/<id>.log            raw stdout+stderr, appended as it streams
+  backups/                 gallery.json as it was on each of the last 14 days it changed
+  rate-limits.json         requests per site in this window, its budget and any cooldown (ADR-29)
+  update-checks.json       when each account was last up to date, the X List's members, a check under way
+  walks/<hash>.json        an account's folders and files (ADR-30)
+  captions.sqlite3         posts' captions, copied from the metadata files for the search (ADR-31)
 ```
 
 History reads `runs/*.json` (200 small files at most, pruned by the retention setting).
-No SQLite of our own: gallery-dl's archives are the only databases, and **the app never opens
-them for writing**.
+`captions.sqlite3` is the app's only database, and only a copy. gallery-dl's archives are **never opened for
+writing**.
 
 ---
 
@@ -177,14 +182,14 @@ them for writing**.
 | UI | Flag(s) | Notes |
 |---|---|---|
 | Site X + account | URL `https://x.com/<acct>/media` | |
-| Media: images | `-o twitter.videos=false -o twitter.gifs=false --filter "extension in ('jpg','jpeg','png','webp')"` | Same as the commands in AGENTS.md |
-| Media: videos | `-o twitter.videos=true -o twitter.gifs=true --filter "extension in ('mp4','webm','mov','m4v')"` | |
-| Media: all | Two steps: images, then videos, **sequential** in one run | Required: both steps share one archive (SQLite lock) |
+| Media: images | `-o extractor.twitter.videos=true --filter "extension in ('jpg','jpeg','png','webp','gif')"` | Same as the commands in AGENTS.md |
+| Media: videos | `-o extractor.twitter.videos=true --filter "extension in ('mp4','webm','mov','m4v')"` | |
+| Media: all | One step with both filters and `-P directory` (ADR-29) | Two **sequential** steps with `--range`, or with `-T` and no cutoff: both count files of one kind |
 | Date from / to | `--date-after`, `--date-before` | `--date-after` also ends extraction early on date-ordered feeds |
 | Layout | `-o 'directory=[...]'` JSON | Built with `JSON.stringify`, so quoting is always valid (the single-quote bug in AGENTS.md can't happen) |
 | Archive | `--download-archive <root>/<acct>/archive.sqlite3` | **Always** added; not a user option |
-| Image size | `-o twitter.size=["orig"]` (only when not `orig`) | Default is already `orig` |
-| Retweets / replies | `-o twitter.retweets=…`, `-o twitter.replies=…` | |
+| Image size | `-o extractor.twitter.size=["orig"]` (only when not `orig`) | Default is already `orig` |
+| Retweets / replies | `-o extractor.twitter.retweets=…`, `-o extractor.twitter.replies=…` | |
 | Sleeps | `--sleep-request`, `--sleep`, `--sleep-429` | Omitted when 0 / default |
 | Retries | `-R N` | |
 | Bandwidth | `--limit-rate` | |
@@ -360,7 +365,9 @@ The grid never waits on decoding or on a header scan it has done before:
   file reads and `sharp` share libuv's pool and the default four let a big folder starve page loads.
 - **Warmer** (`apps/desktop/src/server/thumb-warmer.ts`). After a real run (the queue's sweep emits `folderChanged`) and once
   15 s after start, it walks each account, completes the index and builds missing 480 px thumbnails newest first,
-  pausing while the grid is asking. It stops after 768 MB per session; the cache cap is 1 GB.
+  pausing while the grid is asking. It stops after 768 MB a day, and at 85% of the cache's limit (Settings →
+  **Space for thumbnails**, 1 GB unless changed) makes only what was added in the last 24 hours. A full cache drops the
+  thumbnails used longest ago first; one made ahead of time counts as old as its file (ADR-30).
   `GATHER_NO_WARM=1` turns it off (tests). The phone asks for the same 480 px size, so one warm folder serves both
   clients; a 240 px request would decode every tile again on the phone. The gate and the media index are kept on
   `globalThis`, because Next can load those modules in more than one chunk and the grid, routes and warmer must
@@ -865,7 +872,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** run the exact update command with `--no-download`, which prints held files with `# ` and new ones
   without. Because it also writes new files into the download archive, it gets a temporary copy that is deleted
   afterwards. One account at a time; a rate-limited site is not asked again in that pass; a failed check is
-  "not checked", never "up to date". Results live in memory only.
+  "not checked", never "up to date". Results live in memory, and on disk only while a check is under way. Since
+  ADR-29 a limited site is waited for, not skipped.
 - **Rejected:** `--simulate` (prints every file the same way) and reading post ids with `-j` (the archive key format
   differs per site, so the comparison would be a second implementation of gallery-dl's own).
 
@@ -1143,3 +1151,55 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   missing or suspended account stores `accountProblem`, and the library entry carries `health` (`account-health.ts`).
   A renamed account can't be told from a deleted one (the PC keeps no user ids), so both read "Not found, renamed?".
 - **Revisit if:** the PC gets a way to reach the phone (push), or the widget needs more than one account at a time.
+
+### ADR-28: Two phone apps, one for releases and one for pre-releases
+
+- **Context:** the only way to try a version on the phone was to install it over the one in daily use.
+- **Decision:** CI builds the same code twice. `grabberX.apk` is `com.grabberx.mobile`; `grabberX.beta.apk` is
+  `com.grabberx.mobile.beta`, with its own name and icon, so Android keeps both with their own data. `GRABBERX_VARIANT`
+  (`apps/mobile/app.config.js`) is the only difference. Both are on every release, with one version. In Obtainium the
+  normal app follows full releases, and the beta also pre-releases.
+- **A version for the beta only:** `[beta]` in the pushed commit's message keeps CI from promoting the release.
+  Without it every green build is promoted as before, and both apps get it.
+- **Consequences:** each app is paired with the PC on its own (the PC lists the second as "Android · grabberX Beta").
+  A release held back is held back for PCs too, because they follow the same "latest release". An Obtainium entry made
+  before this has to get an APK filter, since a release now has two APKs.
+- **Rejected:** Gradle product flavors. `expo prebuild` writes the Gradle project, so they would need a plugin of their own.
+
+### ADR-29: One budget of requests per site
+
+- **Context:** X limits requests per sign-in. Checking 40 accounts took about 160 requests: two processes each, and
+  each looked up the account and read a page. The first limit ended the check for X, always in the same alphabetical
+  order, and the time X asked to wait was thrown away.
+- **One pass:** photos and videos come from one walk of the profile. gallery-dl picks a folder once per post, so its
+  `directory` postprocessor picks again per file.
+- **The budget** (`apps/desktop/src/lib/request-budget.ts`): per site and 15 minutes, starting at 100. It falls to 70%
+  in a window where the site said no, and grows 5% after one that was used up without a no. gallery-dl does not report
+  its requests, so they are estimated (2 for a process, 1 for every 20 files); the budget learns in the same unit.
+- **Who waits:** a check waits and goes on by itself, also after a restart. A scheduled update waits in the queue. A
+  download the user starts never waits; it only counts. The post count lookup is skipped.
+- **Order:** accounts up to date longest ago go first. A scheduled pass leaves out an account until half its usual
+  time between posts has passed, at least 6 hours and at most 14 days (`apps/desktop/src/lib/update-pace.ts`).
+- **The X List** (opt-in, `apps/desktop/src/server/x-list.ts`): the List's timeline answers for everyone on it. It is
+  believed for an account only if it reaches back to when that account was last up to date, and for 7 days after the
+  account itself was asked, because a List can leave posts out.
+- **Not verified:** the numbers against a live X account. They are starting points that the budget moves.
+
+### ADR-30: One reading of the account folders, and pages that get only changes
+
+- **Context:** the gallery, the counts and the thumbnail warmer each walked the folders, and a new file made each ask
+  every file of the account for its size. An open account page then got the whole list again, about 4 MB for 20,000 files.
+- **Decision:** `apps/desktop/src/server/media-tree.ts` reads for all of them. A folder with the same modified time is
+  not listed again; in one that changed only new names are asked. A file replaced under its own name is seen within 10
+  minutes of the folder's next change, or at once after **Refresh**.
+- **Pages:** the server names each list it hands out. An open page sends that name to `/api/library/changes` and gets
+  the files added and removed since, or the whole list when the server no longer knows it.
+- **Thumbnails** are named after the file's name, size and time, not its path, so a renamed account and a moved library
+  keep them. Those made by 1.1.19 and before are renamed when they are first needed.
+
+### ADR-31: Posts are found by caption and date
+
+- **Decision:** captions come from the files **Save metadata** writes, copied into `captions.sqlite3` (FTS5 with
+  trigrams, which finds parts of words and works in Japanese). The index is brought up to date when a search runs. Dates
+  come from file names, so they work for every post.
+- **Consequences:** a post saved without metadata can't be found by its words. Deleting the database costs one re-read.

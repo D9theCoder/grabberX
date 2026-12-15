@@ -34,15 +34,21 @@ const NON_PROFILE_PATHS = new Set(
   "i home search hashtag notifications explore settings status intent share login signup p reel reels stories accounts".split(" "),
 );
 
-const mediaFilter = (media: Media) => [
-  "--filter",
-  `extension in (${media === "videos" ? "'mp4','webm','mov','m4v'" : "'jpg','jpeg','png','webp'"})`,
-];
+const IMAGE_EXTENSIONS = "'jpg','jpeg','png','webp','gif'";
+export const VIDEO_EXTENSIONS = "'mp4','webm','mov','m4v'";
+const EXTENSIONS: Record<Media, string> = {
+  images: IMAGE_EXTENSIONS,
+  videos: VIDEO_EXTENSIONS,
+  all: `${IMAGE_EXTENSIONS},${VIDEO_EXTENSIONS}`,
+};
 
-function twitterMediaOptions(media: Media): string[] {
-  const videos = media === "videos";
-  return ["-o", `twitter.videos=${videos}`, "-o", `twitter.gifs=${videos}`, ...mediaFilter(media)];
-}
+const mediaFilter = (media: Media) => ["--filter", `extension in (${EXTENSIONS[media]})`];
+
+/**
+ * Videos stay on for photos too, and the filter leaves them out: a file's number counts every file of its post, and
+ * the number is part of its name and its archive entry.
+ */
+const twitterMediaOptions = (media: Media) => ["-o", "extractor.twitter.videos=true", ...mediaFilter(media)];
 
 const firstProfile = ([first]: string[]) => (first && !NON_PROFILE_PATHS.has(first) ? first : null);
 

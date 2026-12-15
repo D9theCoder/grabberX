@@ -9,6 +9,8 @@ import { deferred, jobSpec, makeSandbox, put, runOf, settingsOf, until, fileSand
 vi.mock("@grabberx/shared/lib/sites", () => ({
   validateAccount: (_site: string, input: string) => ({ ok: true, account: input }),
   folderNameFor: (spec: { account: string; folder?: string }) => spec.folder ?? spec.account,
+  siteForUrl: () => undefined,
+  SITES: [{ id: "x", label: "X" }],
 }));
 
 vi.mock("@grabberx/shared/lib/command", () => {
@@ -18,8 +20,9 @@ vi.mock("@grabberx/shared/lib/command", () => {
       : undefined;
   return {
     WORKER_PARTS_DIR: ".gather-parts",
-    stepTargetDir: (spec: JobSpec, settings: Settings, label: string) =>
+    stepTargetDirs: (spec: JobSpec, settings: Settings, label: string) => [
       `${settings.mediaRoot}/${spec.account}/${label === "videos" ? "Video" : "Image"}`,
+    ],
     buildCommand: (spec: JobSpec) =>
       ["images", "videos"].map((label) => ({ label, argv: [label, spec.account], workers: workersFor(spec, label) })),
   };
@@ -498,6 +501,48 @@ describe("RunQueue", () => {
     ]);
     await until(async () => (await log(run)).includes("could not create the folder"));
   }, 15_000);
+
+  const unlimited = { spend: async () => {}, limited: async () => {}, heldUntil: async () => null };
+
+  it("holds a scheduled run while its site needs a rest, and starts one the user asked for", async () => {
+    const proc = controlled();
+    let freeAt: number | null = Date.now() + 1100;
+    const budget = { ...unlimited, heldUntil: async () => freeAt };
+    const queue = makeQueue(proc.start, { budget }, { concurrency: 2 });
+    const held = await queue.enqueue(spec("held"), { scheduled: true });
+    expect(queue.get(held.id)?.status).toBe("queued");
+    expect(queue.holdOf(held.id)).toMatch(/^Waiting for X until \d\d:\d\d$/);
+    const asked = await queue.enqueue(spec("asked"));
+    await statusIs(queue, asked, "running");
+    expect(queue.get(held.id)?.status).toBe("queued");
+    freeAt = null;
+    await statusIs(queue, held, "running");
+    expect(queue.holdOf(held.id)).toBeUndefined();
+    await queue.shutdown();
+  });
+
+  it("starts no download while the disk is low, but still runs a preview", async () => {
+    const started: string[][] = [];
+    let free = 1;
+    const queue = makeQueue(instant(undefined, [], started), { freeGB: async () => free }, { minFreeGB: 2, concurrency: 2 });
+    const run = await queue.enqueue(spec("big"));
+    expect(queue.holdOf(run.id)).toBe("Waiting for disk space");
+    expect(started).toEqual([]);
+    await statusIs(queue, await queue.enqueue(spec("look", { simulate: true })), "done");
+    expect(queue.get(run.id)?.status).toBe("queued");
+    free = 5;
+    await queue.resume();
+    await statusIs(queue, run, "done");
+  });
+
+  it("tells the shared budget what a download asked for and when the site said no", async () => {
+    const told: unknown[][] = [];
+    const budget = { ...unlimited, spend: async (...args: unknown[]) => void told.push(["spend", ...args]), limited: async (...args: unknown[]) => void told.push(["limited", ...args]) };
+    const files = Array.from({ length: 20 }, (_, i): RunEvent => ({ t: "file", kind: "skipped", path: `${i}.jpg` }));
+    const queue = makeQueue(instant(undefined, [...files, { t: "wait", reason: "rateLimit", seconds: 600, attempt: 0, of: 0 }]), { budget });
+    await statusIs(queue, await queue.enqueue(spec()), "done");
+    expect(told).toEqual(expect.arrayContaining([["spend", "x", 2], ["spend", "x", 1], ["limited", "x", 600]]));
+  });
 
   it("stops every started worker of a parallel step", async () => {
     const proc = controlled();

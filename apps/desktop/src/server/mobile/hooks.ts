@@ -351,7 +351,7 @@ const onLogout: Handler = async (req, res) => {
   sendJson(res, 200, { ok: true }, { "set-cookie": sessionCookie(req, "", 0) });
 };
 
-const summarize = (run: Run) => summarizeMobileRun(run, runQueue.queuePosition(run.id));
+const summarize = (run: Run) => summarizeMobileRun(run, runQueue.queuePosition(run.id), runQueue.holdOf(run.id));
 
 const onDownloadsStatus = read(async (_url, token) => {
   const canDownload = canDeviceDownload(token);

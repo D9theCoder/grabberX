@@ -37,6 +37,8 @@ describe("describeUserAgent", () => {
   it.each([
     [ANDROID, "Android · Chrome"],
     ["Mozilla/5.0 (Windows NT 10.0) Firefox/130.0", "Windows · Firefox"],
+    ["grabberX (Android)", "Android"],
+    ["grabberX Beta (Android)", "Android · grabberX Beta"],
     ["", "Device"],
   ])("names the platform and browser of %j", (agent, label) => {
     expect(describeUserAgent(agent)).toBe(label);

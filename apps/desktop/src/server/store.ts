@@ -12,6 +12,7 @@ import { devRoot } from "@/server/dev-root";
 import { envAppDir, envGalleryDl, envHome, envMediaRoot, isPackaged } from "@/server/env";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
+import { listIdOf } from "@/lib/x-list";
 import { assertSafeMediaRoot, isDeviceName, isValidFolderName } from "@/server/paths";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
@@ -54,6 +55,16 @@ const settingsShape = z.object({
   pausedAccounts: z.array(z.string().trim().min(1, "Choose an account.").max(64, "That folder name is too long.")).max(1000, "That is too many paused accounts."),
   closeToTray: z.boolean(),
   groupPosts: z.boolean(),
+  skipQuietAccounts: z.boolean(),
+  xList: z
+    .string()
+    .transform((value, context) => {
+      const id = listIdOf(value);
+      if (id === null) context.addIssue("Paste a List's address, like x.com/i/lists/1234567890.");
+      return id ?? z.NEVER;
+    }),
+  thumbCacheMB: z.number().int("Enter whole megabytes.").min(256, "Keep at least 256 MB.").max(20_480, "Keep at most 20,480 MB."),
+  minFreeGB: z.number().min(0, "Enter 0 to turn this off.").max(1000, "Keep at most 1,000 GB free."),
 });
 
 const settingsPatchSchema = settingsShape.partial().strict();
@@ -152,6 +163,10 @@ function defaults(): Settings {
     pausedAccounts: [],
     closeToTray: true,
     groupPosts: true,
+    skipQuietAccounts: true,
+    xList: "",
+    thumbCacheMB: 1024,
+    minFreeGB: 2,
   };
 }
 

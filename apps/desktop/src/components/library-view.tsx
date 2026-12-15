@@ -261,6 +261,9 @@ export function LibraryView({
             {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
           </p>
           <nav aria-label="Library tools" className="flex gap-3 text-ink-2">
+            <Link href="/library?view=search" className="hover:text-ink hover:underline">
+              Find posts
+            </Link>
             <Link href="/library?view=duplicates" className="hover:text-ink hover:underline">
               Duplicates
             </Link>
@@ -284,7 +287,12 @@ export function LibraryView({
       ) : null}
 
       {prefs === null ? null : needle && shown.length === 0 ? (
-        <p className="m-0 text-ink-2">No account has that name.</p>
+        <p className="m-0 text-ink-2">
+          No account has that name.{" "}
+          <Link href={`/library?view=search&q=${encodeURIComponent(query.trim())}`} className="text-accent hover:underline">
+            Look for it in posts
+          </Link>
+        </p>
       ) : view === "table" ? (
         <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} />
       ) : (

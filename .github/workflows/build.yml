@@ -177,10 +177,25 @@ jobs:
 
   # Adds the phone app to the release made by prepare, where Obtainium finds it (ADR-22). A separate job, so a failed
   # Android build never holds back the desktop installer. Runs in parallel with windows, on Linux with npm + Gradle caching.
+  # Twice: grabberX, and grabberX Beta, which installs beside it and is offered pre-releases (ADR-28).
   android:
     needs: prepare
     if: needs.prepare.outputs.release_tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: release
+            apk: grabberX.apk
+            package: com.grabberx.mobile
+          - variant: beta
+            # Sorts after grabberX.apk, so an Obtainium entry without an APK filter still starts at the normal app.
+            apk: grabberX.beta.apk
+            package: com.grabberx.mobile.beta
     runs-on: ubuntu-latest
+    env:
+      # Read by apps/mobile/app.config.js, in prebuild and again when Gradle bundles the app.
+      GRABBERX_VARIANT: ${{ matrix.variant }}
     permissions:
       contents: write
     steps:
@@ -222,18 +237,24 @@ jobs:
             -PreactNativeArchitectures=arm64-v8a \
             --parallel --build-cache --no-daemon --console=plain
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/grabberX.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/${{ matrix.apk }}"
 
       # Android refuses an update signed with another key, and the template that supplies this one comes from npm.
-      - name: Check the signing key
+      - name: Check the signing key and the app's id
         shell: bash
         run: |
           set -euo pipefail
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-          certs="$("$apksigner" verify --print-certs apps/mobile/dist/grabberX.apk)"
+          certs="$("$apksigner" verify --print-certs "apps/mobile/dist/${{ matrix.apk }}")"
           echo "$certs"
           if [[ "$certs" != *"fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c"* ]]; then
             echo "The APK is signed with a different key, so phones could not install it as an update." >&2
+            exit 1
+          fi
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          id="$("$aapt2" dump packagename "apps/mobile/dist/${{ matrix.apk }}")"
+          if [[ "$id" != "${{ matrix.package }}" ]]; then
+            echo "The APK is $id, not ${{ matrix.package }}, so it would install as another app." >&2
             exit 1
           fi
 
@@ -241,15 +262,17 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" apps/mobile/dist/grabberX.apk --clobber
+        run: gh release upload "${{ needs.prepare.outputs.release_tag }}" "apps/mobile/dist/${{ matrix.apk }}" --clobber
 
-  # Makes a main build's pre-release the latest release once both the installer and the APK are on it, so installed
+  # Makes a main build's pre-release the latest release once the installer and both APKs are on it, so installed
   # apps and phones update to every green build on main. A failed or skipped build or phone check leaves it a
   # pre-release. Not on pull requests, and not on a tag pushed by hand, which stays a pre-release until it is promoted.
+  # "[beta]" in the pushed commit's message also leaves it one: only grabberX Beta is offered it until it is promoted.
   promote:
     needs: [prepare, mobile-check, windows, android]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[beta]') &&
       needs.prepare.result == 'success' && needs.mobile-check.result == 'success' &&
       needs.windows.result == 'success' && needs.android.result == 'success'
     runs-on: ubuntu-latest

@@ -102,7 +102,8 @@ export function describeUserAgent(userAgent: string): string {
   const nameIn = (list: [RegExp, string][]) => list.find(([pattern]) => pattern.test(userAgent))?.[1];
   const platform = nameIn(PLATFORMS) ?? "Device";
   const browser = nameIn(BROWSERS);
-  return browser ? `${platform} · ${browser}` : platform;
+  if (browser) return `${platform} · ${browser}`;
+  return /^grabberX Beta\b/.test(userAgent) ? `${platform} · grabberX Beta` : platform;
 }
 
 export class DeviceLimitError extends Error {

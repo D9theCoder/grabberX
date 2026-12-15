@@ -6,9 +6,11 @@ import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, remov
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountMarks, ResumePoint } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import type { ImportedMarks } from "@/lib/marks-import";
 import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
 import { fileStamp, isSettled } from "@/server/fs-stamp";
+import { keepDailyCopy, newestCopy } from "@/server/gallery-backup";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, writeJson } from "@/server/store";
@@ -104,21 +106,26 @@ async function readState(): Promise<ReadResult> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "missing" };
     throw error;
   }
+  const state = parseState(raw);
+  return state ? { kind: "ok", state } : { kind: "corrupt" };
+}
+
+function parseState(raw: string): State | null {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    return { kind: "corrupt" };
+    return null;
   }
-  if (!isRecord(json) || !isTime(json.baseline) || !isRecord(json.accounts)) return { kind: "corrupt" };
+  if (!isRecord(json) || !isTime(json.baseline) || !isRecord(json.accounts)) return null;
   const accounts = new Map<string, Account>();
   for (const [key, value] of Object.entries(json.accounts)) {
     if (isRecord(value)) accounts.set(key, parseAccount(value));
   }
-  return { kind: "ok", state: { baseline: json.baseline, accounts, albums: parseAlbums(json.albums) } };
+  return { baseline: json.baseline, accounts, albums: parseAlbums(json.albums) };
 }
 
-async function writeState(state: State): Promise<void> {
+function plain(state: State) {
   const accounts = Object.fromEntries(
     [...state.accounts].map(([key, { seenAt, openedAt, site, favorites, resume }]) => [
       key,
@@ -126,9 +133,13 @@ async function writeState(state: State): Promise<void> {
       { seenAt, openedAt, site, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
+  return { baseline: state.baseline, accounts, albums: state.albums };
+}
+
+async function writeState(state: State): Promise<void> {
   const file = stateFile();
   shared().cached = null;
-  await writeJson(file, { baseline: state.baseline, accounts, albums: state.albums });
+  await writeJson(file, plain(state));
   reading = null;
   const info = await stat(file).catch(() => null);
   shared().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
@@ -162,9 +173,11 @@ function update(change: (state: State) => boolean, { notify = true } = {}): Prom
     const read = await readState();
     // Kept aside rather than overwritten: it may hold favorites worth recovering by hand.
     if (read.kind === "corrupt") await rename(stateFile(), `${stateFile()}.corrupt-${Date.now()}`);
-    const state = read.kind === "ok" ? read.state : emptyState();
+    // A damaged file goes on from the last daily copy, so at most a day's marks are lost.
+    const state = read.kind === "ok" ? read.state : ((read.kind === "corrupt" ? await newestCopy(parseState) : null) ?? emptyState());
     const changed = change(state);
     if (!changed && read.kind === "ok") return;
+    if (read.kind === "ok") await keepDailyCopy(stateFile());
     await writeState(state);
     if (changed && notify) notifySyncChange();
   });
@@ -181,8 +194,9 @@ function accountOf(state: State, account: string): Account {
 async function load({ save = true } = {}): Promise<State> {
   try {
     let read = await readShared();
-    if (read.kind === "missing" && save) {
-      // The baseline has to be on disk at once, or it would move on every render and nothing would ever be new.
+    if (read.kind !== "ok" && save) {
+      // The baseline has to be on disk at once, or it would move on every render and nothing would ever be new. A
+      // damaged file is replaced by its last good copy.
       await update(() => false);
       read = await readState();
     }
@@ -336,6 +350,52 @@ export function renameAccountState(from: string, to: string): Promise<void> {
     state.accounts.set(toKey, entry);
     return true;
   });
+}
+
+/** Everything here as one file, for `importMarks` on this PC or another. */
+export async function exportMarks(): Promise<string> {
+  return JSON.stringify({ app: "grabberX", kind: "marks", ...plain(await load()) }, null, 2);
+}
+
+/**
+ * Adds the favorites, albums and resume points of an export or a daily copy. What is here wins where both have
+ * something, and an album of the same name gets the posts it lacks. Null when the text is not such a file.
+ */
+export async function importMarks(text: string): Promise<ImportedMarks | null> {
+  const from = parseState(text);
+  if (!from) return null;
+  const added: ImportedMarks = { favorites: 0, albums: 0, posts: 0 };
+  await update((state) => {
+    let changed = false;
+    for (const [key, theirs] of from.accounts) {
+      const ours = accountOf(state, key);
+      for (const favorite of theirs.favorites) {
+        if (ours.favorites.has(favorite)) continue;
+        ours.favorites.add(favorite);
+        added.favorites += 1;
+      }
+      for (const [path, point] of theirs.resume) {
+        if (ours.resume.has(path)) continue;
+        ours.resume.set(path, point);
+        changed = true;
+      }
+      if (!ours.site && theirs.site) {
+        ours.site = theirs.site;
+        changed = true;
+      }
+    }
+    for (const theirs of from.albums) {
+      let ours = state.albums.find((album) => album.id === theirs.id) ?? state.albums.find((album) => sameAlbumName(album.name, theirs.name));
+      if (!ours) {
+        if (state.albums.length >= ALBUMS_MAX) continue;
+        state.albums.push((ours = { ...theirs, posts: [] }));
+        added.albums += 1;
+      }
+      added.posts += addAlbumPosts(ours, theirs.posts, folderKey);
+    }
+    return changed || added.favorites + added.albums + added.posts > 0;
+  });
+  return added;
 }
 
 // ---- Albums ---------------------------------------------------------------------------------------------

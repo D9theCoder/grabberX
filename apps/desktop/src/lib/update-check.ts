@@ -12,7 +12,15 @@ export type CheckResult = CheckOutcome & { folder: string };
 
 export type UpdateCheckState =
   | { status: "idle" }
-  | { status: "checking"; total: number; checked: number; current?: string; results: CheckResult[] }
+  | {
+      status: "checking";
+      total: number;
+      checked: number;
+      current?: string;
+      /** Holding off so a site does not limit requests, until this time ("14:32" on this PC's clock). */
+      waiting?: { site: string; until: string };
+      results: CheckResult[];
+    }
   | { status: "done"; total: number; checked: number; cancelled: boolean; results: CheckResult[] };
 
 export function resultsOf(state: UpdateCheckState): CheckResult[] {
@@ -30,6 +38,10 @@ export function newFilesLabel(result: { newFiles: number; more: boolean }): stri
 export function checkSummary(state: UpdateCheckState): string {
   if (state.status === "idle") return "";
   if (state.status === "checking") {
+    if (state.waiting) {
+      const { site, until } = state.waiting;
+      return `Checked ${state.checked} of ${state.total}. Goes on at ${until}, when ${site} takes more requests.`;
+    }
     const at = Math.min(state.checked + 1, state.total);
     return state.current ? `Checking ${state.current} (${at} of ${state.total})` : "Checking…";
   }

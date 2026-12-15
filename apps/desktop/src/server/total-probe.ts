@@ -2,6 +2,8 @@ import "server-only";
 import { probeArgv } from "@grabberx/shared/lib/command";
 import { parseProbeTotal, totalEligible } from "@grabberx/shared/lib/progress";
 import type { JobSpec, Settings } from "@grabberx/shared/lib/spec";
+import { siteKey } from "@/lib/request-site";
+import { FIRST_PAGE, requestBudget } from "@/server/request-budget";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle } from "@/server/runner";
 import { getCachedTotal, saveCachedTotal } from "@/server/store";
@@ -39,6 +41,9 @@ export const probeTotal: ProbeTotal = async (spec, settings, signal, options = {
     const cached = await getCachedTotal(key).catch(() => undefined);
     if (cached && Date.now() - Date.parse(cached.at) < TOTAL_MAX_AGE_MS) return cached.total;
   }
+  // Only a progress bar depends on it, so it never adds to a limit that is near.
+  if ((await requestBudget.heldUntil(siteKey(spec))) !== null) return undefined;
+  await requestBudget.spend(siteKey(spec), FIRST_PAGE);
   const total = await askGalleryDl(spec, settings, signal);
   if (total !== undefined) {
     await saveCachedTotal(key, total).catch((error: unknown) => {

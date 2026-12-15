@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { buildCommand, stepTargetDir, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { buildCommand, stepTargetDirs, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
@@ -9,12 +9,16 @@ import type { AccountProblem, ErrorKind, JobSpec, Run, RunEvent, RunStatus, Sett
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
 import { pickErrorKind } from "@/lib/error-kind";
+import { clockTime, siteKey, siteName } from "@/lib/request-site";
 import { classifyError } from "@/lib/parse-line";
 import { compareRunIds } from "@/lib/run-order";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
+import { freeGB as defaultFreeGB } from "@/server/disk-space";
 import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
 import { serial } from "@/server/pool";
+import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
+import type { RequestBudget } from "@/server/request-budget";
 import { startProcess, sweepPartFiles } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
@@ -41,6 +45,10 @@ const LOG_FLUSH_MS = 250;
 const LOG_FLUSH_BYTES = 64 * 1024;
 const FINISHED_KEPT = 50;
 const PROGRESS_TICK_MS = 1000;
+/** Every this many ticks a download checks that the disk still has room. */
+const SPACE_CHECK_TICKS = 15;
+/** How soon a queue held for disk space looks again. */
+const SPACE_RETRY_MS = 60_000;
 
 export function isTerminalStatus(status: RunStatus): boolean {
   return status === "done" || status === "failed" || status === "stopped" || status === "interrupted";
@@ -77,6 +85,8 @@ interface QueueDeps {
   readArchiveTip?: typeof defaultReadArchiveTip;
   saveCachedTotal?: typeof defaultSaveCachedTotal;
   pauseAccount?: (folder: string) => Promise<unknown>;
+  budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
+  freeGB?: (dir: string) => Promise<number | null>;
 }
 
 /** What a subscriber that joins late is told, plus the run's place in line and its record writes. */
@@ -107,6 +117,11 @@ interface ActiveRun {
   totalRefreshed?: boolean;
   /** Kinds seen so far, not the lines: a verbose run can log error lines without end. */
   errorKinds: Set<ErrorKind>;
+  /** The disk ran low, so the run was ended before it filled it. */
+  lowSpace?: boolean;
+  ticks: number;
+  /** Files seen since the last page of posts was counted. */
+  sincePage: number;
   /** A line said the account is deleted, suspended or taken down. */
   gone?: boolean;
   /** What a warning or error line said about the account itself. */
@@ -133,6 +148,9 @@ export class RunQueue {
   private pumping = false;
   private closing = false;
   private pumpAgain = false;
+  /** Why a queued run is not starting although there is room for it, in a few words for the task list. */
+  private readonly holds = new Map<string, string>();
+  private wakeTimer?: NodeJS.Timeout;
 
   constructor(deps: QueueDeps = {}) {
     this.deps = {
@@ -142,6 +160,8 @@ export class RunQueue {
       readArchiveTip: deps.readArchiveTip ?? defaultReadArchiveTip,
       saveCachedTotal: deps.saveCachedTotal ?? defaultSaveCachedTotal,
       pauseAccount: deps.pauseAccount ?? ((folder) => setAccountPaused(folder, true)),
+      budget: deps.budget ?? requestBudget,
+      freeGB: deps.freeGB ?? defaultFreeGB,
     };
     this.ready = this.markInterrupted().catch((error: unknown) => {
       console.error("grabberX: could not clean up interrupted runs.", error);
@@ -230,6 +250,7 @@ export class RunQueue {
   async shutdown(): Promise<void> {
     await this.ready;
     this.closing = true;
+    clearTimeout(this.wakeTimer);
     await this.stopEach([...this.active.keys()]);
   }
 
@@ -358,12 +379,59 @@ export class RunQueue {
           // one can end, meanwhile. Both are read fresh for every candidate.
           if (run.status !== "queued") continue;
           const running = [...this.active.values()].map((entry) => entry.run);
-          if (canStart(run, running, settings.concurrency)) await this.beginRun(run, settings);
+          if (!canStart(run, running, settings.concurrency)) continue;
+          if (await this.held(run, settings)) continue;
+          if (run.status === "queued") await this.beginRun(run, settings);
         }
       } while (this.pumpAgain);
     } finally {
       this.pumping = false;
     }
+  }
+
+  /**
+   * Whether a run that could start has to wait: for room on the disk, or, when the schedule started it, for a site
+   * that has had its share of requests. A download the user asked for is never held back for a site.
+   */
+  private async held(run: Run, settings: Settings): Promise<boolean> {
+    this.holds.delete(run.id);
+    const site = siteKey(run.spec);
+    const until = run.scheduled ? await this.deps.budget.heldUntil(site) : null;
+    if (until !== null) {
+      this.holds.set(run.id, `Waiting for ${siteName(site)} until ${clockTime(until)}`);
+      this.wakeIn(until - Date.now());
+      return true;
+    }
+    if (run.spec.simulate || !(await this.isLow(settings))) return false;
+    this.holds.set(run.id, "Waiting for disk space");
+    this.wakeIn(SPACE_RETRY_MS);
+    return true;
+  }
+
+  private async isLow(settings: Settings): Promise<boolean> {
+    if (settings.minFreeGB <= 0) return false;
+    const free = await this.deps.freeGB(settings.mediaRoot);
+    return free !== null && free < settings.minFreeGB;
+  }
+
+  /** Looks at the line again later. A second, sooner reason wins; a later one finds its own time at that look. */
+  private wakeIn(ms: number): void {
+    const at = Date.now() + Math.max(1000, ms);
+    if (this.wakeTimer && this.wakeAt <= at) return;
+    clearTimeout(this.wakeTimer);
+    this.wakeAt = at;
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = undefined;
+      void this.pump();
+    }, at - Date.now());
+    this.wakeTimer.unref?.();
+  }
+
+  private wakeAt = 0;
+
+  /** Why a queued run waits, when it is not just for its turn. */
+  holdOf(id: string): string | undefined {
+    return this.runs.get(id)?.status === "queued" ? this.holds.get(id) : undefined;
   }
 
   private async beginRun(run: Run, settings: Settings): Promise<void> {
@@ -390,6 +458,8 @@ export class RunQueue {
       logBuffer: [],
       logBytes: 0,
       logWrite: serial(),
+      ticks: 0,
+      sincePage: 0,
     };
     // `finished` is a real promise before the first await: a Stop that lands during the status write
     // below must wait for the work, not resolve against a placeholder. The gate holds the run until
@@ -404,6 +474,8 @@ export class RunQueue {
     active.progressTimer = setInterval(() => {
       this.pollParts(active);
       this.publishProgress(active);
+      active.ticks += 1;
+      if (active.ticks % SPACE_CHECK_TICKS === 0) void this.endIfLow(active);
     }, PROGRESS_TICK_MS);
     active.progressTimer.unref?.();
     this.startProbe(active);
@@ -412,6 +484,15 @@ export class RunQueue {
     } finally {
       openGate();
     }
+  }
+
+  /** Ends a download before it fills the disk: a full system disk breaks more than the download. */
+  private async endIfLow(active: ActiveRun): Promise<void> {
+    if (active.lowSpace || active.stopRequested || active.run.spec.simulate) return;
+    if (!(await this.isLow(active.settings)) || active.stopRequested) return;
+    active.lowSpace = true;
+    this.log(active, `grabberX: less than ${active.settings.minFreeGB} GB is free, so the download was stopped.`);
+    await active.handle?.stop();
   }
 
   private async execute(active: ActiveRun): Promise<void> {
@@ -427,12 +508,17 @@ export class RunQueue {
       const handle = await this.startStep(active, step);
       active.handle = handle;
       // Creating a parallel step's folder awaits; a Stop that landed meanwhile found no handle to stop.
-      if (active.stopRequested) await handle.stop();
+      if (active.stopRequested || active.lowSpace) await handle.stop();
       const result = await handle.done;
       active.handle = undefined;
       if (step.workers) await this.removeWorkerParts(run, settings);
       if (result.exitCode !== null) run.exitCode = result.exitCode;
       if (active.stopRequested) break;
+      if (active.lowSpace) {
+        await this.sweep(run, settings);
+        await this.finalize(active, "failed", "diskFull");
+        return;
+      }
       if (result.spawnError || result.exitCode !== 0) {
         await this.sweep(run, settings);
         let errorKind: ErrorKind;
@@ -458,13 +544,14 @@ export class RunQueue {
         onRaw: (_stream, line) => this.log(active, tag ? `${tag} ${line}` : line),
       });
     const workers = step.workers;
+    void this.deps.budget.spend(siteKey(active.run.spec), FIRST_PAGE * Math.max(1, workers?.length ?? 1));
     await this.watchPartsOf(active, step);
     if (!workers || workers.length < 2) return start(step.argv);
     // gallery-dl creates a missing folder in a way that fails if another worker created it a moment earlier.
     // A preview writes nothing, so it creates no folder either.
     if (!active.run.spec.simulate) {
       try {
-        await mkdir(stepTargetDir(active.run.spec, settings, step.label), { recursive: true });
+        for (const dir of stepTargetDirs(active.run.spec, settings, step.label)) await mkdir(dir, { recursive: true });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         this.log(active, `grabberX: could not create the folder for parallel downloads (${reason}); downloading one file at a time.`);
@@ -488,6 +575,11 @@ export class RunQueue {
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
     let counted = false;
+    if (event.t === "wait" && event.reason === "rateLimit") void this.deps.budget.limited(siteKey(run.spec), event.seconds);
+    if (event.t === "file" && ++active.sincePage >= POSTS_PER_PAGE) {
+      active.sincePage = 0;
+      void this.deps.budget.spend(siteKey(run.spec), 1);
+    }
     // Instagram only warns that an account is private, and the run goes on to find nothing.
     if (event.t === "log" && event.level !== "info") {
       const problem = accountProblemOf(event.line, run.spec);
@@ -561,7 +653,7 @@ export class RunQueue {
       }
     }
     if (spec.layout.kind === "byType" || spec.layout.kind === "flat") {
-      dirs.push(resolve(settings.mediaRoot, stepTargetDir(spec, settings, step.label)));
+      dirs.push(...stepTargetDirs(spec, settings, step.label).map((dir) => resolve(settings.mediaRoot, dir)));
     }
     await Promise.all(dirs.map((dir) => parts.watch(dir)));
   }

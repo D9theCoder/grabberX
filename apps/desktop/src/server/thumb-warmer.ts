@@ -1,16 +1,14 @@
 import "server-only";
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { mediaKindOf } from "@grabberx/shared/lib/media-types";
-import type { MediaFile, MediaKind } from "@grabberx/shared/lib/media-types";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 import { listAccounts } from "@/server/library";
-import { statAll } from "@/server/media";
 import { completeMeta, recordDuration } from "@/server/media-index";
+import { readTree } from "@/server/media-tree";
+import type { TreeFile, TreeFolder } from "@/server/media-tree";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { getSettings } from "@/server/store";
-import { getThumbnail, hasThumbnail, thumbnailsAvailable, thumbnailsBusy } from "@/server/thumbs";
+import { getThumbnail, hasThumbnail, roomToWarm, thumbnailsAvailable, thumbnailsBusy } from "@/server/thumbs";
 import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
 import { folderChanges } from "@/server/warm-signal";
 
@@ -29,8 +27,10 @@ const BUDGET_WINDOW_BYTES = 768 * 1024 * 1024;
 /** Reset the warm-up byte budget every 24 hours so long-lived tray sessions keep warming new downloads. */
 const BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+const JUST_ADDED_MS = 24 * 60 * 60 * 1000;
+
 const queue: string[] = [];
-const videoQueue: { dir: string; files: MediaFile[] }[] = [];
+const videoQueue: { dir: string; files: TreeFile[] }[] = [];
 const failedPosters = new Set<string>();
 let running = false;
 let started = false;
@@ -79,24 +79,24 @@ async function warmEach<T>(items: T[], concurrency: number, work: (item: T) => P
 }
 
 async function warmTree(dir: string) {
-  const candidates: { name: string; kind: MediaKind }[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    if (entry.name.startsWith(".")) continue;
-    if (entry.isDirectory()) await warmTree(join(dir, entry.name));
-    const kind = entry.isFile() ? mediaKindOf(entry.name) : null;
-    if (kind) candidates.push({ name: entry.name, kind });
-  }
-  const stats = await statAll(candidates.map(({ name }) => join(dir, name)));
-  const files: MediaFile[] = candidates.flatMap(({ name, kind }, index) => {
-    const info = stats[index];
-    return info ? [{ name, size: info.size, mtimeMs: info.mtimeMs, kind }] : [];
-  });
-  if (files.length === 0) return;
+  const { folders } = await readTree(dir);
+  for (const folder of folders) if (folder.files.length > 0) await warmFolder(folder);
+}
+
+/**
+ * Once the cache is nearly full only what was just downloaded is warmed: anything more would push out thumbnails
+ * that were looked at, and the next pass would make those again.
+ */
+async function worthWarming(file: TreeFile): Promise<boolean> {
+  return Date.now() - file.addedAt < JUST_ADDED_MS || (await roomToWarm());
+}
+
+async function warmFolder({ dir, files }: TreeFolder) {
   await completeMeta(dir, files);
   const newestFirst = files.toSorted((a, b) => compareNames(b.name, a.name));
   await warmEach(newestFirst.filter((file) => file.kind === "image"), IMAGE_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
-    if (await hasThumbnail(full, 480, file)) return;
+    if ((await hasThumbnail(full, 480, file)) || !(await worthWarming(file))) return;
     await stepAside();
     warmedBytes += (await getThumbnail(full, 480, file, "idle"))?.length ?? 0;
   });
@@ -111,7 +111,7 @@ async function warmTree(dir: string) {
   else videoQueue.push({ dir, files: videos });
 }
 
-async function warmVideos({ dir, files }: { dir: string; files: MediaFile[] }) {
+async function warmVideos({ dir, files }: { dir: string; files: TreeFile[] }) {
   if (!(await thumbnailsAvailable())) return;
   const ffmpeg = await findFfmpeg();
   if (ffmpeg === null) return;
@@ -120,7 +120,7 @@ async function warmVideos({ dir, files }: { dir: string; files: MediaFile[] }) {
     if (await hasThumbnail(full, 480, file)) return;
     const key = `${full}|${file.size}|${Math.floor(file.mtimeMs)}`;
     // A corrupt or unreadable video is tried once per session, not after every run.
-    if (failedPosters.has(key)) return;
+    if (failedPosters.has(key) || !(await worthWarming(file))) return;
     await stepAside();
     const poster = await captureVideoPoster(ffmpeg, full, file);
     if (poster === null) {

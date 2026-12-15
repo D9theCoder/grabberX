@@ -2,13 +2,21 @@ import "server-only";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { archiveTipFromEntries } from "@grabberx/shared/lib/twitter-id";
+import { archiveTipFromEntries, postTimesFromEntries } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { resolveAccountDir } from "@/server/paths";
 
 /** At most this many archives' tips are remembered; Check for updates reads a fresh scratch copy each time. */
 const TIP_CACHE_LIMIT = 512;
-const tipCache = new Map<string, { stamp: string; tip: ArchiveTip | undefined }>();
+const tipCache = new Map<string, { stamp: string; scan: ArchiveScan }>();
+
+interface ArchiveScan {
+  tip: ArchiveTip | undefined;
+  /** When the newest stored posts were made, newest first. Empty where ids carry no time. */
+  postTimes: number[];
+}
+
+const NOTHING: ArchiveScan = { tip: undefined, postTimes: [] };
 
 /**
  * What changes whenever gallery-dl writes to the archive: the file itself, and its write-ahead log if it has one.
@@ -37,26 +45,35 @@ export async function readArchiveTip(
   mediaRoot: string,
   folder: string,
 ): Promise<ArchiveTip | undefined> {
+  return (await scanOf(mediaRoot, folder)).tip;
+}
+
+/** When the account's newest stored posts were made, for how often it is worth asking for more. */
+export async function readPostTimes(mediaRoot: string, folder: string): Promise<number[]> {
+  return (await scanOf(mediaRoot, folder)).postTimes;
+}
+
+async function scanOf(mediaRoot: string, folder: string): Promise<ArchiveScan> {
   let file: string;
   try {
     file = join(resolveAccountDir(mediaRoot, folder), "archive.sqlite3");
   } catch {
-    return undefined;
+    return NOTHING;
   }
 
   const stamp = await archiveStamp(file);
-  if (stamp === null) return undefined;
+  if (stamp === null) return NOTHING;
   const cached = tipCache.get(file);
-  if (cached?.stamp === stamp) return cached.tip;
+  if (cached?.stamp === stamp) return cached.scan;
 
-  const tip = scanArchiveTip(file);
+  const scan = scanArchive(file);
   tipCache.delete(file);
-  tipCache.set(file, { stamp, tip });
+  tipCache.set(file, { stamp, scan });
   if (tipCache.size > TIP_CACHE_LIMIT) tipCache.delete(tipCache.keys().next().value!);
-  return tip;
+  return scan;
 }
 
-function scanArchiveTip(file: string): ArchiveTip | undefined {
+function scanArchive(file: string): ArchiveScan {
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(file, { readOnly: true });
@@ -69,15 +86,10 @@ function scanArchiveTip(file: string): ArchiveTip | undefined {
           OR (entry >= 'tiktok0' AND entry < 'tiktok:')
           OR (entry >= 'twitter0' AND entry < 'twitter:')`,
     );
-    const entries = function* (): Generator<string> {
-      for (const row of stmt.iterate()) {
-        const entry = (row as { entry?: unknown }).entry;
-        if (typeof entry === "string") yield entry;
-      }
-    };
-    return archiveTipFromEntries(entries());
+    const entries = stmt.all().flatMap(({ entry }) => (typeof entry === "string" ? [entry] : []));
+    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries) };
   } catch {
-    return undefined;
+    return NOTHING;
   } finally {
     try {
       db?.close();

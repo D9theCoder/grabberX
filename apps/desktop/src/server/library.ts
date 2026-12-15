@@ -11,8 +11,11 @@ import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settin
 import { retryTransient } from "@/server/fs-retry";
 import { isSettled } from "@/server/fs-stamp";
 import { renameAccountState } from "@/server/gallery-state";
-import { invalidateMediaPathCache, statAll } from "@/server/media";
-import { invalidateMediaIndex } from "@/server/media-index";
+import { invalidateMediaPathCache } from "@/server/media";
+import { renameCaptions } from "@/server/caption-index";
+import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/media-index";
+import { moveTree, readTree } from "@/server/media-tree";
+import type { Tree } from "@/server/media-tree";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
@@ -29,7 +32,7 @@ const MONTH_FOLDER = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const FOLDER_NAME_MESSAGE = "Folder names can use letters, numbers, dots, dashes and underscores, up to 64 characters.";
 
-const statsCache = new Map<string, { signature: string; stats: AccountStats; at: number }>();
+const statsCache = new Map<string, { tree: Tree; stats: AccountStats; at: number }>();
 
 const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
 const mtimeMsOrZero = async (path: string) => (await stat(path).catch(() => null))?.mtimeMs ?? 0;
@@ -64,43 +67,24 @@ export async function resolveFolderLayout(folder: string): Promise<Layout> {
  * and `.part` leftovers out, so a by-type account and a flat account with the same media report the same
  * numbers.
  */
-async function walkByExtension(dir: string, totals: AccountStats = { images: 0, videos: 0, bytes: 0 }): Promise<AccountStats> {
-  const media: { path: string; image: boolean }[] = [];
-  for (const entry of await entriesOf(dir)) {
-    if (entry.name.startsWith(".")) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) await walkByExtension(path, totals);
-    else if (entry.isFile()) {
-      const kind = mediaKindOf(entry.name);
-      if (kind) media.push({ path, image: kind === "image" });
+function countFiles(tree: Tree): AccountStats {
+  const totals: AccountStats = { images: 0, videos: 0, bytes: 0 };
+  for (const { files } of tree.folders) {
+    for (const { kind, size } of files) {
+      if (kind === "image") totals.images += 1;
+      else totals.videos += 1;
+      totals.bytes += size;
     }
   }
-  const infos = await statAll(media.map((item) => item.path));
-  media.forEach(({ image }, index) => {
-    const info = infos[index];
-    if (!info) return;
-    if (image) totals.images += 1;
-    else totals.videos += 1;
-    totals.bytes += info.size;
-  });
   return totals;
 }
 
-/** A new file only bumps the mtime of the folder that holds it, so year subfolders must be part of the key. */
-async function subfolderMtimes(dir: string): Promise<number[]> {
-  const entries = await entriesOf(dir);
-  return Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => mtimeMsOrZero(join(dir, entry.name))));
-}
-
 async function accountStats(folder: string, dir: string): Promise<AccountStats> {
-  const parts = await Promise.all([mtimeMsOrZero(dir), subfolderMtimes(dir), subfolderMtimes(join(dir, "Image")), subfolderMtimes(join(dir, "Video"))]);
-  const signature = parts.flat().join(":");
   const cached = statsCache.get(folder);
-  if (cached && cached.signature === signature) return cached.stats;
   if (cached && Date.now() - cached.at < ACTIVE_RECOUNT_MS && runQueue.findActive(folder)) return cached.stats;
-
-  const stats = await walkByExtension(dir);
-  remember(statsCache, folder, { signature, stats, at: Date.now() }, STATS_CACHE_MAX);
+  const tree = await readTree(dir);
+  const stats = cached?.tree === tree ? cached.stats : countFiles(tree);
+  remember(statsCache, folder, { tree, stats, at: Date.now() }, STATS_CACHE_MAX);
   return stats;
 }
 
@@ -249,10 +233,19 @@ export async function moveAccountFolder(from: string, to: string): Promise<void>
     statsCache.delete(source);
     statsCache.delete(target);
     forgetAccountList();
+    await flushMediaIndex().catch(() => {});
     invalidateMediaIndex(sourceDir);
     invalidateMediaIndex(targetDir);
   }
   await moveAccountRecords(source, target, settings.pausedAccounts);
+  // What was read from the files is still true under the new name, so a big account opens as fast as before.
+  await moveTree(sourceDir, targetDir)
+    .then(async () => {
+      const { folders } = await readTree(targetDir);
+      await moveMediaIndex(folders.map(({ dir, prefix }) => [join(sourceDir, prefix), dir]));
+    })
+    .then(() => renameCaptions(source, target))
+    .catch((error: unknown) => console.warn("grabberX: could not keep the folder listing of a renamed account.", error));
 }
 
 async function inspectFolder(dir: string): Promise<{ exists: boolean; lastRunAt?: string }> {

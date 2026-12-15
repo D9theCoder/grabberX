@@ -114,11 +114,12 @@ export function parsePairingLink(text: string): { ok: true; baseUrl: string; tok
   return { ok: true, baseUrl: `${keepHttps ? "https" : "http"}://${host}${port}`, token };
 }
 
-export async function pair(link: string, fetchImpl: Fetch = fetch): Promise<Session> {
+/** `appName` is what this app calls itself, so a PC with grabberX and grabberX Beta paired can tell them apart. */
+export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "grabberX"): Promise<Session> {
   const parsed = parsePairingLink(link);
   if (!parsed.ok) throw new ApiError("refused", parsed.error);
   // The PC names the paired phone from the user agent.
-  const headers = { "content-type": "application/json", "user-agent": "grabberX (Android)" };
+  const headers = { "content-type": "application/json", "user-agent": `${appName} (Android)` };
   const init = { method: "POST", headers, body: JSON.stringify({ token: parsed.token }) };
   return request(fetchImpl, `${parsed.baseUrl}/m/api/pair`, init, SHORT_TIMEOUT_MS, async (response) => {
     // A 401 here means the code was wrong or used, not that a session ended.

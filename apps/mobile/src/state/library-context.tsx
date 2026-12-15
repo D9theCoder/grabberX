@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -341,7 +342,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const pairWith = useCallback(
     async (link: string) => {
-      const next = await pair(link);
+      const next = await pair(link, undefined, Constants.expoConfig?.name);
       await forgetting.current;
       await saveSession(next);
       sessionRef.current = next;

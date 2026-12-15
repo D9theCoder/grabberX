@@ -1,0 +1,92 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AutoSync } from "@/components/auto-sync";
+import { BackToLibrary } from "@/components/back-link";
+import { AlbumEnter } from "@/components/gallery/album-transition";
+import { Gallery } from "@/components/gallery/gallery";
+import { applyChanges } from "@/lib/gallery-changes";
+import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
+import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
+import { siteDef } from "@grabberx/shared/lib/sites";
+import { HeaderActions } from "./header-actions";
+
+interface Shown {
+  facts: AccountFacts;
+  files: AccountFiles;
+}
+
+/** One account's page. It is rendered whole once; while it is open it asks only for what changed. */
+export function AccountView({
+  account,
+  initialFile,
+  maxZipFiles,
+  maxZipBytes,
+  ...rendered
+}: Shown & { account: string; initialFile?: string; maxZipFiles: number; maxZipBytes: number }) {
+  const [shown, setShown] = useState<Shown>(rendered);
+  const [token, setToken] = useState(rendered.files.token);
+  // The server rendered the page again (the Refresh button, a deleted file): that is newer than what was pieced together.
+  if (token !== rendered.files.token) {
+    setToken(rendered.files.token);
+    setShown(rendered);
+  }
+  const current = useRef(shown);
+  useEffect(() => {
+    current.current = shown;
+  }, [shown]);
+
+  const catchUp = useCallback(async (): Promise<boolean> => {
+    const from = current.current.files;
+    const params = new URLSearchParams({ account, have: from.token });
+    const response = await fetch(`/api/library/changes?${params.toString()}`, { cache: "no-store" });
+    if (!response.ok) return false;
+    const { files: changes, ...facts } = (await response.json()) as AccountChanges;
+    const files = applyChanges(from, changes);
+    if (!files) return false;
+    // A render by the server that came in meanwhile is at least as new.
+    setShown((now) => (now.files === from ? { facts, files } : now));
+    return true;
+  }, [account]);
+
+  const { facts, files } = shown;
+  const bytes = files.items.reduce((sum, item) => sum + item.size, 0);
+  const updated = facts.lastRunAt ? formatRelative(facts.lastRunAt, new Date(facts.now)) : "";
+
+  return (
+    <>
+      <AutoSync scope={`account:${account}`} version={facts.version} catchUp={catchUp} />
+      <AlbumEnter account={account}>
+        <div className="flex flex-col gap-3 px-5 pt-5 pb-4 sm:px-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <nav aria-label="Breadcrumb">
+              <BackToLibrary className="h-control glass:h-10" />
+            </nav>
+            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} />
+          </div>
+          <div>
+            <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
+            <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-ink-2 tabular-nums">
+              <span>
+                {formatCount(files.items.length)} {files.items.length === 1 ? "file" : "files"}, {formatBytes(bytes)}
+              </span>
+              {facts.site ? <span>{siteDef(facts.site).label}</span> : null}
+              {updated ? <span>Updated {updated}</span> : null}
+            </p>
+          </div>
+        </div>
+        <Gallery
+          account={account}
+          site={facts.site}
+          items={files.items}
+          meta={files.meta}
+          marks={facts.marks}
+          initialFile={initialFile}
+          maxZipFiles={maxZipFiles}
+          maxZipBytes={maxZipBytes}
+          grouped={facts.grouped}
+        />
+      </AlbumEnter>
+    </>
+  );
+}
