@@ -25,6 +25,10 @@ export interface GrabberXShell {
   openItem?(path: string): Promise<boolean>;
   /** Keeps the window background in step with the page theme. */
   setTheme?(theme: "light" | "dark"): Promise<void>;
+  /** Whether Windows starts grabberX at sign-in; null when it can't (a run from source). */
+  startsWithWindows?(): Promise<boolean | null>;
+  /** Returns what Windows says afterwards. */
+  setStartWithWindows?(on: boolean): Promise<boolean | null>;
   /** The refresh rate of the screen the window is on. */
   getScreenRate?(): Promise<number | null>;
   /** Told when the window reaches a screen with another rate. Returns the function that stops listening. */

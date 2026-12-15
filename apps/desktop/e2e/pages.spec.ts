@@ -719,3 +719,30 @@ test("the request limit settings take a List's address and refuse anything else"
   await field.blur();
   await expect.poll(async () => (await stored("settings.json"))?.xList).toBe("");
 });
+
+test.describe("in the desktop app", () => {
+  // What tells the server to render the desktop app's own rows.
+  test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0 Electron/38.0.0 Safari/537.36" });
+
+  test("the desktop app can start with Windows, as Windows says it does", async ({ page }) => {
+    await page.addInitScript(() => {
+      let on = false;
+      Object.assign(window, {
+        gatherShell: {
+          startsWithWindows: async () => on,
+          setStartWithWindows: async (next: boolean) => (on = next),
+          setTheme: async () => {},
+          getScreenRate: async () => 60,
+          onScreenRate: () => () => {},
+          getUpdateState: async () => ({ state: "unavailable" }),
+          onUpdateState: () => () => {},
+        },
+      });
+    });
+    await page.goto("/settings");
+    const toggle = page.getByRole("switch", { name: "Start grabberX with Windows" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+  });
+});

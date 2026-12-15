@@ -200,7 +200,24 @@ function autoInstallDecision({ version, sinceBootMs, windowVisible, activeRuns, 
   return "wait";
 }
 
+/** On the command line Windows starts grabberX with at sign-in, so it comes up in the tray and not as a window. */
+const AT_LOGIN = "--at-login";
+const startedAtLogin = (argv) => Array.isArray(argv) && argv.includes(AT_LOGIN);
+
+/** What to tell Windows. `enabled` also undoes a "Disabled" from Task Manager; the uninstaller knows the name. */
+const loginItem = (on) => ({ openAtLogin: on, enabled: on, name: "grabberX", args: [AT_LOGIN] });
+
+/**
+ * Windows' own answer, which counts what was switched off in Task Manager. Not `openAtLogin`: Electron looks for that
+ * under its default name only, never under the one given here.
+ */
+const startsWithWindows = (settings) => (settings?.launchItems ?? []).some((item) => item.name === "grabberX" && item.enabled);
+
 module.exports = {
+  AT_LOGIN,
+  loginItem,
+  startedAtLogin,
+  startsWithWindows,
   autoInstallDecision,
   closesToTray,
   nextUpdateState,
