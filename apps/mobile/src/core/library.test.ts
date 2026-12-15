@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { accountView, albumCards, filesByAccount, sortCards } from "./library";
+import { accountView, albumCards, filesByAccount, parseHomeColumns, parsePinchMode, sortCards } from "./library";
 import type { Listing } from "./listing";
 import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
 
@@ -125,5 +125,23 @@ describe("sortCards", () => {
     expect(order("updated")).toEqual(["c", "b", "a"]);
     // Never opened here: the last downloaded comes first.
     expect(order("opened", { a: 1 })).toEqual(["a", "c", "b"]);
+  });
+});
+
+describe("saved Library columns and pinch mode", () => {
+  it("keeps a saved column count that is one of the choices", () => {
+    expect(parseHomeColumns(2)).toBe(2);
+    expect(parseHomeColumns(4)).toBe(4);
+    expect(parseHomeColumns(6)).toBe(6);
+  });
+
+  it("falls back to 2 across for anything else", () => {
+    for (const value of [undefined, null, 0, 3, 5, 8, "4", Number.NaN, {}]) expect(parseHomeColumns(value)).toBe(2);
+  });
+
+  it("keeps Live when saved, and falls back to Fade otherwise", () => {
+    expect(parsePinchMode("live")).toBe("live");
+    expect(parsePinchMode("fade")).toBe("fade");
+    for (const value of [undefined, null, "", "Live", "dynamic", 1, true]) expect(parsePinchMode(value)).toBe("fade");
   });
 });

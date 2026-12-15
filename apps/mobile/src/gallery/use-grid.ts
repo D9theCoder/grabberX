@@ -538,7 +538,18 @@ export function useGrid({
     const before = previous.current;
     previous.current = layout;
     if (before?.columns !== layout.columns && !pinchOn.value) across.value = Math.max(0, COLUMN_CHOICES.indexOf(layout.columns as Columns));
-    if (!before?.view || !layout.view) return;
+    if (!before?.view || !layout.view) {
+      // A fade pinch whose grid went away (the listing refreshed, the account is gone) before its new list came in:
+      // nothing will paint to fade in, so the grid shows again at once and takes pinches again.
+      if (fadeWaiting.current) {
+        fadeWaiting.current = false;
+        pending.current = null;
+        redraw.current?.();
+        redraw.current = null;
+        fade.reset();
+      }
+      return;
+    }
     if (before.view === layout.view && before.columns === layout.columns) return;
 
     if (before.columns === layout.columns) {

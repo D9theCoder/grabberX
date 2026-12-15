@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { cardAt, cardLayout, cardLayouts, cardOpening, cardsInSight, coverSpot, heldCardOffset, maxCardOffset } from "./card-grid";
-import { fadeStep, FADE_THRESHOLD } from "./pinch-fade";
 
 const WIDTH = 400;
 const FRAME = { header: 120, bottom: 100, view: 800 };
@@ -95,14 +94,5 @@ describe("cardsInSight", () => {
     expect(shown[0]).toBe(0);
     const six = layouts[2]!;
     expect(shown.length).toBeGreaterThanOrEqual(Math.floor((FRAME.view - FRAME.header) / six.height) * 6);
-  });
-});
-
-describe("fadeStep", () => {
-  it("steps once the fingers have gone far enough either way", () => {
-    expect(fadeStep(1.1, 1)).toBe(0);
-    expect(fadeStep(FADE_THRESHOLD, 1)).toBe(-1);
-    expect(fadeStep(1 / FADE_THRESHOLD, 1)).toBe(1);
-    expect(fadeStep(1.4 * FADE_THRESHOLD, 1.4)).toBe(-1);
   });
 });

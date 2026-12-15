@@ -13,7 +13,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES, HOME_COLUMN_CHOICES } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode } from "../core/library";
 import type { LibrarySort, Columns, HomeColumns, PinchMode } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
@@ -109,8 +109,8 @@ export async function loadPrefs(): Promise<Prefs> {
       openedAt: value.openedAt ?? {},
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
-      homeColumns: HOME_COLUMN_CHOICES.find((choice) => choice === value.homeColumns) ?? DEFAULT_PREFS.homeColumns,
-      pinchMode: value.pinchMode === "live" ? "live" : DEFAULT_PREFS.pinchMode,
+      homeColumns: parseHomeColumns(value.homeColumns),
+      pinchMode: parsePinchMode(value.pinchMode),
       historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
       videoAutoplay: value.videoAutoplay === true,
       videoMuted: value.videoMuted === true,

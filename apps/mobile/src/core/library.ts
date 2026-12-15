@@ -47,6 +47,16 @@ export const PINCH_MODES: { value: PinchMode; label: string }[] = [
   { value: "live", label: "Live" },
 ];
 
+/** A saved Library column count, or 2 when it is missing or not one of the choices. */
+export function parseHomeColumns(value: unknown): HomeColumns {
+  return HOME_COLUMN_CHOICES.find((choice) => choice === value) ?? 2;
+}
+
+/** A saved pinch mode, or Fade when it is missing or unknown. */
+export function parsePinchMode(value: unknown): PinchMode {
+  return value === "live" ? "live" : "fade";
+}
+
 const NO_FILES: readonly OfflineIndexFile[] = [];
 
 // Keyed by the file array rather than the listing: a favorite changes the listing object but not its files, and
