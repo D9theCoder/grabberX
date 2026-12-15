@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
+import { FieldInput } from "@/components/ui/field-input";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { cn } from "@/lib/cn";
 import { titleCase } from "@/lib/title-case";
@@ -113,16 +114,20 @@ export function InputRow({ label, hint, error, wide, saved, after, type = "text"
       hint={error ?? hint}
       hintTone={error ? "danger" : "default"}
     >
-      <input
+      <FieldInput
         id={id}
         type={type}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={error ? true : undefined}
+        clearable={wide}
         {...rest}
+        // A short value gets a box its own size: field-sizing grows the input with what is typed (or its placeholder).
+        inputClassName={wide ? undefined : "flex-none! min-w-[3ch]! text-center [field-sizing:content]"}
+        glassClassName={wide ? "min-w-0 flex-1" : "w-auto"}
         className={cn(
           "h-control-sm rounded-sm border border-line-strong bg-surface px-2 text-ink placeholder:text-ink-3 disabled:opacity-40",
-          wide ? "min-w-0 flex-1" : "w-28 text-right",
+          wide ? "min-w-0 flex-1" : "min-w-12 text-center [field-sizing:content]",
           error && "border-danger",
         )}
       />

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { completeSetup } from "@/app/actions";
 import { ArrowDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { FieldInput } from "@/components/ui/field-input";
 import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
@@ -61,11 +62,13 @@ export function WelcomeForm({
           {inShell ? (
             <Button onClick={browse}>Change</Button>
           ) : (
-            <input
+            <FieldInput
               id="media-root"
               value={mediaRoot}
               spellCheck={false}
               onChange={(event) => setMediaRoot(event.target.value)}
+              clearable
+              glassClassName="w-64 max-w-full"
               className="h-control-sm w-64 max-w-full rounded-sm border border-line-strong bg-surface px-2 text-ink"
             />
           )}

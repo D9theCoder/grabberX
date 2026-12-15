@@ -260,6 +260,16 @@ body {
 
 /* In the base layer so `outline-none` works on a field whose box draws the ring. */
 @layer base {
+  /* Number fields are typed into; the browser's spin arrows only crowd a box sized to its value. */
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
   :focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 1px;

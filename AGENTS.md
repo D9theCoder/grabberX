@@ -63,6 +63,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
   A change to a shared control has to work in both looks.
+- Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
+  shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in
+  `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from, so
+  a newly used kit component must start from the same baseline as the rest: clear glass at `tint={0.6}` and `blur={0}`
+  (`GlassLayer`'s defaults), even where the kit's own default is heavier (`GlassInput` and `GlassSearch` frost 0.74 and
+  blur 3.5 px, which makes the settings look ignored). Don't hard-code a look the settings can't reach; any other
+  `optics` override needs a comment saying why. Check a new piece against a non-standard Glass setting before finishing.
 - Open desktop pages stay current through `AutoSync` and `/api/sync` (`apps/desktop/src/server/page-version.ts`). A page reloads only
   when its fingerprint changes, so add anything new a Library, account or History page shows to that fingerprint, and
   never something that changes while the user watches (resume points are left out). F5 and the sidebar button go

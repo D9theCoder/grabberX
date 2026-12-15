@@ -12,6 +12,8 @@ import { RecentAccounts } from "@/components/download/recent-accounts";
 import { RunView } from "@/components/download/run-view";
 import { useLibraryAccounts } from "@/components/download/use-library-accounts";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
+import { GlassDateReel } from "@/components/liquid-glass/glass-date-reel";
+import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { CommandBlock } from "@/components/ui/command-block";
 import { Group, Row } from "@/components/ui/group";
@@ -82,6 +84,7 @@ export function RunScreen({
   rows,
   now,
 }: RunScreenProps) {
+  const glass = useGlass();
   const [spec, setSpec] = useState<JobSpec>(() => createDefaultSpec(settings));
   const [accountInput, setAccountInput] = useState(initialAccount);
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
@@ -244,7 +247,7 @@ export function RunScreen({
 
   function onDatePreset(preset: DatePreset) {
     setDatePreset(preset);
-    if (preset !== "custom") patchSpec({ dateFrom: undefined, dateTo: undefined, ...datePresetRange(preset, new Date()) });
+    patchSpec({ dateFrom: undefined, dateTo: undefined, ...datePresetRange(preset, new Date()) });
   }
 
   // Runs beside the run request, never in front of it: the warning appears when it arrives, and
@@ -412,17 +415,29 @@ export function RunScreen({
                 <Select label="Posted" value={datePreset} onChange={onDatePreset} options={DATE_OPTIONS} />
               </Row>
               {datePreset === "custom" ? (
-                <Row label="Between">
-                  {(["dateFrom", "dateTo"] as const).map((key) => (
-                    <input
-                      key={key}
-                      type="date"
-                      aria-label={key === "dateFrom" ? "From" : "To"}
-                      value={spec[key] ?? ""}
-                      onChange={(event) => patchSpec({ [key]: event.target.value || undefined })}
-                      className="h-control-sm min-w-0 rounded-sm border border-line-strong bg-surface px-2 text-ink"
-                    />
-                  ))}
+                <Row label="Between" stacked={glass}>
+                  {(["dateFrom", "dateTo"] as const).map((key) =>
+                    glass ? (
+                      <div key={key} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                        <span className="text-small text-ink-2">{key === "dateFrom" ? "From" : "To"}</span>
+                        <GlassDateReel
+                          mode="date"
+                          aria-label={key === "dateFrom" ? "From" : "To"}
+                          value={spec[key] ?? null}
+                          onValueChange={(next) => patchSpec({ [key]: next || undefined })}
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        key={key}
+                        type="date"
+                        aria-label={key === "dateFrom" ? "From" : "To"}
+                        value={spec[key] ?? ""}
+                        onChange={(event) => patchSpec({ [key]: event.target.value || undefined })}
+                        className="h-control-sm min-w-0 rounded-sm border border-line-strong bg-surface px-2 text-ink"
+                      />
+                    ),
+                  )}
                 </Row>
               ) : null}
               <DisclosureRow label="Options" summary={advancedChanged > 0 ? `${advancedChanged} changed` : "Defaults"}>
