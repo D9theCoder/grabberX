@@ -203,8 +203,7 @@ export default function AccountScreen() {
       const end = grid.maxScroll(NOTICE_SPACE + (selecting ? barHeight : tabSpace));
       const offset = Math.max(0, Math.min(end, grid.scroll.current.offset + delta));
       if (offset === grid.scroll.current.offset) return;
-      grid.scroll.current.offset = offset;
-      grid.list.current?.scrollToOffset({ offset, animated: false });
+      grid.scrollTo(offset);
     },
   });
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
