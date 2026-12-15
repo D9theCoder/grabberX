@@ -11,6 +11,7 @@ import { listAccounts } from "@/server/library";
 import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { gatherHome, getSettings } from "@/server/store";
+import { waitingOf } from "@/server/update-check-store";
 
 /**
  * A short fingerprint of what a page shows. The page renders with it and the browser asks again every few seconds,
@@ -52,5 +53,5 @@ async function libraryParts(): Promise<unknown> {
 async function accountParts(folder: string): Promise<unknown> {
   const active = runQueue.findActive(folder);
   const [fingerprint, settings] = await Promise.all([accountFingerprint(folder), getSettings()]);
-  return [fingerprint, active ? [active.id, active.status] : null, settings.groupPosts];
+  return [fingerprint, active ? [active.id, active.status] : null, settings.groupPosts, waitingOf(folder) ?? null];
 }

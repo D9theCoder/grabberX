@@ -1,26 +1,92 @@
-/** How often an account is worth asking, from how often it posts. Pure. */
+/** Who is worth asking first, and how soon again: from how often an account posts and how often it is opened. Pure. */
 
 const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
 export const MIN_PACE_MS = 6 * HOUR_MS;
-export const MAX_PACE_MS = 14 * 24 * HOUR_MS;
+export const MAX_PACE_MS = 14 * DAY_MS;
+/** Between two checks of an account that posts once a day and is never opened, at scale 1. */
+const BASE_DAYS = 2;
+export const MIN_SCALE = 0.25;
+export const MAX_SCALE = 4;
+/** A day has 96 windows. Scheduled updates plan with this many, and leave the rest for the user. */
+export const WINDOWS_PER_DAY = 4;
 /** A pass at the same time each day finds an account a few minutes short of a day old; that still counts as a day. */
 const SLACK = 0.9;
 
-/**
- * Half the usual gap between posts, or longer once the account has been silent for a while. `postTimes` are its
- * newest posts, newest first. Undefined when there are too few to tell.
- */
-export function paceOf(postTimes: readonly number[], now: number): number | undefined {
-  if (postTimes.length < 3) return undefined;
-  const gaps = postTimes.slice(1).map((time, index) => postTimes[index]! - time).sort((a, b) => a - b);
-  const usual = gaps[Math.floor(gaps.length / 2)]!;
-  const silence = now - postTimes[0]!;
-  return Math.min(MAX_PACE_MS, Math.max(MIN_PACE_MS, usual / 2, silence / 10));
+/** Posts this close together are one sitting: ten photos in an evening are one reason to look, not ten. */
+const SITTING_MS = HOUR_MS;
+/** A sitting this long ago counts about a third of one today, so a silent account slows down by itself. */
+const MEMORY_DAYS = 30;
+/** An account that stopped posting still comes up now and then. */
+const LEAST_RATE = 1 / 90;
+
+/** Opening an account counts half after this long. */
+const OPEN_HALF_LIFE_DAYS = 14;
+/** About nine days of opening an account daily. */
+const FULL_INTEREST_OPENS = 7;
+const MOST_INTEREST = 9;
+
+/** How often an account was opened: a count that fades, as it was at `at`. */
+export interface Opens {
+  count: number;
+  at: number;
 }
 
-/** How overdue an account is: 1 or more is due, and the largest goes first. Never looked at, or no pace, is always due. */
-export function overdue(lastCheckedAt: number | undefined, pace: number | undefined, now: number): number {
-  if (lastCheckedAt === undefined) return Number.POSITIVE_INFINITY;
-  const since = Math.max(0, now - lastCheckedAt);
-  return pace === undefined ? 1 + since / MAX_PACE_MS : since / (pace * SLACK);
+const days = (ms: number) => Math.max(0, ms) / DAY_MS;
+
+/** Sittings per day. `postTimes` are the newest posts, newest first. Undefined when there are too few to tell. */
+export function postingRate(postTimes: readonly number[], now: number): number | undefined {
+  if (postTimes.length < 3) return undefined;
+  const sittings = postTimes.filter((time, index) => index === 0 || postTimes[index - 1]! - time > SITTING_MS);
+  // The oldest one only says how far back the others reach.
+  const counted = sittings.length > 1 ? sittings.slice(0, -1) : sittings;
+  const span = sittings.length > 1 ? days(now - sittings.at(-1)!) : Infinity;
+  const sum = counted.reduce((total, time) => total + Math.exp(-days(now - time) / MEMORY_DAYS), 0);
+  return Math.max(LEAST_RATE, sum / (MEMORY_DAYS * (1 - Math.exp(-span / MEMORY_DAYS))));
+}
+
+function openCount(opens: Opens | undefined, now: number): number {
+  return opens ? opens.count * 2 ** (-days(now - opens.at) / OPEN_HALF_LIFE_DAYS) : 0;
+}
+
+/** Counts an opening, once per day however often the page is opened. */
+export function opened(opens: Opens | undefined, now: number): Opens {
+  if (opens && new Date(opens.at).toDateString() === new Date(now).toDateString()) return opens;
+  return { count: openCount(opens, now) + 1, at: now };
+}
+
+/** 1 for an account that is never opened, 9 for one that is opened daily. */
+export function interestOf(opens: Opens | undefined, now: number): number {
+  return 1 + (MOST_INTEREST - 1) * Math.min(1, openCount(opens, now) / FULL_INTEREST_OPENS);
+}
+
+/**
+ * About how many posts are missing by now, times how long they have been missing, times how much they are wanted. For
+ * a fixed number of requests, asking the highest first keeps the sum of all accounts lowest. The time is squared, so
+ * every account gets to the front, and one that posts a hundred times as much is asked ten times as often.
+ */
+export function scoreOf(lastCheckedAt: number | undefined, wanted: number, now: number): number {
+  return lastCheckedAt === undefined ? Infinity : wanted * days(now - lastCheckedAt) ** 2;
+}
+
+/** How long an account is left alone after a check. `wanted` is its posting rate times its interest. */
+export function paceOf(wanted: number, scale: number): number {
+  return Math.min(MAX_PACE_MS, Math.max(MIN_PACE_MS, (BASE_DAYS * scale * DAY_MS) / Math.sqrt(wanted)));
+}
+
+export function isDue(lastCheckedAt: number | undefined, wanted: number, scale: number, now: number): boolean {
+  return lastCheckedAt === undefined || now - lastCheckedAt >= paceOf(wanted, scale) * SLACK;
+}
+
+/** Stretches every pace by as much as it takes for these accounts to need no more than `perDay` checks a day. */
+export function scaleFor(wanted: readonly number[], perDay: number): number {
+  const needs = (scale: number) => wanted.reduce((sum, each) => sum + DAY_MS / paceOf(each, scale), 0);
+  let [low, high] = [MIN_SCALE, MAX_SCALE];
+  if (needs(low) <= perDay) return low;
+  for (let step = 0; step < 20; step += 1) {
+    const middle = (low + high) / 2;
+    if (needs(middle) > perDay) low = middle;
+    else high = middle;
+  }
+  return high;
 }

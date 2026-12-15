@@ -385,6 +385,11 @@ export async function fetchPaused(session: Session, folder: string, fetchImpl: F
   return typeof body?.paused === "boolean" ? body.paused : null;
 }
 
+/** Tells the PC that the album was opened, so it looks for its new posts sooner. A PC too old to know this ignores it. */
+export async function reportOpened(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<void> {
+  await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}&opened=1`, fetchImpl);
+}
+
 /** A file's caption, date and post link from the metadata the PC saved beside it; null when there is none. */
 export async function fetchPostInfo(session: Session, account: string, path: string, fetchImpl: Fetch = fetch): Promise<PostMetadata | null> {
   const query = new URLSearchParams({ account, path });

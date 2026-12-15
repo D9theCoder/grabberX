@@ -99,7 +99,7 @@ export function archiveTipFromEntries(entries: Iterable<string>): ArchiveTip | u
 }
 
 /** The newest posts whose pace is worth knowing. */
-const PACE_POSTS = 30;
+const PACE_POSTS = 200;
 
 /**
  * When the account's newest stored posts were made (ms), newest first, from the sites whose ids carry the time. One

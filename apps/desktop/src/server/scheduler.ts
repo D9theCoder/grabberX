@@ -11,13 +11,16 @@ import {
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
-import { overdue, paceOf } from "@/lib/update-pace";
+import { siteKey } from "@/lib/request-site";
+import { isDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
 import { checkedOf } from "@/server/check-history";
 import type { CheckHistory } from "@/server/check-history";
+import { PER_CHECK } from "@/server/request-budget";
 import { globalSingleton } from "@/server/singleton";
+import { wantedOf } from "@/server/update-priority";
 
 /** After a missed moment: one pass, a little later, so it does not race the first page load. */
 export const CATCH_UP_DELAY_MS = 10_000;
@@ -46,6 +49,8 @@ export interface SchedulerDeps {
   checkHistory?(): Promise<CheckHistory>;
   /** What the X List shows, when one is set up. */
   sweep?(settings: Settings, since: number): Promise<ListSweep | null>;
+  /** Requests a site takes in one window, or null where they aren't counted. */
+  perWindow?(site: string): Promise<number | null>;
   remember?(folder: string, checkedAt: number): Promise<void>;
   /** Runs that are queued, running or stopping right now. */
   activeRuns(): Run[];
@@ -203,16 +208,24 @@ export class Scheduler {
         .filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)))
         .map(async (entry) => {
           const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);
-          const postTimes = (await deps.readPostTimes?.(settings.mediaRoot, entry.folder).catch(() => [])) ?? [];
-          return { entry, known, overdue: overdue(known.checkedAt, paceOf(postTimes, now), now) };
+          const worth = await wantedOf(settings.mediaRoot, entry.folder, history, now, deps.readPostTimes ?? (async () => []));
+          const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+          return { entry, known, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(known.checkedAt, worth.wanted, now) };
         }),
     );
-    // Longest overdue first: when a site stops the pass short, the next one starts with those it left out.
-    candidates.sort((a, b) => Number(b.overdue > a.overdue) - Number(a.overdue > b.overdue) || (a.entry.folder < b.entry.folder ? -1 : 1));
+    // Most worth asking first: when a site stops the pass short, what it left out only gains on the rest.
+    candidates.sort((a, b) => Number(b.score > a.score) - Number(a.score > b.score) || (a.entry.folder < b.entry.folder ? -1 : 1));
+    // What a day's updates ask for should fit in a few of the site's windows, which leaves the others for the user.
+    const scales = new Map<string, number>();
+    for (const site of new Set(candidates.map((candidate) => candidate.site))) {
+      const room = (await deps.perWindow?.(site).catch(() => null)) ?? null;
+      const wanted = candidates.filter((candidate) => candidate.site === site).map((candidate) => candidate.wanted);
+      scales.set(site, room === null ? MIN_SCALE : scaleFor(wanted, (room * WINDOWS_PER_DAY) / PER_CHECK));
+    }
     const sweep = settings.xList ? await deps.sweep?.(settings, now - LIST_BACK_MS).catch(() => null) : null;
 
     const ids: string[] = [];
-    for (const { entry, known, overdue: late } of candidates) {
+    for (const { entry, known, wanted, dated, site } of candidates) {
       // An account that is already queued or running is left alone: a second run would wait behind
       // the first, and the queue refuses two at once on one archive anyway.
       if (deps.findActive(entry.folder)) continue;
@@ -229,7 +242,7 @@ export class Scheduler {
         await deps.remember?.(entry.folder, now);
         continue;
       }
-      if (listed === null && settings.skipQuietAccounts && late < 1) continue;
+      if (listed === null && settings.skipQuietAccounts && dated && !isDue(known.checkedAt, wanted, scales.get(site)!, now)) continue;
       try {
         const run = await deps.enqueue(built.data.spec, { scheduled: true });
         ids.push(run.id);
@@ -305,6 +318,7 @@ async function defaultDeps(): Promise<SchedulerDeps> {
     readPostTimes: archive.readPostTimes,
     checkHistory: checks.readCheckHistory,
     sweep: (settings, since) => list.sweepList({ startProcess, budget: requestBudget, now: Date.now }, settings, since),
+    perWindow: (site) => requestBudget.perWindow(site),
     remember: (folder, checkedAt) =>
       checks.changeCheckHistory((history) => {
         history.accounts[folderKey(folder)] = { ...history.accounts[folderKey(folder)], checkedAt };

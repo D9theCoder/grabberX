@@ -6,6 +6,7 @@ import { BackToLibrary } from "@/components/back-link";
 import { AlbumEnter } from "@/components/gallery/album-transition";
 import { Gallery } from "@/components/gallery/gallery";
 import { applyChanges } from "@/lib/gallery-changes";
+import { newFilesLabel } from "@/lib/update-check";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import { siteDef } from "@grabberx/shared/lib/sites";
@@ -71,7 +72,7 @@ export function AccountView({
                 {formatCount(files.items.length)} {files.items.length === 1 ? "file" : "files"}, {formatBytes(bytes)}
               </span>
               {facts.site ? <span>{siteDef(facts.site).label}</span> : null}
-              {updated ? <span>Updated {updated}</span> : null}
+              {facts.waiting ? <span>{newFilesLabel(facts.waiting)}</span> : updated ? <span>Updated {updated}</span> : null}
             </p>
           </div>
         </div>

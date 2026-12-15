@@ -22,12 +22,17 @@ import type { RequestBudget } from "@/server/request-budget";
 import { runQueue } from "@/server/run-queue";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle, StartProcess } from "@/server/runner";
+import { isDue, MIN_SCALE, scoreOf } from "@/lib/update-pace";
+import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns, setAccountPaused } from "@/server/store";
-import { checkStore } from "@/server/update-check-store";
+import { checkStore, noteResult, waitingOf } from "@/server/update-check-store";
+import { wantedOf } from "@/server/update-priority";
 import { sweepList } from "@/server/x-list";
 
 const ACCOUNT_TIMEOUT_MS = 3 * 60_000;
+/** An opened account that couldn't be checked is not tried again on every visit. */
+const GLANCE_EVERY_MS = 60 * 60_000;
 /** A site that said no this often in one check is left for the next one. */
 const LIMITS_PER_SITE = 3;
 /** A longer wait than this is not worth keeping the check open for. */
@@ -43,6 +48,8 @@ export interface CheckerDeps {
   listRuns: () => Promise<Run[]>;
   getSettings: () => Promise<Settings>;
   isActive: (folder: string) => boolean;
+  /** Anything is downloading: it uses the same sign-in. */
+  isBusy?: () => boolean;
   pauseAccount: (folder: string) => Promise<unknown>;
   budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
   now?: () => number;
@@ -68,6 +75,7 @@ interface Waiting {
   entry: LibraryEntry;
   site: string;
   known: AccountCheck;
+  score: number;
 }
 
 const DEFAULT_DEPS: CheckerDeps = {
@@ -76,6 +84,7 @@ const DEFAULT_DEPS: CheckerDeps = {
   listRuns: () => listRuns(Number.MAX_SAFE_INTEGER),
   getSettings,
   isActive: (folder) => runQueue.findActive(folder) !== undefined,
+  isBusy: () => runQueue.list().length > 0,
   pauseAccount: (folder) => setAccountPaused(folder, true),
 };
 
@@ -101,18 +110,21 @@ const LIMITED = Symbol("limited");
 
 /**
  * Asks each account's update command what it would download, one account at a time, and downloads nothing. The
- * accounts asked longest ago go first, so a site that limits requests never leaves out the same ones each time, and
+ * accounts most worth asking go first (`lib/update-pace.ts`), so a site that limits requests leaves out the others, and
  * a site is left alone while its budget is used up.
  */
 export class UpdateChecker {
   private running: Promise<void> | null = null;
+  /** The check of one account that was just opened. */
+  private glance: Promise<void> | null = null;
+  private readonly glancedAt = new Map<string, number>();
   private cancelled = false;
   private abort = new AbortController();
   private handle: ProcessHandle | null = null;
   private readonly deps: Required<CheckerDeps>;
 
   constructor(deps: CheckerDeps = DEFAULT_DEPS) {
-    this.deps = { budget: requestBudget, now: Date.now, sleep: sleepFor, ...deps };
+    this.deps = { budget: requestBudget, now: Date.now, sleep: sleepFor, isBusy: () => false, ...deps };
   }
 
   snapshot(): UpdateCheckState {
@@ -127,6 +139,45 @@ export class UpdateChecker {
   async resume(): Promise<void> {
     const { pending } = await readCheckHistory();
     if (pending && pending.folders.length > 0 && this.deps.now() - pending.startedAt < RESUME_WITHIN_MS) this.begin(pending);
+  }
+
+  /**
+   * An opened account is asked by itself when its last check is old for it, and only while nothing else needs the site.
+   * The page shows what it finds; nothing is downloaded.
+   */
+  async checkOpened(folder: string): Promise<void> {
+    const key = folderKey(folder);
+    const now = this.deps.now();
+    if (this.running || this.glance || this.deps.isBusy() || waitingOf(folder)) return;
+    if (now - (this.glancedAt.get(key) ?? -Infinity) < GLANCE_EVERY_MS) return;
+    this.glancedAt.set(key, now);
+    this.cancelled = false;
+    this.glance = this.glanceAt(folder, now)
+      .catch((error: unknown) => console.warn(`grabberX: could not check ${folder}.`, error))
+      .finally(() => {
+        this.glance = null;
+      });
+    await this.glance;
+  }
+
+  private async glanceAt(folder: string, now: number): Promise<void> {
+    const key = folderKey(folder);
+    const [settings, accounts, runs, history] = await Promise.all([
+      this.deps.getSettings(),
+      this.deps.listAccounts(),
+      this.deps.listRuns(),
+      readCheckHistory(),
+    ]);
+    const entry = accounts.find((account) => !account.remote && folderKey(account.folder) === key);
+    if (!entry || settings.pausedAccounts.some((paused) => folderKey(paused) === key)) return;
+    const known = checkedOf(history, entry.folder, runs);
+    const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
+    const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+    if (!built.ok || !isDue(known.checkedAt, wanted, MIN_SCALE, now)) return;
+    const site = siteKey(built.data.spec);
+    if ((await this.deps.budget.heldUntil(site)) !== null) return;
+    const outcome = await this.checkAccount({ entry, site, known, score: 0 }, runs, settings, null, new Map());
+    if (outcome !== LIMITED && !this.cancelled && !this.deps.isActive(folder)) noteResult({ folder: entry.folder, ...outcome });
   }
 
   private begin(pending?: PendingCheck): UpdateCheckState {
@@ -173,10 +224,13 @@ export class UpdateChecker {
     const { state } = checkStore;
     if (state.status !== "checking") return;
     const { add, ...rest } = patch;
+    if (add) noteResult(add);
     checkStore.state = { ...state, ...rest, results: add ? [...state.results, add] : state.results };
   }
 
   private async run(pending?: PendingCheck): Promise<void> {
+    // One at a time on the site, as everywhere.
+    await this.glance;
     const [settings, accounts, runs, history] = await Promise.all([
       this.deps.getSettings(),
       this.deps.listAccounts(),
@@ -185,13 +239,15 @@ export class UpdateChecker {
     ]);
     const paused = new Set(settings.pausedAccounts.map(folderKey));
     const left = pending ? new Set(pending.folders.map(folderKey)) : null;
-    const queue = accounts
-      .filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))))
-      .map((entry): Waiting => {
-        const built = buildUpdateSpec(entry.folder, entry, runs, settings);
-        return { entry, site: built.ok ? siteKey(built.data.spec) : "", known: checkedOf(history, entry.folder, runs) };
-      })
-      .sort((a, b) => (a.known.checkedAt ?? 0) - (b.known.checkedAt ?? 0) || a.entry.folder.localeCompare(b.entry.folder));
+    const now = this.deps.now();
+    const asked = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))));
+    const queue = await mapLimit(asked, 8, async (entry): Promise<Waiting> => {
+      const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+      const known = checkedOf(history, entry.folder, runs);
+      const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
+      return { entry, site: built.ok ? siteKey(built.data.spec) : "", known, score: scoreOf(known.checkedAt, wanted, now) };
+    });
+    queue.sort((a, b) => Number(b.score > a.score) - Number(a.score > b.score) || a.entry.folder.localeCompare(b.entry.folder));
     const before = pending?.results.length ?? 0;
     const total = before + queue.length;
     const startedAt = pending?.startedAt ?? this.deps.now();

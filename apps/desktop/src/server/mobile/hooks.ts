@@ -1,4 +1,5 @@
 import "server-only";
+import { countOpen } from "@/server/update-priority";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -433,6 +434,7 @@ const onAccount = read(async (url) => {
     if (error instanceof MediaPathError) return refused(404, NO_SUCH_ACCOUNT);
     throw error;
   }
+  if (url.searchParams.has("opened")) await countOpen(account);
   return ok({ account, paused: pausedAccounts.some((name) => name.toLowerCase() === account.toLowerCase()) });
 });
 

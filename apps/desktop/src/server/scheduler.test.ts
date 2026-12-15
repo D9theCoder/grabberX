@@ -13,6 +13,8 @@ const idAt = (time: number) => (BigInt(time) - SNOWFLAKES.x.epoch) << SNOWFLAKES
 
 interface Account {
   checked?: AccountCheck;
+  /** Opened daily. */
+  loved?: boolean;
   /** Time between its posts. */
   gap: number;
 }
@@ -32,7 +34,11 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
     listRuns: async () => [],
     readArchiveTip: async () => ({ tweetId: idAt(NOW - 2 * DAY).toString() }),
     readPostTimes: async (_root, folder) => Array.from({ length: 10 }, (_, i) => NOW - HOUR - i * accounts[folder]!.gap),
-    checkHistory: async () => ({ accounts: Object.fromEntries(Object.entries(accounts).map(([folder, { checked = {} }]) => [folder, checked])) }),
+    checkHistory: async () => ({
+      accounts: Object.fromEntries(Object.entries(accounts).map(([folder, { checked = {} }]) => [folder, checked])),
+      opens: Object.fromEntries(Object.entries(accounts).flatMap(([folder, { loved }]) => (loved ? [[folder, { count: 20, at: NOW }]] : []))),
+    }),
+    perWindow: async () => 100,
     ...(sweep ? { sweep: async () => sweep } : {}),
     remember: async (folder) => void remembered.push(folder),
     activeRuns: () => [],
@@ -56,11 +62,17 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
 const at = (ago: number): AccountCheck => ({ checkedAt: NOW - ago, directAt: NOW - ago });
 
 describe("a scheduled pass", () => {
-  it("updates the accounts that are due, longest overdue first, and leaves quiet ones for later", async () => {
+  it("updates the accounts that are due, most worth asking first, and leaves quiet ones for later", async () => {
     const accounts = { daily: { checked: at(DAY), gap: DAY }, quiet: { checked: at(DAY), gap: 20 * DAY }, late: { checked: at(5 * DAY), gap: DAY }, fresh: { gap: DAY } };
     expect((await pass(accounts)).queued).toEqual(["fresh", "late", "daily"]);
     expect((await pass(accounts, { skipQuietAccounts: false })).queued).toEqual(["fresh", "late", "daily", "quiet"]);
     expect((await pass(accounts, { pausedAccounts: ["late"] })).queued).toEqual(["fresh", "daily"]);
+  });
+
+  it("looks sooner at an account that is opened often, and first", async () => {
+    const accounts = { plain: { checked: at(DAY), gap: 14 * DAY }, loved: { checked: at(DAY), gap: 14 * DAY, loved: true } };
+    expect((await pass(accounts)).queued).toEqual(["loved"]);
+    expect((await pass(accounts, { skipQuietAccounts: false })).queued).toEqual(["loved", "plain"]);
   });
 
   it("takes the X List's word for who has something new", async () => {

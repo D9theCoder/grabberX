@@ -19,6 +19,8 @@ import {
   setFavorites,
 } from "@/server/gallery-state";
 import { isFavoriteKeys, isGalleryAccount as isAccount, isItemPath } from "@/server/gallery-input";
+import { updateChecker } from "@/server/update-check";
+import { countOpen } from "@/server/update-priority";
 
 // Server actions are plain POSTs that anything on 127.0.0.1 can send, so no argument is trusted. The mobile
 // gateway blocks them all.
@@ -65,6 +67,9 @@ export async function recordOpenedAction(account: string): Promise<void> {
   await recordOpened(account).catch((error: unknown) => {
     console.warn("grabberX: could not record an opened account.", error);
   });
+  await countOpen(account);
+  // Not waited for: the page has its answer when its version changes.
+  void updateChecker.checkOpened(account);
 }
 
 export async function saveResumeAction(account: string, path: string, position: number, duration: number): Promise<void> {

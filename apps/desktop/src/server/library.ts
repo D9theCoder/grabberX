@@ -13,6 +13,7 @@ import { isSettled } from "@/server/fs-stamp";
 import { renameAccountState } from "@/server/gallery-state";
 import { invalidateMediaPathCache } from "@/server/media";
 import { renameCaptions } from "@/server/caption-index";
+import { renameInCheckHistory } from "@/server/update-priority";
 import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/media-index";
 import { moveTree, readTree } from "@/server/media-tree";
 import type { Tree } from "@/server/media-tree";
@@ -185,6 +186,7 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   }
   await renameFolderInRuns(source, target).catch(warn("update run history"));
   await renameAccountState(source, target).catch(warn("move favorites"));
+  await renameInCheckHistory(source, target);
   if (await isDriveEnabled()) {
     const wasSelected = await renameDriveAccountSetting(source, target).catch(warn("update Google Drive settings"));
     await renameDriveAccountCatalog(source, target, { trackRemoteRename: wasSelected }).catch(warn("update Google Drive catalog"));

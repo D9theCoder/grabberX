@@ -9,7 +9,8 @@ import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
 import { RequestBudget } from "@/server/request-budget";
 import { UpdateChecker } from "@/server/update-check";
-import { checkStore, dropCheckResult } from "@/server/update-check-store";
+import { countOpen, renameInCheckHistory } from "@/server/update-priority";
+import { checkStore, dropCheckResult, waitingOf } from "@/server/update-check-store";
 import { makeSandbox, put, putArchive, settingsOf } from "@/test/kit";
 import type { Sandbox } from "@/test/kit";
 
@@ -79,6 +80,7 @@ beforeEach(async () => {
   settings = settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" } });
   await put(box.media, "acct/archive.sqlite3", "the real archive");
   checkStore.state = { status: "idle" };
+  checkStore.waiting.clear();
 });
 
 afterEach(() => box.remove());
@@ -165,6 +167,64 @@ describe("UpdateChecker", () => {
     const { accounts, pending } = await readCheckHistory();
     expect(accounts.acct).toEqual({ checkedAt: NOW, directAt: NOW });
     expect(pending).toBeUndefined();
+  });
+
+  it("puts an account that is opened often before one that waited a little longer", async () => {
+    await withPosts("acct", "other");
+    for (let day = 9; day >= 0; day--) await countOpen("acct", NOW - day * 24 * 3600_000);
+    await changeCheckHistory((history) => {
+      history.accounts = { acct: { checkedAt: NOW - 8 * 3600_000 }, other: { checkedAt: NOW - 12 * 3600_000 } };
+    });
+    const { instance, calls } = checker(["acct", "other"]);
+    await resultsAfter(instance);
+    expect(askedOf(calls)).toEqual(["acct", "other"]);
+  });
+
+  it("asks about an opened account by itself when its check is old, and keeps what it found for the page", async () => {
+    await withPosts("acct");
+    const { instance, calls, time } = checker(["acct"], () => ({ events: [saved, saved] }));
+    await changeCheckHistory((history) => {
+      history.accounts = { acct: { checkedAt: NOW - 3600_000 } };
+    });
+    await instance.checkOpened("acct");
+    expect(calls).toHaveLength(0);
+
+    time.now += 20 * 24 * 3600_000;
+    await instance.checkOpened("acct");
+    expect(calls).toHaveLength(1);
+    expect(waitingOf("acct")).toEqual({ newFiles: 2, more: false });
+    // The Library's own check has nothing to report.
+    expect(instance.snapshot()).toEqual({ status: "idle" });
+    time.now += 24 * 3600_000;
+    await instance.checkOpened("acct");
+    expect(calls).toHaveLength(1);
+    dropCheckResult("acct");
+    expect(waitingOf("acct")).toBeUndefined();
+  });
+
+  it("leaves an opened account alone when it is paused or the site needs a rest", async () => {
+    await withPosts("acct");
+    settings = { ...settings, pausedAccounts: ["acct"] };
+    const paused = checker(["acct"]);
+    await paused.instance.checkOpened("acct");
+    expect(paused.calls).toHaveLength(0);
+    settings = { ...settings, pausedAccounts: [] };
+    const limited = checker(["acct"], () => ({ events: [limit] }));
+    await limited.instance.checkOpened("acct");
+    limited.time.now += 5 * 60_000;
+    await limited.instance.checkOpened("acct");
+    expect(limited.calls).toHaveLength(1);
+    expect(waitingOf("acct")).toBeUndefined();
+  });
+
+  it("keeps an account's times and openings when it is renamed", async () => {
+    await countOpen("acct", NOW);
+    await changeCheckHistory((history) => {
+      history.accounts = { acct: { checkedAt: NOW } };
+    });
+    await renameInCheckHistory("acct", "renamed");
+    expect(await readCheckHistory()).toMatchObject({ accounts: { renamed: { checkedAt: NOW } }, opens: { renamed: { count: 1, at: NOW } } });
+    expect(Object.keys((await readCheckHistory()).accounts)).toEqual(["renamed"]);
   });
 
   it("spreads a long check over the site's windows", async () => {
