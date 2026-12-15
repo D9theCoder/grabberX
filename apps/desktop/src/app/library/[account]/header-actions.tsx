@@ -1,8 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
+import { TrashIcon } from "@/components/gallery/gallery-icons";
 import { FolderIcon } from "@/components/icons";
+import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
@@ -17,11 +20,18 @@ export function HeaderActions({
   account,
   runStatus,
   hasLocalFolder = true,
+  removed = false,
+  size,
 }: {
   account: string;
   runStatus?: RunStatus;
   hasLocalFolder?: boolean;
+  /** The folder just went to the Recycle Bin: there is nothing here to act on. */
+  removed?: boolean;
+  size: { files: number; bytes: number };
 }) {
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<UpdateMessage | null>(null);
 
@@ -51,11 +61,16 @@ export function HeaderActions({
       <div className="flex gap-2">
         <GlassBar>
           {hasLocalFolder ? (
-            <Button icon={<FolderIcon />} onClick={openFolder}>
-              Open folder
-            </Button>
+            <>
+              <Button icon={<TrashIcon />} disabled={runStatus !== undefined} onClick={() => setDeleting(true)}>
+                Delete folder
+              </Button>
+              <Button icon={<FolderIcon />} onClick={openFolder}>
+                Open folder
+              </Button>
+            </>
           ) : null}
-          <Button variant="primary" loading={busy} disabled={runStatus !== undefined} onClick={() => void update()}>
+          <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
             <SwapLabel others={["Update", "Queued", "Running"]}>
               {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
             </SwapLabel>
@@ -71,6 +86,7 @@ export function HeaderActions({
       >
         {message?.text}
       </p>
+      <DeleteFolderDialog folder={deleting ? account : null} size={size} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
     </div>
   );
 }

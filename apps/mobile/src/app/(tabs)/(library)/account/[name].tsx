@@ -21,6 +21,7 @@ import { beginSweep, sweepTo, tileAt } from "../../../../core/selection";
 import type { Sweep } from "../../../../core/selection";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
+import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
@@ -350,6 +351,8 @@ export default function AccountScreen() {
     router.setParams({ name: done.folder });
   }
 
+  const deleteFolder = useDeleteFolder(pc, { leave: () => (router.canGoBack() ? router.back() : router.replace("/")) });
+
   // The PC's header and toolbar. It scrolls away with the title, as the month titles need the room.
   const albumHeader = (
     <View style={{ paddingTop: top }}>
@@ -504,6 +507,7 @@ export default function AccountScreen() {
         paused={paused.data ?? null}
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
+        onDelete={() => deleteFolder(name)}
       />
       <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
       {preview ? (

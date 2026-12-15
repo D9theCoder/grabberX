@@ -249,6 +249,15 @@ export default function SettingsScreen() {
               disabled={locked}
               onCommit={(raw) => saveNumber("downloads", raw, (historyRetention) => ({ settings: { historyRetention } }))}
             />
+            {read.settings.removeEmptyAccounts === undefined ? null : (
+              <SwitchRow
+                label="Remove empty accounts"
+                hint="Deleting an account's last file moves its folder to the PC's Recycle Bin too."
+                value={read.settings.removeEmptyAccounts}
+                disabled={locked}
+                onChange={(removeEmptyAccounts) => save("downloads", { settings: { removeEmptyAccounts } })}
+              />
+            )}
           </Group>
 
           <Group

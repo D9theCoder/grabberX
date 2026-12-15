@@ -30,13 +30,14 @@ import { Capsule } from "../ui/header";
 import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { AlbumIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
+import { AlbumIcon, BinIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { NewBadge } from "./album-card";
 import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
+import { useDeleteFolder } from "./use-delete-folder";
 import { Thumb } from "./thumb";
 
 type StatusFilter = "all" | "needsUpdate" | "upToDate" | "failed" | "paused";
@@ -225,6 +226,8 @@ export function AccountList({
     await changed();
     void reloadStates();
   }
+
+  const deleteFolder = useDeleteFolder(pc, { onDeleted: () => void reloadStates() });
 
   function toggle(folder: string) {
     setSelected((current) => {
@@ -480,6 +483,14 @@ export function AccountList({
               disabled={pc.busy !== null || pc.away || !access.canManageFiles}
               hint={whyNot(pc.away, access, "canManageFiles")}
               onPress={choose(() => setRenaming(acting.folder))}
+            />
+            <SheetRow
+              danger
+              label="Delete folder"
+              icon={BinIcon}
+              disabled={pc.busy !== null || pc.away || runs.has(acting.folder) || !access.canManageFiles}
+              hint={whyNot(pc.away, access, "canManageFiles")}
+              onPress={choose(() => deleteFolder(acting.folder))}
             />
             <SheetRow
               label="Download with options"

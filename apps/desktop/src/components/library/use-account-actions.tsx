@@ -7,6 +7,7 @@ import { pausedAccountList, setAccountPausedAction } from "@/app/actions";
 import { updateAccount, updateSelected } from "@/app/library/actions";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
+import { TrashIcon } from "@/components/gallery/gallery-icons";
 import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
@@ -19,12 +20,15 @@ export type AccountActions = ReturnType<typeof useAccountActions>;
 export function useAccountActions({
   busy,
   version,
+  driveOnly,
   onBusy: setBusy,
   onMessage: setMessage,
 }: {
   busy: string | null;
   /** Changes when the page's data is reloaded: a run may have paused an account meanwhile. */
   version: unknown;
+  /** The account is only on Google Drive, so there is no folder here to delete. */
+  driveOnly: (folder: string) => boolean;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
 }) {
@@ -32,6 +36,7 @@ export function useAccountActions({
   const menu = useContextMenu();
   const [paused, setPaused] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -106,6 +111,7 @@ export function useAccountActions({
   }
 
   function menuFor(folder: string): MenuEntry[] {
+    const onPc = !driveOnly(folder);
     return [
       { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
       { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
@@ -119,6 +125,9 @@ export function useAccountActions({
       "separator",
       { label: "Rename…", glassIcon: <PencilIcon />, disabled: busy !== null, onSelect: () => setRenaming(folder) },
       { label: "Download with options", glassIcon: <SlidersIcon />, onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) },
+      ...(onPc
+        ? (["separator", { label: "Delete folder…", glassIcon: <TrashIcon />, danger: true, disabled: busy !== null, onSelect: () => setDeleting(folder) }] satisfies MenuEntry[])
+        : []),
     ];
   }
 
@@ -135,6 +144,8 @@ export function useAccountActions({
     updateMany,
     renaming,
     rename: setRenaming,
+    deleting,
+    askDelete: setDeleting,
     openMenu,
   };
 }

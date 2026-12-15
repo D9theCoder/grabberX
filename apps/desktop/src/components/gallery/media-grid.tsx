@@ -146,6 +146,12 @@ function tilesIn(rows: readonly Row[], rect: Marquee): number[] {
   return hits;
 }
 
+/** Adds the folders that went to the Recycle Bin with their last file. */
+function withFolders(folders: readonly string[]): string {
+  if (folders.length === 0) return "";
+  return folders.length === 1 ? ` and the empty folder ${folders[0]}` : ` and ${formatCount(folders.length)} empty folders`;
+}
+
 export function MediaGrid({
   sections,
   dimensions,
@@ -739,6 +745,7 @@ export function MediaGrid({
       const deleted: string[] = [];
       const binned: Deletion["files"] = [];
       let problem: string | undefined;
+      const folders: string[] = [];
       for (const [account, paths] of pathsByAccount(filesOf(confirm))) {
         const outcome = await deleteSelection(account, paths);
         for (const path of outcome.deleted) {
@@ -746,6 +753,7 @@ export function MediaGrid({
           deleted.push(id);
           if (outcome.recycled) binned.push({ account, path, id });
         }
+        if (outcome.folderRemoved) folders.push(account);
         problem = outcome.error ?? problem;
       }
       if (deleted.length > 0) {
@@ -754,7 +762,7 @@ export function MediaGrid({
         setSelected((current) => new Set([...current].filter((id) => !gone.has(id))));
         router.refresh();
       }
-      const done = deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`;
+      const done = `${deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`}${withFolders(folders)}`;
       // What went to the Recycle Bin gets an Undo; the status line keeps only a problem then, so it isn't said twice.
       setDeletion(binned.length > 0 ? { text: done, files: binned } : null);
       setMessage(problem ?? (binned.length > 0 ? "" : done));
@@ -873,10 +881,10 @@ export function MediaGrid({
     }
   }
 
-  function onDeleted(id: string, recycled: boolean) {
+  function onDeleted(id: string, recycled: boolean, folderRemoved: boolean) {
     const position = files.findIndex((file) => file.id === id);
     const file = files[position];
-    setDeletion(recycled && file ? { text: `Deleted ${baseName(file.item.path)}`, files: [{ account: file.account, path: file.item.path, id }] } : null);
+    setDeletion(recycled && file ? { text: `Deleted ${baseName(file.item.path)}${withFolders(folderRemoved ? [file.account] : [])}`, files: [{ account: file.account, path: file.item.path, id }] } : null);
     setRemoved((current) => new Set(current).add(id));
     const remaining = files.filter((file) => file.id !== id);
     open(remaining[Math.min(position, remaining.length - 1)]?.id ?? null);

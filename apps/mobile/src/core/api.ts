@@ -185,7 +185,7 @@ export function deleteBatches(account: string, paths: readonly string[]): string
 
 /** Moves files to the PC's Recycle Bin. Reports what went even when a later request fails; `error` says why it stopped. */
 export async function deleteFiles(session: Session, account: string, paths: readonly string[], fetchImpl: Fetch = fetch) {
-  const result = { deleted: [] as string[], failed: 0, error: null as string | null };
+  const result = { deleted: [] as string[], failed: 0, error: null as string | null, folderRemoved: false };
   let sent = 0;
   for (const batch of deleteBatches(account, paths)) {
     try {
@@ -193,6 +193,7 @@ export async function deleteFiles(session: Session, account: string, paths: read
       const answer = await post<PhoneActionResult>(session, "/m/api/act", body, DELETE_TIMEOUT_MS, fetchImpl);
       if (!answer.ok) throw new ApiError("refused", answer.error);
       result.deleted.push(...(answer.deleted ?? []));
+      result.folderRemoved ||= answer.folderRemoved === true;
       result.failed += answer.failed?.length ?? 0;
       sent += batch.length;
     } catch (error) {
@@ -342,6 +343,8 @@ const settingsSchema = z.object({
         z.object({ kind: z.literal("everyHours"), hours: z.number() }),
       ]),
     }),
+    // Missing from a PC that predates deleting folders.
+    removeEmptyAccounts: z.boolean().optional(),
   }),
   offline: z.object({
     enabled: z.boolean(),
@@ -367,7 +370,7 @@ const settingsSchema = z.object({
     .optional(),
 });
 
-export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule">;
+export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "historyRetention" | "concurrency" | "schedule"> & Partial<Pick<Settings, "removeEmptyAccounts">>;
 
 export interface PcSettings {
   settings: PhoneSettings;

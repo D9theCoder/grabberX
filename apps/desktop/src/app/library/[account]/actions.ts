@@ -3,6 +3,7 @@
 import { stat } from "node:fs/promises";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
+import { removeIfEmpty } from "@/server/account-removal";
 import { hideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";
@@ -16,7 +17,7 @@ export type FileDetails =
   | { ok: true; absolutePath: string; size: number; mtimeMs: number; recycle: boolean }
   | { ok: false; error: string };
 
-export type DeleteResult = { ok: true } | { ok: false; error: string };
+export type DeleteResult = { ok: true; folderRemoved?: boolean } | { ok: false; error: string };
 
 function messageOf(error: unknown): string {
   return error instanceof MediaPathError ? error.message : "That file couldn't be read.";
@@ -44,6 +45,11 @@ export async function getFileDetails(account: string, path: string): Promise<Fil
  * checks that it is gone; from source it is deleted for good.
  */
 export async function deleteFile(account: string, path: string, trashed: boolean): Promise<DeleteResult> {
+  const result = await deleteOne(account, path, trashed);
+  return result.ok && (await removeIfEmpty(account)) ? { ok: true, folderRemoved: true } : result;
+}
+
+async function deleteOne(account: string, path: string, trashed: boolean): Promise<DeleteResult> {
   try {
     if (trashed) {
       const still = await stat((await statMediaFile(account, path)).full).catch(() => null);
@@ -89,7 +95,7 @@ export async function getFilePaths(account: string, folder: string, names: strin
   return { ok: true, paths, recycle: isPackaged() };
 }
 
-export type BulkDeleteResult = { ok: true; deleted: string[]; failed: string[] } | { ok: false; error: string };
+export type BulkDeleteResult = { ok: true; deleted: string[]; failed: string[]; folderRemoved?: boolean } | { ok: false; error: string };
 
 /**
  * Deletes a selection. As with one file, the archive is left alone so nothing downloads again. `trashed` lists
@@ -106,11 +112,12 @@ export async function deleteFiles(
   const deleted: string[] = [];
   const failed: string[] = [];
   for (const name of names) {
-    const result = await deleteFile(account, joinPath(folder, name), wasTrashed.has(name));
+    const result = await deleteOne(account, joinPath(folder, name), wasTrashed.has(name));
     if (result.ok) deleted.push(name);
     else failed.push(name);
   }
-  return { ok: true, deleted, failed };
+  const folderRemoved = deleted.length > 0 && (await removeIfEmpty(account));
+  return { ok: true, deleted, failed, folderRemoved };
 }
 
 /** The post's text, date and link from the metadata gallery-dl saved beside the file; null when it saved none. */

@@ -138,6 +138,8 @@ export interface DeleteOutcome {
   error?: string;
   /** The files went to the Recycle Bin, so they can be brought back. False when run from source, which deletes for good. */
   recycled?: boolean;
+  /** That was the account's last file, and its folder went to the Recycle Bin too. */
+  folderRemoved?: boolean;
 }
 
 /**
@@ -160,15 +162,18 @@ export async function deleteSelection(account: string, names: readonly string[])
   if (targets.length === 0) return { deleted: [], error: "No files could be moved to the Recycle Bin." };
   const wasTrashed = new Set(trashed);
   const deleted: string[] = [];
+  let folderRemoved = false;
   for (const batch of batches(targets)) {
     const result = await deleteFiles(account, "", batch, batch.filter((name) => wasTrashed.has(name)));
     if (!result.ok) return { deleted, error: result.error, recycled: located.recycle };
     deleted.push(...result.deleted);
+    folderRemoved ||= result.folderRemoved === true;
   }
   const missed = names.length - deleted.length;
   return {
     deleted,
     recycled: located.recycle,
+    folderRemoved,
     error: missed > 0 ? `${missed} ${missed === 1 ? "file" : "files"} couldn't be deleted. Close anything using them and try again.` : undefined,
   };
 }

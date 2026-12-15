@@ -1,5 +1,6 @@
 import "server-only";
 import { stat } from "node:fs/promises";
+import { removeIfEmpty, restoreRemovedAccount } from "@/server/account-removal";
 import { hideDriveFile, unhideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { forgetFile, rememberFile } from "@/server/gallery-state";
@@ -12,7 +13,7 @@ import { restoreFromRecycleBin, sendToRecycleBin } from "@/server/recycle";
  * undone on the PC. Paths are account-relative and checked like every media path; the archive is left alone, so a
  * later run still skips the files. A file that is already gone counts as deleted.
  */
-export async function recycleAccountFiles(account: string, paths: readonly string[]): Promise<{ deleted: string[]; failed: string[] }> {
+export async function recycleAccountFiles(account: string, paths: readonly string[]): Promise<{ deleted: string[]; failed: string[]; folderRemoved?: true }> {
   const deleted: string[] = [];
   const failed: string[] = [];
   const found: { path: string; full: string }[] = [];
@@ -44,7 +45,8 @@ export async function recycleAccountFiles(account: string, paths: readonly strin
     if (driveEnabled) await hideDriveFile(account, file.path).catch(() => {});
   }
   if (deleted.length > 0) invalidateAccountStats(account);
-  return { deleted, failed };
+  const folderRemoved = deleted.length > 0 && (await removeIfEmpty(account));
+  return { deleted, failed, ...(folderRemoved ? { folderRemoved } : {}) };
 }
 
 /**
@@ -56,6 +58,8 @@ export async function restoreAccountFiles(account: string, paths: readonly strin
   const restored: string[] = [];
   const failed: string[] = [];
   const found: { path: string; full: string }[] = [];
+  // The folder went with its last file: it comes back first, with its archive, or the files would land in a folder the library doesn't know.
+  if (!(await restoreRemovedAccount(account))) return { restored, failed: [...new Set(paths)] };
   for (const path of new Set(paths)) {
     try {
       found.push({ path, full: await mediaTargetPath(account, path) });

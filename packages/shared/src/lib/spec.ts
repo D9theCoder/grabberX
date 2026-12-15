@@ -38,6 +38,8 @@ export interface Settings {
   groupPosts: boolean;
   /** Automatic updates ask an account that rarely posts less often. */
   skipQuietAccounts: boolean;
+  /** Moves an account's folder to the Recycle Bin once its last photo or video is deleted in the app. */
+  removeEmptyAccounts: boolean;
   /** The number of an X List that holds the user's accounts, so a check can ask for all of them at once; empty is off. */
   xList: string;
   /** Room for thumbnails, in MB. */

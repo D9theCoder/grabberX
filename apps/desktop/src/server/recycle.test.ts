@@ -1,7 +1,7 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listRecycleBin, parseRecycleRecord, recycleRecord, restoreFromRecycleBin, sendToRecycleBin } from "@/server/recycle";
+import { listRecycleBin, parseRecycleRecord, recycleRecord, restoreFolderFromRecycleBin, restoreFromRecycleBin, sendFolderToRecycleBin, sendToRecycleBin } from "@/server/recycle";
 import { fileSandbox, put } from "@/test/kit";
 
 const box = fileSandbox();
@@ -57,4 +57,71 @@ describe("restoreFromRecycleBin", () => {
     expect(await readFile(b, "utf8")).toBe("new");
     expect((await readdir(bin)).filter((name) => name.startsWith("$R"))).toHaveLength(2);
   });
+});
+
+describe("a library reached through a link", () => {
+  it("finds what Windows recorded under its real place", async () => {
+    const real = await put(box.root, "real-library/acct/Image/1_1.jpg", "picture");
+    await symlink(join(box.root, "real-library"), join(box.root, "linked-library"), "junction");
+    const linked = join(box.root, "linked-library", "acct");
+    expect(await sendToRecycleBin([real])).toEqual([true]);
+    expect(await restoreFromRecycleBin([join(linked, "Image", "1_1.jpg")])).toEqual([true]);
+    expect(await sendFolderToRecycleBin(join(box.root, "real-library", "acct"))).toEqual({ ok: true });
+    expect(await restoreFolderFromRecycleBin(linked)).toBe(true);
+    expect(await readFile(real, "utf8")).toBe("picture");
+  });
+});
+
+// The real thing, on a folder of its own: the last word on whether a deleted folder can be had back.
+describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle Bin", () => {
+  async function withRealBin(test: (root: string) => Promise<void>) {
+    delete process.env.GATHER_TEST_RECYCLE_DIR;
+    const root = await mkdtemp(join(box.root, "real-"));
+    try {
+      await test(root);
+    } finally {
+      process.env.GATHER_TEST_RECYCLE_DIR = bin;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it.each(["grabberx_test", "grabberx.test", "grabberx テスト ' & (1)"])("goes there whole and comes back whole: %s", async (name) => {
+    await withRealBin(async (root) => {
+      const folder = join(root, name);
+      await put(folder, "archive.sqlite3", "ledger");
+      await put(folder, "Image/1_1.jpg", "picture");
+      await put(folder, `Video/${"v".repeat(180)}.mp4`, "video");
+      await put(root, "neighbour/Image/1_1.jpg", "untouched");
+      const before = (await readdir(folder, { recursive: true })).sort();
+
+      expect(await sendFolderToRecycleBin(folder)).toEqual({ ok: true });
+      expect(await readdir(root)).toEqual(["neighbour"]);
+      expect(await restoreFolderFromRecycleBin(folder)).toBe(true);
+      expect((await readdir(folder, { recursive: true })).sort()).toEqual(before);
+      expect(await readFile(join(folder, "Image", "1_1.jpg"), "utf8")).toBe("picture");
+      expect(await readFile(join(root, "neighbour", "Image", "1_1.jpg"), "utf8")).toBe("untouched");
+    });
+  }, 60_000);
+
+  it("loses nothing when a file in it is open", async () => {
+    await withRealBin(async (root) => {
+      const folder = join(root, "grabberx_open");
+      await put(folder, "Image/1_1.jpg", "picture");
+      const second = await put(folder, "Image/2_1.jpg", "picture");
+      const handle = await open(second, "r");
+      const sent = await sendFolderToRecycleBin(folder);
+      await handle.close();
+      // Whatever Windows makes of an open file, both are either still there or can be had back.
+      if (sent.ok) expect(await restoreFolderFromRecycleBin(folder)).toBe(true);
+      expect((await readdir(join(folder, "Image"))).sort()).toEqual(["1_1.jpg", "2_1.jpg"]);
+    });
+  }, 60_000);
+
+  it("refuses a file, a missing folder and a network path", async () => {
+    await withRealBin(async (root) => {
+      const file = await put(root, "a.jpg");
+      for (const path of [file, join(root, "missing"), "\\\\localhost\\nowhere\\folder"]) expect((await sendFolderToRecycleBin(path)).ok, path).toBe(false);
+      expect((await stat(file)).isFile()).toBe(true);
+    });
+  }, 60_000);
 });

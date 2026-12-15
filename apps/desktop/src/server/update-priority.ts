@@ -32,6 +32,14 @@ export function countOpen(folder: string, now: number = Date.now()): Promise<voi
 }
 
 /** A renamed account keeps when it was checked and how often it was opened. */
+/** Drops a deleted folder, so an account downloaded again under its name starts as a new one. */
+export function forgetInCheckHistory(folder: string): Promise<void> {
+  return changeCheckHistory((history) => {
+    delete history.accounts[folderKey(folder)];
+    delete history.opens?.[folderKey(folder)];
+  });
+}
+
 export function renameInCheckHistory(from: string, to: string): Promise<void> {
   const [source, target] = [folderKey(from), folderKey(to)];
   if (source === target) return Promise.resolve();

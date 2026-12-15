@@ -365,7 +365,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options.
+  that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
 - **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
   updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
   deleted, suspended or taken down, and gets no file at all, pauses it by itself (`apps/desktop/src/lib/account-gone.ts`).
@@ -376,6 +376,10 @@ grabberX's job (§5.4); sorting and filtering are done here.
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
   already-stored posts; after a failed or stopped update it still bounds the retry by the last completed run's
   checkpoint, and only walks the full account when no complete run exists yet.
+- `Delete folder…` (not for an account that is only on Google Drive) asks first, naming the folder, its files and their
+  size, then moves the whole folder to the Recycle Bin. A bar offers Undo for 8 seconds. It refuses while a run is
+  queued or running, when the folder is bigger than the Recycle Bin has room for, and on a drive without one; the
+  reason shows in the question and nothing is deleted. Files on Google Drive stay there.
 - `Rename…` opens a small dialog. It refuses while a run is queued or running for either name, and when the target
   exists; favorites and history follow the folder.
 - Accounts are top-level folders that contain `archive.sqlite3`, so app folders never appear.
@@ -387,7 +391,7 @@ One flat stream of every file in the account, whatever folders hold them (dot fo
 No folder browsing.
 `?file=<path inside the account>` opens the viewer on that file, so a reload keeps the place.
 
-- **Header.** `‹ Library`, the folder name as title, `Open folder` and `Update` (filled; the same run as the
+- **Header.** `‹ Library`, the folder name as title, `Delete folder`, `Open folder` and `Update` (filled; the same run as the
   Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
   "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
   takes the place of "Updated …" when there is something. Nothing is downloaded.
@@ -567,6 +571,13 @@ quick slides and caught scrolls that began with a pause. A drag that reaches the
 Every path is resolved inside the account folder. `..`, absolute paths, reserved folders, other accounts,
 symlinks that leave the folder and non-media extensions are refused.
 
+A whole folder is only ever moved to the Recycle Bin, never deleted for good (ADR-35). It has to sit directly in the
+library and hold grabberX's archive, so a folder of the user's own can't be deleted from here.
+
+**Remove empty accounts** (Settings → General, off by default) moves an account's folder to the Recycle Bin with its last
+photo or video. The message says so, and Undo brings back the files and the folder. A folder with anything else in it,
+a running download or files that are only on Google Drive stays.
+
 ### 6.7 Motion (desktop and phone)
 
 Apple Photos is the reference: motion follows the finger, carries its velocity, and settles with a small overshoot.
@@ -611,7 +622,7 @@ Content is one narrow column of groups.
 
 | Tab | Groups |
 |---|---|
-| General | Appearance (Theme: System, Light, Dark), Library folder and Group a post's files · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
+| General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
@@ -662,7 +673,7 @@ default) and **Remove**. With every switch off a phone can only browse and save 
 **Can start downloads** lets it queue downloads onto the PC. **Can change
 favorites** lets it add and remove favorites (§8.1). The other three follow ADR-16: **Can manage runs and
 history** (stop any run, clear the queue, delete runs, clear History), **Can delete and rename** (send files to the
-Recycle Bin, rename an account folder) and **Can change settings** (the phone's Settings page and pausing an
+Recycle Bin, rename or delete an account folder) and **Can change settings** (the phone's Settings page and pausing an
 account). **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
@@ -723,7 +734,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
-  `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Download with options).
+  `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Delete folder, Download with options).
   Above the rows: the sort, Status and Site filters, **Update all** and `Update stale (n)`, or `Update selected (n)`
   and **Clear**, then select all. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
   offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
@@ -731,7 +742,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
-  or **Resume automatic updates**, **Rename folder**). Under the title, one row: Show (All, Photos, Videos,
+  or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. It scrolls away with the title. There is no "New since
   your last visit" section, and the phone never marks anything as seen.

@@ -5,6 +5,7 @@ import { ApiError } from "../core/api";
 import type { Session } from "../core/api";
 import type { ActionDone } from "../core/api";
 import { useMessage } from "../ui/bars";
+import type { Message } from "../ui/bars";
 import { useLibrary } from "./library-context";
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "That didn't work on the PC. Try again.");
@@ -80,14 +81,15 @@ export function useAct() {
 
   /** Resolves to the answer, or null when it failed (already said) or something else was still going. */
   const perform = useCallback(
-    async <T = ActionDone>(name: string, job: (session: Session) => Promise<T>, done?: (answer: T) => string | null): Promise<T | null> => {
+    async <T = ActionDone>(name: string, job: (session: Session) => Promise<T>, done?: (answer: T) => string | Message | null): Promise<T | null> => {
       if (!session || running.current) return null;
       running.current = true;
       setBusy(name);
       try {
         const answer = await job(session);
         const text = done?.(answer);
-        if (text) say(text);
+        if (typeof text === "string") say(text);
+        else if (text) say(text.text, text.danger, text.action);
         return answer;
       } catch (error) {
         if (error instanceof ApiError && error.kind === "unauthorized") void refresh();

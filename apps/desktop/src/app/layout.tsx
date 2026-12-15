@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { cookies } from "next/headers";
 import { ContextMenuRoot } from "@/components/context-menu";
 import { DesktopChrome } from "@/components/desktop-chrome";
+import { FolderUndo } from "@/components/library/delete-folder";
 import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
 import { GLASS_COOKIE, parseGlassSettings } from "@grabberx/shared/lib/glass-settings";
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <DesktopChrome />
               <PageFrame>{children}</PageFrame>
             </div>
+            <FolderUndo />
           </ContextMenuRoot>
         </LookProvider>
       </body>

@@ -327,6 +327,43 @@ export function rememberFile(account: string, path: string): Promise<void> {
   });
 }
 
+/** What an account had here: its marks, and its posts in albums. */
+export interface TakenAccount {
+  entry?: Account;
+  albums: { id: string; keys: string[] }[];
+}
+
+/** Takes an account's marks and album posts out, after its folder went to the Recycle Bin. */
+export async function takeAccountState(account: string): Promise<TakenAccount> {
+  const key = folderKey(account);
+  const taken: TakenAccount = { albums: [] };
+  await update((state) => {
+    taken.albums = [];
+    taken.entry = state.accounts.get(key);
+    state.accounts.delete(key);
+    for (const album of state.albums) {
+      const posts = album.posts.filter((post) => folderKey(post.account) === key);
+      if (posts.length === 0) continue;
+      taken.albums.push({ id: album.id, keys: posts.map((post) => post.key) });
+      removeAlbumPosts(album, posts, folderKey);
+    }
+    return taken.entry !== undefined || taken.albums.length > 0;
+  });
+  return taken;
+}
+
+/** Puts back what `takeAccountState` took, after the folder came back. */
+export function returnAccountState(account: string, { entry, albums }: TakenAccount): Promise<void> {
+  return update((state) => {
+    if (entry) state.accounts.set(folderKey(account), entry);
+    for (const album of state.albums) {
+      const keys = albums.find((taken) => taken.id === album.id)?.keys ?? [];
+      if (keys.length > 0) addAlbumPosts(album, keys.map((key) => ({ account, key })), folderKey);
+    }
+    return entry !== undefined || albums.length > 0;
+  });
+}
+
 export function renameAccountState(from: string, to: string): Promise<void> {
   return update((state) => {
     const fromKey = folderKey(from);

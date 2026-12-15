@@ -171,6 +171,14 @@ export function invalidateAccountStats(folder: string): void {
   forgetAccountList();
 }
 
+/** Forgets everything read from an account folder that has gone, or has come back. */
+export async function forgetAccountDir(folder: string, dir: string): Promise<void> {
+  invalidateAccountStats(folder);
+  invalidateMediaPathCache();
+  await flushMediaIndex().catch(() => {});
+  invalidateMediaIndex(dir);
+}
+
 /** Keeps what belongs to a moved folder attached to it. Each part is best effort: the move itself has happened. */
 async function moveAccountRecords(source: string, target: string, pausedAccounts: string[]): Promise<void> {
   const warn = (what: string) => (error: unknown) => {

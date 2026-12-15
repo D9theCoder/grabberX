@@ -65,6 +65,7 @@ export const phoneSettingsPatchSchema = z
     historyRetention: z.unknown(),
     concurrency: z.unknown(),
     schedule: z.unknown(),
+    removeEmptyAccounts: z.unknown(),
   })
   .partial();
 
@@ -83,6 +84,9 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("account.update"), account: folder }),
   z.strictObject({ action: z.literal("accounts.update"), accounts: z.array(folder).min(1).max(1000).optional() }),
   z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
+  // The whole folder, to the PC's Recycle Bin, and Undo for it.
+  z.strictObject({ action: z.literal("account.delete"), account: folder }),
+  z.strictObject({ action: z.literal("account.restore"), account: folder }),
   z.strictObject({ action: z.literal("account.pause"), account: folder, paused: z.boolean() }),
   z.strictObject({
     action: z.literal("files.delete"),
@@ -127,6 +131,8 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "account.update": "canDownload",
   "accounts.update": "canDownload",
   "account.rename": "canManageFiles",
+  "account.delete": "canManageFiles",
+  "account.restore": "canManageFiles",
   "account.pause": "canChangeSettings",
   "files.delete": "canManageFiles",
   "files.restore": "canManageFiles",
@@ -154,10 +160,12 @@ export type PhoneActionResult =
       count?: number;
       /** `files.delete`: the paths that went to the Recycle Bin and the ones that did not. */
       deleted?: string[];
+      /** `files.delete`: that was the account's last file, and its folder went to the Recycle Bin too. */
+      folderRemoved?: boolean;
       /** `files.restore`: the paths that came back from the Recycle Bin. */
       restored?: string[];
       failed?: string[];
-      /** `account.rename`: the folder's new name. */
+      /** `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
       folder?: string;
     }
   | { ok: false; error: string };

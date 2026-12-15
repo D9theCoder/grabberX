@@ -266,7 +266,8 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
   (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state. `files.restore` is Undo after a delete:
   it renames the `$R` file back from the Recycle Bin (`restoreFromRecycleBin`) and puts back the favorite and resume
-  point the delete took. `GET /m/api/post?account=&path=` returns the post's caption, date and link from gallery-dl's
+  point the delete took. `account.delete` and `account.restore` do the same for a whole folder, and `files.delete` answers
+  `folderRemoved` when the last file took its folder with it (**Remove empty accounts**). `GET /m/api/post?account=&path=` returns the post's caption, date and link from gallery-dl's
   `<file>.json` (`packages/shared/src/lib/post-metadata.ts`).
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
   `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `apps/desktop/src/server/mobile/hooks.ts`;
@@ -370,6 +371,10 @@ PowerShell quoting: `-o` takes JSON, so use single quotes outside and **double**
 
 - **Archive is path-independent** (verified: moved files still report `#` skipped). Keys are source URLs.
   Never delete `<acct>/archive.sqlite3` — it is the only thing preventing full re-downloads.
+- **A whole account folder is only deleted through `apps/desktop/src/server/account-removal.ts`** (ADR-35), which moves it
+  to the Recycle Bin or leaves it. Never add a path that deletes a folder for good, and never call `rm` on one. Windows
+  deletes for good without saying so when the bin is off, full or missing, so `sendFolderToRecycleBin` looks those up
+  first. `recycle.test.ts` tries it on the real Recycle Bin on Windows, with folders of its own.
 - Images and videos share one archive per account; run two passes **sequentially**, never concurrently,
   to avoid SQLite lock contention. The exception is grabberX's **parallel downloads** (ADR-10): workers of
   one step share the archive safely (gallery-dl opens it with a 60 s lock timeout and commits one row per

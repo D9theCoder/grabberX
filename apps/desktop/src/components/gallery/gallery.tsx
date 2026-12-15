@@ -30,12 +30,14 @@ export interface GalleryProps {
   maxZipBytes?: number;
   /** A post with several files is one tile (Settings). */
   grouped?: boolean;
+  /** Its folder just went to the Recycle Bin with its last file. */
+  removed?: boolean;
 }
 
 const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 /** One account as a single stream of posts: filter, sort, thumbnail size, "new" and favorites. */
-export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped }: GalleryProps) {
+export function Gallery({ account, site, items, meta, marks, initialFile, maxZipFiles, maxZipBytes, grouped, removed = false }: GalleryProps) {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [sort, setSort] = useState<GallerySort>("newest");
   const [size, setSize, stepSize] = useThumbSize();
@@ -131,7 +133,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
       empty={
         items.length === 0 ? (
           <>
-            No files here yet.{" "}
+            {removed ? "This folder is in the Recycle Bin." : "No files here yet."}{" "}
             <Link href="/library" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
               Back to the library
             </Link>

@@ -7,6 +7,7 @@ import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-c
 import { enrichLibraryEntry } from "@/lib/update-spec";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
+import { wasJustRemoved } from "@/server/account-removal";
 import { MediaPathError, resolveMediaPath } from "@/server/media";
 import { pageVersion } from "@/server/page-version";
 import { remember } from "@/server/pool";
@@ -45,7 +46,11 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     });
   const [items, marks, runs, archive] = await Promise.all([
     // The page refreshes as a run adds files; the walk decides how often a big account is read again.
-    listAccountMedia(account, true),
+    // Its folder may have gone with its last file: the page stays open, empty, so Undo is still there to press.
+    listAccountMedia(account, true).catch((error: unknown) => {
+      if (localDir === null && wasJustRemoved(account)) return [];
+      throw error;
+    }),
     getAccountMarks(account),
     listRuns(Number.MAX_SAFE_INTEGER),
     localDir ? stat(join(localDir, "archive.sqlite3")).catch(() => null) : Promise.resolve(null),
@@ -59,6 +64,7 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     runStatus: runQueue.findActive(account)?.status,
     waiting: waitingOf(account),
     hasLocalFolder: localDir !== null,
+    removed: localDir === null && items.length === 0,
     grouped: settings.groupPosts,
     now: Date.now(),
     version,

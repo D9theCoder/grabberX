@@ -84,7 +84,7 @@ export interface LightboxProps {
   onClose: () => void;
   hero?: LightboxHero;
   /** `recycled`: it went to the Recycle Bin, so it can be brought back. */
-  onDeleted: (id: string, recycled: boolean) => void;
+  onDeleted: (id: string, recycled: boolean, folderRemoved: boolean) => void;
   isFavorite: (file: ViewerFile) => boolean;
   onToggleFavorite: (file: ViewerFile) => void;
   resumeOf: (file: ViewerFile) => ResumePoint | undefined;
@@ -779,7 +779,7 @@ export function Lightbox({
       }
       setConfirming(false);
       deletedId.current = id;
-      onDeleted(id, trashed);
+      onDeleted(id, trashed, result.folderRemoved === true);
     } catch (error) {
       console.error(error);
       setStatus("The file couldn't be deleted.");

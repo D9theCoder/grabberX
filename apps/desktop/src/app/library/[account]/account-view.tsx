@@ -63,7 +63,7 @@ export function AccountView({
             <nav aria-label="Breadcrumb">
               <BackToLibrary className="h-control glass:h-10" />
             </nav>
-            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} />
+            <HeaderActions account={account} runStatus={facts.runStatus} hasLocalFolder={facts.hasLocalFolder} removed={facts.removed} size={{ files: files.items.length, bytes }} />
           </div>
           <div>
             <h1 className="m-0 min-w-0 text-display break-all">{account}</h1>
@@ -86,6 +86,7 @@ export function AccountView({
           maxZipFiles={maxZipFiles}
           maxZipBytes={maxZipBytes}
           grouped={facts.grouped}
+          removed={facts.removed}
         />
       </AlbumEnter>
     </>

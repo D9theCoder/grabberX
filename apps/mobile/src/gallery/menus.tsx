@@ -4,6 +4,7 @@ import { whyNot } from "../core/runs";
 import { useLibrary } from "../state/library-context";
 import {
   AllFilesIcon,
+  BinIcon,
   ByNameIcon,
   BySizeIcon,
   GearIcon,
@@ -25,6 +26,7 @@ export function AccountMenu({
   paused,
   onPause,
   onRename,
+  onDelete,
 }: {
   open: boolean;
   onClose: () => void;
@@ -35,6 +37,7 @@ export function AccountMenu({
   paused: boolean | null;
   onPause: (paused: boolean) => void;
   onRename: () => void;
+  onDelete: () => void;
 }) {
   const choose = afterClosing(onClose);
 
@@ -53,6 +56,14 @@ export function AccountMenu({
         disabled={busy || away || !access.canManageFiles}
         hint={whyNot(away, access, "canManageFiles")}
         onPress={choose(onRename)}
+      />
+      <SheetRow
+        danger
+        label="Delete folder"
+        icon={BinIcon}
+        disabled={busy || away || !access.canManageFiles}
+        hint={whyNot(away, access, "canManageFiles")}
+        onPress={choose(onDelete)}
       />
     </Menu>
   );

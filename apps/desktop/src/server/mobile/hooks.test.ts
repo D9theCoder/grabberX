@@ -17,8 +17,16 @@ const fixture = fileURLToPath(new URL("../__fixtures__/fake-gallery-dl.mjs", imp
 const recycled = vi.hoisted(() => [] as string[]);
 const binned = vi.hoisted(() => new Map<string, Buffer>());
 vi.mock("@/server/recycle", async () => {
-  const { readFile, unlink, writeFile } = await import("node:fs/promises");
+  const { readFile, rename, unlink, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { basename, join } = await import("node:path");
+  const folderBin = (path: string) => join(tmpdir(), `gather-hooks-bin-${process.pid}-${basename(path)}`);
   return {
+    sendFolderToRecycleBin: async (path: string) => {
+      await rename(path, folderBin(path));
+      return { ok: true };
+    },
+    restoreFolderFromRecycleBin: async (path: string) => rename(folderBin(path), path).then(() => true, () => false),
     sendToRecycleBin: async (paths: readonly string[]) =>
       Promise.all(
         paths.map(async (path) => {
@@ -501,6 +509,33 @@ describe("phone actions on files, accounts and settings", () => {
     expect(await post("../meta_acct/Image/1800000003_1.jpg")).toBeNull();
   });
 
+  it("deletes a whole folder and brings it back only when this phone may delete, and removes an emptied one when asked to", async () => {
+    await put(box.media, "gone_acct/archive.sqlite3", "");
+    await put(box.media, "gone_acct/Image/1_1.jpg");
+    const cookie = await pairPhone();
+    const remove = { action: "account.delete", account: "gone_acct" };
+    expect((await act("", remove)).status).toBe(401);
+    expect((await act(cookie, remove)).status).toBe(403);
+    expect((await act(cookie, { ...remove, action: "account.restore" })).status).toBe(403);
+    await grant("canManageFiles");
+    for (const account of ["..", "../library", "a/b", "src", "missing_acct", ""]) {
+      expect((await act(cookie, { ...remove, account })).ok, account).toBe(false);
+    }
+    const gone = await act(cookie, remove);
+    expect([gone.status, await gone.json()]).toEqual([200, { ok: true, folder: "gone_acct" }]);
+    expect(await readdir(box.media)).not.toContain("gone_acct");
+    expect((await act(cookie, { ...remove, action: "account.restore" })).status).toBe(200);
+    expect(await readdir(join(box.media, "gone_acct", "Image"))).toEqual(["1_1.jpg"]);
+
+    await grant("canChangeSettings");
+    expect((await act(cookie, { action: "settings.save", patch: { removeEmptyAccounts: true } })).status).toBe(200);
+    const last = await act(cookie, { action: "files.delete", account: "gone_acct", paths: ["Image/1_1.jpg"] });
+    expect(await last.json()).toEqual({ ok: true, deleted: ["Image/1_1.jpg"], failed: [], folderRemoved: true });
+    expect(await readdir(box.media)).not.toContain("gone_acct");
+    expect(await (await act(cookie, { action: "files.restore", account: "gone_acct", paths: ["Image/1_1.jpg"] })).json()).toMatchObject({ restored: ["Image/1_1.jpg"] });
+    await store.saveSettings({ removeEmptyAccounts: false });
+  });
+
   it('renames a folder with "Can delete and rename" and saves only the settings a phone may change', async () => {
     await mkdir(join(box.media, "rename_me", "Image"), { recursive: true });
     const cookie = await pairPhone();
@@ -558,7 +593,7 @@ describe("reads a phone's screens ask for", () => {
     expect((await get("/m/api/history/nope", cookie)).status).toBe(404);
 
     const settings = await getJson<{ settings: object; offline: object }>("/m/api/settings", cookie);
-    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "schedule"]);
+    expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule"]);
     const offline = ["enabled", "gpuAllVideos", "onlyWhenPluggedIn", "pcCacheMB", "phoneBudgetMB", "quality"];
     expect(Object.keys(settings.offline).sort()).toEqual(offline);
 
