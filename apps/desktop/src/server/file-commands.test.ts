@@ -20,6 +20,7 @@ vi.mock("@/server/media", () => {
     },
   };
 });
+vi.mock("@/server/account-removal", () => ({ removeIfEmpty: async () => false, restoreRemovedAccount: async () => true }));
 vi.mock("@/server/recycle", () => ({
   sendToRecycleBin: async (paths: string[]) => paths.map((path) => calls.recycled.push(path) > 0),
 }));

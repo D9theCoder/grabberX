@@ -7,6 +7,7 @@ import { updateAll, updateStale } from "@/app/library/actions";
 import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon } from "@/components/icons";
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
+import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { UpdateCheckPanel } from "@/components/update-check-panel";
@@ -84,6 +85,8 @@ function compare(sort: SortKey, cards: Record<string, AccountCard | null>) {
   };
 }
 
+const sizeOf = (card: AccountCard | null | undefined) => (card ? { files: card.images + card.videos, bytes: card.bytes } : null);
+
 /** "/" focuses the search field from anywhere that isn't already taking text. */
 function useSlashToSearch() {
   const ref = useRef<HTMLInputElement>(null);
@@ -123,7 +126,13 @@ export function LibraryView({
   const [dismissed, setDismissed] = useState(false);
   const [, startTransition] = useTransition();
   const check = useUpdateCheck(rows, initialCheck);
-  const actions = useAccountActions({ busy, version: rows, onBusy: setBusy, onMessage: setMessage });
+  const actions = useAccountActions({
+    busy,
+    version: rows,
+    driveOnly: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.remote === true),
+    onBusy: setBusy,
+    onMessage: setMessage,
+  });
   const search = useSlashToSearch();
   const covers = useRef<HTMLUListElement>(null);
   const before = useRef<CoverSnapshot | null>(null);
@@ -314,6 +323,11 @@ export function LibraryView({
       )}
 
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} onMessage={setMessage} />
+      <DeleteFolderDialog
+        folder={actions.deleting}
+        size={actions.deleting === null ? null : sizeOf(cards[actions.deleting])}
+        onClose={() => actions.askDelete(null)}
+      />
     </>
   );
 }

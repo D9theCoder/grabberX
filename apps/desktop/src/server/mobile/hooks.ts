@@ -29,6 +29,7 @@ import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
 import { getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
+import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { etagOf, MediaPathError, parseRange, resolveMediaPath, statMediaFile } from "@/server/media";
 import { mediaAnswer } from "@/server/media-response";
@@ -251,11 +252,19 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       const result = await renameAccountFolder(action.account, action.to);
       return result.ok ? ok({ folder: result.data.folder }) : { status: 409, body: result };
     }
+    case "account.delete": {
+      const result = await deleteAccountFolder(action.account);
+      return result.ok ? ok({ folder: result.data.folder }) : refused(409, result.error);
+    }
+    case "account.restore": {
+      const result = await restoreAccountFolder(action.account);
+      return result.ok ? ok({ folder: result.data.folder }) : refused(409, result.error);
+    }
     case "account.pause":
       return displayable(async () => ({ ok: true, count: (await setAccountPaused(action.account, action.paused)).length }));
     case "files.delete": {
-      const { deleted, failed } = await recycleAccountFiles(action.account, action.paths);
-      return ok({ deleted, failed });
+      const { deleted, failed, folderRemoved } = await recycleAccountFiles(action.account, action.paths);
+      return ok({ deleted, failed, ...(folderRemoved ? { folderRemoved } : {}) });
     }
     case "files.restore": {
       const { restored, failed } = await restoreAccountFiles(action.account, action.paths);
@@ -387,7 +396,7 @@ const onRun = read(async (url) => {
 /** Only the settings a phone may change are sent to it, never a path on the PC. */
 const onSettings = read(async () => {
   const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
-  const { cookies, defaultMedia, historyRetention, concurrency, schedule } = settings;
+  const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts } = settings;
   const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos } = offline;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
@@ -395,7 +404,7 @@ const onSettings = read(async () => {
     return undefined;
   });
   return ok({
-    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule },
+    settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts },
     offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos },
     drive,
   });

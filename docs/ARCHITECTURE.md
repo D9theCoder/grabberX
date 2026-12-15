@@ -853,7 +853,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   the same server functions the desktop actions use (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`). It never calls
   a Server Action, because `revalidatePath` needs a Next request and the gateway answers outside one. `/m/history` and
   `/m/history/[id]` are read-only server pages; settings shown there go through `maskSecrets`.
-- **Files and accounts:** `canManageFiles` ("Can delete and rename") covers `files.delete` and `account.rename`. A phone
+- **Files and accounts:** `canManageFiles` ("Can delete and rename") covers `files.delete`, `account.rename` and `account.delete`. A phone
   delete sends the files to the Recycle Bin, as the desktop does, but from the server: `apps/desktop/src/server/recycle.ts` runs
   `powershell.exe` with a fixed script that calls `Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(…,
   SendToRecycleBin)` and reads the paths as base64 JSON on stdin, so no path ever reaches a command line. The Electron
@@ -1244,3 +1244,20 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Renamed:** the app's blue was called `accent`, which means a hover colour in shadcn. It is `link` now.
 - **First paint:** the same cookie as ADR-20, so the server sends the right controls.
 - **Consequences:** three renderings of each shared control.
+
+### ADR-35: A folder is deleted into the Recycle Bin, or not at all
+
+- **Context:** the user wants to delete an account's folder, and to have it go with its last file. A mistake here costs
+  a whole account, and its archive with it.
+- **Decision:** `account-removal.ts` is the only place that does it. The folder must be a real folder directly in the
+  library, hold `archive.sqlite3`, and have no run, rename or other delete going.
+- **Recycle Bin only:** where the bin is off, smaller than the folder, or missing on that drive, the folder is left alone.
+- **Moved by the app, not by Windows:** told to recycle a folder (`SHFileOperation`), Windows reported success and the
+  folder was not in the bin when a path in it was over 260 characters, which long TikTok names reach. So the app renames
+  the folder into `$Recycle.Bin` itself and writes the record beside it. A rename happens whole or not at all and can't
+  delete anything; an open file stops it. Files deleted from a phone go the same way, as the old way lost them too. Explorer lists and restores the folder as any other (tested on Windows).
+- **With its last file:** off by default. The folder is read again from the disk, and only the archive, the notes
+  beside photos and videos, and Windows' own `desktop.ini` and `Thumbs.db` may be left in it. Anything else keeps it.
+- **Undo:** favorites, album posts, the pause and the Drive choice are kept in memory for 30 minutes. Undo moves the
+  folder back and puts them back. After a restart the folder can still be restored from the Recycle Bin, without them.
+- **Google Drive** is never changed. Its files are no longer listed, as with a deleted file.

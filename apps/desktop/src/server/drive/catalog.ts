@@ -176,6 +176,37 @@ export function hideDriveFile(account: string, relPath: string): Promise<void> {
   });
 }
 
+/** `hideDriveFile` for every file of an account whose folder was deleted. Returns the paths it hid. */
+export async function hideDriveAccount(account: string): Promise<string[]> {
+  const newly: string[] = [];
+  await mutate(({ byAccount, hidden }) => {
+    const key = account.toLowerCase();
+    const group = hidden.get(key) ?? { account, paths: new Set<string>() };
+    for (const path of byAccount.get(key)?.files.keys() ?? []) {
+      if (group.paths.has(path)) continue;
+      group.paths.add(path);
+      newly.push(path);
+    }
+    if (newly.length > 0) hidden.set(key, group);
+    return newly.length > 0;
+  });
+  return newly;
+}
+
+/** Undoes `hideDriveAccount` for the paths it hid. */
+export function unhideDriveFiles(account: string, paths: readonly string[]): Promise<void> {
+  return mutate(({ hidden }) => {
+    const key = account.toLowerCase();
+    const group = hidden.get(key);
+    if (!group) return false;
+    const before = group.paths.size;
+    for (const path of paths) group.paths.delete(path);
+    if (group.paths.size === before) return false;
+    if (group.paths.size === 0) hidden.delete(key);
+    return true;
+  });
+}
+
 /** Undoes `hideDriveFile` for a file that came back from the Recycle Bin. */
 export function unhideDriveFile(account: string, relPath: string): Promise<void> {
   return mutate(({ hidden }) => {

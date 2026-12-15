@@ -47,6 +47,7 @@ type FieldKey =
   | "thumbCacheMB"
   | "minFreeGB"
   | "skipQuietAccounts"
+  | "removeEmptyAccounts"
   | "xList";
 
 type Verdict = { tone: "info" | "danger"; text: string; canUpdate?: boolean };
@@ -352,6 +353,13 @@ export function SettingsForm({
               onChange={(next) => void save("groupPosts", { groupPosts: next })}
               saved={saved === "groupPosts"}
               {...failure("groupPosts", "Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv.")}
+            />
+            <SwitchRow
+              label="Remove empty accounts"
+              checked={settings.removeEmptyAccounts}
+              onChange={(next) => void save("removeEmptyAccounts", { removeEmptyAccounts: next })}
+              saved={saved === "removeEmptyAccounts"}
+              {...failure("removeEmptyAccounts", "Deleting an account's last file here or on a phone moves its folder to the Recycle Bin too.")}
             />
             <DraftRow
               label="Space for thumbnails (MB)"

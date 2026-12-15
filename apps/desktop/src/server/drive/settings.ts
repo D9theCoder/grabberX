@@ -72,6 +72,17 @@ export async function renameDriveAccountSetting(from: string, to: string): Promi
   return true;
 }
 
+/** Takes a deleted folder out of the accounts that sync, or puts it back after an undo. Returns true if that changed anything. */
+export async function setDriveAccountSelected(account: string, selected: boolean): Promise<boolean> {
+  const key = account.toLowerCase();
+  const had = (await getDriveSettings()).accounts.some((name) => name.toLowerCase() === key);
+  if (had === selected) return false;
+  await update(({ accounts }) => ({
+    accounts: normalizeAccountFolders(selected ? [...accounts, account] : accounts.filter((name) => name.toLowerCase() !== key)),
+  }));
+  return true;
+}
+
 export function resetDriveSettingsCache(): void {
   memory().settings = null;
 }

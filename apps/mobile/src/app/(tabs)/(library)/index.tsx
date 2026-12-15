@@ -19,6 +19,7 @@ import { CardMorph } from "../../../gallery/card-morph";
 import { liftOff } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
+import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
@@ -80,6 +81,7 @@ export default function LibraryScreen() {
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   const openSettings = () => router.push("/settings");
+  useDeletedFolderNotice(pc);
   const updateAll = () =>
     void pc.perform(
       "update",

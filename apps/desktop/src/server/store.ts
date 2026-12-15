@@ -56,6 +56,7 @@ const settingsShape = z.object({
   closeToTray: z.boolean(),
   groupPosts: z.boolean(),
   skipQuietAccounts: z.boolean(),
+  removeEmptyAccounts: z.boolean(),
   xList: z
     .string()
     .transform((value, context) => {
@@ -164,6 +165,7 @@ function defaults(): Settings {
     closeToTray: true,
     groupPosts: true,
     skipQuietAccounts: true,
+    removeEmptyAccounts: false,
     xList: "",
     thumbCacheMB: 1024,
     minFreeGB: 2,

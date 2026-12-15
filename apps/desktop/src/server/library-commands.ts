@@ -6,6 +6,7 @@ import type { UpdateAccountData, UpdateAllResult, UpdatePlan, UpdateSkip } from 
 import { readArchiveTip } from "@/server/archive";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
+import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns } from "@/server/store";
 
 /**
@@ -32,7 +33,7 @@ export interface QueueOptions {
 }
 
 /** Folders with an enqueue in flight: the queue does not see a run until enqueue has created it. */
-const enqueueing = new Set<string>();
+const enqueueing = globalSingleton("library.enqueueing", () => new Set<string>());
 
 type QueueOutcome = { ok: true; runId: string } | { ok: false; active: RunStatus | null };
 
@@ -45,11 +46,24 @@ async function loadContext(runLimit: number): Promise<UpdateContext> {
   return { settings, accounts, runs };
 }
 
+/** Folders being moved or deleted. Nothing starts in one meanwhile. */
+const moving = globalSingleton("library.moving", () => new Set<string>());
+
+/** Claims folders for a move or a delete. Null when one of them is claimed already or an update is being queued in it. */
+export function claimFolders(...folders: string[]): (() => void) | null {
+  const keys = folders.map(folderKey);
+  if (keys.some((key) => moving.has(key) || enqueueing.has(key))) return null;
+  for (const key of keys) moving.add(key);
+  return () => {
+    for (const key of keys) moving.delete(key);
+  };
+}
+
 /** Claims the folder while enqueue awaits, so a double tap cannot queue the same update twice. */
 async function queueUpdate(folder: string, plan: UpdatePlan, options: QueueOptions): Promise<QueueOutcome> {
   const key = folderKey(folder);
   const active = runQueue.findActive(folder);
-  if (active || enqueueing.has(key)) return { ok: false, active: active?.status ?? "queued" };
+  if (active || enqueueing.has(key) || moving.has(key)) return { ok: false, active: active?.status ?? "queued" };
 
   enqueueing.add(key);
   try {
@@ -163,23 +177,20 @@ export async function updateAccountFolders(
   return { ok: true, data: { started, skipped, assumed } };
 }
 
-/** Claims either folder while a move is in flight, so a double tap cannot start two renames. */
-const moving = new Set<string>();
-
 export async function renameAccountFolder(from: string, to: string): Promise<ActionResult<{ folder: string }>> {
   if (typeof from !== "string" || typeof to !== "string") return { ok: false, error: "That folder name isn't valid." };
   const source = from.trim();
   const target = to.trim();
-  const keys = [folderKey(source), folderKey(target)];
-  if (keys.some((key) => moving.has(key))) return { ok: false, error: "A move for one of these folders is already running." };
-  for (const key of keys) moving.add(key);
+  // A double tap cannot start two renames.
+  const release = claimFolders(source, target);
+  if (!release) return { ok: false, error: "One of these folders is busy. Try again in a moment." };
   try {
     await moveAccountFolder(source, target);
   } catch (error) {
     // Refusals throw messages written for inline display; the rename failure itself is logged in the library.
     return { ok: false, error: error instanceof Error ? error.message : "The folder couldn't be moved." };
   } finally {
-    for (const key of keys) moving.delete(key);
+    release();
   }
   return { ok: true, data: { folder: target } };
 }

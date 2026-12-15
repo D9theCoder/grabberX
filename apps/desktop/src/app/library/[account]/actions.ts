@@ -3,12 +3,14 @@
 import { stat } from "node:fs/promises";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
+import { removeIfEmpty } from "@/server/account-removal";
 import { hideDriveFile } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
 import { isPackaged } from "@/server/env";
 import { forgetFile } from "@/server/gallery-state";
 import { invalidateAccountStats } from "@/server/library";
-import { restoreAccountFiles } from "@/server/file-commands";
+import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
+import { sendToRecycleBin } from "@/server/recycle";
 import { deleteMediaFile, MediaPathError, statMediaFile } from "@/server/media";
 import { postMetadataFor } from "@/server/post-metadata";
 
@@ -16,7 +18,7 @@ export type FileDetails =
   | { ok: true; absolutePath: string; size: number; mtimeMs: number; recycle: boolean }
   | { ok: false; error: string };
 
-export type DeleteResult = { ok: true } | { ok: false; error: string };
+export type DeleteResult = { ok: true; folderRemoved?: boolean } | { ok: false; error: string };
 
 function messageOf(error: unknown): string {
   return error instanceof MediaPathError ? error.message : "That file couldn't be read.";
@@ -40,16 +42,22 @@ export async function getFileDetails(account: string, path: string): Promise<Fil
 
 /**
  * Deletes one media file. The archive is not touched, so a later run still skips the file.
- * In the packaged app the shell has already moved the file to the Recycle Bin (`trashed`) and this only
- * checks that it is gone; from source it is deleted for good.
+ * In the packaged app the shell has already moved the file to the Recycle Bin (`trashed`) and this only checks that it
+ * is gone. One the shell would not take is moved there from here. From source a file is deleted for good.
  */
 export async function deleteFile(account: string, path: string, trashed: boolean): Promise<DeleteResult> {
+  const result = await deleteOne(account, path, trashed);
+  return result.ok && (await removeIfEmpty(account)) ? { ok: true, folderRemoved: true } : result;
+}
+
+async function deleteOne(account: string, path: string, trashed: boolean): Promise<DeleteResult> {
   try {
     if (trashed) {
       const still = await stat((await statMediaFile(account, path)).full).catch(() => null);
       if (still) return { ok: false, error: "The file is still there. Try again." };
     } else if (isPackaged()) {
-      return { ok: false, error: "Moving a file to the Recycle Bin needs the desktop app." };
+      const [recycled] = await sendToRecycleBin([(await statMediaFile(account, path)).full]);
+      if (!recycled) return { ok: false, error: "That file couldn't be moved to the Recycle Bin. Close anything using it and try again." };
     } else {
       await deleteMediaFile(account, path);
     }
@@ -89,7 +97,7 @@ export async function getFilePaths(account: string, folder: string, names: strin
   return { ok: true, paths, recycle: isPackaged() };
 }
 
-export type BulkDeleteResult = { ok: true; deleted: string[]; failed: string[] } | { ok: false; error: string };
+export type BulkDeleteResult = { ok: true; deleted: string[]; failed: string[]; folderRemoved?: boolean } | { ok: false; error: string };
 
 /**
  * Deletes a selection. As with one file, the archive is left alone so nothing downloads again. `trashed` lists
@@ -105,12 +113,22 @@ export async function deleteFiles(
   const wasTrashed = new Set(trashed);
   const deleted: string[] = [];
   const failed: string[] = [];
+  const left = isPackaged() ? names.filter((name) => !wasTrashed.has(name)) : [];
   for (const name of names) {
-    const result = await deleteFile(account, joinPath(folder, name), wasTrashed.has(name));
+    if (left.includes(name)) continue;
+    const result = await deleteOne(account, joinPath(folder, name), wasTrashed.has(name));
     if (result.ok) deleted.push(name);
     else failed.push(name);
   }
-  return { ok: true, deleted, failed };
+  // What the shell left goes last and in one call, as each call looks up the Recycle Bin first.
+  if (left.length > 0) {
+    const result = await recycleAccountFiles(account, left.map((name) => joinPath(folder, name)));
+    const gone = new Set(result.deleted);
+    for (const name of left) (gone.has(joinPath(folder, name)) ? deleted : failed).push(name);
+    if (result.folderRemoved) return { ok: true, deleted, failed, folderRemoved: true };
+  }
+  const folderRemoved = deleted.length > 0 && (await removeIfEmpty(account));
+  return { ok: true, deleted, failed, folderRemoved };
 }
 
 /** The post's text, date and link from the metadata gallery-dl saved beside the file; null when it saved none. */

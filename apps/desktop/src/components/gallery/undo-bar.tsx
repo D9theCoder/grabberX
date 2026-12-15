@@ -6,11 +6,14 @@ import { useShadcn } from "@/components/look-provider";
 import { toast } from "@/components/shadcn/toast";
 import { restoreFiles } from "@/app/library/[account]/actions";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
+import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
 
 /** Files that just went to the Recycle Bin, by account, with their ids in the grid. */
 export interface Deletion {
   text: string;
+  /** Only says something; there is nothing to undo. */
+  plain?: boolean;
   files: { account: string; path: string; id: string }[];
 }
 
@@ -74,7 +77,7 @@ function UndoToast({ deletion, onUndo, onDismiss }: UndoBarProps) {
     const id = toast.add({
       title: deletion.text,
       timeout: UNDO_MS,
-      actionProps: { children: "Undo", onClick: () => calls.current.onUndo() },
+      ...(deletion.plain ? {} : { actionProps: { children: "Undo", onClick: () => calls.current.onUndo() } }),
       onClose: () => calls.current.onDismiss(),
     });
     return () => toast.close(id);
@@ -104,14 +107,16 @@ function OwnUndoBar({ deletion, onUndo, onDismiss }: UndoBarProps) {
       onPointerLeave={() => setHovered(false)}
       className="motion-menu-in fixed bottom-5 left-1/2 z-[57] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-[12px] bg-surface py-1.5 pr-1.5 pl-4 text-small text-ink shadow-float"
     >
-      <span className="min-w-0 truncate">{deletion.text}</span>
-      <button
-        type="button"
-        onClick={onUndo}
-        className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-link transition-colors duration-140 hover:bg-fill"
-      >
-        Undo
-      </button>
+      <span className={cn("min-w-0", deletion.plain ? "py-1.5 pr-2.5" : "truncate")}>{deletion.text}</span>
+      {deletion.plain ? null : (
+        <button
+          type="button"
+          onClick={onUndo}
+          className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-link transition-colors duration-140 hover:bg-fill"
+        >
+          Undo
+        </button>
+      )}
     </div>,
     document.body,
   );

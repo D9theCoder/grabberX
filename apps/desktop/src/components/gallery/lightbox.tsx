@@ -84,7 +84,7 @@ export interface LightboxProps {
   onClose: () => void;
   hero?: LightboxHero;
   /** `recycled`: it went to the Recycle Bin, so it can be brought back. */
-  onDeleted: (id: string, recycled: boolean) => void;
+  onDeleted: (id: string, recycled: boolean, folderRemoved: boolean) => void;
   isFavorite: (file: ViewerFile) => boolean;
   onToggleFavorite: (file: ViewerFile) => void;
   resumeOf: (file: ViewerFile) => ResumePoint | undefined;
@@ -766,11 +766,8 @@ export function Lightbox({
           setStatus("Moving a file to the Recycle Bin needs the desktop app.");
           return;
         }
-        if (!(await shell.trashItem(info.absolutePath))) {
-          setStatus("The file couldn't be moved to the Recycle Bin.");
-          return;
-        }
-        trashed = true;
+        // What the shell won't take, the server moves to the Recycle Bin itself.
+        trashed = await shell.trashItem(info.absolutePath);
       }
       const result = await deleteFile(account, relative, trashed);
       if (!result.ok) {
@@ -779,7 +776,7 @@ export function Lightbox({
       }
       setConfirming(false);
       deletedId.current = id;
-      onDeleted(id, trashed);
+      onDeleted(id, info.recycle, result.folderRemoved === true);
     } catch (error) {
       console.error(error);
       setStatus("The file couldn't be deleted.");

@@ -557,7 +557,10 @@ function registerIpc() {
   handle("open-logs", undefined, async () => {
     await shell.openPath(path.dirname(log.file));
   });
+  // Windows deletes a file with a path over 260 characters for good instead of recycling it. The server moves those.
+  const SHELL_PATH_MAX = 240;
   handleMediaFile("trash-item", async (target) => {
+    if (target.length > SHELL_PATH_MAX) return false;
     try {
       await shell.trashItem(target);
       return true;

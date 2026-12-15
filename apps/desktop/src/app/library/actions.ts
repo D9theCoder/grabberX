@@ -5,6 +5,7 @@ import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
+import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { updateChecker } from "@/server/update-check";
 
@@ -22,6 +23,20 @@ export interface MoveAccountData {
 
 export async function moveAccount(from: string, to: string): Promise<ActionResult<MoveAccountData>> {
   const result = await renameAccountFolder(from, to);
+  if (result.ok) revalidatePath("/library", "layout");
+  return result;
+}
+
+/** Moves the account's folder to the Recycle Bin. `onDrive` counts its files that stay on Google Drive. */
+export async function deleteAccount(folder: string): Promise<ActionResult<{ folder: string; onDrive: number }>> {
+  const result = await deleteAccountFolder(folder);
+  if (result.ok) revalidatePath("/library", "layout");
+  return result;
+}
+
+/** Undo for `deleteAccount`. */
+export async function restoreAccount(folder: string): Promise<ActionResult<{ folder: string }>> {
+  const result = await restoreAccountFolder(folder);
   if (result.ok) revalidatePath("/library", "layout");
   return result;
 }

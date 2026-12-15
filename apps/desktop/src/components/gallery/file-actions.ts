@@ -138,11 +138,14 @@ export interface DeleteOutcome {
   error?: string;
   /** The files went to the Recycle Bin, so they can be brought back. False when run from source, which deletes for good. */
   recycled?: boolean;
+  /** That was the account's last file, and its folder went to the Recycle Bin too. */
+  folderRemoved?: boolean;
 }
 
 /**
- * Deletes a selection the way the lightbox deletes one file: the desktop app moves each file to the Recycle
- * Bin through the shell first, then the server checks they are gone. The archive is never touched.
+ * Deletes a selection the way the lightbox deletes one file: the desktop app moves each file to the Recycle Bin through
+ * the shell first, then the server checks they are gone and moves what the shell would not take. The archive is never
+ * touched.
  */
 export async function deleteSelection(account: string, names: readonly string[]): Promise<DeleteOutcome> {
   const located = await locate(account, names);
@@ -156,19 +159,21 @@ export async function deleteSelection(account: string, names: readonly string[])
       if (path && (await shell.trashItem(path))) trashed.push(name);
     }
   }
-  const targets = located.recycle ? trashed : [...names];
-  if (targets.length === 0) return { deleted: [], error: "No files could be moved to the Recycle Bin." };
+  // What the shell won't take, the server moves to the Recycle Bin itself.
   const wasTrashed = new Set(trashed);
   const deleted: string[] = [];
-  for (const batch of batches(targets)) {
+  let folderRemoved = false;
+  for (const batch of batches(names)) {
     const result = await deleteFiles(account, "", batch, batch.filter((name) => wasTrashed.has(name)));
     if (!result.ok) return { deleted, error: result.error, recycled: located.recycle };
     deleted.push(...result.deleted);
+    folderRemoved ||= result.folderRemoved === true;
   }
   const missed = names.length - deleted.length;
   return {
     deleted,
     recycled: located.recycle,
+    folderRemoved,
     error: missed > 0 ? `${missed} ${missed === 1 ? "file" : "files"} couldn't be deleted. Close anything using them and try again.` : undefined,
   };
 }

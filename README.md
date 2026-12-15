@@ -23,7 +23,7 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
 - **Download**: pick a site, enter an account (or paste a profile link), choose images, videos or both, and start.
   Runs queue up, and Stop cancels cleanly.
 - **Library**: every account you have downloaded, as a photo and video gallery, with favorites and an **Update**
-  button that fetches only what is new. Folders can be renamed from here, and **Find posts** searches captions and dates.
+  button that fetches only what is new. Folders can be renamed or moved to the Recycle Bin from here, and **Find posts** searches captions and dates.
 - **History**: past runs with their full logs.
 - **Settings**: library folder, cookie browser, defaults, the Classic, Liquid Glass or shadcn look, gallery-dl updates,
   starting with Windows, and experimental Google Drive sync (off by default). Uploads are encrypted on your PC with a

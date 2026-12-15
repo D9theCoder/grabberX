@@ -19,6 +19,8 @@ if (!externalBaseURL) {
   // `??=`: workers load this file again and must see the folders the first load made.
   process.env.GATHER_HOME ??= mkdtempSync(join(tmpdir(), "grabberx-e2e-home-"));
   process.env.GATHER_MEDIA_ROOT ??= mkdtempSync(join(tmpdir(), "grabberx-e2e-media-"));
+  // Deleted folders go here, never to the real Recycle Bin.
+  process.env.GATHER_TEST_RECYCLE_DIR ??= mkdtempSync(join(tmpdir(), "grabberx-e2e-bin-"));
 } else if (!process.env.GATHER_MEDIA_ROOT) {
   throw new Error("Set GATHER_MEDIA_ROOT to the media folder of the server at E2E_BASE_URL.");
 }

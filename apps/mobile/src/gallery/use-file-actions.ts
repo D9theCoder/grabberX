@@ -114,7 +114,7 @@ export function useFileActions() {
         if (result.failed > 0) {
           say(result.error ?? `${count(result.failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
         } else {
-          say(`Moved ${count(gone.size)} to the Recycle Bin on the PC.`, false, {
+          say(`Moved ${count(gone.size)}${result.folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
             label: "Undo",
             onPress: () => void undo(account, result.deleted),
           });
