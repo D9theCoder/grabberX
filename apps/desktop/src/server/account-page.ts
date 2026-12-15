@@ -13,6 +13,7 @@ import { remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
 import { getSettings, listRuns } from "@/server/store";
+import { waitingOf } from "@/server/update-check-store";
 
 /**
  * What an account page shows, whole for its first render and after that only what changed. A big account is megabytes
@@ -56,6 +57,7 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     marks,
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,
+    waiting: waitingOf(account),
     hasLocalFolder: localDir !== null,
     grouped: settings.groupPosts,
     now: Date.now(),

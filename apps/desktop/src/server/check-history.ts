@@ -3,13 +3,14 @@ import { join } from "node:path";
 import type { Run } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, runsForFolder } from "@/lib/update-spec";
 import type { CheckResult } from "@/lib/update-check";
+import type { Opens } from "@/lib/update-pace";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJson, writeAtomic } from "@/server/store";
 
 /**
- * When each account was last known to be up to date, the List's last members, and the check that was under way, in
- * `update-checks.json`. It decides who is asked first and how soon an account is asked again.
+ * When each account was last known to be up to date, how often it is opened, the List's last members, and the check
+ * that was under way, in `update-checks.json`. It decides who is asked first and how soon an account is asked again.
  */
 
 export interface AccountCheck {
@@ -29,6 +30,7 @@ export interface PendingCheck {
 
 export interface CheckHistory {
   accounts: Record<string, AccountCheck>;
+  opens?: Record<string, Opens>;
   members?: { list: string; at: number; names: string[] };
   pending?: PendingCheck;
 }
@@ -40,9 +42,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export async function readCheckHistory(): Promise<CheckHistory> {
   const json = await readJson(file());
   if (!isRecord(json)) return { accounts: {} };
-  const { accounts, members, pending } = json as unknown as CheckHistory;
+  const { accounts, opens, members, pending } = json as unknown as CheckHistory;
   return {
     accounts: isRecord(accounts) ? accounts : {},
+    ...(isRecord(opens) ? { opens } : {}),
     ...(isRecord(members) && Array.isArray(members.names) ? { members } : {}),
     ...(isRecord(pending) && Array.isArray(pending.folders) && Array.isArray(pending.results) ? { pending } : {}),
   };

@@ -1,6 +1,6 @@
 import "server-only";
 import { join } from "node:path";
-import { DEFAULT_COOLDOWN_S, freeAt, limitedBy, newBucket, spent } from "@/lib/request-budget";
+import { DEFAULT_COOLDOWN_S, freeAt, limitedBy, newBucket, spent, START_BUDGET } from "@/lib/request-budget";
 import type { Bucket } from "@/lib/request-budget";
 import { countsRequests } from "@/lib/request-site";
 import { serial } from "@/server/pool";
@@ -17,6 +17,8 @@ import { gatherHome, readJson, writeAtomic } from "@/server/store";
 export const FIRST_PAGE = 2;
 /** Posts on one page of X's media tab, roughly. */
 export const POSTS_PER_PAGE = 20;
+/** What one check or update of an account that has little new costs, roughly. */
+export const PER_CHECK = FIRST_PAGE + 1;
 const SAVE_AFTER_MS = 1000;
 
 const isBucket = (value: unknown): value is Bucket => {
@@ -69,6 +71,12 @@ export class RequestBudget {
   /** The site limited requests. The wait is a little longer than it asked, so everything held does not resume on the second. */
   limited(key: string, seconds = DEFAULT_COOLDOWN_S): Promise<void> {
     return this.change(key, (bucket, now) => limitedBy(bucket, seconds + this.jitterMs() / 1000, now));
+  }
+
+  /** Requests the site takes in one window, as far as this has learned; null where requests aren't counted. */
+  async perWindow(key: string): Promise<number | null> {
+    if (!countsRequests(key)) return null;
+    return (await this.load()).get(key)?.budget ?? START_BUDGET;
   }
 
   /** When the site may be asked again, or null when it may be asked now. */

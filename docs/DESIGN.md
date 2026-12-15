@@ -374,7 +374,8 @@ No folder browsing.
 
 - **Header.** `‹ Library`, the folder name as title, `Open folder` and `Update` (filled; the same run as the
   Library's Update; reads `Queued` or `Running` while the account has a run), and a meta line: files, size, site,
-  "Updated 3 days ago".
+  "Updated 3 days ago". Opening an account whose last check is old for it asks the site by itself, and "12 to download"
+  takes the place of "Updated …" when there is something. Nothing is downloaded.
 - **Toolbar**, sticky at the top of the window (`paper`, `line` below): **Show** All · Photos · Videos ·
   Favorites. **Sort by** Newest · Oldest. **Thumbnail size** Small · Medium · Large (rows of about 128, 196,
   280 px; 120 px when the grid is under 520 px wide). **Select**. The size is remembered; Show and Sort start at
@@ -493,7 +494,8 @@ empty page says to turn on **Save metadata**.
   random file, `F` fullscreen, Space plays a video, Esc closes.
 - **Filmstrip** under the stage: files 56 px high, 2 px apart inside a post and 12 px between posts, the current one
   ringed and centred. A click jumps. It scrubs: swipe on a touch screen or trackpad, or drag with the mouse (it keeps
-  its momentum); one mouse-wheel notch is one file. While it moves the stage shows thumbnails.
+  its momentum); one mouse-wheel notch is one file, and a wheel that spins gathers pace to four files a notch. While it
+  moves the stage shows thumbnails, no bigger than the pictures they stand in for.
 - **Video player.** No native controls: zoom transforms only the picture, so the control bar (play, ±5 s, seek,
   time, mute, volume, speed, fullscreen) never scales. Fullscreen takes the viewer, never the `<video>`. Speed is
   a snapping slider (0.1×, 0.25×, then every 0.25× to 3×; double-click resets to 1×), held across files of one
@@ -602,6 +604,9 @@ Content is one narrow column of groups.
 | Drive | **Google Drive (Experimental)** (below) |
 
 **First run (`/welcome`).** One group, the library folder and the browser to sign in with, then **Continue**.
+
+**Window → "Start grabberX with Windows"** (off by default). Windows keeps the choice, so Task Manager's Startup page
+and this switch always agree. At sign-in grabberX comes up in the tray without a window.
 
 **Window → "Keep grabberX in the tray when the window closes"** (`closeToTray`, on by default). On: closing
 hides the window, a one-time balloon says grabberX is still in the tray, and scheduled runs and app updates keep

@@ -205,8 +205,10 @@ function createWindow() {
       spellcheck: false,
     },
   });
-  const startHidden = consumeStartHidden();
-  if (startHidden) log.line("updated while in the tray; starting hidden");
+  const updatedHidden = consumeStartHidden();
+  const atLogin = lib.startedAtLogin(process.argv);
+  const startHidden = updatedHidden || atLogin;
+  if (startHidden) log.line(`${updatedHidden ? "updated while in the tray" : "started by Windows at sign-in"}; starting hidden`);
   win.once("ready-to-show", () => {
     // The packaged smoke test only asks the server, so it opens no window on the machine that runs it.
     if (!startHidden && process.env.GATHER_SMOKE !== "1") win.show();
@@ -529,6 +531,12 @@ function setupUpdater() {
   }
 }
 
+/** Null where grabberX can't be started by Windows. */
+function startsWithWindows() {
+  if (!app.isPackaged || process.platform !== "win32") return null;
+  return lib.startsWithWindows(app.getLoginItemSettings({ args: [lib.AT_LOGIN] }));
+}
+
 function registerIpc() {
   const fromApp = (event) => origin !== null && lib.isOwnOrigin(event.senderFrame?.url ?? "", origin);
   /** A request from any other page gets `refused` and nothing is done. */
@@ -568,6 +576,14 @@ function registerIpc() {
   handle("update-state", null, () => updateState);
   handle("check-update", null, checkForUpdates);
   handle("install-update", false, () => installUpdate());
+  // From source the program is Electron itself, which is nothing to start at sign-in.
+  handle("starts-with-windows", null, startsWithWindows);
+  handle("start-with-windows", null, (on) => {
+    if (typeof on !== "boolean" || startsWithWindows() === null) return null;
+    app.setLoginItemSettings(lib.loginItem(on));
+    log.line(`start with Windows: ${on ? "on" : "off"}`);
+    return startsWithWindows();
+  });
   handle("set-theme", undefined, (theme) => {
     if (theme !== "light" && theme !== "dark") return;
     if (win) win.setBackgroundColor(backgroundOf(theme === "dark"));
@@ -623,6 +639,8 @@ async function boot() {
     await startServer();
   } catch (error) {
     log.line(`could not start: ${error.message}`);
+    // Hidden there is no tray icon yet either, so nobody would ever see why.
+    showWindow();
     await showPage("grabberX could not start", `<p>${error.message}</p><p>Details are in <code>${log.file}</code>.</p>`);
     return;
   }
@@ -636,7 +654,10 @@ async function boot() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_event, argv) => {
+    // Windows started it at sign-in after the user already had.
+    if (!lib.startedAtLogin(argv)) showWindow();
+  });
   app.on("window-all-closed", () => {
     // Closing the last window quits through the "close" handler above; with a hidden window the tray keeps the app alive.
   });

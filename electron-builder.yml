@@ -58,6 +58,7 @@ nsis:
   createStartMenuShortcut: true
   # The library and %APPDATA%\gather hold the user's downloads and settings: an uninstall must never delete them.
   deleteAppDataOnUninstall: false
+  include: scripts/installer.nsh
   artifactName: grabberX-Setup-${version}.${ext}
 
 # Auto-update: there is deliberately no `publish` block here. CI passes the GitHub owner and repository on the

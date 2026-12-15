@@ -102,6 +102,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - **Requests to a site are counted in one place** (`apps/desktop/src/server/request-budget.ts`, ADR-29): downloads,
   checks, the post count lookup and the X List. Anything new that asks a site must call `spend`, `limited` when the
   site says no, and `heldUntil` first unless the user is waiting for it.
+- Who is asked first and how soon is decided in one place (`apps/desktop/src/lib/update-pace.ts`, ADR-32), for scheduled
+  updates, **Check for updates** and opened accounts.
 - **Account folders are read in one place** (`apps/desktop/src/server/media-tree.ts`, ADR-30). Don't walk an account
   with `readdir` elsewhere. An open account page gets changes from `/api/library/changes`, not a new render: what it
   shows besides its files goes in `AccountFacts` (`apps/desktop/src/lib/gallery-changes.ts`).

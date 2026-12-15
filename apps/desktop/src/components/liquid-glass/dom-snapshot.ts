@@ -949,6 +949,13 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
     if (element instanceof HTMLImageElement) {
       const src = element.currentSrc || element.src
       if (!src) return
+      // A stand-in the page names: decoding a full-size photo for every glass over it would stop the page each time.
+      if (element.dataset.glassSrc) {
+        const small = imageCopy(element.dataset.glassSrc)
+        const loaded = isLoaded(small, onStale)
+        if (loaded && isClean(small)) return void drawFitted(ctx, small, small.naturalWidth, small.naturalHeight, box, rounded(), style)
+        if (!small.complete) return
+      }
       // The element itself when the canvas stays readable, otherwise our own CORS copy.
       const image = element.complete && element.naturalWidth && isClean(element, src) ? element : imageCopy(src)
       if (isLoaded(image, onStale) && isClean(image, src)) drawFitted(ctx, image, image.naturalWidth, image.naturalHeight, box, rounded(), style)

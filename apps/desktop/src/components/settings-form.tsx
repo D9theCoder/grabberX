@@ -29,6 +29,7 @@ import { browserLabel, cookieNotice, cookieSiteLabel } from "@/lib/cookie-check"
 import type { CookieCheckKind } from "@/lib/cookie-check";
 import { LOOKS, setLook, useLook, useTheme } from "@/lib/appearance";
 import type { Look, ThemePreference } from "@/lib/appearance";
+import { StartWithWindows } from "@/components/start-with-windows";
 import { useShell } from "@/lib/shell";
 import type { CookieBrowser, Media, Settings } from "@grabberx/shared/lib/spec";
 
@@ -415,6 +416,7 @@ export function SettingsForm({
 
           {inShell ? (
             <Group title="Window">
+              <StartWithWindows shell={shell} />
               <SwitchRow
                 label="Keep grabberX in the tray when the window closes"
                 checked={settings.closeToTray}

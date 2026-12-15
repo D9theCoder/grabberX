@@ -52,6 +52,39 @@ export function isNotchWheel(event: { deltaY: number; deltaMode: number }): bool
   return event.deltaMode !== 0 || Math.abs(event.deltaY) >= 50;
 }
 
+interface StripWheelState {
+  last: number;
+  direction: number;
+  /** Quick notches in a row. */
+  streak: number;
+  /** The run of events came from a trackpad, whose fast swipes send deltas as large as a notch. */
+  smooth: boolean;
+}
+
+export const STRIP_WHEEL_START: StripWheelState = { last: -Infinity, direction: 0, streak: 0, smooth: false };
+
+/** Notches closer together than this are one spin of the wheel. */
+const SPIN_GAP_MS = 140;
+const MOST_FILES_PER_NOTCH = 4;
+
+/**
+ * What a wheel event over the filmstrip asks for. One notch is one file; a spin gathers pace, to four files a notch.
+ * `files` is 0 for a trackpad, which scrolls the strip by its pixels.
+ */
+export function stripWheel(
+  state: StripWheelState,
+  event: { deltaY: number; deltaMode: number },
+  now: number,
+): { state: StripWheelState; files: number; spinning: boolean } {
+  const joined = now - state.last < SPIN_GAP_MS;
+  const direction = Math.sign(event.deltaY);
+  const smooth = !isNotchWheel(event) || (joined && state.smooth);
+  if (smooth || direction === 0) return { state: { last: now, direction, streak: 0, smooth }, files: 0, spinning: false };
+  const streak = joined && direction === state.direction ? state.streak + 1 : 0;
+  const files = direction * Math.min(MOST_FILES_PER_NOTCH, 1 + Math.floor(streak / 2));
+  return { state: { last: now, direction, streak, smooth: false }, files, spinning: streak > 0 };
+}
+
 export function decayedVelocity(velocity: number, elapsedMs: number, timeConstantMs = 325): number {
   return velocity * Math.exp(-elapsedMs / timeConstantMs);
 }

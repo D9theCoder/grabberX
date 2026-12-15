@@ -1178,8 +1178,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   its requests, so they are estimated (2 for a process, 1 for every 20 files); the budget learns in the same unit.
 - **Who waits:** a check waits and goes on by itself, also after a restart. A scheduled update waits in the queue. A
   download the user starts never waits; it only counts. The post count lookup is skipped.
-- **Order:** accounts up to date longest ago go first. A scheduled pass leaves out an account until half its usual
-  time between posts has passed, at least 6 hours and at most 14 days (`apps/desktop/src/lib/update-pace.ts`).
+- **Order:** see ADR-32.
 - **The X List** (opt-in, `apps/desktop/src/server/x-list.ts`): the List's timeline answers for everyone on it. It is
   believed for an account only if it reaches back to when that account was last up to date, and for 7 days after the
   account itself was asked, because a List can leave posts out.
@@ -1203,3 +1202,30 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   trigrams, which finds parts of words and works in Japanese). The index is brought up to date when a search runs. Dates
   come from file names, so they work for every post.
 - **Consequences:** a post saved without metadata can't be found by its words. Deleting the database costs one re-read.
+
+### ADR-32: Accounts are asked by what they post and how often they are opened
+
+- **Context:** checks went by waiting time alone. Scheduled updates also used the usual gap between posts, which took
+  one evening with ten photos for an account that posts every few minutes, and let busy accounts use up the requests.
+- **Decision:** `score = posting rate x interest x (days since the last check)^2`, highest first, for scheduled updates
+  and **Check for updates** alike (`apps/desktop/src/lib/update-pace.ts`). Posts within an hour of each other count as one,
+  recent ones count more. Interest is 1 to 9, from the days the account was opened on, halving every two weeks.
+- **Why squared:** it keeps the total time that posts wait, weighted by interest, lowest for a given number of requests.
+  An account that posts 100 times as much is asked 10 times as often, and every account gets its turn.
+- **Leaving out:** a scheduled pass skips an account until its own wait has passed (6 hours to 14 days). The waits stretch
+  until a day's updates fit in 4 of the site's 96 windows, so they follow the budget of ADR-29.
+- **Opened accounts:** the page asks about its account when the last check is old for it, at most once an hour and only
+  while nothing is downloading and the site takes requests. It shows the count and downloads nothing.
+- **Phones** report an opened album on `GET /m/api/account` with `opened=1`; it counts as interest and asks no site.
+- **Measured:** in a simulation of 60 accounts with equal requests, posts of accounts opened daily were found in about
+  half the time when requests were tight (6 h instead of 13 h), and others took about a third longer. Not measured on a
+  real library.
+
+### ADR-33: Glass looks again once per file, and at a thumbnail
+
+- **Context:** in Liquid Glass every picture that loaded in the viewer made each of its 14 glass buttons draw what lies
+  behind them, full-size photo included. The filmstrip loads dozens while it scrolls, which froze the viewer.
+- **Decision:** the strip's pictures and those passing in a scroll are ignored, and a file gets one look when it has come
+  to rest (`useGlassOverMedia`). `data-glass-src` names a small picture for the glass to draw instead of the big one.
+- **Frames** of the strip are memoized, and `?file=` is written 150 ms after the last change, because the router redraws
+  the page for each new address.

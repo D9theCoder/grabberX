@@ -7,6 +7,8 @@ export interface AccountFacts {
   marks: AccountMarks;
   lastRunAt?: string;
   runStatus?: RunStatus;
+  /** What the last check found to download. */
+  waiting?: { newFiles: number; more: boolean };
   hasLocalFolder: boolean;
   grouped: boolean;
   /** The clock the "Updated 5 minutes ago" text counts from. */

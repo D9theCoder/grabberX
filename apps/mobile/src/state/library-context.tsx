@@ -6,7 +6,7 @@ import { AppState } from "react-native";
 import { NO_PHONE_ACCESS } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
+import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, reportOpened, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
@@ -372,8 +372,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
-    (folder: string) =>
-      changePrefs((current) => ({ ...withSeen(current, listingRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } })),
+    (folder: string) => {
+      changePrefs((current) => ({ ...withSeen(current, listingRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } }));
+      // Best effort: away from home the PC just doesn't hear of it.
+      if (sessionRef.current) void reportOpened(sessionRef.current, folder).catch(() => {});
+    },
     [changePrefs],
   );
   const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, listingRef.current, folder)), [changePrefs]);
