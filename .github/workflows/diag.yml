@@ -1,0 +1,9 @@
+name: diag
+on: { push: { branches: [diag-recycle] } }
+jobs:
+  d:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./diag/run.ps1
