@@ -104,15 +104,19 @@ Differences from the plan below:
 - **Android app:** once the release exists, the `android` job runs beside the Windows one, on Linux. From the
   release's tag it builds the phone's native libraries, installs the phone's workspace (`npm ci -w apps/mobile`), runs
   `expo prebuild` and Gradle in `apps/mobile` (not `npm run apk`, which is the script for building on a Windows PC),
-  checks that the APK is signed with the usual key, and attaches `apps/mobile/dist/grabberX.apk` to the same release.
+  checks the APK's signing key and package id, and attaches it to the same release. It runs twice, for `grabberX.apk`
+  and for `grabberX.beta.apk`, the app for pre-releases that installs beside the normal one (ADR-28).
   Its version comes from the root `package.json`, so there is nothing to bump by hand. If the job fails, the desktop
   release is unaffected; re-run the job to add the APK. Phones install it through Obtainium (`apps/mobile/README.md`,
   ADR-22).
 - **Releasing:** installed apps only see GitHub's "latest release", which skips pre-releases. On a push to `main`,
-  a last job (`promote`) makes the release the latest one once both the installer and the APK are on it and
+  a last job (`promote`) makes the release the latest one once the installer and both APKs are on it and
   `mobile-check` has passed, so every green build on `main` reaches installed apps and phones. If a build or the check
   fails or is skipped, the release stays a pre-release. A `v*` tag pushed by hand also stays one; promote it with
   `gh release edit v<version> --prerelease=false --latest`.
+- **Beta first:** put `[beta]` in the message of the last commit you push (for a pull request, in the merge or squash
+  commit's message). The release then stays a pre-release: only grabberX Beta on the phone is offered it. Promote it
+  with the command above when it is good, or push a later version without `[beta]`.
 - **Not done:** a real signed build and a real release-to-release update (both need accounts outside this
   repo), and an automated test of the tray flow.
 

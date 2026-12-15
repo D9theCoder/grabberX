@@ -96,8 +96,15 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - **Check for updates** (`apps/desktop/src/server/update-check.ts`) runs each account's update command with `--no-download`,
   which also records every new file in the archive. It must only ever see a throwaway copy of `archive.sqlite3`
   (`checkSteps`; its test guards this). `--simulate` cannot do the job: it marks new and held files the same.
-- A push to `main` publishes a **pre-release**; installed apps update only after it is promoted
-  (`docs/PACKAGING.md`). CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
+- A push to `main` publishes a **pre-release**, which CI promotes once every build passes; `[beta]` in the pushed
+  commit's message leaves it one, for grabberX Beta on the phone only (`docs/PACKAGING.md`, ADR-28). The two phone apps
+  are one code base told apart by `GRABBERX_VARIANT` in `apps/mobile/app.config.js`. Never change either package id. CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
+- **Requests to a site are counted in one place** (`apps/desktop/src/server/request-budget.ts`, ADR-29): downloads,
+  checks, the post count lookup and the X List. Anything new that asks a site must call `spend`, `limited` when the
+  site says no, and `heldUntil` first unless the user is waiting for it.
+- **Account folders are read in one place** (`apps/desktop/src/server/media-tree.ts`, ADR-30). Don't walk an account
+  with `readdir` elsewhere. An open account page gets changes from `/api/library/changes`, not a new render: what it
+  shows besides its files goes in `AccountFacts` (`apps/desktop/src/lib/gallery-changes.ts`).
 - Import boundaries are lint errors (`eslint.config.mjs`): `apps/desktop/src/lib` reaches no layer above it, `packages/shared` imports
   nothing from an app, components load no server code. CI caps lint warnings at 50.
 - The packaged server is one archive, `resources\server.asar` (`scripts/after-pack.cjs` packs Next's standalone
@@ -329,15 +336,23 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 
 ```powershell
 # images
-gallery-dl -o 'directory=["<acct>","Image"]' -o twitter.videos=false -o twitter.gifs=false `
-  --filter "extension in ('jpg','jpeg','png','webp')" `
+gallery-dl -o 'directory=["<acct>","Image"]' -o extractor.twitter.videos=true `
+  --filter "extension in ('jpg','jpeg','png','webp','gif')" `
   --download-archive "<acct>/archive.sqlite3" --cookies-from-browser firefox "https://x.com/<acct>/media"
 
 # videos
-gallery-dl -o 'directory=["<acct>","Video"]' -o twitter.videos=true -o twitter.gifs=true `
+gallery-dl -o 'directory=["<acct>","Video"]' -o extractor.twitter.videos=true `
   --filter "extension in ('mp4','webm','mov','m4v')" `
   --download-archive "<acct>/archive.sqlite3" --cookies-from-browser firefox "https://x.com/<acct>/media"
 ```
+
+grabberX runs both as **one pass** where it can (`inOnePass` in `command.ts`, ADR-29): the two filters joined, and
+`-o 'directory={"locals().get(''extension'') in (''mp4'',''webm'',''mov'',''m4v'')":["<acct>","Video"],"":["<acct>","Image"]}' -P directory`.
+Without `-P directory` gallery-dl picks the folder once per post, before it knows the files.
+
+A site's options need the `extractor.` prefix. `-o twitter.retweets=true` is accepted and does nothing. Keep
+`extractor.twitter.videos=true` for photos too: a file's number counts every file of its post, so turning videos off
+renumbers photos and downloads them again.
 
 PowerShell quoting: `-o` takes JSON, so use single quotes outside and **double** quotes inside
 (`'directory=["a","b"]'`). Single quotes inside the list make gallery-dl fail with
@@ -347,7 +362,7 @@ PowerShell quoting: `-o` takes JSON, so use single quotes outside and **double**
 
 - **Archive is path-independent** (verified: moved files still report `#` skipped). Keys are source URLs.
   Never delete `<acct>/archive.sqlite3` — it is the only thing preventing full re-downloads.
-- Images and videos share one archive per account; run the two passes **sequentially**, never concurrently,
+- Images and videos share one archive per account; run two passes **sequentially**, never concurrently,
   to avoid SQLite lock contention. The exception is grabberX's **parallel downloads** (ADR-10): workers of
   one step share the archive safely (gallery-dl opens it with a 60 s lock timeout and commits one row per
   file; audited and stress-tested), because each takes a disjoint `--range i::N` slice and its own
