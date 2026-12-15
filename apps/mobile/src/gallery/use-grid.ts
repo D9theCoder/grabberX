@@ -220,8 +220,14 @@ export function useGrid({
         if (!found) return null;
         if (reveal && !clear(onScreen(found.top), found.size)) {
           const middle = scroll.current.header + found.top - (scroll.current.height - found.size) / 2;
+          const offset = clamp(middle, 0, maxOffset(latest.current.layout, frameNow()));
           // Noted first, so the scroll this causes isn't taken for the user's.
-          scrollTo(clamp(middle, 0, maxOffset(latest.current.layout, frameNow())));
+          scrollTo(offset);
+          await nextFrame();
+          await nextFrame();
+          // The list only guessed where rows it hadn't drawn were, and now it has drawn them: sent again by where it
+          // really has them, so the picture flies to the tile and not to the guess.
+          scrollTo(offset);
           await nextFrame();
           await nextFrame();
         }
