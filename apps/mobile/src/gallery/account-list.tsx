@@ -1,10 +1,10 @@
 /** The Library as a list: the PC's table (`src/components/library-table.tsx`), one account to a row. */
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, ViewInstance } from "react-native";
+import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, TextStyle, ViewInstance, ViewStyle } from "react-native";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { siteDef } from "@grabberx/shared/lib/sites";
@@ -19,6 +19,7 @@ import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
+import { rememberAnchor } from "../ui/anchor";
 import { NOTICE_SPACE } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
 import { TextButton } from "../ui/controls";
@@ -32,7 +33,7 @@ import { AlbumIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
-import { space, type, useColors, useShape } from "../ui/theme";
+import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
 import { Thumb } from "./thumb";
 
@@ -57,6 +58,30 @@ const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
 const rowKey = (card: AlbumCard) => card.folder;
 const STAY_PUT = { disabled: true };
 const COVER_RADIUS = 6;
+const EMPTY_STATUS = { text: " ", danger: false };
+
+function describeState(state: AccountState, now: Date): { text: string; danger: boolean } {
+  const ran = state.lastRunAt ? formatRelative(state.lastRunAt, now) : "";
+  if (state.paused) return { text: "Paused", danger: false };
+  if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
+  if (state.upToDate) return { text: "Up to date", danger: false };
+  return { text: ran ? `Last run ${ran}` : "No runs yet", danger: false };
+}
+
+/** Shared styles and theme values read once for the list, so recycled rows don't each subscribe or allocate styles. */
+interface RowSkin {
+  dark: boolean;
+  still: boolean;
+  row: ViewStyle;
+  rowStriped: ViewStyle;
+  cover: ViewStyle;
+  ink: TextStyle;
+  ink2: TextStyle;
+  danger: TextStyle;
+  accent: TextStyle;
+  ink3: TextStyle;
+  moreIcon: ReactElement;
+}
 
 export function AccountList({
   cards,
@@ -84,6 +109,9 @@ export function AccountList({
 }) {
   const { listing, prefs, setSort, access, changed } = useLibrary();
   const colors = useColors();
+  const shape = useShape();
+  const dark = useColorScheme() === "dark";
+  const { still } = useLook();
   const tabSpace = useTabSpace();
   const { runs, reload: reloadRuns } = useAccountRuns();
   const states = usePc("account-states", fetchAccountStates, () => null);
@@ -105,19 +133,43 @@ export function AccountList({
     void reloadStates();
   }, [working, reloadStates]);
 
+  const skin = useMemo<RowSkin>(
+    () => ({
+      dark,
+      still,
+      row: { borderRadius: shape.segment },
+      rowStriped: { borderRadius: shape.segment, backgroundColor: colors.sunken },
+      cover: { backgroundColor: colors.fill },
+      ink: { color: colors.ink },
+      ink2: { color: colors.ink2 },
+      danger: { color: colors.danger },
+      accent: { color: colors.accent },
+      ink3: { color: colors.ink3 },
+      moreIcon: <MoreIcon color={colors.accent} />,
+    }),
+    [dark, still, shape.segment, colors],
+  );
+
   /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
   const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
   const sites = useMemo(() => new Map(listing?.accounts.map((account) => [account.folder, account.site])), [listing]);
-  const present = [...new Set(cards.flatMap((card) => sites.get(card.folder) ?? []))];
-  const visible = cards.filter((card) => {
-    if (siteFilter !== "all" && sites.get(card.folder) !== siteFilter) return false;
-    if (statusFilter === "all" || !known) return true;
-    const state = known.get(card.folder);
-    return state !== undefined && MATCHES[statusFilter](state);
-  });
-  const chosen = cards.filter((card) => selected.has(card.folder)).map((card) => card.folder);
+  const present = useMemo(() => [...new Set(cards.flatMap((card) => sites.get(card.folder) ?? []))], [cards, sites]);
+  const visible = useMemo(
+    () =>
+      cards.filter((card) => {
+        if (siteFilter !== "all" && sites.get(card.folder) !== siteFilter) return false;
+        if (statusFilter === "all" || !known) return true;
+        const state = known.get(card.folder);
+        return state !== undefined && MATCHES[statusFilter](state);
+      }),
+    [cards, sites, siteFilter, statusFilter, known],
+  );
+  const chosen = useMemo(() => cards.filter((card) => selected.has(card.folder)).map((card) => card.folder), [cards, selected]);
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
-  const stale = cards.filter((card) => known?.get(card.folder)?.upToDate === false && !known.get(card.folder)!.paused).map((card) => card.folder);
+  const stale = useMemo(
+    () => cards.filter((card) => known?.get(card.folder)?.upToDate === false && !known.get(card.folder)!.paused).map((card) => card.folder),
+    [cards, known],
+  );
   // When every account is stale, Update all in the header's menu says it already.
   const someStale = stale.length > 0 && stale.length < cards.length;
   const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
@@ -191,22 +243,48 @@ export function AccountList({
   async function openRow(card: AlbumCard, cover: ViewInstance | null) {
     onOpen(card, card.cover ? await windowRect(cover) : null, COVER_RADIUS);
   }
-  const now = new Date(states.at || Date.now());
+  const now = useMemo(() => new Date(states.at || Date.now()), [states.at]);
 
-  function statusOf(folder: string, running: RunStatus | undefined): { text: string; danger?: boolean } {
-    if (running) return { text: STATUS_WORD[running] };
-    const state = known?.get(folder);
-    if (!state) return { text: " " };
-    const ran = state.lastRunAt ? formatRelative(state.lastRunAt, now) : "";
-    if (state.paused) return { text: "Paused" };
-    if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
-    if (state.upToDate) return { text: "Up to date" };
-    return { text: ran ? `Last run ${ran}` : "No runs yet" };
-  }
+  // Formatted once per library/state change so scrolling rows never call Intl number formatting or Date.parse.
+  const showSite = present.length > 1;
+  const metaByFolder = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const card of cards) {
+      const site = showSite ? sites.get(card.folder) : undefined;
+      map.set(
+        card.folder,
+        [counted(card.files, "file"), formatBytes(card.bytes), site ? siteDef(site).label : null].filter(Boolean).join(", "),
+      );
+    }
+    return map;
+  }, [cards, sites, showSite]);
+
+  const statusByFolder = useMemo(() => {
+    if (!known) return null;
+    const map = new Map<string, { text: string; danger: boolean }>();
+    for (const [folder, state] of known) map.set(folder, describeState(state, now));
+    return map;
+  }, [known, now]);
 
   // The rows call these through one object that never changes, so a row only draws again when what it shows changes.
-  const latest = useRef({ toggle, openRow, onPressIn, updateOne, more: (folder: string) => setActing({ folder, open: true }) });
-  latest.current = { toggle, openRow, onPressIn, updateOne, more: (folder: string) => setActing({ folder, open: true }) };
+  const latest = useRef({
+    toggle,
+    toggleAll,
+    update,
+    openRow,
+    onPressIn,
+    updateOne,
+    more: (folder: string) => setActing({ folder, open: true }),
+  });
+  latest.current = {
+    toggle,
+    toggleAll,
+    update,
+    openRow,
+    onPressIn,
+    updateOne,
+    more: (folder: string) => setActing({ folder, open: true }),
+  };
   const rowActions = useMemo<RowActions>(
     () => ({
       toggle: (folder) => latest.current.toggle(folder),
@@ -218,28 +296,106 @@ export function AccountList({
     [],
   );
 
-  function renderRow({ item: card, index }: { item: AlbumCard; index: number }) {
-    const running = runs.get(card.folder);
-    const status = statusOf(card.folder, running);
-    const site = present.length > 1 ? sites.get(card.folder) : undefined;
-    const meta = [counted(card.files, "file"), formatBytes(card.bytes), site ? siteDef(site).label : null]
-      .filter(Boolean)
-      .join(", ");
-    return (
-      <AccountRow
-        card={card}
-        striped={index % 2 === 0}
-        meta={meta}
-        status={status.text}
-        failed={status.danger === true}
-        running={running}
-        selected={selected.has(card.folder)}
-        busy={pc.busy !== null}
-        blocked={updateBlocked !== null}
-        actions={rowActions}
-      />
-    );
-  }
+  const busy = pc.busy !== null;
+  const blocked = updateBlocked !== null;
+  const extraData = useMemo(
+    () => ({ runs, statusByFolder, metaByFolder, selected, busy, blocked, skin }),
+    [runs, statusByFolder, metaByFolder, selected, busy, blocked, skin],
+  );
+
+  const renderRow = useCallback(
+    ({ item: card, index }: { item: AlbumCard; index: number }) => {
+      const running = runs.get(card.folder);
+      const status = running ? { text: STATUS_WORD[running], danger: false } : (statusByFolder?.get(card.folder) ?? EMPTY_STATUS);
+      return (
+        <AccountRow
+          card={card}
+          striped={index % 2 === 0}
+          meta={metaByFolder.get(card.folder) ?? ""}
+          status={status.text}
+          failed={status.danger}
+          running={running}
+          selected={selected.has(card.folder)}
+          busy={busy}
+          blocked={blocked}
+          skin={skin}
+          actions={rowActions}
+        />
+      );
+    },
+    [runs, statusByFolder, metaByFolder, selected, busy, blocked, skin, rowActions],
+  );
+
+  const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
+
+  const header = useMemo(
+    () => (
+      <View>
+        {title}
+        {cards.length > 0 ? (
+          <View style={styles.toolbar}>
+            {/* How the list is sorted and filtered, and Update all: round glass, as the header's buttons. A chosen
+                filter shows its word. What to do with the selection or the stale accounts sits by the count below. */}
+            <GlassRow>
+              <View style={styles.tools}>
+                <Tool menu icon={SortIcon} accessibilityLabel={`Sort: ${sortLabel}`} onPress={() => setPicking({ what: "sort", open: true })} />
+                <Tool
+                  menu
+                  icon={FilterIcon}
+                  label={statusFilter === "all" ? undefined : statusLabel}
+                  accessibilityLabel={known ? `Status: ${statusLabel}` : "Status, once your PC answers"}
+                  disabled={!known}
+                  onPress={() => setPicking({ what: "status", open: true })}
+                />
+                {showSite ? (
+                  <Tool
+                    menu
+                    icon={GlobeIcon}
+                    label={siteFilter === "all" ? undefined : siteDef(siteFilter).label}
+                    accessibilityLabel={`Site: ${siteFilter === "all" ? "All sites" : siteDef(siteFilter).label}`}
+                    onPress={() => setPicking({ what: "site", open: true })}
+                  />
+                ) : null}
+                <View style={styles.fill} />
+                <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={() => void latest.current.update(undefined)} />
+              </View>
+            </GlassRow>
+            {visible.length > 0 ? (
+              <GlassRow>
+                <View style={[styles.heading, { borderBottomColor: colors.line }]}>
+                  <Checkbox label="Select all visible accounts" checked={allSelected} onChange={() => latest.current.toggleAll()} dark={dark} still={still} />
+                  <Text numberOfLines={1} style={[type.small, styles.numbers, styles.fill, { color: colors.ink2 }]}>
+                    {chosen.length > 0 ? `${formatCount(chosen.length)} selected` : "Select all"}
+                  </Text>
+                  {chosen.length > 0 ? (
+                    <>
+                      <Tool
+                        icon={ReloadIcon}
+                        label={`Update ${formatCount(chosen.length)}`}
+                        accessibilityLabel={`Update ${counted(chosen.length, "selected account")}`}
+                        disabled={busy}
+                        onPress={() => void latest.current.update(chosen, () => setSelected(new Set()))}
+                      />
+                      <Tool icon={CloseIcon} accessibilityLabel="Clear selection" onPress={() => setSelected(new Set())} />
+                    </>
+                  ) : someStale ? (
+                    <Tool
+                      icon={ReloadIcon}
+                      label={`Update stale (${formatCount(stale.length)})`}
+                      accessibilityLabel={`Update ${counted(stale.length, "stale account")}`}
+                      disabled={busy}
+                      onPress={() => void latest.current.update(stale)}
+                    />
+                  ) : null}
+                </View>
+              </GlassRow>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    ),
+    [title, cards.length, sortLabel, statusFilter, statusLabel, known, showSite, siteFilter, busy, visible.length, colors.line, colors.ink2, allSelected, dark, still, chosen, someStale, stale],
+  );
 
   const actingState = acting ? known?.get(acting.folder) : undefined;
   const close = () => setActing((current) => current && { ...current, open: false });
@@ -253,77 +409,13 @@ export function AccountList({
         data={visible}
         keyExtractor={rowKey}
         renderItem={renderRow}
-        extraData={[runs, known, selected, pc.busy, updateBlocked]}
+        extraData={extraData}
         maintainVisibleContentPosition={STAY_PUT}
         onScroll={onScroll}
         scrollEventThrottle={16}
         refreshControl={refreshControl}
-        contentContainerStyle={{ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }}
-        ListHeaderComponent={
-          <View>
-            {title}
-            {cards.length > 0 ? (
-              <View style={styles.toolbar}>
-                {/* How the list is sorted and filtered, and Update all: round glass, as the header's buttons. A chosen
-                    filter shows its word. What to do with the selection or the stale accounts sits by the count below. */}
-                <GlassRow>
-                  <View style={styles.tools}>
-                    <Tool menu icon={SortIcon} accessibilityLabel={`Sort: ${sortLabel}`} onPress={() => setPicking({ what: "sort", open: true })} />
-                    <Tool
-                      menu
-                      icon={FilterIcon}
-                      label={statusFilter === "all" ? undefined : statusLabel}
-                      accessibilityLabel={known ? `Status: ${statusLabel}` : "Status, once your PC answers"}
-                      disabled={!known}
-                      onPress={() => setPicking({ what: "status", open: true })}
-                    />
-                    {present.length > 1 ? (
-                      <Tool
-                        menu
-                        icon={GlobeIcon}
-                        label={siteFilter === "all" ? undefined : siteDef(siteFilter).label}
-                        accessibilityLabel={`Site: ${siteFilter === "all" ? "All sites" : siteDef(siteFilter).label}`}
-                        onPress={() => setPicking({ what: "site", open: true })}
-                      />
-                    ) : null}
-                    <View style={styles.fill} />
-                    <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={pc.busy !== null} onPress={() => void update(undefined)} />
-                  </View>
-                </GlassRow>
-                {visible.length > 0 ? (
-                  <GlassRow>
-                    <View style={[styles.heading, { borderBottomColor: colors.line }]}>
-                      <Checkbox label="Select all visible accounts" checked={allSelected} onChange={toggleAll} />
-                      <Text numberOfLines={1} style={[type.small, styles.numbers, styles.fill, { color: colors.ink2 }]}>
-                        {chosen.length > 0 ? `${formatCount(chosen.length)} selected` : "Select all"}
-                      </Text>
-                      {chosen.length > 0 ? (
-                        <>
-                          <Tool
-                            icon={ReloadIcon}
-                            label={`Update ${formatCount(chosen.length)}`}
-                            accessibilityLabel={`Update ${counted(chosen.length, "selected account")}`}
-                            disabled={pc.busy !== null}
-                            onPress={() => void update(chosen, () => setSelected(new Set()))}
-                          />
-                          <Tool icon={CloseIcon} accessibilityLabel="Clear selection" onPress={() => setSelected(new Set())} />
-                        </>
-                      ) : someStale ? (
-                        <Tool
-                          icon={ReloadIcon}
-                          label={`Update stale (${formatCount(stale.length)})`}
-                          accessibilityLabel={`Update ${counted(stale.length, "stale account")}`}
-                          disabled={pc.busy !== null}
-                          onPress={() => void update(stale)}
-                        />
-                      ) : null}
-                    </View>
-                  </GlassRow>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        }
+        contentContainerStyle={contentStyle}
+        ListHeaderComponent={header}
         ListEmptyComponent={cards.length > 0 ? <Text style={[type.body, styles.none, { color: colors.ink2 }]}>No accounts match these filters.</Text> : empty}
       />
 
@@ -445,7 +537,11 @@ interface RowActions {
   more: (folder: string) => void;
 }
 
-/** One account, as a row of the PC's table. */
+const accountStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.accountPressed : styles.account);
+const updateStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.updatePressed : styles.update);
+const moreStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.morePressed : styles.more);
+
+/** One account, as a row of the PC's table. Uses plain pressables so scrolling rows hold no Reanimated or gesture work. */
 const AccountRow = memo(function AccountRow({
   card,
   striped,
@@ -456,6 +552,7 @@ const AccountRow = memo(function AccountRow({
   selected,
   busy,
   blocked,
+  skin,
   actions,
 }: {
   card: AlbumCard;
@@ -467,49 +564,63 @@ const AccountRow = memo(function AccountRow({
   selected: boolean;
   busy: boolean;
   blocked: boolean;
+  skin: RowSkin;
   actions: RowActions;
 }) {
-  const colors = useColors();
-  const shape = useShape();
   const cover = useRef<ViewInstance>(null);
+  const more = useRef<ViewInstance>(null);
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
   const { folder } = card;
   const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
+  const updateDisabled = busy || running !== undefined;
   return (
-    <View style={[styles.row, { borderRadius: shape.segment }, striped && { backgroundColor: colors.sunken }]}>
-      <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} />
+    <View style={[styles.row, striped ? skin.rowStriped : skin.row]}>
+      <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${folder}, ${meta}, ${status}`}
         onPressIn={() => actions.ready(card)}
         onPress={() => actions.open(card, cover.current)}
-        style={({ pressed }) => [styles.account, pressed && styles.pressed]}
+        style={accountStyle}
       >
-        <View ref={cover} collapsable={false} style={[styles.cover, { backgroundColor: colors.fill }, away && styles.away]}>
+        <View ref={cover} collapsable={false} style={[styles.cover, skin.cover, away && styles.away]}>
           {card.cover ? <Thumb file={card.cover} /> : null}
         </View>
         <View style={styles.names}>
-          <Text numberOfLines={1} style={[type.label, { color: colors.ink }]}>
+          <Text numberOfLines={1} style={[type.label, skin.ink]}>
             {folder}
           </Text>
-          <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
+          <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2]}>
             {meta}
           </Text>
-          <Text numberOfLines={1} style={[type.small, { color: failed ? colors.danger : colors.ink2 }]}>
+          <Text numberOfLines={1} style={[type.small, failed ? skin.danger : skin.ink2]}>
             {status}
           </Text>
         </View>
       </Pressable>
-      <TextButton
-        label={label}
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel={`${label} ${folder}`}
-        off={blocked}
-        disabled={busy || running !== undefined}
+        accessibilityState={{ disabled: updateDisabled }}
+        disabled={updateDisabled}
         onPress={() => actions.update(folder)}
-        style={styles.update}
-      />
-      <TextButton menu accessibilityLabel={`More actions for ${folder}`} icon={<MoreIcon color={colors.accent} />} onPress={() => actions.more(folder)} />
+        style={updateStyle}
+      >
+        <Text style={[type.body, updateDisabled || blocked ? skin.ink3 : skin.accent]}>{label}</Text>
+      </Pressable>
+      <Pressable
+        ref={more}
+        accessibilityRole="button"
+        accessibilityLabel={`More actions for ${folder}`}
+        onPress={() => {
+          rememberAnchor(more.current);
+          actions.more(folder);
+        }}
+        style={moreStyle}
+      >
+        {skin.moreIcon}
+      </Pressable>
     </View>
   );
 });
@@ -529,12 +640,15 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
   account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
-  pressed: { opacity: 0.5 },
+  accountPressed: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium, opacity: 0.5 },
   cover: { width: 40, height: 40, borderRadius: COVER_RADIUS, overflow: "hidden" },
   away: { opacity: 0 },
   names: { flex: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.
-  update: { minWidth: 72, justifyContent: "center" },
+  update: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
+  updatePressed: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, opacity: 0.5 },
+  more: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center" },
+  morePressed: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center", opacity: 0.5 },
   none: { padding: space.medium },
 });

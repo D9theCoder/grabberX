@@ -1,4 +1,4 @@
-import { createContext, use, useRef, useState } from "react";
+import { createContext, use, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
@@ -30,20 +30,35 @@ export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof
  */
 export function HoldMenu({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const { glass } = useLook();
-  const hold = usePanGesture({
-    enabled: glass,
-    activateAfterLongPress: HOLD_MS,
-    onActivate: (event) => {
-      menuFinger.value = { down: true, x: event.absoluteX, y: event.absoluteY, startX: event.absoluteX, startY: event.absoluteY };
-      scheduleOnRN(onOpen);
-    },
-    onUpdate: (event) => {
-      menuFinger.value = { ...menuFinger.value, x: event.absoluteX, y: event.absoluteY };
-    },
-    onFinalize: () => {
-      if (menuFinger.value.down) menuFinger.value = { ...menuFinger.value, down: false };
-    },
-  });
+  if (!glass) return children;
+  return <GlassHoldMenu onOpen={onOpen}>{children}</GlassHoldMenu>;
+}
+
+function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  const open = useCallback(() => latest.current(), []);
+  // Kept stable so re-renders don't tear down and re-register the native gesture handler on every update.
+  const config = useMemo(
+    () => ({
+      activateAfterLongPress: HOLD_MS,
+      onActivate: (event: { absoluteX: number; absoluteY: number }) => {
+        "worklet";
+        menuFinger.value = { down: true, x: event.absoluteX, y: event.absoluteY, startX: event.absoluteX, startY: event.absoluteY };
+        scheduleOnRN(open);
+      },
+      onUpdate: (event: { absoluteX: number; absoluteY: number }) => {
+        "worklet";
+        menuFinger.value = { ...menuFinger.value, x: event.absoluteX, y: event.absoluteY };
+      },
+      onFinalize: () => {
+        "worklet";
+        if (menuFinger.value.down) menuFinger.value = { ...menuFinger.value, down: false };
+      },
+    }),
+    [open],
+  );
+  const hold = usePanGesture(config);
   return (
     <GestureDetector gesture={hold}>
       <View collapsable={false}>{children}</View>

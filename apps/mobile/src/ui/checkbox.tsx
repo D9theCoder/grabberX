@@ -4,9 +4,10 @@
  * cap is drawn, not refracted: at this size the PC's bend amounts to the box reaching the cap's edge.
  */
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
 import { useLook } from "./look";
 import { glassSpring, GLASS_SPRING } from "./motion";
@@ -26,33 +27,175 @@ const ACCENT = "#3291FF";
 const TICK_START = ((60 - 27 - STROKE / 2) / 120) * CAP_SIZE;
 const TICK_END = ((60 + 29 + STROKE / 2) / 120) * CAP_SIZE;
 
+// Hoisted so recycled list rows never hand LinearGradient new arrays and trigger native shader rebuilds.
+const DARK_SHEEN = ["rgba(255,255,255,0.08)", "rgba(255,255,255,0)", "rgba(255,255,255,0.04)"] as const;
+const LIGHT_SHEEN = ["rgba(255,255,255,0.05)", "rgba(255,255,255,0)", "rgba(255,255,255,0.45)"] as const;
+const SHEEN_LOCATIONS = [0, 0.5, 1] as const;
+
 // One element for every box, whose props never change. Animating the path itself (its dash offset) had Reanimated
 // hand the SVG its props again on every frame a list scrolled, and each time the SVG painted and uploaded a new bitmap.
 const TICK = (
-  <Svg width={CAP_SIZE} height={CAP_SIZE} viewBox="-60 -60 120 120">
+  <Svg width={CAP_SIZE} height={CAP_SIZE} viewBox="-60 -60 120 120" style={StyleSheet.absoluteFill}>
     <Path d={CHECK} stroke="#ffffff" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" fill="none" />
   </Svg>
 );
 
+export interface CheckboxMarkProps {
+  checked: boolean;
+  pressed?: boolean;
+  disabled?: boolean;
+  /** What it ticks, in a list that recycles its rows. */
+  subject?: string;
+  /** Passed from a list's shared skin so every row doesn't subscribe to the colour scheme and look. */
+  dark?: boolean;
+  still?: boolean;
+}
+
 /**
  * The box as it looks. Its owner handles the touches and says when it is `pressed`. `subject` is what it ticks: when a
  * recycled list row hands it another one, it shows that one's state at once instead of animating from the last.
+ *
+ * Scrolling recycles these by the dozen, so a resting box holds plain views (no Reanimated worklets, no boxShadow blur
+ * pass, and no SVG bitmap while unchecked). The animated cap mounts only while pressed or toggling.
  */
-export function CheckboxMark({ checked, pressed, disabled, subject }: { checked: boolean; pressed?: boolean; disabled?: boolean; subject?: string }) {
+export function CheckboxMark(props: CheckboxMarkProps) {
+  if (props.dark !== undefined && props.still !== undefined) {
+    return (
+      <CheckboxCap
+        checked={props.checked}
+        pressed={props.pressed ?? false}
+        disabled={props.disabled}
+        subject={props.subject}
+        dark={props.dark}
+        still={props.still}
+      />
+    );
+  }
+  return <ThemedCheckboxMark {...props} />;
+}
+
+function ThemedCheckboxMark({ dark: darkProp, still: stillProp, ...props }: CheckboxMarkProps) {
   const dark = useColorScheme() === "dark";
   const { still } = useLook();
-  const fill = useSharedValue(checked ? 1 : 0);
-  const press = useSharedValue(0);
-  const ticking = useRef(subject);
+  return <CheckboxCap {...props} pressed={props.pressed ?? false} dark={darkProp ?? dark} still={stillProp ?? still} />;
+}
+
+function CheckboxCap({
+  checked,
+  pressed,
+  disabled,
+  subject,
+  dark,
+  still,
+}: {
+  checked: boolean;
+  pressed: boolean;
+  disabled?: boolean;
+  subject?: string;
+  dark: boolean;
+  still: boolean;
+}) {
+  const prev = useRef({ subject, checked });
+  const [animating, setAnimating] = useState(false);
+  const recycled = prev.current.subject !== subject;
+  const toggled = !recycled && prev.current.checked !== checked;
+  const live = !still && (pressed || toggled || (animating && !recycled));
+  const initialChecked = toggled ? prev.current.checked : checked;
 
   useEffect(() => {
-    const jump = still || ticking.current !== subject;
-    ticking.current = subject;
-    fill.value = jump ? (checked ? 1 : 0) : withSpring(checked ? 1 : 0, FILL);
-  }, [checked, still, fill, subject]);
+    prev.current = { subject, checked };
+    if (still || recycled) {
+      if (animating) setAnimating(false);
+    } else if ((pressed || toggled) && !animating) {
+      setAnimating(true);
+    }
+  }, [subject, checked, pressed, still, recycled, toggled, animating]);
+
+  const settle = useCallback(() => setAnimating(false), []);
+
+  if (!live) {
+    return (
+      <View style={[styles.mark, disabled && styles.off]} pointerEvents="none">
+        <View style={[styles.cap, styles.glass, checked ? styles.checkedFill : dark ? styles.darkFill : styles.lightFill]}>
+          <LinearGradient colors={dark ? DARK_SHEEN : LIGHT_SHEEN} locations={SHEEN_LOCATIONS} style={StyleSheet.absoluteFill} />
+          <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} />
+          {checked ? TICK : null}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <AnimatedCheckboxCap
+      key={subject}
+      checked={checked}
+      initialChecked={initialChecked}
+      pressed={pressed}
+      disabled={disabled}
+      dark={dark}
+      onSettled={settle}
+    />
+  );
+}
+
+function AnimatedCheckboxCap({
+  checked,
+  initialChecked,
+  pressed,
+  disabled,
+  dark,
+  onSettled,
+}: {
+  checked: boolean;
+  initialChecked: boolean;
+  pressed: boolean;
+  disabled?: boolean;
+  dark: boolean;
+  onSettled: () => void;
+}) {
+  const fill = useSharedValue(initialChecked ? 1 : 0);
+  const press = useSharedValue(0);
+  const fillActive = useSharedValue(checked !== initialChecked);
+  const pressActive = useSharedValue(pressed);
+  const pressedSV = useSharedValue(pressed);
+  const lastFill = useRef(initialChecked ? 1 : 0);
+  const lastPress = useRef(0);
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+  const finish = useCallback(() => settledRef.current(), []);
+
   useEffect(() => {
-    press.value = still ? (pressed ? 1 : 0) : withSpring(pressed ? 1 : 0, GLASS_SPRING.press);
-  }, [pressed, still, press]);
+    const target = checked ? 1 : 0;
+    if (lastFill.current === target) {
+      fillActive.value = false;
+      return;
+    }
+    lastFill.current = target;
+    fillActive.value = true;
+    fill.value = withSpring(target, FILL, (finished) => {
+      "worklet";
+      if (!finished) return;
+      fillActive.value = false;
+      if (!pressActive.value && !pressedSV.value) scheduleOnRN(finish);
+    });
+  }, [checked, fill, fillActive, pressActive, pressedSV, finish]);
+
+  useEffect(() => {
+    pressedSV.value = pressed;
+    const target = pressed ? 1 : 0;
+    if (lastPress.current === target) {
+      pressActive.value = false;
+      return;
+    }
+    lastPress.current = target;
+    pressActive.value = true;
+    press.value = withSpring(target, GLASS_SPRING.press, (finished) => {
+      "worklet";
+      if (!finished) return;
+      pressActive.value = false;
+      if (!fillActive.value && !pressedSV.value) scheduleOnRN(finish);
+    });
+  }, [pressed, press, fillActive, pressActive, pressedSV, finish]);
 
   const swell = useAnimatedStyle(() => ({ transform: [{ scale: 1 + (SWELL - 1) * press.value }] }));
   const filled = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, fill.value)) }));
@@ -69,17 +212,13 @@ export function CheckboxMark({ checked, pressed, disabled, subject }: { checked:
 
   return (
     <View style={[styles.mark, disabled && styles.off]} pointerEvents="none">
-      <Animated.View style={[styles.cap, { boxShadow: dark ? "0px 3px 7px rgba(0,0,0,0.3)" : "0px 3px 7px rgba(0,0,0,0.1)" }, swell]}>
+      <Animated.View style={[styles.cap, swell]}>
         <View style={styles.glass}>
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.16)" }]} />
-          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: ACCENT }, filled]} />
+          <View style={[StyleSheet.absoluteFill, dark ? styles.darkFill : styles.lightFill]} />
+          <Animated.View style={[StyleSheet.absoluteFill, styles.checkedFill, filled]} />
           {/* The light the glass catches at the top, and the shade it keeps at the bottom. */}
-          <LinearGradient
-            colors={[dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.05)", "rgba(255,255,255,0)", dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.45)"]}
-            locations={[0, 0.5, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={[styles.rim, { borderColor: dark ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.7)" }]} />
+          <LinearGradient colors={dark ? DARK_SHEEN : LIGHT_SHEEN} locations={SHEEN_LOCATIONS} style={StyleSheet.absoluteFill} />
+          <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} />
         </View>
         <Animated.View style={[styles.window, reveal]}>
           <Animated.View style={[StyleSheet.absoluteFill, hold]}>{TICK}</Animated.View>
@@ -95,6 +234,8 @@ export function Checkbox({
   onChange,
   disabled,
   subject,
+  dark,
+  still,
 }: {
   label: string;
   checked: boolean;
@@ -102,6 +243,8 @@ export function Checkbox({
   disabled?: boolean;
   /** What it ticks, in a list that recycles its rows (CheckboxMark). */
   subject?: string;
+  dark?: boolean;
+  still?: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
   return (
@@ -115,7 +258,7 @@ export function Checkbox({
       onPress={() => onChange(!checked)}
       style={styles.target}
     >
-      <CheckboxMark checked={checked} pressed={pressed} disabled={disabled} subject={subject} />
+      <CheckboxMark checked={checked} pressed={pressed} disabled={disabled} subject={subject} dark={dark} still={still} />
     </Pressable>
   );
 }
@@ -126,6 +269,11 @@ const styles = StyleSheet.create({
   off: { opacity: 0.4 },
   cap: { width: CAP_SIZE, height: CAP_SIZE, borderRadius: CAP_SIZE * 0.3 },
   glass: { flex: 1, borderRadius: CAP_SIZE * 0.3, overflow: "hidden" },
+  darkFill: { backgroundColor: "rgba(255,255,255,0.06)" },
+  lightFill: { backgroundColor: "rgba(0,0,0,0.16)" },
+  checkedFill: { backgroundColor: ACCENT },
   rim: { ...StyleSheet.absoluteFill, borderRadius: CAP_SIZE * 0.3, borderWidth: 1 },
+  darkRim: { borderColor: "rgba(255,255,255,0.2)" },
+  lightRim: { borderColor: "rgba(255,255,255,0.7)" },
   window: { ...StyleSheet.absoluteFill, overflow: "hidden" },
 });

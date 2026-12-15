@@ -219,6 +219,14 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   // Reanimated and scrolling move views without redrawing them, so each frame asks where the glass is now.
   private val follow = ViewTreeObserver.OnPreDrawListener {
+    // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
+    if (width == 0 || height == 0 || alpha == 0f || !isShown || outOfSight()) {
+      if (neighbors.isNotEmpty()) {
+        neighbors = emptyList()
+        redraw()
+      }
+      return@OnPreDrawListener true
+    }
     followBackdrop()
     followNeighbors()
     true
@@ -244,6 +252,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     viewTreeObserver.removeOnPreDrawListener(follow)
     group?.let { GlassGroups.leave(it, this) }
     watch(null)
+    searchedAt = -1
     clock.stop()
     light.snap(0f)
     press.snap(0f)
@@ -489,20 +498,21 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   }
 
   private fun followBackdrop() {
-    // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0 || height == 0 || alpha == 0f || !isShown) return
-    // A screen sliding makes all glass search again on every frame, so glass off the window waits until it comes near.
-    if (outOfSight()) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     if (stale) {
       stale = false
       invalidate()
     }
     // Searching walks the view tree, too much for every frame of a scroll while the last answer still holds.
     GlassRegistry.follow(drawingTime)
+    val window = rootView
+    val middleInWindow = here[0] + width / 2 in 0 until window.width && here[1] + height / 2 in 0 until window.height
     var found = backdrop
-    if (found == null || !found.isShown || !found.active || searchedAt != GlassRegistry.version) {
-      searchedAt = GlassRegistry.version
+    // Lock in a null result (such as glass inside a screen's own backdrop) once the middle is in the window, so
+    // scrolling toolbar buttons don't walk the entire view tree every frame.
+    if (searchedAt != GlassRegistry.version || (found == null && !middleInWindow) || (found != null && (!found.isShown || !found.active))) {
       found = GlassRegistry.behind(this)
+      searchedAt = if (found != null || middleInWindow) GlassRegistry.version else -1
     }
     if (found != null) viewMap.between(found, this, toBackdrop) else toBackdrop.reset()
     toBackdrop.getValues(values)
@@ -516,16 +526,15 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   /** The glass of its group that is near enough to melt into it, in its own unscaled px. */
   private fun followNeighbors() {
     val members = group?.takeIf { merge }?.let(GlassGroups::members)
-    val next = if (members == null || members.size < 2 || width == 0 || height == 0 || !isShown || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    val next = if (members == null || members.size < 2 || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
       emptyList()
     } else {
       val density = resources.displayMetrics.density
       val melt = MELT_DP * density
-      getLocationInWindow(here)
       val (sx, sy) = scaleOf(this)
       val centerX = here[0] + width * sx / 2f
       val centerY = here[1] + height * sy / 2f
-      val found = ArrayList<Neighbor>(2)
+      var found: ArrayList<Neighbor>? = null
       for (other in members) {
         if (other === this || other.width == 0 || other.height == 0 || !other.isShown || !other.merge) continue
         other.getLocationInWindow(there)
@@ -538,7 +547,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
         if (gap > melt) continue
         val radius = min(other.material.cornerRadius * density * ox / sx, min(halfX, halfY) - 0.5f).coerceAtLeast(0f)
         other.flashState(flashSeen)
-        found.add(
+        (found ?: ArrayList<Neighbor>(2).also { found = it }).add(
           Neighbor(
             x, y, halfX, halfY, radius,
             glowX = x + flashSeen[0] * ox / sx,
@@ -549,8 +558,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
           ),
         )
       }
-      found.sortBy { abs(it.x) + abs(it.y) }
-      found
+      found?.also { it.sortBy { n -> abs(n.x) + abs(n.y) } } ?: emptyList()
     }
     if (next == neighbors) return
     neighbors = next

@@ -1,3 +1,5 @@
+import { memo } from "react";
+import { StyleSheet, View } from "react-native";
 import Svg, { Path, Text as SvgText } from "react-native-svg";
 import { ICON_PATHS } from "@grabberx/shared/lib/icon-paths";
 
@@ -22,7 +24,22 @@ export const BackIcon = createIcon(ICON_PATHS.back);
 export const CloseIcon = createIcon(ICON_PATHS.cross);
 export const CheckIcon = createIcon(ICON_PATHS.check, 2.6);
 export const StackIcon = createIcon(ICON_PATHS.stack);
-export const MoreIcon = createIcon(ICON_PATHS.more, 2.8);
+/** Drawn with plain views instead of an SVG bitmap: every row of the Library list carries one. */
+export const MoreIcon = memo(function MoreIcon({ color, size = 24, strokeWidth = 2.8 }: IconProps) {
+  const dot = (strokeWidth / 24) * size;
+  const gap = ((7 - strokeWidth) / 24) * size;
+  const circle = { width: dot, height: dot, borderRadius: dot / 2, backgroundColor: color };
+  return (
+    <View style={[iconStyles.dots, { width: size, height: size, gap }]}>
+      <View style={circle} />
+      <View style={circle} />
+      <View style={circle} />
+    </View>
+  );
+});
+const iconStyles = StyleSheet.create({
+  dots: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
+});
 export const PlayIcon = createIcon(ICON_PATHS.play);
 export const PauseIcon = createIcon(ICON_PATHS.pause, 2.2);
 export const SaveIcon = createIcon(ICON_PATHS.download);
