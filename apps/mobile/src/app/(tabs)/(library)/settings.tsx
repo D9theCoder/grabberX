@@ -16,6 +16,7 @@ import type { SettingsChange } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { PhoneServicesSettings } from "../../../settings/phone-services";
+import { PhoneStorage } from "../../../settings/phone-storage";
 import { ProcessedVideos } from "../../../settings/processed-videos";
 import { SmoothSettings } from "../../../settings/smooth-settings";
 import { SettingsTabs } from "../../../settings/tabs";
@@ -312,6 +313,7 @@ export default function SettingsScreen() {
     phone: () => (
       <>
         <PhoneServicesSettings />
+        <PhoneStorage />
         <Group
           title="What this phone may do"
           footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."

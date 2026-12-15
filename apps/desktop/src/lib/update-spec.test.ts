@@ -222,12 +222,19 @@ describe("buildUpdateSpec", () => {
     expect(next.advanced).not.toHaveProperty("range");
   });
 
-  it.each<[string, Partial<JobSpec>, Partial<JobSpec>]>([
-    ["case-insensitively, like the queue does", { account: "USERNAME" }, { account: "USERNAME" }],
-    ["through a folder override", { account: "real_handle", folder: "username" }, { account: "real_handle", folder: "username" }],
-  ])("matches the run folder %s", (_name, overrides, expected) => {
-    const previous = run(at("10"), spec({ layout: { kind: "byMonth" }, ...overrides }));
-    expect(plan([previous]).spec).toMatchObject({ ...expected, layout: { kind: "byMonth" } });
+  it.each<[string, Partial<JobSpec>, Partial<JobSpec>, NodeJS.Platform]>([
+    // Folder names are case-insensitive on Windows only, so the test runs as Windows does wherever it runs.
+    ["case-insensitively on Windows, like the queue does", { account: "USERNAME" }, { account: "USERNAME" }, "win32"],
+    ["through a folder override", { account: "real_handle", folder: "username" }, { account: "real_handle", folder: "username" }, process.platform],
+  ])("matches the run folder %s", (_name, overrides, expected, platform) => {
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...real, value: platform });
+    try {
+      const previous = run(at("10"), spec({ layout: { kind: "byMonth" }, ...overrides }));
+      expect(plan([previous]).spec).toMatchObject({ ...expected, layout: { kind: "byMonth" } });
+    } finally {
+      Object.defineProperty(process, "platform", real);
+    }
   });
 
   it("assumes X for a handle-shaped folder with no history and uses the layout on disk", () => {

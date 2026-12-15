@@ -5,13 +5,14 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
-import { HeartIcon, MoreIcon } from "@/components/icons";
+import { HeartIcon, MoreIcon, StackIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
 import { libraryColumnsTemplate } from "@/lib/library-columns";
 import type { LibraryColumns } from "@/lib/library-columns";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
 import { formatCount } from "@grabberx/shared/lib/format";
+import type { AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 
 const CARD = "group flex flex-col";
@@ -28,6 +29,7 @@ export function LibraryCovers({
   stale,
   actions,
   favorites,
+  albums = [],
 }: {
   listRef: RefObject<HTMLUListElement | null>;
   columns: LibraryColumns;
@@ -42,6 +44,8 @@ export function LibraryCovers({
   actions: AccountActions;
   /** Favorite posts across the library; undefined leaves the Favorites tile out. */
   favorites?: number | null;
+  /** The user's own albums, after Favorites. */
+  albums?: readonly AlbumSummary[];
 }) {
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
 
@@ -90,6 +94,19 @@ export function LibraryCovers({
             </Link>
           </li>
         )}
+        {albums.map((album) => (
+          <li key={album.id} data-user-album className="min-w-0">
+            <Link href={`/library?view=album&id=${album.id}`} className={CARD}>
+              <span aria-hidden="true" className={COVER}>
+                <StackIcon className="absolute inset-0 m-auto size-9 text-ink-2" />
+              </span>
+              <span className="mt-2 truncate font-medium">{album.name}</span>
+              <span className="text-small text-ink-2 tabular-nums">
+                {formatCount(album.posts)} {album.posts === 1 ? "post" : "posts"}
+              </span>
+            </Link>
+          </li>
+        ))}
         {rows.map(({ entry }) => {
           const card = cards[entry.folder];
           const files = card ? card.images + card.videos : 0;

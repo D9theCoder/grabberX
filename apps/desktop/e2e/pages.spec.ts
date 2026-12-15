@@ -17,6 +17,8 @@ for (const [path, title] of [
   ["/", "Download from an account"],
   ["/library", "Library"],
   ["/library?view=favorites", "Favorites"],
+  ["/library?view=duplicates", "Duplicates"],
+  ["/library?view=storage", "Storage"],
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/settings/videos", "Processed videos"],
@@ -580,6 +582,65 @@ test("the account page and the favorites view load with a favorite, partly watch
       await expect(tile.locator("..").getByRole("button", { name: "Remove from favorites" })).toBeVisible();
       await expectNoCrash(page);
     }
+  } finally {
+    await removeAccount(account);
+  }
+});
+
+test("an album is made from a selection and opens without a client error", async ({ page }) => {
+  const account = "example_album_e2e";
+  const name = `E2E album ${Date.now()}`;
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng() });
+  try {
+    await visit(page, `/library/${account}`);
+    const tile = page.locator("[data-tile-id]").first();
+    await tile.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Add to album…" }).click();
+    await page.getByLabel("New album").fill(name);
+    await page.getByRole("button", { name: "Make album" }).click();
+    await expect(page.getByText(`Added 1 post to ${name}`)).toBeVisible();
+
+    await visit(page, "/library");
+    await page.locator("[data-user-album]").filter({ hasText: name }).click();
+    await expect(heading(page, name, 1)).toBeVisible();
+    await expectNoCrash(page);
+    await page.getByRole("button", { name: "Delete album" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(heading(page, "Library", 1)).toBeVisible();
+  } finally {
+    await removeAccount(account);
+  }
+});
+
+test("a missing album says so without a client error", async ({ page }) => {
+  await visit(page, "/library?view=album&id=000000000000");
+  await expect(page.getByText("That album doesn't exist any more.")).toBeVisible();
+  await expectNoCrash(page);
+});
+
+test("the duplicate finder finds a copy without a client error", async ({ page }) => {
+  const account = "example_dupes_e2e";
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng(), "Image/1800000000000000002_1.png": solidPng() });
+  try {
+    await visit(page, "/library?view=duplicates");
+    await page.getByRole("button", { name: /Find duplicates|Look again/ }).click();
+    await expect(page.getByText("Same file").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("radio", { name: new RegExp(`Keep ${account}/`) })).toHaveCount(2);
+    await expectNoCrash(page);
+  } finally {
+    await removeAccount(account);
+  }
+});
+
+test("storage lists an account's photos without a client error", async ({ page }) => {
+  const account = "example_storage_e2e";
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng() });
+  try {
+    await visit(page, "/library?view=storage");
+    await expect(page.getByRole("link", { name: account })).toBeVisible();
+    await expect(page.getByText(/1 photo, /).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await expectNoCrash(page);
   } finally {
     await removeAccount(account);
   }

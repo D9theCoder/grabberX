@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updateAll, updateStale } from "@/app/library/actions";
@@ -17,6 +18,7 @@ import type { UpdateCheckState } from "@/lib/update-check";
 import type { LibraryRow } from "@/app/library/library-data";
 import { useAccountCards } from "@/components/library-cover";
 import { LibraryCovers } from "@/components/library-covers";
+import type { AlbumSummary } from "@grabberx/shared/lib/albums";
 import { LibraryTable } from "@/components/library-table";
 import type { LibraryMessage } from "@/components/library-table";
 import { Button } from "@/components/ui/button";
@@ -99,7 +101,18 @@ function useSlashToSearch() {
   return ref;
 }
 
-export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; now: number; initialCheck?: UpdateCheckState }) {
+export function LibraryView({
+  rows,
+  now,
+  initialCheck,
+  albums = [],
+}: {
+  rows: LibraryRow[];
+  now: number;
+  initialCheck?: UpdateCheckState;
+  /** The user's own albums, shown after Favorites. */
+  albums?: AlbumSummary[];
+}) {
   const cards = useAccountCards(rows);
   const router = useRouter();
   // Null until the saved choice is read after mount, so a remembered list never flashes covers first.
@@ -247,6 +260,14 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
             {formatCount(rows.length)} {rows.length === 1 ? "account" : "accounts"}
             {complete ? `, ${formatCount(files)} ${files === 1 ? "file" : "files"}, ${formatBytes(bytes)}` : "…"}
           </p>
+          <nav aria-label="Library tools" className="flex gap-3 text-ink-2">
+            <Link href="/library?view=duplicates" className="hover:text-ink hover:underline">
+              Duplicates
+            </Link>
+            <Link href="/library?view=storage" className="hover:text-ink hover:underline">
+              Storage
+            </Link>
+          </nav>
           {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
         </div>
       </div>
@@ -280,6 +301,7 @@ export function LibraryView({ rows, now, initialCheck }: { rows: LibraryRow[]; n
           stale={staleCounts}
           actions={actions}
           favorites={needle ? undefined : complete ? favorites : null}
+          albums={needle ? albums.filter((album) => album.name.toLowerCase().includes(needle)) : albums}
         />
       )}
 

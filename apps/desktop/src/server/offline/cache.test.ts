@@ -22,6 +22,14 @@ beforeEach(async () => {
 afterEach(() => box.remove());
 
 describe("a copies folder the user also keeps files in", () => {
+  it("clears every copy and marker grabberX made, and nothing of theirs", async () => {
+    const cache = new DerivativeCache(() => dir);
+    await cache.recordPass("b".repeat(40), 10, "mp4");
+    expect(await cache.clear()).toBe(4);
+    expect(cache.bytes).toBe(0);
+    expect((await readdir(dir)).sort()).toEqual([...THEIRS].sort());
+  });
+
   it("only ever deletes what grabberX made", async () => {
     await put(dir, `${KEY}.jpg`, "a copy of the first version");
     const cache = new DerivativeCache(() => dir);

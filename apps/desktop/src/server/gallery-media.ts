@@ -2,14 +2,16 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { sortPosts, toPosts } from "@grabberx/shared/lib/gallery";
-import type { AccountCard, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
+import type { Album } from "@grabberx/shared/lib/albums";
+import type { AccountCard, AccountMarks, FavoriteGroup, GalleryItem, GalleryMeta, GalleryPost } from "@grabberx/shared/lib/gallery";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { listDriveAccountFiles } from "@/server/drive/catalog";
 import { isDriveEnabled } from "@/server/drive/settings";
-import { accountSite, getAccountMarks, peekAccountMarks } from "@/server/gallery-state";
+import { accountSite, getAccountMarks, getAlbum, peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { MediaPathError, parseRelativePath, resolveMediaPath, statAll } from "@/server/media";
 import { completeMeta, knownMeta } from "@/server/media-index";
@@ -304,24 +306,52 @@ export async function getAccountCard(account: string, site?: SiteId, { readOnly 
 
 /** Favorite posts of every account that has any, grouped by account. */
 export async function listFavorites({ readOnly = false } = {}): Promise<FavoriteGroup[]> {
+  return listPostGroups((marks) => marks.favorites, { readOnly });
+}
+
+/** The posts of one of the user's albums, grouped by account like the favorites. Null when there is no such album. */
+export async function listAlbumGroups(
+  id: string,
+  { readOnly = false } = {},
+): Promise<{ album: Album; groups: FavoriteGroup[]; ids: string[] } | null> {
+  const album = await getAlbum(id, { save: !readOnly });
+  if (!album) return null;
+  const byAccount = new Map<string, string[]>();
+  for (const post of album.posts) {
+    const key = folderKey(post.account);
+    const keys = byAccount.get(key) ?? [];
+    keys.push(post.key);
+    byAccount.set(key, keys);
+  }
+  const groups = await listPostGroups((_marks, folder) => byAccount.get(folderKey(folder)) ?? [], { readOnly });
+  // By each account's folder as it is on disk, which an album kept under another case may not match.
+  const ids = groups.flatMap(({ account }) => (byAccount.get(folderKey(account)) ?? []).map((key) => fileIdOf(account, key)));
+  return { album, groups, ids };
+}
+
+/** For each account, the files of the posts `keysOf` names, with what the grid needs to show them. */
+async function listPostGroups(
+  keysOf: (marks: AccountMarks, folder: string) => readonly string[],
+  { readOnly = false } = {},
+): Promise<FavoriteGroup[]> {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const groups = await Promise.all(
     accounts.map(async (account): Promise<FavoriteGroup | null> => {
       const marks = await (readOnly ? peekAccountMarks : getAccountMarks)(account.folder);
-      const favorites = new Set(marks.favorites);
-      if (favorites.size === 0) return null;
+      const wanted = new Set(keysOf(marks, account.folder));
+      if (wanted.size === 0) return null;
       try {
         const fromHistory = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site;
         const site = readOnly ? (fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
         const { posts } = await accountPosts(account.folder, site);
-        const items = posts.filter((post) => favorites.has(post.key)).flatMap((post) => post.items);
+        const items = posts.filter((post) => wanted.has(post.key)).flatMap((post) => post.items);
         if (items.length === 0) return null;
         const meta = await knownAccountMeta(account.folder, items);
         const resume = Object.fromEntries(items.flatMap((item) => (marks.resume[item.path] ? [[item.path, marks.resume[item.path]!] as const] : [])));
         return { account: account.folder, ...(site ? { site } : {}), items, meta, resume };
       } catch (error) {
-        console.warn(`grabberX: could not list favorites of ${account.folder}.`, error);
+        console.warn(`grabberX: could not list posts of ${account.folder}.`, error);
         return null;
       }
     }),

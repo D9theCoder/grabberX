@@ -427,6 +427,53 @@ files download as one zip from one account only ("Choose files from one account 
 Empty: "No favorites yet. Press the star on a photo or video to keep it here." Favorites, seen marks and resume
 points live in `gallery.json` in the state folder, never in media folders or the archive.
 
+### 6.3.1 Albums (`/library?view=album&id=…`)
+
+The user's own albums: named lists of posts from any accounts. Their tiles follow Favorites on the Library's covers
+(a stack icon, the name, "12 posts"); the Library's search matches their names too. **Add to album…** is on a
+tile's menu, on the menu of a selection ("Add 3 to an album…") and in the selection bar. It opens a dialog listing
+the albums (a click adds to one) with a **New album** field under them ("Make album" starts it with the chosen
+posts). Names are one line, at most 60 characters, and no two albums share a name, whatever its case.
+
+An album's page has the name, "n posts", **Rename** and **Delete album**, then the Favorites grid: one section per
+account, the same tiles, viewer and menus, plus **Remove from album** on the menus and the selection bar. Deleting
+an album asks first ("Only the album goes. Its files stay in their accounts, and favorites stay as they are.").
+Empty: "Nothing in this album yet. Select files in any account, then choose Add to album." A gone album: "That
+album doesn't exist any more." Albums live in `gallery.json` with the favorites, keyed by account and post key, so
+they follow an account rename and lose a file's own entry when it is deleted.
+
+### 6.3.2 Duplicates (`/library?view=duplicates`)
+
+Reached from **Duplicates** under the Library's title. "Find duplicates" (then "Look again") checks every local file
+of every account in the background; the line under the title says where it is ("Checking 1,204 of 8,000 files…")
+and then what it found ("3 groups among 8,000 files. Deleting the spares frees 412 MB." or "No duplicates among
+8,000 files."). That line always holds one line, so nothing below it moves.
+
+- **Same file**: the same size and SHA-1 (files over 512 MB: the same size and first and last megabytes).
+- **Same picture**: photos whose difference hashes (dHash) are at most 4 bits apart, the same photo saved again at
+  another size or quality. A group with both is a "Same picture" group. A plain or smooth picture hashes to
+  nearly all zeros whatever it shows, so such photos only match as exact copies.
+
+Each group lists its files as squares with the account and "1200 × 800 · 2.1 MB". The one to keep is ringed with
+**Keep** on it: the most pixels, then the largest file, then the one that came first. A click on another picks it.
+**Delete the other one / the other 3** asks as any delete does and moves the rest to the Recycle Bin (from source:
+deletes them), through the same path as the gallery, so favorites, albums and Drive follow. Sixty groups show at
+once, then **Show more groups**. Fingerprints are kept in `fingerprints.json` in the state folder by file version, so
+a later scan reads only new or changed files.
+
+### 6.3.3 Storage (`/library?view=storage`, and the phone's Settings)
+
+Reached from **Storage** under the Library's title. A line says what the library and grabberX's own copies take.
+**grabberX's copies**: Thumbnails (made again as you scroll, trimmed past 1 GB), **Copies for phones** with **Clear**
+(with offline on: "Cleared, they are made again for them"; off: "Left from when phones kept the library offline"),
+and Processed videos with **Manage** (Settings, Processed videos). The result of Clear ("Freed 2.3 GB.") has its
+line under the group from the start. **Accounts**: every account, largest first, with photos and videos counted
+and sized, a bar against the largest, and its total; files only on Drive are counted apart and take nothing.
+
+The phone's Settings → Phone has **Storage on this phone**: Offline copies (count and size, **Clear** asks as the
+offline sheet does) and Played videos (expo-video's cache, **Clear**; refused while a video is open, which the
+row's hint then says). The foot gives the phone's free space.
+
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",

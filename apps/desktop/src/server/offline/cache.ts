@@ -271,6 +271,14 @@ export class DerivativeCache {
     this.changed();
   }
 
+  /** Removes every copy and marker, for Storage's Clear. Answers the bytes freed on disk. */
+  async clear(): Promise<number> {
+    await this.load();
+    const freed = this.diskBytes;
+    for (const entry of [...this.map.values()]) await this.remove(entry);
+    return freed;
+  }
+
   /**
    * Removes every copy outside `keep`, oldest first, until the copies on disk fit `limitBytes`.
    * What is kept is never touched: the plan already fits the budget.
