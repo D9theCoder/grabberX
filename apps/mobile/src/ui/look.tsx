@@ -6,8 +6,8 @@ import { STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { titleCase } from "../core/look";
 import type { Look } from "../core/look";
-import { BRAND_PALETTES, materialScheme, palettesFromAndroid } from "../core/material-color";
-import type { MaterialScheme } from "../core/material-color";
+import { BRAND_PALETTES, materialScheme, palettesFromAndroid, rolesFromAndroid } from "../core/material-color";
+import type { MaterialScheme, Palettes } from "../core/material-color";
 import { loadGlass, loadLook, saveGlass, saveLook } from "../state/storage";
 
 interface LookValue {
@@ -54,8 +54,15 @@ export const useMaterialSchemes = () => use(MaterialContext);
 
 /** The phone's dynamic colors, as a key that changes only when they do, so the schemes are worked out once. */
 function readDynamic(): string {
-  const palettes = palettesFromAndroid(dynamicColors());
-  return palettes ? JSON.stringify(palettes) : "";
+  const colors = dynamicColors();
+  const palettes = palettesFromAndroid(colors);
+  return palettes ? JSON.stringify({ palettes, light: rolesFromAndroid(colors, false), dark: rolesFromAndroid(colors, true) }) : "";
+}
+
+interface Dynamic {
+  palettes: Palettes;
+  light: Partial<MaterialScheme>;
+  dark: Partial<MaterialScheme>;
 }
 
 /** How the glass is drawn in Liquid Glass. */
@@ -113,8 +120,9 @@ export function LookProvider({ children }: { children: ReactNode }) {
 
   const schemes = useMemo<MaterialSchemes>(() => {
     if (!dynamic) return brandSchemes;
-    const palettes = JSON.parse(dynamic) as Parameters<typeof materialScheme>[0];
-    return { light: materialScheme(palettes, false), dark: materialScheme(palettes, true), dynamic: true };
+    // Android 14's own roles where it has them, the roles worked out from its palettes elsewhere.
+    const { palettes, light, dark } = JSON.parse(dynamic) as Dynamic;
+    return { light: { ...materialScheme(palettes, false), ...light }, dark: { ...materialScheme(palettes, true), ...dark }, dynamic: true };
   }, [dynamic]);
 
   const value = useMemo(

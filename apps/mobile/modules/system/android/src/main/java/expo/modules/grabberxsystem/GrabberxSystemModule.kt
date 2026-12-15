@@ -12,6 +12,7 @@ import androidx.core.os.bundleOf
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.util.Locale
 
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
@@ -69,12 +70,19 @@ class GrabberxSystemModule : Module() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val context = appContext.reactContext ?: return null
     val colors = mutableMapOf<String, String>()
+    fun read(resource: String, key: String) {
+      val id = context.resources.getIdentifier(resource, "color", "android")
+      if (id != 0) colors[key] = String.format(Locale.ROOT, "#%06x", ContextCompat.getColor(context, id) and 0xffffff)
+    }
     for (palette in listOf("accent1", "accent2", "accent3", "neutral1", "neutral2")) {
       for (shade in listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)) {
-        val name = "${palette}_$shade"
-        val id = context.resources.getIdentifier("system_$name", "color", "android")
-        if (id == 0) continue
-        colors[name] = String.format("#%06x", ContextCompat.getColor(context, id) and 0xffffff)
+        read("system_${palette}_$shade", "${palette}_$shade")
+      }
+    }
+    // Android 14 also names the colour roles themselves, among them the surface tones the palettes above don't hold.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      for (role in ROLES) {
+        for (theme in listOf("light", "dark")) read("system_${role}_$theme", "role_${role}_$theme")
       }
     }
     return colors
@@ -88,5 +96,18 @@ class GrabberxSystemModule : Module() {
     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
     intent.removeExtra(Intent.EXTRA_TEXT)
     return text
+  }
+
+  companion object {
+    /** Android 14's colour roles (`android.R.color.system_<role>_light` and `_dark`) that the Material 3 look uses. */
+    private val ROLES = listOf(
+      "primary", "on_primary", "primary_container", "on_primary_container",
+      "secondary", "on_secondary", "secondary_container", "on_secondary_container",
+      "tertiary", "tertiary_container", "on_tertiary_container",
+      "error", "on_error", "error_container", "on_error_container",
+      "surface", "on_surface", "surface_variant", "on_surface_variant",
+      "surface_container_lowest", "surface_container_low", "surface_container", "surface_container_high", "surface_container_highest",
+      "outline", "outline_variant",
+    )
   }
 }

@@ -95,6 +95,53 @@ export function palettesFromAndroid(colors: Readonly<Record<string, string>> | n
   return Object.values(palettes).every((tones: Tones) => Object.keys(tones).length >= 3) ? palettes : null;
 }
 
+/** The roles Android 14 names itself (`system_<role>_light` and `_dark`); the inverse ones it doesn't. */
+type AndroidRole = Exclude<keyof MaterialScheme, "inverseSurface" | "inverseOnSurface" | "inversePrimary">;
+const ANDROID_ROLES: readonly AndroidRole[] = [
+  "primary",
+  "onPrimary",
+  "primaryContainer",
+  "onPrimaryContainer",
+  "secondary",
+  "onSecondary",
+  "secondaryContainer",
+  "onSecondaryContainer",
+  "tertiary",
+  "tertiaryContainer",
+  "onTertiaryContainer",
+  "error",
+  "onError",
+  "errorContainer",
+  "onErrorContainer",
+  "surface",
+  "onSurface",
+  "surfaceVariant",
+  "onSurfaceVariant",
+  "surfaceContainerLowest",
+  "surfaceContainerLow",
+  "surfaceContainer",
+  "surfaceContainerHigh",
+  "surfaceContainerHighest",
+  "outline",
+  "outlineVariant",
+];
+
+const snake = (role: string) => role.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+/**
+ * The roles Android 14 and later gives for one theme, keyed `role_<role>_<light|dark>`. They are exact where the
+ * palettes are not: the surface containers' tones (98, 96, 94, 92, 17, 12…) aren't among Android's shades.
+ */
+export function rolesFromAndroid(colors: Readonly<Record<string, string>> | null | undefined, dark: boolean): Partial<MaterialScheme> {
+  const roles: Partial<MaterialScheme> = {};
+  if (!colors) return roles;
+  for (const role of ANDROID_ROLES) {
+    const color = colors[`role_${snake(role)}_${dark ? "dark" : "light"}`];
+    if (color && HEX.test(color)) roles[role] = color.toLowerCase();
+  }
+  return roles;
+}
+
 // sRGB and CIELAB (D65). A tone is L*, so a tone a palette lacks is the nearest one it has, at the lightness wanted.
 const WHITE = [0.95047, 1, 1.08883];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRAND_PALETTES, hexToLab, labToHex, materialScheme, palettesFromAndroid, tone, withAlpha } from "./material-color";
+import { BRAND_PALETTES, hexToLab, labToHex, materialScheme, palettesFromAndroid, rolesFromAndroid, tone, withAlpha } from "./material-color";
 import type { Palettes, Tones } from "./material-color";
 
 // material-color-utilities 0.3.0, SchemeTonalSpot from #0071e3 at contrast 0.
@@ -122,4 +122,22 @@ describe("palettesFromAndroid", () => {
 it("withAlpha", () => {
   expect(withAlpha("#425e91", 0.12)).toBe("#425e911f");
   expect(withAlpha("#425e91", 1)).toBe("#425e91ff");
+});
+
+describe("rolesFromAndroid", () => {
+  it("reads Android 14's roles for the theme asked for, by their Android names", () => {
+    const colors = {
+      role_surface_container_high_light: "#ECE6F0",
+      role_surface_container_high_dark: "#2b2930",
+      role_on_surface_variant_light: "#49454f",
+      role_primary_light: "not a color",
+    };
+    expect(rolesFromAndroid(colors, false)).toEqual({ surfaceContainerHigh: "#ece6f0", onSurfaceVariant: "#49454f" });
+    expect(rolesFromAndroid(colors, true)).toEqual({ surfaceContainerHigh: "#2b2930" });
+  });
+
+  it("gives nothing before Android 14 or with no colors", () => {
+    expect(rolesFromAndroid({ accent1_600: "#425e91" }, false)).toEqual({});
+    expect(rolesFromAndroid(null, true)).toEqual({});
+  });
 });

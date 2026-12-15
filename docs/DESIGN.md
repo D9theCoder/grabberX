@@ -761,7 +761,8 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
 
 - **Colour.** On Android 12 and later the colours come from the wallpaper (dynamic colour): the system's accent and
   neutral palettes are read from the `system` module and turned into Material's colour roles, with any missing tone
-  made by changing lightness only. They are read again whenever the app comes back to the front. Older phones get a
+  made by changing lightness only. Android 14 and later also give the roles themselves, which are used where they
+  exist (the surface containers' tones aren't among the palettes' shades). They are read again whenever the app comes back to the front. Older phones get a
   scheme made from grabberX's blue (#0071e3), the tonal spot scheme of `material-color-utilities`. The page is the
   surface, groups and fields the container colours, the accent is primary, lines are outline variant. Light and dark
   follow the phone; over photos and video the dark scheme is used.
