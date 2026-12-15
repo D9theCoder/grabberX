@@ -57,7 +57,7 @@ export const DEFAULT_PREFS: Prefs = {
   syncPaused: false,
   columns: 3,
   homeColumns: 2,
-  pinchMode: "fade",
+  pinchMode: "live",
   historyFilter: "all",
   videoAutoplay: false,
   videoMuted: false,

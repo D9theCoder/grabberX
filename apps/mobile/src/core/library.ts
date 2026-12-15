@@ -52,9 +52,9 @@ export function parseHomeColumns(value: unknown): HomeColumns {
   return HOME_COLUMN_CHOICES.find((choice) => choice === value) ?? 2;
 }
 
-/** A saved pinch mode, or Fade when it is missing or unknown. */
+/** A saved pinch mode, or Live when it is missing or unknown. */
 export function parsePinchMode(value: unknown): PinchMode {
-  return value === "live" ? "live" : "fade";
+  return value === "fade" ? "fade" : "live";
 }
 
 const NO_FILES: readonly OfflineIndexFile[] = [];

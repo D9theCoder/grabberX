@@ -139,9 +139,9 @@ describe("saved Library columns and pinch mode", () => {
     for (const value of [undefined, null, 0, 3, 5, 8, "4", Number.NaN, {}]) expect(parseHomeColumns(value)).toBe(2);
   });
 
-  it("keeps Live when saved, and falls back to Fade otherwise", () => {
-    expect(parsePinchMode("live")).toBe("live");
+  it("keeps Fade when saved, and falls back to Live otherwise", () => {
     expect(parsePinchMode("fade")).toBe("fade");
-    for (const value of [undefined, null, "", "Live", "dynamic", 1, true]) expect(parsePinchMode(value)).toBe("fade");
+    expect(parsePinchMode("live")).toBe("live");
+    for (const value of [undefined, null, "", "Fade", "dynamic", 1, true]) expect(parsePinchMode(value)).toBe("live");
   });
 });
