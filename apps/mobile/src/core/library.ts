@@ -18,6 +18,8 @@ export interface AlbumCard {
   cover?: OfflineIndexFile;
   /** When the newest post was posted, in ms. */
   newestAt?: number;
+  /** Which post that is: its id where the file name gives one, else its first file's. */
+  newestKey?: string;
 }
 
 export type LibrarySort = "opened" | "updated" | "name" | "size" | "files";
@@ -122,13 +124,14 @@ function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): 
       coverAt = postedAt;
     }
   }
-  return cover ? { cover, at: coverAt } : {};
+  return cover ? { cover, at: coverAt, key: coverKey } : {};
 }
 
 /** An account's newest post: its first file, and when it was posted (the file's time where the name has none). */
 interface Newest {
   cover?: OfflineIndexFile;
   at?: number;
+  key?: string;
 }
 
 /** Reading every file name for the newest post is the cost of a cover, so it is paid once per account's files. */
@@ -144,7 +147,7 @@ export function albumCards(listing: Listing): AlbumCard[] {
   const byAccount = filesByAccount(listing);
   return listing.accounts.map((account) => {
     const files = byAccount.get(account.folder) ?? NO_FILES;
-    const { cover, at } = cachedCover(account.site, files);
+    const { cover, at, key } = cachedCover(account.site, files);
     return {
       folder: account.folder,
       files: files.length,
@@ -152,25 +155,33 @@ export function albumCards(listing: Listing): AlbumCard[] {
       ...(account.lastRunAt ? { updatedAt: account.lastRunAt } : {}),
       cover,
       ...(at !== undefined ? { newestAt: at } : {}),
+      ...(key !== undefined ? { newestKey: key } : {}),
     };
   });
 }
 
-/** What an album held when it was last looked at: how many files, and when its newest post was posted. */
+/** What an album held when it was last looked at: how many files, and its newest post and when that was posted. */
 export interface SeenAlbum {
   files: number;
   newestAt?: number;
+  newestKey?: string;
 }
 
-const seenOfCard = (card: AlbumCard): SeenAlbum => ({ files: card.files, ...(card.newestAt !== undefined ? { newestAt: card.newestAt } : {}) });
+const seenOf = (files: number, newestAt: number | undefined, newestKey: string | undefined): SeenAlbum => ({
+  files,
+  ...(newestAt !== undefined ? { newestAt } : {}),
+  ...(newestKey !== undefined ? { newestKey } : {}),
+});
+
+const seenOfCard = (card: AlbumCard): SeenAlbum => seenOf(card.files, card.newestAt, card.newestKey);
 
 /** What is in one album now, to remember as seen, or null for an album the list doesn't have. */
 export function seenAlbum(listing: Listing, folder: string): SeenAlbum | null {
   const account = listing.accounts.find((entry) => entry.folder === folder);
   if (!account) return null;
   const files = filesByAccount(listing).get(folder) ?? NO_FILES;
-  const { at } = cachedCover(account.site, files);
-  return { files: files.length, ...(at !== undefined ? { newestAt: at } : {}) };
+  const { at, key } = cachedCover(account.site, files);
+  return seenOf(files.length, at, key);
 }
 
 /** Every album as it is now, all seen: where the phone starts, so a library it already had isn't all new. */
@@ -179,17 +190,19 @@ export function seenAlbums(cards: readonly AlbumCard[]): Record<string, SeenAlbu
 }
 
 /**
- * Whether files came into an album after it was last opened: a post newer than its newest then, or more files than
- * then (older posts filled in). A newer post counts however many files went meanwhile, and deleting the newest post
- * never does, as the newest left is older. What it misses: older posts filled in where as many or more were deleted.
- * An album never opened since the phone started keeping track is new. Nothing is new before `seen` exists, and an
- * empty album never is.
+ * Whether files came into an album after it was last opened: another post newer than its newest then, or more files
+ * than then (older posts filled in). A newer post counts however many files went meanwhile, and deleting the newest
+ * post never does, as the newest left is older. The same post with a later time (a name with no date goes by the
+ * file's time, which a rewrite on the PC moves) is not new. What it misses: older posts filled in where as many or
+ * more were deleted. An album never opened since the phone started keeping track is new. Nothing is new before `seen`
+ * exists, and an empty album never is.
  */
 export function isNewAlbum(card: AlbumCard, seen: Readonly<Record<string, SeenAlbum>> | null): boolean {
   if (!seen || card.files === 0) return false;
   const before = seen[card.folder];
   if (!before) return true;
-  if (card.newestAt !== undefined && (before.newestAt === undefined || card.newestAt > before.newestAt)) return true;
+  const samePost = card.newestKey !== undefined && card.newestKey === before.newestKey;
+  if (!samePost && card.newestAt !== undefined && (before.newestAt === undefined || card.newestAt > before.newestAt)) return true;
   return card.files > before.files;
 }
 
@@ -214,9 +227,13 @@ export function parseSeenAlbums(value: unknown): Record<string, SeenAlbum> | nul
   const seen: Record<string, SeenAlbum> = {};
   for (const [folder, entry] of Object.entries(value as Record<string, unknown>)) {
     if (!entry || typeof entry !== "object") continue;
-    const { files, newestAt } = entry as { files?: unknown; newestAt?: unknown };
+    const { files, newestAt, newestKey } = entry as { files?: unknown; newestAt?: unknown; newestKey?: unknown };
     if (typeof files !== "number" || !Number.isFinite(files)) continue;
-    seen[folder] = { files, ...(typeof newestAt === "number" && Number.isFinite(newestAt) ? { newestAt } : {}) };
+    seen[folder] = seenOf(
+      files,
+      typeof newestAt === "number" && Number.isFinite(newestAt) ? newestAt : undefined,
+      typeof newestKey === "string" ? newestKey : undefined,
+    );
   }
   return seen;
 }

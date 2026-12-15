@@ -195,6 +195,15 @@ describe("new albums", () => {
     expect(isNewAlbum(cardOf(swapped, "a"), seen)).toBe(true);
   });
 
+  it("isn't new when the newest post only got a later time", () => {
+    // A name with no date goes by the file's time, which a rewrite on the PC can move.
+    const undated = (mtime: number): OfflineIndexFile => ({ id: "u/Image/pic.jpg", account: "u", folder: "Image", filename: "pic.jpg", kind: "image", size: 1, mtime, v: "1" });
+    const before: Listing = { version: "1", fetchedAt: 0, accounts: [{ ...account("u", 1), site: undefined }], files: [undated(1000)] };
+    const seen = seenAlbums(albumCards(before));
+    const touched = { ...before, files: [undated(9000)] };
+    expect(isNewAlbum(cardOf(touched, "u"), seen)).toBe(false);
+  });
+
   it("isn't new when files were only taken away, the newest included", () => {
     const list = listing();
     const seen = seenAlbums(albumCards(list));
@@ -204,7 +213,9 @@ describe("new albums", () => {
 
   it("notes one album as it is now, and nothing for one the list doesn't have", () => {
     const list = listing();
-    expect(seenAlbum(list, "a")).toEqual({ files: 3, newestAt: at(5) });
+    const newestKey = cardOf(list, "a").newestKey;
+    expect(newestKey).toBeDefined();
+    expect(seenAlbum(list, "a")).toEqual({ files: 3, newestAt: at(5), newestKey });
     expect(seenAlbum(list, "empty")).toEqual({ files: 0 });
     expect(seenAlbum(list, "gone")).toBeNull();
   });
@@ -227,8 +238,8 @@ describe("new albums", () => {
   it("reads back what was saved and drops what it can't read", () => {
     expect(parseSeenAlbums(undefined)).toBeNull();
     expect(parseSeenAlbums([])).toBeNull();
-    expect(parseSeenAlbums({ a: { files: 2, newestAt: 5 }, b: { files: "2" }, c: null, d: { files: 0, newestAt: "x" } })).toEqual({
-      a: { files: 2, newestAt: 5 },
+    expect(parseSeenAlbums({ a: { files: 2, newestAt: 5, newestKey: "p" }, b: { files: "2" }, c: null, d: { files: 0, newestAt: "x" } })).toEqual({
+      a: { files: 2, newestAt: 5, newestKey: "p" },
       d: { files: 0 },
     });
   });
