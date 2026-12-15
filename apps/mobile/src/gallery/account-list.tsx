@@ -108,7 +108,7 @@ export function AccountList({
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   refreshControl: ReactElement<RefreshControlProps>;
 }) {
-  const { listing, prefs, setSort, access, changed } = useLibrary();
+  const { listing, prefs, setSort, access, changed, albumRenamed } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
@@ -217,6 +217,7 @@ export function AccountList({
   async function rename(folder: string, to: string) {
     const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: folder, to }));
     if (!done?.folder) return;
+    albumRenamed(folder, done.folder);
     await changed();
     void reloadStates();
   }

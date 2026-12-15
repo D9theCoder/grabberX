@@ -7,7 +7,7 @@ import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
-import { albumCards, seenAlbum, seenAlbums } from "../core/library";
+import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { Columns, HomeColumns, LibrarySort, PinchMode } from "../core/library";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
@@ -71,6 +71,8 @@ interface Library {
   markOpened: (folder: string) => void;
   /** Notes what is in the album now as seen (on the way out, for files that came in while it was open). */
   markSeen: (folder: string) => void;
+  /** An album was renamed on the PC: what was seen and opened in it moves with it. */
+  albumRenamed: (from: string, to: string) => void;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
@@ -367,11 +369,25 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
   const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, listingRef.current, folder)), [changePrefs]);
-  // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen.
+  const albumRenamed = useCallback(
+    (from: string, to: string) =>
+      changePrefs((current) => {
+        const openedAt = renamedEntry(current.openedAt, from, to);
+        const seen = current.seen && renamedEntry(current.seen, from, to);
+        return openedAt === current.openedAt && seen === current.seen ? current : { ...current, openedAt: { ...openedAt }, seen: seen && { ...seen } };
+      }),
+    [changePrefs],
+  );
+  // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
+  // that, albums the list no longer has are let go.
   useEffect(() => {
-    if (booting || !listing || prefs.seen) return;
-    changePrefs((current) => (current.seen ? current : { ...current, seen: seenAlbums(albumCards(listing)) }));
-  }, [booting, listing, prefs.seen, changePrefs]);
+    if (booting || !listing) return;
+    changePrefs((current) => {
+      if (!current.seen) return { ...current, seen: seenAlbums(albumCards(listing)) };
+      const kept = keepListedAlbums(current.seen, listing);
+      return kept === current.seen ? current : { ...current, seen: { ...kept } };
+    });
+  }, [booting, listing, changePrefs]);
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
@@ -484,6 +500,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setView,
       markOpened,
       markSeen,
+      albumRenamed,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -515,6 +532,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setView,
       markOpened,
       markSeen,
+      albumRenamed,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -537,6 +555,6 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
   if (!prefs.seen || !listing) return prefs;
   const now = seenAlbum(listing, folder);
   const before = prefs.seen[folder];
-  if (!now || (before && before.files === now.files && before.newest === now.newest)) return prefs;
+  if (!now || (before && before.files === now.files && before.newestAt === now.newestAt)) return prefs;
   return { ...prefs, seen: { ...prefs.seen, [folder]: now } };
 }

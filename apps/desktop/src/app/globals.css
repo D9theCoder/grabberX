@@ -162,6 +162,10 @@
 @utility motion-loading {
   opacity: 0;
   animation: gx-loading 1.4s ease-in-out 250ms infinite;
+  /* With reduced motion (which turns every animation off) it holds still, halfway through a breath. */
+  @media (prefers-reduced-motion: reduce) {
+    opacity: 0.5;
+  }
 }
 
 /* For the few things only the Liquid Glass look shows or hides; the rest of that look is in glass.css. */

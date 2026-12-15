@@ -78,7 +78,7 @@ const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { listing, refresh, markOpened, markSeen, prefs, setColumns, access, changed } = useLibrary();
+  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed } = useLibrary();
   // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
   const [fit, setFit] = useState({ row: 0, words: 0, sort: 0 });
   const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
@@ -324,6 +324,7 @@ export default function AccountScreen() {
   async function rename(to: string) {
     const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: name, to }));
     if (!done?.folder) return;
+    albumRenamed(name, done.folder);
     await changed();
     router.setParams({ name: done.folder });
   }

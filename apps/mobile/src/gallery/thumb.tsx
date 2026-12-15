@@ -107,6 +107,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
 const LOADING_AFTER_MS = 250;
 const breath = new Animated.Value(0);
 const breathOpacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0, 0.08] });
+const STILL_OPACITY = 0.04;
 const BREATH = { duration: 700, easing: Easing.inOut(Easing.ease), useNativeDriver: true };
 let breathing = 0;
 let loop: Animated.CompositeAnimation | null = null;
@@ -141,8 +142,9 @@ function Loading() {
     startBreathing();
     return stopBreathing;
   }, [breathes]);
-  if (!breathes) return null;
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink, opacity: breathOpacity }]} />;
+  if (!late) return null;
+  // With Reduce motion it holds still, halfway through a breath.
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink, opacity: still ? STILL_OPACITY : breathOpacity }]} />;
 }
 
 /** Apart, so the thumbnails that do load don't each listen for the colour scheme. */
