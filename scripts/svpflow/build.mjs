@@ -1,7 +1,8 @@
 // Builds open-svpflow and grabberX's small driver for it from a pinned commit.
 //   node scripts/svpflow/build.mjs             the PC's build, into build/svpflow/bin
 //   node scripts/svpflow/build.mjs --android   the phone's libraries, into the smooth-motion module
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANDROID_TARGET, androidEnv, fetchPinned, installJniLibs, root, run, windows } from "../native/build.mjs";
@@ -52,17 +53,22 @@ const PATCHES = [
   },
 ];
 
+/**
+ * Leaves the source at the pinned commit plus PATCHES. A file that already reads right is not written again: cargo
+ * rebuilds whatever is newer than its last build, and rewriting the patched files cost about 30 s on every run.
+ */
 function fetchSource() {
   fetchPinned(source, REPOSITORY, COMMIT);
-  run("git", ["checkout", "-q", "--force", "--", "."], { cwd: source });
+  const patched = PATCHES.map(({ file }) => file);
+  run("git", ["checkout", "-q", "--force", "--", ".", ...patched.map((file) => `:(exclude)${file}`)], { cwd: source });
   for (const { file, edits } of PATCHES) {
-    const path = join(source, file);
-    let text = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+    let text = execFileSync("git", ["show", `HEAD:${file}`], { cwd: source, maxBuffer: 64 * 1024 * 1024 }).toString().replaceAll("\r\n", "\n");
     for (const [from, to] of edits) {
       if (!text.includes(from)) throw new Error(`patch no longer fits ${file}: ${from.slice(0, 60)}`);
       text = text.replaceAll(from, to);
     }
-    writeFileSync(path, text);
+    const path = join(source, file);
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text) writeFileSync(path, text);
   }
 }
 

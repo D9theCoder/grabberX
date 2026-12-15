@@ -2,7 +2,8 @@
 // when they run.
 //   node scripts/lsfg/build.mjs             the PC's helper and shader translator, into build/lsfg/bin (Windows only)
 //   node scripts/lsfg/build.mjs --android   the phone's library, into the smooth-motion module
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANDROID_TARGET, androidEnv, fetchPinned, installJniLibs, read, root, run, windows } from "../native/build.mjs";
@@ -42,10 +43,16 @@ function buildTranslator(bin) {
     `"${join(here, "translate", "translate.cpp")}"`,
     ...sources.map((file) => `"${file}"`),
   ];
+  // cl compiles every source each time (about 15 s), so a translator built from the same inputs is kept.
+  const inputs = createHash("sha256").update(COMMIT).update(options.join("\n")).update(readFileSync(join(here, "translate", "translate.cpp"))).digest("hex");
+  const stamp = join(objects, "inputs.sha256");
+  if (existsSync(program) && existsSync(stamp) && readFileSync(stamp, "utf8") === inputs) return;
+  rmSync(stamp, { force: true });
   writeFileSync(join(objects, "cl.rsp"), options.join("\n"));
   writeFileSync(join(objects, "build.cmd"), `@echo off\r\ncall "${vcvars()}" >nul\r\nif errorlevel 1 exit /b 1\r\ncl @cl.rsp\r\n`);
   // Named with its folder: some Windows setups don't look for programs in the current one.
   run("cmd", ["/d", "/c", ".\\build.cmd"], { cwd: objects });
+  writeFileSync(stamp, inputs);
 }
 
 function buildDesktop() {
