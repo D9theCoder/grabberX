@@ -16,6 +16,8 @@ import type { Sandbox } from "@/test/kit";
 
 let box: Sandbox;
 let settings: Settings;
+/** They save a second later, which by then would be into the next test's folder. */
+let budgets: RequestBudget[] = [];
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 const limit: RunEvent = { t: "wait", reason: "rateLimit", seconds: 600, attempt: 0, of: 0 };
@@ -36,6 +38,8 @@ function checker(
   const calls: StartProcessOptions[] = [];
   const time = { now: NOW, slept: [] as number[] };
   const now = () => time.now;
+  const budget = new RequestBudget(now, () => 0);
+  budgets.push(budget);
   const instance = new UpdateChecker({
     startProcess: (options) => {
       calls.push(options);
@@ -56,7 +60,7 @@ function checker(
       settings = { ...settings, pausedAccounts: [...settings.pausedAccounts, folder] };
     },
     now,
-    budget: new RequestBudget(now, () => 0),
+    budget,
     sleep: async (ms) => {
       time.slept.push(ms);
       time.now += ms;
@@ -83,7 +87,11 @@ beforeEach(async () => {
   checkStore.waiting.clear();
 });
 
-afterEach(() => box.remove());
+afterEach(async () => {
+  await Promise.all(budgets.map((budget) => budget.flush()));
+  budgets = [];
+  await box.remove();
+});
 
 describe("checkSteps", () => {
   it("never points --no-download at the account's own archive", () => {
