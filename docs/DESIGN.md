@@ -471,6 +471,11 @@ points live in `gallery.json` in the state folder, never in media folders or the
 | Selecting | Touch | **No wait.** A drag that starts mostly sideways selects; mostly up or down scrolls; a tap toggles. |
 | Selecting | Mouse, pen | No wait: drag past 6 px. |
 
+**Longer hold (phone).** A video's tile held still on to **1 s** in all plays a muted preview over the dimmed grid
+while the finger stays down. Select mode has already started at 500 ms; lifting the finger closes the preview and
+puts select mode back as it was before the hold, so a hold meant for the preview selects nothing. Moving past 10 px
+instead closes the preview and goes on as the selecting drag it would have been. Photos have no preview.
+
 500 ms and 10 px are the iOS long-press defaults; Android's default is 400 ms. Apple Photos selects by sliding
 in Select mode, with no hold. A timed hold while already selecting (previously 75 ms on the phone) cancelled
 quick slides and caught scrolls that began with a pause. A drag that reaches the top or bottom edge scrolls.

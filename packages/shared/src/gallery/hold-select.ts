@@ -1,4 +1,6 @@
 export const HOLD_MS = 500;
+/** Held this long in all, still without moving, a video tile plays a muted preview (phone). Select mode began at HOLD_MS. */
+export const PREVIEW_MS = 1000;
 export const HOLD_TOLERANCE = 10;
 export const MOUSE_DRAG_THRESHOLD = 6;
 

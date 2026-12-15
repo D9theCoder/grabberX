@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePanGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { HOLD_MS, HOLD_TOLERANCE, MOUSE_DRAG_THRESHOLD } from "@grabberx/shared/gallery/hold-select";
+import { HOLD_MS, HOLD_TOLERANCE, MOUSE_DRAG_THRESHOLD, PREVIEW_MS } from "@grabberx/shared/gallery/hold-select";
 
 // The tile starts shrinking late, so a press that turns straight into a scroll never flinches.
 const FEEDBACK_DELAY_MS = 100;
@@ -16,7 +16,8 @@ type PanEvent = { x: number; y: number };
 /**
  * Press and hold, then drag, to select (docs/DESIGN.md §6.5). Browsing: hold 500 ms without moving, and moving
  * sooner scrolls. Selecting: no wait; a drag that starts sideways selects, up or down scrolls.
- * While browsing, how far the finger may stray during the hold is Android's own slop, about 8 dp.
+ * While browsing, how far the finger may stray during the hold is Android's own slop, about 8 dp. Held still on to
+ * PREVIEW_MS, a video's tile shows a muted preview until the finger lifts.
  *
  * The touch is followed on the UI thread. A finger that is only scrolling never reaches JavaScript.
  */
@@ -33,10 +34,17 @@ export function useSelectGesture(options: {
   /** A hold is pending on this tile, or on none. */
   onHolding: (index: number | null) => void;
   scrollBy: (delta: number) => void;
+  /**
+   * A hold that started select mode has gone on to PREVIEW_MS without moving. Returns whether a preview opened (only
+   * a video's tile has one).
+   */
+  onPreview?: (index: number) => boolean;
+  /** The preview closes: `undo` when the finger lifted without moving, so the hold was only ever for the preview. */
+  onPreviewEnd?: (undo: boolean) => void;
 }) {
   const latest = useRef(options);
   latest.current = options;
-  const drag = useRef({ active: false, moved: false, startX: 0, startY: 0, x: 0, y: 0, frame: 0, endedAt: 0 });
+  const drag = useRef({ active: false, moved: false, startX: 0, startY: 0, x: 0, y: 0, frame: 0, endedAt: 0, previewTimer: 0, previewing: false });
   const [dragging, setDragging] = useState(false);
   // The rules stay those the drag began under: it turns select mode on, and must not be cancelled by that.
   const mode = useRef(options.selecting);
@@ -65,6 +73,13 @@ export function useSelectGesture(options: {
       drag.current.frame = requestAnimationFrame(edgeScroll);
     }
 
+    function stopPreview(undo: boolean) {
+      clearTimeout(drag.current.previewTimer);
+      if (!drag.current.previewing) return;
+      drag.current.previewing = false;
+      latest.current.onPreviewEnd?.(undo);
+    }
+
     return {
       hold(x: number, y: number) {
         latest.current.onHolding(latest.current.tileAt(x, y));
@@ -81,6 +96,13 @@ export function useSelectGesture(options: {
         if (mode.current) {
           drag.current.moved = true;
           sweep();
+        } else if (latest.current.onPreview) {
+          // The finger has been down HOLD_MS already.
+          drag.current.previewTimer = setTimeout(() => {
+            const { active, x: nowX, y: nowY } = drag.current;
+            if (!active || Math.hypot(nowX - startX, nowY - startY) > HOLD_TOLERANCE) return;
+            if (latest.current.onPreview?.(index)) drag.current.previewing = true;
+          }, PREVIEW_MS - HOLD_MS) as unknown as number;
         }
         drag.current.frame = requestAnimationFrame(edgeScroll);
       },
@@ -88,12 +110,16 @@ export function useSelectGesture(options: {
         if (!drag.current.active) return;
         drag.current.x = x;
         drag.current.y = y;
-        if (Math.hypot(x - drag.current.startX, y - drag.current.startY) > MOUSE_DRAG_THRESHOLD) drag.current.moved = true;
+        const distance = Math.hypot(x - drag.current.startX, y - drag.current.startY);
+        if (distance > MOUSE_DRAG_THRESHOLD) drag.current.moved = true;
+        // Moving on from a preview makes the hold the drag it would have been: the preview closes, the selection stays.
+        if (distance > HOLD_TOLERANCE) stopPreview(false);
         sweep();
       },
       end() {
         latest.current.onHolding(null);
         if (!drag.current.active) return;
+        stopPreview(true);
         drag.current.active = false;
         drag.current.endedAt = Date.now();
         cancelAnimationFrame(drag.current.frame);
@@ -102,7 +128,13 @@ export function useSelectGesture(options: {
     };
   });
 
-  useEffect(() => () => cancelAnimationFrame(drag.current.frame), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(drag.current.frame);
+      clearTimeout(drag.current.previewTimer);
+    },
+    [],
+  );
 
   // Goes up when a finger lands, takes hold or leaves, so a timer can tell that its touch is over.
   const touch = useSharedValue(0);
