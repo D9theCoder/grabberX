@@ -78,7 +78,7 @@ const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { listing, refresh, markOpened, prefs, setColumns, access, changed } = useLibrary();
+  const { listing, refresh, markOpened, markSeen, prefs, setColumns, access, changed } = useLibrary();
   // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
   const [fit, setFit] = useState({ row: 0, words: 0, sort: 0 });
   const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
@@ -122,7 +122,9 @@ export default function AccountScreen() {
   // as an album left at once was still opened.
   useEffect(() => {
     setTimeout(() => markOpened(name), OPENED_AFTER_MS);
-  }, [name, markOpened]);
+    // Files that came in while it was open were seen too: noted once the way out is over, for the same reason.
+    return () => void setTimeout(() => markSeen(name), OPENED_AFTER_MS);
+  }, [name, markOpened, markSeen]);
 
   const grouped = prefs.groupPosts;
   const view = useMemo(

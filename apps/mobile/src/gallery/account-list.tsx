@@ -11,7 +11,7 @@ import { siteDef } from "@grabberx/shared/lib/sites";
 import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
-import { LIST_SORTS } from "../core/library";
+import { isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
 import { STATUS_WORD, updatedAllMessage, whyNot } from "../core/runs";
@@ -34,6 +34,7 @@ import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
+import { NewBadge } from "./album-card";
 import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
 import { Thumb } from "./thumb";
 
@@ -259,6 +260,9 @@ export function AccountList({
     return map;
   }, [cards, sites, showSite]);
 
+  // Accounts with files that came in since they were last opened.
+  const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
+
   const statusByFolder = useMemo(() => {
     if (!known) return null;
     const map = new Map<string, { text: string; danger: boolean }>();
@@ -299,8 +303,8 @@ export function AccountList({
   const busy = pc.busy !== null;
   const blocked = updateBlocked !== null;
   const extraData = useMemo(
-    () => ({ runs, statusByFolder, metaByFolder, selected, busy, blocked, skin }),
-    [runs, statusByFolder, metaByFolder, selected, busy, blocked, skin],
+    () => ({ runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin }),
+    [runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin],
   );
 
   const renderRow = useCallback(
@@ -312,6 +316,7 @@ export function AccountList({
           card={card}
           striped={index % 2 === 0}
           meta={metaByFolder.get(card.folder) ?? ""}
+          fresh={fresh.has(card.folder)}
           status={status.text}
           failed={status.danger}
           running={running}
@@ -323,7 +328,7 @@ export function AccountList({
         />
       );
     },
-    [runs, statusByFolder, metaByFolder, selected, busy, blocked, skin, rowActions],
+    [runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin, rowActions],
   );
 
   const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
@@ -547,6 +552,7 @@ const AccountRow = memo(function AccountRow({
   card,
   striped,
   meta,
+  fresh,
   status,
   failed,
   running,
@@ -559,6 +565,8 @@ const AccountRow = memo(function AccountRow({
   card: AlbumCard;
   striped: boolean;
   meta: string;
+  /** Files came in since it was last opened. */
+  fresh: boolean;
   status: string;
   failed: boolean;
   running: RunStatus | undefined;
@@ -580,7 +588,7 @@ const AccountRow = memo(function AccountRow({
       <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${folder}, ${meta}, ${status}`}
+        accessibilityLabel={`${folder}, ${meta}${fresh ? ", new files" : ""}, ${status}`}
         onPressIn={() => actions.ready(card)}
         onPress={() => actions.open(card, cover.current)}
         style={accountStyle}
@@ -589,9 +597,12 @@ const AccountRow = memo(function AccountRow({
           {card.cover ? <Thumb file={card.cover} /> : null}
         </View>
         <View style={styles.names}>
-          <Text numberOfLines={1} style={[type.label, skin.ink]}>
-            {folder}
-          </Text>
+          <View style={styles.nameLine}>
+            <Text numberOfLines={1} style={[type.label, styles.name, skin.ink]}>
+              {folder}
+            </Text>
+            {fresh ? <NewBadge /> : null}
+          </View>
           <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2]}>
             {meta}
           </Text>
@@ -645,6 +656,8 @@ const styles = StyleSheet.create({
   cover: { width: 40, height: 40, borderRadius: COVER_RADIUS, overflow: "hidden" },
   away: { opacity: 0 },
   names: { flex: 1 },
+  nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  name: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.
   update: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },

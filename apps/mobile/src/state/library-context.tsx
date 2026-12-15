@@ -7,6 +7,7 @@ import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
+import { albumCards, seenAlbum, seenAlbums } from "../core/library";
 import type { Columns, HomeColumns, LibrarySort, PinchMode } from "../core/library";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
@@ -66,7 +67,10 @@ interface Library {
   refresh: () => Promise<void>;
   setSort: (sort: LibrarySort) => void;
   setView: (view: Prefs["view"]) => void;
+  /** Notes the album as opened now, and what is in it as seen. */
   markOpened: (folder: string) => void;
+  /** Notes what is in the album now as seen (on the way out, for files that came in while it was open). */
+  markSeen: (folder: string) => void;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
@@ -350,6 +354,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const changePrefs = useCallback((change: (current: Prefs) => Prefs) => {
     setPrefs((current) => {
       const next = change(current);
+      if (next === current) return current;
       void savePrefs(next).catch(() => {});
       return next;
     });
@@ -357,9 +362,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
-    (folder: string) => changePrefs((current) => ({ ...current, openedAt: { ...current.openedAt, [folder]: Date.now() } })),
+    (folder: string) =>
+      changePrefs((current) => ({ ...withSeen(current, listingRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } })),
     [changePrefs],
   );
+  const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, listingRef.current, folder)), [changePrefs]);
+  // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen.
+  useEffect(() => {
+    if (booting || !listing || prefs.seen) return;
+    changePrefs((current) => (current.seen ? current : { ...current, seen: seenAlbums(albumCards(listing)) }));
+  }, [booting, listing, prefs.seen, changePrefs]);
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
@@ -471,6 +483,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSort,
       setView,
       markOpened,
+      markSeen,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -501,6 +514,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSort,
       setView,
       markOpened,
+      markSeen,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -516,4 +530,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       <MediaContext value={media}>{children}</MediaContext>
     </LibraryContext>
   );
+}
+
+/** `prefs` with what is in `folder` now noted as seen: the same object when nothing changed or nothing is kept yet. */
+function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs {
+  if (!prefs.seen || !listing) return prefs;
+  const now = seenAlbum(listing, folder);
+  const before = prefs.seen[folder];
+  if (!now || (before && before.files === now.files && before.newest === now.newest)) return prefs;
+  return { ...prefs, seen: { ...prefs.seen, [folder]: now } };
 }

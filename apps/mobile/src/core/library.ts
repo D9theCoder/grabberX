@@ -146,6 +146,54 @@ export function albumCards(listing: Listing): AlbumCard[] {
   });
 }
 
+/** What an album held when it was last looked at: how many files, and the first file of its newest post. */
+export interface SeenAlbum {
+  files: number;
+  newest?: string;
+}
+
+const seenOfCard = (card: AlbumCard): SeenAlbum => ({ files: card.files, ...(card.cover ? { newest: card.cover.id } : {}) });
+
+/** What is in one album now, to remember as seen, or null for an album the list doesn't have. */
+export function seenAlbum(listing: Listing, folder: string): SeenAlbum | null {
+  const account = listing.accounts.find((entry) => entry.folder === folder);
+  if (!account) return null;
+  const files = filesByAccount(listing).get(folder) ?? NO_FILES;
+  const cover = cachedCover(account.site, files);
+  return { files: files.length, ...(cover ? { newest: cover.id } : {}) };
+}
+
+/** Every album as it is now, all seen: where the phone starts, so a library it already had isn't all new. */
+export function seenAlbums(cards: readonly AlbumCard[]): Record<string, SeenAlbum> {
+  return Object.fromEntries(cards.map((card) => [card.folder, seenOfCard(card)]));
+}
+
+/**
+ * Whether files came into an album after it was last opened: it has more files than then, or a newer post (a count
+ * that stayed the same can still hide new files where others were deleted). An album never opened since the phone
+ * started keeping track is new. Nothing is new before `seen` exists, and an empty album never is.
+ */
+export function isNewAlbum(card: AlbumCard, seen: Readonly<Record<string, SeenAlbum>> | null): boolean {
+  if (!seen || card.files === 0) return false;
+  const before = seen[card.folder];
+  if (!before) return true;
+  if (card.files > before.files) return true;
+  return card.files === before.files && card.cover !== undefined && card.cover.id !== before.newest;
+}
+
+/** The saved seen albums, or null when there are none yet or they can't be read. */
+export function parseSeenAlbums(value: unknown): Record<string, SeenAlbum> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const seen: Record<string, SeenAlbum> = {};
+  for (const [folder, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { files, newest } = entry as { files?: unknown; newest?: unknown };
+    if (typeof files !== "number" || !Number.isFinite(files)) continue;
+    seen[folder] = { files, ...(typeof newest === "string" ? { newest } : {}) };
+  }
+  return seen;
+}
+
 export function sortCards(cards: readonly AlbumCard[], sort: LibrarySort, openedAt: Readonly<Record<string, number>>): AlbumCard[] {
   const byName = (a: AlbumCard, b: AlbumCard) => compareNames(a.folder, b.folder);
   const updated = (a: AlbumCard, b: AlbumCard) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");

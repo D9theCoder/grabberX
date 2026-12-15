@@ -13,8 +13,8 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode } from "../core/library";
-import type { LibrarySort, Columns, HomeColumns, PinchMode } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode, parseSeenAlbums } from "../core/library";
+import type { LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
@@ -33,6 +33,11 @@ export interface Prefs {
   sort: LibrarySort;
   /** When each album was last opened on this phone, by folder name. */
   openedAt: Record<string, number>;
+  /**
+   * What each album held when it was last opened or left, by folder name: more or newer files mark it new. Null until
+   * the first list after pairing (or after the update that brought it) notes every album there as seen.
+   */
+  seen: Record<string, SeenAlbum> | null;
   /** The person paused the offline sync. */
   syncPaused: boolean;
   /** How many tiles across an album's grid. */
@@ -54,6 +59,7 @@ export const DEFAULT_PREFS: Prefs = {
   view: "grid",
   sort: "opened",
   openedAt: {},
+  seen: null,
   syncPaused: false,
   columns: 3,
   homeColumns: 2,
@@ -107,6 +113,7 @@ export async function loadPrefs(): Promise<Prefs> {
       view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
       sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
       openedAt: value.openedAt ?? {},
+      seen: parseSeenAlbums(value.seen),
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
       homeColumns: parseHomeColumns(value.homeColumns),
