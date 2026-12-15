@@ -299,7 +299,15 @@ export function SettingsForm({
               hint="Account folders live here."
               saved={saved === "mediaRoot"}
               onCommit={(mediaRoot) => {
+                // Left empty: put the saved folder back (returning false resets the draft).
+                if (mediaRoot.trim() === "") {
+                  setErrors((current) => ({ ...current, mediaRoot: undefined }));
+                  return false;
+                }
                 if (mediaRoot !== settings.mediaRoot) void save("mediaRoot", { mediaRoot });
+                // Back to the saved folder after a failed save: nothing to save, but the old error no longer applies.
+                else setErrors((current) => ({ ...current, mediaRoot: undefined }));
+                return undefined;
               }}
               after={inShell ? <Button onClick={browseMediaRoot}>Browse…</Button> : null}
             />
@@ -452,6 +460,7 @@ export function SettingsForm({
               saved={saved === "historyRetention"}
               onCommit={(text) => {
                 if (Number(text) !== settings.historyRetention) void save("historyRetention", { historyRetention: Number(text) });
+                else setErrors((current) => ({ ...current, historyRetention: undefined }));
               }}
             />
           </Group>
@@ -468,7 +477,12 @@ export function SettingsForm({
                 hint="The standalone gallery-dl.exe."
                 saved={saved === "galleryDlPath"}
                 onChange={(event) => setPathDraft(event.target.value)}
-                onBlur={() => pathDraft !== settings.galleryDlPath && save("galleryDlPath", { galleryDlPath: pathDraft })}
+                onBlur={() => {
+                  // Left empty: put the saved path back.
+                  if (pathDraft.trim() === "") setPathDraft(settings.galleryDlPath);
+                  if (pathDraft.trim() !== "" && pathDraft !== settings.galleryDlPath) void save("galleryDlPath", { galleryDlPath: pathDraft });
+                  else setErrors((current) => ({ ...current, galleryDlPath: undefined }));
+                }}
               />
               <Row
                 label="Version"
