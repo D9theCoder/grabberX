@@ -10,7 +10,7 @@ import { Group, Row, SelectRow, SwitchRow } from "../ui/group";
 
 const NOTIFY_OPTIONS: { value: ServiceChoices["notify"]; label: string; hint?: string }[] = [
   { value: "off", label: "Off" },
-  { value: "failed", label: "When one fails", hint: "Failed or cut off downloads and scheduled updates." },
+  { value: "failed", label: "When one fails", hint: "Failed or cut off downloads and scheduled updates, and files that couldn't be downloaded." },
   { value: "all", label: "When one ends", hint: "Also finished downloads, and scheduled updates that found something new." },
 ];
 

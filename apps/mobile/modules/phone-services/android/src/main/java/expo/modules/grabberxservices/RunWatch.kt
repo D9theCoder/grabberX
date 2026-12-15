@@ -30,9 +30,10 @@ class RunWatchService : JobService() {
         Log.w(ServicePrefs.TAG, "The download check failed.", error)
         false
       }
-      // While something downloads, look again soon rather than at the next quarter hour.
-      if (busy) RunWatch.checkSoon(applicationContext, RunWatch.BUSY_SECONDS)
       jobFinished(params, false)
+      // While something downloads, look again soon rather than at the next quarter hour. After jobFinished: scheduling
+      // the job that is running now would stop it first.
+      if (busy) RunWatch.checkSoon(applicationContext, RunWatch.BUSY_SECONDS)
     }.start()
     return true
   }
@@ -120,13 +121,18 @@ object RunWatch {
     if (run.optBoolean("simulate")) return false
     return when (run.optString("status")) {
       "failed", "interrupted" -> true
-      // A scheduled update that found nothing new is no news.
-      "done" -> mode == "all" && (saved(run) > 0 || !run.optBoolean("scheduled"))
+      // Files that failed in a run that otherwise finished are a failure too. A scheduled update that found nothing
+      // new is no news.
+      "done" -> failedFiles(run) > 0 || (mode == "all" && (saved(run) > 0 || !run.optBoolean("scheduled")))
       else -> false
     }
   }
 
   private fun saved(run: JSONObject): Int = run.optJSONObject("counts")?.optInt("saved") ?: 0
+
+  private fun failedFiles(run: JSONObject): Int = run.optJSONObject("counts")?.optInt("failed") ?: 0
+
+  private fun failure(run: JSONObject): Boolean = run.optString("status") != "done" || failedFiles(run) > 0
 
   private fun get(url: String, token: String): String? {
     val connection = try {
@@ -154,7 +160,7 @@ object RunWatch {
     makeChannel(context)
     try {
       if (runs.size > SEPARATE_AT_MOST) {
-        val failed = runs.count { it.optString("status") != "done" }
+        val failed = runs.count { failure(it) }
         val finished = runs.size - failed
         val text = listOfNotNull(
           if (finished > 0) "$finished finished" else null,
@@ -184,7 +190,9 @@ object RunWatch {
           1 -> "1 new file"
           else -> "$saved new files"
         }
-        account to if (scheduled) "Scheduled update finished: $what." else "Finished: $what."
+        val failed = failedFiles(run)
+        val also = if (failed > 0) ", $failed couldn't be downloaded" else ""
+        account to if (scheduled) "Scheduled update finished: $what$also." else "Finished: $what$also."
       }
       "interrupted" -> "$account was cut off" to "grabberX restarted on the PC during this download."
       else -> {

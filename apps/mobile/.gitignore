@@ -42,3 +42,7 @@ yarn-error.*
 
 # Gradle caches inside the local modules
 .gradle/
+
+# Gradle's output when a local module is built from the generated android/ project.
+/modules/*/android/build/
+/modules/*/android/.cxx/

@@ -1127,7 +1127,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - **Notifications:** a `JobScheduler` job asks `GET /m/api/downloads` every 15 minutes (Android's shortest) and about
     every minute while a run is queued or going, then posts what ended since the last look. Run ids already looked at
     are kept (300), and a new pairing or a newly turned-on choice first notes what's there without announcing it.
-    Simulated runs never notify; a scheduled update that found nothing new doesn't either.
+    Simulated runs never notify; a scheduled update that found nothing new doesn't either. A run that finished with
+    files that couldn't be downloaded counts as failed.
   - **The PC session** goes from the app to the module on every start. Its token is sealed with an AES key that stays
     in the Android Keystore, so a backup of the app's files can't replay it.
   - **App lock:** `BiometricPrompt` with a fingerprint, face or the screen lock (`BIOMETRIC_WEAK | DEVICE_CREDENTIAL`),
