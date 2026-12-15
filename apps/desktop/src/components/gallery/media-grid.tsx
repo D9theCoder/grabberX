@@ -71,6 +71,7 @@ function zipProblemOf(files: readonly ViewerFile[], maxFiles: number, maxBytes: 
 }
 
 /** The id of the file a tile shows. */
+const ADDRESS_DELAY_MS = 150;
 const tileId = (tile: GridTile) => fileIdOf(tile.account, tile.post.items[0]!.path);
 
 // Matches the `space-1` token. The justified layout needs the number, so it cannot come from a class.
@@ -369,15 +370,28 @@ export function MediaGrid({
     });
   }, [filesById]);
 
+  const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (addressTimer.current) clearTimeout(addressTimer.current);
+    },
+    [],
+  );
   const open = useCallback(
     (id: string | null) => {
       if (id !== null) heroArmed.current = true;
       setOpenId(id);
       if (!urlParam) return;
-      const url = new URL(window.location.href);
-      if (id === null) url.searchParams.delete("file");
-      else url.searchParams.set("file", id.slice(id.indexOf("/") + 1));
-      window.history.replaceState(window.history.state, "", url);
+      const address = () => {
+        const url = new URL(window.location.href);
+        if (id === null) url.searchParams.delete("file");
+        else url.searchParams.set("file", id.slice(id.indexOf("/") + 1));
+        window.history.replaceState(window.history.state, "", url);
+      };
+      if (addressTimer.current) clearTimeout(addressTimer.current);
+      // The router redraws the page for a new address, so files going by fast leave only the last one there.
+      if (id === null) address();
+      else addressTimer.current = setTimeout(address, ADDRESS_DELAY_MS);
     },
     [urlParam],
   );

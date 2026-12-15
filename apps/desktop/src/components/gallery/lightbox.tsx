@@ -118,6 +118,8 @@ interface Cover {
   /** How long it takes to leave once the file is ready. */
   fade: number;
   /** Where it sat in the stage, which is shorter for a video than for a picture. */
+  /** The file's own size, when it is known: a thumbnail grows no bigger than the picture it stands in for. */
+  natural?: [number, number];
   box?: { left: number; top: number; width: number; height: number; stageWidth: number };
 }
 
@@ -141,6 +143,9 @@ function FilmFrame({ file }: { file: ViewerFile }) {
     <img src={thumbOf(file)} alt="" decoding="async" draggable={false} onError={() => setMissing(true)} className="size-full object-cover" />
   );
 }
+
+const filmLabel = (file: ViewerFile, position: number) => `File ${position + 1}: ${file.item.name}`;
+const filmThumb = (file: ViewerFile) => <FilmFrame file={file} />;
 
 export function Lightbox({
   files,
@@ -312,7 +317,7 @@ export function Lightbox({
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
   const idle = useIdleReveal(immersive);
-  useGlassOverMedia(glass ? dialog : null, `${id}:${showDetails}:${immersive}`);
+  useGlassOverMedia(glass ? dialog : null, id, `${showDetails}:${immersive}`, scrubbing);
   const ghostElement = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(current ? isFavorite(current) : false);
 
@@ -547,12 +552,15 @@ export function Lightbox({
   );
   stepRef.current = go;
 
+  /** A video fills the stage however small it is. */
+  const naturalOf = (entry: ViewerFile) => (entry.item.kind === "image" ? dimensions[entry.id] : undefined);
+
   function onScrub(on: boolean) {
     navigation.current.scrubbing = on;
     setScrubbing(on);
     // The thumbnail the scrub was showing stays until the file itself is ready.
     const shown = latest.current.current;
-    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, fade: DURATION.fast } : null);
+    setGhost(!on && shown ? { src: thumbOf(shown), fill: true, natural: naturalOf(shown), fade: DURATION.fast } : null);
   }
 
   const jumpRandom = useCallback(() => {
@@ -614,11 +622,15 @@ export function Lightbox({
       return;
     }
     let cancelled = false;
-    void finishedOf(animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: ghost.fade, easing: "linear" })).then(() => {
+    // Filled: without it the cover is back at full strength from the end of the fade until React has taken it out.
+    const fade = animate(element, [{ opacity: 1 }, { opacity: 0 }], { duration: ghost.fade, easing: "linear", fill: "forwards" });
+    void finishedOf(fade).then(() => {
       if (!cancelled) setGhost(null);
     });
     return () => {
       cancelled = true;
+      // The same element can be the next cover, which must not start out faded.
+      fade?.cancel();
     };
   }, [ghost, shownId, id]);
 
@@ -792,7 +804,7 @@ export function Lightbox({
   const zoomed = scale > 1.01;
   const loadFailed = loadFailedId === id;
   const mediaStyle = { visibility: transition.mediaHidden ? ("hidden" as const) : undefined };
-  const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true } : ghost;
+  const cover: Omit<Cover, "fade"> | null = scrubbing ? { src: thumbOf(current), fill: true, natural: naturalOf(current) } : ghost;
   const smoothedItem =
     smoothed === null ? [] : [{ label: "Download smoothed video", icon: <SmoothIcon />, onSelect: () => downloadSmoothed(smoothed) }];
 
@@ -979,13 +991,21 @@ export function Lightbox({
             // eslint-disable-next-line @next/next/no-img-element -- a cached picture standing in until the file is ready
             <img
               ref={ghostElement}
+              data-viewer-cover=""
               src={cover.src}
               alt=""
               draggable={false}
-              style={cover.box ? { ...mediaStyle, left: cover.box.left, top: cover.box.top, width: cover.box.width, height: cover.box.height } : mediaStyle}
+              style={{
+                ...mediaStyle,
+                ...(cover.box
+                  ? { left: cover.box.left, top: cover.box.top, width: cover.box.width, height: cover.box.height }
+                  : cover.natural
+                    ? { maxWidth: cover.natural[0], maxHeight: cover.natural[1] }
+                    : {}),
+              }}
               className={cn(
                 "pointer-events-none absolute z-10 select-none object-contain",
-                cover.box ? "" : cover.fill ? "inset-0 size-full" : "max-h-full max-w-full",
+                cover.box ? "" : cover.fill ? "inset-0 m-auto size-full" : "max-h-full max-w-full",
               )}
             />
           ) : null}
@@ -995,6 +1015,7 @@ export function Lightbox({
               key={id}
               ref={image}
               data-viewer-media=""
+              data-glass-src={glass ? thumbOf(current) : undefined}
               src={source}
               alt={file.name}
               draggable={false}
@@ -1121,8 +1142,8 @@ export function Lightbox({
               height={FRAME_HEIGHT}
               widthOf={frameWidth}
               gapOf={frameGap}
-              labelOf={(entry, position) => `File ${position + 1}: ${entry.item.name}`}
-              renderThumb={(entry) => <FilmFrame file={entry} />}
+              labelOf={filmLabel}
+              renderThumb={filmThumb}
               onScrub={onScrub}
               onPick={(position) => {
                 go(position - index);
@@ -1197,30 +1218,62 @@ export function Lightbox({
   );
 }
 
+/** The cover over a new file has left by then. */
+const AFTER_FADE_MS = DURATION.fast + 60;
+
+const lookAgain = (root: HTMLElement) =>
+  root.querySelectorAll("[data-glass-host]").forEach((host) => host.dispatchEvent(new Event("glass-measure")));
+
 /**
  * The kit's glass pictures what lies behind it and keeps that picture until the glass itself changes. In the viewer
  * what changes is behind it (it fades in, the photo is swapped), so the glass is told to look again.
  */
-function useGlassOverMedia(viewer: RefObject<HTMLDivElement | null> | null, shown: string) {
+function useGlassOverMedia(viewer: RefObject<HTMLDivElement | null> | null, shown: string, layout: string, scrubbing: boolean) {
+  const passing = useRef(scrubbing);
+  const lookSoon = useRef<(delay: number) => void>(() => {});
+
   useEffect(() => {
     const root = viewer?.current;
     if (!root) return;
     // Glass bodies that overlap on screen melt into one, and the page under the viewer has buttons of its own there.
     const merging = COHESION.on;
     COHESION.on = false;
-    const look = () => root.querySelectorAll("[data-glass-host]").forEach((host) => host.dispatchEvent(new Event("glass-measure")));
-    // After the entrance and the page turn have come to rest.
-    const timers = [200, 500, 1000].map((delay) => window.setTimeout(look, delay));
-    // A picture or a video frame that arrives later. These don't bubble, so they're caught on the way down.
-    root.addEventListener("load", look, true);
-    root.addEventListener("loadeddata", look, true);
+    let timer = 0;
+    // A look draws the whole picture again for every glass button, so a file gets one, however much arrives for it.
+    lookSoon.current = (delay) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => lookAgain(root), delay);
+    };
+    // A picture or a video frame that arrives later. These don't bubble, so they're caught on the way down. No glass
+    // lies over the strip, and the pictures passing while it is scrolled are gone before they could be drawn.
+    const arrived = (event: Event) => {
+      if (passing.current || (event.target as Element).closest('[data-viewer-part="strip"]')) return;
+      lookSoon.current(AFTER_FADE_MS);
+    };
+    root.addEventListener("load", arrived, true);
+    root.addEventListener("loadeddata", arrived, true);
     return () => {
       COHESION.on = merging;
-      timers.forEach(clearTimeout);
-      root.removeEventListener("load", look, true);
-      root.removeEventListener("loadeddata", look, true);
+      window.clearTimeout(timer);
+      lookSoon.current = () => {};
+      root.removeEventListener("load", arrived, true);
+      root.removeEventListener("loadeddata", arrived, true);
     };
-  }, [viewer, shown]);
+  }, [viewer]);
+
+  useEffect(() => {
+    passing.current = scrubbing;
+    // The file's own picture usually arrives sooner and takes this look's place.
+    if (!scrubbing) lookSoon.current(500);
+  }, [viewer, shown, scrubbing]);
+
+  // After the entrance, or the stage changing its size, has come to rest.
+  useEffect(() => {
+    const root = viewer?.current;
+    if (!root) return;
+    const timers = [200, 500, 1000].map((delay) => window.setTimeout(() => lookAgain(root), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [viewer, layout]);
 }
 
 /** The file's place and name: in the header's row, or on its own card of glass over the picture. */
