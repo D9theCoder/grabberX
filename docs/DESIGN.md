@@ -457,6 +457,19 @@ deletes them), through the same path as the gallery, so favorites, albums and Dr
 once, then **Show more groups**. Fingerprints are kept in `fingerprints.json` in the state folder by file version, so
 a later scan reads only new or changed files.
 
+### 6.3.3 Storage (`/library?view=storage`, and the phone's Settings)
+
+Reached from **Storage** under the Library's title. A line says what the library and grabberX's own copies take.
+**grabberX's copies**: Thumbnails (made again as you scroll, trimmed past 1 GB), **Copies for phones** with **Clear**
+(with offline on: "Cleared, they are made again for them"; off: "Left from when phones kept the library offline"),
+and Processed videos with **Manage** (Settings, Processed videos). The result of Clear ("Freed 2.3 GB.") has its
+line under the group from the start. **Accounts**: every account, largest first, with photos and videos counted
+and sized, a bar against the largest, and its total; files only on Drive are counted apart and take nothing.
+
+The phone's Settings → Phone has **Storage on this phone**: Offline copies (count and size, **Clear** asks as the
+offline sheet does) and Played videos (expo-video's cache, **Clear**; refused while a video is open, which the
+row's hint then says). The foot gives the phone's free space.
+
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",

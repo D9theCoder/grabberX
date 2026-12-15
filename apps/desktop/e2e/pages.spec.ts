@@ -18,6 +18,7 @@ for (const [path, title] of [
   ["/library", "Library"],
   ["/library?view=favorites", "Favorites"],
   ["/library?view=duplicates", "Duplicates"],
+  ["/library?view=storage", "Storage"],
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/settings/videos", "Processed videos"],
@@ -625,6 +626,20 @@ test("the duplicate finder finds a copy without a client error", async ({ page }
     await page.getByRole("button", { name: /Find duplicates|Look again/ }).click();
     await expect(page.getByText("Same file").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("radio", { name: new RegExp(`Keep ${account}/`) })).toHaveCount(2);
+    await expectNoCrash(page);
+  } finally {
+    await removeAccount(account);
+  }
+});
+
+test("storage lists an account's photos without a client error", async ({ page }) => {
+  const account = "example_storage_e2e";
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng() });
+  try {
+    await visit(page, "/library?view=storage");
+    await expect(page.getByRole("link", { name: account })).toBeVisible();
+    await expect(page.getByText(/1 photo, /).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear" })).toBeDisabled();
     await expectNoCrash(page);
   } finally {
     await removeAccount(account);
