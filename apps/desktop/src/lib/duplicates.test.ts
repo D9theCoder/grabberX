@@ -36,6 +36,13 @@ describe("sharedSizes", () => {
 });
 
 describe("findDuplicates", () => {
+  it("doesn't call plain pictures the same picture, but still finds them as exact copies", () => {
+    const plain = [file("a/red.png", { dhash: "0000000000000000", size: 10 }), file("a/blue.png", { dhash: "0000000000000000", size: 11 })];
+    expect(findDuplicates(plain)).toEqual([]);
+    const copies = [file("a/1.png", { dhash: "0000000000000000", sha1: "x" }), file("b/1.png", { dhash: "0000000000000000", sha1: "x" })];
+    expect(findDuplicates(copies).map((group) => group.match)).toEqual(["exact"]);
+  });
+
   it("groups exact copies across accounts and keeps the earliest", () => {
     const groups = findDuplicates([
       file("b/Image/2.jpg", { sha1: "aa", addedAt: 5 }),
@@ -58,13 +65,13 @@ describe("findDuplicates", () => {
   });
 
   it("leaves photos further apart than the limit, and videos without a hash", () => {
-    expect(findDuplicates([file("a/1.jpg", { dhash: "0000000000000000" }), file("a/2.jpg", { dhash: "000000000000001f" })])).toEqual([]);
+    expect(findDuplicates([file("a/1.jpg", { dhash: "f0f0f0f0f0f0f0f0" }), file("a/2.jpg", { dhash: "f0f0f0f0f0f0f0ef" })])).toEqual([]);
     expect(findDuplicates([file("a/1.mp4", { kind: "video", dhash: "00" }), file("a/2.mp4", { kind: "video", dhash: "00" })])).toEqual([]);
   });
 
   it("still groups identical hashes in a crowded band", () => {
-    const many = Array.from({ length: 400 }, (_, index) => file(`a/${index}.jpg`, { dhash: `0000${index.toString(16).padStart(12, "0")}` }));
-    const twins = [file("a/x.jpg", { dhash: "0000ffffffffffff" }), file("a/y.jpg", { dhash: "0000ffffffffffff" })];
+    const many = Array.from({ length: 400 }, (_, index) => file(`a/${index}.jpg`, { dhash: `f0f0${index.toString(16).padStart(12, "0")}` }));
+    const twins = [file("a/x.jpg", { dhash: "f0f0ffffffff0000" }), file("a/y.jpg", { dhash: "f0f0ffffffff0000" })];
     const groups = findDuplicates([...many, ...twins], 0);
     expect(groups.find((group) => group.files.some((entry) => entry.id === "a/x.jpg"))?.files).toHaveLength(2);
   });

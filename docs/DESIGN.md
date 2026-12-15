@@ -448,7 +448,8 @@ and then what it found ("3 groups among 8,000 files. Deleting the spares frees 4
 
 - **Same file**: the same size and SHA-1 (files over 512 MB: the same size and first and last megabytes).
 - **Same picture**: photos whose difference hashes (dHash) are at most 4 bits apart, the same photo saved again at
-  another size or quality. A group with both is a "Same picture" group.
+  another size or quality. A group with both is a "Same picture" group. A plain or smooth picture hashes to
+  nearly all zeros whatever it shows, so such photos only match as exact copies.
 
 Each group lists its files as squares with the account and "1200 × 800 · 2.1 MB". The one to keep is ringed with
 **Keep** on it: the most pixels, then the largest file, then the one that came first. A click on another picks it.

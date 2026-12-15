@@ -54,6 +54,16 @@ export function hammingHex(a: string, b: string): number {
   return bits;
 }
 
+/**
+ * Whether a hash says enough about its picture to compare. A plain colour, a blank frame or a smooth gradient hashes
+ * to (nearly) all zeros or all ones whatever it shows, so such photos only match as exact copies.
+ */
+export function informative(dhash: string): boolean {
+  if (dhash.length !== 16) return false;
+  const bits = hammingHex(dhash, "0000000000000000");
+  return bits >= 4 && bits <= 60;
+}
+
 /** The difference hash of a 9×8 greyscale picture, row by row: a bit for each pixel brighter than its right neighbour. */
 export function dhashOf(pixels: Uint8Array | readonly number[]): string {
   if (pixels.length < 72) throw new Error("A dHash needs 9×8 pixels.");
@@ -137,7 +147,7 @@ export function findDuplicates(files: readonly Fingerprinted[], similarBits = SI
     for (const [from, to] of BANDS) {
       const buckets = new Map<string, number[]>();
       files.forEach((file, index) => {
-        if (file.kind !== "image" || !file.dhash || file.dhash.length !== 16) return;
+        if (file.kind !== "image" || !file.dhash || !informative(file.dhash)) return;
         const band = file.dhash.slice(from, to);
         const bucket = buckets.get(band);
         if (bucket) bucket.push(index);

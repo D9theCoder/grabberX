@@ -136,10 +136,14 @@ async function scan(): Promise<DuplicateScan> {
   const cache = await readCache();
   const files: (Fingerprinted & { full: string; v: string })[] = [];
   for (const account of await listAccounts()) {
-    const items = await listAccountMedia(account.folder).catch(() => []);
-    const local = items.filter((item) => !item.remote);
+    // An account renamed or deleted while the scan runs is left out, never the end of the scan.
+    const listed = await listAccountMedia(account.folder)
+      .then(async (items) => ({ items, accountDir: (await resolveMediaPath(mediaRoot, account.folder, "")).accountDir }))
+      .catch(() => null);
+    if (!listed) continue;
+    const { accountDir } = listed;
+    const local = listed.items.filter((item) => !item.remote);
     if (local.length === 0) continue;
-    const { accountDir } = await resolveMediaPath(mediaRoot, account.folder, "");
     // Sizes come from the per-folder index, so this reads no picture that was indexed before.
     const meta = await completeAccountMeta(account.folder, local).catch(() => ({ dimensions: {} as Record<string, [number, number]>, durations: {} }));
     for (const item of local) {

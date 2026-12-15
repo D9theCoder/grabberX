@@ -13,12 +13,14 @@ beforeEach(async () => {
   return box.remove;
 });
 
-/** A picture with a left-to-right gradient, so its dHash is not flat. */
-function gradient(width: number, height: number, flip = false) {
+/** A picture of 9×8 blocks of grey, laid out by `seed`, so its dHash has bits both ways. */
+function blocks(width: number, height: number, seed = 1) {
   const data = Buffer.alloc(width * height * 3);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const value = Math.round(((flip ? width - x : x) / width) * 255);
+      const column = Math.floor((x / width) * 9);
+      const row = Math.floor((y / height) * 8);
+      const value = ((column * 7 + row * 3) * seed * 29) % 256;
       data.fill(value, (y * width + x) * 3, (y * width + x) * 3 + 3);
     }
   }
@@ -31,9 +33,9 @@ async function until(check: () => boolean) {
 
 describe("the duplicate scan", () => {
   it("finds an exact copy in another account and the same photo at another size, and keeps fingerprints", async () => {
-    const big = await gradient(400, 300).png().toBuffer();
-    const small = await gradient(200, 150).jpeg({ quality: 70 }).toBuffer();
-    const other = await gradient(400, 300, true).png().toBuffer();
+    const big = await blocks(450, 320).png().toBuffer();
+    const small = await blocks(225, 160).jpeg({ quality: 70 }).toBuffer();
+    const other = await blocks(450, 320, 5).png().toBuffer();
     await put(media, "alice/archive.sqlite3", "");
     await put(media, "bob/archive.sqlite3", "");
     await put(media, "alice/Image/1_1.png", big);
