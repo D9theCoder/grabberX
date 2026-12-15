@@ -1,11 +1,12 @@
 import { useEvent } from "expo";
 import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
-import Animated, { Keyframe } from "react-native-reanimated";
+import Animated, { Keyframe, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import type { Timeline } from "../state/use-pc-smooth";
@@ -78,6 +79,12 @@ export function VideoControls({
   const [since, setSince] = useState({ offset: -1, time });
   if (timeline && since.offset !== timeline.offset) setSince({ offset: timeline.offset, time });
   const [dragged, setDragged] = useState<number | null>(null);
+  // After a seek the bar stays where the finger let go until the player reports a time from after it.
+  const [settle, setSettle] = useState<typeof time | null>(null);
+  if (settle && settle !== time) {
+    setSettle(null);
+    setDragged(null);
+  }
   const total = timeline ? timeline.length : player.duration > 0 ? player.duration : (duration ?? 0);
   const at = timeline ? (timeline.seeking ?? timeline.offset + (since.time === time ? 0 : time.currentTime)) : time.currentTime;
   const fraction = total > 0 ? Math.min(1, at / total) : 0;
@@ -91,6 +98,9 @@ export function VideoControls({
       if (done) timeline.seek(to * total);
       return;
     }
+    // The bar follows the finger, not the player, which reports its time only a few times a second.
+    setDragged(to);
+    setSettle(done ? time : null);
     // Every seek asks the PC for another part of the file, so dragging sends only a few a second.
     const now = Date.now();
     if (!done && now - lastSeek.current < 150) return;
@@ -178,25 +188,57 @@ function Button({ label, pressed, onPress, children }: { label: string; pressed?
   );
 }
 
-/** A thin track with a round handle. `done` is true when the finger lifts. */
+/**
+ * A thin track with a round handle. `done` is true when the finger lifts. While it is held the handle follows the
+ * finger on the UI thread and ignores `value`, as the glass slider does, so a player catching up can't pull it back.
+ */
 function Slider({ label, value, onChange }: { label: string; value: number; onChange: (value: number, done: boolean) => void }) {
-  const [width, setWidth] = useState(0);
-  const at = (x: number, done: boolean) => {
-    if (width > 0) onChange(Math.min(1, Math.max(0, x / width)), done);
+  const at = useSharedValue(value);
+  const span = useSharedValue(0);
+  const held = useSharedValue(false);
+  // The gestures keep what they saw when they were set up, so the handler reaches them through this ref.
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const send = (share: number, done: boolean) => latest.current(share, done);
+  useEffect(() => {
+    if (!held.value) at.value = value;
+  }, [value, at, held]);
+  const shareOf = (x: number) => {
+    "worklet";
+    return span.value > 0 ? Math.min(1, Math.max(0, x / span.value)) : -1;
   };
   const drag = usePanGesture({
-    runOnJS: true,
     minDistance: 2,
-    onUpdate: (event) => at(event.x, false),
-    onDeactivate: (event) => at(event.x, true),
+    onActivate: () => {
+      held.value = true;
+    },
+    onUpdate: (event) => {
+      const share = shareOf(event.x);
+      if (share < 0) return;
+      at.value = share;
+      scheduleOnRN(send, share, false);
+    },
+    onDeactivate: (event) => {
+      const share = shareOf(event.x);
+      if (share < 0) return;
+      at.value = share;
+      scheduleOnRN(send, share, true);
+    },
+    onFinalize: () => {
+      held.value = false;
+    },
   });
   const press = useTapGesture({
-    runOnJS: true,
     onDeactivate: (event) => {
-      if (!event.canceled) at(event.x, true);
+      const share = shareOf(event.x);
+      if (event.canceled || share < 0) return;
+      at.value = share;
+      scheduleOnRN(send, share, true);
     },
   });
   const gesture = useCompetingGestures(drag, press);
+  const played = useAnimatedStyle(() => ({ width: at.value * span.value }));
+  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: at.value * span.value - 7 }] }));
   // Material's slider over a video: the played part in primary, the rest in the secondary container, from the dark
   // scheme whatever the phone's theme.
   const { material } = useLook();
@@ -207,12 +249,14 @@ function Slider({ label, value, onChange }: { label: string; value: number; onCh
         accessibilityRole="adjustable"
         accessibilityLabel={label}
         style={styles.track}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        onLayout={(event) => {
+          span.value = event.nativeEvent.layout.width;
+        }}
       >
         <View style={[styles.rail, material && { backgroundColor: dark.secondaryContainer }]}>
-          <View style={[styles.played, { width: `${value * 100}%` }, material && { backgroundColor: dark.primary }]} />
+          <Animated.View style={[styles.played, material && { backgroundColor: dark.primary }, played]} />
         </View>
-        <View style={[styles.knob, { left: value * width - 7 }, material && { backgroundColor: dark.primary }]} />
+        <Animated.View style={[styles.knob, material && { backgroundColor: dark.primary }, knob]} />
       </View>
     </GestureDetector>
   );
@@ -255,7 +299,7 @@ const styles = StyleSheet.create({
   track: { flex: 1, height: 28, justifyContent: "center" },
   rail: { height: 4, borderRadius: 2, backgroundColor: "rgba(252,252,252,0.3)", overflow: "hidden" },
   played: { height: 4, backgroundColor: ON_STAGE },
-  knob: { position: "absolute", width: 14, height: 14, borderRadius: 7, backgroundColor: ON_STAGE },
+  knob: { position: "absolute", left: 0, width: 14, height: 14, borderRadius: 7, backgroundColor: ON_STAGE },
   error: { color: ON_STAGE, textAlign: "center", padding: 8 },
   flash: { position: "absolute", top: 0, bottom: 0, width: "33%", alignItems: "center", justifyContent: "center" },
   flashLeft: { left: 0 },
