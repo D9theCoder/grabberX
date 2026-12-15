@@ -14,8 +14,10 @@ import type { GridSection } from "@grabberx/shared/gallery/sections";
 import { clamp } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import {
+  gridOffsetOf,
   heldOffset,
   levelAt,
+  listOffsetOf,
   maxOffset,
   metricsOf,
   MONTH_HEIGHT,
@@ -28,7 +30,7 @@ import {
   spotOf,
   tileSize,
 } from "../core/grid-geometry";
-import type { GridFrame, GridShape, MorphMonth, MorphTile, ReflowMonth, ReflowTile } from "../core/grid-geometry";
+import type { GridFrame, GridShape, ListRow, MorphMonth, MorphTile, ReflowMonth, ReflowTile } from "../core/grid-geometry";
 import { COLUMN_CHOICES, gridRows } from "../core/library";
 import type { AccountView, Columns, GridRow } from "../core/library";
 import { rowTops } from "../core/selection";
@@ -160,6 +162,7 @@ export function useGrid({
   const list = useRef<FlashListRef<GridRow>>(null);
   const container = useRef<ViewInstance>(null);
   const box = useRef<Rect | null>(null);
+  // `offset` is in the grid's own measure (`tops`), which the list's own scroll distance can differ from: see `ListRow`.
   const scroll = useRef({ offset: 0, header: 0, height: 0 });
   // Classic keeps the month title at the top of the list, over the tiles. In Liquid Glass it scrolls with them.
   const pinned = glass ? 0 : MONTH_HEIGHT;
@@ -170,6 +173,20 @@ export function useGrid({
     height: scroll.current.height,
     bottom: latest.current.bottomInset,
   });
+  /** Where the list has the first edge of a row, in its own scroll distance. */
+  const listTopOf = (row: number): number | null => {
+    const shown = list.current;
+    const at = shown?.getLayout(row);
+    return shown && at ? at.y + shown.getFirstItemOffset() : null;
+  };
+  /** Sends the list to `offset`, in the grid's measure, by way of the row there as the list has it. */
+  const scrollTo = (offset: number) => {
+    scroll.current.offset = offset;
+    list.current?.scrollToOffset({
+      offset: listOffsetOf(latest.current.layout, scroll.current.header, offset, listTopOf),
+      animated: false,
+    });
+  };
 
   const hero = useMemo<ViewerHero>(() => {
     function tileOf(fileId: string) {
@@ -205,8 +222,12 @@ export function useGrid({
           const middle = scroll.current.header + found.top - (scroll.current.height - found.size) / 2;
           const offset = clamp(middle, 0, maxOffset(latest.current.layout, frameNow()));
           // Noted first, so the scroll this causes isn't taken for the user's.
-          scroll.current.offset = offset;
-          list.current?.scrollToOffset({ offset, animated: false });
+          scrollTo(offset);
+          await nextFrame();
+          await nextFrame();
+          // The list only guessed where rows it hadn't drawn were, and now it has drawn them: sent again by where it
+          // really has them, so the picture flies to the tile and not to the guess.
+          scrollTo(offset);
           await nextFrame();
           await nextFrame();
         }
@@ -451,8 +472,8 @@ export function useGrid({
   function arrive({ offset, row, into }: Opening) {
     scroll.current.offset = offset;
     onceLaidOut(() => {
-      const at = list.current?.getLayout(row);
-      if (at) list.current?.scrollToOffset({ offset: at.y + into + list.current.getFirstItemOffset(), animated: false });
+      const top = listTopOf(row);
+      if (top !== null) list.current?.scrollToOffset({ offset: top + into, animated: false });
     });
   }
 
@@ -560,13 +581,25 @@ export function useGrid({
   }));
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const offset = event.nativeEvent.contentOffset.y;
+    const offset = gridOffsetOf(latest.current.layout, scroll.current.header, event.nativeEvent.contentOffset.y, firstListRow());
     // A picture flying into the grid was aimed at where its tile was.
     if (hasLandings() && Math.abs(offset - scroll.current.offset) > 0.5) interruptLandings();
     scroll.current.offset = offset;
     /** Whether the scroll is the grid's own, on its way to a new column count, rather than a finger's. */
     return morphing.current !== null;
   }, []);
+  /** The first row the list shows, as the list has it, to tell its distances from the grid's. */
+  function firstListRow(): ListRow | null {
+    let row = -1;
+    try {
+      row = list.current?.getFirstVisibleIndex() ?? -1;
+    } catch {
+      // Not laid out yet: it has no rows to go by.
+      return null;
+    }
+    const top = row < 0 ? null : listTopOf(row);
+    return top === null ? null : { row, top };
+  }
   const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
     scroll.current.header = event.nativeEvent.layout.height;
   }, []);
@@ -587,6 +620,8 @@ export function useGrid({
     },
     choose,
     rows: grid.rows,
+    /** Scrolls to a distance in the grid's measure, as `scroll` has it, and not the list's own. */
+    scrollTo,
     /** The furthest the list scrolls, with `bottom` the room the list keeps under its last row. */
     maxScroll: (bottom: number) => maxOffset(latest.current.layout, { ...frameNow(), bottom }),
     sticky: grid.sticky,

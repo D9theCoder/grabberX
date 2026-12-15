@@ -60,6 +60,38 @@ export function rowAt({ tops }: GridShape, y: number): number {
   return low;
 }
 
+/**
+ * A row as the list itself has it: `top` is where the list puts its first edge, in the list's own scroll distance.
+ *
+ * The list learns how tall a row is only by drawing it, and until then guesses: a month title it hasn't drawn counts
+ * as 200 high rather than 44. A list made fresh partway down, as after every change of the column count, has drawn
+ * none of the rows above where it starts, so its distances and the grid's differ there by however much those guesses
+ * are off. Where rows are on screen the two agree about every row but one fixed amount.
+ */
+export interface ListRow {
+  row: number;
+  top: number;
+}
+
+/** The distance in the grid's own measure for `listOffset`, the list's, given a row the list has drawn (`at`). */
+export function gridOffsetOf(shape: GridShape, header: number, listOffset: number, at: ListRow | null): number {
+  const top = at ? shape.tops[at.row] : undefined;
+  if (!at || top === undefined) return listOffset;
+  return header + top + (listOffset - at.top);
+}
+
+/**
+ * The list's distance for `offset`, the grid's, given how the list has the row there (`listTopOf`, null when it can't
+ * say). Measured from that very row, so it lands on the same picture whatever the list guessed above it.
+ */
+export function listOffsetOf(shape: GridShape, header: number, offset: number, listTopOf: (row: number) => number | null): number {
+  if (shape.rows.length === 0) return offset;
+  const y = offset - header;
+  const row = rowAt(shape, y);
+  const top = listTopOf(row);
+  return top === null ? offset : top + y - shape.tops[row]!;
+}
+
 /** The rows any part of which is on screen when the list is scrolled to `offset`. */
 export function rowsInSight(shape: GridShape, offset: number, frame: GridFrame): GridRow[] {
   const from = offset - frame.header;
