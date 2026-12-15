@@ -9,7 +9,7 @@ import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
-import { accountView, albumCards, COLUMN_CHOICES, sortCards } from "../../../core/library";
+import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
@@ -75,6 +75,8 @@ export default function LibraryScreen() {
     const timer = setTimeout(() => setSorted(ranked), 600);
     return () => clearTimeout(timer);
   }, [ranked, focused]);
+  // Albums with files that came in since they were last opened.
+  const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   const openSettings = () => router.push("/settings");
@@ -149,8 +151,10 @@ export default function LibraryScreen() {
   zoomRef.current = zoom;
   const { layout } = zoom;
   const renderCard = useCallback(
-    ({ item }: { item: AlbumCard }) => <AlbumCardView card={item} layout={layout} covers={covers.current} onPress={open} onPressIn={ready} />,
-    [open, ready, layout],
+    ({ item }: { item: AlbumCard }) => (
+      <AlbumCardView card={item} layout={layout} covers={covers.current} fresh={fresh.has(item.folder)} onPress={open} onPressIn={ready} />
+    ),
+    [open, ready, layout, fresh],
   );
   const flip = useCardFlip(
     sorted,
@@ -158,6 +162,8 @@ export default function LibraryScreen() {
     focused && !list,
   );
   const moving = flip.reflow?.moving ?? NONE_MOVING;
+  // What redraws the cards on screen, besides the list's own data.
+  const drawn = useMemo(() => ({ moving, fresh }), [moving, fresh]);
   const scrolled = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       geometry.current.offset = event.nativeEvent.contentOffset.y;
@@ -166,7 +172,10 @@ export default function LibraryScreen() {
     [onScroll],
   );
   const copies = useRef(new Map<string, ViewInstance>());
-  const drawMoving = useCallback((card: AlbumCard) => <AlbumCardView card={card} layout={layout} covers={copies.current} onPress={() => {}} />, [layout]);
+  const drawMoving = useCallback(
+    (card: AlbumCard) => <AlbumCardView card={card} layout={layout} covers={copies.current} fresh={fresh.has(card.folder)} onPress={() => {}} />,
+    [layout, fresh],
+  );
 
   const titleOf = (measured: boolean) => (
     <View
@@ -224,7 +233,7 @@ export default function LibraryScreen() {
                     numColumns={layout.columns}
                     keyExtractor={cardKey}
                     renderItem={renderCard}
-                    extraData={moving}
+                    extraData={drawn}
                     maintainVisibleContentPosition={STAY_PUT}
                     scrollEnabled={!zoom.pinching}
                     onTouchStart={interruptLandings}
@@ -238,7 +247,7 @@ export default function LibraryScreen() {
                   />
                 </CardsMoving>
               </Animated.View>
-              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} /> : null}
+              {zoom.morph ? <CardMorph morph={zoom.morph} header={titleOf(false)} fresh={fresh} /> : null}
               <CardReflow reflow={flip.reflow} width={layout.cardWidth} onDone={flip.done} renderCard={drawMoving} />
             </View>
           </GestureDetector>

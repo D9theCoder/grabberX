@@ -14,11 +14,11 @@ import type { CardLayout } from "../core/card-grid";
 import { between } from "../core/grid-geometry";
 import type { AlbumCard } from "../core/library";
 import { useColors, useShape } from "../ui/theme";
-import { CardLabel } from "./album-card";
+import { CardLabel, NewBadge, newCorner } from "./album-card";
 import { Thumb } from "./thumb";
 import type { CardMorph as Morph } from "./use-card-zoom";
 
-export function CardMorph({ morph, header }: { morph: Morph; header: ReactNode }) {
+export function CardMorph({ morph, header, fresh }: { morph: Morph; header: ReactNode; fresh: ReadonlySet<string> }) {
   const { offsets, level, layouts, start } = morph;
   const title = useAnimatedStyle(() => ({ transform: [{ translateY: -between(offsets, level.value) }] }));
   // Once its covers are on screen over the list's own, the list can go without a flicker.
@@ -30,7 +30,7 @@ export function CardMorph({ morph, header }: { morph: Morph; header: ReactNode }
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <Animated.View style={[styles.across, title]}>{header}</Animated.View>
       {morph.cards.map(({ card, index }) => (
-        <MovingCard key={card.folder} card={card} index={index} layouts={layouts} offsets={offsets} header={morph.header} start={start} level={level} />
+        <MovingCard key={card.folder} card={card} fresh={fresh.has(card.folder)} index={index} layouts={layouts} offsets={offsets} header={morph.header} start={start} level={level} />
       ))}
     </View>
   );
@@ -38,6 +38,7 @@ export function CardMorph({ morph, header }: { morph: Morph; header: ReactNode }
 
 function MovingCard({
   card,
+  fresh,
   index,
   layouts,
   offsets,
@@ -46,6 +47,7 @@ function MovingCard({
   level,
 }: {
   card: AlbumCard;
+  fresh: boolean;
   index: number;
   layouts: CardLayout[];
   offsets: number[];
@@ -67,11 +69,18 @@ function MovingCard({
   const moved = useAnimatedStyle(() => ({
     transform: [{ translateX: between(xs, level.value) }, { translateY: between(ys, level.value) }, { scale: between(sizes, level.value) / base.cover }],
   }));
+  const corner = newCorner(base, shape);
   const label = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - Math.abs(level.value - start) * 4) }));
   return (
     <Animated.View style={[styles.card, { width: base.cover }, moved]}>
       <View style={[styles.cover, { width: base.cover, height: base.cover, backgroundColor: colors.sunken, borderRadius: shape.cover }]}>
         {card.cover ? <Thumb file={card.cover} /> : null}
+        {/* As the list's card draws it, and gone with the name while the covers move. */}
+        {fresh ? (
+          <Animated.View style={[corner.style, label]}>
+            <NewBadge dot={corner.dot} />
+          </Animated.View>
+        ) : null}
       </View>
       <Animated.View style={label}>
         <CardLabel card={card} layout={base} />

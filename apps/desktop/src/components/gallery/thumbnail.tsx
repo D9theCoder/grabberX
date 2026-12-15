@@ -176,6 +176,9 @@ export const Thumbnail = memo(function Thumbnail({
         )}
       >
         <span className={cn("block size-full transition-[scale] duration-200 ease-out", selected && "scale-90")}>
+        {!loaded && (file.kind === "image" || !fallback) ? (
+          <span aria-hidden="true" className="motion-loading pointer-events-none absolute inset-0 bg-ink/6" />
+        ) : null}
         {file.kind === "image" || !fallback ? (
           // eslint-disable-next-line @next/next/no-img-element -- thumbnails come from our own route, next/image would re-encode them
           <img

@@ -7,7 +7,8 @@ import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
-import type { Columns, HomeColumns, LibrarySort, PinchMode } from "../core/library";
+import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
+import type { Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
@@ -66,7 +67,12 @@ interface Library {
   refresh: () => Promise<void>;
   setSort: (sort: LibrarySort) => void;
   setView: (view: Prefs["view"]) => void;
+  /** Notes the album as opened now, and what is in it as seen. */
   markOpened: (folder: string) => void;
+  /** Notes what is in the album now as seen (on the way out, for files that came in while it was open). */
+  markSeen: (folder: string) => void;
+  /** An album was renamed on the PC: what was seen and opened in it moves with it. */
+  albumRenamed: (from: string, to: string) => void;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
@@ -115,6 +121,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // The refresh in flight reads these, and must notice that the phone was unpaired while it waited.
   const sessionRef = useRef<Session | null>(null);
   const listingRef = useRef<Listing | null>(null);
+  /** The newest list the PC sent: only such a list can say an album is gone, not one kept on the phone. */
+  const fetchedListing = useRef<Listing | null>(null);
+  /** What was seen in albums let go of since the app started, by folder. */
+  const letGo = useRef<Record<string, SeenAlbum>>({});
   const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
   const wasUnreachable = useRef(false);
   const problemRef = useRef<Problem | null>(null);
@@ -162,6 +172,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setAccess(NO_PHONE_ACCESS);
     sessionRef.current = null;
     listingRef.current = null;
+    fetchedListing.current = null;
+    letGo.current = {};
     setSession(null);
     setListing(null);
     setProblem(null);
@@ -211,6 +223,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
         // would undo it on screen until the next read. That change always asks for a read of its own, which is applied.
         if (result.kind === "listing" && listingRef.current === base) {
+          fetchedListing.current = result.listing;
           listingRef.current = result.listing;
           setListing(result.listing);
           keepListing(result.listing);
@@ -350,6 +363,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const changePrefs = useCallback((change: (current: Prefs) => Prefs) => {
     setPrefs((current) => {
       const next = change(current);
+      if (next === current) return current;
       void savePrefs(next).catch(() => {});
       return next;
     });
@@ -357,9 +371,45 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
-    (folder: string) => changePrefs((current) => ({ ...current, openedAt: { ...current.openedAt, [folder]: Date.now() } })),
+    (folder: string) =>
+      changePrefs((current) => ({ ...withSeen(current, listingRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } })),
     [changePrefs],
   );
+  const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, listingRef.current, folder)), [changePrefs]);
+  const albumRenamed = useCallback(
+    (from: string, to: string) => {
+      // A list read while the rename was out may have let the old name go already.
+      const aside = letGo.current[from];
+      delete letGo.current[from];
+      changePrefs((current) => {
+        const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
+        const openedAt = renamedEntry(current.openedAt, from, to);
+        const seen = before && renamedEntry(before, from, to);
+        return openedAt === current.openedAt && seen === current.seen ? current : { ...current, openedAt: { ...openedAt }, seen: seen && { ...seen } };
+      });
+    },
+    [changePrefs],
+  );
+  // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
+  // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
+  // one that comes back (a list read while a rename was out, say) has what was seen in it again.
+  useEffect(() => {
+    if (booting || !listing) return;
+    changePrefs((current) => {
+      if (!current.seen) return { ...current, seen: seenAlbums(albumCards(listing)) };
+      let seen = current.seen;
+      for (const { folder } of listing.accounts) {
+        const kept = letGo.current[folder];
+        if (kept && !(folder in seen)) seen = { ...seen, [folder]: kept };
+      }
+      if (listing === fetchedListing.current) {
+        const listed = keepListedAlbums(seen, listing);
+        for (const folder of Object.keys(seen)) if (!(folder in listed)) letGo.current[folder] = seen[folder]!;
+        seen = listed;
+      }
+      return seen === current.seen ? current : { ...current, seen: { ...seen } };
+    });
+  }, [booting, listing, changePrefs]);
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
@@ -471,6 +521,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSort,
       setView,
       markOpened,
+      markSeen,
+      albumRenamed,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -501,6 +553,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSort,
       setView,
       markOpened,
+      markSeen,
+      albumRenamed,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -516,4 +570,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       <MediaContext value={media}>{children}</MediaContext>
     </LibraryContext>
   );
+}
+
+/** `prefs` with what is in `folder` now noted as seen: the same object when nothing changed or nothing is kept yet. */
+function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs {
+  if (!prefs.seen || !listing) return prefs;
+  const now = seenAlbum(listing, folder);
+  const before = prefs.seen[folder];
+  if (!now || (before && before.files === now.files && before.newestAt === now.newestAt && before.newestKey === now.newestKey)) return prefs;
+  return { ...prefs, seen: { ...prefs.seen, [folder]: now } };
 }

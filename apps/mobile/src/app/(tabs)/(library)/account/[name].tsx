@@ -28,6 +28,7 @@ import { useFileActions } from "../../../../gallery/use-file-actions";
 import { useOpenViewer } from "../../../../gallery/use-open-viewer";
 import { KEEPS_NO_PLACE, useGrid } from "../../../../gallery/use-grid";
 import { usePrepareTile } from "../../../../gallery/use-prepare-tile";
+import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useSelectGesture } from "../../../../gallery/use-select-gesture";
 import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
@@ -78,7 +79,7 @@ const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { listing, refresh, markOpened, prefs, setColumns, access, changed } = useLibrary();
+  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed } = useLibrary();
   // The filter keeps its words while they fit beside the sort; past that it turns to icons too.
   const [fit, setFit] = useState({ row: 0, words: 0, sort: 0 });
   const measure = (key: keyof typeof fit) => (event: LayoutChangeEvent) => {
@@ -112,17 +113,23 @@ export default function AccountScreen() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(NOTHING);
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const [holding, setHolding] = useState<number | null>(null);
+  /** The video a longer hold is previewing. */
+  const [preview, setPreview] = useState<OfflineIndexFile | null>(null);
   const [barHeight, setBarHeight] = useState(0);
   // The viewer keeps the files it opened with, so a refresh underneath can't change what is on screen.
   const viewer = useOpenViewer();
   const sweep = useRef<Sweep | null>(null);
+  /** The selection as it was when the last hold began, for a hold that turns out to be for a preview. */
+  const held = useRef({ selecting: false, selected: NOTHING });
   const swept = useRef(-1);
 
   // Noted once the album is in: it redraws every screen, which would hold up the way in. Not cancelled on the way out,
   // as an album left at once was still opened.
   useEffect(() => {
     setTimeout(() => markOpened(name), OPENED_AFTER_MS);
-  }, [name, markOpened]);
+    // Files that came in while it was open were seen too: noted once the way out is over, for the same reason.
+    return () => void setTimeout(() => markSeen(name), OPENED_AFTER_MS);
+  }, [name, markOpened, markSeen]);
 
   const grouped = prefs.groupPosts;
   const view = useMemo(
@@ -185,6 +192,7 @@ export default function AccountScreen() {
       return inGrid < 0 ? null : tileAt(grid.rows, grid.tops, grid.metrics, x, inGrid);
     },
     onStart: (index) => {
+      held.current = { selecting, selected };
       sweep.current = beginSweep(tiles, selected, selecting, index);
       swept.current = index;
       setSelecting(true);
@@ -197,6 +205,21 @@ export default function AccountScreen() {
       setSelected(sweepTo(tiles, sweep.current, index));
     },
     onHolding: setHolding,
+    onPreview: (index) => {
+      const tile = tiles[index];
+      const file = view && tile ? fileOfTile(view, tile) : undefined;
+      if (!file || file.kind !== "video") return false;
+      setPreview(file);
+      return true;
+    },
+    onPreviewEnd: (undo) => {
+      // Lifted where it was held: the hold was for the preview, so select mode goes back to how it was.
+      if (undo) {
+        setSelecting(held.current.selecting);
+        setSelected(held.current.selected);
+      }
+      setPreview(null);
+    },
     scrollBy: (delta) => {
       // Clamped at the end too: past it the list stops and reports no scroll, so the offset would run on unchecked
       // and every tile found from it afterwards would be the wrong one.
@@ -322,6 +345,7 @@ export default function AccountScreen() {
   async function rename(to: string) {
     const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: name, to }));
     if (!done?.folder) return;
+    albumRenamed(name, done.folder);
     await changed();
     router.setParams({ name: done.folder });
   }
@@ -482,6 +506,11 @@ export default function AccountScreen() {
         onRename={() => setRenaming(true)}
       />
       <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
+      {preview ? (
+        <Portal>
+          <HoldPreview file={preview} />
+        </Portal>
+      ) : null}
       {viewer.open ? (
         <Portal>
           <Viewer

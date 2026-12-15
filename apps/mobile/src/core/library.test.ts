@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { accountView, albumCards, filesByAccount, parseHomeColumns, parsePinchMode, sortCards } from "./library";
+import {
+  accountView,
+  albumCards,
+  filesByAccount,
+  isNewAlbum,
+  keepListedAlbums,
+  parseHomeColumns,
+  parsePinchMode,
+  parseSeenAlbums,
+  renamedEntry,
+  seenAlbum,
+  seenAlbums,
+  sortCards,
+} from "./library";
 import type { Listing } from "./listing";
 import { parseListing, serializeListing, withFavorites, withoutFiles } from "./listing";
 
@@ -143,5 +156,91 @@ describe("saved Library columns and pinch mode", () => {
     expect(parsePinchMode("fade")).toBe("fade");
     expect(parsePinchMode("live")).toBe("live");
     for (const value of [undefined, null, "", "Fade", "dynamic", 1, true]) expect(parsePinchMode(value)).toBe("live");
+  });
+});
+
+describe("new albums", () => {
+  const cardOf = (list: Listing, folder: string) => albumCards(list).find((card) => card.folder === folder)!;
+  const at = (day: number) => Date.UTC(2025, 5, day, 12);
+
+  it("marks nothing new before the phone has noted what it has seen", () => {
+    expect(albumCards(listing()).some((card) => isNewAlbum(card, null))).toBe(false);
+  });
+
+  it("starts with every album seen, and an empty album is never new", () => {
+    const list = listing();
+    const seen = seenAlbums(albumCards(list));
+    expect(albumCards(list).some((card) => isNewAlbum(card, seen))).toBe(false);
+    expect(isNewAlbum(cardOf(list, "empty"), {})).toBe(false);
+  });
+
+  it("is new with a newer post, older posts filled in, or an album that wasn't there", () => {
+    const list = listing();
+    const seen = seenAlbums(albumCards(list));
+    const newer = { ...list, files: [...list.files, file("a", 6)] };
+    expect(isNewAlbum(cardOf(newer, "a"), seen)).toBe(true);
+    expect(isNewAlbum(cardOf(newer, "b"), seen)).toBe(false);
+    const older = { ...list, files: [...list.files, file("b", 1)] };
+    expect(isNewAlbum(cardOf(older, "b"), seen)).toBe(true);
+    const added = { ...list, accounts: [...list.accounts, account("c", 1)], files: [...list.files, file("c", 1)] };
+    expect(isNewAlbum(cardOf(added, "c"), seen)).toBe(true);
+  });
+
+  it("goes by the newest post, so a new one shows even where more files were deleted", () => {
+    const list = listing();
+    const seen = seenAlbums(albumCards(list));
+    // Two of "a"'s three deleted, one newer downloaded: fewer files than when it was seen.
+    const swapped = { ...list, files: [...list.files.filter((f) => f !== list.files[0] && f !== list.files[2]), file("a", 7)] };
+    expect(cardOf(swapped, "a").files).toBeLessThan(seen.a!.files);
+    expect(isNewAlbum(cardOf(swapped, "a"), seen)).toBe(true);
+  });
+
+  it("isn't new when the newest post only got a later time", () => {
+    // A name with no date goes by the file's time, which a rewrite on the PC can move.
+    const undated = (mtime: number): OfflineIndexFile => ({ id: "u/Image/pic.jpg", account: "u", folder: "Image", filename: "pic.jpg", kind: "image", size: 1, mtime, v: "1" });
+    const before: Listing = { version: "1", fetchedAt: 0, accounts: [{ ...account("u", 1), site: undefined }], files: [undated(1000)] };
+    const seen = seenAlbums(albumCards(before));
+    const touched = { ...before, files: [undated(9000)] };
+    expect(isNewAlbum(cardOf(touched, "u"), seen)).toBe(false);
+  });
+
+  it("isn't new when files were only taken away, the newest included", () => {
+    const list = listing();
+    const seen = seenAlbums(albumCards(list));
+    const fewer = { ...list, files: list.files.filter((f) => f !== list.files[4]) };
+    expect(isNewAlbum(cardOf(fewer, "a"), seen)).toBe(false);
+  });
+
+  it("notes one album as it is now, and nothing for one the list doesn't have", () => {
+    const list = listing();
+    const newestKey = cardOf(list, "a").newestKey;
+    expect(newestKey).toBeDefined();
+    expect(seenAlbum(list, "a")).toEqual({ files: 3, newestAt: at(5), newestKey });
+    expect(seenAlbum(list, "empty")).toEqual({ files: 0 });
+    expect(seenAlbum(list, "gone")).toBeNull();
+  });
+
+  it("lets go of albums the list no longer has, and keeps the same object when it has them all", () => {
+    const list = listing();
+    const seen = seenAlbums(albumCards(list));
+    expect(keepListedAlbums(seen, list)).toBe(seen);
+    const kept = keepListedAlbums({ ...seen, gone: { files: 1 } }, list);
+    expect(Object.keys(kept).sort()).toEqual(["a", "b", "empty"]);
+  });
+
+  it("moves a renamed album's entry, and leaves the record alone otherwise", () => {
+    const seen = { a: { files: 3 }, b: { files: 2 } };
+    expect(renamedEntry(seen, "a", "z")).toEqual({ b: { files: 2 }, z: { files: 3 } });
+    expect(renamedEntry(seen, "x", "z")).toBe(seen);
+    expect(renamedEntry(seen, "a", "a")).toBe(seen);
+  });
+
+  it("reads back what was saved and drops what it can't read", () => {
+    expect(parseSeenAlbums(undefined)).toBeNull();
+    expect(parseSeenAlbums([])).toBeNull();
+    expect(parseSeenAlbums({ a: { files: 2, newestAt: 5, newestKey: "p" }, b: { files: "2" }, c: null, d: { files: 0, newestAt: "x" } })).toEqual({
+      a: { files: 2, newestAt: 5, newestKey: "p" },
+      d: { files: 0 },
+    });
   });
 });

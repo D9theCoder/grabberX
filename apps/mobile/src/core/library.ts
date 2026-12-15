@@ -16,6 +16,10 @@ export interface AlbumCard {
   updatedAt?: string;
   /** The first file of the newest post. */
   cover?: OfflineIndexFile;
+  /** When the newest post was posted, in ms. */
+  newestAt?: number;
+  /** Which post that is: its id where the file name gives one, else its first file's. */
+  newestKey?: string;
 }
 
 export type LibrarySort = "opened" | "updated" | "name" | "size" | "files";
@@ -63,7 +67,7 @@ const NO_FILES: readonly OfflineIndexFile[] = [];
 // those are what costs a pass over thousands of entries.
 const grouped = new WeakMap<readonly OfflineIndexFile[], Map<string, OfflineIndexFile[]>>();
 // Both keyed by one account's files, which keep their array while they don't change (`filesByAccount`).
-const covers = new WeakMap<readonly OfflineIndexFile[], { site: SiteId | undefined; cover: OfflineIndexFile | undefined }>();
+const covers = new WeakMap<readonly OfflineIndexFile[], { site: SiteId | undefined; newest: Newest }>();
 const views = new WeakMap<readonly OfflineIndexFile[], { key: string; view: AccountView }>();
 let lastGrouped: Map<string, OfflineIndexFile[]> | null = null;
 
@@ -103,7 +107,7 @@ export function galleryItem(file: OfflineIndexFile): GalleryItem {
 }
 
 /** One pass per account: sorting 20,000 files with a locale-aware compare is far too slow on a phone. */
-function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): OfflineIndexFile | undefined {
+function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): Newest {
   let cover: OfflineIndexFile | undefined;
   let coverKey = "";
   let coverAt = -Infinity;
@@ -120,30 +124,118 @@ function coverOf(files: readonly OfflineIndexFile[], site: SiteId | undefined): 
       coverAt = postedAt;
     }
   }
-  return cover;
+  return cover ? { cover, at: coverAt, key: coverKey } : {};
+}
+
+/** An account's newest post: its first file, and when it was posted (the file's time where the name has none). */
+interface Newest {
+  cover?: OfflineIndexFile;
+  at?: number;
+  key?: string;
 }
 
 /** Reading every file name for the newest post is the cost of a cover, so it is paid once per account's files. */
-function cachedCover(site: SiteId | undefined, files: readonly OfflineIndexFile[]) {
+function cachedCover(site: SiteId | undefined, files: readonly OfflineIndexFile[]): Newest {
   const held = covers.get(files);
-  if (held && held.site === site) return held.cover;
-  const cover = coverOf(files, site);
-  covers.set(files, { site, cover });
-  return cover;
+  if (held && held.site === site) return held.newest;
+  const newest = coverOf(files, site);
+  covers.set(files, { site, newest });
+  return newest;
 }
 
 export function albumCards(listing: Listing): AlbumCard[] {
   const byAccount = filesByAccount(listing);
   return listing.accounts.map((account) => {
     const files = byAccount.get(account.folder) ?? NO_FILES;
+    const { cover, at, key } = cachedCover(account.site, files);
     return {
       folder: account.folder,
       files: files.length,
       bytes: account.totalBytes,
       ...(account.lastRunAt ? { updatedAt: account.lastRunAt } : {}),
-      cover: cachedCover(account.site, files),
+      cover,
+      ...(at !== undefined ? { newestAt: at } : {}),
+      ...(key !== undefined ? { newestKey: key } : {}),
     };
   });
+}
+
+/** What an album held when it was last looked at: how many files, and its newest post and when that was posted. */
+export interface SeenAlbum {
+  files: number;
+  newestAt?: number;
+  newestKey?: string;
+}
+
+const seenOf = (files: number, newestAt: number | undefined, newestKey: string | undefined): SeenAlbum => ({
+  files,
+  ...(newestAt !== undefined ? { newestAt } : {}),
+  ...(newestKey !== undefined ? { newestKey } : {}),
+});
+
+const seenOfCard = (card: AlbumCard): SeenAlbum => seenOf(card.files, card.newestAt, card.newestKey);
+
+/** What is in one album now, to remember as seen, or null for an album the list doesn't have. */
+export function seenAlbum(listing: Listing, folder: string): SeenAlbum | null {
+  const account = listing.accounts.find((entry) => entry.folder === folder);
+  if (!account) return null;
+  const files = filesByAccount(listing).get(folder) ?? NO_FILES;
+  const { at, key } = cachedCover(account.site, files);
+  return seenOf(files.length, at, key);
+}
+
+/** Every album as it is now, all seen: where the phone starts, so a library it already had isn't all new. */
+export function seenAlbums(cards: readonly AlbumCard[]): Record<string, SeenAlbum> {
+  return Object.fromEntries(cards.map((card) => [card.folder, seenOfCard(card)]));
+}
+
+/**
+ * Whether files came into an album after it was last opened: another post newer than its newest then, or more files
+ * than then (older posts filled in). A newer post counts however many files went meanwhile, and deleting the newest
+ * post never does, as the newest left is older. The same post with a later time (a name with no date goes by the
+ * file's time, which a rewrite on the PC moves) is not new. What it misses: older posts filled in where as many or
+ * more were deleted. An album never opened since the phone started keeping track is new. Nothing is new before `seen`
+ * exists, and an empty album never is.
+ */
+export function isNewAlbum(card: AlbumCard, seen: Readonly<Record<string, SeenAlbum>> | null): boolean {
+  if (!seen || card.files === 0) return false;
+  const before = seen[card.folder];
+  if (!before) return true;
+  const samePost = card.newestKey !== undefined && card.newestKey === before.newestKey;
+  if (!samePost && card.newestAt !== undefined && (before.newestAt === undefined || card.newestAt > before.newestAt)) return true;
+  return card.files > before.files;
+}
+
+/** `seen` without the albums the list no longer has, or the same object when it has them all. */
+export function keepListedAlbums(seen: Readonly<Record<string, SeenAlbum>>, listing: Listing): Readonly<Record<string, SeenAlbum>> {
+  const listed = new Set(listing.accounts.map((account) => account.folder));
+  const folders = Object.keys(seen);
+  if (folders.every((folder) => listed.has(folder))) return seen;
+  return Object.fromEntries(folders.filter((folder) => listed.has(folder)).map((folder) => [folder, seen[folder]!]));
+}
+
+/** A record kept by folder, with `from`'s entry moved to `to` (a renamed album keeps what was seen and opened). */
+export function renamedEntry<T>(record: Readonly<Record<string, T>>, from: string, to: string): Readonly<Record<string, T>> {
+  if (!(from in record) || from === to) return record;
+  const { [from]: entry, ...rest } = record;
+  return { ...rest, [to]: entry! };
+}
+
+/** The saved seen albums, or null when there are none yet or they can't be read. */
+export function parseSeenAlbums(value: unknown): Record<string, SeenAlbum> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const seen: Record<string, SeenAlbum> = {};
+  for (const [folder, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { files, newestAt, newestKey } = entry as { files?: unknown; newestAt?: unknown; newestKey?: unknown };
+    if (typeof files !== "number" || !Number.isFinite(files)) continue;
+    seen[folder] = seenOf(
+      files,
+      typeof newestAt === "number" && Number.isFinite(newestAt) ? newestAt : undefined,
+      typeof newestKey === "string" ? newestKey : undefined,
+    );
+  }
+  return seen;
 }
 
 export function sortCards(cards: readonly AlbumCard[], sort: LibrarySort, openedAt: Readonly<Record<string, number>>): AlbumCard[] {

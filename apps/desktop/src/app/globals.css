@@ -152,6 +152,22 @@
   animation: gx-pop-in var(--duration-slow) var(--ease-spring-pop) backwards;
 }
 
+@keyframes gx-loading {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* A thumbnail still on its way: nothing for a quarter second, so a cached one never flickers, then a slow breath. */
+@utility motion-loading {
+  opacity: 0;
+  animation: gx-loading 1.4s ease-in-out 250ms infinite;
+  /* With reduced motion (which turns every animation off) it holds still, halfway through a breath. */
+  @media (prefers-reduced-motion: reduce) {
+    opacity: 0.5;
+  }
+}
+
 /* For the few things only the Liquid Glass look shows or hides; the rest of that look is in glass.css. */
 @custom-variant glass (&:where([data-look="glass"] *));
 

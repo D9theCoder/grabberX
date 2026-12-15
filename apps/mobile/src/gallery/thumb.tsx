@@ -1,13 +1,14 @@
 import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
-import { memo, useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { memo, useEffect, useMemo, useState } from "react";
+import { Animated, Easing, StyleSheet, View } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { thumbSources } from "../core/api";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";
 import { useMedia } from "../state/library-context";
 import { PlayIcon } from "../ui/icons";
+import { useLook } from "../ui/look";
 import { Text } from "../ui/text";
 import { useColors } from "../ui/theme";
 
@@ -59,6 +60,8 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const key = keyOf(file, away);
   const attempt = `${key}|${connection}`;
   const [failure, setFailure] = useState({ attempt: "", step: 0 });
+  // Which attempt has painted, so the tile stops breathing under it.
+  const [shown, setShown] = useState("");
   const earlier = found.get(key);
   const step = failure.attempt === attempt ? failure.step : earlier?.connection === connection ? earlier.step : 0;
   const saved = sync?.thumbUri(file) ?? null;
@@ -73,25 +76,76 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   if (!session) return null;
   if (!source) return <Missing video={file.kind === "video"} label={away ? "Not saved" : file.filename} />;
   return (
-    <Image
-      source={source}
-      recyclingKey={attempt}
-      cachePolicy="memory-disk"
-      contentFit="cover"
-      transition={0}
-      onLoad={({ source: { width, height } }) => {
-        if (width && height) shapes.set(file.id, width / height);
-      }}
-      onDisplay={() => markDrawn(file.id)}
-      onError={() => {
-        const next = step + 1;
-        if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });
-        setFailure({ attempt, step: next });
-      }}
-      style={StyleSheet.absoluteFill}
-    />
+    <>
+      {shown === attempt ? null : <Loading />}
+      <Image
+        source={source}
+        recyclingKey={attempt}
+        cachePolicy="memory-disk"
+        contentFit="cover"
+        transition={0}
+        onLoad={({ source: { width, height } }) => {
+          if (width && height) shapes.set(file.id, width / height);
+        }}
+        onDisplay={() => {
+          markDrawn(file.id);
+          setShown(attempt);
+        }}
+        onError={() => {
+          const next = step + 1;
+          if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });
+          setFailure({ attempt, step: next });
+        }}
+        style={StyleSheet.absoluteFill}
+      />
+    </>
   );
 });
+
+// A thumbnail on its way over the network. Nothing at first, so one that comes from the cache never flickers; after
+// that the tile breathes, every waiting tile on one native-driven value that runs only while a tile is waiting.
+const LOADING_AFTER_MS = 250;
+const breath = new Animated.Value(0);
+const breathOpacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0, 0.08] });
+const STILL_OPACITY = 0.04;
+const BREATH = { duration: 700, easing: Easing.inOut(Easing.ease), useNativeDriver: true };
+let breathing = 0;
+let loop: Animated.CompositeAnimation | null = null;
+
+function startBreathing() {
+  breathing += 1;
+  if (breathing > 1) return;
+  loop = Animated.loop(Animated.sequence([Animated.timing(breath, { ...BREATH, toValue: 1 }), Animated.timing(breath, { ...BREATH, toValue: 0 })]));
+  loop.start();
+}
+
+function stopBreathing() {
+  breathing -= 1;
+  if (breathing > 0) return;
+  loop?.stop();
+  loop = null;
+  breath.setValue(0);
+}
+
+/** Under the picture, so the picture covers it the moment it paints. Apart, as `Missing` is, for the theme. */
+function Loading() {
+  const { ink } = useColors();
+  const { still } = useLook();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LOADING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const breathes = late && !still;
+  useEffect(() => {
+    if (!breathes) return;
+    startBreathing();
+    return stopBreathing;
+  }, [breathes]);
+  if (!late) return null;
+  // With Reduce motion it holds still, halfway through a breath.
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ink, opacity: still ? STILL_OPACITY : breathOpacity }]} />;
+}
 
 /** Apart, so the thumbnails that do load don't each listen for the colour scheme. */
 function Missing({ video, label }: { video: boolean; label: string }) {
