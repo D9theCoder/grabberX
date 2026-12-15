@@ -36,6 +36,11 @@ npm run lint       # eslint (flat config, eslint-config-next); names its folders
 npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's own errors (scripts/typecheck.mjs)
 ```
 
+- `-w <folder>` (`npm run apk -w apps/mobile`, `npm ci -w apps/mobile`) works only from the repo root. Run from
+  inside `apps/mobile` it fails with `npm error No workspaces found: --workspace=apps/mobile`. A shell often starts in
+  `apps/mobile` (or stays there after a `cd`), so move to the repo root first (`Set-Location` to the folder with the
+  root `package.json`, the one that has `workspaces`), or drop `-w` and run `npm run apk` inside `apps/mobile`.
+
 - Packaging (Windows installer): `npm run dist` builds `release\grabberX-Setup-<version>.exe`; `npm run pack` makes the
   unpacked app. Read `docs/PACKAGING.md` first. The shell is in `electron/` (own `package.json`, `npm ci
   --prefix electron`), outside the workspace so that `app.asar` carries only the shell's own packages. In the packaged
