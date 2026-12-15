@@ -1,15 +1,20 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Platform } from "react-native";
+import { AccessibilityInfo, AppState, Platform } from "react-native";
+import { dynamicColors } from "../../modules/system";
 import { STANDARD_GLASS } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { titleCase } from "../core/look";
 import type { Look } from "../core/look";
+import { BRAND_PALETTES, materialScheme, palettesFromAndroid } from "../core/material-color";
+import type { MaterialScheme } from "../core/material-color";
 import { loadGlass, loadLook, saveGlass, saveLook } from "../state/storage";
 
 interface LookValue {
   look: Look;
   glass: boolean;
+  /** Material 3, Android's own design (docs/DESIGN.md §8.3). */
+  material: boolean;
   setLook: (look: Look) => void;
   setGlassSettings: (settings: GlassSettings) => void;
   /** The system asks for surfaces that nothing shows through. */
@@ -18,9 +23,10 @@ interface LookValue {
   still: boolean;
 }
 
-const LookContext = createContext<LookValue>({
+export const LookContext = createContext<LookValue>({
   look: "classic",
   glass: false,
+  material: false,
   setLook: () => {},
   setGlassSettings: () => {},
   solid: false,
@@ -32,12 +38,32 @@ const GlassContext = createContext<GlassSettings>(STANDARD_GLASS);
 
 export const useLook = () => use(LookContext);
 
+export interface MaterialSchemes {
+  light: MaterialScheme;
+  dark: MaterialScheme;
+  /** The colors are the phone's own, made from its wallpaper. */
+  dynamic: boolean;
+}
+
+const brandSchemes: MaterialSchemes = { light: materialScheme(BRAND_PALETTES, false), dark: materialScheme(BRAND_PALETTES, true), dynamic: false };
+
+const MaterialContext = createContext<MaterialSchemes>(brandSchemes);
+
+/** Material 3's color roles in both themes: the wallpaper's on Android 12 and later, grabberX's blue before. */
+export const useMaterialSchemes = () => use(MaterialContext);
+
+/** The phone's dynamic colors, as a key that changes only when they do, so the schemes are worked out once. */
+function readDynamic(): string {
+  const palettes = palettesFromAndroid(dynamicColors());
+  return palettes ? JSON.stringify(palettes) : "";
+}
+
 /** How the glass is drawn in Liquid Glass. */
 export const useGlassSettings = () => use(GlassContext);
 
 const asWritten = (text: string) => text;
 
-/** How a section's heading is capitalized: title case in Liquid Glass. */
+/** How a section's heading is capitalized: title case in Liquid Glass, as written elsewhere (Material uses sentence case). */
 export const useHeadingCase = () => (useLook().glass ? titleCase : asWritten);
 
 const SAVE_AFTER_MS = 300;
@@ -48,6 +74,9 @@ export function LookProvider({ children }: { children: ReactNode }) {
   const [glassSettings, setGlass] = useState(loadGlass);
   const [solid, setSolid] = useState(false);
   const [still, setStill] = useState(false);
+  const material = look === "material";
+  // Read only for the look that uses them; a new wallpaper shows when the app is next brought back.
+  const [dynamic, setDynamic] = useState(() => (material ? readDynamic() : ""));
   const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const setLook = useCallback((next: Look) => {
@@ -73,13 +102,30 @@ export function LookProvider({ children }: { children: ReactNode }) {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
 
+  useEffect(() => {
+    if (!material) return;
+    setDynamic(readDynamic());
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") setDynamic(readDynamic());
+    });
+    return () => subscription.remove();
+  }, [material]);
+
+  const schemes = useMemo<MaterialSchemes>(() => {
+    if (!dynamic) return brandSchemes;
+    const palettes = JSON.parse(dynamic) as Parameters<typeof materialScheme>[0];
+    return { light: materialScheme(palettes, false), dark: materialScheme(palettes, true), dynamic: true };
+  }, [dynamic]);
+
   const value = useMemo(
-    () => ({ look, glass: look === "glass", setLook, setGlassSettings, solid, still }),
-    [look, setLook, setGlassSettings, solid, still],
+    () => ({ look, glass: look === "glass", material, setLook, setGlassSettings, solid, still }),
+    [look, material, setLook, setGlassSettings, solid, still],
   );
   return (
     <LookContext value={value}>
-      <GlassContext value={glassSettings}>{children}</GlassContext>
+      <MaterialContext value={schemes}>
+        <GlassContext value={glassSettings}>{children}</GlassContext>
+      </MaterialContext>
     </LookContext>
   );
 }

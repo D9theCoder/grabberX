@@ -4,6 +4,7 @@ interface Native {
   fileNames(uri: string): string[];
   takeSharedText(): string | null;
   isPowerSaving(): boolean;
+  dynamicColors(): Record<string, string> | null;
   addListener(event: "onShare", listener: (event: { text: string }) => void): { remove(): void };
   addListener(event: "onPowerSaving", listener: (event: { saving: boolean }) => void): { remove(): void };
 }
@@ -35,4 +36,14 @@ export function isPowerSaving(): boolean {
 export function onPowerSaving(listener: (saving: boolean) => void): () => void {
   const subscription = native?.addListener("onPowerSaving", (event) => listener(event.saving));
   return () => subscription?.remove();
+}
+
+/** Android 12's palettes made from the wallpaper (`accent1_600` to `#rrggbb`); null on older phones and off Android. */
+export function dynamicColors(): Record<string, string> | null {
+  try {
+    return native?.dynamicColors?.() ?? null;
+  } catch {
+    // An app built before the function was added.
+    return null;
+  }
 }

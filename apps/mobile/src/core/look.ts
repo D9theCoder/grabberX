@@ -1,12 +1,13 @@
-/** The rules behind the app's two looks that don't need a screen to be checked. */
+/** The rules behind the app's looks that don't need a screen to be checked. */
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { AlbumCard } from "./library";
 
-export type Look = "classic" | "glass";
+export type Look = "classic" | "glass" | "material";
 
 export const LOOKS: { value: Look; label: string }[] = [
   { value: "classic", label: "Classic" },
   { value: "glass", label: "Liquid Glass" },
+  { value: "material", label: "Material 3" },
 ];
 
 export function parseLook(text: string | null): Look {

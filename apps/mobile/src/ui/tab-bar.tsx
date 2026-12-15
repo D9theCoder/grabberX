@@ -9,6 +9,7 @@ import { Glass, GlassRow, useRealGlass } from "./glass";
 import { SearchIcon } from "./icons";
 import { LENS_HEIGHT as HEIGHT, LENS_INSET as INSET, LENS_ITEM, LensTrack, useLensColors } from "./lens-track";
 import { useGlassSettings, useLook } from "./look";
+import { MaterialNavBar } from "./material";
 import { BASE, FAST, PressScale, SPRING } from "./motion";
 import { Text } from "./text";
 import { bars, space, useColors } from "./theme";
@@ -34,7 +35,7 @@ interface Props {
 export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const [height, setHeight] = useState(bars.tabs + insets.bottom);
   const away = useSharedValue(hidden ? 1 : 0);
   useEffect(() => {
@@ -52,6 +53,8 @@ export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
     >
       {glass ? (
         <FloatingTabs {...props} />
+      ) : material ? (
+        <MaterialNavBar items={props.tabs} />
       ) : (
         <View
           accessibilityRole="tablist"

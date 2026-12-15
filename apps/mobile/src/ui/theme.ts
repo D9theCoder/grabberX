@@ -1,7 +1,9 @@
 import { createContext, use } from "react";
 import { useColorScheme } from "react-native";
 import type { TextStyle } from "react-native";
-import { useLook } from "./look";
+import { withAlpha } from "../core/material-color";
+import type { MaterialScheme } from "../core/material-color";
+import { useLook, useMaterialSchemes } from "./look";
 
 // The PC app's colors (`src/app/globals.css`), light and dark.
 const light = {
@@ -46,9 +48,48 @@ export const ON_STAGE = "#fcfcfc";
 /** Set on what lies on the viewer's stage, which takes the dark colors in either theme. */
 export const OnStage = createContext(false);
 
+/** Material 3's roles in the app's names: the page is the surface, a group its container, the accent primary. */
+function materialColors(scheme: MaterialScheme, darkTheme: boolean): Colors {
+  return {
+    paper: scheme.surface,
+    surface: scheme.surfaceContainerHigh,
+    sunken: scheme.surfaceContainer,
+    line: scheme.outlineVariant,
+    ink: scheme.onSurface,
+    ink2: scheme.onSurfaceVariant,
+    // Material's disabled content: the text color at 38 %.
+    ink3: withAlpha(scheme.onSurface, 0.38),
+    accent: scheme.primary,
+    onAccent: scheme.onPrimary,
+    danger: scheme.error,
+    warn: darkTheme ? dark.warn : light.warn,
+    segment: scheme.secondaryContainer,
+    fill: scheme.surfaceContainerHighest,
+  };
+}
+
+const materialCache = new WeakMap<MaterialScheme, Colors>();
+
 export function useColors(): Colors {
   const scheme = useColorScheme();
-  return use(OnStage) || scheme === "dark" ? dark : light;
+  const darkTheme = use(OnStage) || scheme === "dark";
+  const { material } = useLook();
+  const schemes = useMaterialSchemes();
+  if (!material) return darkTheme ? dark : light;
+  const roles = darkTheme ? schemes.dark : schemes.light;
+  let colors = materialCache.get(roles);
+  if (!colors) {
+    colors = materialColors(roles, darkTheme);
+    materialCache.set(roles, colors);
+  }
+  return colors;
+}
+
+/** All of Material 3's roles for where this is drawn (the viewer's stage takes the dark ones), for Material's own parts. */
+export function useMaterial(): MaterialScheme {
+  const scheme = useColorScheme();
+  const schemes = useMaterialSchemes();
+  return use(OnStage) || scheme === "dark" ? schemes.dark : schemes.light;
 }
 
 // The phone's type scale.
@@ -60,6 +101,24 @@ export const type = {
   small: { fontSize: 13, lineHeight: 18 },
 } satisfies Record<string, TextStyle>;
 
+/**
+ * Material 3's type scale (m3.material.io/styles/typography), in Roboto, the phone's own face. The Material look draws
+ * each step of the phone's scale above in the Material role it stands for: see `materialText`.
+ */
+export const materialType = {
+  headlineMedium: { fontSize: 28, lineHeight: 36, fontWeight: "400", letterSpacing: 0 },
+  headlineSmall: { fontSize: 24, lineHeight: 32, fontWeight: "400", letterSpacing: 0 },
+  titleLarge: { fontSize: 22, lineHeight: 28, fontWeight: "400", letterSpacing: 0 },
+  titleMedium: { fontSize: 16, lineHeight: 24, fontWeight: "500", letterSpacing: 0.15 },
+  titleSmall: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0.1 },
+  bodyLarge: { fontSize: 16, lineHeight: 24, fontWeight: "400", letterSpacing: 0.5 },
+  bodyMedium: { fontSize: 14, lineHeight: 20, fontWeight: "400", letterSpacing: 0.25 },
+  bodySmall: { fontSize: 12, lineHeight: 16, fontWeight: "400", letterSpacing: 0.4 },
+  labelLarge: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0.1 },
+  labelMedium: { fontSize: 12, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5 },
+  labelSmall: { fontSize: 11, lineHeight: 16, fontWeight: "500", letterSpacing: 0.5 },
+} satisfies Record<string, TextStyle>;
+
 export const TOUCH = 44;
 
 export const radius = { small: 8, medium: 10, large: 14 };
@@ -67,11 +126,13 @@ export const radius = { small: 8, medium: 10, large: 14 };
 export const space = { tight: 4, small: 8, medium: 12, screen: 16, section: 20 };
 
 /** Heights of the bars every screen shares, without the phone's own insets. */
-export const bars = { header: 52, tabs: 56, floatingTabs: 62 };
+export const bars = { header: 52, tabs: 56, floatingTabs: 62, materialHeader: 64, materialTabs: 80 };
 
 /**
- * What differs between the two looks in size and roundness. In Liquid Glass a control inside a box takes the box's
- * radius less the gap between them, so their corners stay concentric.
+ * What differs between the looks in size and roundness. In Liquid Glass a control inside a box takes the box's
+ * radius less the gap between them, so their corners stay concentric. Material 3 takes its shape scale: rows in a
+ * group are 56 dp list items, a group's outer corners are extra large less a step (Android's own settings), buttons
+ * and segmented buttons are fully round, text fields extra small, cards and covers medium.
  */
 const shapes = {
   classic: {
@@ -96,7 +157,22 @@ const shapes = {
     cover: 22,
     badge: 9,
   },
+  material: {
+    group: 24,
+    row: 56,
+    rowPadding: 16,
+    button: 20,
+    field: 12,
+    segment: 20,
+    input: 4,
+    cover: 12,
+    badge: 8,
+  },
 };
+
+/** The inner corners of the rows of a Material group, which stand apart from each other by a small gap. */
+export const MATERIAL_ROW_CORNER = 4;
+export const MATERIAL_ROW_GAP = 2;
 
 export function useShape() {
   return shapes[useLook().look];

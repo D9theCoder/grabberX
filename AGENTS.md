@@ -68,6 +68,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
   A change to a shared control has to work in both looks.
+- The phone has three looks: Classic, Liquid Glass and Material 3 (`docs/DESIGN.md` §8.2-8.3). A change to a shared
+  phone control (`apps/mobile/src/ui`) has to work in all three, and Material's own controls are in
+  `apps/mobile/src/ui/material.tsx`.
 - Every piece of glass must follow the user's **Settings → Glass** choices (transparency, blur, bending, tint, shine,
   shadow…). `GlassTuning` (`apps/desktop/src/components/glass-tuning.tsx`, `tuneGlass` in
   `packages/shared/src/lib/glass-settings.ts`) applies them to each piece on top of the values the piece starts from, so

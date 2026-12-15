@@ -111,7 +111,7 @@ export function AccountList({
   const colors = useColors();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
-  const { still } = useLook();
+  const { still, material } = useLook();
   const tabSpace = useTabSpace();
   const { runs, reload: reloadRuns } = useAccountRuns();
   const states = usePc("account-states", fetchAccountStates, () => null);
@@ -145,9 +145,9 @@ export function AccountList({
       danger: { color: colors.danger },
       accent: { color: colors.accent },
       ink3: { color: colors.ink3 },
-      moreIcon: <MoreIcon color={colors.accent} />,
+      moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
     }),
-    [dark, still, shape.segment, colors],
+    [dark, still, material, shape.segment, colors],
   );
 
   /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
@@ -514,12 +514,13 @@ function Tool({
   disabled?: boolean;
   onPress: () => void;
 }) {
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const colors = useColors();
   const button = (
     <TextButton
       menu={menu}
-      icon={<Icon color={disabled ? colors.ink3 : glass ? colors.ink : colors.accent} size={22} />}
+      // Material's icon buttons are drawn in the variant colour.
+      icon={<Icon color={disabled ? colors.ink3 : glass ? colors.ink : material ? colors.ink2 : colors.accent} size={22} />}
       label={label}
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}

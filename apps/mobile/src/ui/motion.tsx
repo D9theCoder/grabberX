@@ -51,6 +51,16 @@ export const GLASS_SPRING = {
 
 export const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
+/** Material 3's easing and durations (m3.material.io/styles/motion/easing-and-duration), for the Material look's own parts. */
+export const M3 = {
+  /** Something arriving: a menu, a dialog, a chosen tab's indicator. */
+  enter: { duration: 300, easing: Easing.bezier(0.05, 0.7, 0.1, 1), reduceMotion: ReduceMotion.System },
+  /** Something leaving, quicker than it came. */
+  exit: { duration: 150, easing: Easing.bezier(0.3, 0, 0.8, 0.15), reduceMotion: ReduceMotion.System },
+  /** A control changing state in place, like a switch's handle. */
+  standard: { duration: 250, easing: Easing.bezier(0.2, 0, 0, 1), reduceMotion: ReduceMotion.System },
+};
+
 export const FAST = { duration: DURATION.fast, easing: Easing.linear };
 export const BASE = { duration: DURATION.base, easing: EASE_OUT };
 /** The PC's buttons: `duration-140 ease-out`. */

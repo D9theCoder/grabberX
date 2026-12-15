@@ -25,7 +25,7 @@ import { useSettled } from "../../../ui/apple-stack";
 import { Notice, TextButton } from "../../../ui/controls";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
-import { CommitRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../../ui/group";
+import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header } from "../../../ui/header";
 import { CloudIcon, DownloadCircleIcon, OfflineIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
 import { useLook } from "../../../ui/look";
@@ -166,9 +166,10 @@ export default function SettingsScreen() {
     general: () => (
       <>
         <Group title="This app">
-          <Row label="Look">
-            <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} />
-          </Row>
+          {/* Three looks don't fit beside the label on a narrow phone. */}
+          <StackedRow label="Look">
+            <Segmented label="Look" value={look} options={LOOKS} onChange={setLook} stretch />
+          </StackedRow>
           <SwitchRow
             label="Group a post's files"
             hint="Shows a post's photos and videos as one tile. X, Instagram, TikTok and Pixiv."

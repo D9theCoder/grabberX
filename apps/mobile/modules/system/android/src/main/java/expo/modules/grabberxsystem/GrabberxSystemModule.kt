@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
@@ -32,6 +33,9 @@ class GrabberxSystemModule : Module() {
 
     Function("isPowerSaving") { isPowerSaving() }
 
+    // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
+    Function("dynamicColors") { dynamicColors() }
+
     OnCreate {
       val context = appContext.reactContext ?: return@OnCreate
       val receiver = object : BroadcastReceiver() {
@@ -56,6 +60,25 @@ class GrabberxSystemModule : Module() {
 
   private fun isPowerSaving(): Boolean =
     (appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+
+  /**
+   * The phone's palettes by name, `accent1_600` to `#rrggbb`, read from the system's own colors
+   * (`android.R.color.system_accent1_600` and the rest). Null before Android 12, which has none.
+   */
+  private fun dynamicColors(): Map<String, String>? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val context = appContext.reactContext ?: return null
+    val colors = mutableMapOf<String, String>()
+    for (palette in listOf("accent1", "accent2", "accent3", "neutral1", "neutral2")) {
+      for (shade in listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)) {
+        val name = "${palette}_$shade"
+        val id = context.resources.getIdentifier("system_$name", "color", "android")
+        if (id == 0) continue
+        colors[name] = String.format("#%06x", ContextCompat.getColor(context, id) and 0xffffff)
+      }
+    }
+    return colors
+  }
 
   /** The text another app shared, once: reading it takes it off the intent, so it isn't handled again. */
   private fun takeSharedText(intent: Intent?): String? {

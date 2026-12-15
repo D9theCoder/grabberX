@@ -94,6 +94,6 @@ export function useTabScroll() {
 
 /** How much of the bottom of a screen the tab bar covers. */
 export function useTabSpace(): number {
-  const { glass } = useLook();
-  return useSafeAreaInsets().bottom + (glass ? bars.floatingTabs + space.screen : bars.tabs);
+  const { glass, material } = useLook();
+  return useSafeAreaInsets().bottom + (glass ? bars.floatingTabs + space.screen : material ? bars.materialTabs : bars.tabs);
 }

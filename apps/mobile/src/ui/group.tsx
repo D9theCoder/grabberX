@@ -9,9 +9,10 @@ import { Backdrop, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon } from "./icons";
 import { useLook } from "./look";
+import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
 import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
-import { space, TOUCH, type, useColors, useShape } from "./theme";
+import { MATERIAL_ROW_CORNER, MATERIAL_ROW_GAP, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 
 export type Tone = "quiet" | "warn" | "danger";
@@ -34,13 +35,14 @@ export function Group({
 }) {
   const colors = useColors();
   const shape = useShape();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const rows = Children.toArray(children).filter(isValidElement);
   return (
     <View style={styles.group}>
       {title ? (
         <View style={[styles.heading, { paddingHorizontal: shape.rowPadding }]}>
-          <Text accessibilityRole="header" style={[type.label, styles.title, { color: colors.ink }]}>
+          {/* Material's list subheader is in primary. */}
+          <Text accessibilityRole="header" style={[type.label, styles.title, { color: material ? colors.accent : colors.ink }]}>
             {glass ? titleCase(title) : title}
           </Text>
           <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[type.small, styles.status, { color: status?.danger ? colors.danger : colors.ink2 }]}>
@@ -48,13 +50,39 @@ export function Group({
           </Text>
         </View>
       ) : null}
-      <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
-        {rows.map((row, index) => (
-          <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
-            <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
-          </Edges.Provider>
-        ))}
-      </View>
+      {material ? (
+        // Android's own settings: each row its own rounded piece of the group, a small gap between them.
+        <View style={styles.pieces}>
+          {rows.map((row, index) => {
+            const top = index === 0 ? shape.group : MATERIAL_ROW_CORNER;
+            const bottom = index === rows.length - 1 ? shape.group : MATERIAL_ROW_CORNER;
+            return (
+              <Edges.Provider key={row.key} value={{ top, bottom }}>
+                <View
+                  style={{
+                    backgroundColor: colors.sunken,
+                    borderTopLeftRadius: top,
+                    borderTopRightRadius: top,
+                    borderBottomLeftRadius: bottom,
+                    borderBottomRightRadius: bottom,
+                    overflow: "hidden",
+                  }}
+                >
+                  {row}
+                </View>
+              </Edges.Provider>
+            );
+          })}
+        </View>
+      ) : (
+        <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
+          {rows.map((row, index) => (
+            <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
+              <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
+            </Edges.Provider>
+          ))}
+        </View>
+      )}
       {footer ? <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{footer}</Text> : null}
     </View>
   );
@@ -122,6 +150,8 @@ function useRowShape() {
 function PressRow({ style, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) {
   const colors = useColors();
   const rowShape = useRowShape();
+  const { material } = useLook();
+  if (material) return <Pressable accessibilityRole="button" android_ripple={ripple(colors.ink)} {...props} style={[styles.row, rowShape, style]} />;
   return (
     <Pressable
       accessibilityRole="button"
@@ -152,8 +182,19 @@ export function SwitchRow({
   ...text
 }: RowText & { value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   const colors = useColors();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const real = useRealGlass();
+  if (material) {
+    // The whole row turns the switch, as Android's settings do.
+    return (
+      <PressRow accessibilityRole="switch" accessibilityState={{ checked: value, disabled }} accessibilityLabel={text.label} disabled={disabled} onPress={() => onChange(!value)}>
+        <Labels {...text} />
+        <View importantForAccessibility="no-hide-descendants">
+          <MaterialSwitch label={text.label} value={value} disabled={disabled} onChange={onChange} />
+        </View>
+      </PressRow>
+    );
+  }
   return (
     <Row {...text}>
       {glass && real ? (
@@ -186,10 +227,12 @@ export function SelectRow<T extends string>({
   disabled?: boolean;
 }) {
   const colors = useColors();
+  const { material } = useLook();
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
-  const shown = <Text style={[type.body, { color: disabled ? colors.ink3 : colors.accent }]}>{current}</Text>;
+  // Material keeps a list item's value as its supporting text, under the label.
+  const shown = <Text style={[material ? type.small : type.body, { color: disabled ? colors.ink3 : material ? colors.ink2 : colors.accent }]}>{current}</Text>;
   return (
     <>
       <PressRow
@@ -201,10 +244,23 @@ export function SelectRow<T extends string>({
           setOpen(true);
         }}
       >
-        <Labels {...text} />
-        <MenuAnchor body={chosen} label={shown}>
-          {shown}
-        </MenuAnchor>
+        {material ? (
+          <View style={styles.labels}>
+            <Text style={[type.body, { color: disabled ? colors.ink3 : colors.ink }]}>{text.label}</Text>
+            <MenuAnchor body={chosen} label={shown}>
+              {shown}
+            </MenuAnchor>
+            {text.hint ? <Hint text={text.hint} tone={text.tone} /> : null}
+            {text.onReset ? <Reset label={text.label} onReset={text.onReset} /> : null}
+          </View>
+        ) : (
+          <>
+            <Labels {...text} />
+            <MenuAnchor body={chosen} label={shown}>
+              {shown}
+            </MenuAnchor>
+          </>
+        )}
       </PressRow>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
@@ -252,6 +308,7 @@ export function SheetFieldRow({
   disabled?: boolean;
 }) {
   const colors = useColors();
+  const { material } = useLook();
   const [open, setOpen] = useState(false);
   const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
   return (
@@ -263,7 +320,7 @@ export function SheetFieldRow({
         onPress={() => setOpen(true)}
       >
         <Labels {...text} />
-        <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
+        <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
           {shown}
         </Text>
         <ChevronIcon color={colors.ink3} size={16} />
@@ -304,6 +361,7 @@ export function Segmented<T extends string>({
   options,
   onChange,
   dense,
+  stretch,
 }: {
   label: string;
   value: T;
@@ -311,15 +369,22 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   /** Narrower options, for icons that share a row with another group. */
   dense?: boolean;
+  /** On a line of its own: Material fills the width, the options sharing it. */
+  stretch?: boolean;
 }) {
   const colors = useColors();
   const shape = useShape();
-  const { glass } = useLook();
+  const { glass, material } = useLook();
   const real = useRealGlass();
   const segment = [styles.segment, dense && styles.dense];
-  if (glass && real) return <GlassSegmented label={label} value={value} options={options} onChange={onChange} dense={dense} />;
+  if (material) return <MaterialSegmented label={label} value={value} options={options} onChange={onChange} dense={dense} stretch={stretch} />;
+  // On a line of its own (`stretch`), the other looks keep their natural width, at the start.
+  if (glass && real) {
+    const control = <GlassSegmented label={label} value={value} options={options} onChange={onChange} dense={dense} />;
+    return stretch ? <View style={styles.start}>{control}</View> : control;
+  }
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }, stretch && styles.start]}>
       {options.map((option) => {
         const on = option.value === value;
         return (
@@ -467,12 +532,19 @@ export function FieldRow({
 }) {
   const colors = useColors();
   const shape = useShape();
+  const { material } = useLook();
+  const m = useMaterial();
+  const [focused, setFocused] = useState(false);
   const input = (
     <TextInput
       accessibilityLabel={text.label}
       value={value}
       onChangeText={onChange}
-      onBlur={onDone}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        onDone?.();
+      }}
       placeholder={placeholder}
       placeholderTextColor={colors.ink3}
       keyboardType={keyboard}
@@ -484,6 +556,8 @@ export function FieldRow({
         styles.input,
         wide ? styles.wide : styles.narrow,
         { backgroundColor: colors.paper, color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
+        // Material's outlined text field: a 1 dp outline, 2 dp in primary while typed in, red with an error.
+        material && { backgroundColor: "transparent", borderWidth: focused ? 2 : 1, borderColor: error ? colors.danger : focused ? colors.accent : m.outline },
       ]}
     />
   );
@@ -540,6 +614,7 @@ export function Disclosure({ label, summary, children }: { label: string; summar
 
 const styles = StyleSheet.create({
   group: { gap: 6 },
+  pieces: { gap: MATERIAL_ROW_GAP },
   heading: { flexDirection: "row", alignItems: "center", gap: space.medium },
   title: { fontWeight: "600" },
   status: { flex: 1, textAlign: "right" },
@@ -551,6 +626,7 @@ const styles = StyleSheet.create({
   summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
+  start: { alignSelf: "flex-start" },
   segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
