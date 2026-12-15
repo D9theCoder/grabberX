@@ -1,4 +1,5 @@
 # Builds the installable Android app on this PC, into apps\mobile\dist\grabberX.apk. See ../README.md.
+# With $env:GRABBERX_VARIANT = "beta" it builds grabberX Beta, into grabberX.beta.apk.
 # Reuses node_modules and the generated android/ project when dependencies and native config haven't changed,
 # so JS/TS and Kotlin-only rebuilds skip npm ci and cold NDK/C++ compiles. Pass -Clean for a fresh prebuild.
 param(
@@ -9,7 +10,8 @@ $ErrorActionPreference = "Stop"
 # 64-bit ARM is what Android phones use; building the other three would take four times as long. An emulator on a PC
 # needs x86_64, which gets a file of its own so it can't be mistaken for the phone's.
 $abi = if ($env:GRABBERX_APK_ABI) { $env:GRABBERX_APK_ABI } else { "arm64-v8a" }
-$apk = if ($abi -eq "arm64-v8a") { "grabberX.apk" } else { "grabberX-$abi.apk" }
+$name = if ($env:GRABBERX_VARIANT -eq "beta") { "grabberX.beta" } else { "grabberX" }
+$apk = if ($abi -eq "arm64-v8a") { "$name.apk" } else { "$name-$abi.apk" }
 $forceClean = $Clean.IsPresent -or ($env:CI -eq "true")
 
 $mobile = Split-Path -Parent $PSScriptRoot
@@ -94,7 +96,8 @@ try {
   if (Test-Path "$work\apps\mobile\modules") {
     $prebuildInputs += (Get-ChildItem "$work\apps\mobile\modules" -Recurse -File -Include "expo-module.config.json", "build.gradle", "AndroidManifest.xml" | ForEach-Object { $_.FullName })
   }
-  $prebuildHash = Get-InputsHash $prebuildInputs
+  # The two variants generate different projects from the same files.
+  $prebuildHash = "$name " + (Get-InputsHash $prebuildInputs)
   $prebuildStamp = "$work\apps\mobile\.prebuild.sha256"
   $gradleFile = "$work\apps\mobile\android\app\build.gradle"
   $needPrebuild = $forceClean -or -not (Test-Path $gradleFile) -or -not (Test-Path $prebuildStamp) -or ((Get-Content $prebuildStamp -Raw).Trim() -ne $prebuildHash)
