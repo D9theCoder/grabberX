@@ -1,5 +1,5 @@
 import "server-only";
-import { lstat, mkdir, readFile } from "node:fs/promises";
+import { access, lstat, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
@@ -20,10 +20,11 @@ const READERS = 8;
 /** Posts are saved to the index this many at a time, so a first read of a big library can be closed and goes on later. */
 const BATCH = 500;
 
+const indexFile = () => join(gatherHome(), "captions.sqlite3");
 const state = () => globalSingleton("caption-index", () => ({ db: null as DatabaseSync | null, file: "", reading: null as Promise<void> | null }));
 
 async function open(): Promise<DatabaseSync> {
-  const file = join(gatherHome(), "captions.sqlite3");
+  const file = indexFile();
   const held = state();
   if (held.db && held.file === file) return held.db;
   held.db?.close();
@@ -138,10 +139,12 @@ export async function hasCaptions(): Promise<boolean> {
   return (await open()).prepare("SELECT 1 FROM captions LIMIT 1").get() !== undefined;
 }
 
-/** A renamed account keeps what was read. */
+/** A renamed account keeps what was read. Nothing is made or opened when no search ever ran. */
 export async function renameCaptions(from: string, to: string): Promise<void> {
-  const db = await open();
   if (folderKey(from) === folderKey(to)) return;
+  const exists = await access(indexFile()).then(() => true, () => false);
+  if (!exists) return;
+  const db = await open();
   write(db, () => {
     forget(db, folderKey(to));
     for (const table of ["seen", "captions"]) db.prepare(`UPDATE ${table} SET account = ? WHERE account = ?`).run(folderKey(to), folderKey(from));

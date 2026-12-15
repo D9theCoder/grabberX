@@ -102,6 +102,8 @@ describe("a renamed account", () => {
     expect(asked.filter((path) => path.endsWith(".png"))).toEqual([]);
     expect(await knownMeta(moved.dir, moved.files)).toMatchObject({ dimensions: { "1_1.png": [64, 48] }, missing: 0 });
     expect(await cachedThumbnail(join(moved.dir, file.name), 480, file)).toEqual(made);
+    // The search's index is made by a search, never by a rename.
+    expect(await fs.readdir(box.home)).not.toContain("captions.sqlite3");
   });
 });
 
