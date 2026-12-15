@@ -207,7 +207,8 @@ Read `docs/DESIGN.md` §6 and ADR-14 before changing the Library or where runs p
   stored favorite keys. `parseRelativePath` refuses names with `%`, so such a file is invisible in the gallery.
 - `Settings.groupPosts` (on by default) stacks a post's files into one tile; `splitPosts` in `packages/shared/src/lib/gallery.ts`
   turns that off. The phone has its own switch.
-- Favorites, seen marks and resume points are in `gallery.json` in the state folder, written only by
+- Favorites, seen marks, resume points and the user's own albums (`albums`, posts by account and post key) are in
+  `gallery.json` in the state folder, written only by
   `apps/desktop/src/server/gallery-state.ts`. The desktop reaches it through Server Actions in
   `apps/desktop/src/app/library/`; a phone
   reaches it through the gateway (see Mobile gallery). Renaming an account folder must call `renameAccountState`,

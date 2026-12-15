@@ -43,8 +43,10 @@ import { useFlip } from "@/components/gallery/use-flip";
 import { heroTargetOf, waitForElement } from "@/components/gallery/viewer-transition";
 import { useHoldSelect } from "@/components/gallery/use-hold-select";
 import { SelectionBar } from "@/components/gallery/selection-bar";
+import { AddToAlbumDialog } from "@/components/gallery/album-dialogs";
+import type { AlbumPost } from "@grabberx/shared/lib/albums";
 import type { HoldSelectDrag } from "@/components/gallery/use-hold-select";
-import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StarIcon } from "@/components/icons";
+import { CopyIcon, DownloadIcon, FolderIcon, OpenIcon, SelectIcon, StackIcon, StarIcon } from "@/components/icons";
 import { useGlass } from "@/components/look-provider";
 import { GlassBar } from "@/components/ui/glass";
 import { cn } from "@/lib/cn";
@@ -113,6 +115,8 @@ export interface MediaGridProps {
   viewKey?: string;
   maxZipFiles?: number;
   maxZipBytes?: number;
+  /** In one of the user's albums: takes posts out of it. */
+  onRemoveFromAlbum?: (posts: AlbumPost[]) => void;
 }
 
 interface Marquee {
@@ -162,6 +166,7 @@ export function MediaGrid({
   viewKey = "",
   maxZipFiles = DEFAULT_MAX_ZIP_FILES,
   maxZipBytes = DEFAULT_MAX_ZIP_BYTES,
+  onRemoveFromAlbum,
 }: MediaGridProps) {
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [width, setWidth] = useState(0);
@@ -179,6 +184,8 @@ export function MediaGrid({
   const inBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  /** The posts the album picker is open for. */
+  const [albumPick, setAlbumPick] = useState<AlbumPost[] | null>(null);
 
   const router = useRouter();
   const menu = useContextMenu();
@@ -530,6 +537,17 @@ export function MediaGrid({
     onFavorite([...refs.values()], on);
   }
 
+  /** Each post of these files once, as an album keeps it. */
+  function postsOf(ids: readonly string[]): AlbumPost[] {
+    return [...new Map(filesOf(ids).map((file) => [fileIdOf(file.account, file.postKey), { account: file.account, key: file.postKey }])).values()];
+  }
+
+  function removeFromAlbum(ids: readonly string[]) {
+    if (!onRemoveFromAlbum) return;
+    onRemoveFromAlbum(postsOf(ids));
+    setSelected((current) => new Set([...current].filter((id) => !ids.includes(id))));
+  }
+
   function download(ids: readonly string[]) {
     const chosen = filesOf(ids);
     const problem = zipProblemOf(chosen, maxZipFiles, maxZipBytes);
@@ -574,8 +592,10 @@ export function MediaGrid({
           shortcut: inViewer ? "L" : undefined,
           onSelect: () => favoriteAll([file.id], !favorite),
         },
-        "separator",
+        { label: "Add to album…", icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
       );
+      if (onRemoveFromAlbum) entries.push({ label: "Remove from album", icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) });
+      entries.push("separator");
       if (!item.remote || !desktop) {
         entries.push({
           label: desktop ? "Open with default app" : "Open in new tab",
@@ -633,6 +653,8 @@ export function MediaGrid({
       const localCount = localOf(ids).length;
       const entries: MenuEntry[] = [
         { label: `Add ${count} to favorites`, icon: <StarIcon />, onSelect: () => favoriteAll(ids, true) },
+        { label: `Add ${count} to an album…`, icon: <StackIcon />, onSelect: () => setAlbumPick(postsOf(ids)) },
+        ...(onRemoveFromAlbum ? [{ label: `Remove ${count} from album`, icon: <StackIcon />, onSelect: () => removeFromAlbum(ids) }] : []),
         { label: `Download ${count} files`, icon: <DownloadIcon />, onSelect: () => download(ids) },
       ];
       if (localCount > 0) {
@@ -924,6 +946,8 @@ export function MediaGrid({
               onSelectAll={() => setSelected(new Set(files.map((file) => file.id)))}
               onClear={() => setSelected(new Set())}
               onFavorite={() => favoriteAll([...selected], true)}
+              onAddToAlbum={() => setAlbumPick(postsOf([...selected]))}
+              onRemoveFromAlbum={onRemoveFromAlbum ? () => removeFromAlbum([...selected]) : undefined}
               onDownload={() => download([...selected])}
               onDelete={() => requestDelete([...selected])}
               onDone={stopSelecting}
@@ -939,6 +963,14 @@ export function MediaGrid({
           <MonthRail months={months} current={currentMonth} top={toolbarHeight} onPick={jumpToMonth} />
         ) : null}
       </div>
+
+      <AddToAlbumDialog
+        posts={albumPick}
+        onDone={(said) => {
+          setAlbumPick(null);
+          if (said) setMessage(said);
+        }}
+      />
 
       <ConfirmDelete
         open={confirm !== null}

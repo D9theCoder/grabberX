@@ -424,6 +424,21 @@ files download as one zip from one account only ("Choose files from one account 
 Empty: "No favorites yet. Press the star on a photo or video to keep it here." Favorites, seen marks and resume
 points live in `gallery.json` in the state folder, never in media folders or the archive.
 
+### 6.3.1 Albums (`/library?view=album&id=…`)
+
+The user's own albums: named lists of posts from any accounts. Their tiles follow Favorites on the Library's covers
+(a stack icon, the name, "12 posts"); the Library's search matches their names too. **Add to album…** is on a
+tile's menu, on the menu of a selection ("Add 3 to an album…") and in the selection bar. It opens a dialog listing
+the albums (a click adds to one) with a **New album** field under them ("Make album" starts it with the chosen
+posts). Names are one line, at most 60 characters, and no two albums share a name, whatever its case.
+
+An album's page has the name, "n posts", **Rename** and **Delete album**, then the Favorites grid: one section per
+account, the same tiles, viewer and menus, plus **Remove from album** on the menus and the selection bar. Deleting
+an album asks first ("Only the album goes. Its files stay in their accounts, and favorites stay as they are.").
+Empty: "Nothing in this album yet. Select files in any account, then choose Add to album." A gone album: "That
+album doesn't exist any more." Albums live in `gallery.json` with the favorites, keyed by account and post key, so
+they follow an account rename and lose a file's own entry when it is deleted.
+
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",

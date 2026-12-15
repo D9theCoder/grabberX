@@ -584,3 +584,34 @@ test("the account page and the favorites view load with a favorite, partly watch
     await removeAccount(account);
   }
 });
+
+test("an album is made from a selection and opens without a client error", async ({ page }) => {
+  const account = "example_album_e2e";
+  const name = `E2E album ${Date.now()}`;
+  await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng() });
+  try {
+    await visit(page, `/library/${account}`);
+    const tile = page.locator("[data-tile-id]").first();
+    await tile.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Add to album…" }).click();
+    await page.getByLabel("New album").fill(name);
+    await page.getByRole("button", { name: "Make album" }).click();
+    await expect(page.getByText(`Added 1 post to ${name}`)).toBeVisible();
+
+    await visit(page, "/library");
+    await page.locator("[data-user-album]").filter({ hasText: name }).click();
+    await expect(heading(page, name, 1)).toBeVisible();
+    await expectNoCrash(page);
+    await page.getByRole("button", { name: "Delete album" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(heading(page, "Library", 1)).toBeVisible();
+  } finally {
+    await removeAccount(account);
+  }
+});
+
+test("a missing album says so without a client error", async ({ page }) => {
+  await visit(page, "/library?view=album&id=000000000000");
+  await expect(page.getByText("That album doesn't exist any more.")).toBeVisible();
+  await expectNoCrash(page);
+});

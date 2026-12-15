@@ -1,7 +1,7 @@
 "use client";
 
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { DownloadIcon, StarIcon } from "@/components/icons";
+import { DownloadIcon, StackIcon, StarIcon } from "@/components/icons";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
 import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,9 @@ export interface SelectionBarProps {
   onSelectAll: () => void;
   onClear: () => void;
   onFavorite: () => void;
+  onAddToAlbum: () => void;
+  /** Only in one of the user's albums. */
+  onRemoveFromAlbum?: () => void;
   onDownload: () => void;
   onDelete: () => void;
   onDone: () => void;
@@ -22,7 +25,7 @@ export interface SelectionBarProps {
 
 /** What can be done with the selected files. It floats over the bottom of the grid. */
 export function SelectionBar(props: SelectionBarProps) {
-  const { count, bytes, zipProblem, onSelectAll, onClear, onFavorite, onDownload, onDelete, onDone } = props;
+  const { count, bytes, zipProblem, onSelectAll, onClear, onFavorite, onAddToAlbum, onRemoveFromAlbum, onDownload, onDelete, onDone } = props;
   const glass = useGlass();
   const none = count === 0;
   const summary = none ? "Nothing selected" : `${formatCount(count)} ${count === 1 ? "file" : "files"} selected · ${formatBytes(bytes)}`;
@@ -49,6 +52,14 @@ export function SelectionBar(props: SelectionBarProps) {
             <GlassButtonGroupItem aria-label="Favorite" title="Favorite" disabled={none} onClick={onFavorite}>
               <StarIcon />
             </GlassButtonGroupItem>
+            <GlassButtonGroupItem aria-label="Add to album" title="Add to album" disabled={none} onClick={onAddToAlbum}>
+              <StackIcon />
+            </GlassButtonGroupItem>
+            {onRemoveFromAlbum ? (
+              <GlassButtonGroupItem disabled={none} onClick={onRemoveFromAlbum}>
+                Remove from album
+              </GlassButtonGroupItem>
+            ) : null}
             <GlassButtonGroupItem aria-label="Download" title={zipProblem ?? "Download"} disabled={none || zipProblem !== null} onClick={onDownload}>
               <DownloadIcon />
             </GlassButtonGroupItem>
@@ -87,6 +98,15 @@ export function SelectionBar(props: SelectionBarProps) {
           <StarIcon />
           Favorite
         </Button>
+        <Button size="sm" disabled={none} onClick={onAddToAlbum}>
+          <StackIcon />
+          Add to album
+        </Button>
+        {onRemoveFromAlbum ? (
+          <Button size="sm" disabled={none} onClick={onRemoveFromAlbum}>
+            Remove from album
+          </Button>
+        ) : null}
         <Button size="sm" disabled={none || zipProblem !== null} title={zipProblem ?? undefined} onClick={onDownload}>
           <DownloadIcon />
           Download

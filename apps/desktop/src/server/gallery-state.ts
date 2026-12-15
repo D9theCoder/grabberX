@@ -1,6 +1,9 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
+import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountMarks, ResumePoint } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { folderKey } from "@/lib/update-spec";
@@ -30,6 +33,8 @@ interface State {
   baseline: number;
   /** Maps, not objects: "constructor" and "__proto__" are valid folder names. */
   accounts: Map<string, Account>;
+  /** The user's own albums, in the order they were made. */
+  albums: Album[];
 }
 
 type ReadResult = { kind: "ok"; state: State } | { kind: "missing" } | { kind: "corrupt" };
@@ -50,7 +55,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const emptyAccount = (): Account => ({ favorites: new Set(), resume: new Map() });
-const emptyState = (): State => ({ baseline: Date.now(), accounts: new Map() });
+const emptyState = (): State => ({ baseline: Date.now(), accounts: new Map(), albums: [] });
+
+function parseAlbums(value: unknown): Album[] {
+  if (!Array.isArray(value)) return [];
+  const albums: Album[] = [];
+  for (const raw of value) {
+    if (!isRecord(raw) || !isAlbumId(raw.id) || albums.some((album) => album.id === raw.id)) continue;
+    const name = albumName(raw.name);
+    if (!name.ok) continue;
+    const posts = Array.isArray(raw.posts)
+      ? raw.posts
+          .filter((post): post is AlbumPost => isRecord(post) && typeof post.account === "string" && typeof post.key === "string")
+          .slice(0, ALBUM_POSTS_MAX)
+          .map(({ account, key }) => ({ account, key }))
+      : [];
+    albums.push({ id: raw.id, name: name.name, createdAt: isTime(raw.createdAt) ? raw.createdAt : 0, posts });
+    if (albums.length === ALBUMS_MAX) break;
+  }
+  return albums;
+}
 
 function parseAccount(value: Record<string, unknown>): Account {
   const account = emptyAccount();
@@ -91,7 +115,7 @@ async function readState(): Promise<ReadResult> {
   for (const [key, value] of Object.entries(json.accounts)) {
     if (isRecord(value)) accounts.set(key, parseAccount(value));
   }
-  return { kind: "ok", state: { baseline: json.baseline, accounts } };
+  return { kind: "ok", state: { baseline: json.baseline, accounts, albums: parseAlbums(json.albums) } };
 }
 
 async function writeState(state: State): Promise<void> {
@@ -104,7 +128,7 @@ async function writeState(state: State): Promise<void> {
   );
   const file = stateFile();
   shared().cached = null;
-  await writeJson(file, { baseline: state.baseline, accounts });
+  await writeJson(file, { baseline: state.baseline, accounts, albums: state.albums });
   reading = null;
   const info = await stat(file).catch(() => null);
   shared().cached = info && isSettled(info.mtimeMs, Date.now()) ? { stamp: fileStamp(file, info), state } : null;
@@ -249,11 +273,14 @@ export async function saveResume(account: string, path: string, position: number
 
 export function forgetFile(account: string, path: string): Promise<void> {
   return update((state) => {
-    const entry = state.accounts.get(folderKey(account));
-    if (!entry) return false;
-    const resumed = entry.resume.delete(path);
     // A post-id key stays: the post's other files may still be there. A path key belongs to this file alone.
-    return entry.favorites.delete(path) || resumed;
+    let inAlbum = false;
+    for (const album of state.albums) inAlbum = removeAlbumPosts(album, [{ account, key: path }], folderKey) > 0 || inAlbum;
+    const entry = state.accounts.get(folderKey(account));
+    if (!entry) return inAlbum;
+    const resumed = entry.resume.delete(path);
+    const favorite = entry.favorites.delete(path);
+    return favorite || resumed || inAlbum;
   });
 }
 
@@ -265,9 +292,99 @@ export function renameAccountState(from: string, to: string): Promise<void> {
     const entry = state.accounts.get(fromKey);
     // Anything already under the target name belongs to a folder that no longer exists.
     const stale = state.accounts.delete(toKey);
-    if (!entry) return stale;
+    let moved = false;
+    for (const album of state.albums) {
+      // As with the account's marks, posts kept under the target name belonged to a folder that is gone.
+      removeAlbumPosts(album, album.posts.filter((post) => folderKey(post.account) === toKey), folderKey);
+      for (const post of album.posts) {
+        if (folderKey(post.account) !== fromKey) continue;
+        post.account = to;
+        moved = true;
+      }
+    }
+    if (!entry) return stale || moved;
     state.accounts.delete(fromKey);
     state.accounts.set(toKey, entry);
     return true;
   });
+}
+
+// ---- Albums ---------------------------------------------------------------------------------------------
+
+export class AlbumError extends Error {}
+
+function albumOf(state: State, id: string): Album {
+  const album = state.albums.find((candidate) => candidate.id === id);
+  if (!album) throw new AlbumError("That album doesn't exist any more.");
+  return album;
+}
+
+function uniqueName(state: State, name: string, except?: string): void {
+  if (state.albums.some((album) => album.id !== except && sameAlbumName(album.name, name))) {
+    throw new AlbumError(`There is already an album called "${name}".`);
+  }
+}
+
+export async function listAlbums({ save = true } = {}): Promise<Album[]> {
+  return (await load({ save })).albums;
+}
+
+export async function albumSummaries({ save = true } = {}): Promise<AlbumSummary[]> {
+  return (await listAlbums({ save })).map(({ id, name, posts }) => ({ id, name, posts: posts.length }));
+}
+
+export async function getAlbum(id: string, { save = true } = {}): Promise<Album | null> {
+  return (await listAlbums({ save })).find((album) => album.id === id) ?? null;
+}
+
+/** Makes an album, with posts in it already when given. Throws AlbumError with words for the user. */
+export async function createAlbum(rawName: string, posts: readonly AlbumPost[] = []): Promise<Album> {
+  const name = albumName(rawName);
+  if (!name.ok) throw new AlbumError(name.error);
+  let made: Album | null = null;
+  await update((state) => {
+    if (state.albums.length >= ALBUMS_MAX) throw new AlbumError(`You can keep up to ${ALBUMS_MAX} albums.`);
+    uniqueName(state, name.name);
+    const album: Album = { id: randomBytes(6).toString("hex"), name: name.name, createdAt: Date.now(), posts: [] };
+    addAlbumPosts(album, posts, folderKey);
+    state.albums.push(album);
+    made = album;
+    return true;
+  });
+  return made!;
+}
+
+export async function renameAlbum(id: string, rawName: string): Promise<void> {
+  const name = albumName(rawName);
+  if (!name.ok) throw new AlbumError(name.error);
+  await update((state) => {
+    const album = albumOf(state, id);
+    if (album.name === name.name) return false;
+    uniqueName(state, name.name, id);
+    album.name = name.name;
+    return true;
+  });
+}
+
+/** Deletes the album only; its posts stay where they are. */
+export async function deleteAlbum(id: string): Promise<void> {
+  await update((state) => {
+    const before = state.albums.length;
+    state.albums = state.albums.filter((album) => album.id !== id);
+    return state.albums.length !== before;
+  });
+}
+
+/** Adds or takes out posts. Returns how many changed. */
+export async function changeAlbumPosts(id: string, posts: readonly AlbumPost[], on: boolean): Promise<number> {
+  let changed = 0;
+  await update((state) => {
+    const album = albumOf(state, id);
+    if (on && posts.length > 0 && album.posts.length >= ALBUM_POSTS_MAX) {
+      throw new AlbumError("That album is full.");
+    }
+    changed = on ? addAlbumPosts(album, posts, folderKey) : removeAlbumPosts(album, posts, folderKey);
+    return changed > 0;
+  });
+  return changed;
 }
