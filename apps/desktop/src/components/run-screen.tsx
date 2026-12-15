@@ -325,7 +325,7 @@ export function RunScreen({
       tone="warning"
       action={
         cookieCheck === "unreadable" ? (
-          <Link href="/settings" className="font-medium text-accent hover:underline">
+          <Link href="/settings" className="font-medium text-link hover:underline">
             Open Settings
           </Link>
         ) : undefined
@@ -348,7 +348,7 @@ export function RunScreen({
           tone="danger"
           className="mx-auto mb-8 w-full max-w-150"
           action={
-            <Link href="/settings?tab=downloads" className="font-medium text-accent hover:underline">
+            <Link href="/settings?tab=downloads" className="font-medium text-link hover:underline">
               Set the path
             </Link>
           }
@@ -389,7 +389,7 @@ export function RunScreen({
                     {accountHasActiveRun ? (
                       <>
                         {" "}
-                        <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
+                        <button type="button" onClick={() => show(true)} className="text-link hover:underline">
                           View run
                         </button>
                       </>
@@ -496,7 +496,7 @@ export function RunScreen({
                 <p className="m-0 tabular-nums">
                   {background.status === "queued" ? "Queued: " : "Downloading "}
                   {folderNameFor(background.spec)}, {formatCount(stream.counts.saved)} saved.{" "}
-                  <button type="button" onClick={() => show(true)} className="text-accent hover:underline">
+                  <button type="button" onClick={() => show(true)} className="text-link hover:underline">
                     Show progress
                   </button>
                 </p>

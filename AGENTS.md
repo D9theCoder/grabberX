@@ -67,7 +67,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`, run in `apps/desktop`, where
   `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
-  A change to a shared control has to work in both looks.
+- The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
+  style, in `apps/desktop/src/components/shadcn`, used through `apps/desktop/src/components/ui/shadcn.tsx`. Its colours
+  are in `apps/desktop/src/app/shadcn.css`. Use a component as it is: `className` is for layout only, colours come from
+  its variants, and an icon in a button has `data-icon`. Icons come from `icons.tsx` in that folder, never `lucide-react`.
+  To add one, take the Base UI version with the Nova style from shadcn's repository and put its class names in; the
+  `components.json` here belongs to the Liquid Glass kit. `accent` is shadcn's name, so the app's blue is `link`.
+- A change to a shared control has to work in all three looks. `InLook` and `useShadcn` (`look-provider.tsx`) choose.
 - The phone has three looks: Classic, Liquid Glass and Material 3 (`docs/DESIGN.md` §8.2-8.3). A change to a shared
   phone control (`apps/mobile/src/ui`) has to work in all three, and Material's own controls are in
   `apps/mobile/src/ui/material.tsx`.

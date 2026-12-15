@@ -6,21 +6,30 @@ import type { ReactNode } from "react";
 import { albumListAction, changeAlbumAction, createAlbumAction, renameAlbumAction } from "@/app/library/gallery-actions";
 import { StackIcon } from "@/components/icons";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { GlassPane } from "@/components/ui/glass";
+import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/cn";
 import { ALBUM_NAME_MAX } from "@grabberx/shared/lib/albums";
 import type { AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import { formatCount } from "@grabberx/shared/lib/format";
 
-/** The app's dialog in both looks: the kit's glass one, or Base UI's over a dimmed page. */
+/** The app's dialog: the look's own, or in Classic Base UI's over a dimmed page. */
 function DialogShell({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const glass = useGlass();
+  const shadcn = useShadcn();
   const change = (next: boolean) => {
     if (!next) onClose();
   };
+  if (shadcn) {
+    return (
+      <ShadcnDialog open={open} title={title} onClose={onClose}>
+        {children}
+      </ShadcnDialog>
+    );
+  }
   if (glass) {
     return (
       <GlassDialog open={open} onOpenChange={change}>

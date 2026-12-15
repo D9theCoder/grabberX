@@ -1,7 +1,9 @@
 import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
+import { InLook } from "@/components/look-provider";
 import { FieldInput } from "@/components/ui/field-input";
 import { SavedMark } from "@/components/ui/saved-mark";
+import { ShadcnGroup, ShadcnRow } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 import { titleCase } from "@/lib/title-case";
 
@@ -30,7 +32,11 @@ function Heading({ text }: { text: string }) {
 }
 
 /** A rounded box of rows divided by hairlines. */
-export function Group({ title, foot, children, className }: GroupProps) {
+export function Group(props: GroupProps) {
+  return <InLook classic={<ClassicGroup {...props} />} shadcn={<ShadcnGroup {...props} />} />;
+}
+
+function ClassicGroup({ title, foot, children, className }: GroupProps) {
   return (
     <section className={cn("flex min-w-0 flex-col", className)}>
       {title ? (
@@ -65,7 +71,11 @@ export interface RowProps {
   stacked?: boolean;
 }
 
-export function Row({ label, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
+export function Row(props: RowProps) {
+  return <InLook classic={<ClassicRow {...props} />} shadcn={<ShadcnRow {...props} />} />;
+}
+
+function ClassicRow({ label, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
   const Label = htmlFor ? "label" : "div";
   return (
     <div
@@ -124,6 +134,7 @@ export function InputRow({ label, hint, error, wide, saved, after, type = "text"
         {...rest}
         // A short value gets a box its own size: field-sizing grows the input with what is typed (or its placeholder).
         inputClassName={wide ? undefined : "flex-none! min-w-[3ch]! text-center [field-sizing:content]"}
+        shadcnClassName={wide ? "flex-1" : "w-auto min-w-16 text-center [field-sizing:content]"}
         glassClassName={wide ? "min-w-0 flex-1" : "w-auto"}
         className={cn(
           "h-control-sm rounded-sm border border-line-strong bg-surface px-2 text-ink placeholder:text-ink-3 disabled:opacity-40",

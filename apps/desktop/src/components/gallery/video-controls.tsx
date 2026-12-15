@@ -7,7 +7,8 @@ import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { GlassButtonGroup } from "@/components/liquid-glass/glass-button-group";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
+import { ShadcnSlider } from "@/components/ui/shadcn";
 import { togglePlayback, updateVideoPrefs, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
 import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
@@ -317,9 +318,28 @@ interface SliderProps {
   className: string;
 }
 
-/** A range from zero: the browser's own in Classic, the kit's glass thumb in Liquid Glass. */
+/** A range from zero: the browser's own in Classic, the look's own in the others. */
 function Slider({ label, valueText, title, max, step, value, disabled, onChange, onDoubleClick, onPointerStart, onPointerDone, motionSmoothing, className }: SliderProps) {
-  if (useGlass()) {
+  const glass = useGlass();
+  if (useShadcn()) {
+    return (
+      <ShadcnSlider
+        label={label}
+        valueText={valueText}
+        title={title}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        onDoubleClick={onDoubleClick}
+        onPointerStart={onPointerStart}
+        onPointerDone={onPointerDone}
+        className={cn(className, "h-6")}
+      />
+    );
+  }
+  if (glass) {
     return (
       <div
         title={title}

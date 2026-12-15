@@ -30,7 +30,7 @@ function Reset({ onReset }: { onReset: () => void }) {
   return (
     <span>
       Changed ·{" "}
-      <button type="button" onClick={onReset} className="text-accent hover:underline">
+      <button type="button" onClick={onReset} className="text-link hover:underline">
         Reset
       </button>
     </span>

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertIcon, ClockIcon, InfoIcon } from "@/components/icons";
+import { InLook } from "@/components/look-provider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/shadcn/alert";
 import { cn } from "@/lib/cn";
 
 export interface NoticeProps {
@@ -12,7 +14,25 @@ export interface NoticeProps {
 
 const ICONS = { danger: AlertIcon, warning: ClockIcon, info: InfoIcon } as const;
 
-export function Notice({ tone = "info", title, children, action, className }: NoticeProps) {
+export function Notice(props: NoticeProps) {
+  return <InLook classic={<ClassicNotice {...props} />} shadcn={<ShadcnNotice {...props} />} />;
+}
+
+function ShadcnNotice({ tone = "info", title, children, action, className }: NoticeProps) {
+  const Icon = ICONS[tone];
+  return (
+    <Alert role={tone === "danger" ? "alert" : "status"} variant={tone === "danger" ? "destructive" : "default"} className={className}>
+      <Icon />
+      {title ? <AlertTitle>{title}</AlertTitle> : null}
+      <AlertDescription className={title ? undefined : "col-start-2"}>
+        {children}
+        {action ? <div className="mt-2">{action}</div> : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ClassicNotice({ tone = "info", title, children, action, className }: NoticeProps) {
   const Icon = ICONS[tone];
   return (
     <div

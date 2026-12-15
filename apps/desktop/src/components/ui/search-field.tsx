@@ -3,19 +3,11 @@
 import type { KeyboardEvent, Ref } from "react";
 import { SearchIcon } from "@/components/icons";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
+import { ShadcnSearch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
-/** The box that narrows a list as you type. */
-export function SearchField({
-  label,
-  value,
-  onChange,
-  onKeyDown,
-  shortcut,
-  className,
-  ref,
-}: {
+export interface SearchFieldProps {
   /** Accessible name; the box itself reads "Search". */
   label: string;
   value: string;
@@ -24,8 +16,14 @@ export function SearchField({
   shortcut?: string;
   className?: string;
   ref?: Ref<HTMLInputElement>;
-}) {
-  if (useGlass()) {
+}
+
+/** The box that narrows a list as you type. */
+export function SearchField(props: SearchFieldProps) {
+  const { label, value, onChange, onKeyDown, shortcut, className, ref } = props;
+  const glass = useGlass();
+  if (useShadcn()) return <ShadcnSearch {...props} />;
+  if (glass) {
     return (
       <GlassInput
         ref={ref}

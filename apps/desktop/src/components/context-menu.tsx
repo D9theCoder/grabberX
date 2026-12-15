@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@/components/shadcn/dropdown-menu";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
 import { requestRefresh } from "@/lib/refresh";
@@ -11,7 +12,7 @@ import { requestRefresh } from "@/lib/refresh";
 export interface MenuItem {
   label: string;
   icon?: ReactNode;
-  /** An icon for Liquid Glass, which has one on every item, where Classic shows none. */
+  /** An icon for Liquid Glass and shadcn, which have one on every item, where Classic shows none. */
   glassIcon?: ReactNode;
   shortcut?: string;
   danger?: boolean;
@@ -78,11 +79,65 @@ function pageEntries(): MenuEntry[] {
   return entries;
 }
 
+/** The entries between two separators. */
+function groupsOf(entries: readonly MenuEntry[]): MenuItem[][] {
+  const groups: MenuItem[][] = [[]];
+  for (const entry of entries) {
+    if (entry === "separator") groups.push([]);
+    else groups.at(-1)!.push(entry);
+  }
+  return groups.filter((group) => group.length > 0);
+}
+
+/** shadcn's dropdown menu, hung from the point that was pressed. */
+function PointMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => void }) {
+  // Kept while the menu fades out, so it never empties on the way.
+  const [shown, setShown] = useState(menu);
+  if (menu !== null && menu !== shown) setShown(menu);
+  if (!shown) return null;
+  const { x, y, label, entries } = shown;
+  return (
+    <DropdownMenu
+      open={menu !== null}
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DropdownMenuContent aria-label={label} anchor={{ getBoundingClientRect: () => new DOMRect(x, y, 0, 0) }} sideOffset={2} finalFocus={false} className="w-auto max-w-80 min-w-52" onContextMenu={(event) => event.preventDefault()}>
+        {groupsOf(entries).map((group, index) => (
+          <Fragment key={group[0]!.label}>
+            {index > 0 ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuGroup>
+              {group.map((entry) => (
+                <DropdownMenuItem
+                  key={entry.label}
+                  variant={entry.danger ? "destructive" : "default"}
+                  disabled={entry.disabled}
+                  onClick={() => {
+                    onClose();
+                    entry.onSelect();
+                  }}
+                >
+                  {entry.icon ?? entry.glassIcon}
+                  <span className="truncate">{entry.label}</span>
+                  {entry.shortcut ? <DropdownMenuShortcut>{entry.shortcut}</DropdownMenuShortcut> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </Fragment>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function ContextMenuRoot({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   // The menu and where it stands, kept together so a closing menu fades out in place.
   const current = useMemo(() => (menu ? { menu, position } : null), [menu, position]);
+  const shadcn = useShadcn();
   const panel = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
@@ -130,7 +185,8 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
   }, [position]);
 
   useEffect(() => {
-    if (!menu) return;
+    // shadcn's menu closes itself, and is not in `panel`.
+    if (!menu || shadcn) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!panel.current?.contains(event.target as Node)) close();
     };
@@ -150,7 +206,7 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
       window.removeEventListener("blur", dismiss);
       window.removeEventListener("scroll", dismiss, true);
     };
-  }, [menu, close]);
+  }, [menu, close, shadcn]);
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const items = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
@@ -206,7 +262,9 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
   return (
     <MenuContext.Provider value={api}>
       {children}
-      {shown ? (
+      {shadcn ? (
+        <PointMenu menu={menu} onClose={close} />
+      ) : shown ? (
         <div
           ref={panel}
           role="menu"

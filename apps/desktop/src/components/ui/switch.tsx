@@ -2,9 +2,10 @@
 
 import { useId } from "react";
 import type { ReactNode } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { GlassSwitch } from "@/components/ui/glass";
 import { SavedMark } from "@/components/ui/saved-mark";
+import { ShadcnSwitch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface SwitchProps {
@@ -23,7 +24,13 @@ export interface SwitchProps {
   saved?: boolean;
 }
 
-export function Switch({
+export function Switch(props: SwitchProps) {
+  const id = useId();
+  return useShadcn() ? <ShadcnSwitch {...props} id={id} /> : <OwnSwitch {...props} id={id} />;
+}
+
+function OwnSwitch({
+  id,
   label,
   hint,
   hintTone = "default",
@@ -34,8 +41,7 @@ export function Switch({
   disabled,
   className,
   saved,
-}: SwitchProps) {
-  const id = useId();
+}: SwitchProps & { id: string }) {
   const glass = useGlass();
   return (
     <div className={cn("flex min-h-10 items-center justify-between gap-4 py-2.5", className)}>

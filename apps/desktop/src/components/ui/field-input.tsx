@@ -2,12 +2,15 @@
 
 import type { ChangeEvent, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { GlassInput } from "@/components/liquid-glass/glass-input";
-import { useGlass } from "@/components/look-provider";
+import { Input } from "@/components/shadcn/input";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { cn } from "@/lib/cn";
 
 export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "prefix"> {
   /** Classic: the input's own classes. */
   className?: string;
+  /** shadcn: what places and sizes its Input. */
+  shadcnClassName?: string;
   /** Liquid Glass: classes on the glass, i.e. its width and placement. */
   glassClassName?: string;
   /** Liquid Glass: classes on the native input inside the glass. */
@@ -19,9 +22,10 @@ export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   ref?: Ref<HTMLInputElement>;
 }
 
-/** A text field: the kit's GlassInput in Liquid Glass, a plain input in Classic. */
+/** A text field: the kit's GlassInput in Liquid Glass, shadcn's Input there, a plain input in Classic. */
 export function FieldInput({
   className,
+  shadcnClassName,
   glassClassName,
   inputClassName,
   start,
@@ -32,6 +36,8 @@ export function FieldInput({
   ...rest
 }: FieldInputProps) {
   const glass = useGlass();
+  const shadcn = useShadcn();
+  if (shadcn) return <Input value={value} defaultValue={defaultValue} onChange={onChange} className={shadcnClassName} {...rest} />;
   if (!glass) {
     return <input value={value} defaultValue={defaultValue} onChange={onChange} className={className} {...rest} />;
   }

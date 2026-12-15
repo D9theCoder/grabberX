@@ -181,7 +181,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
               variant={selecting ? "primary" : "secondary"}
               aria-pressed={selecting}
               onClick={toggle}
-              className="h-10"
+              className="h-10 shadcn:h-8"
             >
               <SelectIcon />
               <SwapLabel others={["Select", "Done"]}>{selecting ? "Done" : "Select"}</SwapLabel>
@@ -199,7 +199,7 @@ export function Gallery({ account, site, items, meta, marks, initialFile, maxZip
             <button
               type="button"
               onClick={markSeen}
-              className="ml-auto flex-none rounded-sm text-small text-accent hover:underline"
+              className="ml-auto flex-none rounded-sm text-small text-link hover:underline"
             >
               Mark all seen
             </button>

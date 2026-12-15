@@ -158,7 +158,7 @@ function Candidate({ file, kept, onKeep }: { file: Fingerprinted; kept: boolean;
         onClick={onKeep}
         className={cn(
           "relative block aspect-square w-full overflow-hidden rounded-[10px] bg-sunken outline-offset-2",
-          kept ? "outline-2 outline-accent" : "opacity-80 hover:opacity-100",
+          kept ? "outline-2 outline-link" : "opacity-80 hover:opacity-100",
         )}
       >
         {file.kind === "video" ? <PlayIcon className="absolute inset-0 m-auto size-5 text-ink-2" /> : null}

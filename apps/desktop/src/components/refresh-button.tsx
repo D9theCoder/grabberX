@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { refreshLibrary } from "@/app/actions";
 import { ReloadIcon } from "@/components/icons";
+import { useShadcn } from "@/components/look-provider";
+import { Button } from "@/components/shadcn/button";
 import { cn } from "@/lib/cn";
 import { REFRESH_EVENT, requestRefresh } from "@/lib/refresh";
 import { notifyRunsChanged } from "@/lib/task-list";
@@ -45,6 +47,15 @@ export function RefreshButton({ className }: { className?: string }) {
     return () => clearTimeout(timer);
   }, [spinning, pending]);
 
+  const shadcn = useShadcn();
+  const icon = <ReloadIcon className={cn(!shadcn && "size-4", spinning && "animate-[spin_700ms_linear_infinite]")} />;
+  if (shadcn) {
+    return (
+      <Button variant="ghost" size="icon-sm" aria-label="Refresh" aria-keyshortcuts="F5" aria-busy={spinning || undefined} title="Refresh (F5)" onClick={requestRefresh} className={className}>
+        {icon}
+      </Button>
+    );
+  }
   return (
     <button
       type="button"
@@ -58,7 +69,7 @@ export function RefreshButton({ className }: { className?: string }) {
         className,
       )}
     >
-      <ReloadIcon className={cn("size-4", spinning && "animate-[spin_700ms_linear_infinite]")} />
+      {icon}
     </button>
   );
 }

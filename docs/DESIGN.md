@@ -60,13 +60,15 @@ The theme starts from the system setting. An inline script in `<head>` sets `dat
 from the saved choice (`localStorage` `gather-theme`); `globals.css` swaps the variables under
 `:root[data-theme="dark"]`. Components never name a theme.
 
-### 2.1 The desktop's two looks
+### 2.1 The desktop's three looks
 
-Settings → General → **Look**: **Classic** (the default; everything else in §2-3) or **Liquid Glass**, whose glass is
-[Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components drawn with WebGL2 (ADR-20). It
-bends what is behind it whether or not Windows' Transparency effects is on. The choice applies at once and is
+Settings → General → **Look**: **Classic** (the default; everything else in §2-3), **Liquid Glass**
+or **shadcn**. The choice applies at once and is
 remembered (`localStorage` `gather-look`, copied to a cookie so the server sends the right controls); a second inline
-script in `<head>` sets `data-look="glass"` on `<html>` before the first paint.
+script in `<head>` sets `data-look` (`glass` or `shadcn`, none for Classic) on `<html>` before the first paint.
+
+**Liquid Glass** is drawn with [Liquid Glass UI](https://liquidglass.onemorethink.dev), a kit of React components that use
+WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency effects is on.
 
 - **Material.** Glass is on controls: buttons, button groups, segmented controls, switches, the search field, pickers,
   dialogs and the video sliders. The sidebar, groups, rows, tiles and the filmstrip are plain surfaces. A button on a
@@ -91,6 +93,18 @@ script in `<head>` sets `data-look="glass"` on `<html>` before the first paint.
   except the kit's switches and sliders, which have their own. Tinted buttons on flat pages are painted, so
   transparency, blur and bending show on toolbars, menus, dialogs and the viewer. Kept per computer, in a cookie.
 
+**shadcn** is [shadcn/ui](https://ui.shadcn.com) as it comes: its neutral colours in light and dark, its sizes, corners
+and focus rings (ADR-34). Nothing is restyled to look like the rest of the app.
+
+- **Controls** are its Button, Toggle Group, Switch, Select, Input, Input Group, Checkbox, Slider, Tabs, Badge, Progress,
+  Kbd and Tooltip. A filled button is near-black, or near-white in the dark; there is no blue.
+- **Groups** are a Card with one Field per row. Notices are an Alert, lists are a Table, and an empty History is an Empty.
+- **Sidebar** is its Sidebar, flush to the window. **Menus** are its Dropdown Menu, questions its Alert Dialog, other
+  dialogs its Dialog, and Undo after a delete is a Toast.
+- **What stays the app's own**: pictures, tiles, the filmstrip, the viewer's stage and the layout of each page. The
+  viewer uses shadcn's dark colours in both themes.
+- **Icons** are the app's, at shadcn's sizes.
+
 ## 3. Components
 
 The design system ships live previews of: `Button`, `TextField`, `Segmented`, `Switch`, `Select`, `Group`,
@@ -102,7 +116,8 @@ The design system ships live previews of: `Button`, `TextField`, `Segmented`, `S
   with one field.
 - Menus, dialogs, the account suggestions and the pop-up buttons come from **Base UI** (`@base-ui/react`) for
   focus and keyboard behavior, styled from the tokens. Everything else is native elements and small components of
-  our own. No date-picker or icon library; shadcn/ui is not installed.
+  our own. No date-picker or icon library. The shadcn look has shadcn/ui's components in
+  `apps/desktop/src/components/shadcn`, and only that look uses them.
 - Icons are inline SVG (24px grid, 1.75px stroke, round caps) in `apps/desktop/src/components/icons.tsx` with direct named
   exports.
 

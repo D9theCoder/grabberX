@@ -2,8 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { GlassSegmented } from "@/components/ui/glass";
+import { ShadcnSegmented } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface SegmentedOption {
@@ -13,7 +14,7 @@ export interface SegmentedOption {
   /** Tooltip, e.g. the file extensions an option covers. */
   title?: string;
   disabled?: boolean;
-  /** Shown in place of the label in Liquid Glass. */
+  /** Shown in place of the label in Liquid Glass and shadcn. */
   icon?: ReactNode;
 }
 
@@ -30,9 +31,11 @@ export interface SegmentedProps {
 export function Segmented(props: SegmentedProps) {
   const { label, options, value, onChange, className } = props;
   const glass = useGlass();
+  const shadcn = useShadcn();
   const normalized = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
+  if (shadcn) return <ShadcnSegmented label={label} options={normalized} value={value} onChange={onChange} size={props.size} className={className} />;
   // The kit's tabs have no disabled option, so a set that needs one keeps the Classic control.
   if (glass && !normalized.some((option) => option.disabled)) {
     return <GlassSegmented label={label} options={normalized} value={value} onChange={onChange} className={className} />;

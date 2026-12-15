@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { chooseGlass, expect, flipTwice, solidPng, test, accountFor, visit } from "./helpers";
+import { chooseGlass, chooseShadcn, expect, flipTwice, solidPng, test, accountFor, visit } from "./helpers";
 
-/** The two desktop looks (docs/DESIGN.md §2.1). Real scrollbars, so a sideways overflow would show. */
+/** The three desktop looks (docs/DESIGN.md §2.1). Real scrollbars, so a sideways overflow would show. */
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 // One worker, so one test's cleanup can't remove the album another is using.
@@ -142,4 +142,66 @@ test("the viewer covers the floating sidebar", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.elementFromPoint(60, 400)?.closest("[role=dialog]") !== null)).toBe(true);
   await page.getByRole("button", { name: "Close (Esc)" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test.describe("shadcn", () => {
+  test("applies at once, is remembered, and gives the look back", async ({ page }) => {
+    await visit(page, "/settings");
+    const look = page.getByRole("radiogroup", { name: "Look" });
+    await look.getByRole("radio", { name: "shadcn" }).click();
+    await expect(html(page)).toHaveAttribute("data-look", "shadcn");
+    await expect(page.locator("[data-slot=sidebar]").first()).toBeVisible();
+    await page.reload();
+    await expect(html(page)).toHaveAttribute("data-look", "shadcn");
+    await expect(look.getByRole("radio", { name: "shadcn" })).toBeChecked();
+    await look.getByRole("radio", { name: "Classic" }).click();
+    await expect(html(page)).not.toHaveAttribute("data-look");
+  });
+
+  test("the server's first answer already has its controls", async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "gather-look", value: "shadcn", url: baseURL! }]);
+    const body = await (await page.request.get("/library")).text();
+    expect(body).toContain('data-slot="button"');
+    expect(body).not.toContain("data-glass-host");
+  });
+
+  for (const theme of ["light", "dark"]) {
+    test(`every desktop page works in ${theme} without scrolling sideways, narrow windows too`, async ({ page }) => {
+      await chooseShadcn(page);
+      await page.addInitScript((value) => localStorage.setItem("gather-theme", value), theme);
+      for (const width of [1280, 720]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const path of ["/", "/library", `/library/${account}`, "/library?view=favorites", "/library?view=storage", "/history", "/settings", "/settings?tab=downloads"]) {
+          await visit(page, path);
+          await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+          await expect(page.getByText("This page couldn't load")).toHaveCount(0);
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(overflow, `${path} at ${width}`).toBeLessThanOrEqual(0);
+        }
+      }
+      // shadcn's own neutral ground, not the app's.
+      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(ground).toMatch(theme === "dark" ? /^(lab|oklch)\((2\.75|0\.145)\S* 0 0\)$/ : /^(lab|oklch)\((100|1) 0 0\)$/);
+    });
+  }
+
+  test("menus, switches, tabs and questions work", async ({ page }) => {
+    await chooseShadcn(page);
+    await visit(page, "/settings");
+    await page.getByRole("tab", { name: "Downloads" }).click();
+    await flipTwice(page.getByRole("tabpanel").getByRole("switch").first());
+    await visit(page, "/library");
+    await page.locator(`[data-album-id="${account}"]`).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await visit(page, `/library/${account}`);
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await page.locator("[data-index='0']").click();
+    await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Delete" }).click();
+    const box = page.getByRole("alertdialog");
+    await expect(box).toContainText("Delete");
+    await box.getByRole("button", { name: "Cancel" }).click();
+    await expect(box).toHaveCount(0);
+  });
 });

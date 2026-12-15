@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { InLook } from "@/components/look-provider";
 import { GlassKitButton } from "@/components/ui/glass";
+import { ShadcnButton } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -10,14 +11,14 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "lg" | "md" | "sm";
   /** Covers the label with a spinner and disables the button; width stays the same. */
   loading?: boolean;
-  /** In Liquid Glass the button is this icon, and its words name it. Classic shows the words alone. */
+  /** In Liquid Glass the button is this icon, and its words name it. shadcn shows both, Classic the words alone. */
   icon?: ReactNode;
 }
 
 const VARIANTS = {
   primary: "bg-primary text-on-primary hover:brightness-108",
   secondary: "bg-fill text-ink hover:bg-fill-2",
-  plain: "bg-transparent text-accent hover:bg-fill",
+  plain: "bg-transparent text-link hover:bg-fill",
   ghost: "bg-transparent text-ink hover:bg-fill",
   danger: "bg-transparent text-danger hover:bg-fill",
 } as const;
@@ -40,9 +41,10 @@ export function buttonClass(variant: keyof typeof VARIANTS = "secondary", size: 
 
 export function Button(props: ButtonProps) {
   const classic = <ClassicButton {...props} />;
-  // Buttons that read as text stay as they are in both looks.
-  if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return classic;
-  return <InLook classic={classic} glass={<GlassKitButton {...props} classic={classic} />} />;
+  const shadcn = <ShadcnButton {...props} />;
+  // Buttons that read as text aren't glass either.
+  if (props.variant === "plain" || props.variant === "ghost" || props.variant === "danger") return <InLook classic={classic} shadcn={shadcn} />;
+  return <InLook classic={classic} glass={<GlassKitButton {...props} classic={classic} />} shadcn={shadcn} />;
 }
 
 function ClassicButton({

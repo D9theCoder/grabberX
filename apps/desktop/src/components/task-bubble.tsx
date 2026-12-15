@@ -173,7 +173,7 @@ export function TaskBubble() {
           open ? "bg-fill-2" : "hover:bg-fill",
         )}
       >
-        <span className="flex size-4 flex-none items-center justify-center text-accent">
+        <span className="flex size-4 flex-none items-center justify-center text-link">
           {running ? <Spinner /> : <ClockIcon strokeWidth={2.25} className="size-3.5" />}
         </span>
         <span className="max-md:hidden">{summary || "All finished"}</span>

@@ -464,6 +464,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision:** Tokens from the design system's `tokens.json` go into `globals.css` via `@theme`.
   The 11 design-system components are written by hand with the props in its `index.d.ts`, on native
   elements (`details`, radios, `input type="date"`). No shadcn/ui, no date-picker or icon library.
+  (ADR-34 later added shadcn/ui as a look of its own.)
 - **Why:** The look (monochrome, hairlines, no tints or pills) is the opposite of shadcn's defaults,
   so restyling it would cost more than writing ~11 small components. Native elements give keyboard and
   screen-reader support for free. `create-next-app` for Next 16 sets up Tailwind v4 by default. (The
@@ -788,7 +789,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   folder.
 - **Consequences:** two renderings of each shared control. It needs WebGL2. Its behaviour comes from `@ui-sdk/core` and
   `@ui-sdk/react`, which are in beta and pinned by the lockfile. The choice is per browser, like the theme.
-- **Revisit if:** a third look appears, or Classic is retired.
+- **Revisit if:** Classic is retired. A third look came with ADR-34 and fits the same way.
 
 ### ADR-22: The phone app updates from GitHub Releases through Obtainium
 
@@ -1229,3 +1230,17 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   to rest (`useGlassOverMedia`). `data-glass-src` names a small picture for the glass to draw instead of the big one.
 - **Frames** of the strip are memoized, and `?file=` is written 150 ms after the last change, because the router redraws
   the page for each new address.
+
+### ADR-34: A shadcn look made of shadcn's own components
+
+- **Context:** the user wants a third desktop look, made mostly of shadcn/ui components.
+- **Decision:** the components are copied into `apps/desktop/src/components/shadcn` (Base UI version, Nova style, from
+  shadcn's repository at `e6e247e`, MIT). The app's shared controls (`components/ui`) choose by look, so pages are
+  written once. Colours are shadcn's neutral theme, and the app's tokens point at them (`shadcn.css`), so what has no
+  shadcn component still matches.
+- **Not the CLI:** `components.json` belongs to the Liquid Glass kit, and the registry couldn't be reached where this was
+  made. A script merged the style's class names into the components, as the CLI does. Their lucide icons were replaced
+  with the app's inline SVGs.
+- **Renamed:** the app's blue was called `accent`, which means a hover colour in shadcn. It is `link` now.
+- **First paint:** the same cookie as ADR-20, so the server sends the right controls.
+- **Consequences:** three renderings of each shared control.

@@ -2,7 +2,8 @@
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { GlassButtonGroup, GlassButtonGroupItem } from "@/components/liquid-glass/glass-button-group";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
+import { ShadcnToolbarButton } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface ToolbarProps {
@@ -49,7 +50,15 @@ export interface ToolbarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButton
 
 /** In Liquid Glass it is one item of the group of glass around it (`glassGroup`). */
 export function ToolbarButton({ label, pressed, className, children, type = "button", ...rest }: ToolbarButtonProps) {
-  if (useGlass()) {
+  const glass = useGlass();
+  if (useShadcn()) {
+    return (
+      <ShadcnToolbarButton label={label} pressed={pressed} type={type} className={className} {...rest}>
+        {children}
+      </ShadcnToolbarButton>
+    );
+  }
+  if (glass) {
     return (
       <GlassButtonGroupItem aria-label={label} title={label} aria-pressed={pressed} type={type} className="aria-pressed:bg-white/25" {...rest}>
         {children}

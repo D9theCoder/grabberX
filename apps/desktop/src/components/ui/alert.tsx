@@ -2,9 +2,10 @@
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import type { ReactNode } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { GlassAlert } from "@/components/ui/glass";
+import { ShadcnAlert } from "@/components/ui/shadcn";
 
 export interface AlertProps {
   open: boolean;
@@ -21,7 +22,9 @@ export interface AlertProps {
 /** A small centered question, asked only before something is removed. */
 export function Alert(props: AlertProps) {
   const { open, onCancel, title, children, confirmLabel, onConfirm, busy = false } = props;
-  if (useGlass()) return <GlassAlert {...props} />;
+  const glass = useGlass();
+  if (useShadcn()) return <ShadcnAlert {...props} />;
+  if (glass) return <GlassAlert {...props} />;
   return (
     <AlertDialog.Root
       open={open}

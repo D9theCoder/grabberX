@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { AlertIcon, CheckIcon, ClockIcon, CrossIcon, StopIcon } from "@/components/icons";
+import { InLook } from "@/components/look-provider";
+import { Badge } from "@/components/shadcn/badge";
 import { Spinner } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
@@ -23,7 +25,16 @@ const STATUS = {
 
 export function Status({ state, children, className }: StatusProps) {
   const { word, Icon } = STATUS[state];
-  return (
+  const shadcn = (
+    <span className={cn("inline-flex min-w-0 items-center gap-2 text-small", className)}>
+      <Badge variant={state === "failed" ? "destructive" : state === "done" ? "outline" : "secondary"}>
+        {Icon ? <Icon data-icon="inline-start" /> : <Spinner />}
+        {word}
+      </Badge>
+      {children ? <span className="truncate text-muted-foreground">{children}</span> : null}
+    </span>
+  );
+  const classic = (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 text-small font-medium",
@@ -37,4 +48,5 @@ export function Status({ state, children, className }: StatusProps) {
       {children ? <span className="font-normal text-ink-2">{children}</span> : null}
     </span>
   );
+  return <InLook classic={classic} shadcn={shadcn} />;
 }

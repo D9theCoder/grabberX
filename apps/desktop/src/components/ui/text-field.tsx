@@ -2,8 +2,9 @@
 
 import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode, Ref } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { FieldInput } from "@/components/ui/field-input";
+import { ShadcnTextField } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "prefix"> {
@@ -20,7 +21,13 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   ref?: Ref<HTMLInputElement>;
 }
 
-export function TextField({
+export function TextField({ id, ...props }: TextFieldProps) {
+  const autoId = useId();
+  const fieldId = id ?? autoId;
+  return useShadcn() ? <ShadcnTextField {...props} id={fieldId} /> : <OwnTextField {...props} id={fieldId} />;
+}
+
+function OwnTextField({
   label,
   tag,
   hint,
@@ -28,12 +35,10 @@ export function TextField({
   prefix,
   mono,
   className,
-  id,
+  id: fieldId,
   disabled,
   ...rest
-}: TextFieldProps) {
-  const autoId = useId();
-  const fieldId = id ?? autoId;
+}: TextFieldProps & { id: string }) {
   const hintId = `${fieldId}-hint`;
   const message = error ?? hint;
   const glass = useGlass();
@@ -63,7 +68,7 @@ export function TextField({
             "flex h-control items-center rounded-md border bg-surface transition-[border-color,box-shadow] duration-120",
             error
               ? "border-danger focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-danger)_40%,transparent)]"
-              : "border-line-strong focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-focus)]",
+              : "border-line-strong focus-within:border-link focus-within:shadow-[0_0_0_3px_var(--color-focus)]",
             disabled && "border-transparent bg-fill",
             mono && "font-mono text-code",
           )}

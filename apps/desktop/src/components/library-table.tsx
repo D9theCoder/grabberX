@@ -6,6 +6,9 @@ import type { LibraryRow } from "@/app/library/library-data";
 import { MoreIcon } from "@/components/icons";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
+import { useShadcn } from "@/components/look-provider";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/shadcn/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/shadcn/table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
@@ -32,6 +35,10 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "paused", label: "Paused" },
 ];
 
+/** The parts of the list, plain or shadcn's. */
+const SHADCN_PARTS = { Table, Header: TableHeader, Body: TableBody, Row: TableRow, Head: TableHead, Cell: TableCell };
+const PLAIN_PARTS = { Table: "table", Header: "thead", Body: "tbody", Row: "tr", Head: "th", Cell: "td" } as unknown as typeof SHADCN_PARTS;
+
 const CELL = "px-2.5 py-1.5 first:rounded-l-md last:rounded-r-md";
 
 /** The Library's List view. Rows arrive sorted and already narrowed by the search field. */
@@ -53,6 +60,10 @@ export function LibraryTable({
   const [siteFilter, setSiteFilter] = useState<SiteFilter>("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const { busy, isPaused } = actions;
+  const shadcn = useShadcn();
+  const Part = shadcn ? SHADCN_PARTS : PLAIN_PARTS;
+  const cell = shadcn ? "" : CELL;
+  const head = shadcn ? "" : "px-2.5 py-1.5 font-medium";
 
   const relative = (iso: string) => formatRelative(iso, new Date(now));
   const sitesPresent = [...new Set(rows.flatMap((row) => (row.entry.site ? [row.entry.site] : [])))];
@@ -104,7 +115,7 @@ export function LibraryTable({
     const found = stale.get(entry.folder);
     const ran = entry.lastRunAt ? relative(entry.lastRunAt) : "";
     if (busy === entry.folder) return <span>Starting…</span>;
-    if (found) return <span className="font-medium text-accent">{found}</span>;
+    if (found) return <span className="font-medium text-link">{found}</span>;
     const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
     if (isPaused(entry.folder)) {
       return <span title={health?.long}>{health ? `Paused · ${health.short}` : "Paused"}</span>;
@@ -165,34 +176,43 @@ export function LibraryTable({
       </div>
 
       {visible.length === 0 ? (
-        <p className="text-ink-2">No accounts match these filters.</p>
+        shadcn ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>No accounts match these filters</EmptyTitle>
+              <EmptyDescription>Choose Any status to see them all.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <p className="text-ink-2">No accounts match these filters.</p>
+        )
       ) : (
-        <table className="w-full table-fixed border-collapse text-left">
-          <thead>
-            <tr className="border-b border-line text-small text-ink-2">
-              <th className="w-10 px-2.5 py-1.5">
+        <Part.Table className={shadcn ? "table-fixed" : "w-full table-fixed border-collapse text-left"}>
+          <Part.Header>
+            <Part.Row className={shadcn ? undefined : "border-b border-line text-small text-ink-2"}>
+              <Part.Head className={cn(head, "w-10")}>
                 <Checkbox label="Select all visible accounts" checked={allVisibleSelected} onChange={toggleSelectAllVisible} />
-              </th>
-              <th className="px-2.5 py-1.5 font-medium">Account</th>
-              <th className="w-20 px-2.5 py-1.5 font-medium">Files</th>
-              <th className="w-24 px-2.5 py-1.5 font-medium max-sm:hidden">Size</th>
-              <th className="w-36 px-2.5 py-1.5 font-medium max-lg:hidden">Updates</th>
-              <th className="w-28 px-2.5 py-1.5">
+              </Part.Head>
+              <Part.Head className={head}>Account</Part.Head>
+              <Part.Head className={cn(head, "w-20")}>Files</Part.Head>
+              <Part.Head className={cn(head, "w-24 max-sm:hidden")}>Size</Part.Head>
+              <Part.Head className={cn(head, "w-36 max-lg:hidden")}>Updates</Part.Head>
+              <Part.Head className={cn(head, "w-28")}>
                 <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </Part.Head>
+            </Part.Row>
+          </Part.Header>
+          <Part.Body>
             {visible.map((row) => {
               const { entry } = row;
               const card = cards[entry.folder];
               const cover = card?.covers[0];
               return (
-                <tr key={entry.folder} onContextMenu={(event) => actions.openMenu(event, entry.folder)} className="odd:bg-sunken">
-                  <td className={CELL}>
+                <Part.Row key={entry.folder} onContextMenu={(event) => actions.openMenu(event, entry.folder)} className={shadcn ? undefined : "odd:bg-sunken"}>
+                  <Part.Cell className={cell}>
                     <Checkbox label={`Select ${entry.folder}`} checked={selected.has(entry.folder)} onChange={() => toggleSelected(entry.folder)} />
-                  </td>
-                  <td className={CELL}>
+                  </Part.Cell>
+                  <Part.Cell className={cell}>
                     <Link href={`/library/${encodeURIComponent(entry.folder)}`} className="flex min-w-0 items-center gap-2.5">
                       <span aria-hidden="true" className="relative size-7.5 flex-none overflow-hidden rounded-sm bg-fill">
                         {cover ? <CoverPicture account={entry.folder} item={cover} size={240} /> : null}
@@ -200,18 +220,18 @@ export function LibraryTable({
                       <span className="min-w-0 truncate">{entry.folder}</span>
                       {entry.site ? <span className="flex-none text-small text-ink-2 max-md:hidden">{siteDef(entry.site).label}</span> : null}
                     </Link>
-                  </td>
-                  <td
-                    className={cn(CELL, "tabular-nums", !card && "text-ink-3")}
+                  </Part.Cell>
+                  <Part.Cell
+                    className={cn(cell, "tabular-nums", !card && "text-ink-3")}
                     title={card ? `${formatCount(card.images)} photos, ${formatCount(card.videos)} videos` : undefined}
                   >
                     {stat(entry.folder, (loaded) => formatCount(loaded.images + loaded.videos))}
-                  </td>
-                  <td className={cn(CELL, "whitespace-nowrap tabular-nums max-sm:hidden", !card && "text-ink-3")}>
+                  </Part.Cell>
+                  <Part.Cell className={cn(cell, "whitespace-nowrap tabular-nums max-sm:hidden", !card && "text-ink-3")}>
                     {stat(entry.folder, (loaded) => formatBytes(loaded.bytes))}
-                  </td>
-                  <td className={cn(CELL, "truncate text-ink-2 max-lg:hidden")}>{status(row)}</td>
-                  <td className={CELL}>
+                  </Part.Cell>
+                  <Part.Cell className={cn(cell, "truncate text-ink-2 max-lg:hidden")}>{status(row)}</Part.Cell>
+                  <Part.Cell className={cell}>
                     <div className="flex justify-end gap-1">
                       <Button
                         size="sm"
@@ -226,12 +246,12 @@ export function LibraryTable({
                         <MoreIcon strokeWidth={2.5} />
                       </Button>
                     </div>
-                  </td>
-                </tr>
+                  </Part.Cell>
+                </Part.Row>
               );
             })}
-          </tbody>
-        </table>
+          </Part.Body>
+        </Part.Table>
       )}
     </div>
   );

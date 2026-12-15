@@ -1,17 +1,19 @@
 "use client";
 
-/** The two choices of how the app looks: light or dark, and the classic controls or Liquid Glass. */
+/** The two choices of how the app looks: light or dark, and whose controls it uses. */
 import { useEffect, useState } from "react";
-import { LOOK_COOKIE } from "./look-cookie";
+import { LOOK_COOKIE, parseLook } from "./look-cookie";
+import type { Look } from "./look-cookie";
 import { prefersReducedMotion } from "./motion";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type Theme = "light" | "dark";
-export type Look = "classic" | "glass";
+export type { Look } from "./look-cookie";
 
 export const LOOKS: ReadonlyArray<{ value: Look; label: string }> = [
   { value: "classic", label: "Classic" },
   { value: "glass", label: "Liquid Glass" },
+  { value: "shadcn", label: "shadcn" },
 ];
 
 const THEME_STORAGE_KEY = "gather-theme";
@@ -24,7 +26,7 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 // ES5 in a string: they execute before any bundle loads. Classic is the absence of `data-look`, so none of its styles
 // depend on the second one having run.
 export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("${THEME_STORAGE_KEY}");var d=p==="dark"||(p!=="light"&&matchMedia("${DARK_QUERY}").matches);var r=document.documentElement;r.dataset.theme=d?"dark":"light";r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
-export const LOOK_INIT_SCRIPT = `(function(){try{if(localStorage.getItem("${LOOK_STORAGE_KEY}")==="glass")document.documentElement.dataset.look="glass";}catch(e){}})();`;
+export const LOOK_INIT_SCRIPT = `(function(){try{var l=localStorage.getItem("${LOOK_STORAGE_KEY}");if(l==="glass"||l==="shadcn")document.documentElement.dataset.look=l;}catch(e){}})();`;
 
 function stored(key: string): string | null {
   try {
@@ -125,25 +127,25 @@ export function useTheme() {
 }
 
 export function readLook(): Look {
-  return stored(LOOK_STORAGE_KEY) === "glass" ? "glass" : "classic";
+  return parseLook(stored(LOOK_STORAGE_KEY));
 }
 
 function paintLook(look: Look, animate: boolean): void {
   const root = document.documentElement;
-  if ((root.dataset.look === "glass") === (look === "glass")) return;
+  if (parseLook(root.dataset.look) === look) return;
   repaint(() => {
-    if (look === "glass") root.dataset.look = "glass";
-    else delete root.dataset.look;
+    if (look === "classic") delete root.dataset.look;
+    else root.dataset.look = look;
   }, animate);
 }
 
 export function saveLookCookie(look: Look): void {
-  const age = look === "glass" ? 60 * 60 * 24 * 365 : 0;
+  const age = look === "classic" ? 0 : 60 * 60 * 24 * 365;
   document.cookie = `${LOOK_COOKIE}=${look}; path=/; max-age=${age}; samesite=lax`;
 }
 
 export function setLook(look: Look): void {
-  store(LOOK_STORAGE_KEY, look === "glass" ? look : null);
+  store(LOOK_STORAGE_KEY, look === "classic" ? null : look);
   saveLookCookie(look);
   paintLook(look, true);
   window.dispatchEvent(new CustomEvent(LOOK_EVENT));

@@ -75,6 +75,7 @@ export async function visit(page: Page, path: string): Promise<void> {
 }
 
 export const chooseGlass = (page: Page) => page.addInitScript(() => localStorage.setItem("gather-look", "glass"));
+export const chooseShadcn = (page: Page) => page.addInitScript(() => localStorage.setItem("gather-look", "shadcn"));
 
 /** Flips a switch and back, checking that each save shows. */
 export async function flipTwice(toggle: Locator): Promise<void> {

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { usePresence } from "@/components/use-presence";
@@ -26,7 +26,7 @@ const TONES = {
   },
 };
 
-/** The question before files are deleted: the kit's alert in Liquid Glass, the app's own over a page or the viewer. */
+/** The question before files are deleted: the look's own alert, or in Classic the app's over a page or the viewer. */
 export function ConfirmDelete({
   open,
   title,
@@ -45,6 +45,9 @@ export function ConfirmDelete({
   onConfirm: () => void;
 }) {
   const glass = useGlass();
+  const shadcn = useShadcn();
+  /** The look has a question of its own, which minds its focus and keys. */
+  const own = glass || shadcn;
   const ref = useRef<HTMLDivElement>(null);
   const { shown } = usePresence(open, ref);
   // The words last asked with, so a closing dialog keeps them.
@@ -54,15 +57,15 @@ export function ConfirmDelete({
 
   // A passive effect: React puts focus back where it was during the commit, which would undo this from a layout one.
   useEffect(() => {
-    if (!open || glass) return;
+    if (!open || own) return;
     const opener = document.activeElement;
     ref.current?.querySelector("button")?.focus();
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [open, glass]);
+  }, [open, own]);
 
-  if (glass) {
+  if (own) {
     return (
       <Alert open={open} title={words.title} confirmLabel="Delete" busy={busy} onCancel={onCancel} onConfirm={onConfirm}>
         {words.body}

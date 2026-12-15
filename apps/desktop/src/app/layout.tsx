@@ -7,7 +7,7 @@ import { LookProvider } from "@/components/look-provider";
 import { PageFrame } from "@/components/page-frame";
 import { GLASS_COOKIE, parseGlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { LOOK_INIT_SCRIPT, THEME_INIT_SCRIPT } from "@/lib/appearance";
-import { LOOK_COOKIE } from "@/lib/look-cookie";
+import { LOOK_COOKIE, parseLook } from "@/lib/look-cookie";
 import "./globals.css";
 
 const ui = Inter({
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const saved = await cookies();
-  const look = saved.get(LOOK_COOKIE)?.value === "glass" ? "glass" : "classic";
+  const look = parseLook(saved.get(LOOK_COOKIE)?.value);
   const glass = parseGlassSettings(saved.get(GLASS_COOKIE)?.value);
   return (
     // The head script sets data-theme, color-scheme and data-look on <html> before React hydrates.

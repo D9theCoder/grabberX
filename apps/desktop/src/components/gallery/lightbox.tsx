@@ -32,7 +32,7 @@ import type { HeroTarget } from "@/components/gallery/viewer-transition";
 import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar";
 import { COHESION } from "@/components/liquid-glass/engine";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
   updateVideoPrefs,
@@ -205,6 +205,7 @@ export function Lightbox({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slideshow, setSlideshow] = useState(false);
   const glass = useGlass();
+  const shadcn = useShadcn();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -823,8 +824,8 @@ export function Lightbox({
       aria-modal="true"
       aria-label={`${file.name}, ${index + 1} of ${files.length}`}
       data-viewer
-      // The glass reads this to draw dark: the viewer's ground is dark whatever the app's theme is.
-      data-theme={glass ? "dark" : undefined}
+      // The look reads this to draw dark: the viewer's ground is dark whatever the app's theme is.
+      data-theme={glass || shadcn ? "dark" : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onPointerMoveCapture={immersive ? idle.reveal : undefined}

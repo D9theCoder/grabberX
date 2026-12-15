@@ -7,8 +7,10 @@ import { GLASS_COOKIE, STANDARD_GLASS } from "@grabberx/shared/lib/glass-setting
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 import { readLook, saveLookCookie, useLook } from "@/lib/appearance";
 import type { Look } from "@/lib/appearance";
+import { Toaster } from "@/components/shadcn/toast";
+import { TooltipProvider } from "@/components/shadcn/tooltip";
 
-const Glass = createContext(false);
+const LookContext = createContext<Look>("classic");
 
 const Settings = createContext<{ settings: GlassSettings; change: (next: GlassSettings) => void }>({
   settings: STANDARD_GLASS,
@@ -21,7 +23,7 @@ const Settings = createContext<{ settings: GlassSettings; change: (next: GlassSe
  */
 export function LookProvider({ initial, initialGlass, children }: { initial: Look; initialGlass: GlassSettings; children: ReactNode }) {
   const saved = useLook();
-  const glass = (saved ?? initial) === "glass";
+  const look = saved ?? initial;
   const [settings, setSettings] = useState(initialGlass);
   const change = useCallback((next: GlassSettings) => {
     setSettings(next);
@@ -30,18 +32,25 @@ export function LookProvider({ initial, initialGlass, children }: { initial: Loo
   const value = useMemo(() => ({ settings, change }), [settings, change]);
   useEffect(() => saveLookCookie(readLook()), []);
   return (
-    <Glass.Provider value={glass}>
+    <LookContext.Provider value={look}>
       <Settings.Provider value={value}>
-        {glass ? <GlassTuning settings={settings} /> : null}
-        {children}
+        {look === "glass" ? <GlassTuning settings={settings} /> : null}
+        {/* Mounted in every look, so choosing another keeps the page it is chosen on. */}
+        <TooltipProvider>{children}</TooltipProvider>
+        {look === "shadcn" ? <Toaster /> : null}
       </Settings.Provider>
-    </Glass.Provider>
+    </LookContext.Provider>
   );
 }
 
 /** True where controls are the Liquid Glass kit's. */
 export function useGlass(): boolean {
-  return useContext(Glass);
+  return useContext(LookContext) === "glass";
+}
+
+/** True where controls are shadcn/ui's. */
+export function useShadcn(): boolean {
+  return useContext(LookContext) === "shadcn";
 }
 
 /** How the glass is drawn, and the way to change it. */
@@ -49,7 +58,9 @@ export function useGlassSettings() {
   return useContext(Settings);
 }
 
-/** For a component the server renders too: both are given, the browser's look picks one. */
-export function InLook({ classic, glass }: { classic: ReactNode; glass: ReactNode }) {
-  return useGlass() ? glass : classic;
+/** For a component the server renders too: all are given, the browser's look picks one. Without a `glass` it is Classic's. */
+export function InLook({ classic, glass, shadcn }: { classic: ReactNode; glass?: ReactNode; shadcn: ReactNode }) {
+  const look = useContext(LookContext);
+  if (look === "shadcn") return shadcn;
+  return look === "glass" && glass !== undefined ? glass : classic;
 }

@@ -15,7 +15,8 @@ import { BackupSettings } from "@/components/backup-settings";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
 import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
+import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
 import { DraftRow, SwitchRow, useSavedFlash } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
@@ -106,6 +107,7 @@ export function SettingsForm({
   const { preference, choose } = useTheme();
   const look = useLook();
   const glass = useGlass();
+  const shadcn = useShadcn();
   const [update, setUpdate] = useState<Verdict | null>(null);
   const [checkingUpdate, startCheckUpdate] = useTransition();
   const [updating, startUpdate] = useTransition();
@@ -239,49 +241,63 @@ export function SettingsForm({
   return (
     <>
       <h1 className="sr-only">Settings</h1>
-      <div
-        role="tablist"
-        aria-label="Settings"
-        onKeyDown={onTabKey}
-        data-glass-host={glass ? "" : undefined}
-        className={cn(
-          "sticky z-10 flex justify-center",
-          glass
-            ? "isolate top-2.5 mx-auto mt-2.5 w-fit gap-1 rounded-full bg-sunken p-1"
-            : "top-0 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
-        )}
-      >
-        {/* The kit's travelling lens, on the app's own tabs: they stay tabs, with their panels and keys. */}
-        {glass ? <GlassLens value={tab} /> : null}
-        {TABS.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            id={`tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => showTab(id)}
-            className={cn(
-              "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
-              glass ? "rounded-full" : "rounded-md",
-              tab === id ? "text-accent" : "text-ink-2",
-              !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
-            )}
-          >
-            {glass && tab === id ? (
-              <span aria-hidden="true" data-glass-highlight="" className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700" />
-            ) : null}
-            <span className="relative z-20 flex flex-col items-center gap-1">
-              <Icon className="size-5" />
-              {label}
-            </span>
-            {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
-            {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
-          </button>
-        ))}
-      </div>
+      {shadcn ? (
+        <Tabs value={tab} onValueChange={(next) => showTab(next as SettingsTab)} className="sticky top-0 z-10 border-b bg-background px-3 py-3">
+          <TabsList aria-label="Settings" className="mx-auto max-w-full">
+            {TABS.map(({ id, label, Icon }) => (
+              <TabsTrigger key={id} id={`tab-${id}`} value={id} aria-controls={`panel-${id}`} className="px-3">
+                <Icon />
+                {label}
+                {attention[id] ? <span role="img" aria-label="needs attention" className="size-1.5 rounded-full bg-destructive" /> : null}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      ) : (
+        <div
+          role="tablist"
+          aria-label="Settings"
+          onKeyDown={onTabKey}
+          data-glass-host={glass ? "" : undefined}
+          className={cn(
+            "sticky z-10 flex justify-center",
+            glass
+              ? "isolate top-2.5 mx-auto mt-2.5 w-fit gap-1 rounded-full bg-sunken p-1"
+              : "top-0 gap-1.5 border-b border-line bg-paper px-3 pt-3 pb-2.5",
+          )}
+        >
+          {/* The kit's travelling lens, on the app's own tabs: they stay tabs, with their panels and keys. */}
+          {glass ? <GlassLens value={tab} /> : null}
+          {TABS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              id={`tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              aria-controls={`panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => showTab(id)}
+              className={cn(
+                "relative flex w-21 flex-col items-center gap-1 py-1.5 text-small",
+                glass ? "rounded-full" : "rounded-md",
+                tab === id ? "text-link" : "text-ink-2",
+                !glass && (tab === id ? "bg-fill" : "hover:bg-fill"),
+              )}
+            >
+              {glass && tab === id ? (
+                <span aria-hidden="true" data-glass-highlight="" className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700" />
+              ) : null}
+              <span className="relative z-20 flex flex-col items-center gap-1">
+                <Icon className="size-5" />
+                {label}
+              </span>
+              {/* A label rather than hidden text: the glass lens would paint hidden text as it passes over. */}
+              {attention[id] ? <span role="img" aria-label="needs attention" className="absolute top-1.5 right-6 z-20 size-2 rounded-full bg-danger" /> : null}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mx-auto w-full max-w-150 px-5 py-6 sm:px-6">
         <Panel id="general" current={tab}>
@@ -436,7 +452,7 @@ export function SettingsForm({
             title="About"
             foot={
               // The installer ships gallery-dl (GPL-2.0), so its source is linked here (docs/PACKAGING.md).
-              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
                 gallery-dl source code
               </a>
             }

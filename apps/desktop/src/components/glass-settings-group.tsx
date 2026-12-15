@@ -126,7 +126,7 @@ function Preview() {
 }
 
 function Tint({ value, onChange }: { value: string | null; onChange: (tint: string | null) => void }) {
-  const swatch = "size-6 flex-none cursor-pointer rounded-full border border-line-strong outline-offset-2 aria-checked:outline-2 aria-checked:outline-accent";
+  const swatch = "size-6 flex-none cursor-pointer rounded-full border border-line-strong outline-offset-2 aria-checked:outline-2 aria-checked:outline-link";
   const custom = value !== null && !TINTS.some((tint) => tint.value === value);
   return (
     <div role="radiogroup" aria-label="Tint" className="flex items-center gap-2.5">
@@ -161,7 +161,7 @@ function Tint({ value, onChange }: { value: string | null; onChange: (tint: stri
         className={cn(
           swatch,
           "appearance-none overflow-hidden p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0",
-          custom ? "outline-2 outline-accent" : "[&::-webkit-color-swatch]:!bg-[conic-gradient(#ff375f,#ffd60a,#30d158,#0a84ff,#bf5af2,#ff375f)]",
+          custom ? "outline-2 outline-link" : "[&::-webkit-color-swatch]:!bg-[conic-gradient(#ff375f,#ffd60a,#30d158,#0a84ff,#bf5af2,#ff375f)]",
         )}
       />
     </div>

@@ -85,7 +85,7 @@ export function LibraryCovers({
           <li data-favorites-tile className="min-w-0">
             <Link href="/library?view=favorites" className={CARD}>
               <span aria-hidden="true" className={COVER}>
-                <HeartIcon className="absolute inset-0 m-auto size-9 text-accent" />
+                <HeartIcon className="absolute inset-0 m-auto size-9 text-link" />
               </span>
               <span className="mt-2 truncate font-medium">Favorites</span>
               <span className="text-small text-ink-2 tabular-nums">
@@ -125,7 +125,7 @@ export function LibraryCovers({
                 <span className="mt-2 truncate pr-8 font-medium">{entry.folder}</span>
                 <span className="truncate pr-8 text-small text-ink-2 tabular-nums">
                   {card ? `${formatCount(files)} ${files === 1 ? "file" : "files"}` : card === null ? "Couldn't be read" : "…"}
-                  {card && card.newCount > 0 ? <span className="text-accent">, {formatCount(card.newCount)} new</span> : null}
+                  {card && card.newCount > 0 ? <span className="text-link">, {formatCount(card.newCount)} new</span> : null}
                 </span>
                 {found ? <span className="sr-only">{formatCount(found.newFiles)} to download</span> : null}
               </Link>

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useShadcn } from "@/components/look-provider";
+import { toast } from "@/components/shadcn/toast";
 import { restoreFiles } from "@/app/library/[account]/actions";
 import { FILE_BATCH } from "@grabberx/shared/lib/gallery";
 import { formatCount } from "@grabberx/shared/lib/format";
@@ -51,7 +53,36 @@ export async function undoDeletion(deletion: Deletion): Promise<{ restored: Set<
  * A bar at the bottom of the window after a delete that went to the Recycle Bin, with Undo. It sits above the
  * viewer too, so a delete there can be undone without closing it, and leaves on its own after a few seconds.
  */
-export function UndoBar({ deletion, onUndo, onDismiss }: { deletion: Deletion | null; onUndo: () => void; onDismiss: () => void }) {
+export function UndoBar(props: UndoBarProps) {
+  return useShadcn() ? <UndoToast {...props} /> : <OwnUndoBar {...props} />;
+}
+
+interface UndoBarProps {
+  deletion: Deletion | null;
+  onUndo: () => void;
+  onDismiss: () => void;
+}
+
+/** The same offer as one of shadcn's toasts, which stays while the pointer is on it by itself. */
+function UndoToast({ deletion, onUndo, onDismiss }: UndoBarProps) {
+  const calls = useRef({ onUndo, onDismiss });
+  useEffect(() => {
+    calls.current = { onUndo, onDismiss };
+  });
+  useEffect(() => {
+    if (!deletion) return;
+    const id = toast.add({
+      title: deletion.text,
+      timeout: UNDO_MS,
+      actionProps: { children: "Undo", onClick: () => calls.current.onUndo() },
+      onClose: () => calls.current.onDismiss(),
+    });
+    return () => toast.close(id);
+  }, [deletion]);
+  return null;
+}
+
+function OwnUndoBar({ deletion, onUndo, onDismiss }: UndoBarProps) {
   const [hovered, setHovered] = useState(false);
   const dismiss = useRef(onDismiss);
   useEffect(() => {
@@ -77,7 +108,7 @@ export function UndoBar({ deletion, onUndo, onDismiss }: { deletion: Deletion | 
       <button
         type="button"
         onClick={onUndo}
-        className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-accent transition-colors duration-140 hover:bg-fill"
+        className="h-control-sm flex-none rounded-sm px-2.5 font-medium text-link transition-colors duration-140 hover:bg-fill"
       >
         Undo
       </button>

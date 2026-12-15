@@ -25,7 +25,7 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
 - **Library**: every account you have downloaded, as a photo and video gallery, with favorites and an **Update**
   button that fetches only what is new. Folders can be renamed from here, and **Find posts** searches captions and dates.
 - **History**: past runs with their full logs.
-- **Settings**: library folder, cookie browser, defaults, the Classic or Liquid Glass look, gallery-dl updates,
+- **Settings**: library folder, cookie browser, defaults, the Classic, Liquid Glass or shadcn look, gallery-dl updates,
   starting with Windows, and experimental Google Drive sync (off by default). Uploads are encrypted on your PC with a
   key only you hold; save its
   recovery key, because without it the files on Drive can't be opened.

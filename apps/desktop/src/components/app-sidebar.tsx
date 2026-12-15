@@ -6,6 +6,20 @@ import { useEffect, useState } from "react";
 import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, SunIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { TaskBubble } from "@/components/task-bubble";
+import { useShadcn } from "@/components/look-provider";
+import { Button } from "@/components/shadcn/button";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+} from "@/components/shadcn/sidebar";
 import { cn } from "@/lib/cn";
 import { useTheme } from "@/lib/appearance";
 
@@ -26,6 +40,14 @@ function ThemeToggle() {
   const { theme, choose } = useTheme();
   const dark = theme === "dark";
   const label = dark ? "Switch to light mode" : "Switch to dark mode";
+  const shadcn = useShadcn();
+  if (shadcn) {
+    return (
+      <Button variant="ghost" size="icon-sm" aria-label={label} title={label} onClick={() => choose(dark ? "light" : "dark")}>
+        {dark ? <SunIcon /> : <MoonIcon />}
+      </Button>
+    );
+  }
   return (
     <button
       type="button"
@@ -48,6 +70,7 @@ export function AppSidebar() {
   const [inBrowser, setInBrowser] = useState(false);
   // Checked after mount so the server render and hydration match; the desktop app is already the download.
   useEffect(() => setInBrowser(window.gatherShell === undefined), []);
+  if (useShadcn()) return <ShadcnSidebar pathname={pathname} inBrowser={inBrowser} />;
 
   return (
     <nav
@@ -77,7 +100,7 @@ export function AppSidebar() {
               href === "/settings" && "md:order-last",
             )}
           >
-            <Icon className="size-4.25 flex-none text-accent" />
+            <Icon className="size-4.25 flex-none text-link" />
             {/* The names are dropped in a very narrow window, where four icons are all that fit. */}
             <span data-text={label} className="reserve-bold max-[480px]:sr-only">
               {label}
@@ -103,5 +126,50 @@ export function AppSidebar() {
         </div>
       </div>
     </nav>
+  );
+}
+
+/** The same navigation from shadcn's sidebar parts: a column, or in a narrow window one row above the page. */
+function ShadcnSidebar({ pathname, inBrowser }: { pathname: string; inBrowser: boolean }) {
+  return (
+    <SidebarProvider className="min-h-0 w-full flex-none md:sticky md:top-0 md:z-30 md:h-dvh md:w-sidebar">
+      <Sidebar collapsible="none" role="navigation" aria-label="Main" className="h-auto w-full border-b max-md:flex-row max-md:items-center md:h-full md:border-r md:border-b-0">
+        <SidebarHeader className="flex-row items-center justify-between py-3 pr-2 pl-4 max-md:order-last max-md:py-2">
+          <Link href="/" className="text-base font-semibold tracking-tight max-md:hidden">
+            grabberX
+          </Link>
+          <RefreshButton />
+        </SidebarHeader>
+        <SidebarContent className="max-md:overflow-visible">
+          <SidebarGroup className="max-md:py-1.5 md:h-full">
+            <SidebarGroupContent className="md:h-full">
+              <SidebarMenu className="max-md:flex-row md:h-full">
+                {LINKS.map(({ href, label, Icon }) => {
+                  const active = isActive(pathname, href);
+                  return (
+                    <SidebarMenuItem key={href} className={href === "/settings" ? "md:mt-auto" : undefined}>
+                      <SidebarMenuButton isActive={active} render={<Link href={href} aria-current={active ? "page" : undefined} />}>
+                        <Icon />
+                        <span className="max-[560px]:sr-only">{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter className="gap-1 max-md:order-last max-md:flex-row md:border-t">
+          <TaskBubble />
+          {inBrowser ? (
+            <SidebarMenuButton size="sm" className="max-md:hidden" render={<a href={RELEASES_URL} target="_blank" rel="noreferrer" />}>
+              <ExternalIcon />
+              <span>Get the desktop app</span>
+            </SidebarMenuButton>
+          ) : null}
+          <ThemeToggle />
+        </SidebarFooter>
+      </Sidebar>
+    </SidebarProvider>
   );
 }

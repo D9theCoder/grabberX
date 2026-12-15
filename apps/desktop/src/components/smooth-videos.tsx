@@ -115,7 +115,7 @@ export function SmoothVideos({
           })
         )}
         {shown.length < library.items.length ? (
-          <Link href="/settings/videos" className="flex min-h-11.5 items-center justify-between gap-3 px-3.5 py-2.5 text-accent hover:underline">
+          <Link href="/settings/videos" className="flex min-h-11.5 items-center justify-between gap-3 px-3.5 py-2.5 text-link hover:underline">
             View all {library.items.length} videos
             <ChevronIcon className="size-3.5 flex-none text-ink-3" />
           </Link>

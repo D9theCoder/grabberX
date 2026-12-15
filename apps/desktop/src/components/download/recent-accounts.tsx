@@ -18,7 +18,7 @@ function Tile({ account, now }: { account: LibraryAccount; now: number }) {
       </span>
       <span className="mt-1.75 truncate font-medium">{account.folder}</span>
       {account.newCount > 0 ? (
-        <span className="text-small text-accent">{account.newCount >= 100 ? "100+" : formatCount(account.newCount)} new</span>
+        <span className="text-small text-link">{account.newCount >= 100 ? "100+" : formatCount(account.newCount)} new</span>
       ) : (
         <span className="truncate text-small text-ink-2">{updated ? `Updated ${updated}` : " "}</span>
       )}
@@ -41,7 +41,7 @@ export function RecentAccounts({
     <section aria-label="Recent" className="mx-auto mt-4 w-full max-w-190">
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="m-0 text-title">Recent</h2>
-        <Link href="/library" className="text-accent hover:underline">
+        <Link href="/library" className="text-link hover:underline">
           Show Library
         </Link>
       </div>

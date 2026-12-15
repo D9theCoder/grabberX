@@ -2,13 +2,23 @@
 
 import Link from "next/link";
 import { BackIcon } from "@/components/icons";
+import { buttonVariants } from "@/components/shadcn/button";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { cn } from "@/lib/cn";
 
 /** Back to a page: a word and a chevron, or in Liquid Glass a round button with the chevron alone. */
 export function BackLink({ href, label, className }: { href: string; label: string; className?: string }) {
-  if (useGlass()) {
+  const glass = useGlass();
+  if (useShadcn()) {
+    return (
+      <Link href={href} className={cn(buttonVariants({ variant: "ghost" }), "-ml-2.5 self-start")}>
+        <BackIcon data-icon="inline-start" />
+        {label}
+      </Link>
+    );
+  }
+  if (glass) {
     return (
       <GlassButton asChild className={cn("w-10 !px-0", className)}>
         <Link href={href} aria-label={label} title={label}>
@@ -18,7 +28,7 @@ export function BackLink({ href, label, className }: { href: string; label: stri
     );
   }
   return (
-    <Link href={href} className={cn("flex items-center gap-0.5 text-accent hover:underline", className)}>
+    <Link href={href} className={cn("flex items-center gap-0.5 text-link hover:underline", className)}>
       <BackIcon strokeWidth={2.25} className="size-3.5" />
       {label}
     </Link>

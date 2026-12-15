@@ -2,9 +2,10 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { ReactNode } from "react";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { GlassSheet } from "@/components/ui/glass";
+import { ShadcnDialog } from "@/components/ui/shadcn";
 
 /** A centered panel for a short task that sits on top of the page. */
 export function Sheet({
@@ -18,7 +19,15 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
-  if (useGlass()) {
+  const glass = useGlass();
+  if (useShadcn()) {
+    return (
+      <ShadcnDialog done open={open} title={title} onClose={onClose}>
+        {children}
+      </ShadcnDialog>
+    );
+  }
+  if (glass) {
     return (
       <GlassSheet open={open} title={title} onClose={onClose}>
         {children}

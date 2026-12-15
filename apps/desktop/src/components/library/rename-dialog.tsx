@@ -5,9 +5,10 @@ import { useState, useTransition } from "react";
 import { moveAccount } from "@/app/library/actions";
 import type { LibraryMessage } from "@/components/library-table";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
-import { useGlass } from "@/components/look-provider";
+import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
 import { GlassPane } from "@/components/ui/glass";
+import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { moveAccountMessage } from "@/lib/update-messages";
 
@@ -95,8 +96,16 @@ export function RenameDialog({
   const [shown, setShown] = useState(folder);
   if (folder !== null && folder !== shown) setShown(folder);
   const glass = useGlass();
+  const shadcn = useShadcn();
   const form = shown !== null ? <RenameForm key={shown} folder={shown} onDone={onClose} onMessage={onMessage} /> : null;
 
+  if (shadcn) {
+    return (
+      <ShadcnDialog open={folder !== null} title={`Rename ${shown ?? ""}`} onClose={onClose}>
+        {form}
+      </ShadcnDialog>
+    );
+  }
   if (glass) {
     return (
       <GlassDialog

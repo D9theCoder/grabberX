@@ -204,7 +204,7 @@ export function DriveSettingsForm({
                   {auth?.signingIn ? (
                     <>
                       {auth.authUrl ? (
-                        <a href={auth.authUrl} target="_blank" rel="noopener noreferrer" className="text-small text-accent hover:underline">
+                        <a href={auth.authUrl} target="_blank" rel="noopener noreferrer" className="text-small text-link hover:underline">
                           Open sign-in page
                         </a>
                       ) : null}

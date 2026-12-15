@@ -257,7 +257,7 @@ export function RunView(props: RunViewProps) {
                 stickToBottom.current = true;
                 setLogChoice(!logOpen);
               }}
-              className="text-small text-accent hover:underline"
+              className="text-small text-link hover:underline"
             >
               {logOpen ? "Hide log" : "Show log"}
             </button>

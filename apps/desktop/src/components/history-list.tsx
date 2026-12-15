@@ -8,6 +8,9 @@ import type { LibraryRow } from "@/app/library/library-data";
 import { useLibraryAccounts } from "@/components/download/use-library-accounts";
 import type { LibraryAccount } from "@/components/download/use-library-accounts";
 import { CoverPicture } from "@/components/library-cover";
+import { InLook } from "@/components/look-provider";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/shadcn/empty";
+import { ClockIcon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -191,7 +194,20 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
 
       <div className="min-h-0 flex-1 px-2 pb-3 md:overflow-y-auto md:[scrollbar-gutter:stable]">
         {runs.length === 0 ? (
-          <p className="m-0 px-2 text-ink-2">No runs yet. Finished runs and their logs show up here.</p>
+          <InLook
+            classic={<p className="m-0 px-2 text-ink-2">No runs yet. Finished runs and their logs show up here.</p>}
+            shadcn={
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <ClockIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>No runs yet</EmptyTitle>
+                  <EmptyDescription>Finished runs and their logs show up here.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            }
+          />
         ) : visible.length === 0 ? (
           <p className="m-0 px-2 text-ink-2">No runs match these filters.</p>
         ) : (

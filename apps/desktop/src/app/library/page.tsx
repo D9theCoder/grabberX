@@ -100,7 +100,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
         <h1 className="m-0 text-display">Library</h1>
         <p className="m-0 text-body text-ink-2">
           No accounts yet. Your first download will show up here.{" "}
-          <Link href="/" className="text-accent hover:underline">
+          <Link href="/" className="text-link hover:underline">
             Start a download
           </Link>
         </p>

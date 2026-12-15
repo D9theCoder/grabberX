@@ -2,6 +2,7 @@
    first compile of the dev server take 30-40 s instead of about 7 s. */
 @import "tailwindcss" source("../");
 @import "./glass.css";
+@import "./shadcn.css";
 
 /* The app's theme is data-theme on <html> (a choice that may differ from Windows), and the Liquid Glass kit uses dark:. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
@@ -21,7 +22,7 @@
   --color-danger: #d70015;
   --color-warn: #9a5b00;
 
-  --color-accent: #0071e3;
+  --color-link: #0071e3;
   /* The one filled action of a view, and anything switched on. */
   --color-primary: #0071e3;
   --color-on-primary: #ffffff;
@@ -33,7 +34,7 @@
   --color-switch-off: rgb(118 118 128 / 0.24);
   --color-knob: #ffffff;
   --color-knob-on: #ffffff;
-  --color-focus: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  --color-focus: color-mix(in srgb, var(--color-link) 55%, transparent);
 
   /* Only behind the lightbox, with on-stage for its text and controls. Both stay dark-on-light in either theme. */
   --color-stage: #0e0e0e;
@@ -199,7 +200,7 @@
   --color-on-ink: #1c1c1e;
   --color-danger: #ff453a;
   --color-warn: #ff9f0a;
-  --color-accent: #0a84ff;
+  --color-link: #0a84ff;
   --color-primary: #0a84ff;
   --color-side: #242426;
   --color-fill: rgb(118 118 128 / 0.24);

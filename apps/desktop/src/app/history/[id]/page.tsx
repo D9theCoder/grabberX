@@ -8,7 +8,7 @@ export default async function HistoryDetailPage({ params }: PageProps<"/history/
   const { id } = await params;
   return (
     <>
-      <Link href="/history" className="flex items-center gap-0.5 px-5 pt-5 text-accent hover:underline md:hidden">
+      <Link href="/history" className="flex items-center gap-0.5 px-5 pt-5 text-link hover:underline md:hidden">
         <BackIcon strokeWidth={2.25} className="size-3.5" />
         History
       </Link>

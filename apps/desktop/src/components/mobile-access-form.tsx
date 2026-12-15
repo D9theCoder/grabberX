@@ -96,7 +96,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
   if (device) {
     return (
       <div key={device.id} className="motion-fade-in flex flex-col gap-4">
-        <button type="button" onClick={() => setOpenDevice(null)} className="flex items-center gap-0.5 self-start text-accent hover:underline">
+        <button type="button" onClick={() => setOpenDevice(null)} className="flex items-center gap-0.5 self-start text-link hover:underline">
           <BackIcon strokeWidth={2.25} className="size-3.5" />
           Phones
         </button>
@@ -216,7 +216,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           );
         })}
         {on && !noNetwork ? (
-          <button type="button" onClick={() => setPairing(true)} className="min-h-11.5 w-full px-3.5 text-left text-accent">
+          <button type="button" onClick={() => setPairing(true)} className="min-h-11.5 w-full px-3.5 text-left text-link">
             Pair a phone
           </button>
         ) : null}
@@ -290,7 +290,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           <div className="min-h-4 w-full">
             {offer ? (
               <details className="w-full text-left text-small text-ink-2">
-                <summary className="cursor-pointer text-center text-accent">Use a link instead</summary>
+                <summary className="cursor-pointer text-center text-link">Use a link instead</summary>
                 <p className="mt-2 mb-1">Paste it into the grabberX app. Anyone who has it before it expires can pair, so don&apos;t share it.</p>
                 <code data-testid="pairing-link" className="block rounded-md bg-sunken p-2 break-all text-ink">
                   {offer.url}

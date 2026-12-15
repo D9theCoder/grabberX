@@ -57,7 +57,7 @@ export default async function AccountGalleryPage({ params, searchParams }: PageP
             </div>
             <p className="px-5 text-body text-ink-2 sm:px-7">
               {problem}{" "}
-              <Link href="/library" className="text-accent hover:underline">
+              <Link href="/library" className="text-link hover:underline">
                 Back to the library
               </Link>
             </p>

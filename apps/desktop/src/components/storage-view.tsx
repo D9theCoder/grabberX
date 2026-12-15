@@ -61,7 +61,7 @@ export function StorageView({ overview }: { overview: StorageOverview }) {
         </Row>
         <Row label="Processed videos" hint="Smoothed videos kept to play at once.">
           <span className="text-ink-2 tabular-nums">{formatBytes(processedVideos)}</span>
-          <Link href="/settings/videos" className="text-small text-accent hover:underline">
+          <Link href="/settings/videos" className="text-small text-link hover:underline">
             Manage
           </Link>
         </Row>
@@ -88,7 +88,7 @@ export function StorageView({ overview }: { overview: StorageOverview }) {
                 hint={[kind(account.images, "photo", "photos"), kind(account.videos, "video", "videos"), account.remote ? `${formatCount(account.remote)} on Drive only` : null].filter(Boolean).join(" · ")}
               >
                 <span aria-hidden="true" className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-fill sm:block">
-                  <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(2, (bytes / largest) * 100)}%` }} />
+                  <span className="block h-full rounded-full bg-link" style={{ width: `${Math.max(2, (bytes / largest) * 100)}%` }} />
                 </span>
                 <span className="w-20 text-right tabular-nums">{formatBytes(bytes)}</span>
               </Row>

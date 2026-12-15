@@ -289,7 +289,7 @@ export function LibraryView({
       {prefs === null ? null : needle && shown.length === 0 ? (
         <p className="m-0 text-ink-2">
           No account has that name.{" "}
-          <Link href={`/library?view=search&q=${encodeURIComponent(query.trim())}`} className="text-accent hover:underline">
+          <Link href={`/library?view=search&q=${encodeURIComponent(query.trim())}`} className="text-link hover:underline">
             Look for it in posts
           </Link>
         </p>
