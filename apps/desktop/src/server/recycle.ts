@@ -141,11 +141,15 @@ async function binsFor(fullPath: string): Promise<string[]> {
   return users.filter((entry) => entry.isDirectory()).map((entry) => win32.join(top, entry.name));
 }
 
-async function itemsIn(bin: string): Promise<BinItem[]> {
+/**
+ * The bin's records for files with one of `extensions` (lower case, with the dot). A `$I` record keeps the deleted
+ * file's extension in its own name, so a bin of thousands of other files costs one directory listing, not a read each.
+ */
+async function itemsIn(bin: string, extensions: ReadonlySet<string>): Promise<BinItem[]> {
   const names = await readdir(bin).catch(() => [] as string[]);
   const items: BinItem[] = [];
   for (const name of names) {
-    if (!name.startsWith("$I")) continue;
+    if (!name.startsWith("$I") || !extensions.has(extname(name).toLowerCase())) continue;
     const entry = await readRecord(join(bin, name));
     if (entry) items.push({ ...entry, record: join(bin, name), content: join(bin, `$R${name.slice(2)}`) });
   }
@@ -163,13 +167,14 @@ const pathKey = (path: string) => path.replaceAll("/", "\\").toLowerCase();
 export async function restoreFromRecycleBin(fullPaths: readonly string[]): Promise<boolean[]> {
   if (fullPaths.length === 0) return [];
   const byBin = new Map<string, BinItem[]>();
+  const extensions = new Set(fullPaths.map((path) => extname(path).toLowerCase()));
   const results: boolean[] = [];
   for (const path of fullPaths) {
     const key = pathKey(path);
     let best: BinItem | null = null;
     for (const bin of await binsFor(path)) {
       let items = byBin.get(bin);
-      if (!items) byBin.set(bin, (items = await itemsIn(bin)));
+      if (!items) byBin.set(bin, (items = await itemsIn(bin, extensions)));
       for (const item of items) {
         if (pathKey(item.originalPath) === key && (!best || item.deletedAt > best.deletedAt)) best = item;
       }
@@ -196,5 +201,6 @@ async function putBack(item: BinItem, target: string): Promise<boolean> {
 
 /** For the tests: what a bin holds, by original path. */
 export async function listRecycleBin(bin: string): Promise<{ originalPath: string; content: string }[]> {
-  return (await itemsIn(bin)).map((item) => ({ originalPath: item.originalPath, content: basename(item.content) }));
+  const extensions = new Set((await readdir(bin).catch(() => [] as string[])).map((name) => extname(name).toLowerCase()));
+  return (await itemsIn(bin, extensions)).map((item) => ({ originalPath: item.originalPath, content: basename(item.content) }));
 }
