@@ -15,11 +15,33 @@ const fixture = fileURLToPath(new URL("../__fixtures__/fake-gallery-dl.mjs", imp
 
 // A test must never fill the real Recycle Bin: "recycling" here deletes the file and records the path.
 const recycled = vi.hoisted(() => [] as string[]);
+const binned = vi.hoisted(() => new Map<string, Buffer>());
 vi.mock("@/server/recycle", async () => {
-  const { unlink } = await import("node:fs/promises");
+  const { readFile, unlink, writeFile } = await import("node:fs/promises");
   return {
     sendToRecycleBin: async (paths: readonly string[]) =>
-      Promise.all(paths.map((path) => (recycled.push(path), unlink(path).then(() => true, () => false)))),
+      Promise.all(
+        paths.map(async (path) => {
+          recycled.push(path);
+          try {
+            binned.set(path, await readFile(path));
+            await unlink(path);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      ),
+    restoreFromRecycleBin: async (paths: readonly string[]) =>
+      Promise.all(
+        paths.map(async (path) => {
+          const data = binned.get(path);
+          if (!data) return false;
+          binned.delete(path);
+          await writeFile(path, data);
+          return true;
+        }),
+      ),
   };
 });
 
@@ -459,6 +481,28 @@ describe("phone actions on files, accounts and settings", () => {
     expect(await result.json()).toEqual({ ok: true, deleted, failed: [outside] });
     expect(await readdir(dir)).toEqual(["1800000002_1.png"]);
     expect(recycled).toHaveLength(1);
+
+    // Undo puts it back; a path outside the account or never deleted stays failed.
+    const restore = { action: "files.restore", account: "files_acct", paths: ["Image/1800000001_1.png", outside, "Image/nope.png"] };
+    const back = await act(cookie, restore);
+    expect([back.status, await back.json()]).toEqual([200, { ok: true, restored: ["Image/1800000001_1.png"], failed: [outside, "Image/nope.png"] }]);
+    expect((await readdir(dir)).sort()).toEqual(["1800000001_1.png", "1800000002_1.png"]);
+  });
+
+  it("serves a file's caption and post link from the metadata saved beside it", async () => {
+    const dir = join(box.media, "meta_acct", "Image");
+    await put(dir, "1800000003_1.jpg");
+    await put(dir, "1800000003_1.jpg.json", '{"category": "twitter", "tweet_id": 1800000000000000003, "author": {"name": "meta"}, "content": "A caption", "date": "2024-01-02 03:04:05"}');
+    await put(dir, "1800000004_1.jpg");
+    const cookie = await pairPhone();
+    const post = async (path: string) => (await getJson(`/m/api/post?account=meta_acct&path=${encodeURIComponent(path)}`, cookie)).post;
+    expect(await post("Image/1800000003_1.jpg")).toEqual({
+      caption: "A caption",
+      postedAt: Date.UTC(2024, 0, 2, 3, 4, 5),
+      url: "https://x.com/meta/status/1800000000000000003",
+    });
+    expect(await post("Image/1800000004_1.jpg")).toBeNull();
+    expect(await post("../meta_acct/Image/1800000003_1.jpg")).toBeNull();
   });
 
   it('renames a folder with "Can delete and rename" and saves only the settings a phone may change', async () => {

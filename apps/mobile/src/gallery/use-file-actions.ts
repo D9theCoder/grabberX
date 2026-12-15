@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { deleteFiles } from "../core/api";
+import { deleteFiles, restoreFiles } from "../core/api";
 import { counted } from "../core/look";
 import { saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
@@ -14,7 +14,7 @@ const count = (n: number) => counted(n, "file");
 
 /** Save, share, favorite and delete, for the grid's selection and the viewer, with one place that says how it went. */
 export function useFileActions() {
-  const { session, access, problem, setFavorite, removeFiles } = useLibrary();
+  const { session, access, problem, setFavorite, removeFiles, changed } = useLibrary();
   const [busy, setBusy] = useState(false);
   const { message, say, clear } = useMessage(busy);
 
@@ -74,6 +74,28 @@ export function useFileActions() {
     [setFavorite, say],
   );
 
+  /** Brings files that were just deleted back from the PC's Recycle Bin, and reads the list again to show them. */
+  const undo = useCallback(
+    async (account: string, paths: readonly string[]) => {
+      if (!session || paths.length === 0) return;
+      setBusy(true);
+      say("Bringing them back…");
+      const result = await restoreFiles(session, account, paths);
+      setBusy(false);
+      if (result.restored.length > 0) await changed().catch(() => {});
+      if (result.failed > 0) {
+        say(
+          result.error ??
+            `${count(result.failed)} couldn't be brought back. Restore ${result.failed === 1 ? "it" : "them"} from the Recycle Bin on the PC.`,
+          true,
+        );
+      } else {
+        say(`Brought back ${count(result.restored.length)}.`);
+      }
+    },
+    [session, say, changed],
+  );
+
   /** Asks first. `onDeleted` gets the ids of the files that went. */
   const remove = useCallback(
     (account: string, files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => {
@@ -92,7 +114,10 @@ export function useFileActions() {
         if (result.failed > 0) {
           say(result.error ?? `${count(result.failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
         } else {
-          say(`Moved ${count(gone.size)} to the Recycle Bin on the PC.`);
+          say(`Moved ${count(gone.size)} to the Recycle Bin on the PC.`, false, {
+            label: "Undo",
+            onPress: () => void undo(account, result.deleted),
+          });
         }
       };
       const one = files.length === 1;
@@ -105,7 +130,7 @@ export function useFileActions() {
         onConfirm: () => void run(),
       });
     },
-    [session, say, removeFiles],
+    [session, say, removeFiles, undo],
   );
 
   return { message, busy, say, blocked, save, share, favorite, remove };

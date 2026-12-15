@@ -23,7 +23,7 @@ import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-s
 import { parseXPostUrl } from "@/lib/x-url";
 import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
-import { recycleAccountFiles } from "@/server/file-commands";
+import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
 import { getRunLive, listRunsLive } from "@/server/history";
@@ -66,6 +66,7 @@ import { saveAndApplySettings, setAccountPaused } from "@/server/settings-comman
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
 import { cancelJob, enqueue, jobItem } from "@/server/smooth/jobs";
+import { postMetadataFor } from "@/server/post-metadata";
 import { openLiveSmooth } from "@/server/smooth/live";
 import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
 import { smoothLibrary } from "@/server/smooth/overview";
@@ -255,6 +256,10 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       const { deleted, failed } = await recycleAccountFiles(action.account, action.paths);
       return ok({ deleted, failed });
     }
+    case "files.restore": {
+      const { restored, failed } = await restoreAccountFiles(action.account, action.paths);
+      return ok({ restored, failed });
+    }
     case "settings.save":
       return displayable(async () => {
         await saveAndApplySettings(action.patch as Partial<Settings>);
@@ -429,6 +434,14 @@ const onAccount = read(async (url) => {
     throw error;
   }
   return ok({ account, paused: pausedAccounts.some((name) => name.toLowerCase() === account.toLowerCase()) });
+});
+
+/** A file's caption, date and post link from the metadata saved beside it; `post` is null when there is none. */
+const onPostInfo = read(async (url) => {
+  const account = url.searchParams.get("account");
+  const path = url.searchParams.get("path");
+  if (!isGalleryAccount(account) || !path) return refused(400, "That file isn't valid.");
+  return ok({ post: await postMetadataFor(account, path) });
 });
 
 /** The job a phone's download request asks for, or null for a link that isn't an X post. */
@@ -770,6 +783,7 @@ export function createMobileHooks(): GatewayHooks {
     onRun: guard("That run couldn't be read.", onRun),
     onSettings: guard("The PC's settings couldn't be read.", onSettings),
     onAccount: guard("That account couldn't be read.", onAccount),
+    onPostInfo: guard("That post couldn't be read.", onPostInfo),
     onAct: guard("That didn't work on the PC. Try again.", write(PHONE_ACT_BODY_BYTES, onAct)),
     onPair: guard("Pairing failed. Try again.", onPair),
     onLogout: guard("This phone couldn't be signed out.", onLogout),

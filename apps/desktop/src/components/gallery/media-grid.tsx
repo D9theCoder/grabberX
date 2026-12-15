@@ -25,6 +25,8 @@ import type { Row } from "@grabberx/shared/gallery/layout";
 import { Lightbox } from "@/components/gallery/lightbox";
 import type { LightboxHero } from "@/components/gallery/lightbox";
 import { MonthRail } from "@/components/gallery/month-rail";
+import { UndoBar, undoDeletion } from "@/components/gallery/undo-bar";
+import type { Deletion } from "@/components/gallery/undo-bar";
 import {
   baseName,
   fileIdOf,
@@ -179,6 +181,7 @@ export function MediaGrid({
   const inBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [deletion, setDeletion] = useState<Deletion | null>(null);
 
   const router = useRouter();
   const menu = useContextMenu();
@@ -698,10 +701,15 @@ export function MediaGrid({
     setBusy(true);
     try {
       const deleted: string[] = [];
+      const binned: Deletion["files"] = [];
       let problem: string | undefined;
       for (const [account, paths] of pathsByAccount(filesOf(confirm))) {
         const outcome = await deleteSelection(account, paths);
-        deleted.push(...outcome.deleted.map((path) => fileIdOf(account, path)));
+        for (const path of outcome.deleted) {
+          const id = fileIdOf(account, path);
+          deleted.push(id);
+          if (outcome.recycled) binned.push({ account, path, id });
+        }
         problem = outcome.error ?? problem;
       }
       if (deleted.length > 0) {
@@ -710,10 +718,10 @@ export function MediaGrid({
         setSelected((current) => new Set([...current].filter((id) => !gone.has(id))));
         router.refresh();
       }
-      setMessage(
-        problem ??
-          (deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`),
-      );
+      const done = deleted.length === 1 ? `Deleted ${baseName(deleted[0]!)}` : `Deleted ${formatCount(deleted.length)} files`;
+      // What went to the Recycle Bin gets an Undo; the status line keeps only a problem then, so it isn't said twice.
+      setDeletion(binned.length > 0 ? { text: done, files: binned } : null);
+      setMessage(problem ?? (binned.length > 0 ? "" : done));
     } catch (error) {
       console.error(error);
       setMessage("Deleting didn't work.");
@@ -812,8 +820,27 @@ export function MediaGrid({
     open(null);
   }
 
-  function onDeleted(id: string) {
+  async function undoDelete() {
+    const undoing = deletion;
+    if (!undoing) return;
+    setDeletion(null);
+    try {
+      const { restored, text } = await undoDeletion(undoing);
+      if (restored.size > 0) {
+        setRemoved((current) => new Set([...current].filter((id) => !restored.has(id))));
+        router.refresh();
+      }
+      setMessage(text);
+    } catch (error) {
+      console.error(error);
+      setMessage("The files couldn't be brought back. Restore them from the Recycle Bin.");
+    }
+  }
+
+  function onDeleted(id: string, recycled: boolean) {
     const position = files.findIndex((file) => file.id === id);
+    const file = files[position];
+    setDeletion(recycled && file ? { text: `Deleted ${baseName(file.item.path)}`, files: [{ account: file.account, path: file.item.path, id }] } : null);
     setRemoved((current) => new Set(current).add(id));
     const remaining = files.filter((file) => file.id !== id);
     open(remaining[Math.min(position, remaining.length - 1)]?.id ?? null);
@@ -949,6 +976,8 @@ export function MediaGrid({
         onCancel={() => setConfirm(null)}
         onConfirm={() => void confirmDelete()}
       />
+
+      <UndoBar deletion={deletion} onUndo={() => void undoDelete()} onDismiss={() => setDeletion(null)} />
 
       {viewing
         ? atTopOfPage(

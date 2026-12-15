@@ -92,6 +92,15 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
       .min(1, "Choose a file.")
       .max(PHONE_DELETE_BATCH, "That is too many files at once."),
   }),
+  // Undo after a delete: the same files, back from the PC's Recycle Bin.
+  z.strictObject({
+    action: z.literal("files.restore"),
+    account: folder,
+    paths: z
+      .array(z.string().min(1).max(1024))
+      .min(1, "Choose a file.")
+      .max(PHONE_DELETE_BATCH, "That is too many files at once."),
+  }),
   z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
   z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
   // Signing in and the OAuth client stay on the PC: Google sends the sign-in back to the PC itself.
@@ -120,6 +129,7 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "account.rename": "canManageFiles",
   "account.pause": "canChangeSettings",
   "files.delete": "canManageFiles",
+  "files.restore": "canManageFiles",
   "settings.save": "canChangeSettings",
   "offline.save": "canChangeSettings",
   "drive.save": "canChangeSettings",
@@ -144,6 +154,8 @@ export type PhoneActionResult =
       count?: number;
       /** `files.delete`: the paths that went to the Recycle Bin and the ones that did not. */
       deleted?: string[];
+      /** `files.restore`: the paths that came back from the Recycle Bin. */
+      restored?: string[];
       failed?: string[];
       /** `account.rename`: the folder's new name. */
       folder?: string;

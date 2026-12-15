@@ -248,7 +248,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   zip download (`POST /api/media/zip`, same-origin + session cookie, 1 MB cap), and run status (`GET /m/api/downloads`).
 - Favorites from a phone are opt-in per device (`canFavorite`, "Can change favorites"): `GET`/`POST
   /m/api/favorites` is the only way a phone changes favorites. Deleting files or renaming an account from a phone
-  (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state.
+  (`files.delete`, `account.rename` on `/m/api/act`) also updates gallery state. `files.restore` is Undo after a delete:
+  it renames the `$R` file back from the Recycle Bin (`restoreFromRecycleBin`) and puts back the favorite and resume
+  point the delete took. `GET /m/api/post?account=&path=` returns the post's caption, date and link from gallery-dl's
+  `<file>.json` (`packages/shared/src/lib/post-metadata.ts`).
 - History, one run, the settings and one account's pause state are read from `GET /m/api/history`,
   `/m/api/history/<id>`, `/m/api/settings` and `/m/api/account?account=` (session only, in `apps/desktop/src/server/mobile/hooks.ts`;
   without `account` it lists every account's state, for the phone's List view). The PC's processed videos come from
@@ -276,7 +279,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
   (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone
   deletes go to the Recycle Bin through `apps/desktop/src/server/recycle.ts`; set `GATHER_TEST_RECYCLE_DIR` when trying deletes so
-  they land in a temp folder instead of the real bin.
+  they land in a temp folder instead of the real bin. That folder mimics the real bin (`$R`/`$I` pairs), so Undo works there too.
 - Remote downloads are opt-in per device (`canDownload` in `.gather/devices.json`, off by default, toggled via
   "Can start downloads" in Settings → Phones). Only when enabled for that session cookie may a phone call
   `POST /m/api/downloads` (the desktop Download form's full `JobSpec` for any site, a site account, a link, or a single X

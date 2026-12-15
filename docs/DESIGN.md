@@ -408,7 +408,10 @@ No folder browsing.
   4 GB and 65,535 files). Two files with the same name keep their folders inside the zip.
 - **Delete** asks first: "It moves to the Recycle Bin. grabberX still remembers it in the archive, so a later
   update will not download it again." A selection names the count. From source, files are deleted for good and
-  the dialog says so. The archive is never touched.
+  the dialog says so. The archive is never touched. After a delete that went to the Recycle Bin, a bar at the
+  bottom of the window ("Deleted 3 files", **Undo**) stays 8 s, longer while the pointer is on it, and sits above the
+  viewer too. Undo puts each file back where it was, with its favorite and resume point; a file whose place is taken
+  again, or that is no longer in the bin, stays in the bin and is counted. From source there is no bar.
 - **Empty.** "No files here yet." with a link to the Library. A filter with no match: "Nothing matches this
   filter. Choose All to see every file." An unknown account: "That account doesn't exist."
 - **Thumbnails.** 480 px WebP from `/api/media?...&thumb=480&v=<version>`, built ahead by the warmer, cached by
@@ -460,7 +463,12 @@ points live in `gallery.json` in the state folder, never in media folders or the
   videos** opens the whole list on its own page (`/settings/videos`), whose back link returns to Motion.
 - **Resume.** The position is saved while playing and on leaving, and cleared in the first 5 s or the last 5
   percent. A resumed video says "Resumed where you left off" with **Start over**.
-- **Details:** posted, account, dimensions, size, file, path, link to the post.
+- **Details:** posted, caption, account, dimensions, size, file, path, link to the post. Caption, date and link come
+  from the post's own metadata when gallery-dl saved it (**Save metadata**, `<file>.json` beside the file); otherwise
+  the date and link come from the file name, and there is no caption. A link is kept only when it points at the post
+  on its own site.
+- **Slideshow:** 4 s a photo, a 500 ms dissolve, round to the first after the last. It waits while zoomed or a delete
+  is asked, and on a video until it has played to its end (unless Loop is on). Delete ends it.
 
 ### 6.5 Press and hold to select (desktop and phone)
 
@@ -648,11 +656,16 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
-  there."); files the PC could not move stay and are counted in a notice. Press and hold works as in §6.5.
+  there."); files the PC could not move stay and are counted in a notice. The notice after a delete has **Undo** for
+  8 s, which brings the files back from the PC's Recycle Bin (`files.restore`), in the viewer too. Press and hold works
+  as in §6.5.
 - **Viewer.** Swipe sideways for the previous or next file, up for details, down to close (with details open, down puts
   them away first). A tap hides the bars on a photo and plays or pauses a video. Pinch or double-tap zooms a photo;
-  double-tap on a video skips 5 s on the left or right third. The header has Close and, for a video, a **⋯** menu with
-  Loop and Autoplay. A filmstrip that can be swiped to scrub sits above the bar **Download**, **Favorite**,
+  double-tap on a video skips 5 s on the left or right third. The header has Close and a **⋯** menu with
+  Share, **Slideshow** (with more than one file) and, for a video, Loop and Autoplay. The slideshow runs as on the PC
+  (§6.4), dipping out and in over 500 ms; starting it hides the bars, a tap brings them back, and it waits while
+  details or the menu are open. Details shows the caption, date and link from the post's metadata as on the PC, read
+  from the PC (`GET /m/api/post`) when the sheet opens. A filmstrip that can be swiped to scrub sits above the bar **Download**, **Favorite**,
   **Details**, and **Delete** when the phone may delete. Full screen keeps the app's own player and turns the screen to
   landscape for a wide video.
 - **Favorites.** One section per account, the same list as on the PC. Empty: "No favorites yet. Press the star on a
