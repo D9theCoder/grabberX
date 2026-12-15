@@ -3,8 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
-import { GlassCard } from "@/components/liquid-glass/glass-card";
-import { SURFACE_CARD } from "@/components/liquid-glass/glass-popup";
 import { useGlass } from "@/components/look-provider";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
@@ -221,18 +219,11 @@ export function ContextMenuRoot({ children }: { children: ReactNode }) {
             visibility: shown.position ? "visible" : "hidden",
           }}
           className={cn(
-            "motion-menu-in fixed z-[60] origin-top-left",
-            !glass && "flex min-w-52 max-w-80 flex-col rounded-[10px] bg-surface p-1.25 text-ink shadow-float",
+            "motion-menu-in fixed z-[60] flex min-w-52 max-w-80 origin-top-left flex-col bg-surface text-ink shadow-float",
+            glass ? "rounded-[20px] p-1.5" : "rounded-[10px] p-1.25",
           )}
         >
-          {/* The same glass as the kit's menus, which only open from a button. */}
-          {glass ? (
-            <GlassCard {...SURFACE_CARD} className="flex min-w-52 max-w-80 flex-col rounded-[20px] p-1.5">
-              {items}
-            </GlassCard>
-          ) : (
-            items
-          )}
+          {items}
         </div>
       ) : null}
     </MenuContext.Provider>
