@@ -5,12 +5,15 @@ import type { GridSection } from "@grabberx/shared/gallery/sections";
 import {
   between,
   GAP,
+  gridOffsetOf,
   heldOffset,
   levelAt,
+  listOffsetOf,
   maxOffset,
   MONTH_HEIGHT,
   morphScene,
   pinnedOffset,
+  rowAt,
   rowsInSight,
   shapeOf,
   snapLevel,
@@ -178,5 +181,63 @@ describe("the pinch between column counts", () => {
     offsets[2] = pinnedOffset(huge[0]!, huge[2]!, offsets[0]!, { x: 200, y: 400 }, frame);
     expect(morphScene(huge, offsets, frame, [0, 1]).tiles.length).toBeLessThan(40);
     expect(morphScene(huge, offsets, frame, [0, 1, 2]).tiles.length).toBeLessThan(90);
+  });
+});
+
+/**
+ * A list made fresh partway down `shape`, at row `start`, as after a change of the column count. It has drawn nothing
+ * above that row, so it counts every month title up there at its guess of 200 rather than 44. Gives where the list puts
+ * each row's first edge, in its own scroll distance (the title above the grid included).
+ */
+function freshList(shape: GridShape, start: number): number[] {
+  const tops: number[] = [];
+  let top = frame.header;
+  shape.rows.forEach((row, at) => {
+    tops.push(top);
+    top += row.type === "month" ? (at < start ? 200 : MONTH_HEIGHT) : shape.size + GAP;
+  });
+  return tops;
+}
+
+describe("the grid and the list agree on where a tile is after a change of the column count", () => {
+  const shape = shapes[1]!;
+  // Well down, below several month titles, so the list's guesses for them add up.
+  const start = shape.rows.findIndex((row, at) => at > 40 && row.type === "tiles");
+  const listTops = freshList(shape, start);
+  const listOffset = listTops[start]! + 30;
+  const shown = (offset: number) => shape.rows.map((_, at) => at).filter((at) => listTops[at]! - offset < frame.height && listTops[at]! >= offset);
+
+  it("starts below month titles the list has only guessed at", () => {
+    expect(shape.rows.slice(0, start).filter((row) => row.type === "month").length).toBeGreaterThan(2);
+  });
+
+  it("puts every tile on screen where the list draws it, whichever row on screen it is measured from", () => {
+    const rows = shown(listOffset);
+    expect(rows.length).toBeGreaterThan(3);
+    for (const from of rows) {
+      const offset = gridOffsetOf(shape, frame.header, listOffset, { row: from, top: listTops[from]! });
+      for (const at of rows) expect(frame.header + shape.tops[at]! - offset).toBeCloseTo(listTops[at]! - listOffset);
+    }
+  });
+
+  it("was off by the list's guesses when its distance was taken as the grid's", () => {
+    const wrong = frame.header + shape.tops[start]! - listOffset;
+    expect(Math.abs(wrong - (listTops[start]! - listOffset))).toBeGreaterThan(300);
+  });
+
+  it("sends the list to the same rows the grid asks for", () => {
+    const listTopOf = (row: number) => listTops[row] ?? null;
+    for (const at of [start, start + 3, start + 20]) {
+      const wanted = frame.header + shape.tops[at]! + 17;
+      const sent = listOffsetOf(shape, frame.header, wanted, listTopOf);
+      expect(sent).toBeCloseTo(listTops[at]! + 17);
+      expect(gridOffsetOf(shape, frame.header, sent, { row: at, top: listTops[at]! })).toBeCloseTo(wanted);
+      expect(rowAt(shape, wanted - frame.header)).toBe(at);
+    }
+  });
+
+  it("leaves the distance as it is when the list can't say where its rows are", () => {
+    expect(gridOffsetOf(shape, frame.header, 1234, null)).toBe(1234);
+    expect(listOffsetOf(shape, frame.header, 1234, () => null)).toBe(1234);
   });
 });
