@@ -7,7 +7,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
 import { useLook } from "./look";
-import { ripple } from "./material";
+import { offButton, ripple } from "./material";
 import { menuFinger } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
@@ -154,12 +154,14 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   const real = useRealGlass();
   const { paper } = useColors();
   const { material } = useLook();
+  const m = useMaterial();
   const press = () => {
     rememberAnchor(button.current);
     onPress();
   };
   if (material) {
     // Material's filled, tonal and text buttons: 40 dp, fully round, label large, a ripple for the press.
+    const face = disabled ? { fill: fill === "transparent" ? fill : offButton(m).fill, ink: offButton(m).ink } : { fill, ink };
     return (
       <Pressable
         ref={button}
@@ -170,12 +172,12 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
         android_ripple={ripple(ink)}
         hitSlop={4}
         onPress={press}
-        style={[styles.materialButton, { backgroundColor: fill }, disabled && styles.materialOff, style]}
+        style={[styles.materialButton, { backgroundColor: face.fill }, style]}
       >
         {busy ? (
           <ActivityIndicator color={ink} />
         ) : (
-          <Text numberOfLines={1} style={[type.label, { color: ink }]}>
+          <Text numberOfLines={1} style={[type.label, { color: face.ink }]}>
             {label}
           </Text>
         )}
@@ -280,7 +282,6 @@ const styles = StyleSheet.create({
   glassPress: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   buttonLabel: { fontWeight: "600" },
   materialButton: { minHeight: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, overflow: "hidden" },
-  materialOff: { opacity: 0.38 },
   materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", gap: 8 },
   materialIcon: { width: 48, height: 48, borderRadius: 24 },
   notice: { flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6, minHeight: TOUCH + 8 },

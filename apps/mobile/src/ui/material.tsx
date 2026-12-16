@@ -10,6 +10,7 @@ import type { PressableAndroidRippleConfig, StyleProp, ViewStyle } from "react-n
 import Animated, { FadeIn, interpolate, interpolateColor, useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { withAlpha } from "../core/material-color";
+import type { MaterialScheme } from "../core/material-color";
 import { CheckIcon } from "./icons";
 import { useLook } from "./look";
 import { M3 } from "./motion";
@@ -22,6 +23,9 @@ export const PRESSED = 0.1;
 export function ripple(content: string, borderless = false, radius?: number): PressableAndroidRippleConfig {
   return { color: withAlpha(content, PRESSED), borderless, radius };
 }
+
+/** A filled button that is off: its container is the text color at 12 % and its label at 38 %, whatever it was filled with. */
+export const offButton = (scheme: MaterialScheme) => ({ fill: withAlpha(scheme.onSurface, 0.12), ink: withAlpha(scheme.onSurface, 0.38) });
 
 /** Timing for a control's own change of state; nothing moves with the phone's animations off. */
 function useTiming() {
