@@ -1,0 +1,21 @@
+▲ Next.js 16.5.1 (Turbopack)
+- Local:         http://127.0.0.1:44647
+- Network:       http://127.0.0.1:44647
+✓ Ready in 728ms
+✓ Running next.config.ts took 146ms
+- Experiments (use with caution):
+  ⨯ preloadEntriesOnStart
+  ⨯ turbopackFileSystemCacheForDev
+
+(node:4938) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+○ Compiling /settings ...
+ GET /settings 200 in 16.3s (next.js: 14.9s, proxy.ts: 90ms, application-code: 1323ms)
+ GET /settings?tab=phones 200 in 522ms (next.js: 13ms, proxy.ts: 28ms, application-code: 481ms)
+ POST /settings?tab=phones 200 in 180ms (next.js: 27ms, proxy.ts: 12ms, application-code: 140ms)
+  └─ ƒ createPairingOfferAction("10.1.0.136") in 33ms src/app/settings/mobile-actions.ts
+ GET /settings?tab=phones 200 in 410ms (next.js: 34ms, proxy.ts: 9ms, application-code: 366ms)
+ GET /api/runs 200 in 484ms (next.js: 389ms, proxy.ts: 8ms, application-code: 87ms)
+ GET /api/runs 200 in 21ms (next.js: 6ms, proxy.ts: 3ms, application-code: 11ms)
+ POST /settings?tab=phones 200 in 183ms (next.js: 20ms, proxy.ts: 8ms, application-code: 155ms)
+  └─ ƒ setDevicePermissionAction("2f363c91-1694-47f9-8e88-5fe1f90dcfe3", "canDownload", true) in 14ms src/app/settings/mobile-actions.ts
