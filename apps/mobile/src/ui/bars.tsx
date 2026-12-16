@@ -65,7 +65,7 @@ export function ActionBar({ actions, onBlocked, onStage }: { actions: Action[]; 
         <View accessibilityRole="toolbar" style={actionBarStyles.groups} pointerEvents="box-none">
           {[together, apart].map((group, index) =>
             group.length > 0 ? (
-              <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, index === 1 && actionBarStyles.end]}>
+              <Glass key={index} control radius={GLASS_SIZE / 2} clear={onStage} style={[actionBarStyles.capsule, group.length > 1 && actionBarStyles.joined, index === 1 && actionBarStyles.end]}>
                 {group.map((action) => (
                   <ActionButton key={action.label} action={action} onBlocked={onBlocked} onStage={onStage} iconOnly />
                 ))}
@@ -137,7 +137,9 @@ const actionBarStyles = StyleSheet.create({
   button: { flex: 1, minHeight: TOUCH + 8, alignItems: "center", justifyContent: "center", gap: 2 },
   label: { fontSize: 11, fontWeight: "500" },
   groups: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.tight },
-  capsule: { flexDirection: "row", paddingHorizontal: space.tight },
+  capsule: { flexDirection: "row" },
+  // Not round a single icon, which must stay a circle.
+  joined: { paddingHorizontal: space.tight },
   end: { marginLeft: "auto" },
   round: { width: GLASS_SIZE, height: GLASS_SIZE, alignItems: "center", justifyContent: "center" },
 });

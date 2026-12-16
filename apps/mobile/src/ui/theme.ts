@@ -21,6 +21,10 @@ const light = {
   /** The chosen part of a segmented control. */
   segment: "#ffffff",
   fill: "rgba(118,118,128,0.1)",
+  /** The track of a switch that is off. */
+  switchOff: "rgba(118,118,128,0.24)",
+  /** A quiet button on a page in Liquid Glass (SOFT in the PC's ui/glass.tsx). */
+  soft: "#ffffff",
 };
 
 export type Colors = typeof light;
@@ -39,6 +43,8 @@ const dark: Colors = {
   warn: "#ff9f0a",
   segment: "#636366",
   fill: "rgba(118,118,128,0.24)",
+  switchOff: "rgba(118,118,128,0.36)",
+  soft: "#48484c",
 };
 
 /** Behind the viewer in either theme. */
@@ -65,6 +71,8 @@ function materialColors(scheme: MaterialScheme, darkTheme: boolean): Colors {
     warn: darkTheme ? dark.warn : light.warn,
     segment: scheme.secondaryContainer,
     fill: scheme.surfaceContainerHighest,
+    switchOff: scheme.surfaceContainerHighest,
+    soft: scheme.secondaryContainer,
   };
 }
 

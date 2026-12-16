@@ -17,8 +17,6 @@ export type GlassSurfaceProps = ViewProps & {
   dark: boolean;
   /** From `processColor`. Replaces the glass colour by `tintStrength` (0 to 1). */
   tintColor?: number | null;
-  /** The colour at the rim, where it differs from `tintColor` in the middle. */
-  tintEdge?: number | null;
   tintStrength?: number;
   /** What shows where nothing is drawn behind the glass: the colour the control sits on. */
   ground?: number | null;

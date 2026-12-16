@@ -3,14 +3,16 @@
  * buttons, the checkbox, the navigation bar, icon buttons and text buttons. Presses show Android's ripple in the content's color at
  * Material's pressed state layer (10 %).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { PressableAndroidRippleConfig, StyleProp, ViewStyle } from "react-native";
+import type { PressableAndroidRippleConfig, StyleProp, ViewInstance, ViewStyle } from "react-native";
 import Animated, { FadeIn, interpolate, interpolateColor, useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { withAlpha } from "../core/material-color";
-import { CheckIcon } from "./icons";
+import type { MaterialScheme } from "../core/material-color";
+import { rememberAnchor } from "./anchor";
+import { CheckIcon, DropDownIcon } from "./icons";
 import { useLook } from "./look";
 import { M3 } from "./motion";
 import { Text } from "./text";
@@ -22,6 +24,9 @@ export const PRESSED = 0.1;
 export function ripple(content: string, borderless = false, radius?: number): PressableAndroidRippleConfig {
   return { color: withAlpha(content, PRESSED), borderless, radius };
 }
+
+/** A filled button that is off: its container is the text color at 12 % and its label at 38 %, whatever it was filled with. */
+export const offButton = (scheme: MaterialScheme) => ({ fill: withAlpha(scheme.onSurface, 0.12), ink: withAlpha(scheme.onSurface, 0.38) });
 
 /** Timing for a control's own change of state; nothing moves with the phone's animations off. */
 function useTiming() {
@@ -182,6 +187,50 @@ export function MaterialCheckboxMark({ checked, pressed, disabled }: { checked: 
   );
 }
 
+/**
+ * A filter chip that opens a menu: 32 dp, outlined while it filters nothing, filled with the secondary container and
+ * naming its value once it does.
+ */
+export function FilterChip({
+  label,
+  accessibilityLabel,
+  on,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  on?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const m = useMaterial();
+  const chip = useRef<ViewInstance>(null);
+  const ink = disabled ? withAlpha(m.onSurface, 0.38) : on ? m.onSecondaryContainer : m.onSurfaceVariant;
+  const edge = on ? m.secondaryContainer : disabled ? withAlpha(m.onSurface, 0.12) : m.outlineVariant;
+  return (
+    <Pressable
+      ref={chip}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      android_ripple={ripple(ink)}
+      hitSlop={{ top: 8, bottom: 8 }}
+      onPress={() => {
+        rememberAnchor(chip.current);
+        onPress();
+      }}
+      style={[styles.chip, { borderColor: edge }, on && { backgroundColor: m.secondaryContainer }]}
+    >
+      <Text numberOfLines={1} style={[styles.textLabel, { color: ink }]}>
+        {label}
+      </Text>
+      <DropDownIcon filled color={ink} size={18} />
+    </Pressable>
+  );
+}
+
 /** A 48 dp round button holding one icon. */
 export function IconButton({
   label,
@@ -317,6 +366,7 @@ const styles = StyleSheet.create({
   segmentLabel: { fontSize: 14, fontWeight: "500" },
   checkArea: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   box: { width: 18, height: 18, borderRadius: 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  chip: { height: 32, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16, paddingRight: 8, borderRadius: 8, borderWidth: 1, overflow: "hidden" },
   iconButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   textButton: { height: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   textLabel: { fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0.1 },

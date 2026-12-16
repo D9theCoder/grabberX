@@ -1,5 +1,4 @@
 import { rubberBand } from "@grabberx/shared/lib/motion-core";
-import * as Haptics from "expo-haptics";
 import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
@@ -13,16 +12,17 @@ import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
 import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
-import { Glass, InGlass, MorphGlass } from "./glass";
+import { Glass, MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
-import { DRAG_SLOP, menuFinger } from "./menu-finger";
+import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
 import { useLook, useMaterialSchemes } from "./look";
 import { MaterialTextButton, ripple } from "./material";
 import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
-import { materialType, OnStage, radius, space, STAGE, type, useColors, useMaterial, useShape } from "./theme";
+import { materialType, OnStage, radius, space, STAGE, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import type { Colors } from "./theme";
 
 const DISMISS_DISTANCE = 90;
 const DISMISS_VELOCITY = 500;
@@ -161,7 +161,7 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
       ) : null}
       <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, sheetStyles.bottom]} pointerEvents="box-none">
         <Animated.View
-          style={[{ maxHeight: screen * 0.75 }, slide]}
+          style={[sheetStyles.width, { maxHeight: screen * 0.75 }, slide]}
           onLayout={(event) => {
             const height = event.nativeEvent.layout.height;
             size.value = height;
@@ -185,13 +185,13 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
           ) : glass && solid ? (
             // Nothing is clipped to the corners: Android clips without smoothing their edges.
             <View style={[sheetStyles.floating, sheetStyles.painted, { backgroundColor: colors.paper, marginBottom: FLOAT_GAP + insets.bottom }]}>
-              <InGlass value>{content}</InGlass>
+              {content}
             </View>
           ) : glass ? (
             <Glass panel radius={SHEET_RADIUS} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
               {/* Clips what scrolls, not the glass's shadow. */}
               <View style={sheetStyles.clipped}>
-                <InGlass value>{content}</InGlass>
+                {content}
               </View>
             </Glass>
           ) : (
@@ -293,6 +293,7 @@ export function SheetRow({
   const choose = use(ChoiceLight);
   const menu = use(InMenu);
   const color = disabled ? colors.ink3 : danger ? colors.danger : colors.ink;
+  const pressedFill = menu ? menuFill(colors) : colors.fill;
 
   const id = useId();
   const press = useRef(onPress);
@@ -339,18 +340,24 @@ export function SheetRow({
             }
           : undefined
       }
-      style={({ pressed }) => [sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: colors.fill }]}
+      style={({ pressed }) => [sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: pressedFill }]}
     >
       {glass && Icon ? (
         <View style={menu ? sheetStyles.menuIcon : sheetStyles.icon}>
-          <Icon color={color} size={menu ? 17 : 20} />
+          <Icon color={color} size={menu ? 16 : 20} />
         </View>
       ) : null}
       <View style={sheetStyles.fill}>
         <Text style={[menu ? sheetStyles.menuLabel : type.body, { color }]}>{label}</Text>
-        {hint ? <Text style={[menu ? sheetStyles.menuHint : type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
+        {hint ? <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
       </View>
-      {checked ? <CheckIcon color={colors.accent} size={menu ? 16 : 18} /> : null}
+      {!checked ? null : menu ? (
+        <View style={sheetStyles.menuCheck}>
+          <CheckIcon color={color} size={16} strokeWidth={2.4} />
+        </View>
+      ) : (
+        <CheckIcon color={colors.accent} size={18} />
+      )}
     </Pressable>
   );
 }
@@ -536,6 +543,8 @@ function Prompt({
 const sheetStyles = StyleSheet.create({
   fill: { flex: 1 },
   bottom: { justifyContent: "flex-end" },
+  // On its side a phone is too wide for a sheet, and the camera's cutout would lie on its rows.
+  width: { width: "100%", maxWidth: 640, alignSelf: "center" },
   dim: { backgroundColor: "rgba(14,14,14,0.4)" },
   panel: {
     flexShrink: 1,
@@ -559,13 +568,14 @@ const sheetStyles = StyleSheet.create({
   row: { minHeight: 46, flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: 14, paddingVertical: 8 },
   glassRow: { marginHorizontal: space.small, paddingHorizontal: space.medium },
   icon: { width: 24, alignItems: "center" },
-  // The PC's context menu, at a size a finger can hit.
-  menuHeading: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 2, fontSize: 12, lineHeight: 16, fontWeight: "600" },
-  menuRow: { minHeight: 38, gap: 10, marginHorizontal: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
-  menuIcon: { width: 18, alignItems: "center" },
-  menuLabel: { fontSize: 14, lineHeight: 19 },
-  menuHint: { fontSize: 12, lineHeight: 16 },
-  hover: { position: "absolute", left: 6, right: 6, borderRadius: 12 },
+  // GlassMenu's rows and words (glass-menu.tsx), 44 dp tall for a finger where the PC's are 40.
+  menuHeading: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4, fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  menuRow: { minHeight: TOUCH, gap: 10, marginHorizontal: 6, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16 },
+  menuIcon: { width: 16, alignItems: "center" },
+  menuLabel: { fontSize: 15, lineHeight: 20, fontWeight: "500" },
+  menuCheck: { marginLeft: 6 },
+  menuSeparator: { height: 1, marginHorizontal: 20, marginVertical: 4 },
+  hover: { position: "absolute", left: 6, right: 6, borderRadius: 16 },
   prompt: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   field: { gap: 6 },
   input: { minHeight: 48, paddingHorizontal: 14 },
@@ -585,8 +595,9 @@ const sheetStyles = StyleSheet.create({
   support: { paddingHorizontal: 16 },
 });
 
-const WIDTH = 236;
-const POPOVER_RADIUS = 20;
+// Holds the longest label there is ("Resume automatic updates") on one line, beside its icon.
+const WIDTH = 268;
+const POPOVER_RADIUS = 24;
 
 interface PopoverProps {
   open: boolean;
@@ -723,11 +734,12 @@ const PULL_WOBBLE = menuSpring(0.5, 0.42);
 // The glass under a closing menu lights for no choice of its own.
 const NO_CHOICE = { count: 0, x: 0, y: 0 };
 
-const tick = () => void Haptics.selectionAsync().catch(() => {});
+/** The row under the finger in a glass menu: `bg-current/10` on the PC. */
+const menuFill = (colors: Colors) => withAlpha(colors.ink, 0.1);
 
 function Hover({ style }: { style: object }) {
   const colors = useColors();
-  return <Animated.View style={[sheetStyles.hover, { backgroundColor: colors.fill }, style]} pointerEvents="none" />;
+  return <Animated.View style={[sheetStyles.hover, { backgroundColor: menuFill(colors) }, style]} pointerEvents="none" />;
 }
 
 function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverProps & { onGone: () => void }) {
@@ -747,7 +759,9 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
   // Which way it is going, for the worklets: they must not see the new way before the springs have it.
   const closing = useSharedValue(false);
   const tall = useSharedValue(0);
-  const [measured, setMeasured] = useState(false);
+  // Its height as it opened, which decides the side it lies on: a list that changes later stays where it is.
+  const [height, setHeight] = useState<number>();
+  const measured = height !== undefined;
   const [choice, setChoice] = useState({ count: 0, x: 0, y: 0 });
   const choose = useCallback((x: number, y: number) => setChoice((last) => ({ count: last.count + 1, x, y })), []);
   useBackLayer(open, onClose);
@@ -816,7 +830,7 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
     },
   );
 
-  const { maxHeight, origin: _origin, ...position } = placeMenu(anchor, screen, insets, WIDTH);
+  const { maxHeight, origin: _origin, ...position } = placeMenu(anchor, screen, insets, WIDTH, height);
   const screenHeight = screen.height;
   // Worklets copy what they capture: numbers only, never the body, whose elements can't be copied.
   const from = home && { x: home.x, y: home.y, width: home.width, height: home.height };
@@ -859,8 +873,10 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
           held.value = withSpring(still ? 0 : 1, PULL_FOLLOW);
         }
         if (Math.abs(dx) > DRAG_SLOP || Math.abs(dy) > DRAG_SLOP) dragged.value = true;
-        const y = finger.y - shape.value.menuTop + scrolled.value;
-        const inside = finger.x >= position.left && finger.x <= position.left + WIDTH;
+        const top = shape.value.menuTop;
+        const y = finger.y - top + scrolled.value;
+        // Rows scrolled out of the menu still have a place, past its ends.
+        const inside = finger.x >= position.left && finger.x <= position.left + WIDTH && finger.y >= top && finger.y <= top + tall.value;
         const at = dragged.value && inside && poured.value > 0.5 ? spots.value.findIndex((row) => !row.off && y >= row.y && y < row.y + row.height) : -1;
         if (at !== hovered.value) {
           hovered.value = at;
@@ -978,30 +994,28 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
               style={[popoverStyles.content, { transformOrigin: position.top === undefined ? "bottom" : "top" }, content]}
               onLayout={(event) => {
                 tall.value = event.nativeEvent.layout.height;
-                if (!measured) setMeasured(true);
+                if (!measured) setHeight(event.nativeEvent.layout.height);
               }}
             >
-              <InGlass value>
-                <ChoiceLight value={choose}>
-                  <InMenu value={menuRows}>
-                    <ScrollView
-                      bounces={false}
-                      scrollEnabled={scrolls}
-                      onContentSizeChange={(_, height) => setScrolls(height > maxHeight + 1)}
-                      onScroll={(event) => {
-                        scrolled.value = event.nativeEvent.contentOffset.y;
-                      }}
-                      scrollEventThrottle={16}
-                      keyboardShouldPersistTaps="handled"
-                      style={{ maxHeight }}
-                      contentContainerStyle={popoverStyles.padding}
-                    >
-                      <Hover style={hover} />
-                      {children}
-                    </ScrollView>
-                  </InMenu>
-                </ChoiceLight>
-              </InGlass>
+              <ChoiceLight value={choose}>
+                <InMenu value={menuRows}>
+                  <ScrollView
+                    bounces={false}
+                    scrollEnabled={scrolls}
+                    onContentSizeChange={(_, height) => setScrolls(height > maxHeight + 1)}
+                    onScroll={(event) => {
+                      scrolled.value = event.nativeEvent.contentOffset.y;
+                    }}
+                    scrollEventThrottle={16}
+                    keyboardShouldPersistTaps="handled"
+                    style={{ maxHeight }}
+                    contentContainerStyle={popoverStyles.padding}
+                  >
+                    <Hover style={hover} />
+                    {children}
+                  </ScrollView>
+                </InMenu>
+              </ChoiceLight>
             </Animated.View>
           </Animated.View>
         </GestureDetector>
@@ -1096,9 +1110,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
         <Glass panel radius={SHEET_RADIUS}>
-          <InGlass value>
-            <View style={dialogStyles.inside}>{children}</View>
-          </InGlass>
+          <View style={dialogStyles.inside}>{children}</View>
         </Glass>
       </Animated.View>
     </View>
@@ -1109,7 +1121,8 @@ const dialogStyles = StyleSheet.create({
   middle: { alignItems: "center", justifyContent: "center" },
   dim: { backgroundColor: "rgba(0,0,0,0.3)" },
   pane: { width: DIALOG_WIDTH, maxWidth: "88%" },
-  inside: { padding: space.section, gap: space.screen },
+  // PANE_LAYOUT in glass-dialog.tsx: corners of 38 around 48 dp capsules 14 in from the edge share one middle.
+  inside: { paddingHorizontal: 14, paddingTop: 23, paddingBottom: 14, gap: space.screen },
   // Material's basic dialog: 28 dp corners, 24 dp inside, between 280 and 560 dp wide.
   material: { minWidth: 280, maxWidth: 560, width: "86%", borderRadius: 28, padding: 24, gap: 16 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8, marginRight: -12 },
@@ -1141,19 +1154,21 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
   const { still } = useLook();
   const m = useOverlayScheme(onStage);
   const [anchor] = useState(lastAnchor);
+  const [height, setHeight] = useState<number>();
+  const measured = height !== undefined;
   const shown = useSharedValue(0);
   useBackLayer(open, onClose);
   useEffect(() => {
     if (open) {
-      shown.value = still ? 1 : withTiming(1, M3.enter);
+      if (measured) shown.value = still ? 1 : withTiming(1, M3.enter);
       return;
     }
     shown.value = withTiming(0, still ? { duration: 0 } : M3.exit, (done) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
     });
-  }, [open]);
-  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH);
+  }, [open, measured]);
+  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH, height);
   const grow = useAnimatedStyle(() => ({ opacity: Math.min(1, shown.value * 1.5), transform: [{ scale: 0.8 + 0.2 * shown.value }] }));
   const groups = groupRows(children);
   return (
@@ -1162,6 +1177,9 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
       <Animated.View
         style={[materialMenuStyles.panel, position, { backgroundColor: m.surfaceContainer, transformOrigin: origin }, grow]}
         pointerEvents={open ? "auto" : "none"}
+        onLayout={(event) => {
+          if (!measured) setHeight(event.nativeEvent.layout.height);
+        }}
       >
         {/* Clips what scrolls, not the shadow. */}
         <View style={materialMenuStyles.clip}>
@@ -1189,6 +1207,18 @@ const materialMenuStyles = StyleSheet.create({
   divider: { height: 1, marginVertical: 8 },
 });
 
+/** A glass menu's groups, with a line between them. The rows stay side by side, for a dragged finger to find. */
+function MenuGroups({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  return groupRows(children).map((group, index) => (
+    <Fragment key={group.heading?.key ?? index}>
+      {index > 0 ? <View style={[sheetStyles.menuSeparator, { backgroundColor: withAlpha(colors.ink, 0.15) }]} /> : null}
+      {group.heading}
+      {group.rows}
+    </Fragment>
+  ));
+}
+
 /** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass and Material. */
 export function Menu({ open, onClose, onStage, children }: PopoverProps) {
   const { glass, material } = useLook();
@@ -1202,7 +1232,7 @@ export function Menu({ open, onClose, onStage, children }: PopoverProps) {
   if (glass) {
     return (
       <Popover open={open} onClose={onClose} onStage={onStage}>
-        {children}
+        <MenuGroups>{children}</MenuGroups>
       </Popover>
     );
   }
@@ -1251,15 +1281,20 @@ export function ConfirmHost() {
   };
   const content = (
     <>
-      <View style={confirmStyles.words}>
+      <View style={[confirmStyles.words, glass && confirmStyles.glassWords]}>
         <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
           {question?.title}
         </Text>
-        <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
+        <Text style={[glass ? confirmStyles.glassBody : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
       </View>
-      <View style={confirmStyles.buttons}>
+      <View style={[confirmStyles.buttons, glass && confirmStyles.glassButtons]}>
         <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
-        <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        {glass ? (
+          // The PC's alert: the answer that was asked for is the solid one, in red here, as each of these removes something.
+          <PrimaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        ) : (
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        )}
       </View>
     </>
   );
@@ -1298,4 +1333,7 @@ const confirmStyles = StyleSheet.create({
   words: { gap: space.tight },
   sheet: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   buttons: { flexDirection: "row", gap: space.small },
+  glassWords: { paddingHorizontal: 8, gap: 6 },
+  glassBody: { fontSize: 15, lineHeight: 20 },
+  glassButtons: { gap: 10, marginTop: 10 },
 });

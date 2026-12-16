@@ -12,7 +12,10 @@ import { counted } from "../../../core/look";
 import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
-import { updatedAllMessage } from "../../../core/runs";
+import { updatedAllMessage, updatedHereMessage } from "../../../core/runs";
+import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
+import { updateOnPhone } from "../../../state/phone";
+import type { UpdateAnswer } from "../../../state/phone";
 import { AccountList, COVER_RADIUS, rowCovers } from "../../../gallery/account-list";
 import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
 import { CardMorph } from "../../../gallery/card-morph";
@@ -33,7 +36,7 @@ import { GridIcon, ListIcon, MoreIcon, OfflineIcon, SettingsIcon } from "../../.
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
-import { space, type, useColors, useShape } from "../../../ui/theme";
+import { type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 const cardKey = (card: AlbumCard) => card.folder;
@@ -82,11 +85,13 @@ export default function LibraryScreen() {
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
   const openSettings = () => router.push("/settings");
   useDeletedFolderNotice(pc);
+  // Away from the PC the phone updates accounts itself.
+  const here = pc.away && phoneDownloadsAvailable;
   const updateAll = () =>
-    void pc.perform(
+    void pc.perform<UpdateAnswer>(
       "update",
-      (session) => act(session, { action: "accounts.update" }),
-      (done) => updatedAllMessage(done.started, done.skipped),
+      (session) => (here ? updateOnPhone() : act(session, { action: "accounts.update" })),
+      (done) => (here ? updatedHereMessage : updatedAllMessage)(done.started, done.skipped),
     );
 
   const grouped = prefs.groupPosts;
@@ -198,7 +203,7 @@ export default function LibraryScreen() {
 
   const titleOf = (measured: boolean) => (
     <View
-      style={[styles.titleBlock, list && styles.listTitle, { paddingTop: top }]}
+      style={[styles.titleBlock, { paddingTop: top }]}
       onLayout={measured ? (event) => (geometry.current.header = event.nativeEvent.layout.height) : undefined}
     >
       <LargeTitle title="Library" subtitle={summary} inset={false} />
@@ -230,7 +235,8 @@ export default function LibraryScreen() {
         {list ? (
           <AccountList
             cards={ranked}
-            title={title}
+            summary={summary}
+            top={top}
             empty={nothing}
             pc={pc}
             onOpen={fly}
@@ -280,7 +286,6 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
-  listTitle: { paddingHorizontal: space.small },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
 });

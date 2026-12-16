@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { thumbSources } from "../core/api";
+import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";
 import { useMedia } from "../state/library-context";
@@ -46,6 +47,13 @@ export function whenDrawn(ids: Iterable<string>, patience: number, done: () => v
   const timer = setTimeout(finish, patience);
   drawn = seen;
   return stop;
+}
+
+/** The copy to show of a file besides its original: none for a photo this phone downloaded itself, whose original is here. */
+export function copyFor(sync: SyncEngine | null, file: OfflineIndexFile): string | null {
+  const own = phoneCopyOf(file.id);
+  if (own) return file.kind === "video" ? own.uri : null;
+  return sync?.copyUri(file) ?? null;
 }
 
 /** The thumbnail a tile of this file is showing. */

@@ -5,11 +5,13 @@
  */
 import { Image } from "expo-image";
 import type { ImageLoadEventData, ImageSource } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
 import { setStatusBarStyle } from "expo-status-bar";
 import type { VideoPlayer } from "expo-video";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +23,7 @@ import type { Rect } from "@grabberx/shared/lib/motion-core";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
+import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
@@ -31,30 +34,33 @@ import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
-import { GlassItem, HoldMenu } from "../ui/controls";
+import { HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
-import { BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { AutoplayIcon, HaltIcon, LoopIcon, ResumeIcon, SendIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
-import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
+import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
-import { shapeOf, thumbOf } from "./thumb";
+import { STAGE_TOUCH, StageButton } from "./stage-button";
+import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { useFullscreen } from "./use-fullscreen";
 import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
 import type { ViewerMotion } from "./use-viewer-gestures";
-import { SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
+import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "./video";
 import { viewerTitle, ViewerDetails } from "./viewer-info";
 
 /** The black between two pages while swiping. */
 const LSFG_LABEL = "Lossless Scaling";
 const PAGE_GAP = 16;
+/** Behind the controls of a full screen video, whose picture can be any color. */
+const OVER_VIDEO = "rgba(0,0,0,0.6)";
 const BARS = { duration: 200, easing: EASE_OUT };
 /** Zoomed past this, the screen-sized picture starts to look soft. */
 const SHARP_AT = 1.8;
@@ -108,7 +114,8 @@ export function Viewer({
   const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs } = useLibrary();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { glass, solid } = useLook();
+  const { glass, material, solid } = useLook();
+  const { field: messageRadius } = useShape();
   const [size, setSize] = useState({ width: window.width, height: window.height });
   const [index, setIndex] = useState(startIndex);
   const [bars, setBars] = useState(true);
@@ -158,6 +165,7 @@ export function Viewer({
   const file = view.files[index]!;
   const data = view.source.get(file.id)!;
   const isVideo = data.kind === "video";
+  const mixed = useMemo(() => view.files.some((entry) => entry.account !== view.files[0]!.account), [view]);
   // The PC lists no size for most videos; their thumbnail has the right shape.
   const known = data.width && data.height ? data.width / data.height : (measured[file.id] ?? (isVideo ? shapeOf(data.id) : undefined));
   const fullOn = full && isVideo;
@@ -227,7 +235,7 @@ export function Viewer({
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
   const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const resume = useRef<Resume | null>(null);
-  const copy = sync?.copyUri(data) ?? null;
+  const copy = copyFor(sync, data);
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
   const videoCopy = copy === badCopy ? null : copy;
@@ -280,7 +288,7 @@ export function Viewer({
       const entry = view.files[index + step];
       const next = entry && view.source.get(entry.id);
       if (!next || (next.kind === "video" && Math.abs(step) > 1)) continue;
-      prepare(session, next, sync?.copyUri(next) ?? null, away);
+      prepare(session, next, copyFor(sync, next), away);
     }
   }, [index, scrubbing, opening, away, session]);
   // So a photo the strip stopped on is there already when the finger lifts.
@@ -299,7 +307,8 @@ export function Viewer({
     if (full && !isVideo) leaveFull();
   }, [full, isVideo]);
   useEffect(() => {
-    if (!fullOn || !bars) return;
+    // With the menu open the bar it came out of stays.
+    if (!fullOn || !bars || menu) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
@@ -314,7 +323,7 @@ export function Viewer({
       clearTimeout(timer);
       started?.remove();
     };
-  }, [fullOn, bars, touched, player]);
+  }, [fullOn, bars, menu, touched, player]);
 
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
@@ -340,8 +349,10 @@ export function Viewer({
     [],
   );
 
-  function openMenu() {
-    rememberAnchor(null, more);
+  /** The one menu, from the header's button or, in full screen, the bar's. */
+  function openMenu(button?: ViewInstance | null) {
+    if (button) rememberAnchor(button);
+    else rememberAnchor(null, more);
     setMenuView("main");
     setMenu(true);
   }
@@ -583,30 +594,33 @@ export function Viewer({
 
   if (!session) return null;
   const title = viewerTitle(file);
+  // In Favorites the date alone doesn't say whose it is.
+  const subtitle = mixed ? `${file.account}, ${title.sub}` : title.sub;
   // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
   const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
-  if (away) {
+  if (away && !phoneCopyOf(file.id)) {
     if (copy) note = "Can't reach your PC. Showing the saved offline copy.";
     else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
     else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
+  const blocked = actions.blockedFor([data]);
   const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
   const undo = actions.message?.action ?? null;
 
   const download = {
     label: "Download",
     off: actions.busy,
-    blocked: actions.blocked.transfer,
+    blocked: blocked.transfer,
     icon: <SaveIcon color={ON_STAGE} />,
     onPress: () => void actions.save([data]),
   };
   const star = {
     label: "Favorite",
     pressed: favorite,
-    blocked: actions.blocked.favorite,
+    blocked: blocked.favorite,
     icon: (
       <Pop on={favorite}>
         <StarIcon color={ON_STAGE} filled={favorite} />
@@ -624,7 +638,7 @@ export function Viewer({
     ? {
         label: "Delete",
         off: actions.busy,
-        blocked: actions.blocked.remove,
+        blocked: blocked.remove,
         icon: <TrashIcon color={ON_STAGE} />,
         onPress: () => {
           // As on the PC, a delete ends the slideshow, so the next slide can't take its place under the question.
@@ -672,14 +686,14 @@ export function Viewer({
         {/* Full screen keeps the header's place in the tree, so the stage under it is not mounted again. */}
         <Animated.View style={[styles.header, { paddingTop: insets.top }, fullOn && styles.gone, fromTop]} pointerEvents={bars ? "auto" : "none"}>
           <Round label="Close" onPress={() => void close()}>
-            <BackIcon color={ON_STAGE} />
+            {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
           </Round>
-          <View style={styles.titles} accessibilityLiveRegion="polite">
+          <View style={[styles.titles, material && styles.titlesAtStart]} accessibilityLiveRegion="polite">
             <Text numberOfLines={1} style={[type.body, styles.day]}>
               {title.day}
             </Text>
             <Text numberOfLines={1} style={[type.small, styles.sub]}>
-              {title.sub}
+              {subtitle}
             </Text>
           </View>
           <MenuAnchor
@@ -690,8 +704,8 @@ export function Viewer({
               </View>
             }
           >
-            <HoldMenu onOpen={openMenu}>
-              <Round label="More options" onPress={openMenu}>
+            <HoldMenu onOpen={() => openMenu()}>
+              <Round label="More options" onPress={() => openMenu()}>
                 <MoreIcon color={ON_STAGE} strokeWidth={3} />
               </Round>
             </HoldMenu>
@@ -727,7 +741,7 @@ export function Viewer({
                         thumb={thumbOf(source, session, sync, away)}
                         connection={connection}
                         away={away}
-                        copy={sync?.copyUri(source) ?? null}
+                        copy={copyFor(sync, source)}
                         preview={scrubbing}
                         sharp={sharp && page === index}
                         onLoaded={(aspect) => {
@@ -766,9 +780,14 @@ export function Viewer({
               </View>
             </Animated.View>
           </GestureDetector>
+          {player ? <Buffering key={`${data.id} ${smoothKey}`} player={player} seeking={pc?.timeline?.seeking != null} /> : null}
           <SkipFlash flash={flash} />
           {message ? (
-            <View style={[styles.message, undo && styles.messageWithAction]} pointerEvents={undo ? "box-none" : "none"}>
+            <View
+              // In full screen the bar lies over the picture, and the message keeps clear of it.
+              style={[styles.message, { borderRadius: messageRadius }, fullOn && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 }, undo && styles.messageWithAction]}
+              pointerEvents={undo ? "box-none" : "none"}
+            >
               <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, undo && styles.messageTextWithAction]}>
                 {message}
               </Text>
@@ -783,10 +802,15 @@ export function Viewer({
 
         {(videoSource || pc) && !details ? (
           <Animated.View
-            style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
+            style={[styles.videoControls, fromBottom, fullOn && [styles.overVideo, glass && styles.overVideoClear, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]]}
             pointerEvents={bars ? "auto" : "none"}
             onTouchStart={fullOn ? () => setTouched((count) => count + 1) : undefined}
           >
+            {fullOn && !glass ? (
+              <View style={styles.fade} pointerEvents="none">
+                <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.fill} />
+              </View>
+            ) : null}
             {player ? (
               <VideoControls
                 key={data.id}
@@ -795,10 +819,13 @@ export function Viewer({
                 timeline={pc?.timeline ?? null}
                 muted={prefs.videoMuted}
                 speed={speed}
+                smooth={canSmooth ? smooth.on : null}
+                onSmooth={() => changeSmooth({ on: !smooth.on })}
                 onMuted={(videoMuted) => setVideoPrefs({ videoMuted })}
                 onSpeed={setSpeed}
                 onSkip={skip}
                 full={fullOn}
+                onMore={openMenu}
                 onFullscreen={() => {
                   if (fullOn) return leaveFull();
                   setDetails(false);
@@ -854,8 +881,8 @@ export function Viewer({
               <SheetRow
                 label="Share"
                 icon={SendIcon}
-                disabled={actions.busy || Boolean(actions.blocked.transfer)}
-                hint={actions.blocked.transfer}
+                disabled={actions.busy || Boolean(blocked.transfer)}
+                hint={blocked.transfer}
                 onPress={choose(() => void actions.share(data))}
               />
               {view.files.length > 1 ? (
@@ -1000,12 +1027,12 @@ function ViewerVideo({
 function Round({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
   const { glass } = useLook();
   const button = (
-    <GlassItem accessibilityRole="button" accessibilityLabel={label} to={0.9} dim={0.6} onPress={onPress} style={styles.tool}>
+    <StageButton accessibilityLabel={label} onPress={onPress}>
       {children}
-    </GlassItem>
+    </StageButton>
   );
   return glass ? (
-    <Glass clear control radius={TOUCH / 2}>
+    <Glass clear control radius={STAGE_TOUCH / 2}>
       {button}
     </Glass>
   ) : (
@@ -1019,7 +1046,7 @@ function Group({ children }: { children: ReactNode[] }) {
   if (!glass) return <>{children}</>;
   if (children.length === 0) return <View style={styles.tool} />;
   return (
-    <Glass clear control radius={TOUCH / 2 + 4} style={styles.capsule}>
+    <Glass clear control radius={STAGE_TOUCH / 2 + 4} style={styles.capsule}>
       {children}
     </Glass>
   );
@@ -1044,17 +1071,14 @@ function Tool({
   onBlocked: (why: string) => void;
 }) {
   return (
-    <GlassItem
-      accessibilityRole="button"
+    <StageButton
       accessibilityLabel={label}
       accessibilityState={{ disabled: off || Boolean(blocked), selected: pressed }}
       disabled={off}
-      to={0.9}
       onPress={() => (blocked ? onBlocked(blocked) : onPress())}
-      style={styles.tool}
     >
       <View style={(off || blocked) && styles.off}>{icon}</View>
-    </GlassItem>
+    </StageButton>
   );
 }
 
@@ -1175,13 +1199,14 @@ const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4, minHeight: 56 },
   titles: { flex: 1, alignItems: "center" },
+  titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
   day: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
   sub: { color: ON_STAGE, opacity: 0.7, fontVariant: ["tabular-nums"] },
   toolbar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 4 },
   capsule: { flexDirection: "row", gap: 8, padding: 4 },
-  tool: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
+  tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
   off: { opacity: 0.35 },
-  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.75)", borderRadius: 10, padding: 8 },
+  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },
   messageText: { color: ON_STAGE, textAlign: "center" },
   messageWithAction: { flexDirection: "row", alignItems: "center", paddingVertical: 0, paddingRight: 0 },
   messageTextWithAction: { flex: 1, textAlign: "left", paddingVertical: 8 },
@@ -1190,7 +1215,11 @@ const styles = StyleSheet.create({
   details: { position: "absolute", left: 0, right: 0 },
   // Both keep their height before what goes in them is mounted, so the stage never resizes under the picture.
   videoControls: { minHeight: VIDEO_CONTROLS_HEIGHT },
-  overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+  overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },
+  // Liquid Glass's capsules each have a ground of their own. A trace of color is left, as a bar with none would let
+  // touches between its buttons through to the video's gestures.
+  overVideoClear: { backgroundColor: "rgba(0,0,0,0.01)" },
+  fade: { position: "absolute", left: 0, right: 0, bottom: "100%", height: 64 },
   gone: { display: "none" },
   // Out of sight at its own size, so the filmstrip keeps its place.
   aside: { position: "absolute", left: 0, right: 0, bottom: -1000 },

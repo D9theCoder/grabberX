@@ -40,7 +40,6 @@ internal object DesktopGlassShader {
       setFloatUniform("uCssPx", lens.cssPx)
       setFloatUniform("uSaturation", lens.saturation)
       setRgb("uColor", lens.color)
-      setRgb("uColorEdge", lens.colorEdge)
       setFloatUniform("uFrost", lens.cover)
       setFloatUniform("uTopRefl", lens.topReflection)
       setFloatUniform("uTopBase", lens.topBase)
@@ -99,7 +98,6 @@ uniform float2 uRadial;
 uniform float uCssPx;
 uniform float uSaturation;
 uniform float3 uColor;
-uniform float3 uColorEdge;
 uniform float uFrost;
 uniform float uTopRefl;
 uniform float uTopBase;
@@ -314,7 +312,7 @@ half4 main(float2 fragCoord) {
   glass *= dim3(1.0 - float3(1.0, 1.0, 0.72) * top);
 
   // The tint cover.
-  glass = mix(glass, mix(uColor, uColorEdge, edge), uFrost);
+  glass = mix(glass, uColor, uFrost);
 
   // Inner shading: just inside the rim, a wide band on the left, a deep ring.
   float up = clamp(-dir.y, 0.0, 1.0);

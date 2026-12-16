@@ -1,6 +1,7 @@
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNot } from "../core/runs";
+import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
 import {
   AllFilesIcon,
@@ -24,6 +25,7 @@ export function AccountMenu({
   away,
   busy,
   paused,
+  onlyHere,
   onPause,
   onRename,
   onDelete,
@@ -35,11 +37,14 @@ export function AccountMenu({
   busy: boolean;
   /** Null until the PC has said. */
   paused: boolean | null;
+  /** Only this phone has its files, so deleting them needs no PC. */
+  onlyHere: boolean;
   onPause: (paused: boolean) => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
   const choose = afterClosing(onClose);
+  const noDelete = onlyHere ? null : whyNot(away, access, "canManageFiles");
 
   return (
     <Menu open={open} onClose={onClose}>
@@ -61,8 +66,8 @@ export function AccountMenu({
         danger
         label="Delete folder"
         icon={BinIcon}
-        disabled={busy || away || !access.canManageFiles}
-        hint={whyNot(away, access, "canManageFiles")}
+        disabled={busy || noDelete !== null}
+        hint={noDelete}
         onPress={choose(onDelete)}
       />
     </Menu>
@@ -105,6 +110,8 @@ export function LibraryMenu({
   // Covers don't order by file count.
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
   const away = problem?.kind === "unreachable";
+  const here = away && phoneDownloadsAvailable;
+  const blocked = whyNot(away, access, "canDownload");
   const choose = afterClosing(onClose);
 
   return (
@@ -123,8 +130,8 @@ export function LibraryMenu({
       <SheetRow
         label="Update all"
         icon={ReloadIcon}
-        disabled={busy || away || !listing?.accounts.length || !access.canDownload}
-        hint={whyNot(away, access, "canDownload")}
+        disabled={busy || !listing?.accounts.length || (!here && blocked !== null)}
+        hint={here ? "On this phone, as your PC can't be reached." : blocked}
         onPress={choose(onUpdateAll)}
       />
       <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />

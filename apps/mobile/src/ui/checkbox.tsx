@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
+import { GLASS_BLUE } from "./glass";
 import { useLook } from "./look";
 import { MaterialCheckboxMark } from "./material";
 import { glassSpring, GLASS_SPRING } from "./motion";
@@ -23,7 +24,6 @@ const FILL = glassSpring(18, 1);
 // In hundredths of the box, around its middle.
 const CHECK = "M-27 2L-8 20L29-20";
 const STROKE = 13;
-const ACCENT = "#3291FF";
 // Where the stroke starts and ends across the cap, in points: the wipe that draws it in runs between them.
 const TICK_START = ((60 - 27 - STROKE / 2) / 120) * CAP_SIZE;
 const TICK_END = ((60 + 29 + STROKE / 2) / 120) * CAP_SIZE;
@@ -121,7 +121,7 @@ function CheckboxCap({
       <View style={[styles.mark, disabled && styles.off]} pointerEvents="none">
         <View style={[styles.cap, styles.glass, checked ? styles.checkedFill : dark ? styles.darkFill : styles.lightFill]}>
           <LinearGradient colors={dark ? DARK_SHEEN : LIGHT_SHEEN} locations={SHEEN_LOCATIONS} style={StyleSheet.absoluteFill} />
-          <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} />
+          {checked ? <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} /> : null}
           {checked ? TICK : null}
         </View>
       </View>
@@ -217,11 +217,12 @@ function AnimatedCheckboxCap({
     <View style={[styles.mark, disabled && styles.off]} pointerEvents="none">
       <Animated.View style={[styles.cap, swell]}>
         <View style={styles.glass}>
-          <View style={[StyleSheet.absoluteFill, dark ? styles.darkFill : styles.lightFill]} />
-          <Animated.View style={[StyleSheet.absoluteFill, styles.checkedFill, filled]} />
+          <View style={[StyleSheet.absoluteFill, styles.box, dark ? styles.darkFill : styles.lightFill]} />
+          <Animated.View style={[StyleSheet.absoluteFill, styles.checkedFill, filled]}>
+            <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} />
+          </Animated.View>
           {/* The light the glass catches at the top, and the shade it keeps at the bottom. */}
           <LinearGradient colors={dark ? DARK_SHEEN : LIGHT_SHEEN} locations={SHEEN_LOCATIONS} style={StyleSheet.absoluteFill} />
-          <View style={[styles.rim, dark ? styles.darkRim : styles.lightRim]} />
         </View>
         <Animated.View style={[styles.window, reveal]}>
           <Animated.View style={[StyleSheet.absoluteFill, hold]}>{TICK}</Animated.View>
@@ -272,9 +273,11 @@ const styles = StyleSheet.create({
   off: { opacity: 0.4 },
   cap: { width: CAP_SIZE, height: CAP_SIZE, borderRadius: CAP_SIZE * 0.3 },
   glass: { flex: 1, borderRadius: CAP_SIZE * 0.3, overflow: "hidden" },
-  darkFill: { backgroundColor: "rgba(255,255,255,0.06)" },
-  lightFill: { backgroundColor: "rgba(0,0,0,0.16)" },
-  checkedFill: { backgroundColor: ACCENT },
+  // An empty box has the PC's control grey for an edge. Filled with grey instead, it reads as switched off.
+  box: { borderRadius: CAP_SIZE * 0.3 },
+  darkFill: { backgroundColor: "rgba(255,255,255,0.06)", borderWidth: 1.5, borderColor: "#7c7c80" },
+  lightFill: { backgroundColor: "#ffffff", borderWidth: 1.5, borderColor: "#8e8e93" },
+  checkedFill: { backgroundColor: GLASS_BLUE },
   rim: { ...StyleSheet.absoluteFill, borderRadius: CAP_SIZE * 0.3, borderWidth: 1 },
   darkRim: { borderColor: "rgba(255,255,255,0.2)" },
   lightRim: { borderColor: "rgba(255,255,255,0.7)" },

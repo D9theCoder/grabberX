@@ -14,6 +14,12 @@ describe("materialRole", () => {
     expect(materialRole({ fontSize: 9 })).toBe(ROLES.labelSmall);
   });
 
+  it("keeps the role of text that is set in one", () => {
+    for (const role of [ROLES.headlineMedium, ROLES.headlineSmall, ROLES.titleLarge, ROLES.bodyLarge, ROLES.labelLarge, ROLES.bodyMedium, ROLES.labelMedium, ROLES.bodySmall]) {
+      expect(materialRole(role)).toBe(role);
+    }
+  });
+
   it("leaves text with no size of its own alone", () => {
     expect(materialRole({ fontWeight: "600" })).toBeNull();
     const style = { fontWeight: "600" };
