@@ -7,7 +7,7 @@ import { titleCase } from "../core/look";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
 import { Backdrop, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
-import { ChevronIcon } from "./icons";
+import { ChevronIcon, UpDownIcon } from "./icons";
 import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
@@ -227,12 +227,23 @@ export function SelectRow<T extends string>({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
-  // Material keeps a list item's value as its supporting text, under the label.
-  const shown = <Text style={[material ? type.small : type.body, { color: disabled ? colors.ink3 : material ? colors.ink2 : colors.accent }]}>{current}</Text>;
+  const ink = disabled ? colors.ink3 : material ? colors.ink2 : glass ? colors.ink : colors.accent;
+  // Material keeps a list item's value as its supporting text, under the label. The others mark it as the PC's pop-up
+  // buttons do, with two small arrows.
+  const shown = material ? (
+    <Text style={[type.small, { color: ink }]}>{current}</Text>
+  ) : (
+    <View style={[styles.picker, glass && styles.glassPicker]}>
+      <Text style={[glass ? type.label : type.body, styles.word, glass && styles.glassWord, { color: ink }]}>{current}</Text>
+      <View style={styles.arrows}>
+        <UpDownIcon color={ink} size={16} />
+      </View>
+    </View>
+  );
   return (
     <>
       <PressRow
@@ -256,9 +267,12 @@ export function SelectRow<T extends string>({
         ) : (
           <>
             <Labels {...text} />
-            <MenuAnchor body={chosen} label={shown}>
-              {shown}
-            </MenuAnchor>
+            <View style={styles.value}>
+              <MenuAnchor body={chosen} label={shown}>
+                {/* The PC's GlassPicker: a capsule that grows into its menu. Painted, as a settings page holds many. */}
+                {glass ? <View style={[styles.capsule, { backgroundColor: colors.soft, borderColor: colors.line }]}>{shown}</View> : shown}
+              </MenuAnchor>
+            </View>
           </>
         )}
       </PressRow>
@@ -623,6 +637,13 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
   stacked: { gap: 6, paddingVertical: 10 },
   labels: { flex: 1 },
+  picker: { flexDirection: "row", alignItems: "center", gap: 4 },
+  glassPicker: { minHeight: 34, paddingLeft: 14, paddingRight: 10, paddingVertical: 6, gap: 6 },
+  value: { maxWidth: "65%" },
+  word: { flexShrink: 1 },
+  glassWord: { fontWeight: "600" },
+  arrows: { opacity: 0.6 },
+  capsule: { borderRadius: 17, borderWidth: StyleSheet.hairlineWidth },
   summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
