@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, open, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -85,6 +86,7 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
     }
   }
 
+  // The long name makes a path over 260 characters, where Windows itself would delete the folder for good.
   it.each(["grabberx_test", "grabberx.test", "grabberx テスト ' & (1)"])("goes there whole and comes back whole: %s", async (name) => {
     await withRealBin(async (root) => {
       const folder = join(root, name);
@@ -103,6 +105,19 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
     });
   }, 60_000);
 
+  it("is something Windows knows as deleted, and Explorer's own Restore brings it back", async () => {
+    await withRealBin(async (root) => {
+      const folder = join(root, "grabberx_explorer");
+      await put(folder, "Image/1_1.jpg", "picture");
+      expect(await sendFolderToRecycleBin(folder)).toEqual({ ok: true });
+      const shell = (script: string) =>
+        execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$bin = (New-Object -ComObject Shell.Application).Namespace(10); $item = @($bin.Items() | Where-Object { $_.Name -eq 'grabberx_explorer' })[0]; ${script}`], { encoding: "utf8" }).trim();
+      expect(shell("[Text.Encoding]::UTF8.GetBytes($bin.GetDetailsOf($item, 1)).Length -gt 0")).toBe("True");
+      shell("$item.InvokeVerb('undelete'); Start-Sleep -Seconds 2");
+      expect(await readFile(join(folder, "Image", "1_1.jpg"), "utf8")).toBe("picture");
+    });
+  }, 60_000);
+
   it("loses nothing when a file in it is open", async () => {
     await withRealBin(async (root) => {
       const folder = join(root, "grabberx_open");
@@ -111,8 +126,7 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
       const handle = await open(second, "r");
       const sent = await sendFolderToRecycleBin(folder);
       await handle.close();
-      // Whatever Windows makes of an open file, both are either still there or can be had back.
-      if (sent.ok) expect(await restoreFolderFromRecycleBin(folder)).toBe(true);
+      expect(sent).toEqual({ ok: false, reason: "failed" });
       expect((await readdir(join(folder, "Image"))).sort()).toEqual(["1_1.jpg", "2_1.jpg"]);
     });
   }, 60_000);

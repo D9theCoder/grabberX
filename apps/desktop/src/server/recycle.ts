@@ -43,58 +43,52 @@ export async function sendToRecycleBin(fullPaths: readonly string[]): Promise<bo
 export type FolderRefusal = "too-big" | "no-bin" | "failed";
 
 /**
- * Windows empties a folder for good, without a word, when its Recycle Bin is off, has no room for it, or is missing
- * (a network or USB drive). So each of those is looked up first, and the folder is left alone. The shell call shows no
- * window of its own: nobody could answer one from here.
+ * Where the signed-in user's Recycle Bin is for a path, and how much it may hold. `no-bin` when it is turned off there
+ * or the drive has none, as a network or USB drive.
  */
-const FOLDER_SCRIPT = [
+const BIN_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "try {",
   "$p = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())))",
-  "$item = Get-Item -LiteralPath $p -Force",
-  "if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { 'failed'; exit }",
   "Add-Type -TypeDefinition @'",
   "using System; using System.Runtime.InteropServices; using System.Text;",
-  "public static class Bin {",
-  "  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Op { public IntPtr hwnd; public uint func; public string from; public string to; public ushort flags; [MarshalAs(UnmanagedType.Bool)] public bool aborted; public IntPtr maps; public string title; }",
-  '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref Op op);',
+  "public static class Volume {",
   '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetVolumePathNameW(string path, StringBuilder root, uint size);',
   '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetVolumeNameForVolumeMountPointW(string root, StringBuilder name, uint size);',
   "  public static string Root(string path) { var b = new StringBuilder(1024); return GetVolumePathNameW(path, b, 1024) ? b.ToString() : null; }",
-  "  public static string Volume(string root) { var b = new StringBuilder(100); return GetVolumeNameForVolumeMountPointW(root, b, 100) ? b.ToString() : null; }",
-  // FO_DELETE with FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI.
-  "  public static bool Recycle(string path) { var op = new Op { func = 3, from = path + \"\\0\\0\", flags = 0x40 | 0x10 | 0x4 | 0x400 }; return SHFileOperationW(ref op) == 0 && !op.aborted; }",
+  "  public static string Name(string root) { var b = new StringBuilder(100); return GetVolumeNameForVolumeMountPointW(root, b, 100) ? b.ToString() : null; }",
   "}",
   "'@",
-  "$root = [Bin]::Root($p)",
+  "$root = [Volume]::Root($p)",
   "if (-not $root) { 'no-bin'; exit }",
-  "$volume = [Bin]::Volume($root)",
+  "$volume = [Volume]::Name($root)",
   "if (-not $volume -or (New-Object IO.DriveInfo $root).DriveType -ne 'Fixed') { 'no-bin'; exit }",
   "foreach ($hive in 'HKCU:', 'HKLM:') {",
   "  $policy = Get-ItemProperty -LiteralPath \"$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\" -ErrorAction SilentlyContinue",
   "  if ($policy -and $policy.NoRecycleFiles -eq 1) { 'no-bin'; exit }",
   "}",
   "$id = [regex]::Match($volume, '\\{[^}]+\\}').Value",
-  "$bin = Get-ItemProperty -LiteralPath \"HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\$id\" -ErrorAction SilentlyContinue",
-  "if ($bin -and $bin.NukeOnDelete -eq 1) { 'no-bin'; exit }",
+  "$settings = Get-ItemProperty -LiteralPath \"HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\$id\" -ErrorAction SilentlyContinue",
+  "if ($settings -and $settings.NukeOnDelete -eq 1) { 'no-bin'; exit }",
   // Without a size of its own, Windows gives the bin at least 5% of the drive.
-  "$room = if ($bin -and $null -ne $bin.MaxCapacity) { [int64]$bin.MaxCapacity * 1MB } else { [int64]((New-Object IO.DriveInfo $root).TotalSize * 0.05) }",
-  "$size = [int64]0",
-  "foreach ($file in $item.EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $size += $file.Length }",
-  "if ($size -ge $room) { 'too-big'; exit }",
-  "if ([Bin]::Recycle($item.FullName) -and -not (Test-Path -LiteralPath $p)) { 'ok' } else { 'failed' }",
+  "$room = if ($settings -and $null -ne $settings.MaxCapacity) { [int64]$settings.MaxCapacity * 1MB } else { [int64]((New-Object IO.DriveInfo $root).TotalSize * 0.05) }",
+  "$bin = $root + '$Recycle.Bin\\' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+  // Windows makes it with the first thing that is deleted on a drive: let that be an empty file of ours.
+  "if (-not (Test-Path -LiteralPath $bin)) {",
+  "  $first = Join-Path ([IO.Path]::GetDirectoryName($p)) ('grabberx-' + [guid]::NewGuid().ToString('N') + '.tmp')",
+  "  [IO.File]::WriteAllText($first, '')",
+  "  Add-Type -AssemblyName Microsoft.VisualBasic",
+  "  try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($first, 'OnlyErrorDialogs', 'SendToRecycleBin') } finally { [IO.File]::Delete($first) }",
+  "}",
+  "if (Test-Path -LiteralPath $bin) { \"ready|$room|$bin\" } else { 'no-bin' }",
   "} catch { 'failed'; [Console]::Error.WriteLine($_) }",
 ].join("\n");
 
-/** Moves a whole folder to the Recycle Bin, or leaves it where it is and says why. It is never deleted for good. */
-export async function sendFolderToRecycleBin(fullPath: string): Promise<{ ok: true } | { ok: false; reason: FolderRefusal }> {
-  const testBin = process.env.GATHER_TEST_RECYCLE_DIR;
-  if (testBin) return (await moveToTestBin(testBin, [fullPath]))[0] ? { ok: true } : { ok: false, reason: "failed" };
-  if (process.platform !== "win32") return { ok: false, reason: "no-bin" };
+async function findBin(fullPath: string): Promise<{ room: number; bin: string } | FolderRefusal> {
   let out = "";
   let problem = "";
   // Encoded, as the script has quotes and line breaks a command line would spoil.
-  const script = Buffer.from(FOLDER_SCRIPT, "utf16le").toString("base64");
+  const script = Buffer.from(BIN_SCRIPT, "utf16le").toString("base64");
   const { spawnError } = await collect("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", script], {
     timeoutMs: RECYCLE_TIMEOUT_MS,
     input: Buffer.from(JSON.stringify(fullPath), "utf8").toString("base64"),
@@ -105,13 +99,72 @@ export async function sendFolderToRecycleBin(fullPath: string): Promise<{ ok: tr
       problem += chunk.toString("utf8");
     },
   });
-  if (spawnError) console.error("grabberX: could not start PowerShell to recycle a folder.", spawnError);
-  const answer = out.trim().split(/\r?\n/).at(-1)?.trim();
-  if (answer === "ok") return { ok: true };
-  if (answer === "too-big" || answer === "no-bin") return { ok: false, reason: answer };
-  console.error("grabberX: could not move a folder to the Recycle Bin.", problem.slice(0, 2000));
-  return { ok: false, reason: "failed" };
+  if (spawnError) console.error("grabberX: could not start PowerShell to find the Recycle Bin.", spawnError);
+  const [answer, room, bin] = (out.trim().split(/\r?\n/).at(-1) ?? "").trim().split("|");
+  if (answer === "ready" && bin && Number(room) > 0) return { room: Number(room), bin };
+  if (answer === "no-bin") return "no-bin";
+  console.error("grabberX: could not find the Recycle Bin.", problem.slice(0, 2000));
+  return "failed";
 }
+
+async function sizeOf(dir: string): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    total += entry.isDirectory() ? await sizeOf(path) : (await lstat(path)).size;
+  }
+  return total;
+}
+
+/**
+ * Moves a whole folder to the Recycle Bin, or leaves it where it is and says why.
+ *
+ * Windows is not asked to do it: told to recycle a folder it deletes for good, and reports success, when a path in it
+ * is longer than 260 characters or the bin has no room. So the app moves the folder into the bin itself, with the
+ * record Windows keeps beside it. A rename on one drive either happens whole or not at all, and can't delete anything.
+ */
+export async function sendFolderToRecycleBin(fullPath: string): Promise<{ ok: true } | { ok: false; reason: FolderRefusal }> {
+  const refuse = (reason: FolderRefusal) => ({ ok: false, reason }) as const;
+  const info = await lstat(fullPath).catch(() => null);
+  if (!info?.isDirectory() || info.isSymbolicLink()) return refuse("failed");
+  let bin = process.env.GATHER_TEST_RECYCLE_DIR;
+  let room = Infinity;
+  if (!bin) {
+    if (process.platform !== "win32") return refuse("no-bin");
+    const found = await findBin(fullPath);
+    if (typeof found === "string") return refuse(found);
+    ({ bin, room } = found);
+  }
+  try {
+    const size = await sizeOf(fullPath);
+    if (size >= room) return refuse("too-big");
+    if (process.env.GATHER_TEST_RECYCLE_DIR) await mkdir(bin, { recursive: true });
+    // The record names the real place, which is where Explorer's own Restore puts it.
+    await moveIntoBin(bin, fullPath, await realpath(fullPath), size);
+    return { ok: true };
+  } catch (error) {
+    console.error("grabberX: could not move a folder to the Recycle Bin.", error);
+    return refuse("failed");
+  }
+}
+
+/** The record goes first: a folder in the bin without one could not be found again. */
+async function moveIntoBin(bin: string, path: string, originalPath: string, size: number): Promise<void> {
+  const ext = extname(path);
+  let id = newBinId();
+  while (await lstat(join(bin, `$R${id}${ext}`)).catch(() => null)) id = newBinId();
+  const record = join(bin, `$I${id}${ext}`);
+  await writeFile(record, recycleRecord(originalPath, size, new Date()), { flag: "wx" });
+  try {
+    await retryTransient(() => rename(path, join(bin, `$R${id}${ext}`)), { attempts: 4, delayMs: 200 });
+  } catch (error) {
+    await unlink(record).catch(() => {});
+    throw error;
+  }
+}
+
+/** Six letters and digits, as Windows uses. */
+const newBinId = () => randomBytes(3).toString("hex").toUpperCase();
 
 /**
  * The test bin is laid out like a real one (`$I` record beside `$R` file), so a restore in a test runs the same code
@@ -121,13 +174,8 @@ async function moveToTestBin(bin: string, fullPaths: readonly string[]): Promise
   await mkdir(bin, { recursive: true });
   const results: boolean[] = [];
   for (const path of fullPaths) {
-    const ext = extname(path);
-    let id = randomBytes(3).toString("hex").toUpperCase();
-    while (await lstat(join(bin, `$R${id}${ext}`)).catch(() => null)) id = randomBytes(3).toString("hex").toUpperCase();
     try {
-      const size = (await lstat(path)).size;
-      await rename(path, join(bin, `$R${id}${ext}`));
-      await writeFile(join(bin, `$I${id}${ext}`), recycleRecord(path, size, new Date()));
+      await moveIntoBin(bin, path, path, (await lstat(path)).size);
       results.push(true);
     } catch {
       results.push(false);
