@@ -761,6 +761,14 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   from the PC (`GET /m/api/post`) when the sheet opens. A filmstrip that can be swiped to scrub sits above the bar **Download**, **Favorite**,
   **Details**, and **Delete** when the phone may delete. Full screen keeps the app's own player and turns the screen to
   landscape for a wide video.
+- **Video player.** A scrubber over three clusters: speed and mute at the start, 5 s back, Play and 5 s on in the middle,
+  smooth motion and full screen at the end. Buttons are 48 dp, as are the viewer's others (two to a side give up a little
+  under 360 dp). The scrubber takes touches over a 48 dp band, shows what is loaded, and while dragged says the time in a
+  bubble over the thumb. Its times hang under its ends, and stand beside it from 600 dp wide. The speed button opens
+  every speed in a strip over the bar, starting at the one now; choosing closes it. A spinner comes over the picture once
+  a wait has lasted half a second. A video that can't be played says so in the scrubber's place and keeps the buttons.
+  In full screen the bar lies over the picture on a dark ground that fades out above it, and messages keep clear of it.
+  The times follow the player by themselves; nothing else is redrawn as it plays.
 - **Favorites.** The PC's list, in the album's grid: the same column count and pinch, Show (All, Photos, Videos) and Sort
   by row, press and hold, and select mode. Under the title, "128 posts from 14 accounts", or "31 of 128 posts" while
   something narrows it. With more than one account, **Find an account** narrows the sections to names that hold what is
@@ -870,6 +878,9 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
   check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in both looks, as on
   the PC.
+- **Video player.** The scrubber, with its times, and each cluster is a capsule of its own, see-through with a light edge, so
+  in full screen they float over the video with no bar behind them. As on the PC they draw no glass but the thumb's: the
+  phone's glass can't see a playing video, and would be opaque over it.
 - **Accessibility.** High contrast text on the phone makes surfaces solid; Remove animations stops the movement.
   Nothing moves except from a touch or scroll (§4.2).
 - **Glass settings.** Under the Look choice, a **Glass** group with the PC's settings (§2.1): a preview over colour,
@@ -902,7 +913,10 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
 - **Filters.** Show over a grid is a row of filter chips (the chosen one filled, with a check), which scrolls sideways where
   it doesn't fit, and the sort an icon button at its end.
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
-  with a check), checkbox, filled, tonal and text buttons, outlined text fields, and a slider on the video in primary.
+  with a check), checkbox, filled, tonal and text buttons, and outlined text fields.
+- **Video player.** From the dark scheme: Play is the one filled button (primary), a toggle that is on is tinted primary,
+  and the scrubber is Material's slider, with a gap either side of an upright handle, what is loaded in the rest of the
+  track, and a dot at the end. The viewer's header has the arrow back and its title at the start.
 - **Menus** are Material's menu: a plain panel next to the control that opened it, growing from the corner by the
   control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
 - **Sheets and questions.** Sheets rise from the bottom edge with a small handle and a 32 % scrim. Questions and
