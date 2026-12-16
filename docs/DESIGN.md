@@ -826,7 +826,7 @@ The native app (`apps/mobile/`) has a **Look** choice under Settings → General
 is three segmented buttons the width of the screen, under the row's name.
 
 In Classic and Liquid Glass the app moves as the desktop does, with the same springs and durations (`packages/shared/src/lib/motion-core.ts`):
-buttons shrink under the finger, an album opens out of its cover and a file out of its tile, sheets follow the drag.
+buttons shrink under the finger, an album opens out of its cover and goes back into it, a file out of its tile, sheets follow the drag.
 Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,

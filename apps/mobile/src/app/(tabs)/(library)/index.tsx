@@ -13,10 +13,10 @@ import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "
 import type { AlbumCard } from "../../../core/library";
 import { act } from "../../../core/api";
 import { updatedAllMessage } from "../../../core/runs";
-import { AccountList } from "../../../gallery/account-list";
+import { AccountList, COVER_RADIUS, rowCovers } from "../../../gallery/account-list";
 import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
 import { CardMorph } from "../../../gallery/card-morph";
-import { liftOff } from "../../../gallery/use-album-flight";
+import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
@@ -136,6 +136,23 @@ export default function LibraryScreen() {
     },
     [fly],
   );
+  const { height } = useWindowDimensions();
+  useAlbumHome({
+    cover: (folder) => {
+      const cover = cards.find((card) => card.folder === folder)?.cover;
+      if (!cover || !session) return null;
+      const source = thumbOf(cover, session, sync, problem?.kind === "unreachable");
+      return { fileId: cover.id, source, radius: list ? COVER_RADIUS : shape.cover, size: list ? 0 : zoomRef.current.layout.cover };
+    },
+    find: async (folder) => {
+      const box = await windowRect((list ? rowCovers : covers.current).get(folder) ?? null);
+      if (!box) return null;
+      const inset = list ? 0 : zoomRef.current.layout.cardInset;
+      const side = box.width - 2 * inset;
+      const middle = box.top + side / 2;
+      return middle > top && middle < height - tabSpace ? { left: box.left + inset, top: box.top, width: side, height: side } : null;
+    },
+  });
   // A new order moves the cards on screen to their new places, as the PC's useCardFlip does.
   const geometry = useRef({ header: 0, offset: 0, view: 0 });
   const bottomSpace = tabSpace + NOTICE_SPACE;

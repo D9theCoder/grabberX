@@ -24,7 +24,7 @@ import { rememberAnchor } from "../ui/anchor";
 import { NOTICE_SPACE } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
 import { TextButton } from "../ui/controls";
-import { useAway, windowRect } from "../ui/flight";
+import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { GlassRow } from "../ui/glass";
 import { Capsule } from "../ui/header";
 import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
@@ -60,7 +60,10 @@ const MATCHES: Record<StatusFilter, (state: AccountState) => boolean> = {
 
 const rowKey = (card: AlbumCard) => card.folder;
 const STAY_PUT = { disabled: true };
-const COVER_RADIUS = 6;
+export const COVER_RADIUS = 6;
+const COVER_SIZE = 40;
+/** The covers of the rows on screen, for an album on its way back to one. */
+export const rowCovers = new Map<string, ViewInstance>();
 const EMPTY_STATUS = { text: " ", danger: false };
 
 function describeState(state: AccountState, now: Date): { text: string; danger: boolean } {
@@ -424,6 +427,8 @@ export function AccountList({
         renderItem={renderRow}
         extraData={extraData}
         maintainVisibleContentPosition={STAY_PUT}
+        onTouchStart={interruptLandings}
+        onScrollBeginDrag={interruptLandings}
         onScroll={onScroll}
         scrollEventThrottle={16}
         refreshControl={refreshControl}
@@ -597,6 +602,15 @@ const AccountRow = memo(function AccountRow({
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
   const { folder } = card;
+  useEffect(() => {
+    const view = cover.current;
+    if (!view) return;
+    rowCovers.set(folder, view);
+    return () => {
+      // The list reuses rows, so another one may have taken this folder over by now.
+      if (rowCovers.get(folder) === view) rowCovers.delete(folder);
+    };
+  }, [folder]);
   const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
   const updateDisabled = busy || running !== undefined;
   return (
@@ -669,7 +683,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
   account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
   accountPressed: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium, opacity: 0.5 },
-  cover: { width: 40, height: 40, borderRadius: COVER_RADIUS, overflow: "hidden" },
+  cover: { width: COVER_SIZE, height: COVER_SIZE, borderRadius: COVER_RADIUS, overflow: "hidden" },
   away: { opacity: 0 },
   names: { flex: 1 },
   nameLine: { flexDirection: "row", alignItems: "center", gap: 6 },

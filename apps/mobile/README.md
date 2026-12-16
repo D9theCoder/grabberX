@@ -172,9 +172,10 @@ Paths are inside `apps/mobile/`.
 Screens in the Library and History tabs are pushed and popped by the JavaScript stack (`expo-router/js-stack`), set up in
 `src/ui/apple-stack.ts` to move as iOS's navigation controller does: the screen under the top one slides back a third of
 the width behind a dim and a soft edge, and everything settles on the iOS spring. There is no swipe back of the app's
-own, so sideways touches belong to the screen; the header's Back button and Android's Back take the slide. An album
-opened from its card fades in around the cover flying into its tile (`use-album-flight.ts`), then hands over to the
-slide; going back is always the slide, so no cover flies back.
+own, so sideways touches belong to the screen; the header's Back button and Android's Back take the slide. Albums are
+the exception (`use-album-flight.ts`): one opened from its card fades in around the cover flying into its tile, and
+every album goes back the same way, its tile flying into the cover while it fades off the Library. When the tile or the
+cover isn't in sight, it only fades.
 
 The launch screen is the app's "g" on the paper colour of each theme (`expo-splash-screen` in `app.json`, drawn from
 `assets/splash-icon.png` and `splash-icon-dark.png`, the foreground of the launcher icon recoloured). `src/app/_layout.tsx`

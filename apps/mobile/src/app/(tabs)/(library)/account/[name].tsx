@@ -23,7 +23,7 @@ import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useMonthPill } from "../../../../gallery/month-pill";
-import { useAlbumFlight } from "../../../../gallery/use-album-flight";
+import { leaveWithoutFlight, useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
 import { useOpenViewer } from "../../../../gallery/use-open-viewer";
@@ -232,7 +232,7 @@ export default function AccountScreen() {
   });
   const gesture = useSimultaneousGestures(select.gesture, grid.pinch);
   const navigation = useNavigation<StackNavigation>();
-  useAlbumFlight(name, view, grid, navigation);
+  useAlbumFlight(name, view, grid, navigation, top);
   // Rows off the screen wait for the way in, which the ones on it already make heavy.
   const settled = useSettled();
 
@@ -351,7 +351,13 @@ export default function AccountScreen() {
     router.setParams({ name: done.folder });
   }
 
-  const deleteFolder = useDeleteFolder(pc, { leave: () => (router.canGoBack() ? router.back() : router.replace("/")) });
+  const deleteFolder = useDeleteFolder(pc, {
+    leave: () => {
+      leaveWithoutFlight(name);
+      if (router.canGoBack()) router.back();
+      else router.replace("/");
+    },
+  });
 
   // The PC's header and toolbar. It scrolls away with the title, as the month titles need the room.
   const albumHeader = (
