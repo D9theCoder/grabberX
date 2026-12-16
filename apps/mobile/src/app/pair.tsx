@@ -5,7 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
 import { parsePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
-import { PrimaryButton, TextButton } from "../ui/controls";
+import { InGroup, PrimaryButton, TextButton } from "../ui/controls";
+import { useLook } from "../ui/look";
 import { ON_STAGE, STAGE, type, useColors, useShape } from "../ui/theme";
 import { Text, TextInput } from "../ui/text";
 
@@ -13,6 +14,7 @@ export default function PairScreen() {
   const { pairWith, unpairedReason } = useLibrary();
   const colors = useColors();
   const shape = useShape();
+  const { glass } = useLook();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [link, setLink] = useState("");
@@ -72,7 +74,9 @@ export default function PairScreen() {
         />
         <SafeAreaView style={styles.cameraChrome}>
           <Text style={[type.body, styles.cameraText]}>Point the camera at the code on your PC</Text>
-          <TextButton label="Cancel" onPress={() => setScanning(false)} style={styles.cancel} />
+          <InGroup value>
+            <TextButton label="Cancel" onPress={() => setScanning(false)} style={glass ? undefined : styles.cancel} />
+          </InGroup>
         </SafeAreaView>
       </View>
     );

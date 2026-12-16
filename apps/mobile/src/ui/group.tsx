@@ -4,11 +4,12 @@ import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } fro
 import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
+import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { InToolbar } from "./controls";
+import { InGroup, InToolbar, PILL_HEIGHT, useCapsuleFill } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
-import { ChevronIcon, UpDownIcon } from "./icons";
+import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
 import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
@@ -76,13 +77,15 @@ export function Group({
           })}
         </View>
       ) : (
-        <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
-          {rows.map((row, index) => (
-            <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
-              <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
-            </Edges.Provider>
-          ))}
-        </View>
+        <InGroup value>
+          <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
+            {rows.map((row, index) => (
+              <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
+                <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
+              </Edges.Provider>
+            ))}
+          </View>
+        </InGroup>
       )}
       {footer ? <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{footer}</Text> : null}
     </View>
@@ -232,17 +235,21 @@ export function SelectRow<T extends string>({
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
-  const ink = disabled ? colors.ink3 : material ? colors.ink2 : glass ? colors.ink : colors.accent;
-  // Material keeps a list item's value as its supporting text, under the label. The others mark it as the PC's pop-up
-  // buttons do, with two small arrows.
-  const shown = material ? (
-    <Text style={[type.small, { color: ink }]}>{current}</Text>
-  ) : (
-    <View style={[styles.picker, glass && styles.glassPicker]}>
-      <Text style={[glass ? type.label : type.body, styles.word, glass && styles.glassWord, { color: ink }]}>{current}</Text>
-      <View style={styles.arrows}>
-        <UpDownIcon color={ink} size={16} />
-      </View>
+  const capsule = useCapsuleFill();
+  const m = useMaterial();
+  const ink = material ? (disabled ? colors.ink3 : m.onSecondaryContainer) : disabled ? colors.ink3 : glass ? colors.ink : colors.accent;
+  // The PC's GlassPicker in Liquid Glass, a capsule that grows into its menu (painted, as a settings page holds many),
+  // Material's tonal button with a menu's arrow, and Classic's blue value.
+  const shown = (
+    <View style={[styles.picker, material ? styles.tonalPicker : glass && styles.glassPicker]}>
+      <Text style={[glass || material ? type.label : type.body, styles.word, glass && styles.glassWord, { color: ink }]}>{current}</Text>
+      {material ? (
+        <DropDownIcon filled color={ink} size={18} />
+      ) : (
+        <View style={styles.arrows}>
+          <UpDownIcon color={ink} size={16} />
+        </View>
+      )}
     </View>
   );
   return (
@@ -256,26 +263,18 @@ export function SelectRow<T extends string>({
           setOpen(true);
         }}
       >
-        {material ? (
-          <View style={styles.labels}>
-            <Text style={[type.body, { color: disabled ? colors.ink3 : colors.ink }]}>{text.label}</Text>
-            <MenuAnchor body={chosen} label={shown}>
-              {shown}
-            </MenuAnchor>
-            {text.hint ? <Hint text={text.hint} tone={text.tone} /> : null}
-            {text.onReset ? <Reset label={text.label} onReset={text.onReset} /> : null}
-          </View>
-        ) : (
-          <>
-            <Labels {...text} />
-            <View style={styles.value}>
-              <MenuAnchor body={chosen} label={shown}>
-                {/* The PC's GlassPicker: a capsule that grows into its menu. Painted, as a settings page holds many. */}
-                {glass ? <View style={[styles.capsule, { backgroundColor: colors.soft, borderColor: colors.line }]}>{shown}</View> : shown}
-              </MenuAnchor>
-            </View>
-          </>
-        )}
+        <Labels {...text} />
+        <View style={styles.value}>
+          <MenuAnchor body={chosen} label={shown}>
+            {material ? (
+              <View style={[styles.tonal, { backgroundColor: disabled ? withAlpha(m.onSurface, 0.12) : m.secondaryContainer }]}>{shown}</View>
+            ) : glass ? (
+              <View style={[styles.capsule, capsule]}>{shown}</View>
+            ) : (
+              shown
+            )}
+          </MenuAnchor>
+        </View>
       </PressRow>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
@@ -323,7 +322,8 @@ export function SheetFieldRow({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const capsule = useCapsuleFill();
   const [open, setOpen] = useState(false);
   const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
   return (
@@ -335,10 +335,23 @@ export function SheetFieldRow({
         onPress={() => setOpen(true)}
       >
         <Labels {...text} />
-        <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
-          {shown}
-        </Text>
-        <ChevronIcon color={colors.ink3} size={16} />
+        {glass ? (
+          <View style={[styles.summary, styles.picker, styles.glassPicker, styles.capsule, capsule]}>
+            <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: disabled ? colors.ink3 : value.trim() === "" ? colors.ink2 : colors.ink }]}>
+              {shown}
+            </Text>
+            <View style={styles.arrows}>
+              <ChevronIcon color={disabled ? colors.ink3 : colors.ink} size={16} />
+            </View>
+          </View>
+        ) : (
+          <>
+            <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
+              {shown}
+            </Text>
+            <ChevronIcon color={colors.ink3} size={16} />
+          </>
+        )}
       </PressRow>
       {open ? (
         <PromptSheet
@@ -570,7 +583,7 @@ export function FieldRow({
 }) {
   const colors = useColors();
   const shape = useShape();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const m = useMaterial();
   const [focused, setFocused] = useState(false);
   const input = (
@@ -594,6 +607,8 @@ export function FieldRow({
         styles.input,
         wide ? styles.wide : styles.narrow,
         { backgroundColor: colors.paper, color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
+        // The PC's fields are capsules in Liquid Glass.
+        glass && styles.glassInput,
         // Material's outlined text field: a 1 dp outline, 2 dp in primary while typed in, red with an error.
         material && { backgroundColor: "transparent", borderWidth: focused ? 2 : 1, borderColor: error ? colors.danger : focused ? colors.accent : m.outline },
       ]}
@@ -662,12 +677,14 @@ const styles = StyleSheet.create({
   stacked: { gap: 6, paddingVertical: 10 },
   labels: { flex: 1 },
   picker: { flexDirection: "row", alignItems: "center", gap: 4 },
-  glassPicker: { minHeight: 34, paddingLeft: 14, paddingRight: 10, paddingVertical: 6, gap: 6 },
+  glassPicker: { minHeight: PILL_HEIGHT, paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
+  tonalPicker: { minHeight: 40, paddingLeft: 16, paddingRight: 12, paddingVertical: 6, gap: 8 },
+  tonal: { borderRadius: 20 },
   value: { maxWidth: "65%" },
   word: { flexShrink: 1 },
   glassWord: { fontWeight: "600" },
   arrows: { opacity: 0.6 },
-  capsule: { borderRadius: 17, borderWidth: StyleSheet.hairlineWidth },
+  capsule: { borderRadius: PILL_HEIGHT / 2, borderWidth: StyleSheet.hairlineWidth },
   summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
@@ -680,6 +697,7 @@ const styles = StyleSheet.create({
   dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
+  glassInput: { borderRadius: TOUCH / 2, paddingHorizontal: 14 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },
 });

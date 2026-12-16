@@ -17,11 +17,23 @@ import { radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 
 const HOLD_MS = 220;
 
+/** A painted capsule on a page of Liquid Glass: the PC's 32 px at the phone's text size. A finger gets 44 around it. */
+export const PILL_HEIGHT = 36;
+
 /** Set inside a floating toolbar, where buttons are drawn in the text color and not the accent. */
 export const InToolbar = createContext(false);
 
 /** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
 const TOOL_ICON = 20;
+
+/** Set inside a group's box: Liquid Glass's buttons there are the PC's white (#48484c in the dark) on the box's grey. */
+export const InGroup = createContext(false);
+
+/** The fill of a painted capsule in Liquid Glass, for where it lies. */
+export function useCapsuleFill() {
+  const colors = useColors();
+  return use(InGroup) ? { backgroundColor: colors.soft, borderColor: colors.line } : { backgroundColor: withAlpha(colors.ink, 0.1), borderColor: "transparent" };
+}
 
 /** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
 export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof PressScale>) {
@@ -77,7 +89,8 @@ function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: Rea
 
 /**
  * A button that is words, or an icon alone in an exact square, so that the capsule of glass around it is a circle. In a
- * toolbar the icon's size and color are set here, whoever passes it.
+ * toolbar the icon's size and color are set here, whoever passes it. On a page of Liquid Glass words lie in a painted
+ * capsule, as the PC's quiet buttons do; Classic has them bare, in blue.
  */
 export function TextButton({
   label,
@@ -107,7 +120,8 @@ export function TextButton({
   const toolbar = use(InToolbar);
   const body = use(InAnchor);
   const button = useRef<ViewInstance>(null);
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const capsule = useCapsuleFill();
   const Item = toolbar ? GlassItem : PressScale;
   const press = () => {
     rememberAnchor(button.current, body);
@@ -135,6 +149,17 @@ export function TextButton({
   }
   const toolColor = disabled || off ? colors.ink3 : on ? colors.accent : colors.ink;
   const face = toolbar && isValidElement<IconProps>(icon) ? cloneElement(icon, { color: toolColor, size: TOOL_ICON }) : icon;
+  const pill = glass && !toolbar && label !== undefined;
+  const content = (
+    <>
+      {face}
+      {label ? (
+        <Text numberOfLines={1} style={[type.label, glass && styles.glassLabel, { color: disabled || off ? colors.ink3 : glass ? colors.ink : colors.accent }]}>
+          {label}
+        </Text>
+      ) : null}
+    </>
+  );
   const item = (
     <Item
       ref={button}
@@ -145,10 +170,9 @@ export function TextButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={press}
-      style={[label === undefined ? styles.iconButton : [styles.textButton, toolbar && styles.toolbarWord], style]}
+      style={[label === undefined ? styles.iconButton : pill ? styles.pillTarget : [styles.textButton, toolbar && styles.toolbarWord], style]}
     >
-      {face}
-      {label ? <Text numberOfLines={1} style={[type.label, toolbar && styles.glassLabel, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
+      {pill ? <View style={[styles.pill, capsule]}>{content}</View> : content}
     </Item>
   );
   return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;
@@ -284,6 +308,8 @@ const styles = StyleSheet.create({
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   // GlassButton's words are a step bolder than the Classic button's.
   glassLabel: { fontWeight: "600" },
+  pillTarget: { minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
+  pill: { minHeight: PILL_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 14, borderRadius: PILL_HEIGHT / 2, borderWidth: StyleSheet.hairlineWidth },
   toolbarWord: { paddingHorizontal: 14 },
   materialButton: { minHeight: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, overflow: "hidden" },
   materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", gap: 8 },
