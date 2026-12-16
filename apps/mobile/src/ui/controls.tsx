@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useMemo, useRef, useState } from "react";
+import { cloneElement, createContext, isValidElement, use, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
@@ -7,6 +7,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
+import type { IconProps } from "./icons";
 import { useLook } from "./look";
 import { offButton, ripple } from "./material";
 import { menuFinger, tick } from "./menu-finger";
@@ -18,6 +19,9 @@ const HOLD_MS = 220;
 
 /** Set inside a floating toolbar, where buttons are drawn in the text color and not the accent. */
 export const InToolbar = createContext(false);
+
+/** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
+const TOOL_ICON = 20;
 
 /** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
 export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof PressScale>) {
@@ -71,6 +75,10 @@ function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: Rea
   );
 }
 
+/**
+ * A button that is words, or an icon alone in an exact square, so that the capsule of glass around it is a circle. In a
+ * toolbar the icon's size and color are set here, whoever passes it.
+ */
 export function TextButton({
   label,
   onPress,
@@ -80,7 +88,10 @@ export function TextButton({
   accessibilityLabel,
   style,
   menu,
+  on,
 }: {
+  /** What it sets is in force, such as a filter: in a toolbar of glass its icon takes the accent. */
+  on?: boolean;
   /** It opens a menu. */
   menu?: boolean;
   /** Looks unavailable but still answers, to say why. An icon is coloured by whoever draws it. */
@@ -122,6 +133,8 @@ export function TextButton({
     );
     return item;
   }
+  const toolColor = disabled || off ? colors.ink3 : on ? colors.accent : colors.ink;
+  const face = toolbar && isValidElement<IconProps>(icon) ? cloneElement(icon, { color: toolColor, size: TOOL_ICON }) : icon;
   const item = (
     <Item
       ref={button}
@@ -132,10 +145,10 @@ export function TextButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={press}
-      style={[styles.textButton, toolbar && label !== undefined && styles.toolbarWord, style]}
+      style={[label === undefined ? styles.iconButton : [styles.textButton, toolbar && styles.toolbarWord], style]}
     >
-      {icon}
-      {label ? <Text style={[type.label, toolbar && styles.glassLabel, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
+      {face}
+      {label ? <Text numberOfLines={1} style={[type.label, toolbar && styles.glassLabel, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
     </Item>
   );
   return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;
@@ -284,7 +297,8 @@ export function Notice({
 }
 
 const styles = StyleSheet.create({
-  textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 2 },
+  iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
+  textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: 0.4 },
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   glassButton: { minHeight: 48 },

@@ -1,6 +1,7 @@
-import { Children, cloneElement, isValidElement } from "react";
+import { Children, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { withAlpha } from "../core/material-color";
 import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton } from "./controls";
 import { Glass, GlassRow } from "./glass";
@@ -41,10 +42,10 @@ export function Header({
         <View style={styles.floating} pointerEvents="box-none">
           {back ? (
             <Capsule>
-              <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} size={TOOL_ICON} />} onPress={back.onPress} />
+              <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} />} onPress={back.onPress} />
             </Capsule>
           ) : (
-            (start ?? <View />)
+            <InToolbar value>{start ?? <View />}</InToolbar>
           )}
           {middle || name ? (
             <View style={styles.middle} pointerEvents="none">
@@ -64,7 +65,7 @@ export function Header({
           {name}
         </View>
       ) : null}
-      {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} /> : <View style={styles.start}>{start}</View>}
+      {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} style={styles.back} /> : <View style={styles.start}>{start}</View>}
       <View style={styles.end}>{children}</View>
     </View>
   );
@@ -117,7 +118,7 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
         <View style={styles.floating} pointerEvents="box-none">
           <View style={styles.side}>
             <Capsule>
-              <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} size={TOOL_ICON} />} onPress={onCancel} />
+              <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} />} onPress={onCancel} />
             </Capsule>
           </View>
           <Glass radius={TOUCH / 2} style={styles.count}>
@@ -149,26 +150,30 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
   );
 }
 
-/** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
-const TOOL_ICON = 20;
-
-/** A header button's own round of glass. A menu it opens grows out of the whole of it. */
-export function Capsule({ children }: { children: ReactNode }) {
+/**
+ * One body for buttons that belong together: a circle round a single icon, longer for more. A menu one of them opens
+ * grows out of the whole of it. `flat` is for a page that scrolls, where glass would have nothing behind it to show.
+ */
+export function Capsule({ flat, children }: { flat?: boolean; children: ReactNode }) {
+  const colors = useColors();
   const body = useAnchorBody();
   const buttons = <InToolbar value>{children}</InToolbar>;
   return (
     <MenuAnchor body={body} label={<View style={styles.capsule}>{buttons}</View>}>
-      <Glass control radius={TOUCH / 2} style={styles.capsule}>
-        {buttons}
-      </Glass>
+      {flat ? (
+        <View style={[styles.capsule, { backgroundColor: withAlpha(colors.ink, 0.06) }]}>{buttons}</View>
+      ) : (
+        <Glass control radius={TOUCH / 2} style={styles.capsule}>
+          {buttons}
+        </Glass>
+      )}
     </MenuAnchor>
   );
 }
 
-/** Each button has glass of its own, as the controls of a PC toolbar do. Words come first, then icons. */
+/** Words each have glass of their own and come first; icons share one capsule, as the PC's button groups do. */
 function ToolbarButtons({ children }: { children: ReactNode }) {
-  const colors = useColors();
-  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; off?: boolean; disabled?: boolean; icon?: ReactElement<{ color: string; size?: number }> }>[];
+  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string }>[];
   const words = buttons.filter((button) => button.props.label);
   const icons = buttons.filter((button) => !button.props.label);
   return (
@@ -176,9 +181,7 @@ function ToolbarButtons({ children }: { children: ReactNode }) {
       {words.map((button) => (
         <Capsule key={button.key}>{button}</Capsule>
       ))}
-      {icons.map((button) => (
-        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: button.props.off || button.props.disabled ? colors.ink3 : colors.ink, size: TOOL_ICON }) }) : button}</Capsule>
-      ))}
+      {icons.length > 0 ? <Capsule>{icons}</Capsule> : null}
     </View>
   );
 }
@@ -210,7 +213,9 @@ const styles = StyleSheet.create({
   balance: { width: TOUCH },
   middle: { flex: 1, alignItems: "center" },
   buttons: { flexDirection: "row", gap: space.small },
-  capsule: { flexDirection: "row", minHeight: TOUCH, minWidth: TOUCH },
+  // The gap a chevron needs is in its own drawing.
+  back: { gap: 2 },
+  capsule: { flexDirection: "row", height: TOUCH, borderRadius: TOUCH / 2 },
   side: { width: 110, alignItems: "flex-start" },
   sideEnd: { alignItems: "flex-end" },
   count: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen, flexShrink: 1 },
