@@ -101,7 +101,7 @@ export default function HistoryScreen() {
           <TextButton menu accessibilityLabel="History options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
-      floating={<ProblemNotice message={pc.message ?? (known && history.error ? { text: history.error, danger: true } : null)} />}
+      floating={<ProblemNotice message={pc.message ?? (known && history.error && !pc.away ? { text: history.error, danger: true } : null)} />}
     >
       <FlashList
         onScroll={onScroll}

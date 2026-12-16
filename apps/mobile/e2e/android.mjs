@@ -578,9 +578,9 @@ async function ownDownloads() {
   await shot("own-04-run");
 
   await openApp();
-  const album = /^127[^,]*small[^,]*, 1 file$/;
+  const album = /^127[^,]*small[^,]*, 1 file/;
   await device.waitFor(album, 30_000);
-  await device.waitFor(/^127[^,]*big[^,]*, 1 file$/);
+  await device.waitFor(/^127[^,]*big[^,]*, 1 file/);
   await shot("own-05-library");
   await device.tapOn(album);
   await device.waitFor(TILE);

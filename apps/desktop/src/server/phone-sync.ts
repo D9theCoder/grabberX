@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { copyFile, mkdir, open, rename, stat, unlink, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -274,7 +274,7 @@ export async function receivePhoneFile(query: URLSearchParams, req: IncomingMess
       if (have > size) await unlink(part);
       return answer({ done: false, have: have > size ? 0 : have });
     }
-    const now = await appendBody(part, req, Math.min(PHONE_PART_BYTES, size - offset));
+    const now = await appendBody(part, have, req, Math.min(PHONE_PART_BYTES, size - offset));
     if (now === null) return refuse(413, "That part was too large.");
     if (now < size) return answer({ done: false, have: now });
 
@@ -300,22 +300,22 @@ export async function receivePhoneFile(query: URLSearchParams, req: IncomingMess
   }
 }
 
-/** Adds the request's body to the part. Returns the part's size, or null when the body was bigger than `room`. */
-async function appendBody(part: string, req: IncomingMessage, room: number): Promise<number | null> {
-  const file = await open(part, "a");
+/** Adds the request's body to the part, which holds `have` bytes. Returns its new size, or null when the body was bigger than `room`. */
+async function appendBody(part: string, have: number, req: IncomingMessage, room: number): Promise<number | null> {
+  // Not "a": Windows won't let a file opened to append be cut shorter.
+  const file = await open(part, constants.O_RDWR | constants.O_CREAT);
   try {
-    let taken = 0;
+    let size = have;
     for await (const chunk of req as AsyncIterable<Buffer>) {
-      taken += chunk.length;
-      if (taken > room) {
-        const { size } = await file.stat();
-        await file.truncate(Math.max(0, size - (taken - chunk.length)));
+      if (size + chunk.length - have > room) {
+        await file.truncate(have);
         return null;
       }
-      await file.write(chunk);
+      await file.write(chunk, 0, chunk.length, size);
+      size += chunk.length;
     }
     await file.sync();
-    return (await file.stat()).size;
+    return size;
   } finally {
     await file.close();
   }
