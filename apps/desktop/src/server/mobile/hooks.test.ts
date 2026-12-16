@@ -674,7 +674,7 @@ describe("a phone that downloads by itself", () => {
     expect((await file("")).status).toBe(401);
     const cookie = await pairPhone();
     expect((await file(cookie)).status).toBe(403);
-    expect((await send("/m/api/phone/lease", { site: "x", state: "start" }, cookie)).status).toBe(403);
+    expect((await send("/m/api/phone/lease", { site: "x", state: "going" }, cookie)).status).toBe(403);
     expect((await send("/m/api/phone/run", {}, cookie)).status).toBe(403);
     await grant("canDownload");
     expect((await file(cookie, { origin: "http://evil.example" })).status).toBe(403);

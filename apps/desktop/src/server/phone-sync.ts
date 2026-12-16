@@ -9,9 +9,11 @@ import { z } from "zod";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
-import type { Run } from "@grabberx/shared/lib/spec";
+import type { ErrorKind, Run } from "@grabberx/shared/lib/spec";
 import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { pickErrorKind } from "@/lib/error-kind";
+import { classifyError } from "@/lib/parse-line";
 import { siteKey } from "@/lib/request-site";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { archiveStamp, readArchiveTip } from "@/server/archive";
@@ -21,7 +23,7 @@ import { claimForPhone } from "@/server/library-commands";
 import { invalidateMediaPathCache, MediaPathError, mediaTargetPath } from "@/server/media";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
-import { holdForPhone, releasePhone } from "@/server/phone-hold";
+import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
 import { requestBudget } from "@/server/request-budget";
 import { runQueue } from "@/server/run-queue";
 import { folderProblem, prepareRunSpec } from "@/server/run-request";
@@ -79,13 +81,13 @@ export async function archiveLines(folder: string): Promise<string | null> {
 
 const leaseSchema = z.strictObject({
   site: z.string().min(1).max(253),
-  state: z.enum(["start", "going", "end"]),
+  state: z.enum(["going", "end"]),
   /** Requests made since the phone last said, and what the site says is left of its limit. */
   requests: z.number().int().min(0).max(100_000).default(0),
   limitedFor: z.number().min(0).max(86_400).optional(),
 });
 
-/** A phone asks to download from a site, says it still is, or is done. `go` is false while the PC itself is at that site. */
+/** A phone asks to download from a site, says it still is, or is done. `go` is false while the PC has the site. */
 export async function phoneLease(phone: string, body: unknown): Promise<Answer<{ go: boolean; reason?: string }>> {
   const parsed = leaseSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That request wasn't valid.");
@@ -98,8 +100,8 @@ export async function phoneLease(phone: string, body: unknown): Promise<Answer<{
     return answer({ go: true });
   }
   await runQueue.whenReady();
-  // A run already going keeps going on either side; only a start has to wait for the other.
-  const busy = state === "start" && runQueue.list().find((run) => run.status !== "queued" && siteKey(run.spec) === site);
+  // A phone that has the site keeps it. One that starts, or comes back into reach halfway, waits for the PC to finish.
+  const busy = !hasSite(phone, site) && runQueue.list().find((run) => run.status !== "queued" && siteKey(run.spec) === site);
   if (busy) return answer({ go: false, reason: `The PC is downloading ${folderNameFor(busy.spec)}.` });
   holdForPhone(phone, site);
   return answer({ go: true });
@@ -113,7 +115,7 @@ const runSchema = z.strictObject({
   counts: z.strictObject({ saved: z.number().int().min(0), skipped: z.number().int().min(0), failed: z.number().int().min(0) }),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime(),
-  errorKind: z.enum(["auth", "notFound", "rateLimit", "diskFull", "binaryMissing", "unknown"]).optional(),
+  diskFull: z.boolean().optional(),
   log: z.string().max(256 * 1024).optional(),
 });
 
@@ -127,11 +129,16 @@ function runIdFor(phoneId: string, startedAt: string, folder: string): string {
   return `${day}T${time}_${folder}-phone-${createHash("sha1").update(phoneId).digest("hex").slice(0, 8)}`;
 }
 
+function errorKindOf(log: string): ErrorKind {
+  const errors = log.split("\n").filter((line) => /^\[[^\]]+\]\[error\]/.test(line));
+  return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
+}
+
 /** Puts a phone's run in History, or brings the one that is there up to date. */
 export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
   const parsed = runSchema.safeParse(body);
   if (!parsed.success) return refuse(400, "That run wasn't valid.");
-  const { id, status, counts, startedAt, endedAt, errorKind, log } = parsed.data;
+  const { id, status, counts, startedAt, endedAt, diskFull, log } = parsed.data;
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
   const { spec } = prepared;
@@ -139,6 +146,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   const settings = await getSettings();
   const runId = runIdFor(id, startedAt, folder);
   const before = await getRun(runId);
+  const errorKind = status !== "failed" ? undefined : diskFull ? "diskFull" : (before?.errorKind ?? errorKindOf(log ?? ""));
   const run: Run = {
     id: runId,
     spec,

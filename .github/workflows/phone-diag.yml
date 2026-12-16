@@ -1,0 +1,32 @@
+name: phone-diag
+on:
+  push:
+    branches: [feat/phone-downloads]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - run: node scripts/svpflow/build.mjs --android
+      - run: node scripts/lsfg/build.mjs --android
+      - run: npm ci -w apps/mobile --no-audit --no-fund
+      - name: Build
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          NODE_ENV=production npx expo prebuild --platform android --clean --no-install
+          chmod +x android/gradlew
+          NODE_ENV=production ./android/gradlew -p android assembleRelease -PreactNativeArchitectures=x86_64 --parallel --build-cache --no-daemon --console=plain 2>&1 | tee /tmp/build.log | grep -vE "^> Task .*(UP-TO-DATE|NO-SOURCE|FROM-CACHE)$" | tail -150
+          mkdir -p dist && cp android/app/build/outputs/apk/release/app-release.apk dist/grabberX-x86_64.apk
+          ls -la dist; unzip -l dist/grabberX-x86_64.apk | grep -i "chaquopy\|python" 
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: apps/mobile/dist/*.apk, retention-days: 3 }

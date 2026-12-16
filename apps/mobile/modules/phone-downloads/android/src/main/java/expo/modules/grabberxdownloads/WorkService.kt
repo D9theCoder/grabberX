@@ -1,0 +1,244 @@
+package expo.modules.grabberxdownloads
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import expo.modules.grabberxservices.R as ServicesR
+import expo.modules.grabberxservices.ServicePrefs
+import kotlin.concurrent.thread
+
+/** Keeps the phone's downloads and its sync going with the app closed, behind a notification, and ends with them. */
+class WorkService : Service() {
+  private var downloading: Thread? = null
+  private var syncing: Thread? = null
+  private var latest = 0
+  @Volatile private var over = false
+  private var wakeLock: PowerManager.WakeLock? = null
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    latest = startId
+    val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+    try {
+      ServiceCompat.startForeground(this, NOTIFICATION, notification(this), type)
+    } catch (error: Exception) {
+      // Android 15 gives an app 6 hours a day in the background; what is in line waits for the app to be opened.
+      Log.w(TAG, "Android didn't let the downloads go on.", error)
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    current = this
+    intent?.getStringExtra(STOP)?.let { id -> thread { Downloads.stop(this, id) } }
+    if (wakeLock == null) {
+      wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "grabberx:downloads").apply {
+        setReferenceCounted(false)
+        acquire(7 * 60 * 60 * 1000L)
+      }
+    }
+    ensure()
+    return START_NOT_STICKY
+  }
+
+  @Synchronized
+  private fun ensure() {
+    if (over) return
+    if (downloading?.isAlive != true && Store.of(this).nextJob() != null) {
+      downloading = thread(name = "grabberx.downloads") {
+        val store = Store.of(this)
+        while (!over) {
+          val job = store.nextJob() ?: break
+          if (Downloads.run(this, job)) {
+            tellEnd(this, job.id)
+            sync()
+          }
+        }
+        settle(Thread.currentThread())
+      }
+    }
+    sync()
+    settle(null)
+  }
+
+  @Synchronized
+  private fun sync() {
+    if (over || syncing?.isAlive == true) return
+    syncing = thread(name = "grabberx.sync") {
+      Sync.run(this) { over }
+      settle(Thread.currentThread())
+    }
+  }
+
+  /** Ends the service when nothing is left. `ending` is the thread that asks, which is as good as done. */
+  @Synchronized
+  private fun settle(ending: Thread?) {
+    if (listOf(downloading, syncing).any { it != null && it !== ending && it.isAlive }) return
+    if (!over && Store.of(this).nextJob() != null) return ensure()
+    // False when a new start is on its way, which then finds everything idle and begins again.
+    if (stopSelfResult(latest)) over = true
+    SyncJobService.schedule(this)
+  }
+
+  /** Android's limit for this kind of work. It must be gone within seconds. */
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    over = true
+    thread { Downloads.later(this) }
+    stopSelf()
+  }
+
+  override fun onDestroy() {
+    over = true
+    if (current === this) current = null
+    wakeLock?.release()
+    wakeLock = null
+    super.onDestroy()
+  }
+
+  companion object {
+    private const val CHANNEL = "grabberx.phone-downloads"
+    private const val ENDED = "grabberx.phone-ended"
+    private const val NOTIFICATION = 0x67780010
+    private const val STOP = "stop"
+    @Volatile private var current: WorkService? = null
+
+    /** Begins whatever is in line. Only while the app is open: Android refuses it from the background. */
+    fun start(context: Context): Boolean = try {
+      ContextCompat.startForegroundService(context, Intent(context, WorkService::class.java))
+      true
+    } catch (error: Exception) {
+      Log.w(TAG, "The downloads couldn't start.", error)
+      false
+    }
+
+    fun refresh(context: Context) {
+      if (current == null) return
+      context.getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(context))
+    }
+
+    private fun notification(context: Context): Notification {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
+        val channel = NotificationChannel(CHANNEL, "Downloads on this phone", NotificationManager.IMPORTANCE_LOW)
+        channel.description = "Shown while this phone downloads, or sends files to the PC."
+        manager.createNotificationChannel(channel)
+      }
+      val store = Store.of(context)
+      val job = store.jobs(50).lastOrNull { it.status in setOf("running", "stopping") } ?: store.nextJob()
+      val builder = NotificationCompat.Builder(context, CHANNEL)
+        .setSmallIcon(ServicesR.drawable.grabberx_notify)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .setContentIntent(open(context, if (job == null) "grabberx://" else "grabberx://history"))
+      if (job == null) {
+        val (count, _) = store.waiting()
+        return builder.setContentTitle("Syncing with your PC")
+          .setContentText(if (count == 0) "Checking what's new" else if (count == 1) "1 file to send" else "$count files to send")
+          .build()
+      }
+      val stop = PendingIntent.getService(
+        context,
+        job.id.hashCode(),
+        Intent(context, WorkService::class.java).putExtra(STOP, job.id).setData(Uri.parse("grabberx://stop/${Uri.encode(job.id)}")),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+      )
+      val files = if (job.saved == 1) "1 new file" else "${job.saved} new files"
+      return builder.setContentTitle("Downloading ${job.folder}")
+        .setContentText(Downloads.hold ?: files)
+        .addAction(0, "Stop", stop)
+        .build()
+    }
+
+    /** Says how a download ended, as the person chose for the PC's downloads. */
+    private fun tellEnd(context: Context, id: String) {
+      val mode = ServicePrefs(context).choice(ServicePrefs.NOTIFY)
+      val job = Store.of(context).job(id) ?: return
+      val bad = job.status == "failed" || job.failed > 0
+      if (mode == "off" || job.simulate || job.status == "stopped" || (mode == "failed" && !bad)) return
+      val manager = context.getSystemService(NotificationManager::class.java)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(ENDED) == null) {
+        manager.createNotificationChannel(NotificationChannel(ENDED, "Finished on this phone", NotificationManager.IMPORTANCE_DEFAULT))
+      }
+      val files = when (job.saved) {
+        0 -> "nothing new"
+        1 -> "1 new file"
+        else -> "${job.saved} new files"
+      }
+      val text = when {
+        job.status == "failed" -> "Open it in History for the details."
+        job.failed > 0 -> "Finished: $files, ${job.failed} couldn't be downloaded."
+        else -> "Finished: $files."
+      }
+      val title = if (job.status == "failed") "${job.folder} failed on this phone" else job.folder
+      val notice = NotificationCompat.Builder(context, ENDED)
+        .setSmallIcon(ServicesR.drawable.grabberx_notify)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setAutoCancel(true)
+        .setContentIntent(open(context, "grabberx://history"))
+        .build()
+      manager.notify(id.hashCode(), notice)
+    }
+
+    private fun open(context: Context, link: String): PendingIntent {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        .setPackage(context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      return PendingIntent.getActivity(context, link.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+  }
+}
+
+/** While files wait for the PC, Android starts this every 15 minutes to see whether it is back. */
+class SyncJobService : JobService() {
+  @Volatile private var stopped = false
+
+  override fun onStartJob(params: JobParameters): Boolean {
+    thread {
+      Sync.run(applicationContext) { stopped }
+      jobFinished(params, false)
+      if (Store.of(applicationContext).unsyncedJobs().isEmpty()) getSystemService(JobScheduler::class.java)?.cancel(JOB)
+    }
+    return true
+  }
+
+  override fun onStopJob(params: JobParameters): Boolean {
+    stopped = true
+    return false
+  }
+
+  companion object {
+    private const val JOB = 0x67780011
+
+    fun schedule(context: Context) {
+      val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+      if (Store.of(context).unsyncedJobs().isEmpty()) return scheduler.cancel(JOB)
+      if (scheduler.getPendingJob(JOB) != null) return
+      val job = JobInfo.Builder(JOB, ComponentName(context, SyncJobService::class.java))
+        .setPeriodic(15 * 60 * 1000L)
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        .setPersisted(true)
+        .build()
+      scheduler.schedule(job)
+    }
+  }
+}

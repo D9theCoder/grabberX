@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- A download goes on with the app closed, with its notification showing. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <service
+      android:name="expo.modules.grabberxdownloads.WorkService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
+
+    <service
+      android:name="expo.modules.grabberxdownloads.SyncJobService"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+
+    <activity
+      android:name="expo.modules.grabberxdownloads.SignInActivity"
+      android:exported="false"
+      android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight"
+      android:windowSoftInputMode="adjustResize" />
+  </application>
+</manifest>

@@ -19,11 +19,16 @@ export function releasePhone(phone: string): void {
   holds().delete(phone);
 }
 
-/** Whether a phone is downloading from this site now. `except` leaves out the phone that asks. */
-export function phoneIsUsing(site: string, except?: string, now = Date.now()): boolean {
+export function hasSite(phone: string, site: string, now = Date.now()): boolean {
+  const hold = holds().get(phone);
+  return hold !== undefined && hold.site === site && hold.until > now;
+}
+
+/** Whether a phone is downloading from this site now. */
+export function phoneIsUsing(site: string, now = Date.now()): boolean {
   for (const [phone, hold] of holds()) {
     if (hold.until <= now) holds().delete(phone);
-    else if (hold.site === site && phone !== except) return true;
+    else if (hold.site === site) return true;
   }
   return false;
 }

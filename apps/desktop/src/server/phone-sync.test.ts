@@ -169,7 +169,7 @@ describe("a phone's runs", () => {
 
 describe("whose turn it is", () => {
   it("holds the PC's runs for a site while a phone is there, and lets go after", async () => {
-    expect((await sync.phoneLease("p1", { site: "x", state: "start" })).body).toEqual({ ok: true, go: true });
+    expect((await sync.phoneLease("p1", { site: "x", state: "going" })).body).toEqual({ ok: true, go: true });
     const waiting = await queue.runQueue.enqueue(jobSpec({ account: "bob", media: "images", simulate: true }, DEFAULT_ADVANCED));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(queue.runQueue.list().find((entry) => entry.id === waiting.id)?.status).toBe("queued");
@@ -182,7 +182,7 @@ describe("whose turn it is", () => {
 
   it("forgets a phone that went away", () => {
     hold.holdForPhone("p1", "x", 0);
-    expect(hold.phoneIsUsing("x", undefined, hold.PHONE_HOLD_MS - 1)).toBe(true);
-    expect(hold.phoneIsUsing("x", undefined, hold.PHONE_HOLD_MS + 1)).toBe(false);
+    expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS - 1)).toBe(true);
+    expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS + 1)).toBe(false);
   });
 });
