@@ -68,21 +68,28 @@ export function togglePlayback(video: HTMLVideoElement | null): void {
 }
 
 export interface VideoState {
-  paused: boolean;
   time: number;
   /** 0 until the file's length is known. */
   duration: number;
+  /** Where the part that is loaded from `time` on ends. */
+  buffered: number;
 }
 
-const IDLE: VideoState = { paused: true, time: 0, duration: 0 };
-const STATE_EVENTS = ["play", "pause", "timeupdate", "seeking", "seeked", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
-const PLAYBACK_EVENTS = ["play", "pause", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
+const IDLE: VideoState = { time: 0, duration: 0, buffered: 0 };
+const STATE_EVENTS = ["timeupdate", "progress", "seeking", "seeked", "durationchange", "loadedmetadata", "emptied", "ended"] as const;
+const PLAYBACK_EVENTS = ["play", "pause", "seeking", "durationchange", "loadstart", "loadedmetadata", "emptied", "ended", "error"] as const;
 
-export type VideoPlayback = Pick<VideoState, "paused" | "duration">;
+export interface VideoPlayback {
+  paused: boolean;
+  duration: number;
+  /** It has played to its end, so playing starts over. */
+  ended: boolean;
+  failed: boolean;
+}
 
-const IDLE_PLAYBACK: VideoPlayback = { paused: true, duration: 0 };
+const IDLE_PLAYBACK: VideoPlayback = { paused: true, duration: 0, ended: false, failed: false };
 
-/** Play/pause and duration without `timeupdate`, so transport and volume controls stay still while a video plays. */
+/** What changes only now and then, without `timeupdate`, so transport and volume controls stay still while a video plays. */
 export function useVideoPlayback(video: HTMLVideoElement | null): VideoPlayback {
   const cached = useRef<VideoPlayback>(IDLE_PLAYBACK);
   const subscribePlayback = useCallback(
@@ -99,13 +106,54 @@ export function useVideoPlayback(video: HTMLVideoElement | null): VideoPlayback 
     if (!video) return IDLE_PLAYBACK;
     const paused = video.paused;
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const { ended } = video;
+    const failed = video.error !== null;
     const prev = cached.current;
-    if (prev.paused === paused && prev.duration === duration) return prev;
-    const next: VideoPlayback = { paused, duration };
+    if (prev.paused === paused && prev.duration === duration && prev.ended === ended && prev.failed === failed) return prev;
+    const next: VideoPlayback = { paused, duration, ended, failed };
     cached.current = next;
     return next;
   }, [video]);
   return useSyncExternalStore(subscribePlayback, getPlaybackSnapshot, () => IDLE_PLAYBACK);
+}
+
+function loadedFrom({ buffered, currentTime }: HTMLVideoElement): number {
+  for (let range = 0; range < buffered.length; range++) {
+    if (buffered.start(range) <= currentTime && currentTime <= buffered.end(range)) return buffered.end(range);
+  }
+  return currentTime;
+}
+
+/** A wait shorter than this is over before a spinner would mean anything. */
+const WAITING_MS = 500;
+
+/** Whether the picture stands still because more of the video is on its way. */
+export function useBuffering(video: HTMLVideoElement | null): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!video) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      // Before there is a first picture the poster stands in, and only someone who pressed Play is waiting.
+      const waiting = video.error === null && video.readyState < video.HAVE_FUTURE_DATA && (video.seeking || (!video.paused && !video.ended));
+      if (!waiting) {
+        clearTimeout(timer);
+        timer = undefined;
+        setShown(false);
+      } else {
+        timer ??= setTimeout(() => setShown(true), WAITING_MS);
+      }
+    };
+    const events = ["waiting", "stalled", "seeking", "seeked", "canplay", "playing", "play", "pause", "timeupdate", "emptied", "ended", "error"] as const;
+    read();
+    for (const name of events) video.addEventListener(name, read);
+    return () => {
+      clearTimeout(timer);
+      setShown(false);
+      for (const name of events) video.removeEventListener(name, read);
+    };
+  }, [video]);
+  return shown;
 }
 
 export function useVideoState(video: HTMLVideoElement | null): VideoState {
@@ -117,12 +165,12 @@ export function useVideoState(video: HTMLVideoElement | null): VideoState {
     }
     const read = () => {
       const next: VideoState = {
-        paused: video.paused,
         time: video.currentTime,
         duration: Number.isFinite(video.duration) ? video.duration : 0,
+        buffered: loadedFrom(video),
       };
       setState((previous) =>
-        previous.paused === next.paused && previous.time === next.time && previous.duration === next.duration ? previous : next,
+        previous.time === next.time && previous.duration === next.duration && previous.buffered === next.buffered ? previous : next,
       );
     };
     read();
@@ -203,7 +251,8 @@ export interface IdleReveal {
 export function useIdleReveal(active: boolean): IdleReveal {
   const [shown, setShown] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hovered = useRef(false);
+  /** The controls while a mouse is over them. */
+  const hovered = useRef<Element | null>(null);
   const pressed = useRef(false);
 
   const clear = useCallback(() => {
@@ -215,10 +264,11 @@ export function useIdleReveal(active: boolean): IdleReveal {
 
   const arm = useCallback(() => {
     clear();
-    if (hovered.current || pressed.current) return;
     timer.current = setTimeout(() => {
       timer.current = null;
-      setShown(false);
+      // Asked again here: a menu of the controls that closes under a resting mouse never says that the mouse left.
+      if (pressed.current || hovered.current?.matches(":hover")) arm();
+      else setShown(false);
     }, IDLE_HIDE_MS);
   }, [clear]);
 
@@ -232,7 +282,7 @@ export function useIdleReveal(active: boolean): IdleReveal {
     arm();
     return () => {
       clear();
-      hovered.current = false;
+      hovered.current = null;
       setShown(true);
     };
   }, [active, arm, clear]);
@@ -240,12 +290,12 @@ export function useIdleReveal(active: boolean): IdleReveal {
   const holdProps = {
     onPointerEnter: (event: ReactPointerEvent) => {
       if (event.pointerType !== "mouse") return;
-      hovered.current = true;
+      hovered.current = event.currentTarget;
       reveal();
     },
     onPointerLeave: (event: ReactPointerEvent) => {
       if (event.pointerType !== "mouse") return;
-      hovered.current = false;
+      hovered.current = null;
       arm();
     },
     onPointerDown: () => {

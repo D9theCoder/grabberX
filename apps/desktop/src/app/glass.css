@@ -231,23 +231,16 @@
     bottom: 104px;
     left: 50%;
     z-index: 20;
-    width: min(720px, calc(100% - 24px));
+    width: min(1120px, calc(100% - 24px));
     translate: -50% 0;
-    border-radius: 28px;
-    background: rgb(18 18 20 / 0.72);
   }
   & [data-viewer]:not(:has([data-viewer-part="strip"])) [data-viewer-part="controls"] {
     bottom: 16px;
   }
-  & [data-viewer-part="controls"] [data-video-controls] {
-    padding: 10px 16px 6px;
-    border: 0;
-  }
   & [data-viewer-part="resumed"] {
     position: absolute;
-    bottom: 232px;
+    bottom: calc(100% + 8px);
     left: 50%;
-    z-index: 20;
     translate: -50% 0;
     padding: 2px 16px;
     border-radius: 999px;
