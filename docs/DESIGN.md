@@ -856,12 +856,17 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
-- **Buttons** have 15/20 semibold words. On a page or in a pane they are painted capsules, the main one in accent and
-  the others the text color at 10 % with words in it: glass can't show the page it lies in, so there it turns into an
-  opaque grey lump. Only a plain text button in a row or sheet is blue.
-  Toolbar icons are 20 dp on 44 dp of glass, and an icon alone is always an exact circle. A setting's value sits in a painted capsule with up and down arrows and
-  grows into its menu. Segmented controls are 44 dp capsules with 14 semibold words. Switches and sliders have the
-  kit's own grey and blue (#3291ff).
+- **Where glass goes.** Only on what floats: toolbars, the tab bar, menus, the bar for a choice. Glass can't show the
+  page it lies in, so on a page it would turn into an opaque grey lump. What lies there is painted.
+- **Buttons** on a page or in a pane are painted capsules with 15/20 semibold words: the main one in accent, a quiet one
+  the PC's white (#48484c in the dark) in a group's box and the text color at 10 % elsewhere, with words in the text
+  color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+  is always an exact circle.
+- **Values.** A setting's value sits in a 36 dp capsule with up and down arrows and grows into its menu, a long text in
+  one with a chevron, and a field is a 44 dp capsule.
+- **Switches, sliders and segmented controls** have the kit's own grey and blue (#3291ff). Their knob, thumb and chosen
+  pill are one flat color at rest, with no rim, halo or shadow, and turn to glass only while held or moving, showing the
+  track under them. So they may lie on a page. Segmented controls are 44 dp capsules with 14 semibold words.
 - **Questions** are the PC's alert: 320 dp wide, Cancel first and soft, the action solid, in red as it removes something.
 - **Holding a menu.** A dragged finger moves and stretches the menu a little, and it wobbles back when let go.
   Holding a menu button opens its menu under the finger, with a haptic tick; dragging to a row and letting
@@ -903,6 +908,7 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
 - **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
   container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
   same navigation bar. Choosing items puts a bottom app bar in its place.
+- **Pickers.** A setting's value is a tonal button with a menu's arrow.
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
   with a check), checkbox, filled, tonal and text buttons, outlined text fields, and a slider on the video in primary.
 - **Menus** are Material's menu: a plain panel below the control that opened it (above, where only that side has room),
