@@ -80,6 +80,33 @@ export function useFileActions() {
     [setFavorite, say],
   );
 
+  /** Takes the stars off posts of any accounts (post keys by account), with a way to put them back. */
+  const unfavorite = useCallback(
+    async (posts: ReadonlyMap<string, readonly string[]>) => {
+      // Asked all at once, so the tiles go together and not account by account.
+      const change = (accounts: ReadonlyMap<string, readonly string[]>, on: boolean) =>
+        Promise.all([...accounts].map(([account, keys]) => setFavorite(account, keys, on).then(() => null, (error: unknown) => ({ account, error }))));
+      const failed = (await change(posts, false)).filter((result) => result !== null);
+      const done = new Map([...posts].filter(([account]) => !failed.some((result) => result.account === account)));
+      const removed = [...done.values()].reduce((sum, keys) => sum + keys.length, 0);
+      const reason = failed[0] && (failed[0].error instanceof Error ? failed[0].error.message : "Favorites couldn't be saved.");
+      if (removed === 0) {
+        if (reason) say(reason, true);
+        return;
+      }
+      say(`Removed ${counted(removed, "favorite")}.${reason ? ` ${reason}` : ""}`, Boolean(reason), {
+        label: "Undo",
+        onPress: () =>
+          void change(done, true).then((results) => {
+            const problem = results.find((result) => result !== null)?.error;
+            if (problem) say(problem instanceof Error ? problem.message : "Favorites couldn't be saved.", true);
+            else say(`Brought back ${counted(removed, "favorite")}.`);
+          }),
+      });
+    },
+    [setFavorite, say],
+  );
+
   /** Brings files that were just deleted back from the PC's Recycle Bin, and reads the list again to show them. */
   const undo = useCallback(
     async (account: string, paths: readonly string[]) => {
@@ -156,7 +183,7 @@ export function useFileActions() {
     [session, away, say, removeFiles, undo],
   );
 
-  return { message, busy, say, blockedFor, save, share, favorite, remove };
+  return { message, busy, say, blockedFor, save, share, favorite, unfavorite, remove };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

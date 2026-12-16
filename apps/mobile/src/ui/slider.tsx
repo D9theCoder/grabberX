@@ -15,6 +15,8 @@ const LENS = { width: 245 * UNIT, height: 120 * UNIT };
 /** The held lens sits this much behind the finger, towards the start (PRESS_LEAD). */
 const LEAD = 22 * UNIT;
 const HEIGHT = 36;
+/** Over a video the finger gets a taller band to land in; the glass is the same. */
+const STAGE_HEIGHT = 48;
 /** motionSmoothing and motionStretch: the thumb follows its value on a stiff spring, and squashes as it speeds. */
 const FOLLOW = glassSpring(30, 1);
 const STRETCH = 3;
@@ -171,6 +173,7 @@ export function Slider({
   const gesture = useCompetingGestures(drag, tap);
 
   const box = real ? LENS : REST;
+  const height = stage ? STAGE_HEIGHT : HEIGHT;
   const filled = useAnimatedStyle(() => ({ width: at.value * span.value }));
   const thumb = useAnimatedStyle(() => {
     const s = stretch.value;
@@ -197,7 +200,7 @@ export function Slider({
           latest.current.onChange(next);
           latest.current.onDone?.(next);
         }}
-        style={styles.slider}
+        style={[styles.slider, { height }]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         <Backdrop active={!solid} style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
@@ -205,7 +208,7 @@ export function Slider({
             <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : colors.accent }, filled]} />
           </View>
         </Backdrop>
-        <Animated.View style={[styles.thumb, { width: box.width, height: box.height, top: (HEIGHT - box.height) / 2 }, thumb]} pointerEvents="none">
+        <Animated.View style={[styles.thumb, { width: box.width, height: box.height, top: (height - box.height) / 2 }, thumb]} pointerEvents="none">
           <Glass
             lens
             pressed={held}
@@ -224,7 +227,7 @@ export function Slider({
 }
 
 const styles = StyleSheet.create({
-  slider: { height: HEIGHT, justifyContent: "center" },
+  slider: { justifyContent: "center" },
   track: { justifyContent: "center" },
   rail: { height: 6, borderRadius: 3, overflow: "hidden" },
   filled: { height: 6 },

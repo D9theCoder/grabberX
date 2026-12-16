@@ -95,3 +95,5 @@ export const ArrowDownIcon = createIcon("M12 4v16M6 14l6 6 6-6");
 export const ArrowUpIcon = createIcon("M12 20V4M6 10l6-6 6 6");
 export const SizeIcon = createIcon("M4 7h16M4 12h11M4 17h6");
 export const NameIcon = createIcon("M4 19l5-14 5 14M6 14h6M17 5v14M14.5 16.5L17 19l2.5-2.5");
+/** Lucide's star-off (ISC licence): takes a favorite away. */
+export const UnstarIcon = createIcon("M8.34 8.34L2 9.27l5 4.87L5.82 21 12 17.77 18.18 21l-.59-3.43M18.42 12.76L22 9.27l-6.91-1L12 2l-1.44 2.91M2 2l20 20");
