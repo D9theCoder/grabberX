@@ -41,7 +41,7 @@ export function Header({
         <View style={styles.floating} pointerEvents="box-none">
           {back ? (
             <Capsule>
-              <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} />} onPress={back.onPress} />
+              <TextButton accessibilityLabel={`Back to ${back.label}`} icon={<BackIcon color={colors.ink} size={TOOL_ICON} />} onPress={back.onPress} />
             </Capsule>
           ) : (
             (start ?? <View />)
@@ -117,7 +117,7 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
         <View style={styles.floating} pointerEvents="box-none">
           <View style={styles.side}>
             <Capsule>
-              <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} />} onPress={onCancel} />
+              <TextButton accessibilityLabel="Cancel" icon={<CloseIcon color={colors.ink} size={TOOL_ICON} />} onPress={onCancel} />
             </Capsule>
           </View>
           <Glass radius={TOUCH / 2} style={styles.count}>
@@ -149,6 +149,9 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
   );
 }
 
+/** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
+const TOOL_ICON = 20;
+
 /** A header button's own round of glass. A menu it opens grows out of the whole of it. */
 export function Capsule({ children }: { children: ReactNode }) {
   const body = useAnchorBody();
@@ -165,7 +168,7 @@ export function Capsule({ children }: { children: ReactNode }) {
 /** Each button has glass of its own, as the controls of a PC toolbar do. Words come first, then icons. */
 function ToolbarButtons({ children }: { children: ReactNode }) {
   const colors = useColors();
-  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; off?: boolean; disabled?: boolean; icon?: ReactElement<{ color: string }> }>[];
+  const buttons = Children.toArray(children).filter(isValidElement) as ReactElement<{ label?: string; off?: boolean; disabled?: boolean; icon?: ReactElement<{ color: string; size?: number }> }>[];
   const words = buttons.filter((button) => button.props.label);
   const icons = buttons.filter((button) => !button.props.label);
   return (
@@ -174,7 +177,7 @@ function ToolbarButtons({ children }: { children: ReactNode }) {
         <Capsule key={button.key}>{button}</Capsule>
       ))}
       {icons.map((button) => (
-        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: button.props.off || button.props.disabled ? colors.ink3 : colors.ink }) }) : button}</Capsule>
+        <Capsule key={button.key}>{button.props.icon ? cloneElement(button, { icon: cloneElement(button.props.icon, { color: button.props.off || button.props.disabled ? colors.ink3 : colors.ink, size: TOOL_ICON }) }) : button}</Capsule>
       ))}
     </View>
   );

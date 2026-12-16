@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
+import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
 import { useLook } from "./look";
@@ -128,10 +129,10 @@ export function TextButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={press}
-      style={[styles.textButton, style]}
+      style={[styles.textButton, toolbar && label !== undefined && styles.toolbarWord, style]}
     >
       {icon}
-      {label ? <Text style={[type.body, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
+      {label ? <Text style={[type.label, toolbar && styles.glassLabel, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
     </Item>
   );
   return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;
@@ -187,7 +188,7 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   const face = busy ? (
     <ActivityIndicator color={ink} />
   ) : (
-    <Text numberOfLines={1} style={[type.body, styles.buttonLabel, { color: ink }]}>
+    <Text numberOfLines={1} style={[type.label, glass && styles.glassLabel, { color: ink }]}>
       {label}
     </Text>
   );
@@ -230,16 +231,21 @@ export function PrimaryButton(props: ButtonProps) {
 }
 
 /**
- * `plain` draws the words in the text color, as the way out of a question does. In Material it is the tonal button,
- * `danger` the error container's, and `plain` a text button.
+ * `plain` draws the words in the text color, as the way out of a question does, and as every one is in Liquid Glass.
+ * In Material it is the tonal button, `danger` the error container's, and `plain` a text button.
  */
 export function SecondaryButton({ danger, plain, ...props }: ButtonProps & { danger?: boolean; plain?: boolean }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const inGlass = use(InGlass);
   const m = useMaterial();
   if (material) {
     const [fill, ink] = danger ? [m.errorContainer, m.onErrorContainer] : plain ? ["transparent", m.primary] : [m.secondaryContainer, m.onSecondaryContainer];
     return <FilledButton {...props} fill={fill} ink={ink} />;
+  }
+  if (glass) {
+    // GlassButton on a page, and GlassDialogClose's soft button in a pane of glass.
+    return <FilledButton {...props} fill={inGlass ? withAlpha(colors.ink, 0.1) : colors.fill} ink={danger ? colors.danger : colors.ink} tint={colors.soft} />;
   }
   return <FilledButton {...props} fill={colors.fill} ink={danger ? colors.danger : plain ? colors.ink : colors.accent} />;
 }
@@ -279,8 +285,10 @@ const styles = StyleSheet.create({
   off: { opacity: 0.4 },
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   glassButton: { minHeight: 48 },
-  glassPress: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
-  buttonLabel: { fontWeight: "600" },
+  glassPress: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 },
+  // GlassButton's words are a step bolder than the Classic button's.
+  glassLabel: { fontWeight: "600" },
+  toolbarWord: { paddingHorizontal: 14 },
   materialButton: { minHeight: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, overflow: "hidden" },
   materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", gap: 8 },
   materialIcon: { width: 48, height: 48, borderRadius: 24 },
