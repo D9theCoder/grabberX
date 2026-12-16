@@ -22,7 +22,7 @@ const NOTHING: ArchiveScan = { tip: undefined, postTimes: [] };
  * What changes whenever gallery-dl writes to the archive: the file itself, and its write-ahead log if it has one.
  * `null` when there is no archive.
  */
-async function archiveStamp(file: string): Promise<string | null> {
+export async function archiveStamp(file: string): Promise<string | null> {
   const [main, wal] = await Promise.all([
     stat(file).catch(() => null),
     stat(`${file}-wal`).catch(() => null),
@@ -35,7 +35,7 @@ async function archiveStamp(file: string): Promise<string | null> {
 /**
  * Reads the newest stored post IDs from `<mediaRoot>/<folder>/archive.sqlite3`.
  *
- * Strictly read-only: grabberX never opens an archive for writing. Any missing, locked,
+ * Read-only. The one place that writes to an archive is `phone-sync.ts`, for a file a phone sent. Any missing, locked,
  * empty or unrecognized archive resolves to `undefined` so the update falls back safely.
  *
  * The scan is synchronous and walks every supported row, so its result is kept until the archive changes:

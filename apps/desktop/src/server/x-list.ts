@@ -1,6 +1,6 @@
 import "server-only";
 import type { Settings } from "@grabberx/shared/lib/spec";
-import { classifyError } from "@/lib/parse-line";
+import { classifyError } from "@grabberx/shared/lib/parse-line";
 import { LIST_LINE, parseListLine } from "@/lib/x-list";
 import type { ListFile, ListSweep } from "@/lib/x-list";
 import { SNOWFLAKES } from "@grabberx/shared/lib/post-info";

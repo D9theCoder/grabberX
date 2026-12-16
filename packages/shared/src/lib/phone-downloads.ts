@@ -1,0 +1,110 @@
+import { buildCommand } from "./command";
+import { isPostLinkRun } from "./shared-link";
+import { folderNameFor } from "./sites";
+import type { JobSpec, SiteId } from "./spec";
+
+/** What a phone that downloads by itself and the PC tell each other, and how the phone builds its downloads (ADR-36). */
+
+/** An account on the PC, as a phone needs it to carry on from where the PC is. */
+export interface PhoneAccount {
+  folder: string;
+  /** Changes when the account's archive does. */
+  stamp: string;
+  paused: boolean;
+  /** How the PC would update it now; null when it can't tell. */
+  spec: JobSpec | null;
+}
+
+/**
+ * How one part of a file went. `had`: the PC has this very file. `kept`: it has another one by that name. `deleted`: it
+ * was deleted on the PC, and stays so. After any of them the phone is done with the file.
+ */
+export type PhoneFileAnswer = { done: false; have: number } | { done: true; result: "added" | "had" | "kept" | "deleted" };
+
+/** Pixiv needs a login gallery-dl makes on a PC. */
+export const PHONE_SITES: readonly SiteId[] = ["x", "instagram", "bluesky", "reddit", "url"];
+
+/** The sites a phone signs in to itself, and those that show nothing without it. */
+export const PHONE_SIGN_IN: Partial<Record<SiteId, string>> = { x: "X", instagram: "Instagram" };
+
+/** Where the phone keeps things, as its own code names them. */
+export interface PhoneDirs {
+  root: string;
+  archives: string;
+  parts: string;
+}
+
+/**
+ * gallery-dl's arguments for each step on a phone: the PC's own, but for where things go. The archive and unfinished
+ * files stay in the app's storage even when the files themselves go where the phone's gallery sees them.
+ */
+export function phoneSteps(spec: JobSpec, dirs: PhoneDirs): string[][] {
+  const advanced = { ...spec.advanced, cookies: { browser: "none" as const }, writeMetadata: false };
+  delete advanced.parallel;
+  const folder = folderNameFor(spec);
+  return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map(({ argv }) => {
+    const own = [...argv];
+    own[own.indexOf("--download-archive") + 1] = `${dirs.archives}/${folder}.sqlite3`;
+    // File names as the PC's Windows allows them: the same file has the same name on both.
+    const names = ["-o", "path-restrict=windows", "-o", "path-strip=windows"];
+    own.splice(own.length - 1, 0, ...names, "-o", `downloader.part-directory=${JSON.stringify(dirs.parts)}`);
+    return own;
+  });
+}
+
+/** What an earlier download on the phone says about where the next one starts. Newest first, of one account. */
+export interface PhoneRunBefore {
+  spec: JobSpec;
+  status: string;
+  saved: number;
+  /** The PC has it, so the PC's own plan counts it already. */
+  synced: boolean;
+}
+
+const isWhole = ({ simulate, postId, dateFrom, dateTo, advanced, ...spec }: JobSpec) =>
+  !simulate && !postId && !dateFrom && !dateTo && advanced.range === undefined && !isPostLinkRun(spec);
+
+/** Whether the phone's archive has every post there was up to the last download that read the whole account. */
+function caughtUp(runs: readonly PhoneRunBefore[], target: JobSpec): boolean | null {
+  for (const run of runs) {
+    if (run.spec.simulate) continue;
+    const covers = run.spec.media === "all" || run.spec.media === target.media;
+    if (run.status === "done" && isWhole(run.spec) && covers) return true;
+    // It saved the newest posts and stopped before the ones under them: stopping at files already here would skip those.
+    if (run.saved > 0) return false;
+  }
+  return null;
+}
+
+/** Whether an earlier download left posts out under the ones it saved, so "Stop when caught up" would never get to them. */
+export const hasGap = (runs: readonly PhoneRunBefore[], target: JobSpec): boolean => caughtUp(runs, target) === false;
+
+/** "Stop when caught up": how many files in a row that are here already end an update. */
+const CAUGHT_UP_AFTER = 20;
+
+/**
+ * An update of one account on the phone: the PC's own plan for it, or, for an account only the phone has, the latest
+ * download's settings. Null when there is nothing to go by.
+ */
+export function phoneUpdateSpec(plan: JobSpec | null, runs: readonly PhoneRunBefore[]): JobSpec | null {
+  const latest = runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec))?.spec;
+  const base = plan ?? latest;
+  if (!base) return null;
+  const advanced = { ...base.advanced, noSkip: false };
+  if (plan) {
+    // An address on the PC's own network, or of the PC itself.
+    delete advanced.proxy;
+    if (hasGap(runs.filter((run) => !run.synced), base)) delete advanced.abortAfterSkipped;
+  } else {
+    delete advanced.range;
+    delete advanced.sincePostId;
+    delete advanced.sinceTime;
+    if (caughtUp(runs, base)) advanced.abortAfterSkipped = CAUGHT_UP_AFTER;
+    else delete advanced.abortAfterSkipped;
+  }
+  const spec: JobSpec = { ...base, simulate: false, advanced };
+  delete spec.postId;
+  delete spec.dateFrom;
+  delete spec.dateTo;
+  return spec;
+}

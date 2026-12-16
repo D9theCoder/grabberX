@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -648,5 +649,48 @@ describe("favorites from a phone", () => {
     expect((await favorite(cookie, { ...good, on: false })).status).toBe(200);
     expect(await favorites()).toEqual([]);
     expect(upstreamHits).toBe(0);
+  });
+});
+
+describe("a phone that downloads by itself", () => {
+  const data = "a picture";
+  const query = new URLSearchParams({
+    account: "phone_acct",
+    path: "Image/1.jpg",
+    size: String(data.length),
+    mtime: "1700000000000",
+    sha256: createHash("sha256").update(data).digest("hex"),
+    offset: "0",
+    entry: "twitter1800000000000000001_0_1",
+  });
+  const file = (cookie: string, headers: Record<string, string> = {}) =>
+    fetch(url(`/m/api/phone/file?${query}`), {
+      method: "POST",
+      headers: { cookie, "content-type": "application/octet-stream", ...headers },
+      body: data,
+    });
+
+  it("takes its files only from a paired phone that may download", async () => {
+    expect((await file("")).status).toBe(401);
+    const cookie = await pairPhone();
+    expect((await file(cookie)).status).toBe(403);
+    expect((await send("/m/api/phone/lease", { site: "x", state: "going" }, cookie)).status).toBe(403);
+    expect((await send("/m/api/phone/run", {}, cookie)).status).toBe(403);
+    await grant("canDownload");
+    expect((await file(cookie, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await file(cookie, { "content-type": "text/plain" })).status).toBe(400);
+    const saved = await file(cookie);
+    expect([saved.status, await saved.json()]).toEqual([200, { ok: true, done: true, result: "added" }]);
+    expect(await readdir(join(box.media, "phone_acct", "Image"))).toEqual(["1.jpg"]);
+  });
+
+  it("tells it what each account's archive holds", async () => {
+    const cookie = await pairPhone(true);
+    await file(cookie);
+    const { accounts } = await getJson<{ accounts: { folder: string; stamp: string }[] }>("/m/api/phone/accounts", cookie);
+    expect(accounts.find(({ folder }) => folder === "phone_acct")?.stamp).toMatch(/^[0-9a-f]{16}$/);
+    expect(await (await get("/m/api/phone/archive?account=phone_acct", cookie)).text()).toBe("twitter1800000000000000001_0_1\n");
+    expect((await get("/m/api/phone/archive?account=nobody", cookie)).status).toBe(404);
+    expect((await get("/m/api/phone/accounts")).status).toBe(401);
   });
 });

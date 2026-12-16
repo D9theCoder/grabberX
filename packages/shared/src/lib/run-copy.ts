@@ -16,6 +16,7 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
     case "stopped":
       return info("Stopped. Unfinished files were removed.");
     case "interrupted":
+      if (run.phone) return info("Your phone downloaded this by itself. Its files are still on their way.");
       return info("The app restarted during this run. Unfinished files were removed.");
     case "failed":
       switch (run.errorKind) {

@@ -49,10 +49,21 @@ async function loadContext(runLimit: number): Promise<UpdateContext> {
 /** Folders being moved or deleted. Nothing starts in one meanwhile. */
 const moving = globalSingleton("library.moving", () => new Set<string>());
 
+/** Folders a phone's file is being written into. Updates may start there; a move or a delete waits. */
+const receiving = globalSingleton("library.receiving", () => new Set<string>());
+
+/** Claims a folder for one file from a phone. Null when it is being moved or deleted, or takes a file already. */
+export function claimForPhone(folder: string): (() => void) | null {
+  const key = folderKey(folder);
+  if (moving.has(key) || receiving.has(key)) return null;
+  receiving.add(key);
+  return () => void receiving.delete(key);
+}
+
 /** Claims folders for a move or a delete. Null when one of them is claimed already or an update is being queued in it. */
 export function claimFolders(...folders: string[]): (() => void) | null {
   const keys = folders.map(folderKey);
-  if (keys.some((key) => moving.has(key) || enqueueing.has(key))) return null;
+  if (keys.some((key) => moving.has(key) || enqueueing.has(key) || receiving.has(key))) return null;
   for (const key of keys) moving.add(key);
   return () => {
     for (const key of keys) moving.delete(key);

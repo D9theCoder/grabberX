@@ -29,6 +29,9 @@ const READ_HOOKS = {
   "/m/api/offline/plan": ["offline-plan", "onOfflinePlan"],
   "/m/api/offline/thumb": ["offline-thumb", "onOfflineThumb"],
   "/m/api/offline/file": ["offline-file", "onOfflineFile"],
+  // For a phone that downloads by itself: what the PC has, so it fetches nothing twice.
+  "/m/api/phone/accounts": ["phone-accounts", "onPhoneAccounts"],
+  "/m/api/phone/archive": ["phone-archive", "onPhoneArchive"],
   "/m/api/smooth": ["smooth", "onSmooth"],
   "/m/api/smooth/file": ["smooth-file", "onSmoothFile"],
   "/m/api/smooth/info": ["smooth-info", "onSmoothInfo"],
@@ -45,6 +48,10 @@ const WRITE_HOOKS = {
   "/m/api/act": ["act", "onAct"],
   // Adds a smoothed copy to the PC's cache for the phone to play, and changes nothing in the library.
   "/m/api/smooth/make": ["smooth-make", "onSmoothMake"],
+  // What such a phone downloaded, and whose turn it is at a site.
+  "/m/api/phone/lease": ["phone-lease", "onPhoneLease"],
+  "/m/api/phone/run": ["phone-run", "onPhoneRun"],
+  "/m/api/phone/file": ["phone-file", "onPhoneFile"],
   "/m/api/pair": ["pair", "onPair"],
   "/m/api/logout": ["logout", "onLogout"],
 } as const;

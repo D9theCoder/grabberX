@@ -1,0 +1,334 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { constants, createReadStream } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import { copyFile, mkdir, open, rename, stat, unlink, utimes } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { mediaKindOf } from "@grabberx/shared/lib/media-types";
+import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { ErrorKind, JobSpec, Run, Settings } from "@grabberx/shared/lib/spec";
+import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
+import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
+import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { siteKey } from "@grabberx/shared/lib/request-site";
+import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
+import { archiveStamp, readArchiveTip } from "@/server/archive";
+import { freeGB } from "@/server/disk-space";
+import { invalidateAccountStats, listAccounts } from "@/server/library";
+import { claimForPhone } from "@/server/library-commands";
+import { invalidateMediaPathCache, MediaPathError, mediaTargetPath } from "@/server/media";
+import { resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
+import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
+import { requestBudget } from "@/server/request-budget";
+import { runQueue } from "@/server/run-queue";
+import { folderProblem, prepareRunSpec } from "@/server/run-request";
+import { appendLog, getRun, getSettings, listRuns, saveRun } from "@/server/store";
+import { dropCheckResult } from "@/server/update-check-store";
+import { folderChanged } from "@/server/warm-signal";
+
+/**
+ * Takes in what a phone downloaded by itself while the PC was off, and tells a phone what the PC already has, so
+ * neither downloads a file the other holds.
+ *
+ * The phone's run goes into History before its files arrive. An update works out where to start from the runs there
+ * (`buildUpdateSpec`), so a phone that fetched only the newest posts, or whose files came halfway, can never make the PC
+ * believe the account is complete.
+ */
+
+export type Answer<T> = { status: number; body: ({ ok: true } & T) | { ok: false; error: string } };
+const refuse = (status: number, error: string) => ({ status, body: { ok: false as const, error } });
+const answer = <T extends object>(body: T) => ({ status: 200, body: { ok: true as const, ...body } });
+
+/** Every account on this PC with how to update it, and a stamp that changes when its archive does. */
+export async function phoneAccounts(): Promise<PhoneAccount[]> {
+  const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const history = groupRunsByFolder(runs);
+  const paused = new Set(settings.pausedAccounts.map(folderKey));
+  const found = await mapLimit(accounts, 8, async (entry): Promise<PhoneAccount | null> => {
+    if (entry.remote) return null;
+    const stamp = await archiveStamp(join(resolveAccountDir(settings.mediaRoot, entry.folder), "archive.sqlite3"));
+    if (stamp === null) return null;
+    const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);
+    const plan = buildUpdateSpec(entry.folder, entry, history.get(folderKey(entry.folder)) ?? [], settings, { archiveTip });
+    return {
+      folder: entry.folder,
+      stamp: createHash("sha1").update(stamp).digest("hex").slice(0, 16),
+      paused: paused.has(folderKey(entry.folder)),
+      spec: plan.ok ? plan.data.spec : null,
+    };
+  });
+  return found.filter((account) => account !== null);
+}
+
+/** What the account's archive holds, one entry per line. Null when there is none. */
+export async function archiveLines(folder: string): Promise<string | null> {
+  if (folderProblem(folder) !== null) return null;
+  const file = join(resolveAccountDir((await getSettings()).mediaRoot, folder), "archive.sqlite3");
+  if ((await archiveStamp(file)) === null) return null;
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  try {
+    const rows = db.prepare("SELECT entry FROM archive").all() as { entry: unknown }[];
+    return rows.map(({ entry }) => `${String(entry)}\n`).join("");
+  } finally {
+    db.close();
+  }
+}
+
+const leaseSchema = z.strictObject({
+  site: z.string().min(1).max(253),
+  state: z.enum(["going", "end"]),
+  /** Requests made since the phone last said, and what the site says is left of its limit. */
+  requests: z.number().int().min(0).max(100_000).default(0),
+  limitedFor: z.number().min(0).max(86_400).optional(),
+});
+
+/** A phone asks to download from a site, says it still is, or is done. `go` is false while the PC has the site. */
+export async function phoneLease(phone: string, body: unknown): Promise<Answer<{ go: boolean; reason?: string }>> {
+  const parsed = leaseSchema.safeParse(body);
+  if (!parsed.success) return refuse(400, "That request wasn't valid.");
+  const { site, state, requests, limitedFor } = parsed.data;
+  if (requests > 0) await requestBudget.spend(site, requests);
+  if (limitedFor) await requestBudget.limited(site, limitedFor);
+  if (state === "end") {
+    releasePhone(phone);
+    void runQueue.resume();
+    return answer({ go: true });
+  }
+  await runQueue.whenReady();
+  // A phone that has the site keeps it. One that starts, or comes back into reach halfway, waits for the PC to finish.
+  const busy = !hasSite(phone, site) && runQueue.list().find((run) => run.status !== "queued" && siteKey(run.spec) === site);
+  if (busy) return answer({ go: false, reason: `The PC is downloading ${folderNameFor(busy.spec)}.` });
+  holdForPhone(phone, site);
+  return answer({ go: true });
+}
+
+const runSchema = z.strictObject({
+  id: z.string().min(1).max(160),
+  spec: z.unknown(),
+  /** "arriving" while its files are still on their way: kept as a run that was cut off until they are all here. */
+  status: z.enum(["arriving", "done", "failed", "stopped", "interrupted"]),
+  counts: z.strictObject({ saved: z.number().int().min(0), skipped: z.number().int().min(0), failed: z.number().int().min(0) }),
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime(),
+  diskFull: z.boolean().optional(),
+  log: z.string().max(256 * 1024).optional(),
+});
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** Sorts among the PC's own runs by when it started, and is the same each time the phone sends the run. */
+function runIdFor(phoneId: string, startedAt: string, folder: string): string {
+  const at = new Date(startedAt);
+  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  const time = `${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
+  return `${day}T${time}_${folder}-phone-${createHash("sha1").update(phoneId).digest("hex").slice(0, 8)}`;
+}
+
+/**
+ * The phone's run with this PC's own way of reaching the site. The next update copies the latest run's settings, and the
+ * phone's sign-in, proxy and one-at-a-time downloads are not the PC's.
+ */
+async function asOnThisPc(spec: JobSpec, folder: string, settings: Settings): Promise<JobSpec> {
+  const before = runsForFolder(folder, await listRuns(Number.MAX_SAFE_INTEGER)).find((run) => !run.phone)?.spec.advanced;
+  const advanced = { ...spec.advanced, cookies: before?.cookies ?? settings.cookies, writeMetadata: before?.writeMetadata ?? false };
+  delete advanced.proxy;
+  delete advanced.parallel;
+  if (before?.proxy) advanced.proxy = before.proxy;
+  if (before?.parallel) advanced.parallel = before.parallel;
+  return { ...spec, advanced };
+}
+
+function errorKindOf(log: string): ErrorKind {
+  const errors = log.split("\n").filter((line) => /^\[[^\]]+\]\[error\]/.test(line));
+  return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
+}
+
+/** Puts a phone's run in History, or brings the one that is there up to date. */
+export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: string }>> {
+  const parsed = runSchema.safeParse(body);
+  if (!parsed.success) return refuse(400, "That run wasn't valid.");
+  const { id, status, counts, startedAt, endedAt, diskFull, log } = parsed.data;
+  const prepared = prepareRunSpec(parsed.data.spec);
+  if (!prepared.ok) return refuse(400, prepared.error);
+  const folder = folderNameFor(prepared.spec);
+  const settings = await getSettings();
+  const spec = await asOnThisPc(prepared.spec, folder, settings);
+  const runId = runIdFor(id, startedAt, folder);
+  const before = await getRun(runId);
+  const errorKind = status !== "failed" ? undefined : diskFull ? "diskFull" : (before?.errorKind ?? errorKindOf(log ?? ""));
+  const run: Run = {
+    id: runId,
+    spec,
+    steps: buildCommand(spec, { mediaRoot: settings.mediaRoot, cookies: settings.cookies }),
+    status: status === "arriving" ? "interrupted" : status,
+    stepIndex: 0,
+    counts,
+    phone: true,
+    startedAt,
+    endedAt,
+    ...(errorKind ? { errorKind } : {}),
+  };
+  if (status === "done" && !spec.simulate && !spec.postId && cutoffSiteOf(spec) !== null) {
+    const newest = tipForSpec(spec, await readArchiveTip(settings.mediaRoot, folder));
+    if (newest) run.newestPostId = newest;
+  }
+  await saveRun(run);
+  if (log && !before) await appendLog(runId, log);
+  dropCheckResult(folder);
+  return answer({ runId });
+}
+
+const digits = (max: number) => z.string().regex(/^\d{1,15}$/).transform(Number).pipe(z.number().max(max));
+const fileSchema = z.object({
+  account: z.string().min(1).max(64),
+  path: z.string().min(1).max(1024),
+  size: digits(64 * 1024 ** 3),
+  /** Unix time in milliseconds. */
+  mtime: digits(1e15),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  offset: digits(64 * 1024 ** 3),
+  entry: z.string().min(1).max(1024).optional(),
+});
+
+/** The most one request may carry. A bigger file comes in parts, so a lost connection costs one part. */
+export const PHONE_PART_BYTES = 8 * 1024 * 1024;
+
+async function sha256Of(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+const sizeOf = async (path: string) => (await stat(path).catch(() => null))?.size ?? null;
+
+/** The archive is gallery-dl's, and this is its own statement: made when missing, and a known entry is left as it is. */
+function addToArchive(file: string, entry: string): void {
+  const db = new DatabaseSync(file, { timeout: 30_000 });
+  try {
+    db.exec("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
+    db.prepare("INSERT OR IGNORE INTO archive (entry) VALUES (?)").run(entry);
+  } finally {
+    db.close();
+  }
+}
+
+async function archiveHas(file: string, entry: string): Promise<boolean> {
+  if ((await archiveStamp(file)) === null) return false;
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  try {
+    return db.prepare("SELECT 1 FROM archive WHERE entry = ? LIMIT 1").get(entry) !== undefined;
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Takes one part of a file. Answers `have`, how much of it is here, until the last part; then checks the whole of it and
+ * moves it into the library. A file already in the library is never replaced, and one whose entry is in the archive but
+ * which is gone was deleted here, so it doesn't come back.
+ */
+export async function receivePhoneFile(query: URLSearchParams, req: IncomingMessage): Promise<Answer<PhoneFileAnswer>> {
+  const parsed = fileSchema.safeParse(Object.fromEntries(query));
+  if (!parsed.success) return refuse(400, "That file wasn't valid.");
+  const { account, path, size, mtime, sha256, offset, entry } = parsed.data;
+  const problem = folderProblem(account);
+  if (problem) return refuse(400, problem);
+  if (mediaKindOf(path) === null || size === 0) return refuse(400, "That isn't a media file.");
+  await runQueue.whenReady();
+  if (runQueue.list().some((run) => run.status !== "queued" && folderKey(folderNameFor(run.spec)) === folderKey(account))) {
+    return refuse(409, `The PC is downloading ${account}. Its files are sent after that.`);
+  }
+  const { mediaRoot, minFreeGB } = await getSettings();
+  const dir = resolveAccountDir(mediaRoot, account);
+  const archive = join(dir, "archive.sqlite3");
+  const release = claimForPhone(account);
+  if (!release) return refuse(409, `${account} is busy on the PC. Try again in a moment.`);
+  try {
+    await mkdir(dir, { recursive: true });
+    const target = await mediaTargetPath(account, path);
+    const there = await sizeOf(target);
+    if (there !== null) {
+      // The same picture, or another one by this name: either way the PC's stays.
+      const same = there === size && (await sha256Of(target)) === sha256;
+      if (entry) addToArchive(archive, entry);
+      return answer({ done: true, result: same ? "had" : "kept" });
+    }
+    if (entry && (await archiveHas(archive, entry))) return answer({ done: true, result: "deleted" });
+
+    const free = await freeGB(mediaRoot);
+    if (free !== null && free < Math.max(minFreeGB, (size - offset) / 1024 ** 3 + 0.1)) return refuse(507, "The PC's disk is almost full.");
+
+    // Beside the account's files, so the last step is a rename on one disk.
+    const part = join(dir, WORKER_PARTS_DIR, `phone-${sha256}.part`);
+    await mkdir(dirname(part), { recursive: true });
+    const have = (await sizeOf(part)) ?? 0;
+    if (offset !== have) {
+      // More than the whole file is debris; anything less is where the phone goes on from.
+      if (have > size) await unlink(part);
+      return answer({ done: false, have: have > size ? 0 : have });
+    }
+    const now = await appendBody(part, have, req, Math.min(PHONE_PART_BYTES, size - offset));
+    if (now === null) return refuse(413, "That part was too large.");
+    if (now < size) return answer({ done: false, have: now });
+
+    if ((await sha256Of(part)) !== sha256) {
+      await unlink(part);
+      return refuse(422, "That file arrived damaged. It will be sent again.");
+    }
+    const time = new Date(mtime);
+    await utimes(part, time, time);
+    await mkdir(dirname(target), { recursive: true });
+    await moveNew(part, target);
+    // Last: an entry without its file would keep the PC from ever downloading it.
+    if (entry) addToArchive(archive, entry);
+    invalidateMediaPathCache();
+    invalidateAccountStats(account);
+    folderChanged(dir);
+    return answer({ done: true, result: "added" });
+  } catch (error) {
+    if (error instanceof MediaPathError) return refuse(400, error.message);
+    throw error;
+  } finally {
+    release();
+  }
+}
+
+/** Adds the request's body to the part, which holds `have` bytes. Returns its new size, or null when the body was bigger than `room`. */
+async function appendBody(part: string, have: number, req: IncomingMessage, room: number): Promise<number | null> {
+  // Not "a": Windows won't let a file opened to append be cut shorter.
+  const file = await open(part, constants.O_RDWR | constants.O_CREAT);
+  try {
+    let size = have;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      if (size + chunk.length - have > room) {
+        await file.truncate(have);
+        return null;
+      }
+      await file.write(chunk, 0, chunk.length, size);
+      size += chunk.length;
+    }
+    await file.sync();
+    return size;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Moves a file to a place nothing is at. Windows' rename would replace what came there meanwhile. */
+async function moveNew(from: string, to: string): Promise<void> {
+  if ((await sizeOf(to)) !== null) return unlink(from);
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    await copyFile(from, to);
+    await unlink(from);
+  }
+}

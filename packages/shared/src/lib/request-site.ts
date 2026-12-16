@@ -1,5 +1,5 @@
-import { SITES, siteForUrl } from "@grabberx/shared/lib/sites";
-import type { JobSpec } from "@grabberx/shared/lib/spec";
+import { SITES, siteForUrl } from "./sites";
+import type { JobSpec } from "./spec";
 
 /** The site whose request limit a spec uses up. A pasted link counts for the site it points to. */
 export function siteKey(spec: Pick<JobSpec, "site" | "account">): string {

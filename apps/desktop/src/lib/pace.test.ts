@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { freeAt, limitedBy, MAX_BUDGET, MIN_BUDGET, newBucket, rolled, spent, START_BUDGET, WINDOW_MS } from "@/lib/request-budget";
-import { siteKey } from "@/lib/request-site";
+import { siteKey } from "@grabberx/shared/lib/request-site";
 import { interestOf, isDue, MAX_PACE_MS, MAX_SCALE, MIN_PACE_MS, MIN_SCALE, opened, paceOf, postingRate, scaleFor, scoreOf } from "@/lib/update-pace";
 
 const HOUR = 3600_000;

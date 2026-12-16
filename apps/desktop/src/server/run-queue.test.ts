@@ -28,7 +28,7 @@ vi.mock("@grabberx/shared/lib/command", () => {
   };
 });
 
-vi.mock("@/lib/parse-line", () => ({
+vi.mock("@grabberx/shared/lib/parse-line", () => ({
   parseLine: () => null,
   classifyError: (line: string) => (line.includes("login") ? "auth" : null),
 }));
