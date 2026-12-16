@@ -9,7 +9,7 @@ import { InAnchor, rememberAnchor } from "./anchor";
 import { Glass, InGlass, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { offButton, ripple } from "./material";
-import { menuFinger } from "./menu-finger";
+import { menuFinger, tick } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
 import { radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
@@ -39,7 +39,10 @@ export function HoldMenu({ onOpen, children }: { onOpen: () => void; children: R
 function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const latest = useRef(onOpen);
   latest.current = onOpen;
-  const open = useCallback(() => latest.current(), []);
+  const open = useCallback(() => {
+    tick();
+    latest.current();
+  }, []);
   // Kept stable so re-renders don't tear down and re-register the native gesture handler on every update.
   const config = useMemo(
     () => ({

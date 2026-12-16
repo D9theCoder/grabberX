@@ -1,5 +1,4 @@
 import { rubberBand } from "@grabberx/shared/lib/motion-core";
-import * as Haptics from "expo-haptics";
 import { Children, createContext, Fragment, isValidElement, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useColorScheme, useWindowDimensions, View } from "react-native";
@@ -16,7 +15,7 @@ import { PrimaryButton, SecondaryButton } from "./controls";
 import { Glass, InGlass, MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
-import { DRAG_SLOP, menuFinger } from "./menu-finger";
+import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
 import { useLook, useMaterialSchemes } from "./look";
 import { MaterialTextButton, ripple } from "./material";
 import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
@@ -735,8 +734,6 @@ const NO_CHOICE = { count: 0, x: 0, y: 0 };
 
 /** The row under the finger in a glass menu: `bg-current/10` on the PC. */
 const menuFill = (colors: Colors) => withAlpha(colors.ink, 0.1);
-
-const tick = () => void Haptics.selectionAsync().catch(() => {});
 
 function Hover({ style }: { style: object }) {
   const colors = useColors();
