@@ -27,7 +27,7 @@ const FLICK = 110;
 const KNOB_BOUNCE = 0.3;
 const SETTLE = glassSpring(15, 1 - KNOB_BOUNCE);
 const FOLLOW = glassSpring(40, 1);
-const WHITE = { color: "#ffffff", strength: 1, edge: "#e9ebef" };
+const WHITE = { color: "#ffffff", strength: 1 };
 
 export function GlassSwitch({
   label,

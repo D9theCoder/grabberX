@@ -18,7 +18,7 @@ const HEIGHT = 36;
 /** motionSmoothing and motionStretch: the thumb follows its value on a stiff spring, and squashes as it speeds. */
 const FOLLOW = glassSpring(30, 1);
 const STRETCH = 3;
-const WHITE = { color: "#ffffff", strength: 1, edge: "#e9ebef" };
+const WHITE = { color: "#ffffff", strength: 1 };
 
 const clamp = (value: number, low = 0, high = 1) => {
   "worklet";

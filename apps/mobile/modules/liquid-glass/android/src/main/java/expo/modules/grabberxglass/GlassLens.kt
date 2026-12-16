@@ -13,8 +13,6 @@ internal class GlassMaterial {
   var variant = "regular"
   var dark = false
   var tintColor: Int? = null
-  /** The colour at the rim, where it differs from the middle (the PC's switch knob is a shade greyer there). */
-  var tintEdge: Int? = null
   var tintStrength = 1f
   var shadow = true
   var transparency = 50f
@@ -160,7 +158,6 @@ internal data class GlassLens(
   val cssPx: Float,
   val saturation: Float,
   val color: Int,
-  val colorEdge: Int,
   val cover: Float,
   val topReflection: Float,
   val topBase: Float,
@@ -327,12 +324,10 @@ internal fun lensOf(
     variant.cover + (1f - variant.cover) * ((50f - transparency) / 50f)
   }
 
-  // glassTokens (controls/glass/tokens.ts); over media the PC's viewer colour.
-  val media = material.dark && material.variant == "clear"
-  val center = if (media) 0xff1c1c1e.toInt() else if (material.dark) 0xff2a2c31.toInt() else 0xfff9fafc.toInt()
-  val edge = if (media) 0xff1c1c1e.toInt() else if (material.dark) 0xff1c1d21.toInt() else 0xffe2e4e9.toInt()
+  // One colour across the glass, as engine.ts lays it: a greyer rim reads as a second layer. Over media the PC's viewer
+  // colour.
+  val center = if (material.dark && material.variant == "clear") 0xff1c1c1e.toInt() else if (material.dark) 0xff2a2c31.toInt() else 0xffffffff.toInt()
   val tint = material.tintColor
-  val tintEdge = material.tintEdge ?: tint
   val strength = material.tintStrength.coerceIn(0f, 1f)
 
   val light = variant.light * shine
@@ -394,13 +389,12 @@ internal fun lensOf(
     bezelDepth = bezelDepth,
     bezelPull = 1.5f * bezelDepth * bend,
     bezelSplit = 0.12f + 0.2f * fringe,
-    bezelShine = if (mode == BEND_BEZEL) min(1f, 0.6f * shine) else 0f,
+    bezelShine = if (mode == BEND_BEZEL) min(1f, 0.6f * shine) * lensShade else 0f,
     radialX = radial * screenWidth / unit,
     radialY = radial * screenHeight / unit,
     cssPx = density / unit,
     saturation = variant.saturation * material.saturation / 100f,
     color = if (tint == null) center else mix(center, tint, strength),
-    colorEdge = if (tintEdge == null) edge else mix(edge, tintEdge, strength),
     // A panel holds words: the transparency setting only ever fills it in.
     cover = if (lensing) frost else cover.coerceIn(if (variant.flat) variant.cover else 0f, 1f),
     // A fully frosted pill is flat: no reflection, inner shading or caustic, and only a trace of rim.

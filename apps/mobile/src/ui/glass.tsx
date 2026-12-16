@@ -68,7 +68,7 @@ type GlassProps = ViewProps & {
   control?: boolean;
   shadow?: boolean;
   /** A colour of this piece's own, over the one in Settings. `strength` is from 0 to 1. */
-  tint?: { color: string; strength: number; edge?: string };
+  tint?: { color: string; strength: number };
   /** A white pill at rest that turns to a clear lens while `pressed`. Its owner handles the touches. */
   lens?: boolean;
   /** The resting size of a lens whose view is laid out at its open size. */
@@ -198,7 +198,6 @@ function Pane({
       cornerRadius={radius}
       dark={Boolean(clear) || dark}
       tintColor={colorOf(tint?.color ?? chosen)}
-      tintEdge={colorOf(tint?.edge)}
       tintStrength={tint?.strength ?? 1}
       ground={colorOf(ground)}
       shadow={shadow}

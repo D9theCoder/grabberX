@@ -44,7 +44,6 @@ class GrabberxGlassModule : Module() {
       Prop("variant") { view: GlassSurfaceView, value: String? -> view.material.variant = value ?: "regular" }
       Prop("dark") { view: GlassSurfaceView, value: Boolean? -> view.material.dark = value ?: false }
       Prop("tintColor") { view: GlassSurfaceView, value: Int? -> view.material.tintColor = value }
-      Prop("tintEdge") { view: GlassSurfaceView, value: Int? -> view.material.tintEdge = value }
       Prop("ground") { view: GlassSurfaceView, value: Int? -> view.material.ground = value }
       Prop("tintStrength") { view: GlassSurfaceView, value: Float? -> view.material.tintStrength = value ?: 1f }
       Prop("shadow") { view: GlassSurfaceView, value: Boolean? -> view.material.shadow = value ?: true }
