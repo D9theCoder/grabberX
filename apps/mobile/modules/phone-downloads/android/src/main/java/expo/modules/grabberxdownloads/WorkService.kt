@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
 class WorkService : Service() {
   private var downloading: Thread? = null
   private var syncing: Thread? = null
+  @Volatile private var syncAgain = false
   private var latest = 0
   @Volatile private var over = false
   private var wakeLock: PowerManager.WakeLock? = null
@@ -80,17 +81,28 @@ class WorkService : Service() {
 
   @Synchronized
   private fun sync() {
-    if (over || syncing?.isAlive == true) return
+    if (over) return
+    // One that is going may be past the run that just ended.
+    syncAgain = true
+    if (syncing?.isAlive == true) return
     syncing = thread(name = "grabberx.sync") {
-      Sync.run(this) { over }
+      while (syncAgain && !over) {
+        syncAgain = false
+        Sync.run(this) { over }
+      }
       settle(Thread.currentThread())
     }
   }
 
-  /** Ends the service when nothing is left. `ending` is the thread that asks, which is as good as done. */
+  /** Ends the service when nothing is left. `ending` is the thread that asks, which does nothing more after it. */
   @Synchronized
   private fun settle(ending: Thread?) {
-    if (listOf(downloading, syncing).any { it != null && it !== ending && it.isAlive }) return
+    if (ending != null && ending === downloading) downloading = null
+    if (ending != null && ending === syncing) {
+      syncing = null
+      if (syncAgain) return sync()
+    }
+    if (downloading?.isAlive == true || syncing?.isAlive == true) return
     if (!over && Store.of(this).nextJob() != null) return ensure()
     // False when a new start is on its way, which then finds everything idle and begins again.
     if (stopSelfResult(latest)) over = true

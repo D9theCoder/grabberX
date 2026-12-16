@@ -141,7 +141,7 @@ export default function SettingsScreen() {
   function confirmUnpair() {
     confirm({
       title: "Unpair this phone?",
-      body: "The saved library list, thumbnails and offline copies are removed from the phone. Nothing changes on the PC's files.",
+      body: "The saved library list, thumbnails and offline copies are removed from the phone. Nothing changes on the PC's files. What this phone downloaded itself stays on it, and shows again once it is paired.",
       action: "Unpair",
       onConfirm: () => void unpair(),
     });

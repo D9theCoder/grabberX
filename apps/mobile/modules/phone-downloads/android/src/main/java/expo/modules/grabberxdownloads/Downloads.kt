@@ -26,6 +26,8 @@ object Downloads {
   @Volatile private var currentId: String? = null
   @Volatile private var cut: Cut? = null
   private val waiter = Object()
+  /** A run Android cut short may still be ending when the next service begins. */
+  private val turn = Any()
 
   /** Why the run that is next doesn't start or go on yet, for the app to show. */
   @Volatile var hold: String? = null
@@ -65,12 +67,12 @@ object Downloads {
   private fun pause(ms: Long) = synchronized(waiter) { if (cut == null) waiter.wait(ms) }
 
   /** Does one download to its end. Returns false when it was put back in line. */
-  fun run(context: Context, job: Job): Boolean {
+  fun run(context: Context, job: Job): Boolean = synchronized(turn) {
     val store = Store.of(context)
     cut = null
     currentId = job.id
     try {
-      return Run(context, store, job).go()
+      Run(context, store, job).go()
     } finally {
       hold = null
       currentId = null
@@ -96,12 +98,17 @@ object Downloads {
       // everything older still missing, so a run that goes on reads the whole list.
       val steps = if (job.saved > 0) job.steps.map(::withoutCaughtUp) else job.steps
       var status = "done"
+      var taken = false
       var reason: String? = null
       log = store.logOf(job.id).bufferedWriterAppending()
-      val beat = thread(isDaemon = true, name = "grabberx.beat") { beats() }
+      var beat: Thread? = null
       try {
         waitForTurn()
-        if (cut == null && store.moveJob(job.id, "queued", "status" to "running", "startedAt" to (job.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis()))) {
+        val startedAt = job.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+        // Not when it was stopped, or another start took it, since it was read.
+        taken = cut == null && store.moveJob(job.id, "queued", "status" to "running", "startedAt" to startedAt)
+        if (taken) {
+          beat = thread(isDaemon = true, name = "grabberx.beat") { beats() }
           Engine.install(context)
           hold = null
           val cookies = Sessions.forRun(context)
@@ -123,9 +130,10 @@ object Downloads {
       }
       recorder.shutdown()
       recorder.awaitTermination(2, TimeUnit.MINUTES)
-      beat.interrupt()
+      beat?.interrupt()
       lease("end")
       synchronized(this) { log?.close(); log = null }
+      if (!taken && cut == null) return true
       when (cut) {
         Cut.USER -> status = "stopped"
         Cut.LATER -> status = "queued"

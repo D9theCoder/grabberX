@@ -2,8 +2,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { classifyError, parseLine } from "./parse-line";
-import type { ErrorKind, RunEvent } from "./spec";
+import { classifyError, parseLine } from "@grabberx/shared/lib/parse-line";
+import type { ErrorKind, RunEvent } from "@grabberx/shared/lib/spec";
 
 const FIXTURES = fileURLToPath(new URL("./__fixtures__/", import.meta.url));
 const fixtureFiles = readdirSync(FIXTURES).filter((file) => file.endsWith(".txt"));
