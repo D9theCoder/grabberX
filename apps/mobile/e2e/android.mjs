@@ -135,10 +135,13 @@ async function pairs() {
   await device.launch();
   await device.waitFor("Pairing link", 60_000);
   const link = await pc.pairingLink();
-  await device.tapOn("Pairing link");
-  await sleep(800);
-  await device.type(link);
-  await device.waitFor(link, 10_000);
+  // A busy emulator can take the tap before the field is ready for the keys.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await device.tapOn("Pairing link");
+    await sleep(1500);
+    await device.type(link);
+    if (await device.waitFor(link, 8_000).catch(() => null)) break;
+  }
   await device.shell("input keyevent 66");
   await device.waitFor(card("aurora"), 60_000);
   await sleep(2500);

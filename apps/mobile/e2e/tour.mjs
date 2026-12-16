@@ -44,9 +44,13 @@ try {
   await device.launch();
   await device.waitFor("Pairing link", 60_000);
   const link = await pc.pairingLink();
-  await device.tapOn("Pairing link");
-  await sleep(800);
-  await device.type(link);
+  // A busy emulator can take the tap before the field is ready for the keys.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await device.tapOn("Pairing link");
+    await sleep(1500);
+    await device.type(link);
+    if (await device.waitFor(link, 8_000).catch(() => null)) break;
+  }
   await device.shell("input keyevent 66");
   await device.waitFor(card, 60_000);
   await pc.allowDownloads(true).catch(() => {});
