@@ -1126,7 +1126,8 @@ const dialogStyles = StyleSheet.create({
   middle: { alignItems: "center", justifyContent: "center" },
   dim: { backgroundColor: "rgba(0,0,0,0.3)" },
   pane: { width: DIALOG_WIDTH, maxWidth: "88%" },
-  inside: { padding: space.section, gap: space.screen },
+  // PANE_LAYOUT in glass-dialog.tsx: corners of 38 around 48 dp capsules 14 in from the edge share one middle.
+  inside: { paddingHorizontal: 14, paddingTop: 23, paddingBottom: 14, gap: space.screen },
   // Material's basic dialog: 28 dp corners, 24 dp inside, between 280 and 560 dp wide.
   material: { minWidth: 280, maxWidth: 560, width: "86%", borderRadius: 28, padding: 24, gap: 16 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8, marginRight: -12 },
@@ -1285,15 +1286,20 @@ export function ConfirmHost() {
   };
   const content = (
     <>
-      <View style={confirmStyles.words}>
+      <View style={[confirmStyles.words, glass && confirmStyles.glassWords]}>
         <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
           {question?.title}
         </Text>
-        <Text style={[glass ? type.small : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
+        <Text style={[glass ? confirmStyles.glassBody : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
       </View>
-      <View style={confirmStyles.buttons}>
+      <View style={[confirmStyles.buttons, glass && confirmStyles.glassButtons]}>
         <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
-        <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        {glass ? (
+          // The PC's alert: the answer that was asked for is the solid one.
+          <PrimaryButton label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        ) : (
+          <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+        )}
       </View>
     </>
   );
@@ -1332,4 +1338,7 @@ const confirmStyles = StyleSheet.create({
   words: { gap: space.tight },
   sheet: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   buttons: { flexDirection: "row", gap: space.small },
+  glassWords: { paddingHorizontal: 8, gap: 6 },
+  glassBody: { fontSize: 15, lineHeight: 20 },
+  glassButtons: { gap: 10, marginTop: 10 },
 });
