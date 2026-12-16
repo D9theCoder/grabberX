@@ -2,7 +2,7 @@ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "sid $sid us
 $s=[IO.File]::ReadAllText("$pwd\diag\folder.ps1")
 foreach($base in $env:TEMP, "$pwd"){
  "=== $base"
- $f="$base\rtest"; New-Item -ItemType Directory -Force "$f\Image" | Out-Null; Set-Content "$f\Image\1.jpg" hello
+ $f="$base\rtest"; New-Item -ItemType Directory -Force "$f\Image" | Out-Null; Set-Content "$f\Image\1.jpg" hello; Set-Content ("$f\Image\"+("v"*180)+".mp4") long
  $root=[IO.Path]::GetPathRoot($f)
  $id=[regex]::Match((mountvol $root /L),'\{[^}]+\}').Value
  Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$id" -EA SilentlyContinue | fl MaxCapacity,NukeOnDelete
@@ -16,4 +16,3 @@ foreach($base in $env:TEMP, "$pwd"){
  Get-ChildItem "$root`$Recycle.Bin" -Force -Recurse -Filter '$I*' -EA SilentlyContinue | % { [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName),28,$_.Length-28) }
 }
 Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer","HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer","HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket" -EA SilentlyContinue | fl
-node ./diag/r.mjs
