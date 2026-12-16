@@ -11,6 +11,7 @@ import type { VideoPlayer } from "expo-video";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -306,7 +307,8 @@ export function Viewer({
     if (full && !isVideo) leaveFull();
   }, [full, isVideo]);
   useEffect(() => {
-    if (!fullOn || !bars) return;
+    // With the menu open the bar it came out of stays.
+    if (!fullOn || !bars || menu) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
@@ -321,7 +323,7 @@ export function Viewer({
       clearTimeout(timer);
       started?.remove();
     };
-  }, [fullOn, bars, touched, player]);
+  }, [fullOn, bars, menu, touched, player]);
 
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
@@ -347,8 +349,10 @@ export function Viewer({
     [],
   );
 
-  function openMenu() {
-    rememberAnchor(null, more);
+  /** The one menu, from the header's button or, in full screen, the bar's. */
+  function openMenu(button?: ViewInstance | null) {
+    if (button) rememberAnchor(button);
+    else rememberAnchor(null, more);
     setMenuView("main");
     setMenu(true);
   }
@@ -700,8 +704,8 @@ export function Viewer({
               </View>
             }
           >
-            <HoldMenu onOpen={openMenu}>
-              <Round label="More options" onPress={openMenu}>
+            <HoldMenu onOpen={() => openMenu()}>
+              <Round label="More options" onPress={() => openMenu()}>
                 <MoreIcon color={ON_STAGE} strokeWidth={3} />
               </Round>
             </HoldMenu>
@@ -821,6 +825,7 @@ export function Viewer({
                 onSpeed={setSpeed}
                 onSkip={skip}
                 full={fullOn}
+                onMore={openMenu}
                 onFullscreen={() => {
                   if (fullOn) return leaveFull();
                   setDetails(false);
