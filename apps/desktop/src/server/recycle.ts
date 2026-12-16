@@ -7,38 +7,6 @@ import { collect } from "@/server/runner";
 
 const RECYCLE_TIMEOUT_MS = 120_000;
 
-// The paths arrive as base64 JSON on stdin, so no path is ever part of the command and any character is safe.
-const SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "Add-Type -AssemblyName Microsoft.VisualBasic",
-  "$json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()))",
-  "foreach ($p in @(ConvertFrom-Json $json)) {",
-  "  try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin'); 'ok' } catch { 'fail' }",
-  "}",
-].join("\n");
-
-/**
- * Moves files to the Windows Recycle Bin from the PC itself, for a phone, which has no desktop shell to do it.
- * One PowerShell process per batch. Returns, in order, whether each path went.
- */
-export async function sendToRecycleBin(fullPaths: readonly string[]): Promise<boolean[]> {
-  if (fullPaths.length === 0) return [];
-  // End-to-end tests run the real server; this keeps their deletes out of the user's Recycle Bin.
-  const testBin = process.env.GATHER_TEST_RECYCLE_DIR;
-  if (testBin) return moveToTestBin(testBin, fullPaths);
-  let out = "";
-  const { spawnError } = await collect("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT], {
-    timeoutMs: RECYCLE_TIMEOUT_MS,
-    input: Buffer.from(JSON.stringify(fullPaths), "utf8").toString("base64"),
-    onOut: (chunk) => {
-      out += chunk.toString("utf8");
-    },
-  });
-  if (spawnError) console.error("grabberX: could not start PowerShell to recycle files.", spawnError);
-  const lines = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line === "ok" || line === "fail");
-  return fullPaths.map((_, index) => lines[index] === "ok");
-}
-
 /** Why a folder stayed where it was. Nothing is lost in any of these. */
 export type FolderRefusal = "too-big" | "no-bin" | "failed";
 
@@ -84,7 +52,23 @@ const BIN_SCRIPT = [
   "} catch { 'failed'; [Console]::Error.WriteLine($_) }",
 ].join("\n");
 
-async function findBin(fullPath: string): Promise<{ room: number; bin: string } | FolderRefusal> {
+interface Bin {
+  bin: string;
+  /** The most it may hold, in bytes. */
+  room: number;
+}
+
+async function binOf(fullPath: string): Promise<Bin | FolderRefusal> {
+  // Tests run the real code with a folder of their own, laid out like a real bin, so nothing lands in the user's.
+  const testBin = process.env.GATHER_TEST_RECYCLE_DIR;
+  if (testBin) {
+    await mkdir(testBin, { recursive: true });
+    return { bin: testBin, room: Infinity };
+  }
+  return process.platform === "win32" ? findBin(fullPath) : "no-bin";
+}
+
+async function findBin(fullPath: string): Promise<Bin | FolderRefusal> {
   let out = "";
   let problem = "";
   // Encoded, as the script has quotes and line breaks a command line would spoil.
@@ -119,28 +103,21 @@ async function sizeOf(dir: string): Promise<number> {
 /**
  * Moves a whole folder to the Recycle Bin, or leaves it where it is and says why.
  *
- * Windows is not asked to do it: told to recycle a folder it deletes for good, and reports success, when a path in it
- * is longer than 260 characters or the bin has no room. So the app moves the folder into the bin itself, with the
+ * Windows is not asked to do it: told to recycle something it deletes it for good, and reports success, when a path is
+ * longer than 260 characters or the bin has no room. So the app moves the folder into the bin itself, with the
  * record Windows keeps beside it. A rename on one drive either happens whole or not at all, and can't delete anything.
  */
 export async function sendFolderToRecycleBin(fullPath: string): Promise<{ ok: true } | { ok: false; reason: FolderRefusal }> {
   const refuse = (reason: FolderRefusal) => ({ ok: false, reason }) as const;
   const info = await lstat(fullPath).catch(() => null);
   if (!info?.isDirectory() || info.isSymbolicLink()) return refuse("failed");
-  let bin = process.env.GATHER_TEST_RECYCLE_DIR;
-  let room = Infinity;
-  if (!bin) {
-    if (process.platform !== "win32") return refuse("no-bin");
-    const found = await findBin(fullPath);
-    if (typeof found === "string") return refuse(found);
-    ({ bin, room } = found);
-  }
+  const found = await binOf(fullPath);
+  if (typeof found === "string") return refuse(found);
   try {
     const size = await sizeOf(fullPath);
-    if (size >= room) return refuse("too-big");
-    if (process.env.GATHER_TEST_RECYCLE_DIR) await mkdir(bin, { recursive: true });
+    if (size >= found.room) return refuse("too-big");
     // The record names the real place, which is where Explorer's own Restore puts it.
-    await moveIntoBin(bin, fullPath, await realpath(fullPath), size);
+    await moveIntoBin(found.bin, fullPath, await realpath(fullPath), size);
     return { ok: true };
   } catch (error) {
     console.error("grabberX: could not move a folder to the Recycle Bin.", error);
@@ -167,17 +144,22 @@ async function moveIntoBin(bin: string, path: string, originalPath: string, size
 const newBinId = () => randomBytes(3).toString("hex").toUpperCase();
 
 /**
- * The test bin is laid out like a real one (`$I` record beside `$R` file), so a restore in a test runs the same code
- * as on Windows.
+ * Moves files to the Recycle Bin from the PC itself, for a phone, which has no desktop shell to do it. The same move as
+ * a folder's. Returns, in order, whether each path went; one that didn't is still where it was.
  */
-async function moveToTestBin(bin: string, fullPaths: readonly string[]): Promise<boolean[]> {
-  await mkdir(bin, { recursive: true });
+export async function sendToRecycleBin(fullPaths: readonly string[]): Promise<boolean[]> {
+  if (fullPaths.length === 0) return [];
+  // The files of one call are of one account, so they share a drive. A file on another can't be renamed across and stays.
+  const found = await binOf(fullPaths[0]!);
   const results: boolean[] = [];
   for (const path of fullPaths) {
     try {
-      await moveIntoBin(bin, path, path, (await lstat(path)).size);
-      results.push(true);
-    } catch {
+      const info = await lstat(path);
+      const fits = typeof found === "object" && info.isFile() && info.size < found.room;
+      if (fits) await moveIntoBin(found.bin, path, await realpath(path), info.size);
+      results.push(fits);
+    } catch (error) {
+      console.error("grabberX: could not move a file to the Recycle Bin.", error);
       results.push(false);
     }
   }

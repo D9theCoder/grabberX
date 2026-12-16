@@ -108,8 +108,9 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
   it("never loses a single file with a long path", async () => {
     await withRealBin(async (root) => {
       const file = await put(root, `${"d".repeat(60)}/${"v".repeat(200)}.mp4`, "video");
-      const [sent] = await sendToRecycleBin([file]);
-      if (sent) expect(await restoreFromRecycleBin([file])).toEqual([true]);
+      expect(await sendToRecycleBin([file])).toEqual([true]);
+      expect(await readdir(join(root, "d".repeat(60)))).toEqual([]);
+      expect(await restoreFromRecycleBin([file])).toEqual([true]);
       expect(await readFile(file, "utf8")).toBe("video");
     });
   }, 60_000);
