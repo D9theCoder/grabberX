@@ -32,6 +32,7 @@ jobs:
         with: { name: apk, path: apps/mobile/dist/*.apk, retention-days: 3 }
   e2e:
     needs: build
+    permissions: { contents: write }
     strategy:
       fail-fast: false
       matrix: { suite: [downloads, tour] }
@@ -63,6 +64,13 @@ jobs:
           disk-size: 8G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: cd apps/mobile && node e2e/${{ matrix.suite == 'tour' && 'tour.mjs' || 'android.mjs' }}; code=$?; adb logcat -d > e2e/.artifacts/logcat.txt; exit $code
-      - uses: actions/upload-artifact@v4
+      # Screenshots go to a throwaway branch, as the place artifacts are kept can't be reached from where they are read.
+      - name: Keep the screenshots
         if: always()
-        with: { name: "e2e-${{ matrix.suite }}", path: apps/mobile/e2e/.artifacts, include-hidden-files: true, retention-days: 3 }
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd apps/mobile/e2e/.artifacts || exit 0
+          for f in $(find . -name "*.png"); do ffmpeg -v error -y -i "$f" -vf "scale=540:-2" -q:v 4 "${f%.png}.jpg" && rm "$f"; done
+          rm -rf .git; git init -q; git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "shots ${{ matrix.suite }}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}" HEAD:refs/heads/diag-shots-${{ matrix.suite }}

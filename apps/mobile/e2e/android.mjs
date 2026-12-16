@@ -480,8 +480,9 @@ async function downloadLink(url, { here = false } = {}) {
   await device.type(url);
   if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
   await sleep(500);
-  const button = matching(await device.nodes(), "Download").find((node) => node.y < device.height * 0.85 && node.height > 40);
-  assert(button, "There is no Download button.");
+  // The page's title and the tab have the same word; the button is the lowest one above the tabs.
+  const button = matching(await device.nodes(), "Download").filter((node) => node.y < device.height * 0.85 && node.enabled).at(-1);
+  assert(button && button.top > device.height * 0.3, "There is no Download button.");
   await device.tap(button.x, button.y);
 }
 
