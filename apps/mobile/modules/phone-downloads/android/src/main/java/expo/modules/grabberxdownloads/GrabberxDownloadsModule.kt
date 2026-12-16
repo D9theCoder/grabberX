@@ -42,12 +42,13 @@ class GrabberxDownloadsModule : Module() {
     AsyncFunction("forget") { id: String -> Store.of(context).forgetJob(id) }
 
     /** When the app opens or the PC comes back: goes on with what was cut off, and syncs. */
-    AsyncFunction("resume") {
+    AsyncFunction("resume") { pcThere: Boolean ->
       val store = Store.of(context)
-      if (store.nextJob() != null || store.unsyncedJobs().isNotEmpty()) {
+      if (store.nextJob() != null || (pcThere && store.unsyncedJobs().isNotEmpty())) {
         WorkService.start(context)
       } else {
-        thread { Sync.run(context) { false } }
+        // Only reading what the PC has: done with the app open, so it needs no notification.
+        if (pcThere) thread { Sync.run(context) { false } }
         true
       }
     }

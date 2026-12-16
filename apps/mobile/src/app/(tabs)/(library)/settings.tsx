@@ -15,6 +15,7 @@ import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber }
 import type { SettingsChange } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
+import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
 import { PhoneServicesSettings } from "../../../settings/phone-services";
 import { PhoneStorage } from "../../../settings/phone-storage";
 import { ProcessedVideos } from "../../../settings/processed-videos";
@@ -321,6 +322,7 @@ export default function SettingsScreen() {
 
     phone: () => (
       <>
+        <PhoneDownloadsSettings />
         <PhoneServicesSettings />
         <PhoneStorage />
         <Group

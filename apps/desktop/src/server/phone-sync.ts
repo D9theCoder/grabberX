@@ -9,13 +9,13 @@ import { z } from "zod";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { PhoneAccount, PhoneFileAnswer } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
-import type { ErrorKind, Run } from "@grabberx/shared/lib/spec";
+import type { ErrorKind, JobSpec, Run, Settings } from "@grabberx/shared/lib/spec";
 import { buildCommand, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
-import { pickErrorKind } from "@/lib/error-kind";
-import { classifyError } from "@/lib/parse-line";
-import { siteKey } from "@/lib/request-site";
-import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
+import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { siteKey } from "@grabberx/shared/lib/request-site";
+import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
 import { archiveStamp, readArchiveTip } from "@/server/archive";
 import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
@@ -129,6 +129,20 @@ function runIdFor(phoneId: string, startedAt: string, folder: string): string {
   return `${day}T${time}_${folder}-phone-${createHash("sha1").update(phoneId).digest("hex").slice(0, 8)}`;
 }
 
+/**
+ * The phone's run with this PC's own way of reaching the site. The next update copies the latest run's settings, and the
+ * phone's sign-in, proxy and one-at-a-time downloads are not the PC's.
+ */
+async function asOnThisPc(spec: JobSpec, folder: string, settings: Settings): Promise<JobSpec> {
+  const before = runsForFolder(folder, await listRuns(Number.MAX_SAFE_INTEGER)).find((run) => !run.phone)?.spec.advanced;
+  const advanced = { ...spec.advanced, cookies: before?.cookies ?? settings.cookies, writeMetadata: before?.writeMetadata ?? false };
+  delete advanced.proxy;
+  delete advanced.parallel;
+  if (before?.proxy) advanced.proxy = before.proxy;
+  if (before?.parallel) advanced.parallel = before.parallel;
+  return { ...spec, advanced };
+}
+
 function errorKindOf(log: string): ErrorKind {
   const errors = log.split("\n").filter((line) => /^\[[^\]]+\]\[error\]/.test(line));
   return pickErrorKind(new Set(errors.map(classifyError).filter((kind) => kind !== null)));
@@ -141,9 +155,9 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   const { id, status, counts, startedAt, endedAt, diskFull, log } = parsed.data;
   const prepared = prepareRunSpec(parsed.data.spec);
   if (!prepared.ok) return refuse(400, prepared.error);
-  const { spec } = prepared;
-  const folder = folderNameFor(spec);
+  const folder = folderNameFor(prepared.spec);
   const settings = await getSettings();
+  const spec = await asOnThisPc(prepared.spec, folder, settings);
   const runId = runIdFor(id, startedAt, folder);
   const before = await getRun(runId);
   const errorKind = status !== "failed" ? undefined : diskFull ? "diskFull" : (before?.errorKind ?? errorKindOf(log ?? ""));

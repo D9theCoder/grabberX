@@ -229,8 +229,8 @@ object Downloads {
         val path = inside.substringAfter('/', "")
         if (inside == file.path || path.isEmpty() || !file.isFile || !MediaInfo.isMedia(file)) return
         if (onlyNew && store.hasFile(folder, path)) return
-        val record = SavedFile(folder, path, job.id, entry, file.length(), file.lastModified(), open, null, 0)
-        val info = MediaInfo.read(file, store.posterOf(record))
+        val record = SavedFile(folder, path, job.site, job.id, entry, file.length(), file.lastModified(), open, null, 0)
+        val info = MediaInfo.read(file, store.thumbOf(record))
         store.addFile(record, info.width, info.height, info.seconds)
         if (open) MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
       } catch (error: Exception) {

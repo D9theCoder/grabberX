@@ -4,6 +4,8 @@ import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { deleteFiles, restoreFiles } from "../core/api";
 import { counted } from "../core/look";
+import { deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
+import { deletePhoneFiles } from "../../modules/phone-downloads";
 import { saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
 import { confirm } from "../ui/overlays";
@@ -19,11 +21,15 @@ export function useFileActions() {
   const { message, say, clear } = useMessage(busy);
 
   const away = problem?.kind === "unreachable";
-  /** Why each action can't be done now; null when it can. */
-  const blocked = {
-    transfer: away ? NEEDS_PC : null,
-    favorite: away ? NEEDS_PC : access.canFavorite ? null : phoneForbiddenMessage("canFavorite"),
-    remove: away ? NEEDS_PC : access.canManageFiles ? null : phoneForbiddenMessage("canManageFiles"),
+  /** Why each action can't be done with these files now; null when it can. What this phone has itself needs no PC. */
+  const blockedFor = (files: readonly OfflineIndexFile[]) => {
+    const here = files.length > 0 && files.every((file) => phoneCopyOf(file.id));
+    const onlyHere = files.length > 0 && files.every((file) => isPhoneOnly(file.id));
+    return {
+      transfer: away && !here ? NEEDS_PC : null,
+      favorite: away ? NEEDS_PC : onlyHere ? "Favorites are kept on the PC. It can be one once the file is there." : access.canFavorite ? null : phoneForbiddenMessage("canFavorite"),
+      remove: away ? (here ? null : NEEDS_PC) : onlyHere || access.canManageFiles ? null : phoneForbiddenMessage("canManageFiles"),
+    };
   };
 
   const save = useCallback(
@@ -49,13 +55,13 @@ export function useFileActions() {
     async (file: OfflineIndexFile) => {
       if (!session || busy) return;
       setBusy(true);
-      say("Getting the file from your PC…");
+      say(phoneCopyOf(file.id) ? "Getting the file ready…" : "Getting the file from your PC…");
       try {
         await shareFile(session, file);
         clear();
       } catch (error) {
         console.warn("Couldn't share.", error);
-        say("Couldn't share that file. Check that your PC is reachable.", true);
+        say(phoneCopyOf(file.id) ? "Couldn't share that file." : "Couldn't share that file. Check that your PC is reachable.", true);
       } finally {
         setBusy(false);
       }
@@ -100,13 +106,32 @@ export function useFileActions() {
   const remove = useCallback(
     (account: string, files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => {
       if (!session || files.length === 0) return;
+      const plan = deletePlan(files, away);
+      const pathOf = (file: OfflineIndexFile) => file.id.slice(account.length + 1);
+      /** This phone's own originals. Those the PC has too go only once the PC's are gone. */
+      const removeHere = (from: readonly OfflineIndexFile[]) => deletePhoneFiles(from.map((file) => [account, pathOf(file)]));
+      const runHere = async () => {
+        setBusy(true);
+        try {
+          const gone = await removeHere(plan.onPhone);
+          onDeleted(new Set(plan.onPhone.map((file) => file.id)));
+          say(`Deleted ${count(gone)} from this phone.`);
+        } catch (error) {
+          say(error instanceof Error ? error.message : "Those files couldn't be deleted.", true);
+        } finally {
+          setBusy(false);
+        }
+      };
       const run = async () => {
         setBusy(true);
         say("Deleting…");
-        const paths = files.map((file) => file.id.slice(account.length + 1));
+        const paths = plan.onPc.map(pathOf);
         const result = await deleteFiles(session, account, paths);
         setBusy(false);
         const gone = new Set(result.deleted.map((path) => `${account}/${path}`));
+        const here = plan.onPhone.filter((file) => gone.has(file.id) || isPhoneOnly(file.id));
+        if (here.length > 0) await removeHere(here).catch((error) => console.warn("Couldn't delete the phone's copies.", error));
+        for (const file of here) gone.add(file.id);
         if (gone.size > 0) {
           removeFiles(files.filter((file) => gone.has(file.id)));
           onDeleted(gone);
@@ -114,7 +139,7 @@ export function useFileActions() {
         if (result.failed > 0) {
           say(result.error ?? `${count(result.failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
         } else {
-          say(`Moved ${count(gone.size)}${result.folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
+          say(`Moved ${count(result.deleted.length)}${result.folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
             label: "Undo",
             onPress: () => void undo(account, result.deleted),
           });
@@ -123,17 +148,15 @@ export function useFileActions() {
       const one = files.length === 1;
       confirm({
         title: one ? "Delete this file?" : `Delete ${count(files.length)}?`,
-        body: one
-          ? "It goes to the Recycle Bin on the PC, so you can restore it there. A later update won't download it again."
-          : "They go to the Recycle Bin on the PC, so you can restore them there. A later update won't download them again.",
+        body: deleteWords(plan, away),
         action: "Delete",
-        onConfirm: () => void run(),
+        onConfirm: () => void (plan.onPc.length > 0 ? run() : runHere()),
       });
     },
-    [session, say, removeFiles, undo],
+    [session, away, say, removeFiles, undo],
   );
 
-  return { message, busy, say, blocked, save, share, favorite, remove };
+  return { message, busy, say, blockedFor, save, share, favorite, remove };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

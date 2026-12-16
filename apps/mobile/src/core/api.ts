@@ -15,6 +15,7 @@ import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
+import { phoneCopyOf } from "./phone-files";
 
 /** A PC that is off never refuses the connection, it just never answers. */
 export const REACH_TIMEOUT_MS = 3000;
@@ -522,7 +523,12 @@ export const onlineThumbSource = (session: Session, file: FileRef) => source(ses
 export const offlineThumbSource = (session: Session, file: FileRef) =>
   source(session, offlineThumbUrl(file.account, file.folder, file.filename, file.v), "thumb");
 
-export const originalSource = (session: Session, file: FileRef) => source(session, mediaPath(file), "file");
+/** The file itself: this phone's own when it downloaded it, else the PC's. */
+export const originalSource = (session: Session, file: FileRef): MediaSource => {
+  const id = `${file.account}/${offlineRelPath(file.folder, file.filename)}`;
+  const own = phoneCopyOf(id);
+  return own ? { uri: own.uri, headers: {}, cacheKey: `phone:${id}:${file.v}` } : source(session, mediaPath(file), "file");
+};
 
 export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">) =>
   source(session, offlineFileUrl(entry.account, "", entry.path, entry.v), "copy");
@@ -540,9 +546,11 @@ export function thumbSources(
   saved: string | null,
   away: boolean,
 ): (() => MediaSource | { uri: string })[] {
-  const kept = saved ? [() => ({ uri: saved })] : [];
+  // This phone's own file needs no PC: its small picture, then the file itself.
+  const own = phoneCopyOf(`${file.account}/${offlineRelPath(file.folder, file.filename)}`);
+  const kept = [...(own?.thumb ? [own.thumb] : []), ...(own && file.kind === "image" ? [own.uri] : []), ...(saved ? [saved] : [])].map((uri) => () => ({ uri }));
   const sharp = () => onlineThumbSource(session, file);
   const small = () => offlineThumbSource(session, file);
-  if (away) return [...kept, sharp, small];
+  if (own || away) return [...kept, sharp, small];
   return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
 }

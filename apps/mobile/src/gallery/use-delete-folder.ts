@@ -4,6 +4,8 @@ import { formatBytes } from "@grabberx/shared/lib/format";
 import { act } from "../core/api";
 import { filesByAccount } from "../core/library";
 import { counted } from "../core/look";
+import { isPhoneOnly, phoneCopyOf } from "../core/phone-files";
+import { deletePhoneFiles } from "../../modules/phone-downloads";
 import { useLibrary } from "../state/library-context";
 import type { useAct } from "../state/use-pc";
 import type { Message } from "../ui/bars";
@@ -63,6 +65,24 @@ export function useDeleteFolder(pc: Pc, { leave, onDeleted }: { leave?: () => vo
   return (folder: string) => {
     const files = (listing && filesByAccount(listing).get(folder)) ?? [];
     const bytes = files.reduce((sum, file) => sum + file.size, 0);
+    const own = files.filter((file) => phoneCopyOf(file.id));
+    const unsent = own.filter((file) => isPhoneOnly(file.id)).length;
+    const deleteOwn = () => deletePhoneFiles(own.map((file) => [folder, file.id.slice(folder.length + 1)]));
+    // Nothing of it is on the PC, so there is no folder to delete there.
+    if (files.length > 0 && unsent === files.length) {
+      confirm({
+        title: `Delete ${folder}?`,
+        body: `${counted(files.length, "file")} (${formatBytes(bytes)}) ${files.length === 1 ? "is" : "are"} only on this phone, so ${files.length === 1 ? "it is" : "they are"} deleted for good.`,
+        action: "Delete folder",
+        onConfirm: () =>
+          void pc
+            .perform("delete", deleteOwn, () => (leave ? null : `Deleted ${folder} from this phone.`))
+            .then((done) => {
+              if (done !== null) leave?.();
+            }),
+      });
+      return;
+    }
     const run = async () => {
       const done = await pc.perform(
         "delete",
@@ -70,6 +90,7 @@ export function useDeleteFolder(pc: Pc, { leave, onDeleted }: { leave?: () => vo
         () => (leave ? null : messageOf(folder)),
       );
       if (!done) return;
+      if (own.length > 0) await deleteOwn().catch((error) => console.warn("Couldn't delete the phone's copies.", error));
       if (leave) {
         justDeleted = folder;
         leave();
@@ -79,7 +100,7 @@ export function useDeleteFolder(pc: Pc, { leave, onDeleted }: { leave?: () => vo
     };
     confirm({
       title: `Delete ${folder}?`,
-      body: `${counted(files.length, "file")} (${formatBytes(bytes)}) and the download history in the folder go to the Recycle Bin on the PC. If you download this account again, it starts from the beginning.`,
+      body: `${counted(files.length, "file")} (${formatBytes(bytes)}) and the download history in the folder go to the Recycle Bin on the PC.${unsent > 0 ? ` ${counted(unsent, "file")} only on this phone can't be brought back.` : ""} If you download this account again, it starts from the beginning.`,
       action: "Delete folder",
       onConfirm: () => void run(),
     });

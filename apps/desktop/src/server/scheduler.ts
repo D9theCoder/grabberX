@@ -11,7 +11,7 @@ import {
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
-import { siteKey } from "@/lib/request-site";
+import { siteKey } from "@grabberx/shared/lib/request-site";
 import { isDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { newOnList } from "@/lib/x-list";

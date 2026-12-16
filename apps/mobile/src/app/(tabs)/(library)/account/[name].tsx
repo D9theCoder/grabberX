@@ -14,6 +14,7 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, fileOfTile, filesByAccount, FILTERS, SORTS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
+import { isPhoneOnly } from "../../../../core/phone-files";
 import { act, fetchPaused } from "../../../../core/api";
 import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
@@ -35,6 +36,9 @@ import { Viewer } from "../../../../gallery/viewer";
 import { useLibrary } from "../../../../state/library-context";
 import { useAccountRuns } from "../../../../state/use-account-runs";
 import { useAct, usePc } from "../../../../state/use-pc";
+import { phoneDownloadsAvailable } from "../../../../../modules/phone-downloads";
+import { updateOnPhone } from "../../../../state/phone";
+import type { UpdateAnswer } from "../../../../state/phone";
 import { useSettled } from "../../../../ui/apple-stack";
 import type { StackNavigation } from "../../../../ui/apple-stack";
 import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../../../ui/bars";
@@ -298,11 +302,12 @@ export default function AccountScreen() {
   const chosen: OfflineIndexFile[] = view && selecting ? view.files.filter((file) => selected.has(file.id)).map((file) => view.source.get(file.id)!) : [];
   const chosenTiles = selecting ? tiles.filter((tile) => tileIds(tile).every((id) => selected.has(id))) : [];
   const none = chosen.length === 0;
+  const blocked = actions.blockedFor(chosen);
   const lacking = [
-    actions.blocked.favorite ? { action: "Favorite", permission: PHONE_PERMISSION_LABEL.canFavorite } : null,
-    actions.blocked.remove ? { action: "Delete", permission: PHONE_PERMISSION_LABEL.canManageFiles } : null,
+    blocked.favorite ? { action: "Favorite", permission: PHONE_PERMISSION_LABEL.canFavorite } : null,
+    blocked.remove ? { action: "Delete", permission: PHONE_PERMISSION_LABEL.canManageFiles } : null,
   ].flatMap((item) => item ?? []);
-  const barNote = actions.blocked.transfer
+  const barNote = blocked.transfer
     ? "These need your PC, and it can't be reached."
     : lacking.length > 0
       ? `For ${lacking.map((item) => item.action).join(" and ")}, turn on ${lacking.map((item) => `"${item.permission}"`).join(" and ")} for this phone on the PC.`
@@ -310,6 +315,8 @@ export default function AccountScreen() {
         ? "Share sends one file at a time."
         : null;
   const account = listing?.accounts.find((item) => item.folder === name);
+  const all = (listing && filesByAccount(listing).get(name)) ?? [];
+  const onlyHere = all.length > 0 && all.every((file) => isPhoneOnly(file.id));
   const subtitle = [
     account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     counted(total.files, "file"),
@@ -319,17 +326,24 @@ export default function AccountScreen() {
     .filter(Boolean)
     .join(" · ");
 
+  // Away from the PC the phone updates the account itself.
+  const here = pc.away && phoneDownloadsAvailable;
   /** Why Update can't be used now, or null when it can. */
-  const updateBlocked = whyNot(pc.away, access, "canDownload");
+  const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
   async function update() {
     if (updateBlocked) {
       actions.say(updateBlocked, true);
       return;
     }
-    await pc.perform(
+    await pc.perform<UpdateAnswer>(
       "update",
-      (session) => act(session, { action: "account.update", account: name }),
-      () => "Queued an update. Follow it in History.",
+      (session) => (here ? updateOnPhone([name]) : act(session, { action: "account.update", account: name })),
+      (done) =>
+        here && done.started === 0
+          ? "This phone is updating it already."
+          : here
+            ? "Updating on this phone. Follow it in History."
+            : "Queued an update. Follow it in History.",
     );
     void reloadRuns();
   }
@@ -415,7 +429,7 @@ export default function AccountScreen() {
                       label: "Save to phone",
                       icon: (color) => <SaveIcon color={color} />,
                       disabled: none || actions.busy,
-                      blocked: actions.blocked.transfer,
+                      blocked: blocked.transfer,
                       onPress: () => {
                         void actions.save(chosen);
                         stopSelecting();
@@ -425,7 +439,7 @@ export default function AccountScreen() {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,
                       disabled: none || actions.busy,
-                      blocked: actions.blocked.transfer ?? (chosen.length > 1 ? "Share sends one file at a time. Choose just one." : null),
+                      blocked: blocked.transfer ?? (chosen.length > 1 ? "Share sends one file at a time. Choose just one." : null),
                       onPress: () => {
                         void actions.share(chosen[0]!);
                         stopSelecting();
@@ -435,7 +449,7 @@ export default function AccountScreen() {
                       label: "Favorite",
                       icon: (color) => <StarIcon color={color} />,
                       disabled: chosenTiles.length === 0,
-                      blocked: actions.blocked.favorite,
+                      blocked: blocked.favorite,
                       onPress: () => {
                         void actions.favorite(
                           name,
@@ -450,7 +464,7 @@ export default function AccountScreen() {
                       icon: (color) => <TrashIcon color={color} />,
                       danger: true,
                       disabled: none || actions.busy,
-                      blocked: actions.blocked.remove,
+                      blocked: blocked.remove,
                       onPress: () => actions.remove(name, chosen, stopSelecting),
                     },
                   ]}
@@ -511,6 +525,7 @@ export default function AccountScreen() {
         away={pc.away}
         busy={pc.busy !== null}
         paused={paused.data ?? null}
+        onlyHere={onlyHere}
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}

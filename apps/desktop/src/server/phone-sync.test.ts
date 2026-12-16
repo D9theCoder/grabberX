@@ -186,3 +186,18 @@ describe("whose turn it is", () => {
     expect(hold.phoneIsUsing("x", hold.PHONE_HOLD_MS + 1)).toBe(false);
   });
 });
+
+describe("how the PC reaches the site", () => {
+  it("keeps the PC's own sign-in, proxy and parallel downloads for its next update", async () => {
+    await putArchive(box.media, "carol", []);
+    const own = { ...DEFAULT_ADVANCED, cookies: { browser: "edge" as const }, proxy: "http://127.0.0.1:9", writeMetadata: true };
+    const spec = jobSpec({ account: "carol", media: "all" }, own);
+    const times = { startedAt: "2026-02-01T00:00:00.000Z", endedAt: "2026-02-01T00:01:00.000Z" };
+    const counts = { saved: 1, skipped: 0, failed: 0 };
+    await store.saveRun({ id: "2026-02-01T00-00-00_carol", spec, status: "done", steps: [], stepIndex: 0, counts, ...times } as never);
+    const phoneSpec = { ...spec, advanced: { ...DEFAULT_ADVANCED, cookies: { browser: "none" }, proxy: "http://10.0.0.1:1" } };
+    await sync.recordPhoneRun({ id: "j", spec: phoneSpec, status: "done", counts, startedAt: "2026-02-02T00:00:00.000Z", endedAt: "2026-02-02T00:01:00.000Z" });
+    const next = (await sync.phoneAccounts()).find(({ folder }) => folder === "carol")!.spec!;
+    expect(next.advanced).toMatchObject({ cookies: { browser: "edge" }, proxy: "http://127.0.0.1:9", writeMetadata: true });
+  });
+});

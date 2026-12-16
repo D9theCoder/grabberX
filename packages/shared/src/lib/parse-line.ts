@@ -1,4 +1,4 @@
-import type { ErrorKind, RunEvent } from "@grabberx/shared/lib/spec";
+import type { ErrorKind, RunEvent } from "./spec";
 
 const LOG_LINE = /^\[[^\]]+\]\[(debug|info|warning|error)\] ?(.*)$/;
 const WAIT_LINE = /^Waiting for (.+?) until \d{1,2}:\d{2}:\d{2} \((.+)\)$/;

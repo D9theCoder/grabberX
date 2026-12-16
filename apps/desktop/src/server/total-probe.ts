@@ -2,7 +2,7 @@ import "server-only";
 import { probeArgv } from "@grabberx/shared/lib/command";
 import { parseProbeTotal, totalEligible } from "@grabberx/shared/lib/progress";
 import type { JobSpec, Settings } from "@grabberx/shared/lib/spec";
-import { siteKey } from "@/lib/request-site";
+import { siteKey } from "@grabberx/shared/lib/request-site";
 import { FIRST_PAGE, requestBudget } from "@/server/request-budget";
 import { startProcess } from "@/server/runner";
 import type { ProcessHandle } from "@/server/runner";

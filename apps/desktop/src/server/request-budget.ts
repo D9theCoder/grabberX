@@ -2,7 +2,7 @@ import "server-only";
 import { join } from "node:path";
 import { DEFAULT_COOLDOWN_S, freeAt, limitedBy, newBucket, spent, START_BUDGET } from "@/lib/request-budget";
 import type { Bucket } from "@/lib/request-budget";
-import { countsRequests } from "@/lib/request-site";
+import { countsRequests } from "@grabberx/shared/lib/request-site";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJson, writeAtomic } from "@/server/store";

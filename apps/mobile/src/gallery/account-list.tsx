@@ -12,10 +12,14 @@ import { siteDef } from "@grabberx/shared/lib/sites";
 import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
-import { isNewAlbum, LIST_SORTS } from "../core/library";
+import { filesByAccount, isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
-import { STATUS_WORD, updatedAllMessage, whyNot } from "../core/runs";
+import { isPhoneOnly } from "../core/phone-files";
+import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
+import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
+import { updateOnPhone } from "../state/phone";
+import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
@@ -184,17 +188,20 @@ export function AccountList({
   const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
   const sortLabel = LIST_SORTS.find((sort) => sort.value === prefs.sort)!.label;
 
-  const updateBlocked = whyNot(pc.away, access, "canDownload");
+  // Away from the PC the phone updates accounts itself.
+  const here = pc.away && phoneDownloadsAvailable;
+  const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
 
   async function update(folders: string[] | undefined, done?: () => void) {
     if (updateBlocked) {
       pc.say(updateBlocked, true);
       return;
     }
-    const answer = await pc.perform(
+    const answer = await pc.perform<UpdateAnswer>(
       "update",
-      (session) => act(session, folders ? { action: "accounts.update", accounts: folders } : { action: "accounts.update" }),
-      (result) => updatedAllMessage(result.started, result.skipped),
+      (session) =>
+        here ? updateOnPhone(folders) : act(session, folders ? { action: "accounts.update", accounts: folders } : { action: "accounts.update" }),
+      (result) => (here ? updatedHereMessage : updatedAllMessage)(result.started, result.skipped),
     );
     if (answer) done?.();
     void reloadRuns();
@@ -205,10 +212,15 @@ export function AccountList({
       pc.say(updateBlocked, true);
       return;
     }
-    await pc.perform(
+    await pc.perform<UpdateAnswer>(
       "update",
-      (session) => act(session, { action: "account.update", account: folder }),
-      () => `Queued an update of ${folder}. Follow it in History.`,
+      (session) => (here ? updateOnPhone([folder]) : act(session, { action: "account.update", account: folder })),
+      (done) =>
+        !here
+          ? `Queued an update of ${folder}. Follow it in History.`
+          : done.started === 0
+            ? `This phone is updating ${folder} already.`
+            : `Updating ${folder} on this phone. Follow it in History.`,
     );
     void reloadRuns();
   }
@@ -230,6 +242,11 @@ export function AccountList({
     void reloadStates();
   }
 
+  /** An album only this phone has needs no PC to go. */
+  const whyNotDelete = (folder: string) => {
+    const files = (listing && filesByAccount(listing).get(folder)) ?? [];
+    return files.length > 0 && files.every((file) => isPhoneOnly(file.id)) ? null : whyNot(pc.away, access, "canManageFiles");
+  };
   const deleteFolder = useDeleteFolder(pc, { onDeleted: () => void reloadStates() });
 
   function toggle(folder: string) {
@@ -493,8 +510,8 @@ export function AccountList({
               danger
               label="Delete folder"
               icon={BinIcon}
-              disabled={pc.busy !== null || pc.away || runs.has(acting.folder) || !access.canManageFiles}
-              hint={whyNot(pc.away, access, "canManageFiles")}
+              disabled={pc.busy !== null || runs.has(acting.folder) || whyNotDelete(acting.folder) !== null}
+              hint={whyNotDelete(acting.folder)}
               onPress={choose(() => deleteFolder(acting.folder))}
             />
             <SheetRow

@@ -39,7 +39,8 @@ object Sync {
       val link = PcLink.of(context) ?: throw Halt("unpaired")
       val store = Store.of(context)
       learn(store, link, stopped)
-      send(store, link, stopped)
+      // What was just sent changes how the PC goes on with those accounts.
+      if (send(store, link, stopped)) learn(store, link, stopped)
       problem = null
       syncedAt = System.currentTimeMillis()
       return !stopped() && store.waiting().first == 0
@@ -81,19 +82,21 @@ object Sync {
     }
   }
 
-  private fun send(store: Store, link: PcLink, stopped: () -> Boolean) {
+  /** Returns whether the PC took anything over. */
+  private fun send(store: Store, link: PcLink, stopped: () -> Boolean): Boolean {
     // Once one of an account's runs can't be finished, its later ones wait: the PC would take them for all there is.
     val behind = mutableSetOf<String>()
     var busy: String? = null
+    var any = false
     for (job in store.unsyncedJobs()) {
-      if (stopped()) return
+      if (stopped()) return any
       val account = job.folder.lowercase()
       if (account in behind) continue
       val files = store.unsentOf(job.id)
       // First, so the PC knows there is a gap while files are still on their way (phone-sync.ts).
       if (files.isNotEmpty()) check(link.post("/m/api/phone/run", describe(store, job, "arriving")))
       for (file in files) {
-        if (stopped()) return
+        if (stopped()) return any
         val wait = sendFile(store, link, file)
         if (wait != null) {
           busy = wait
@@ -104,8 +107,10 @@ object Sync {
       if (account in behind) continue
       check(link.post("/m/api/phone/run", describe(store, job, job.status)))
       store.setJob(job.id, "synced" to true)
+      any = true
     }
     if (busy != null) throw Halt(busy)
+    return any
   }
 
   private fun describe(store: Store, job: Job, status: String): JSONObject {

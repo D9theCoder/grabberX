@@ -1,4 +1,4 @@
-import type { ErrorKind } from "@grabberx/shared/lib/spec";
+import type { ErrorKind } from "./spec";
 
 /** Causes that signing in again cannot fix come first; an early generic line must not hide them. */
 const PRIORITY: ErrorKind[] = ["diskFull", "notFound", "rateLimit", "auth"];

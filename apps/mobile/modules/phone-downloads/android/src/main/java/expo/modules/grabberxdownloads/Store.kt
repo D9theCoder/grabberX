@@ -38,6 +38,7 @@ data class Job(
 data class SavedFile(
   val folder: String,
   val path: String,
+  val site: String,
   val job: String,
   val entry: String?,
   val size: Long,
@@ -58,7 +59,7 @@ class Store private constructor(private val context: Context) :
   val archives = File(home, "archives").apply { mkdirs() }
   val parts = File(home, "parts").apply { mkdirs() }
   val logs = File(home, "logs").apply { mkdirs() }
-  val posters = File(home, "posters").apply { mkdirs() }
+  val thumbs = File(home, "thumbs").apply { mkdirs() }
   val engines = File(home, "gallery-dl").apply { mkdirs() }
   private val privateRoot = File(home, "library").apply { mkdirs() }
 
@@ -88,7 +89,7 @@ class Store private constructor(private val context: Context) :
     )
     // sent: 0 not yet, 1 on the PC, 2 the PC can't take it.
     db.execSQL(
-      """CREATE TABLE files (folder TEXT NOT NULL, path TEXT NOT NULL, job TEXT NOT NULL, entry TEXT,
+      """CREATE TABLE files (folder TEXT NOT NULL, path TEXT NOT NULL, site TEXT NOT NULL, job TEXT NOT NULL, entry TEXT,
         size INTEGER NOT NULL, mtime INTEGER NOT NULL, width INTEGER, height INTEGER, seconds REAL,
         open INTEGER NOT NULL, sha256 TEXT, sent INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (folder, path))""",
     )
@@ -161,7 +162,7 @@ class Store private constructor(private val context: Context) :
   fun addFile(file: SavedFile, width: Int?, height: Int?, seconds: Double?) {
     val values = contentOf(
       arrayOf(
-        "folder" to file.folder, "path" to file.path, "job" to file.job, "entry" to file.entry, "size" to file.size,
+        "folder" to file.folder, "path" to file.path, "site" to file.site, "job" to file.job, "entry" to file.entry, "size" to file.size,
         "mtime" to file.mtime, "width" to width, "height" to height, "seconds" to seconds, "open" to file.open, "sent" to 0,
       ),
     )
@@ -188,12 +189,12 @@ class Store private constructor(private val context: Context) :
   /** Deletes the phone's copy. The archive still knows the file, so no update brings it back. */
   fun deleteFile(file: SavedFile) {
     fileOf(file).delete()
-    posterOf(file).delete()
+    thumbOf(file).delete()
     writableDatabase.delete("files", "folder = ? AND path = ?", arrayOf(file.folder, file.path))
     Changes.tell("files")
   }
 
-  fun posterOf(file: SavedFile) = File(posters, "${"${file.folder}/${file.path}".sha1()}.jpg")
+  fun thumbOf(file: SavedFile) = File(thumbs, "${"${file.folder}/${file.path}".sha1()}.jpg")
 
   /** Forgets files that are gone: the phone's gallery app can delete those it was shown. */
   fun dropMissing() {
@@ -224,15 +225,15 @@ class Store private constructor(private val context: Context) :
         val item = JSONObject()
           .put("folder", file.folder)
           .put("path", file.path)
+          .put("site", file.site)
           .put("size", file.size)
           .put("mtime", file.mtime)
           .put("uri", fileOf(file).toURI().toString().replaceFirst("file:/", "file:///"))
           .put("sent", file.sent)
         for (name in listOf("width", "height")) row.number(name)?.let { item.put(name, it.toInt()) }
-        row.number("seconds")?.let {
-          item.put("seconds", it)
-          item.put("poster", posterOf(file).toURI().toString().replaceFirst("file:/", "file:///"))
-        }
+        row.number("seconds")?.let { item.put("seconds", it) }
+        // No width means the phone couldn't read the picture, so there is no small one of it either.
+        if (row.number("width") != null) item.put("thumb", thumbOf(file).toURI().toString().replaceFirst("file:/", "file:///"))
         list.put(item)
       }
     }
@@ -335,6 +336,7 @@ class Store private constructor(private val context: Context) :
   private fun fileOf(row: Cursor) = SavedFile(
     folder = row.text("folder")!!,
     path = row.text("path")!!,
+    site = row.text("site")!!,
     job = row.text("job")!!,
     entry = row.text("entry"),
     size = row.long("size"),

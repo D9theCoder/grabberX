@@ -21,6 +21,7 @@ import type { Rect } from "@grabberx/shared/lib/motion-core";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
+import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
@@ -44,7 +45,7 @@ import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type } from "../ui/theme";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
-import { shapeOf, thumbOf } from "./thumb";
+import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { useFullscreen } from "./use-fullscreen";
 import { DISMISS_SHRINK, useViewerGestures } from "./use-viewer-gestures";
@@ -227,7 +228,7 @@ export function Viewer({
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
   const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const resume = useRef<Resume | null>(null);
-  const copy = sync?.copyUri(data) ?? null;
+  const copy = copyFor(sync, data);
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
   const videoCopy = copy === badCopy ? null : copy;
@@ -280,7 +281,7 @@ export function Viewer({
       const entry = view.files[index + step];
       const next = entry && view.source.get(entry.id);
       if (!next || (next.kind === "video" && Math.abs(step) > 1)) continue;
-      prepare(session, next, sync?.copyUri(next) ?? null, away);
+      prepare(session, next, copyFor(sync, next), away);
     }
   }, [index, scrubbing, opening, away, session]);
   // So a photo the strip stopped on is there already when the finger lifts.
@@ -587,26 +588,27 @@ export function Viewer({
   const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
-  if (away) {
+  if (away && !phoneCopyOf(file.id)) {
     if (copy) note = "Can't reach your PC. Showing the saved offline copy.";
     else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
     else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
+  const blocked = actions.blockedFor([data]);
   const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
   const undo = actions.message?.action ?? null;
 
   const download = {
     label: "Download",
     off: actions.busy,
-    blocked: actions.blocked.transfer,
+    blocked: blocked.transfer,
     icon: <SaveIcon color={ON_STAGE} />,
     onPress: () => void actions.save([data]),
   };
   const star = {
     label: "Favorite",
     pressed: favorite,
-    blocked: actions.blocked.favorite,
+    blocked: blocked.favorite,
     icon: (
       <Pop on={favorite}>
         <StarIcon color={ON_STAGE} filled={favorite} />
@@ -624,7 +626,7 @@ export function Viewer({
     ? {
         label: "Delete",
         off: actions.busy,
-        blocked: actions.blocked.remove,
+        blocked: blocked.remove,
         icon: <TrashIcon color={ON_STAGE} />,
         onPress: () => {
           // As on the PC, a delete ends the slideshow, so the next slide can't take its place under the question.
@@ -727,7 +729,7 @@ export function Viewer({
                         thumb={thumbOf(source, session, sync, away)}
                         connection={connection}
                         away={away}
-                        copy={sync?.copyUri(source) ?? null}
+                        copy={copyFor(sync, source)}
                         preview={scrubbing}
                         sharp={sharp && page === index}
                         onLoaded={(aspect) => {
@@ -854,8 +856,8 @@ export function Viewer({
               <SheetRow
                 label="Share"
                 icon={SendIcon}
-                disabled={actions.busy || Boolean(actions.blocked.transfer)}
-                hint={actions.blocked.transfer}
+                disabled={actions.busy || Boolean(blocked.transfer)}
+                hint={blocked.transfer}
                 onPress={choose(() => void actions.share(data))}
               />
               {view.files.length > 1 ? (

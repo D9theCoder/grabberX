@@ -8,6 +8,7 @@ import { Dimensions, PixelRatio } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
+import { phoneCopyOf } from "../core/phone-files";
 import { createPlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
 import { forgetLsfg } from "./lsfg";
@@ -37,8 +38,10 @@ export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
   { spares: 2, later: (task) => setTimeout(task, 300) },
 );
 
-/** The copy on this phone when there is one, else the PC's file, kept on the phone as it plays. */
+/** This phone's own file or its copy of the PC's when there is one, else the PC's file, kept on the phone as it plays. */
 export function videoClipOf(session: Session, file: OfflineIndexFile, copy: string | null, away: boolean): VideoClip | null {
+  const own = phoneCopyOf(file.id);
+  if (own) return { uri: own.uri };
   if (copy) return { uri: copy };
   if (away) return null;
   const { uri, headers } = originalSource(session, file);
@@ -67,7 +70,7 @@ export function prepare(session: Session, file: OfflineIndexFile, copy: string |
     if (smoothsOnPc()) return;
     const clip = videoClipOf(session, file, copy, away);
     if (clip) videoPlayers.preload(clip);
-  } else if (!away) {
+  } else if (!away || phoneCopyOf(file.id)) {
     wantPicture(session, file);
   }
 }

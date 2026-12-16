@@ -19,11 +19,14 @@ export function DownloadOptions({
   form,
   derived,
   defaults,
+  here = false,
   onChange,
 }: {
   form: DownloadForm;
   derived: DerivedForm;
   defaults: RunDefaults;
+  /** This phone does it: without the settings that are about the PC, its browser and its folders. */
+  here?: boolean;
   onChange: (change: (current: DownloadForm) => DownloadForm) => void;
 }) {
   const { advanced, site } = form.spec;
@@ -95,7 +98,7 @@ export function DownloadOptions({
         onChange={(value) => onChange((current) => ({ ...current, caughtUpChoice: value }))}
         onReset={derived.caughtUpChanged ? () => onChange((current) => ({ ...current, caughtUpChoice: null })) : null}
       />
-      <Row
+      {here ? null : <Row
         label="Parallel downloads"
         hint={derived.parallelBlock ?? "Each extra one lists the whole profile again."}
         onReset={derived.parallelBlock === null && advanced.parallel !== undefined ? () => set({ parallel: undefined }) : null}
@@ -106,14 +109,14 @@ export function DownloadOptions({
           options={["1", "2", "3", "4"].map((value) => ({ value, label: value, disabled: derived.parallelBlock !== null && value !== "1" }))}
           onChange={(value) => set({ parallel: value === "1" ? undefined : Number(value) })}
         />
-      </Row>
-      <SwitchRow
+      </Row>}
+      {here ? null : <SwitchRow
         label="Save metadata"
         hint="Writes a .json file beside each file."
         value={advanced.writeMetadata}
         onChange={(writeMetadata) => set({ writeMetadata })}
         onReset={advanced.writeMetadata ? () => set({ writeMetadata: false }) : null}
-      />
+      />}
       <SwitchRow
         label="Overwrite existing files"
         hint="Downloads everything again and replaces what is on disk."
@@ -122,13 +125,13 @@ export function DownloadOptions({
         onChange={(noSkip) => set({ noSkip })}
         onReset={advanced.noSkip ? () => set({ noSkip: false }) : null}
       />
-      <SelectRow
+      {here ? null : <SelectRow
         label="Cookies from"
         hint={advanced.cookies.browser === defaults.cookies.browser ? null : `Settings use ${defaults.cookies.browser}.`}
         value={advanced.cookies.browser}
         options={BROWSERS}
         onChange={(browser) => set({ cookies: { ...advanced.cookies, browser } })}
-      />
+      />}
       {textRow("filesizeMin", "Min file size", "For example 200k or 5M.", "none")}
       {textRow("filesizeMax", "Max file size", "For example 200k or 5M.", "none")}
       {numberRow("sleepRequest", "Wait between pages (s)", "The only setting that helps against rate limits.", "0")}

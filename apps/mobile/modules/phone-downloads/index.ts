@@ -57,6 +57,8 @@ export interface PhoneState {
 export interface PhoneFile {
   folder: string;
   path: string;
+  /** Which site it is from, as `siteKey` names it. */
+  site: string;
   size: number;
   mtime: number;
   uri: string;
@@ -66,7 +68,8 @@ export interface PhoneFile {
   height?: number;
   /** Videos only. */
   seconds?: number;
-  poster?: string;
+  /** A small picture of it; absent when the phone couldn't read the file. */
+  thumb?: string;
 }
 
 export interface NewPhoneJob {
@@ -88,7 +91,7 @@ interface Native {
   enqueue(jobs: string): Promise<boolean>;
   stop(id: string): Promise<void>;
   forget(id: string): Promise<boolean>;
-  resume(): Promise<boolean>;
+  resume(pcThere: boolean): Promise<boolean>;
   dropMissing(): Promise<void>;
   updateEngine(): Promise<string>;
   signIn(site: string): Promise<boolean>;
@@ -118,8 +121,8 @@ export const readPhoneLog = (id: string) => need().log(id);
 export const enqueuePhoneJobs = (jobs: NewPhoneJob[]) => need().enqueue(JSON.stringify(jobs));
 export const stopPhoneJob = (id: string) => need().stop(id);
 export const forgetPhoneJob = (id: string) => need().forget(id);
-/** Goes on with what was cut off, and syncs with the PC. */
-export const resumePhoneWork = () => need().resume();
+/** Goes on with what was cut off, and syncs with the PC when it is there. */
+export const resumePhoneWork = (pcThere: boolean) => need().resume(pcThere);
 export const dropMissingPhoneFiles = () => need().dropMissing();
 export const updatePhoneEngine = () => need().updateEngine();
 /** Opens the site's own sign-in page. True once the phone has a session. */
