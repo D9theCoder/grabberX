@@ -15,6 +15,7 @@ import type { AccountState } from "../core/api";
 import { filesByAccount, isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
+import { withAlpha } from "../core/material-color";
 import { isPhoneOnly } from "../core/phone-files";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
@@ -27,7 +28,7 @@ import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
 import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
-import { PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
+import { PILL_HEIGHT, PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
 import { Capsule, LargeTitle } from "../ui/header";
@@ -93,8 +94,10 @@ interface RowSkin {
   ink: TextStyle;
   ink2: TextStyle;
   danger: TextStyle;
-  accent: TextStyle;
   ink3: TextStyle;
+  /** The row's Update: a painted capsule in Liquid Glass, bare words elsewhere. */
+  update: ViewStyle;
+  updateWord: TextStyle;
   moreIcon: ReactElement;
 }
 
@@ -163,11 +166,12 @@ export function AccountList({
       ink: { color: colors.ink },
       ink2: { color: colors.ink2 },
       danger: { color: colors.danger },
-      accent: { color: colors.accent },
       ink3: { color: colors.ink3 },
+      update: glass ? { height: PILL_HEIGHT, borderRadius: PILL_HEIGHT / 2, backgroundColor: withAlpha(colors.ink, 0.07) } : {},
+      updateWord: glass ? { color: colors.ink, fontWeight: "600" } : { color: colors.accent },
       moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
     }),
-    [dark, still, material, shape.segment, colors],
+    [dark, still, glass, material, shape.segment, colors],
   );
 
   /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
@@ -403,6 +407,7 @@ export function AccountList({
     const staleSpoken = `Update ${counted(stale.length, "stale account")}`;
     const updateStale = () => void latest.current.update(stale);
     const updateAll = () => void latest.current.update(undefined);
+    const updateAllTool = <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={updateAll} />;
     return (
       <View style={[styles.header, { paddingTop: top }]}>
         <View style={styles.title}>
@@ -443,7 +448,7 @@ export function AccountList({
             ) : (
               <>
                 {someStale ? <TextButton label={staleLabel} accessibilityLabel={staleSpoken} disabled={busy} onPress={updateStale} /> : null}
-                <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={updateAll} />
+                {glass ? <Capsule flat>{updateAllTool}</Capsule> : updateAllTool}
               </>
             )}
           </View>
@@ -734,7 +739,9 @@ const AccountRow = memo(function AccountRow({
         onPress={() => actions.update(folder)}
         style={updateStyle}
       >
-        <Text style={[type.label, updateDisabled || blocked ? skin.ink3 : skin.accent]}>{label}</Text>
+        <View style={[styles.updateFace, skin.update]}>
+          <Text style={[type.label, skin.updateWord, (updateDisabled || blocked) && skin.ink3]}>{label}</Text>
+        </View>
       </Pressable>
       <Pressable
         ref={more}
@@ -777,8 +784,9 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.
-  update: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
-  updatePressed: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, opacity: 0.5 },
+  update: { minHeight: TOUCH, justifyContent: "center" },
+  updatePressed: { minHeight: TOUCH, justifyContent: "center", opacity: 0.5 },
+  updateFace: { minWidth: 76, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   more: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center" },
   morePressed: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center", opacity: 0.5 },
   none: { padding: space.medium },
