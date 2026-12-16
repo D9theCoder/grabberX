@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { rm } from "node:fs/promises";
 import { clip, expect, flipTwice, makeAccount, mediaPath, removeAccount, solidPng, stored, test, accountFor, visit } from "./helpers";
 
@@ -453,7 +453,7 @@ test.describe("video player", () => {
     await expect(header).toBeVisible();
     await expect(filmstrip).toBeVisible();
     await dialog.getByRole("button", { name: "Fullscreen", exact: true }).click();
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("role") ?? null)).toBe("dialog");
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName ?? null)).toBe("HTML");
     // Only the picture and its control bar stay.
     await expect(header).toHaveCount(0);
     await expect(filmstrip).toHaveCount(0);
@@ -526,6 +526,58 @@ test.describe("video player", () => {
     await page.waitForTimeout(500);
     expect(await scale()).toBe(1);
   });
+
+  test("everything that can be set for a video is in reach in fullscreen, menus and questions too", async ({ page }) => {
+    const { dialog } = await openFirst(page);
+    await page.keyboard.press("f");
+    await expect(dialog.getByRole("toolbar", { name: "Viewer actions" })).toHaveCount(0);
+    const loop = dialog.getByRole("button", { name: "Loop" });
+    await loop.click();
+    await expect(loop).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Autoplay", "Mute", "Playback speed", "Interpolation algorithm"]) await expect(dialog.getByRole("button", { name })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Smooth motion/ })).toBeVisible();
+
+    // Nothing outside the fullscreen element is drawn, which no visibility check would notice.
+    const drawn = (item: Locator) =>
+      item.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const top = document.elementFromPoint(x + width / 2, y + height / 2);
+        return document.fullscreenElement !== null && document.fullscreenElement.contains(element) && top !== null && (element.contains(top) || top.contains(element));
+      });
+    await dialog.getByRole("button", { name: "Interpolation algorithm" }).click();
+    await expect.poll(() => drawn(page.getByRole("menuitemradio").first())).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await dialog.locator("video").click({ button: "right" });
+    await expect.poll(() => drawn(page.getByRole("menuitem").first())).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.focus();
+    await page.keyboard.press("Delete");
+    await expect.poll(() => drawn(page.getByRole("alertdialog"))).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  });
+
+  for (const look of ["classic", "glass", "shadcn"]) {
+    test(`the player's sliders sit on the centre line of the buttons beside them in ${look}`, async ({ page }) => {
+      if (look !== "classic") await page.addInitScript((name) => localStorage.setItem("gather-look", name), look);
+      const { dialog } = await openFirst(page);
+      const middle = async (item: Locator) => {
+        const box = (await item.boundingBox())!;
+        return box.y + box.height / 2;
+      };
+      const mute = dialog.getByRole("button", { name: "Mute" });
+      await mute.hover();
+      const slider = dialog.getByRole("slider", { name: "Volume" });
+      // The thumb's own element: a shadcn slider's input lies over it, the kit's is a point in the middle of its canvas.
+      const off = async () => Math.abs((await middle(slider)) - (await middle(mute.locator("svg"))));
+      await expect.poll(off).toBeLessThanOrEqual(0.5);
+      if (look === "shadcn") {
+        const track = dialog.locator("[data-slot=slider-track]").last();
+        expect(Math.abs((await middle(track)) - (await middle(mute.locator("svg"))))).toBeLessThanOrEqual(0.5);
+      }
+    });
+  }
 
   test("autoplay is remembered, so a video opened later plays", async ({ page }) => {
     const { dialog, video } = await openFirst(page);

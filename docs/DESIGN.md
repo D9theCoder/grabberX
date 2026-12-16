@@ -82,7 +82,7 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
 - **Viewer and selection.** The picture takes the whole window, dark in both themes. Its buttons are glass on the
-  picture; video controls, filmstrip and details sit on plain dark panels. The selection's actions are a floating bar
+  picture; the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules (§6.4). The selection's actions are a floating bar
   over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
   glass stands still. Without WebGL2 the controls keep a plain CSS look.
@@ -507,8 +507,7 @@ empty page says to turn on **Save metadata**.
 ### 6.4 Viewer
 
 - `stage` ground. It walks every file in the grid's order, a post's files together. Header: Close, "3 of 128",
-  file name, and "2 of 4 in this post" for a stack. Actions: Favorite (`L`, applies to the post), Download,
-  Loop and Autoplay (videos), Slideshow, Details (`I`), Show in folder, Copy path, Delete, Fullscreen (`F`).
+  file name, and "2 of 4 in this post" for a stack. Actions: Favorite (`L`, applies to the post), Download, Slideshow, Details (`I`), Show in folder, Copy path, Delete, Fullscreen (`F`).
 - Fit to screen; scroll or pinch to zoom, double-click a photo for 100 percent, drag to pan. Arrows move, `R` jumps to a
   random file, `F` fullscreen, Space plays a video, Esc closes.
 - **Filmstrip** under the stage: files 56 px high, 2 px apart inside a post and 12 px between posts, the current one
@@ -516,17 +515,36 @@ empty page says to turn on **Save metadata**.
   its momentum); one mouse-wheel notch is one file, and a wheel that spins gathers pace to four files a notch. While it
   moves the stage shows thumbnails, no bigger than the pictures they stand in for.
 - **Video player.** No native controls: zoom transforms only the picture, so the control bar (play, ±5 s, seek,
-  time, mute, volume, speed, fullscreen) never scales. Fullscreen takes the viewer, never the `<video>`. Speed is
-  a snapping slider (0.1×, 0.25×, then every 0.25× to 3×; double-click resets to 1×), held across files of one
-  viewer. Double-click or double-tap on the left or right third skips 5 s; a single click or tap plays or pauses.
-  Autoplay, volume and mute are remembered (`localStorage` `grabberx.video-player`).
+  time, mute, volume, Loop, Autoplay, smooth motion, speed, fullscreen) never scales. It is the same bar in and out of
+  fullscreen, so whatever can be set for a video can be set in both. Double-click or double-tap on the left or right third
+  skips 5 s; a single click or tap plays or pauses. Autoplay, volume and mute are remembered (`localStorage`
+  `grabberx.video-player`).
+  - **Scrubber.** It shows what is loaded, says the time under the pointer and while dragged, and takes a press over 24 px.
+    Only it is drawn again as a video plays.
+  - **Speed** opens a panel over the bar: 0.5×, 1×, 1.5× and 2× to press, and a snapping slider for every speed (0.1×, 0.25×,
+    then every 0.25× to 3×; double-click resets to 1×). A press outside closes it. The speed is held across files of one
+    viewer.
+  - **States.** A wait of half a second puts a spinner over the picture. At the end Play turns into **Play again**. A video
+    that can't be played says so on the stage, with play, skip and seek off.
+  - **Tooltips** are above the buttons and show the key where there is one (Space, F). Sliders sit on the centre line of
+    the buttons beside them.
+  - **Classic** is Apple's player: the scrubber with its times at the ends, under it Play larger in the middle, volume at the
+    start, and the choices and fullscreen at the end. In fullscreen it is a panel in the middle of the bottom edge. The
+    volume slider comes out from its button when pointed at where the bar is narrow.
+  - **Liquid Glass** is one row of capsules over the picture, the scrubber with its times the longest; under 896 px the
+    scrubber has a row of its own. They are plainly see-through, not glass: the kit pictures what is behind it once, so over
+    a playing video it would show an old frame or draw the viewer again for every one. The sliders' thumbs are glass.
+  - **shadcn** has the scrubber across the top, then Play at the start with "0:42 / 2:01" and the volume, which comes out when
+    pointed at, and the choices at the end. In fullscreen it lies on a fade to black.
 - **Fullscreen video** collapses everything but the picture and its control bar: no header, filmstrip, details
   panel, resume line or status row (the row returns only to report an action). Previous, Next and the keyboard still
-  work, and a photo keeps the full viewer. The phone viewer does the same with its header, filmstrip and action bar,
-  and swipe up does not open details there.
+  work, and a photo keeps the full viewer. The bar hides after 3 s without the mouse, unless the mouse is on it or
+  something it opened is up. It is the whole page that goes fullscreen, never the `<video>`, as right-click menus,
+  questions and tooltips are drawn outside the viewer and would not be seen. The phone viewer does the same with its header, filmstrip and action bar,
+  and swipe up does not open details there; its bar has **More options**, the viewer's own menu, and stays while that is open.
 - **Smooth motion** is a toggle in the control bar, remembered with the player's other choices, alongside an algorithm
   picker (engine/motion source and open-svpflow method) inside the bar so it works in fullscreen too: a solid dark
-  menu drawn by the kit's `GlassMenu` parts, with no glass, in both looks. It adds frames so
+  menu drawn by the kit's `GlassMenu` parts, with no glass, on each look's own panel. It adds frames so
   a video moves more evenly, keeps the position and play state, and holds the current picture (or smoothed stream, when
   changing speed or algorithm) until the replacement is ready. With open-svpflow and **Match playback speed** on, slow
   motion gets more frames and sped-up video fewer. A video already at the chosen rate plays as it is, and one larger
@@ -762,7 +780,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Details**, and **Delete** when the phone may delete. Full screen keeps the app's own player and turns the screen to
   landscape for a wide video.
 - **Video player.** A scrubber over three clusters: speed and mute at the start, 5 s back, Play and 5 s on in the middle,
-  smooth motion and full screen at the end. Buttons are 48 dp, as are the viewer's others (two to a side give up a little
+  smooth motion and full screen at the end. In full screen **More options** is there too and opens the viewer's one menu
+  (Loop, Smooth motion, its method or algorithm, Autoplay, Share, Slideshow), which takes smooth motion's place where the
+  video is upright. Buttons are 48 dp, as are the viewer's others (two to a side give up a little
   under 360 dp). The scrubber takes touches over a 48 dp band, shows what is loaded, and while dragged says the time in a
   bubble over the thumb. Its times hang under its ends, and stand beside it from 600 dp wide. The speed button opens
   every speed in a strip over the bar, starting at the one now; choosing closes it. A spinner comes over the picture once

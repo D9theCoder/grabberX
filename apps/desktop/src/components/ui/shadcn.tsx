@@ -331,7 +331,7 @@ export function ShadcnSearch({ label, value, onChange, onKeyDown, shortcut, clas
   );
 }
 
-export function ShadcnToolbarButton({ label, pressed, children, type = "button", className, ...rest }: ToolbarButtonProps) {
+export function ShadcnToolbarButton({ label, pressed, shortcut, tip, children, type = "button", className, ...rest }: ToolbarButtonProps) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -342,6 +342,7 @@ export function ShadcnToolbarButton({ label, pressed, children, type = "button",
             variant={pressed ? "secondary" : "ghost"}
             size={typeof children === "object" ? "icon-lg" : "default"}
             aria-label={label}
+            aria-keyshortcuts={shortcut}
             aria-pressed={pressed}
             className={className}
           />
@@ -349,7 +350,12 @@ export function ShadcnToolbarButton({ label, pressed, children, type = "button",
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      {tip === "none" ? null : (
+        <TooltipContent>
+          {label}
+          {shortcut ? <Kbd>{shortcut}</Kbd> : null}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }

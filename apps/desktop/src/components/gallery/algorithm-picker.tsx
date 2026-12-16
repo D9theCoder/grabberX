@@ -14,11 +14,11 @@ import {
 } from "@/components/liquid-glass/glass-menu";
 import { ALGORITHM_CHOICES, ALGORITHMS } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice } from "@grabberx/shared/lib/interpolation";
+import { cn } from "@/lib/cn";
 
-// Solid and dark, as everything that lies over a video is, in either theme.
 const PANEL = [
   "z-30 w-72 max-w-[calc(100vw-1.5rem)] max-h-[min(var(--available-height),28rem)] overflow-y-auto overscroll-contain",
-  "border border-white/12 bg-[#2c2c2e] !text-on-stage shadow-[0_14px_40px_rgb(0_0_0/0.55)]",
+  "!text-on-stage",
   "origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none",
   "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
 ].join(" ");
@@ -47,6 +47,8 @@ export function AlgorithmPicker({
   onOpenChange,
   onChoose,
   container,
+  panel,
+  clear,
   children,
 }: {
   /** The saved choice; null until it has been asked for. */
@@ -55,6 +57,10 @@ export function AlgorithmPicker({
   onOpenChange: (open: boolean) => void;
   onChoose: (change: Partial<SmoothChoice>) => void;
   container: HTMLElement | null;
+  /** The look's panel over a video. */
+  panel: string;
+  /** How far over its button it starts. */
+  clear: number;
   /** The button that opens it. */
   children: ReactElement;
 }) {
@@ -66,7 +72,7 @@ export function AlgorithmPicker({
         // The viewer leaves the keys of anything in a menu to the menu.
         // Without the kit's popup mark: its stylesheet, which comes with any glass menu and stays, hides the rows of a
         // marked list until a glass surface fades them in, and this list has none.
-        <GlassMenuContent side="top" align="end" aria-label="Interpolation algorithm" className={PANEL} data-glass-popup={undefined}>
+        <GlassMenuContent side="top" align="end" sideOffset={clear} aria-label="Interpolation algorithm" className={cn(PANEL, panel)} data-glass-popup={undefined}>
           <GlassMenuGroup>
             <GlassMenuLabel>Algorithm</GlassMenuLabel>
             <GlassMenuRadioGroup value={choice.algorithm} onValueChange={(algorithm) => onChoose({ algorithm: algorithm as AlgorithmChoice })}>
