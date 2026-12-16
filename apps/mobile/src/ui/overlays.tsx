@@ -22,7 +22,8 @@ import { MaterialTextButton, ripple } from "./material";
 import { BASE, EASE_OUT, FAST, glassSpring, M3, SPRING } from "./motion";
 import { Portal, useBackLayer } from "./portal";
 import { Text, TextInput } from "./text";
-import { materialType, OnStage, radius, space, STAGE, type, useColors, useMaterial, useShape } from "./theme";
+import { materialType, OnStage, radius, space, STAGE, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
+import type { Colors } from "./theme";
 
 const DISMISS_DISTANCE = 90;
 const DISMISS_VELOCITY = 500;
@@ -293,6 +294,7 @@ export function SheetRow({
   const choose = use(ChoiceLight);
   const menu = use(InMenu);
   const color = disabled ? colors.ink3 : danger ? colors.danger : colors.ink;
+  const pressedFill = menu ? menuFill(colors) : colors.fill;
 
   const id = useId();
   const press = useRef(onPress);
@@ -339,18 +341,24 @@ export function SheetRow({
             }
           : undefined
       }
-      style={({ pressed }) => [sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: colors.fill }]}
+      style={({ pressed }) => [sheetStyles.row, menu ? sheetStyles.menuRow : glass && [sheetStyles.glassRow, { borderRadius: shape.input }], pressed && { backgroundColor: pressedFill }]}
     >
       {glass && Icon ? (
         <View style={menu ? sheetStyles.menuIcon : sheetStyles.icon}>
-          <Icon color={color} size={menu ? 17 : 20} />
+          <Icon color={color} size={menu ? 16 : 20} />
         </View>
       ) : null}
       <View style={sheetStyles.fill}>
         <Text style={[menu ? sheetStyles.menuLabel : type.body, { color }]}>{label}</Text>
-        {hint ? <Text style={[menu ? sheetStyles.menuHint : type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
+        {hint ? <Text style={[type.small, { color: colors.ink2 }]}>{hint}</Text> : null}
       </View>
-      {checked ? <CheckIcon color={colors.accent} size={menu ? 16 : 18} /> : null}
+      {!checked ? null : menu ? (
+        <View style={sheetStyles.menuCheck}>
+          <CheckIcon color={color} size={16} strokeWidth={2.4} />
+        </View>
+      ) : (
+        <CheckIcon color={colors.accent} size={18} />
+      )}
     </Pressable>
   );
 }
@@ -559,13 +567,14 @@ const sheetStyles = StyleSheet.create({
   row: { minHeight: 46, flexDirection: "row", alignItems: "center", gap: space.medium, paddingHorizontal: 14, paddingVertical: 8 },
   glassRow: { marginHorizontal: space.small, paddingHorizontal: space.medium },
   icon: { width: 24, alignItems: "center" },
-  // The PC's context menu, at a size a finger can hit.
-  menuHeading: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 2, fontSize: 12, lineHeight: 16, fontWeight: "600" },
-  menuRow: { minHeight: 38, gap: 10, marginHorizontal: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
-  menuIcon: { width: 18, alignItems: "center" },
-  menuLabel: { fontSize: 14, lineHeight: 19 },
-  menuHint: { fontSize: 12, lineHeight: 16 },
-  hover: { position: "absolute", left: 6, right: 6, borderRadius: 12 },
+  // GlassMenu's rows and words (glass-menu.tsx), 44 dp tall for a finger where the PC's are 40.
+  menuHeading: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4, fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  menuRow: { minHeight: TOUCH, gap: 10, marginHorizontal: 6, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16 },
+  menuIcon: { width: 16, alignItems: "center" },
+  menuLabel: { fontSize: 15, lineHeight: 20, fontWeight: "500" },
+  menuCheck: { marginLeft: 6 },
+  menuSeparator: { height: 1, marginHorizontal: 20, marginVertical: 4 },
+  hover: { position: "absolute", left: 6, right: 6, borderRadius: 16 },
   prompt: { paddingHorizontal: space.screen, paddingTop: space.tight, gap: space.screen },
   field: { gap: 6 },
   input: { minHeight: 48, paddingHorizontal: 14 },
@@ -585,8 +594,9 @@ const sheetStyles = StyleSheet.create({
   support: { paddingHorizontal: 16 },
 });
 
-const WIDTH = 236;
-const POPOVER_RADIUS = 20;
+// Holds the longest label there is ("Resume automatic updates") on one line, beside its icon.
+const WIDTH = 268;
+const POPOVER_RADIUS = 24;
 
 interface PopoverProps {
   open: boolean;
@@ -723,11 +733,14 @@ const PULL_WOBBLE = menuSpring(0.5, 0.42);
 // The glass under a closing menu lights for no choice of its own.
 const NO_CHOICE = { count: 0, x: 0, y: 0 };
 
+/** The row under the finger in a glass menu: `bg-current/10` on the PC. */
+const menuFill = (colors: Colors) => withAlpha(colors.ink, 0.1);
+
 const tick = () => void Haptics.selectionAsync().catch(() => {});
 
 function Hover({ style }: { style: object }) {
   const colors = useColors();
-  return <Animated.View style={[sheetStyles.hover, { backgroundColor: colors.fill }, style]} pointerEvents="none" />;
+  return <Animated.View style={[sheetStyles.hover, { backgroundColor: menuFill(colors) }, style]} pointerEvents="none" />;
 }
 
 function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverProps & { onGone: () => void }) {
@@ -861,8 +874,10 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
           held.value = withSpring(still ? 0 : 1, PULL_FOLLOW);
         }
         if (Math.abs(dx) > DRAG_SLOP || Math.abs(dy) > DRAG_SLOP) dragged.value = true;
-        const y = finger.y - shape.value.menuTop + scrolled.value;
-        const inside = finger.x >= position.left && finger.x <= position.left + WIDTH;
+        const top = shape.value.menuTop;
+        const y = finger.y - top + scrolled.value;
+        // Rows scrolled out of the menu still have a place, past its ends.
+        const inside = finger.x >= position.left && finger.x <= position.left + WIDTH && finger.y >= top && finger.y <= top + tall.value;
         const at = dragged.value && inside && poured.value > 0.5 ? spots.value.findIndex((row) => !row.off && y >= row.y && y < row.y + row.height) : -1;
         if (at !== hovered.value) {
           hovered.value = at;
@@ -1196,6 +1211,18 @@ const materialMenuStyles = StyleSheet.create({
   divider: { height: 1, marginVertical: 8 },
 });
 
+/** A glass menu's groups, with a line between them. The rows stay side by side, for a dragged finger to find. */
+function MenuGroups({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  return groupRows(children).map((group, index) => (
+    <Fragment key={group.heading?.key ?? index}>
+      {index > 0 ? <View style={[sheetStyles.menuSeparator, { backgroundColor: withAlpha(colors.ink, 0.15) }]} /> : null}
+      {group.heading}
+      {group.rows}
+    </Fragment>
+  ));
+}
+
 /** A list of choices: a sheet from the bottom in Classic, a menu out of its button in Liquid Glass and Material. */
 export function Menu({ open, onClose, onStage, children }: PopoverProps) {
   const { glass, material } = useLook();
@@ -1209,7 +1236,7 @@ export function Menu({ open, onClose, onStage, children }: PopoverProps) {
   if (glass) {
     return (
       <Popover open={open} onClose={onClose} onStage={onStage}>
-        {children}
+        <MenuGroups>{children}</MenuGroups>
       </Popover>
     );
   }
