@@ -38,7 +38,6 @@ import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton } from "../../ui/controls";
-import { GlassRow } from "../../ui/glass";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
 import { MoreIcon, SearchIcon } from "../../ui/icons";
@@ -336,24 +335,22 @@ export default function DownloadScreen() {
             ) : null}
 
             <View style={styles.actions}>
-              <GlassRow>
-                <View style={styles.buttons}>
-                  <SecondaryButton
-                    label="Preview files"
-                    busy={pc.busy === "preview"}
-                    disabled={off}
-                    onPress={() => void submit(true)}
-                    style={styles.preview}
-                  />
-                  <PrimaryButton
-                    label={hint?.kind === "active" ? "Queue" : "Download"}
-                    busy={pc.busy === "download"}
-                    disabled={off}
-                    onPress={() => void submit(false)}
-                    style={styles.download}
-                  />
-                </View>
-              </GlassRow>
+              <View style={styles.buttons}>
+                <SecondaryButton
+                  label="Preview files"
+                  busy={pc.busy === "preview"}
+                  disabled={off}
+                  onPress={() => void submit(true)}
+                  style={styles.preview}
+                />
+                <PrimaryButton
+                  label={hint?.kind === "active" ? "Queue" : "Download"}
+                  busy={pc.busy === "download"}
+                  disabled={off}
+                  onPress={() => void submit(false)}
+                  style={styles.download}
+                />
+              </View>
               {folderProblem ? (
                 <Text accessibilityLiveRegion="polite" style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.danger }]}>
                   {folderProblem}

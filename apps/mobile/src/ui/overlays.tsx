@@ -12,7 +12,7 @@ import type { MaterialScheme } from "../core/material-color";
 import type { Rect } from "../core/look";
 import { lastAnchor } from "./anchor";
 import { PrimaryButton, SecondaryButton } from "./controls";
-import { Glass, InGlass, MorphGlass } from "./glass";
+import { Glass, MorphGlass } from "./glass";
 import { CheckIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { DRAG_SLOP, menuFinger, tick } from "./menu-finger";
@@ -185,13 +185,13 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
           ) : glass && solid ? (
             // Nothing is clipped to the corners: Android clips without smoothing their edges.
             <View style={[sheetStyles.floating, sheetStyles.painted, { backgroundColor: colors.paper, marginBottom: FLOAT_GAP + insets.bottom }]}>
-              <InGlass value>{content}</InGlass>
+              {content}
             </View>
           ) : glass ? (
             <Glass panel radius={SHEET_RADIUS} style={[sheetStyles.floating, { marginBottom: FLOAT_GAP + insets.bottom }]}>
               {/* Clips what scrolls, not the glass's shadow. */}
               <View style={sheetStyles.clipped}>
-                <InGlass value>{content}</InGlass>
+                {content}
               </View>
             </Glass>
           ) : (
@@ -995,27 +995,25 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
                 if (!measured) setHeight(event.nativeEvent.layout.height);
               }}
             >
-              <InGlass value>
-                <ChoiceLight value={choose}>
-                  <InMenu value={menuRows}>
-                    <ScrollView
-                      bounces={false}
-                      scrollEnabled={scrolls}
-                      onContentSizeChange={(_, height) => setScrolls(height > maxHeight + 1)}
-                      onScroll={(event) => {
-                        scrolled.value = event.nativeEvent.contentOffset.y;
-                      }}
-                      scrollEventThrottle={16}
-                      keyboardShouldPersistTaps="handled"
-                      style={{ maxHeight }}
-                      contentContainerStyle={popoverStyles.padding}
-                    >
-                      <Hover style={hover} />
-                      {children}
-                    </ScrollView>
-                  </InMenu>
-                </ChoiceLight>
-              </InGlass>
+              <ChoiceLight value={choose}>
+                <InMenu value={menuRows}>
+                  <ScrollView
+                    bounces={false}
+                    scrollEnabled={scrolls}
+                    onContentSizeChange={(_, height) => setScrolls(height > maxHeight + 1)}
+                    onScroll={(event) => {
+                      scrolled.value = event.nativeEvent.contentOffset.y;
+                    }}
+                    scrollEventThrottle={16}
+                    keyboardShouldPersistTaps="handled"
+                    style={{ maxHeight }}
+                    contentContainerStyle={popoverStyles.padding}
+                  >
+                    <Hover style={hover} />
+                    {children}
+                  </ScrollView>
+                </InMenu>
+              </ChoiceLight>
             </Animated.View>
           </Animated.View>
         </GestureDetector>
@@ -1110,9 +1108,7 @@ function DialogPane({ open, onClose, onGone, children }: { open: boolean; onClos
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[dialogStyles.pane, pane]}>
         <Glass panel radius={SHEET_RADIUS}>
-          <InGlass value>
-            <View style={dialogStyles.inside}>{children}</View>
-          </InGlass>
+          <View style={dialogStyles.inside}>{children}</View>
         </Glass>
       </Animated.View>
     </View>
@@ -1292,8 +1288,8 @@ export function ConfirmHost() {
       <View style={[confirmStyles.buttons, glass && confirmStyles.glassButtons]}>
         <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
         {glass ? (
-          // The PC's alert: the answer that was asked for is the solid one.
-          <PrimaryButton label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
+          // The PC's alert: the answer that was asked for is the solid one, in red here, as each of these removes something.
+          <PrimaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
         ) : (
           <SecondaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
         )}

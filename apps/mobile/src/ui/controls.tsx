@@ -6,7 +6,7 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
-import { Glass, InGlass, useRealGlass } from "./glass";
+import { useRealGlass } from "./glass";
 import type { IconProps } from "./icons";
 import { useLook } from "./look";
 import { offButton, ripple } from "./material";
@@ -156,21 +156,20 @@ export function TextButton({
 
 interface ButtonProps {
   label: string;
+  /** What a screen reader says, when the label is too short on its own. */
+  accessibilityLabel?: string;
   onPress: () => void;
   busy?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }: ButtonProps & { fill: string; ink: string; tint?: string }) {
+/** A button that lies on the page. In Liquid Glass it is painted too: with nothing behind it to bend, glass is a grey blob. */
+function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, style, fill, ink }: ButtonProps & { fill: string; ink: string }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);
   const off = busy || disabled;
-  const { glass } = useLook();
-  const inGlass = use(InGlass);
-  const real = useRealGlass();
-  const { paper } = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const m = useMaterial();
   const press = () => {
     rememberAnchor(button.current);
@@ -183,7 +182,7 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
       <Pressable
         ref={button}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled: off, busy }}
         disabled={off}
         android_ripple={ripple(ink)}
@@ -208,29 +207,11 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
       {label}
     </Text>
   );
-  if (glass && real && !inGlass) {
-    // GlassButton: tinted glass on a page; the glass swells, lights and follows the finger instead of shrinking.
-    return (
-      <Glass control inert={off} dim={disabled ? styles.off.opacity : 1} radius={shape.button} tint={tint ? { color: tint, strength: 1 } : undefined} ground={paper} style={[styles.glassButton, style]}>
-        <Pressable
-          ref={button}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: off, busy }}
-          disabled={off}
-          onPress={press}
-          style={styles.glassPress}
-        >
-          {face}
-        </Pressable>
-      </Glass>
-    );
-  }
   return (
     <PressScale
       ref={button}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={press}
@@ -241,9 +222,10 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   );
 }
 
-export function PrimaryButton(props: ButtonProps) {
+/** `danger` is the answer to a question that removes something. */
+export function PrimaryButton({ danger, ...props }: ButtonProps & { danger?: boolean }) {
   const colors = useColors();
-  return <FilledButton {...props} fill={colors.accent} ink={colors.onAccent} tint={colors.accent} />;
+  return <FilledButton {...props} fill={danger ? colors.danger : colors.accent} ink={colors.onAccent} />;
 }
 
 /**
@@ -253,15 +235,14 @@ export function PrimaryButton(props: ButtonProps) {
 export function SecondaryButton({ danger, plain, ...props }: ButtonProps & { danger?: boolean; plain?: boolean }) {
   const colors = useColors();
   const { glass, material } = useLook();
-  const inGlass = use(InGlass);
   const m = useMaterial();
   if (material) {
     const [fill, ink] = danger ? [m.errorContainer, m.onErrorContainer] : plain ? ["transparent", m.primary] : [m.secondaryContainer, m.onSecondaryContainer];
     return <FilledButton {...props} fill={fill} ink={ink} />;
   }
   if (glass) {
-    // GlassButton on a page, and GlassDialogClose's soft button in a pane of glass.
-    return <FilledButton {...props} fill={inGlass ? withAlpha(colors.ink, 0.1) : colors.fill} ink={danger ? colors.danger : colors.ink} tint={colors.soft} />;
+    // GlassDialogClose's soft button.
+    return <FilledButton {...props} fill={withAlpha(colors.ink, 0.1)} ink={danger ? colors.danger : colors.ink} />;
   }
   return <FilledButton {...props} fill={colors.fill} ink={danger ? colors.danger : plain ? colors.ink : colors.accent} />;
 }
@@ -301,8 +282,6 @@ const styles = StyleSheet.create({
   textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: 0.4 },
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
-  glassButton: { minHeight: 48 },
-  glassPress: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 },
   // GlassButton's words are a step bolder than the Classic button's.
   glassLabel: { fontWeight: "600" },
   toolbarWord: { paddingHorizontal: 14 },
