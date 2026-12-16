@@ -105,6 +105,15 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
     });
   }, 60_000);
 
+  it("never loses a single file with a long path", async () => {
+    await withRealBin(async (root) => {
+      const file = await put(root, `${"d".repeat(60)}/${"v".repeat(200)}.mp4`, "video");
+      const [sent] = await sendToRecycleBin([file]);
+      if (sent) expect(await restoreFromRecycleBin([file])).toEqual([true]);
+      expect(await readFile(file, "utf8")).toBe("video");
+    });
+  }, 60_000);
+
   it("is something Windows knows as deleted, and Explorer's own Restore brings it back", async () => {
     await withRealBin(async (root) => {
       const folder = join(root, "grabberx_explorer");

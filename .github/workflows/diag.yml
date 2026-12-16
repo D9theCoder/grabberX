@@ -9,4 +9,4 @@ jobs:
         with: { node-version-file: .nvmrc }
       - run: npm ci --ignore-scripts
       - shell: bash
-        run: npx vitest run -c apps/desktop/vitest.config.mts apps/desktop/src/server/recycle.test.ts; pwsh -c 'Get-ChildItem "C:\$Recycle.Bin" -Force -Recurse | % FullName'
+        run: npx vitest run -c apps/desktop/vitest.config.mts apps/desktop/src/server/recycle.test.ts
