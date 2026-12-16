@@ -218,6 +218,8 @@ export class Device {
     // Wake, enable animations, and read screen geometry in one adb shell round-trip.
     const info = await this.shell(
       "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; " +
+        // A slow emulator's own launcher may stop answering, and its dialog would cover the app.
+        "settings put global hide_error_dialogs 1; " +
         "settings put global window_animation_scale 1; " +
         "settings put global transition_animation_scale 1; " +
         "settings put global animator_duration_scale 1; " +
