@@ -1,0 +1,16 @@
+▲ Next.js 16.5.1 (Turbopack)
+- Local:         http://127.0.0.1:45133
+- Network:       http://127.0.0.1:45133
+✓ Ready in 560ms
+✓ Running next.config.ts took 166ms
+- Experiments (use with caution):
+  ⨯ preloadEntriesOnStart
+  ⨯ turbopackFileSystemCacheForDev
+
+(node:4945) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+○ Compiling /settings ...
+ GET /settings 200 in 16.5s (next.js: 15.1s, proxy.ts: 66ms, application-code: 1288ms)
+ GET /settings?tab=phones 200 in 508ms (next.js: 15ms, proxy.ts: 43ms, application-code: 450ms)
+ POST /settings?tab=phones 200 in 220ms (next.js: 75ms, proxy.ts: 15ms, application-code: 129ms)
+  └─ ƒ createPairingOfferAction("10.1.0.145") in 29ms src/app/settings/mobile-actions.ts
