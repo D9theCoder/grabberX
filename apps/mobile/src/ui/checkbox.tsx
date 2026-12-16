@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
+import { GLASS_BLUE } from "./glass";
 import { useLook } from "./look";
 import { MaterialCheckboxMark } from "./material";
 import { glassSpring, GLASS_SPRING } from "./motion";
@@ -23,7 +24,6 @@ const FILL = glassSpring(18, 1);
 // In hundredths of the box, around its middle.
 const CHECK = "M-27 2L-8 20L29-20";
 const STROKE = 13;
-const ACCENT = "#3291FF";
 // Where the stroke starts and ends across the cap, in points: the wipe that draws it in runs between them.
 const TICK_START = ((60 - 27 - STROKE / 2) / 120) * CAP_SIZE;
 const TICK_END = ((60 + 29 + STROKE / 2) / 120) * CAP_SIZE;
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   glass: { flex: 1, borderRadius: CAP_SIZE * 0.3, overflow: "hidden" },
   darkFill: { backgroundColor: "rgba(255,255,255,0.06)" },
   lightFill: { backgroundColor: "rgba(0,0,0,0.16)" },
-  checkedFill: { backgroundColor: ACCENT },
+  checkedFill: { backgroundColor: GLASS_BLUE },
   rim: { ...StyleSheet.absoluteFill, borderRadius: CAP_SIZE * 0.3, borderWidth: 1 },
   darkRim: { borderColor: "rgba(255,255,255,0.2)" },
   lightRim: { borderColor: "rgba(255,255,255,0.7)" },

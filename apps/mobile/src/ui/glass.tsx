@@ -286,6 +286,10 @@ export function MorphGlass({
   );
 }
 
+/** The rail of the kit's switch and slider, empty and filled (controls/glass/tokens.ts). Its checkbox has the same blue. */
+export const GLASS_BLUE = "#3291ff";
+export const useGlassRail = () => ({ off: useColorScheme() === "dark" ? "#34353b" : "#c6c5c9", on: GLASS_BLUE });
+
 /** The lens of a GlassTrackView, which places and opens it natively: here it gets only its look. */
 export function TrackLens({ color }: { color: string }) {
   const settings = useGlassSettings();

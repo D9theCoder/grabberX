@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useFrameCallback, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { Backdrop, Glass, useRealGlass } from "./glass";
+import { Backdrop, Glass, useGlassRail, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { GLASS_SPRING, glassSpring } from "./motion";
 import { ON_STAGE, STAGE, useColors } from "./theme";
@@ -64,6 +64,7 @@ export function Slider({
   stage?: boolean;
 }) {
   const colors = useColors();
+  const rail = useGlassRail();
   const { solid, still } = useLook();
   const real = useRealGlass();
   const [width, setWidth] = useState(0);
@@ -201,8 +202,8 @@ export function Slider({
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         <Backdrop active={!solid} style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
-          <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : colors.line }]}>
-            <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : colors.accent }, filled]} />
+          <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : rail.off }]}>
+            <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : rail.on }, filled]} />
           </View>
         </Backdrop>
         <Animated.View style={[styles.thumb, { width: box.width, height: box.height, top: (HEIGHT - box.height) / 2 }, thumb]} pointerEvents="none">

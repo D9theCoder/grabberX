@@ -8,7 +8,7 @@ import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { Backdrop, Glass } from "./glass";
+import { Backdrop, Glass, useGlassRail } from "./glass";
 import { useLook } from "./look";
 import { glassSpring } from "./motion";
 import { useColors } from "./theme";
@@ -41,6 +41,7 @@ export function GlassSwitch({
   disabled?: boolean;
 }) {
   const colors = useColors();
+  const rail = useGlassRail();
   const { still } = useLook();
   const pos = useSharedValue(value ? 1 : 0);
   const start = useSharedValue(0);
@@ -138,8 +139,8 @@ export function GlassSwitch({
         style={[styles.track, disabled && styles.off]}
         hitSlop={8}
       >
-        <Backdrop active style={[StyleSheet.absoluteFill, styles.rounded, { backgroundColor: colors.line }]}>
-          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.accent }, fill]} />
+        <Backdrop active style={[StyleSheet.absoluteFill, styles.rounded, { backgroundColor: rail.off }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: rail.on }, fill]} />
         </Backdrop>
         <Animated.View style={[styles.knob, knob]} pointerEvents="none">
           <Glass
