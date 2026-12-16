@@ -19,11 +19,16 @@ import {
   hintLine,
   hintTarget,
   newForm,
+  phoneHint,
   queuedMessage,
   takeLink,
   typeAccount,
 } from "../../core/download-form";
 import type { RunDefaults } from "../../core/download-form";
+import { mergeRuns, phoneRuns } from "../../core/phone-runs";
+import { hasGap, PHONE_SITES } from "@grabberx/shared/lib/phone-downloads";
+import { phoneDownloadsAvailable } from "../../../modules/phone-downloads";
+import { downloadOnPhone, missingSignIn, usePhone } from "../../state/phone";
 import { fetchDownloads, fetchHint, fetchSettings, startRun } from "../../core/api";
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, recentRuns } from "../../core/runs";
 import { DownloadOptions } from "../../download/options";
@@ -33,7 +38,6 @@ import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton } from "../../ui/controls";
-import { GlassRow } from "../../ui/glass";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
 import { MoreIcon, SearchIcon } from "../../ui/icons";
@@ -50,7 +54,7 @@ const HINT_DEBOUNCE_MS = 300;
 const UNKNOWN_DEFAULTS: RunDefaults = { defaultMedia: "all", cookies: { browser: "firefox" } };
 
 export default function DownloadScreen() {
-  const { session, access } = useLibrary();
+  const { session, access, listing } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const tabSpace = useTabSpace();
@@ -58,6 +62,11 @@ export default function DownloadScreen() {
   const onScroll = useTabScroll();
   const heading = useHeadingCase();
   const pc = useAct();
+  const phone = usePhone();
+  /** Where it runs, once chosen by hand; until then this phone does it when the PC can't be reached. */
+  const [chosen, setChosen] = useState<"pc" | "phone" | null>(null);
+  const where = phoneDownloadsAvailable ? (chosen ?? (pc.away ? "phone" : "pc")) : "pc";
+  const here = where === "phone";
   const [menu, setMenu] = useState(false);
   const [form, setForm] = useState(() => newForm(UNKNOWN_DEFAULTS));
   const [remoteHint, setRemoteHint] = useState<{ key: string; hint: AccountHint } | null>(null);
@@ -104,11 +113,12 @@ export default function DownloadScreen() {
   const site = siteDef(form.spec.site);
   const target = hintTarget(form);
   const hintKey = target ? `${target.site}|${target.account}|${target.folder ?? ""}` : "";
-  const hint = target && remoteHint?.key === hintKey ? remoteHint.hint : null;
+  const pcHint = target && remoteHint?.key === hintKey ? remoteHint.hint : null;
+  const hint = here ? phoneHint(target, listing, phone.accounts, phone.state?.jobs ?? []) : pcHint;
   const runsChanged = downloads.data?.runs.map((run) => `${run.id}${run.status}`).join();
 
   useEffect(() => {
-    if (!target || !session) return;
+    if (!target || !session || here) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       // The hint is a convenience; the PC checks the run again when it starts.
@@ -122,17 +132,29 @@ export default function DownloadScreen() {
       clearTimeout(timer);
     };
     // The key says what `target` holds. A run starting or ending changes what the PC says about its account.
-  }, [session, hintKey, runsChanged]);
+  }, [session, hintKey, runsChanged, here]);
 
   const derived = deriveForm(form, hint, defaults);
   const canDownload = downloads.data?.canDownload ?? access.canDownload;
   /** Only the PC's own answer says so: until it has come, the form is shown as it always was. */
-  const turnedOff = downloads.data !== undefined && !canDownload;
-  const loadError = downloads.error ?? (settings.data ? null : settings.error);
-  const reason = !settings.data || !downloads.data ? "Reading from the PC…" : blockedReason(form, derived, hint, canDownload);
+  const turnedOff = !here && downloads.data !== undefined && !canDownload;
+  const loadError = here ? null : (downloads.error ?? (settings.data ? null : settings.error));
+  const noSite = here && !PHONE_SITES.includes(form.spec.site);
+  const reason = here
+    ? noSite || !phone.state
+      ? "Not on this phone"
+      : blockedReason(form, derived, hint, true)
+    : !settings.data || !downloads.data
+      ? "Reading from the PC…"
+      : blockedReason(form, derived, hint, canDownload);
   const off = reason !== null || loadError !== null || pc.busy !== null;
-  const found = hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
-  const recent = recentRuns(downloads.data?.runs ?? []);
+  const signIn = here && derived.account && !derived.accountError ? missingSignIn(derived.spec) : null;
+  const found = noSite
+    ? ({ text: `${site.label} only downloads on the PC.`, tone: "warn" } as const)
+    : signIn
+      ? ({ text: `This phone isn't signed in to ${signIn.label} yet. Download opens its sign-in page first.`, tone: "quiet" } as const)
+      : hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
+  const recent = recentRuns(mergeRuns(downloads.data?.runs ?? [], phone.state ? phoneRuns(phone.state) : [], phone.state?.jobs ?? []));
   let notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
   if (unread) notice = { text: "Nothing in what was shared looks like a link.", danger: true };
   // What the form's own lines don't say while Options is closed.
@@ -144,15 +166,23 @@ export default function DownloadScreen() {
     setForm(next);
   };
 
+  async function startHere(simulate: boolean): Promise<boolean> {
+    const spec = { ...derived.spec, simulate, advanced: { ...derived.spec.advanced } };
+    // Left to itself, "Stop when caught up" must not stop above a hole an earlier download left.
+    const runs = (phone.state?.jobs ?? []).filter((job) => job.folder.toLowerCase() === derived.folderName.toLowerCase() && !job.synced);
+    if (form.caughtUpChoice === null && hasGap(runs, spec)) delete spec.advanced.abortAfterSkipped;
+    return (await downloadOnPhone([spec])) > 0;
+  }
+
   async function submit(simulate: boolean) {
     if (off) return;
     setSaid(true);
     await pc.perform(
       simulate ? "preview" : "download",
-      (current) => startRun(current, { ...derived.spec, simulate }),
-      () => queuedMessage(derived, simulate),
+      (current) => (here ? startHere(simulate) : startRun(current, { ...derived.spec, simulate }).then(() => true)),
+      (started) => (!here ? queuedMessage(derived, simulate) : started ? `${queuedMessage(derived, simulate).replace(/\.$/, "")} on this phone.` : `This phone is downloading ${derived.folderName} already.`),
     );
-    void downloads.reload();
+    if (!here) void downloads.reload();
   }
 
   return (
@@ -171,7 +201,26 @@ export default function DownloadScreen() {
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <LargeTitle title="Download" subtitle="Runs on the PC and saves straight into your library." inset={false} />
+        <LargeTitle title="Download" subtitle={phoneDownloadsAvailable ? "Saves straight into your library." : "Runs on the PC and saves straight into your library."} inset={false} />
+
+        {phoneDownloadsAvailable ? (
+          <Group>
+            <Row label="Run on" hint={here ? "Saved here, then sent to your PC when it's in reach." : "Your PC downloads it, whether or not this phone is on."}>
+              <Segmented
+                label="Run on"
+                value={where}
+                options={[
+                  { value: "pc", label: "PC" },
+                  { value: "phone", label: "This phone" },
+                ]}
+                onChange={(next) => {
+                  setSaid(false);
+                  setChosen(next);
+                }}
+              />
+            </Row>
+          </Group>
+        ) : null}
 
         {turnedOff ? (
           <View style={[styles.off, { backgroundColor: colors.sunken, borderRadius: shape.group, paddingHorizontal: shape.rowPadding }]}>
@@ -263,7 +312,7 @@ export default function DownloadScreen() {
                     />
                   ))
                 : null}
-              <DownloadOptions form={form} derived={derived} defaults={defaults} onChange={change} />
+              <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} onChange={change} />
             </Group>
 
             {form.link ? (
@@ -286,24 +335,22 @@ export default function DownloadScreen() {
             ) : null}
 
             <View style={styles.actions}>
-              <GlassRow>
-                <View style={styles.buttons}>
-                  <SecondaryButton
-                    label="Preview files"
-                    busy={pc.busy === "preview"}
-                    disabled={off}
-                    onPress={() => void submit(true)}
-                    style={styles.preview}
-                  />
-                  <PrimaryButton
-                    label={hint?.kind === "active" ? "Queue" : "Download"}
-                    busy={pc.busy === "download"}
-                    disabled={off}
-                    onPress={() => void submit(false)}
-                    style={styles.download}
-                  />
-                </View>
-              </GlassRow>
+              <View style={styles.buttons}>
+                <SecondaryButton
+                  label="Preview files"
+                  busy={pc.busy === "preview"}
+                  disabled={off}
+                  onPress={() => void submit(true)}
+                  style={styles.preview}
+                />
+                <PrimaryButton
+                  label={hint?.kind === "active" ? "Queue" : "Download"}
+                  busy={pc.busy === "download"}
+                  disabled={off}
+                  onPress={() => void submit(false)}
+                  style={styles.download}
+                />
+              </View>
               {folderProblem ? (
                 <Text accessibilityLiveRegion="polite" style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.danger }]}>
                   {folderProblem}
@@ -321,13 +368,13 @@ export default function DownloadScreen() {
             <TextButton label="See all" onPress={() => router.navigate("/history")} style={{ paddingRight: shape.rowPadding }} />
           </View>
           {recent.runs.length === 0 ? (
-            <Text style={[type.body, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{downloads.data ? "No downloads yet." : ""}</Text>
+            <Text style={[type.body, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{downloads.data || here ? "No downloads yet." : ""}</Text>
           ) : (
             recent.runs.map((run, index) => (
               <RunRow
                 key={run.id}
                 run={run}
-                now={downloads.at}
+                now={Math.max(downloads.at, phone.state ? Date.now() : 0)}
                 first={index === 0}
                 last={index === recent.runs.length - 1}
                 onPress={() => router.push({ pathname: "/history/[id]", params: { id: run.id } }, { withAnchor: true })}

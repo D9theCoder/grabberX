@@ -1,18 +1,21 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { act, fetchRun, stopOwnRun } from "../../../core/api";
+import type { RunDetail, Session } from "../../../core/api";
+import { isPhoneRun, outcomeOf, phoneRuns } from "../../../core/phone-runs";
+import { forgetPhoneJob, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
+import { downloadOnPhone, usePhone } from "../../../state/phone";
 import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
-import { GlassRow } from "../../../ui/glass";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { MoreIcon } from "../../../ui/icons";
@@ -25,27 +28,66 @@ import { Text } from "../../../ui/text";
 
 export default function RunScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { access } = useLibrary();
-  const colors = useColors();
-  const shape = useShape();
-  const tabSpace = useTabSpace();
-  const top = useTopSpace();
-  const onScroll = useTabScroll();
+  return isPhoneRun(id) ? <PhoneRun id={id} /> : <PcRun id={id} />;
+}
+
+/** A download this phone does itself. Everything about it is here, so the PC isn't asked. */
+function PhoneRun({ id }: { id: string }) {
+  const { state } = usePhone();
   const pc = useAct();
-  const [menu, setMenu] = useState(false);
-  const log = useRef<ScrollViewInstance>(null);
+  const [log, setLog] = useState<string[] | null>(null);
+  const job = state?.jobs.find((entry) => entry.id === id);
+  const run = state && phoneRuns(state).find((entry) => entry.id === id);
+  // Its counts change as it goes, and so does its log.
+  const stamp = job && `${job.status}|${job.saved}|${job.skipped}|${job.failed}`;
+  useEffect(() => {
+    if (!stamp) return;
+    let current = true;
+    void readPhoneLog(id).then(
+      (text) => current && setLog(text.split("\n").filter(Boolean).slice(-LOG_LINES)),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, stamp]);
+
+  return (
+    <RunView
+      pc={pc}
+      here
+      detail={{
+        data: !state ? undefined : run && job ? { run, outcome: outcomeOf(job), settings: [], log: log ?? [] } : null,
+        error: null,
+        at: Date.now(),
+        reload: async () => {},
+      }}
+      can={{ stop: run != null && isActiveStatus(run.status) && run.status !== "stopping", again: true, remove: job?.synced === true }}
+      whyNotRemove="Your PC doesn't have all its files yet."
+      stop={() => void pc.perform("stop", () => stopPhoneJob(id))}
+      again={() =>
+        pc
+          .perform("again", () => downloadOnPhone([job!.spec]), (started) => (started > 0 ? `Queued ${job!.folder} on this phone.` : `This phone is downloading ${job!.folder} already.`))
+          .then(() => undefined)
+      }
+      remove={{ body: "Its record and log leave this phone. Downloaded files stay in the library.", job: () => forgetPhoneJob(id) }}
+    />
+  );
+}
+
+/** As many as the PC sends. */
+const LOG_LINES = 200;
+
+function PcRun({ id }: { id: string }) {
+  const { access } = useLibrary();
+  const pc = useAct();
   const detail = usePc(
     `run:${id}`,
     (session) => fetchRun(session, id),
     (data) => (data === undefined ? IDLE_POLL_MS : data && isActiveStatus(data.run.status) ? ACTIVE_POLL_MS : null),
   );
-  const back = () => router.dismissTo("/history");
-
   const run = detail.data?.run;
-  const active = run ? isActiveStatus(run.status) : false;
   const method = run ? stopMethod(run, access) : null;
-  const canOpen = run?.status === "done" && !run.simulate;
-  const busy = pc.busy !== null;
 
   async function stop() {
     if (!run || !method) return;
@@ -55,20 +97,62 @@ export default function RunScreen() {
     void detail.reload();
   }
 
-  async function again() {
-    if (!run) return;
-    const done = await pc.perform("again", (session) => act(session, { action: "run.again", runId: run.id }));
-    if (done?.runId) router.push({ pathname: "/history/[id]", params: { id: done.runId } });
-  }
+  return (
+    <RunView
+      pc={pc}
+      here={false}
+      detail={detail}
+      can={{ stop: method !== null, again: access.canDownload, remove: access.canManageRuns }}
+      whyNotRemove={needs("canManageRuns")}
+      stop={() => void stop()}
+      again={async () => {
+        const done = await pc.perform("again", (session) => act(session, { action: "run.again", runId: id }));
+        if (done?.runId) router.push({ pathname: "/history/[id]", params: { id: done.runId } });
+      }}
+      remove={{
+        body: "Its record and log leave History on the PC. Downloaded files stay in the library.",
+        job: (session) => act(session, { action: "run.delete", runId: id }),
+      }}
+    />
+  );
+}
+
+interface RunViewProps {
+  pc: ReturnType<typeof useAct>;
+  /** This phone does it, so nothing needs the PC. */
+  here: boolean;
+  detail: { data: RunDetail | null | undefined; error: string | null; at: number; reload: () => Promise<void> };
+  can: { stop: boolean; again: boolean; remove: boolean };
+  whyNotRemove: string;
+  stop: () => void;
+  again: () => Promise<void>;
+  remove: { body: string; job: (session: Session) => Promise<unknown> };
+}
+
+function RunView({ pc, here, detail, can, whyNotRemove, stop, again, remove: removal }: RunViewProps) {
+  const colors = useColors();
+  const shape = useShape();
+  const tabSpace = useTabSpace();
+  const top = useTopSpace();
+  const onScroll = useTabScroll();
+  const [menu, setMenu] = useState(false);
+  const log = useRef<ScrollViewInstance>(null);
+  const back = () => router.dismissTo("/history");
+
+  const run = detail.data?.run;
+  const active = run ? isActiveStatus(run.status) : false;
+  const away = pc.away && !here;
+  const canOpen = run?.status === "done" && !run.simulate;
+  const busy = pc.busy !== null;
 
   function remove() {
     if (!run) return;
     confirm({
       title: "Delete this run?",
-      body: "Its record and log leave History on the PC. Downloaded files stay in the library.",
+      body: removal.body,
       action: "Delete",
       onConfirm: () =>
-        void pc.perform("delete", (session) => act(session, { action: "run.delete", runId: run.id })).then((done) => {
+        void pc.perform("delete", removal.job).then((done) => {
           if (done) back();
         }),
     });
@@ -117,34 +201,32 @@ export default function RunScreen() {
           </View>
           <Progress run={run} />
 
-          <GlassRow>
-            <View style={styles.buttons}>
-              {active ? (
-                <SecondaryButton
-                  danger
-                  label={pc.busy === "stop" || run.status === "stopping" ? "Stopping…" : stopLabel(run)}
-                  disabled={!method || busy || pc.away}
-                  onPress={() => void stop()}
-                  style={styles.button}
-                />
-              ) : (
-                <PrimaryButton
-                  label={pc.busy === "again" ? "Queuing…" : "Run again"}
-                  disabled={!access.canDownload || busy}
-                  onPress={() => void again()}
-                  style={styles.button}
-                />
-              )}
-              {canOpen ? <SecondaryButton label="Open album" onPress={openAlbum} style={styles.button} /> : null}
-            </View>
-          </GlassRow>
+          <View style={styles.buttons}>
+            {active ? (
+              <SecondaryButton
+                danger
+                label={pc.busy === "stop" || run.status === "stopping" ? "Stopping…" : stopLabel(run)}
+                disabled={!can.stop || busy || away}
+                onPress={stop}
+                style={styles.button}
+              />
+            ) : (
+              <PrimaryButton
+                label={pc.busy === "again" ? "Queuing…" : "Run again"}
+                disabled={!can.again || busy}
+                onPress={() => void again()}
+                style={styles.button}
+              />
+            )}
+            {canOpen ? <SecondaryButton label="Open album" onPress={openAlbum} style={styles.button} /> : null}
+          </View>
           {/* Two lines are kept, with or without something to say. */}
           <Text numberOfLines={3} style={[type.small, styles.why, { color: colors.ink2 }]}>
-            {pc.away
+            {away
               ? ""
-              : active && !method && run.status !== "stopping"
+              : active && !can.stop && run.status !== "stopping"
                 ? phoneForbiddenMessage("canManageRuns")
-                : !active && !access.canDownload
+                : !active && !can.again
                   ? phoneForbiddenMessage("canDownload")
                   : ""}
           </Text>
@@ -178,8 +260,8 @@ export default function RunScreen() {
                   </Text>
                 </ScrollView>
                 <Text style={[type.small, { color: colors.ink2 }]}>
-                  {detail.data!.log.length === 1 ? "The last line." : `The last ${formatCount(detail.data!.log.length)} lines.`} The full log is on the
-                  PC.
+                  {detail.data!.log.length === 1 ? "The last line." : `The last ${formatCount(detail.data!.log.length)} lines.`}
+                  {here ? "" : " The full log is on the PC."}
                 </Text>
               </>
             ) : (
@@ -199,16 +281,16 @@ export default function RunScreen() {
               label={stopLabel(run)}
               icon={HaltIcon}
               danger
-              disabled={!method || busy || pc.away}
-              hint={method || run.status === "stopping" ? null : needs("canManageRuns")}
-              onPress={choose(() => void stop())}
+              disabled={!can.stop || busy || away}
+              hint={can.stop || run.status === "stopping" ? null : needs("canManageRuns")}
+              onPress={choose(stop)}
             />
           ) : (
             <SheetRow
               label="Run again"
               icon={ReloadIcon}
-              disabled={!access.canDownload || busy || pc.away}
-              hint={access.canDownload ? null : needs("canDownload")}
+              disabled={!can.again || busy || away}
+              hint={can.again ? null : needs("canDownload")}
               onPress={choose(() => void again())}
             />
           )}
@@ -217,8 +299,8 @@ export default function RunScreen() {
             label="Delete from History"
             icon={BinIcon}
             danger
-            disabled={active || !access.canManageRuns || busy || pc.away}
-            hint={active ? "Stop it first." : access.canManageRuns ? null : needs("canManageRuns")}
+            disabled={active || !can.remove || busy || away}
+            hint={active ? "Stop it first." : can.remove ? null : whyNotRemove}
             onPress={choose(remove)}
           />
         </Menu>

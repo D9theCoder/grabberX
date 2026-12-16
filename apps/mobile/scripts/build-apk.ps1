@@ -24,6 +24,9 @@ if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk
 if (Test-Path "$env:LOCALAPPDATA\Android\jdk-17") { $env:JAVA_HOME = "$env:LOCALAPPDATA\Android\jdk-17" }
 if (-not (Test-Path $env:ANDROID_HOME)) { throw "No Android SDK at $env:ANDROID_HOME. Set ANDROID_HOME." }
 $env:NODE_ENV = "production"
+# Chaquopy installs gallery-dl's Python packages with the same Python the app runs (ADR-36).
+$python = & py -3.13 -c "print(1)" 2>$null
+if ($python -ne "1") { throw "The phone app needs Python 3.13 to build. Install it from python.org or with: winget install Python.Python.3.13" }
 
 function Invoke-Step([string]$name, [scriptblock]$step) {
   Write-Host "== $name"

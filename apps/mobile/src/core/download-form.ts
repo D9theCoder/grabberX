@@ -3,6 +3,10 @@ import { parallelBlock } from "@grabberx/shared/lib/command";
 import { formatBytes, formatRelative, truncateMiddle } from "@grabberx/shared/lib/format";
 import { changedAdvancedKeys, datePresetRange } from "@grabberx/shared/lib/form-helpers";
 import type { DatePreset } from "@grabberx/shared/lib/form-helpers";
+import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
+import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import type { PhoneJob } from "../../modules/phone-downloads";
+import type { Listing } from "./listing";
 import { counted } from "./look";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
@@ -99,6 +103,31 @@ export function hintTarget(form: DownloadForm): { site: SiteId; account: string;
   const post = postRun(form);
   if (post && !byId(form, post)) return { site: "url", account: post.post!.url, folder: folder ?? postFolderOf(post) };
   return { site: form.spec.site, account, folder };
+}
+
+/** What this phone knows about the form's account without asking the PC: what the library lists, and its own runs. */
+export function phoneHint(
+  target: { site: SiteId; account: string; folder?: string } | null,
+  listing: Listing | null,
+  accounts: readonly PhoneAccount[],
+  jobs: readonly Pick<PhoneJob, "folder" | "status">[],
+): AccountHint | null {
+  if (!target) return null;
+  const folder = folderNameFor({ ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "none" } }), ...target });
+  const same = (entry: { folder: string }) => entry.folder.toLowerCase() === folder.toLowerCase();
+  const layout = accounts.find(same)?.spec?.layout ?? { kind: "byType" as const };
+  if (jobs.some((job) => same(job) && isActiveStatus(job.status))) return { kind: "active", runId: "", resolvedLayout: layout };
+  const known = listing?.accounts.find(same);
+  if (!known) return { kind: "new", folder, resolvedLayout: layout };
+  return {
+    kind: "exists",
+    folder: known.folder,
+    files: known.imageCount + known.videoCount,
+    bytes: known.totalBytes,
+    ...(known.lastRunAt ? { lastRunAt: known.lastRunAt } : {}),
+    layout: known.layout,
+    resolvedLayout: layout,
+  };
 }
 
 /** The account behind a post, as a person would write it. */

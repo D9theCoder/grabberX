@@ -1,0 +1,159 @@
+/** The phone's own downloads: what runs, what it has, and asking for more (ADR-36). */
+import { useSyncExternalStore } from "react";
+import { PermissionsAndroid, Platform } from "react-native";
+import { siteKey } from "@grabberx/shared/lib/request-site";
+import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec } from "@grabberx/shared/lib/phone-downloads";
+import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
+import {
+  dropMissingPhoneFiles,
+  enqueuePhoneJobs,
+  onPhoneChange,
+  phoneDownloadsAvailable,
+  readPhoneAccounts,
+  readPhoneFiles,
+  readPhoneState,
+  resumePhoneWork,
+  signInOnPhone,
+} from "../../modules/phone-downloads";
+import type { NewPhoneJob, PhoneFile, PhoneState } from "../../modules/phone-downloads";
+
+interface Phone {
+  /** Null until it has been read, and in an app that can't download by itself. */
+  state: PhoneState | null;
+  files: readonly PhoneFile[];
+  /** The PC's accounts, as it last told them. */
+  accounts: readonly PhoneAccount[];
+}
+
+let phone: Phone = { state: null, files: [], accounts: [] };
+const listeners = new Set<() => void>();
+let started: Promise<void> | null = null;
+
+function set(change: Partial<Phone>) {
+  phone = { ...phone, ...change };
+  for (const listener of listeners) listener();
+}
+
+async function read(what: readonly string[]) {
+  try {
+    const [state, files, accounts] = await Promise.all([
+      readPhoneState(),
+      what.includes("files") ? readPhoneFiles() : phone.files,
+      what.includes("accounts") ? readPhoneAccounts() : phone.accounts,
+    ]);
+    set({ state, files, accounts });
+  } catch (error) {
+    console.warn("Couldn't read the phone's downloads.", error);
+  }
+}
+
+/** Reads what the phone has, once, and follows it from then on. */
+export function startPhone(): Promise<void> {
+  if (!phoneDownloadsAvailable) return Promise.resolve();
+  started ??= (async () => {
+    onPhoneChange((what) => void read(what));
+    await read(["files", "accounts"]);
+    // The phone's gallery can delete what it was shown.
+    if (phone.state?.open) await dropMissingPhoneFiles().catch(() => {});
+  })();
+  return started;
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const usePhone = (): Phone => useSyncExternalStore(subscribe, () => phone);
+export const phoneNow = (): Phone => phone;
+
+/** Goes on with what Android or the person cut off, and syncs when the PC is there. */
+export function wakePhone(pcThere: boolean): void {
+  if (phoneDownloadsAvailable) void resumePhoneWork(pcThere).catch((error) => console.warn("Couldn't go on with the phone's downloads.", error));
+}
+
+/** The account as the PC names it: Windows takes "Alice" and "alice" for one folder, the phone doesn't. */
+const onPc = (folder: string) => phone.accounts.find((account) => account.folder.toLowerCase() === folder.toLowerCase());
+
+/** The same folder and the same layout the PC uses for this account, so one file has one place on both. */
+function asOnPc(spec: JobSpec): JobSpec {
+  const folder = folderNameFor(spec);
+  const known = onPc(folder);
+  if (!known) return spec;
+  return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.spec ? { layout: known.spec.layout } : {}) };
+}
+
+/** The site this phone has to sign in to before it can download this; null when there is nothing to do. */
+export function missingSignIn(spec: Pick<JobSpec, "site" | "account">): { site: SiteId; label: string } | null {
+  const site = siteKey(spec) as SiteId;
+  const label = PHONE_SIGN_IN[site];
+  return label && !phone.state?.signedIn.includes(site) ? { site, label } : null;
+}
+
+let asked = false;
+
+/** Android 13 and later hide a download's notification until the person allows it. It runs either way. */
+async function mayShowNotification() {
+  if (asked || Platform.OS !== "android" || Number(Platform.Version) < 33) return;
+  asked = true;
+  await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
+}
+
+const newId = () => `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const active = new Set(["queued", "running", "stopping"]);
+
+/** Puts downloads in the phone's line. Opens the site's sign-in first where it needs one. Returns how many it took. */
+export async function downloadOnPhone(specs: readonly JobSpec[]): Promise<number> {
+  await startPhone();
+  const dirs = phone.state;
+  if (!dirs) throw new Error("This phone can't download by itself.");
+  for (const spec of specs) {
+    const missing = missingSignIn(spec);
+    if (missing && !(await signInOnPhone(missing.site))) throw new Error(`Sign in to ${missing.label} on this phone to download from it.`);
+    if (missing) await read([]);
+  }
+  await mayShowNotification();
+  const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
+  const jobs: NewPhoneJob[] = [];
+  for (const asOf of specs) {
+    const spec = asOnPc(asOf);
+    const folder = folderNameFor(spec);
+    // One download of an account at a time, as on the PC.
+    if (busy.has(folder.toLowerCase())) continue;
+    busy.add(folder.toLowerCase());
+    jobs.push({ id: newId(), folder, site: siteKey(spec), spec, steps: phoneSteps(spec, dirs), simulate: spec.simulate });
+  }
+  if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
+  await read([]);
+  return jobs.length;
+}
+
+/** How many accounts an update took on, whichever of the two does it. */
+export interface UpdateAnswer {
+  started?: number;
+  skipped?: number;
+}
+
+/** Updates of these accounts on the phone, or of all it knows but the paused ones. */
+export async function updateOnPhone(folders?: readonly string[]): Promise<{ started: number; skipped: number }> {
+  await startPhone();
+  const jobs = phone.state?.jobs ?? [];
+  const all = new Set([...phone.accounts.filter((account) => !account.paused).map((account) => account.folder), ...phone.files.map((file) => file.folder)]);
+  const wanted = folders ?? [...all];
+  const specs = wanted.flatMap((folder) => {
+    const runs = jobs.filter((job) => job.folder === folder);
+    const spec = phoneUpdateSpec(onPc(folder)?.spec ?? null, runs);
+    return spec && spec.site !== "pixiv" ? [spec] : [];
+  });
+  if (specs.length === 0) {
+    throw new Error(
+      folders?.length === 1
+        ? `This phone doesn't know how to update ${folders[0]} yet. It learns that from the PC the next time it is in reach.`
+        : "This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.",
+    );
+  }
+  const started = await downloadOnPhone(specs);
+  return { started, skipped: wanted.length - started };
+}

@@ -268,6 +268,9 @@ export class Device {
         async () => {
           seen = await this.nodes();
           const hit = matching(seen, wanted)[0];
+          // A slow emulator's own launcher may stop answering, and its dialog covers the app.
+          const stuck = !hit && seen.some((node) => / isn't responding$/.test(node.text)) && matching(seen, "Wait")[0];
+          if (stuck) await this.tap(stuck.x, stuck.y);
           return hit ? { hit, nodes: seen } : false;
         },
         timeout,

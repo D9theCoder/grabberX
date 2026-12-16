@@ -1,0 +1,268 @@
+package expo.modules.grabberxdownloads
+
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.util.Log
+import java.io.BufferedWriter
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import org.json.JSONObject
+
+/** Runs the phone's downloads, one at a time, on the thread that calls `run`. */
+object Downloads {
+  private const val BEAT_MS = 25_000L
+  private const val MIN_FREE_BYTES = 500L * 1024 * 1024
+  private const val ERRORS_KEPT = 6
+  private val ERROR_LINE = Regex("^\\[[^\\]]+]\\[error]")
+
+  /** Why a run ended before gallery-dl did. */
+  private enum class Cut { USER, LATER, DISK }
+
+  @Volatile private var currentId: String? = null
+  @Volatile private var cut: Cut? = null
+  private val waiter = Object()
+  /** A run Android cut short may still be ending when the next service begins. */
+  private val turn = Any()
+
+  /** Why the run that is next doesn't start or go on yet, for the app to show. */
+  @Volatile var hold: String? = null
+    private set(value) {
+      if (field == value) return
+      field = value
+      Changes.tell("jobs")
+    }
+
+  /** Stops a run the person doesn't want any more, whether it goes or waits. */
+  fun stop(context: Context, id: String) {
+    val store = Store.of(context)
+    if (store.moveJob(id, "queued", "status" to "stopped", "endedAt" to System.currentTimeMillis())) {
+      if (id != currentId) return
+    } else if (!store.moveJob(id, "running", "status" to "stopping")) return
+    if (id == currentId) end(context, Cut.USER)
+  }
+
+  /** Android's time is up: the run goes back in line and continues the next time the app is open. */
+  fun later(context: Context) {
+    if (currentId != null) end(context, Cut.LATER)
+  }
+
+  private fun end(context: Context, why: Cut) {
+    if (cut == null) cut = why
+    synchronized(waiter) { waiter.notifyAll() }
+    val id = currentId
+    // Again every few seconds: a stop that lands while gallery-dl is being loaded finds nothing to end yet.
+    thread(isDaemon = true, name = "grabberx.stop") {
+      while (currentId == id && cut != null) {
+        Engine.stop(context)
+        Thread.sleep(3000)
+      }
+    }
+  }
+
+  private fun pause(ms: Long) = synchronized(waiter) { if (cut == null) waiter.wait(ms) }
+
+  /** Does one download to its end. Returns false when it was put back in line. */
+  fun run(context: Context, job: Job): Boolean = synchronized(turn) {
+    val store = Store.of(context)
+    cut = null
+    currentId = job.id
+    try {
+      Run(context, store, job).go()
+    } finally {
+      hold = null
+      currentId = null
+    }
+  }
+
+  private class Run(val context: Context, val store: Store, val job: Job) : LineSink {
+    val root: File = store.root()
+    val open = store.open
+    val saved = AtomicInteger(job.saved)
+    val skipped = AtomicInteger(job.skipped)
+    val failed = AtomicInteger(job.failed)
+    val requests = AtomicInteger()
+    @Volatile var limitedUntil = 0L
+    val errors = LinkedHashSet<String>()
+    var countsAt = 0L
+    var log: BufferedWriter? = null
+    /** Reading a video's first picture takes a moment, and the next file needn't wait for it. */
+    val recorder = Executors.newSingleThreadExecutor()
+
+    fun go(): Boolean {
+      // What a run that was cut off saved is skipped when it goes on. Counting those skips would end it there, with
+      // everything older still missing, so a run that goes on reads the whole list.
+      val steps = if (job.saved > 0) job.steps.map(::withoutCaughtUp) else job.steps
+      var status = "done"
+      var taken = false
+      var reason: String? = null
+      log = store.logOf(job.id).bufferedWriterAppending()
+      var beat: Thread? = null
+      try {
+        waitForTurn()
+        val startedAt = job.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+        // Not when it was stopped, or another start took it, since it was read.
+        taken = cut == null && store.moveJob(job.id, "queued", "status" to "running", "startedAt" to startedAt)
+        if (taken) {
+          beat = thread(isDaemon = true, name = "grabberx.beat") { beats() }
+          Engine.install(context)
+          hold = null
+          val cookies = Sessions.forRun(context)
+          for (index in job.step until steps.size) {
+            if (cut != null) break
+            if (index > job.step) store.setJob(job.id, "step" to index)
+            val code = Engine.run(context, steps[index], cookies, this)
+            if (code == Engine.STOPPED) break
+            if (code != 0) {
+              status = "failed"
+              break
+            }
+          }
+        }
+      } catch (error: Exception) {
+        Log.w(TAG, "A download on the phone failed.", error)
+        status = "failed"
+        onLine("stderr", "[grabberX][error] ${error.message ?: error.javaClass.simpleName}")
+      }
+      recorder.shutdown()
+      recorder.awaitTermination(2, TimeUnit.MINUTES)
+      beat?.interrupt()
+      lease("end")
+      synchronized(this) { log?.close(); log = null }
+      if (!taken && cut == null) return true
+      when (cut) {
+        Cut.USER -> status = "stopped"
+        Cut.LATER -> status = "queued"
+        Cut.DISK -> { status = "failed"; reason = "diskFull" }
+        null -> Unit
+      }
+      if (status == "failed" && reason == null) reason = errors.joinToString("\n").ifEmpty { null }
+      saveCounts(true)
+      store.setJob(job.id, "status" to status, "reason" to reason, "endedAt" to if (status == "queued") 0L else System.currentTimeMillis())
+      if (status == "queued") return false
+      // A run that comes back goes on with the part of a file it has; nothing else does.
+      store.parts.listFiles()?.forEach { it.delete() }
+      if (job.simulate) store.setJob(job.id, "synced" to true)
+      return true
+    }
+
+    /** Until the phone has internet, room, and the site to itself. */
+    private fun waitForTurn() {
+      while (cut == null) {
+        if (store.root().apply { mkdirs() }.usableSpace < MIN_FREE_BYTES) {
+          cut = Cut.DISK
+          return
+        }
+        val net = context.getSystemService(ConnectivityManager::class.java)
+        val why = if (net?.activeNetwork == null) "Waiting for internet" else lease("going")
+        hold = why
+        if (why == null) return
+        pause(10_000)
+      }
+    }
+
+    private fun beats() {
+      try {
+        while (true) {
+          Thread.sleep(BEAT_MS)
+          if (store.root().usableSpace < MIN_FREE_BYTES) end(context, Cut.DISK)
+          val why = lease("going")
+          hold = why
+          Engine.pause(context, why != null)
+        }
+      } catch (error: InterruptedException) {
+        return
+      }
+    }
+
+    /**
+     * Keeps the site for the phone while the PC can be reached: both use one sign-in, and the site counts their
+     * requests together. Returns why the phone has to wait, or null to go on. A PC out of reach isn't asking anything.
+     */
+    private fun lease(state: String): String? {
+      val count = requests.getAndSet(0)
+      val limited = (limitedUntil - System.currentTimeMillis()) / 1000
+      val body = JSONObject().put("site", job.site).put("state", state).put("requests", count)
+      if (limited > 0) body.put("limitedFor", limited.coerceAtMost(86_400))
+      return try {
+        val answer = PcLink.of(context)?.post("/m/api/phone/lease", body) ?: return null
+        if (answer.ok && !answer.body.optBoolean("go", true)) answer.body.optString("reason").ifEmpty { "The PC is downloading." } else null
+      } catch (error: IOException) {
+        requests.addAndGet(count)
+        null
+      }
+    }
+
+    override fun onLine(kind: String, text: String) {
+      when (kind) {
+        "event" -> return onEvent(JSONObject(text))
+        "stdout" -> {
+          if (text.isBlank()) return
+          if (text.startsWith("# ")) {
+            skipped.incrementAndGet()
+            // Saved by a run that ended before it could be noted down.
+            if (!job.simulate) recorder.execute { note(File(text.substring(2)), null, true) }
+          } else {
+            saved.incrementAndGet()
+          }
+        }
+        "stderr" -> if (ERROR_LINE.containsMatchIn(text)) {
+          failed.incrementAndGet()
+          if (errors.size < ERRORS_KEPT) errors.add(text.take(400))
+        }
+      }
+      synchronized(this) { log?.write("$text\n") }
+      saveCounts(false)
+    }
+
+    private fun onEvent(event: JSONObject) {
+      when (event.optString("t")) {
+        "entry" -> {
+          val (path, key) = event.getString("path") to event.getString("key")
+          recorder.execute { note(File(path), key, false) }
+        }
+        "request" -> requests.incrementAndGet()
+        "wait" -> limitedUntil = System.currentTimeMillis() + event.optLong("seconds") * 1000
+      }
+    }
+
+    private fun note(file: File, entry: String?, onlyNew: Boolean) {
+      try {
+        val inside = file.path.removePrefix("${root.path}/")
+        val folder = inside.substringBefore('/')
+        val path = inside.substringAfter('/', "")
+        if (inside == file.path || path.isEmpty() || !file.isFile || !MediaInfo.isMedia(file)) return
+        if (onlyNew && store.hasFile(folder, path)) return
+        val record = SavedFile(folder, path, job.site, job.id, entry, file.length(), file.lastModified(), open, null, 0)
+        val info = MediaInfo.read(file, store.thumbOf(record))
+        store.addFile(record, info.width, info.height, info.seconds)
+        if (open) MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
+      } catch (error: Exception) {
+        Log.w(TAG, "A saved file couldn't be noted down.", error)
+      }
+    }
+
+    private fun saveCounts(always: Boolean) {
+      val now = System.currentTimeMillis()
+      synchronized(this) {
+        if (!always && now - countsAt < 1000) return
+        countsAt = now
+        log?.flush()
+      }
+      store.setJob(job.id, "saved" to saved.get(), "skipped" to skipped.get(), "failed" to failed.get())
+      WorkService.refresh(context)
+    }
+  }
+
+  /** The arguments without "-T n", which ends a run after n files that are here already. */
+  private fun withoutCaughtUp(argv: List<String>): List<String> {
+    val at = argv.indexOf("-T")
+    return if (at < 0) argv else argv.take(at) + argv.drop(at + 2)
+  }
+
+  private fun File.bufferedWriterAppending() = java.io.FileOutputStream(this, true).bufferedWriter()
+}

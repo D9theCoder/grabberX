@@ -279,11 +279,17 @@ export function clearExports(): void {
   if (directory.exists) directory.delete();
 }
 
-/** Fetches the original from the PC under its own name, which is the name the gallery or the other app shows. */
+/** Copies the original, from this phone or the PC, under its own name, which is the name the gallery or the other app shows. */
 async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: number): Promise<File> {
   const directory = new Directory(exportRoot(), String(slot));
   directory.create({ intermediates: true, idempotent: true });
   const { uri, headers } = originalSource(session, file);
+  if (uri.startsWith("file:")) {
+    const copy = new File(directory, file.filename);
+    if (copy.exists) copy.delete();
+    new File(uri).copy(copy);
+    return copy;
+  }
   return File.downloadFileAsync(uri, new File(directory, file.filename), { headers, idempotent: true });
 }
 

@@ -135,9 +135,10 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - **`packages/shared` (`@grabberx/shared`)** holds the code both apps use, imported as
   `@grabberx/shared/lib/<module>` and `@grabberx/shared/gallery/<module>`. It may use only `zod`: no DOM, React, Next
   or Node (its `tsconfig.json` and a lint rule reject them).
-- `apps/desktop/src/lib/` is pure and the PC's own (`parse-line.ts` reads output; `command.ts` in `packages/shared`
-  builds argv). `apps/desktop/src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
-  `.gather/` (git-ignored); the app never opens an `archive.sqlite3` for writing.
+- `apps/desktop/src/lib/` is pure and the PC's own (`command.ts` in `packages/shared` builds argv and `parse-line.ts` there
+  reads output). `apps/desktop/src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
+  `.gather/` (git-ignored). The app opens an `archive.sqlite3` for writing in one place, `server/phone-sync.ts`, to add the
+  entry of a file a phone sent.
 - Cache Components is off on purpose (ADR-8). Every page that reads live state exports
   `dynamic = "force-dynamic"`, otherwise Next prerenders it at build time.
 - A promise passed from a Server Component to a Client Component arrives as a Flight thenable whose
@@ -306,6 +307,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
   favorites, `/m/api/act`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
   proxying strips cookies/origin.
+- A phone that downloads by itself (ADR-36, read it first) uses `/m/api/phone/accounts`, `archive`, `lease`, `run` and `file`
+  (`server/phone-sync.ts`, `server/phone-hold.ts`); the three writes need `canDownload`. Keep the order in `Sync.kt`: the run as
+  `arriving`, its files, then the run with its real status. Marking it done sooner makes updates skip posts for good.
+  Anything that changes file names, folders or archive keys must change on both sides: `phoneSteps` wraps `buildCommand`.
 - The gateway sends `Referrer-Policy: same-origin`, not `no-referrer`: Chrome sends `Origin: null` on a same-origin
   form POST under `no-referrer`, which the Origin check rightly rejects.
 - Try the gateway with `GATHER_HOME` and `GATHER_MEDIA_ROOT` in temp folders and spare ports, so nothing touches the

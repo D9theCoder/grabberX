@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { createDefaultSpec } from "@grabberx/shared/lib/spec";
+import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
+import type { PhoneJob, PhoneState } from "../../modules/phone-downloads";
+import { mergeRuns, outcomeOf, phoneRuns, syncLine } from "./phone-runs";
+import { runLine } from "./runs";
+
+const spec = { ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } }), account: "alice" };
+const at = (minute: number) => Date.UTC(2026, 11, 16, 10, minute);
+const job = (id: string, over: Partial<PhoneJob> = {}): PhoneJob => ({
+  id: `phone-${id}`,
+  folder: "alice",
+  site: "x",
+  spec,
+  status: "done",
+  step: 0,
+  steps: 1,
+  saved: 2,
+  skipped: 0,
+  failed: 0,
+  createdAt: at(1),
+  startedAt: at(1),
+  endedAt: at(2),
+  reason: null,
+  synced: false,
+  ...over,
+});
+const pc = (id: string, start: number, end: number, account = "bob"): MobileRunSummary => ({
+  id,
+  account,
+  site: "x",
+  media: "all",
+  status: "done",
+  stepIndex: 0,
+  steps: 1,
+  counts: { saved: 1, skipped: 0, failed: 0 },
+  position: 0,
+  remote: false,
+  startedAt: new Date(at(start)).toISOString(),
+  endedAt: new Date(at(end)).toISOString(),
+});
+
+describe("phoneRuns", () => {
+  it("numbers the line from the oldest and says what the next one waits for", () => {
+    const queued = { status: "queued" as const, startedAt: 0, endedAt: 0 };
+    const runs = phoneRuns({ jobs: [job("b", queued), job("a", queued)], hold: "Waiting for internet" });
+    expect(runs.map((run) => [run.id, run.position, run.hold])).toEqual([
+      ["phone-b", 2, undefined],
+      ["phone-a", 1, "Waiting for internet"],
+    ]);
+    expect(runLine(runs[1]!, at(5))).toBe("Images and videos · On this phone · Waiting for internet");
+  });
+});
+
+describe("mergeRuns", () => {
+  const merge = (runs: MobileRunSummary[], jobs: PhoneJob[]) => mergeRuns(runs, phoneRuns({ jobs, hold: null }), jobs).map((run) => run.id);
+
+  it("puts both in one order, with what goes on now first", () => {
+    const going = job("now", { status: "running", startedAt: at(20), endedAt: 0 });
+    expect(merge([pc("new", 9, 10), pc("old", 0, 1)], [going, job("mid")])).toEqual(["phone-now", "new", "phone-mid", "old"]);
+  });
+
+  it("shows a run once: the phone's until the PC has all of it, then the PC's", () => {
+    const sent = pc("2026_alice-phone-1", 1, 2, "alice");
+    expect(merge([sent], [job("1")])).toEqual(["phone-1"]);
+    expect(merge([sent], [job("1", { synced: true })])).toEqual([sent.id]);
+    expect(merge([], [job("1", { synced: true })])).toEqual(["phone-1"]);
+  });
+});
+
+describe("what is said", () => {
+  it("names the cause of a failure, and how to go on", () => {
+    const failed = (reason: string) => outcomeOf(job("1", { status: "failed", reason }))!.text;
+    expect(failed("[twitter][error] AuthorizationError: login required")).toMatch(/X asked for a login/);
+    expect(failed("diskFull")).toMatch(/almost full/);
+    expect(failed("[grabberX][error] PyPI answered 503.")).toBe("PyPI answered 503.");
+  });
+
+  it("always says how many files the PC doesn't have yet", () => {
+    const state = (sync: Partial<PhoneState["sync"]>) => ({
+      files: 3,
+      sync: { running: false, problem: null, at: at(1), waiting: 0, waitingBytes: 0, ...sync },
+    });
+    expect(syncLine(state({}), at(2)).text).toMatch(/^Your PC has every file/);
+    expect(syncLine(state({ waiting: 2, waitingBytes: 10, problem: "unreachable" }), at(2)).text).toMatch(/^2 files .* not on your PC yet\. They go/);
+    expect(syncLine(state({ problem: "old" }), at(2))).toMatchObject({ danger: true });
+  });
+});

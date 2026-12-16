@@ -32,7 +32,7 @@ export function PhoneStorage() {
   return (
     <Group
       title="Storage on this phone"
-      footer={`${formatBytes(Paths.availableDiskSpace)} free. The PC keeps every file; clearing only frees this phone.`}
+      footer={`${formatBytes(Paths.availableDiskSpace)} free. These are copies of what the PC has; clearing only frees this phone.`}
     >
       <Row
         label="Offline copies"

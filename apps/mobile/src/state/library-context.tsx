@@ -17,6 +17,8 @@ import { SyncEngine } from "../core/sync-engine";
 import { isPowerSaving, onPowerSaving } from "../../modules/system";
 import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
+import { mergePhoneFiles } from "../core/phone-files";
+import { phoneNow, startPhone, usePhone, wakePhone } from "./phone";
 import { phoneStore, wipeOfflineFiles } from "./storage";
 import {
   DEFAULT_PREFS,
@@ -114,10 +116,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [connection, setConnection] = useState(0);
+  /** The PC has answered since the app started. Until then nothing says whether it is there. */
+  const [connectedOnce, setConnectedOnce] = useState(false);
   const [unpairedReason, setUnpairedReason] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
   const [sync, setSync] = useState<SyncEngine | null>(null);
+  const phone = usePhone();
+  /** The PC's list with what this phone downloaded itself: what every screen shows. */
+  const shown = useMemo(() => mergePhoneFiles(listing, phone.files), [listing, phone.files]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
 
   // The refresh in flight reads these, and must notice that the phone was unpaired while it waited.
   const sessionRef = useRef<Session | null>(null);
@@ -230,6 +239,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           keepListing(result.listing);
         }
         setProblem(result.kind === "disabled" ? { kind: "disabled" } : null);
+        setConnectedOnce(true);
         if (wasUnreachable.current) {
           wasUnreachable.current = false;
           setConnection((value) => value + 1);
@@ -293,7 +303,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs()]);
+      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs(), startPhone()]);
       sessionRef.current = savedSession;
       listingRef.current = savedSession ? savedListing : null;
       setSession(savedSession);
@@ -332,6 +342,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => onPowerSaving((saving) => syncRef.current?.setBatterySaving(saving && batteryPause.current)), []);
 
   const unreachable = problem?.kind === "unreachable";
+  // The phone's own downloads go on when the app opens, and go to the PC once it answers.
+  const pcThere = session !== null && connectedOnce && !unreachable;
+  useEffect(() => {
+    if (booting || !session) return;
+    wakePhone(pcThere);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") wakePhone(pcThere);
+    });
+    return () => subscription.remove();
+  }, [booting, session, pcThere]);
+  // What the phone sent is on the PC's list now.
+  const syncedAt = phone.state?.sync.at ?? 0;
+  const sentBefore = useRef(0);
+  useEffect(() => {
+    if (syncedAt > 0 && sentBefore.current > 0 && phoneNow().files.length > 0) void refresh();
+    sentBefore.current = syncedAt;
+  }, [syncedAt, refresh]);
   useEffect(() => {
     if (!unreachable) return;
     const timer = setInterval(() => {
@@ -373,13 +400,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
     (folder: string) => {
-      changePrefs((current) => ({ ...withSeen(current, listingRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } }));
+      changePrefs((current) => ({ ...withSeen(current, shownRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } }));
       // Best effort: away from home the PC just doesn't hear of it.
       if (sessionRef.current) void reportOpened(sessionRef.current, folder).catch(() => {});
     },
     [changePrefs],
   );
-  const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, listingRef.current, folder)), [changePrefs]);
+  const markSeen = useCallback((folder: string) => changePrefs((current) => withSeen(current, shownRef.current, folder)), [changePrefs]);
   const albumRenamed = useCallback(
     (from: string, to: string) => {
       // A list read while the rename was out may have let the old name go already.
@@ -398,22 +425,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
   // one that comes back (a list read while a rename was out, say) has what was seen in it again.
   useEffect(() => {
-    if (booting || !listing) return;
+    if (booting || !listing || !shown) return;
     changePrefs((current) => {
-      if (!current.seen) return { ...current, seen: seenAlbums(albumCards(listing)) };
+      if (!current.seen) return { ...current, seen: seenAlbums(albumCards(shown)) };
       let seen = current.seen;
       for (const { folder } of listing.accounts) {
         const kept = letGo.current[folder];
         if (kept && !(folder in seen)) seen = { ...seen, [folder]: kept };
       }
       if (listing === fetchedListing.current) {
-        const listed = keepListedAlbums(seen, listing);
+        const listed = keepListedAlbums(seen, shown);
         for (const folder of Object.keys(seen)) if (!(folder in listed)) letGo.current[folder] = seen[folder]!;
         seen = listed;
       }
       return seen === current.seen ? current : { ...current, seen: { ...seen } };
     });
-  }, [booting, listing, changePrefs]);
+  }, [booting, listing, shown, changePrefs]);
 
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
@@ -513,7 +540,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       removeFiles,
       booting,
       session,
-      listing,
+      listing: shown,
       problem,
       refreshing,
       connection,
@@ -537,7 +564,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [
       booting,
       session,
-      listing,
+      shown,
       problem,
       refreshing,
       connection,

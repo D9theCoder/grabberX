@@ -9,6 +9,7 @@ import {
   widgetCount,
 } from "../../modules/phone-services";
 import { onlineThumbSource } from "../core/api";
+import { phoneCopyOf } from "../core/phone-files";
 import { widgetPayload } from "../core/widget-data";
 import { useLibrary } from "./library-context";
 
@@ -52,7 +53,7 @@ export function usePhoneServices(): void {
       const choices = readChoices();
       const payload = widgetPayload(files.files, { mode: choices.widgetMode, account: choices.widgetAccount }, (file) => ({
         // A video's saved copy is a video; only its poster is a picture.
-        local: (file.kind === "image" ? engine?.copyUri(file) : null) ?? engine?.thumbUri(file) ?? null,
+        local: phoneCopyOf(file.id)?.thumb ?? (file.kind === "image" ? engine?.copyUri(file) : null) ?? engine?.thumbUri(file) ?? null,
         remote: current ? onlineThumbSource(current, file).uri : null,
       }));
       void setWidgetData(payload).catch(() => undefined);

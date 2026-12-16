@@ -8,6 +8,7 @@ import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/p
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { counted } from "./look";
+import { isPhoneRun } from "./phone-runs";
 
 export const ACTIVE_POLL_MS = 2000;
 export const IDLE_POLL_MS = 6000;
@@ -28,9 +29,11 @@ const MEDIA_WORDS = { images: "Images", videos: "Videos", all: "Images and video
 /** What a run downloads and when, in one quiet line. */
 export function runLine(run: MobileRunSummary, now: number): string {
   const parts: string[] = [run.postId ? `Post ${run.postId}` : MEDIA_WORDS[run.media]];
+  if (isPhoneRun(run.id)) parts.push("On this phone");
   if (run.simulate) parts.push("Preview");
   if (run.scheduled) parts.push("Scheduled");
   if (run.status === "queued") parts.push(run.hold ? run.hold : run.position > 0 ? `#${run.position} in line` : "Waiting");
+  else if (isActiveStatus(run.status) && run.hold) parts.push(run.hold);
   else if (isActiveStatus(run.status) && run.steps > 1 && run.step) parts.push(`${run.step} ${run.stepIndex + 1} of ${run.steps}`);
   else {
     const at = run.endedAt ?? run.startedAt;
@@ -131,6 +134,11 @@ export const retriedMessage = (started = 0, skipped = 0) =>
 export const stoppedMessage = (count = 0) => `Stopped ${counted(count, "run")}.`;
 export const unqueuedMessage = (count = 0) => `Took ${counted(count, "run")} out of the queue.`;
 export const clearedMessage = (count = 0) => `Cleared ${counted(count, "run")} from History.`;
+/** For updates the phone does itself. */
+export const updatedHereMessage = (started = 0, skipped = 0) =>
+  started === 0
+    ? "This phone is updating them already."
+    : `Updating ${counted(started, "account")} on this phone${skipped > 0 ? `, skipped ${formatCount(skipped)}` : ""}, one after another. Follow them in History.`;
 export const updatedAllMessage = (started = 0, skipped = 0) =>
   started === 0
     ? "Every account is already queued or running."

@@ -1,0 +1,138 @@
+import { requireOptionalNativeModule } from "expo";
+import type { JobSpec, Step } from "@grabberx/shared/lib/spec";
+import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+
+export type PhoneJobStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped";
+
+/** A download the phone does or did by itself. */
+export interface PhoneJob {
+  id: string;
+  folder: string;
+  site: string;
+  spec: JobSpec;
+  status: PhoneJobStatus;
+  step: number;
+  steps: number;
+  saved: number;
+  skipped: number;
+  failed: number;
+  /** Times are Unix milliseconds; 0 is not yet. */
+  createdAt: number;
+  startedAt: number;
+  endedAt: number;
+  /** "diskFull", or gallery-dl's error lines. */
+  reason: string | null;
+  /** Whether the PC has the run and all its files. */
+  synced: boolean;
+}
+
+export interface PhoneState {
+  jobs: PhoneJob[];
+  /** Why the download that is next has to wait. */
+  hold: string | null;
+  sync: {
+    running: boolean;
+    /** "unreachable", "unpaired", "old", "forbidden", "full", "failed", or the PC's own words. */
+    problem: string | null;
+    at: number;
+    waiting: number;
+    waitingBytes: number;
+  };
+  /** gallery-dl's version; null before the first download. */
+  engine: string | null;
+  signedIn: string[];
+  /** Whether the phone's gallery shows the files, and whether this phone can do that. */
+  open: boolean;
+  canOpen: boolean;
+  files: number;
+  bytes: number;
+  syncedBytes: number;
+  /** Where gallery-dl writes. */
+  root: string;
+  archives: string;
+  parts: string;
+}
+
+/** A file this phone downloaded itself. */
+export interface PhoneFile {
+  folder: string;
+  path: string;
+  /** Which site it is from, as `siteKey` names it. */
+  site: string;
+  size: number;
+  mtime: number;
+  uri: string;
+  /** 0 not yet on the PC, 1 on the PC, 2 the PC can't take it. */
+  sent: 0 | 1 | 2;
+  width?: number;
+  height?: number;
+  /** Videos only. */
+  seconds?: number;
+  /** A small picture of it; absent when the phone couldn't read the file. */
+  thumb?: string;
+}
+
+export interface NewPhoneJob {
+  id: string;
+  folder: string;
+  site: string;
+  spec: JobSpec;
+  steps: Step["argv"][];
+  simulate: boolean;
+}
+
+type What = "jobs" | "files" | "accounts" | "sync";
+
+interface Native {
+  state(): Promise<string>;
+  files(): Promise<string>;
+  accounts(): Promise<string>;
+  log(id: string): Promise<string>;
+  enqueue(jobs: string): Promise<boolean>;
+  stop(id: string): Promise<void>;
+  forget(id: string): Promise<boolean>;
+  resume(pcThere: boolean): Promise<boolean>;
+  dropMissing(): Promise<void>;
+  updateEngine(): Promise<string>;
+  signIn(site: string): Promise<boolean>;
+  signOut(site: string): Promise<void>;
+  deleteFiles(files: [string, string][]): Promise<number>;
+  freeSynced(): Promise<number>;
+  setOpen(open: boolean): Promise<void>;
+  addListener(event: "onChange", listener: (change: { what: What[] }) => void): { remove(): void };
+}
+
+// Absent anywhere but in the Android build, and in an app built before this module.
+const native = requireOptionalNativeModule<Native>("GrabberxDownloads");
+
+/** Whether this app can download by itself. */
+export const phoneDownloadsAvailable = native !== null;
+
+function need(): Native {
+  if (!native) throw new Error("This phone can't download by itself.");
+  return native;
+}
+
+export const readPhoneState = async () => JSON.parse(await need().state()) as PhoneState;
+export const readPhoneFiles = async () => JSON.parse(await need().files()) as PhoneFile[];
+export const readPhoneAccounts = async () => JSON.parse(await need().accounts()) as PhoneAccount[];
+export const readPhoneLog = (id: string) => need().log(id);
+/** False when Android didn't let them start now; they then start the next time the app opens. */
+export const enqueuePhoneJobs = (jobs: NewPhoneJob[]) => need().enqueue(JSON.stringify(jobs));
+export const stopPhoneJob = (id: string) => need().stop(id);
+export const forgetPhoneJob = (id: string) => need().forget(id);
+/** Goes on with what was cut off, and syncs with the PC when it is there. */
+export const resumePhoneWork = (pcThere: boolean) => need().resume(pcThere);
+export const dropMissingPhoneFiles = () => need().dropMissing();
+export const updatePhoneEngine = () => need().updateEngine();
+/** Opens the site's own sign-in page. True once the phone has a session. */
+export const signInOnPhone = (site: string) => need().signIn(site);
+export const signOutOnPhone = (site: string) => need().signOut(site);
+export const deletePhoneFiles = (files: [string, string][]) => need().deleteFiles(files);
+export const freeSyncedPhoneFiles = () => need().freeSynced();
+export const setPhoneFilesOpen = (open: boolean) => need().setOpen(open);
+
+export function onPhoneChange(listener: (what: What[]) => void): () => void {
+  const subscription = native?.addListener("onChange", ({ what }) => listener(what));
+  return () => subscription?.remove();
+}

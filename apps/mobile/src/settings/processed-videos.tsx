@@ -203,7 +203,8 @@ const styles = StyleSheet.create({
   poster: { width: 64, height: 44, borderRadius: 6, overflow: "hidden" },
   state: { fontVariant: ["tabular-nums"] },
   // One width for every state, so a row keeps its shape when a video finishes.
-  remove: { width: 72, minHeight: TOUCH, justifyContent: "center" },
+  // As wide as the longest of its words, so a change of word moves nothing.
+  remove: { minWidth: 88, minHeight: TOUCH, justifyContent: "center" },
   pressed: { opacity: 0.6 },
   stage: { backgroundColor: STAGE },
   close: { position: "absolute", left: space.small },

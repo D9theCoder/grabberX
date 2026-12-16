@@ -19,7 +19,9 @@ import {
   unqueuedMessage,
   whyNot,
 } from "../../../core/runs";
+import { mergeRuns, phoneRuns } from "../../../core/phone-runs";
 import { RunRow } from "../../../runs/run-parts";
+import { usePhone } from "../../../state/phone";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
@@ -53,14 +55,20 @@ export default function HistoryScreen() {
 
   const pullToRefresh = usePullRefresh(history.reload);
 
-  const runs = history.data?.runs ?? [];
+  const { state: phone } = usePhone();
+  const runs = mergeRuns(history.data?.runs ?? [], phone ? phoneRuns(phone) : [], phone?.jobs ?? []);
+  const pcRuns = history.data?.runs ?? [];
+  /** Something to show, from the PC or from this phone. */
+  const known = history.data !== undefined || runs.length > 0;
+  const now = history.at || Date.now();
   const total = history.data?.total;
   const filter = prefs.historyFilter;
   const visible = filterRuns(runs, filter);
-  const active = filterRuns(runs, "active");
-  const queued = runs.filter((run) => run.status === "queued");
-  const failed = filterRuns(runs, "failed");
-  const finished = filterRuns(runs, "finished").length;
+  // What the menu does, it does on the PC.
+  const active = filterRuns(pcRuns, "active");
+  const queued = pcRuns.filter((run) => run.status === "queued");
+  const failed = filterRuns(pcRuns, "failed");
+  const finished = filterRuns(pcRuns, "finished").length;
 
   async function perform(action: PhoneAction, done: (answer: ActionDone) => string) {
     await pc.perform(action.action, (session) => act(session, action), done);
@@ -93,22 +101,22 @@ export default function HistoryScreen() {
           <TextButton menu accessibilityLabel="History options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
-      floating={<ProblemNotice message={pc.message ?? (history.data && history.error ? { text: history.error, danger: true } : null)} />}
+      floating={<ProblemNotice message={pc.message ?? (known && history.error && !pc.away ? { text: history.error, danger: true } : null)} />}
     >
       <FlashList
         onScroll={onScroll}
         scrollEventThrottle={16}
-        data={historyRows(visible, history.at)}
+        data={historyRows(visible, now)}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.type}
         contentContainerStyle={{ paddingHorizontal: space.screen, paddingBottom: tabSpace + NOTICE_SPACE }}
         refreshControl={pullToRefresh}
         ListHeaderComponent={
           <View style={{ paddingTop: top }}>
-            <LargeTitle title="History" subtitle={history.data ? historySummary(runs, filter) : " "} inset={false} />
-            {total != null && total > runs.length ? (
+            <LargeTitle title="History" subtitle={known ? historySummary(runs, filter) : " "} inset={false} />
+            {total != null && total > pcRuns.length ? (
               <Text style={[type.small, styles.note, { color: colors.ink2 }]}>
-                The newest {formatCount(runs.length)} of {formatCount(total)} runs. The rest are on the PC.
+                The newest {formatCount(pcRuns.length)} of {formatCount(total)} runs. The rest are on the PC.
               </Text>
             ) : null}
             {history.data && total === null ? (
@@ -117,7 +125,7 @@ export default function HistoryScreen() {
           </View>
         }
         ListEmptyComponent={
-          history.data ? (
+          known ? (
             <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
               {runs.length === 0 ? "No runs yet. Start one from Download." : "No runs match. Choose All runs in the menu."}
             </Text>
@@ -135,7 +143,7 @@ export default function HistoryScreen() {
           ) : (
             <RunRow
               run={item.run}
-              now={history.at}
+              now={now}
               first={item.first}
               last={item.last}
               onPress={() => router.push({ pathname: "/history/[id]", params: { id: item.run.id } })}

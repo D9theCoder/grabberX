@@ -219,6 +219,18 @@ interrupted download continues where it stopped. The button at the top of the li
 Unpairing, or removing the phone on the PC, deletes everything. It waits while Android's Battery Saver is on, unless
 Settings → Offline says otherwise.
 
+## Downloads on the phone
+
+With the PC out of reach the phone downloads by itself, at full quality, and sends the files to the PC when it is back
+(ADR-36). The module `modules/phone-downloads` holds gallery-dl's runner (Python), the queue, the sign-in page and the sync
+(Kotlin). `src/state/phone.ts` is its JS side and `src/core/phone-files.ts` lays its files over the PC's list.
+
+- The phone signs in to X and Instagram itself, under Settings → Phone. Bluesky, Reddit and other links need no sign-in.
+  Pixiv only downloads on the PC.
+- Files are kept in the app, or in `Pictures/grabberX` with **Show in the phone's gallery** (Android 11 and later).
+  Uninstalling the app deletes those kept in the app, so sync first: Settings says how many the PC doesn't have yet.
+- Building the app needs Python 3.13 on the PC (`winget install Python.Python.3.13`), for Chaquopy to install `requests`.
+
 ## Share to grabberX
 
 The app is in Android's share sheet for links: sharing a post or profile fills the Download form. This and Battery

@@ -249,6 +249,8 @@ export class ThrowawayPc {
 
   async startProxy() {
     this.proxy = http.createServer((request, response) => {
+      // A PC that is off doesn't answer.
+      if (this.unplugged) return void request.socket.destroy();
       const entry = { method: request.method, url: request.url, status: 0, at: Date.now() };
       this.requests.push(entry);
       const upstream = http.request(
@@ -264,6 +266,12 @@ export class ThrowawayPc {
       request.pipe(upstream);
     });
     await new Promise((resolve) => this.proxy.listen(this.proxyPort, "127.0.0.1", resolve));
+  }
+
+  /** Takes the PC away from the phone, or brings it back, as leaving home does. */
+  plug(on) {
+    this.unplugged = !on;
+    if (!on) this.proxy.closeAllConnections();
   }
 
   /** Runs `use` on the desktop's own Settings → Phones. */

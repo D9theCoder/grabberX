@@ -16,7 +16,7 @@ Windows 10 and 11 (64-bit) only for now.
 
 On first launch grabberX asks where to keep your downloads (default: `Pictures\grabberX`) and which browser you
 are signed in to. grabberX reads that browser's cookies on every run to access accounts you can see; it never
-copies or stores them. If a browser can't be read, switch to another one in **Settings**.
+copies or stores them. The phone app signs in by itself and keeps that session on the phone only. If a browser can't be read, switch to another one in **Settings**.
 
 ## Using it
 
@@ -30,7 +30,7 @@ copies or stores them. If a browser can't be read, switch to another one in **Se
   key only you hold; save its
   recovery key, because without it the files on Drive can't be opened.
 - **Phone** (optional): turn on phone access to browse the library from the Android app over your own network or
-  Tailscale. See [apps/mobile/README.md](apps/mobile/README.md).
+  Tailscale. With the PC off, the phone downloads by itself and sends the files over later. See [apps/mobile/README.md](apps/mobile/README.md).
 
 Files are saved as `<account>\Image\` and `<account>\Video\`, with a small `archive.sqlite3` per account so
 nothing is ever downloaded twice. Your settings and logs stay in the app's data folder. Uninstalling never
