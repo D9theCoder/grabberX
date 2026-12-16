@@ -130,6 +130,9 @@ try {
         await device.tapOn(/full ?screen/i).catch((error) => log(error.message.slice(0, 500)));
         await sleep(1500);
         await shot(`${tag}-16-video-full-screen`);
+        await device.tapOn("More options");
+        await shot(`${tag}-16b-full-screen-menu`);
+        await device.back();
         await device.back();
       });
       await step(`${tag}-download`, async () => {
