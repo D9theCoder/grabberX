@@ -735,8 +735,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Delete folder, Download with options).
-  Above the rows: the sort, Status and Site filters, **Update all** and `Update stale (n)`, or `Update selected (n)`
-  and **Clear**, then select all. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
+  Above the rows: the sort, Status and Site filters, select all, `Update stale (n)` and **Update all**. While a filter is
+  on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
+  a bar in the tab bar's place with the way out, `n selected` and `Update n`; Back clears the choice. Each look lays
+  these out its own way: Liquid Glass has the sort and filters as icons in one flat capsule beside the title and a
+  floating bar for the choice, Classic a row of blue icons with the chosen words and a toolbar, Material filter chips, a
+  tonal **Update stale** and its bottom app bar. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
   offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
@@ -782,7 +786,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
-- **Checkbox.** The PC's (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
+- **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
   phone the cap is drawn, not refracted.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.
@@ -839,8 +843,8 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
   a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
-- **Toolbar.** No header bar. Back, Cancel and each action float in a capsule of their own, as the controls of a PC
-  toolbar do. Content scrolls under them, with a soft fade at both edges.
+- **Toolbar.** No header bar. Back and Cancel float in a circle, each action in words in a capsule, and the icons
+  together in one, as a PC toolbar's groups do. A switch in the toolbar, such as Grid and List, is glass too. Content scrolls under them, with a soft fade at both edges.
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
@@ -852,12 +856,13 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
-- **Buttons** are the PC's: 15/20 semibold words, the main one in accent, the others white (#48484c in the dark) with
-  words in the text color. Only a plain text button in a row or sheet is blue. In a pane of glass a soft button is the text color at 10 %.
-  Toolbar icons are 20 dp on 44 dp of glass. A setting's value sits in a painted capsule with up and down arrows and
+- **Buttons** have 15/20 semibold words. On a page or in a pane they are painted capsules, the main one in accent and
+  the others the text color at 10 % with words in it: glass can't show the page it lies in, so there it turns into an
+  opaque grey lump. Only a plain text button in a row or sheet is blue.
+  Toolbar icons are 20 dp on 44 dp of glass, and an icon alone is always an exact circle. A setting's value sits in a painted capsule with up and down arrows and
   grows into its menu. Segmented controls are 44 dp capsules with 14 semibold words. Switches and sliders have the
   kit's own grey and blue (#3291ff).
-- **Questions** are the PC's alert: 320 dp wide, Cancel first and soft, the action solid.
+- **Questions** are the PC's alert: 320 dp wide, Cancel first and soft, the action solid, in red as it removes something.
 - **Holding a menu.** A dragged finger moves and stretches the menu a little, and it wobbles back when let go.
   Holding a menu button opens its menu under the finger, with a haptic tick; dragging to a row and letting
   go chooses it. A tap on the button or a row works as usual, and a menu too long for the screen scrolls instead.
