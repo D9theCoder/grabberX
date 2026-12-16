@@ -46,21 +46,34 @@ export interface ToolbarButtonProps extends Omit<ButtonHTMLAttributes<HTMLButton
   /** Accessible name and tooltip text. */
   label: string;
   pressed?: boolean;
+  /** The key that does the same. The tooltip shows it; the name leaves it out. */
+  shortcut?: string;
+  /** Which side of the button its tooltip is on. `none` is for a button whose words are all it would say. */
+  tip?: "top" | "bottom" | "none";
 }
 
 /** In Liquid Glass it is one item of the group of glass around it (`glassGroup`). */
-export function ToolbarButton({ label, pressed, className, children, type = "button", ...rest }: ToolbarButtonProps) {
+export function ToolbarButton({ label, pressed, shortcut, tip = "bottom", className, children, type = "button", ...rest }: ToolbarButtonProps) {
   const glass = useGlass();
   if (useShadcn()) {
     return (
-      <ShadcnToolbarButton label={label} pressed={pressed} type={type} className={className} {...rest}>
+      <ShadcnToolbarButton label={label} pressed={pressed} shortcut={shortcut} tip={tip} type={type} className={className} {...rest}>
         {children}
       </ShadcnToolbarButton>
     );
   }
   if (glass) {
     return (
-      <GlassButtonGroupItem aria-label={label} title={label} aria-pressed={pressed} type={type} className="aria-pressed:bg-white/25" {...rest}>
+      <GlassButtonGroupItem
+        aria-label={label}
+        aria-keyshortcuts={shortcut}
+        title={tip === "none" ? undefined : shortcut ? `${label} (${shortcut})` : label}
+        aria-pressed={pressed}
+        type={type}
+        // An icon's item is as wide as it is high, so one alone in its glass is a circle.
+        className={cn("aria-pressed:bg-white/25", typeof children === "object" && "w-10 !px-0", className)}
+        {...rest}
+      >
         {children}
       </GlassButtonGroupItem>
     );
@@ -69,6 +82,7 @@ export function ToolbarButton({ label, pressed, className, children, type = "but
     <button
       type={type}
       aria-label={label}
+      aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
       {...rest}
       className={cn(
@@ -80,12 +94,18 @@ export function ToolbarButton({ label, pressed, className, children, type = "but
       )}
     >
       {children}
-      <span
-        role="tooltip"
-        className="pointer-events-none absolute top-full z-10 mt-1 hidden whitespace-nowrap rounded-sm border border-on-stage/30 bg-stage px-2 py-1 text-small text-on-stage group-hover:block group-focus-visible:block"
-      >
-        {label}
-      </span>
+      {tip === "none" ? null : (
+        <span
+          role="tooltip"
+          className={cn(
+            "pointer-events-none absolute z-10 hidden whitespace-nowrap rounded-sm border border-on-stage/30 bg-stage px-2 py-1 text-small font-normal text-on-stage group-hover:block group-focus-visible:block",
+            tip === "top" ? "bottom-full mb-1" : "top-full mt-1",
+          )}
+        >
+          {label}
+          {shortcut ? <kbd className="ml-2 font-sans text-on-stage/60">{shortcut}</kbd> : null}
+        </span>
+      )}
     </button>
   );
 }

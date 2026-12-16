@@ -13,7 +13,7 @@ import type { FileDetails } from "@/app/library/[account]/actions";
 import { downloadFiles, downloadSmoothed, showInFolder } from "@/components/gallery/file-actions";
 import { Filmstrip } from "@/components/gallery/filmstrip";
 import { ConfirmDelete, deleteBody } from "@/components/gallery/confirm-delete";
-import { AutoplayIcon, ExpandIcon, LoopIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
+import { ExpandIcon, NextIcon, PrevIcon, TrashIcon } from "@/components/gallery/gallery-icons";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { postLinkLabel } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
@@ -33,9 +33,8 @@ import { glassGroup, Toolbar, ToolbarButton } from "@/components/gallery/toolbar
 import { COHESION } from "@/components/liquid-glass/engine";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { useGlass, useShadcn } from "@/components/look-provider";
-import { SkipFlash, VideoControls } from "@/components/gallery/video-controls";
+import { Buffering, SkipFlash, VideoControls } from "@/components/gallery/video-controls";
 import {
-  updateVideoPrefs,
   useAutoplay,
   useIdleReveal,
   useIsFullscreen,
@@ -318,6 +317,9 @@ export function Lightbox({
   // A fullscreen video gets the whole screen: only the picture and its control bar stay.
   const immersive = fullscreen && file?.kind === "video";
   const idle = useIdleReveal(immersive);
+  /** A menu or panel of the control bar is open. */
+  const [barOpen, setBarOpen] = useState(false);
+  const barShown = idle.visible || barOpen;
   useGlassOverMedia(glass ? dialog : null, id, `${showDetails}:${immersive}`, scrubbing);
   const ghostElement = useRef<HTMLImageElement>(null);
   const starPop = useJustOn(current ? isFavorite(current) : false);
@@ -370,6 +372,11 @@ export function Lightbox({
       element.removeEventListener("pause", save);
       save();
     };
+  }, [videoEl]);
+
+  // On a page opened at a video the file can fail before React listens for it.
+  useEffect(() => {
+    if (videoEl?.error) setLoadFailedId(latest.current.current?.id ?? null);
   }, [videoEl]);
 
   useEffect(() => {
@@ -538,8 +545,17 @@ export function Lightbox({
 
   function toggleFullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void dialog.current?.requestFullscreen?.().catch(() => {});
+    // The whole page, not the viewer's own element: menus, questions and tooltips are drawn at the end of the page, and
+    // nothing outside the fullscreen element is ever seen.
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
   }
+  // Leaving by a link or a deleted last file has to give the screen back too.
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    },
+    [],
+  );
 
   const go = useCallback(
     (step: number, held = false) => {
@@ -828,7 +844,7 @@ export function Lightbox({
       onPointerMoveCapture={immersive ? idle.reveal : undefined}
       onPointerDownCapture={immersive ? idle.reveal : undefined}
       className={`fixed inset-0 z-50 flex flex-col text-on-stage outline-none [--focus:var(--color-on-stage)] ${
-        immersive && !idle.visible ? "cursor-none" : ""
+        immersive && !barShown ? "cursor-none" : ""
       }`}
     >
       <div ref={backdrop} aria-hidden="true" data-testid="viewer-backdrop" className="absolute inset-0 -z-10 bg-stage" />
@@ -887,20 +903,6 @@ export function Lightbox({
               glass,
               "View",
               <>
-                {file.kind === "video" ? (
-                  <>
-                    <ToolbarButton label="Loop" pressed={loop} onClick={() => setLoop((on) => !on)}>
-                      <LoopIcon />
-                    </ToolbarButton>
-                    <ToolbarButton
-                      label="Autoplay"
-                      pressed={prefs.autoplay}
-                      onClick={() => updateVideoPrefs({ autoplay: !prefs.autoplay })}
-                    >
-                      <AutoplayIcon />
-                    </ToolbarButton>
-                  </>
-                ) : null}
                 {files.length > 1 ? (
                   <ToolbarButton
                     label={slideshow ? "Stop slideshow" : "Slideshow"}
@@ -947,6 +949,7 @@ export function Lightbox({
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
+        {file.kind === "video" ? <Buffering key={id} video={videoEl} /> : null}
         {/* Beside the stage, not in it, so pressing its button isn't taken for a press on the picture. */}
         {file.kind === "video" && !scrubbing ? (
           <SmoothNotice key={id} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
@@ -1085,9 +1088,11 @@ export function Lightbox({
             {...(immersive ? idle.holdProps : {})}
             className={
               immersive
-                ? `absolute inset-x-0 bottom-0 z-20 bg-stage/85 transition-opacity duration-150 ${
-                    idle.visible ? "" : "pointer-events-none opacity-0"
-                  }`
+                ? cn(
+                    "absolute inset-x-0 bottom-0 z-20 transition-opacity duration-150",
+                    glass ? "px-4 pb-4" : shadcn ? "bg-linear-to-t from-stage from-20% via-stage/75 via-60% to-transparent pt-14" : "pointer-events-none px-6 pb-6",
+                    barShown ? "" : "pointer-events-none opacity-0 [&_*]:pointer-events-none",
+                  )
                 : undefined
             }
           >
@@ -1098,22 +1103,24 @@ export function Lightbox({
               onAlgorithm={() => setAlgorithmPicks((count) => count + 1)}
               speed={speed}
               onSpeedChange={setSpeed}
+              loop={loop}
+              onLoop={() => setLoop((on) => !on)}
+              onPanel={setBarOpen}
               onSkip={(delta) => skip(video.current, delta)}
               onFullscreen={toggleFullscreen}
               fullscreen={fullscreen}
               onPointerDone={() => dialog.current?.focus()}
             />
+            {resumed && !immersive ? (
+              <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
+                <span className="text-on-stage/80">Resumed where you left off</span>
+                <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
+                  Start over
+                </button>
+              </p>
+            ) : null}
           </div>
         ) : null}
-        {file.kind === "video" && resumed && !immersive ? (
-          <p data-viewer-part="resumed" className="m-0 flex flex-none items-center gap-3 px-4 pb-1 text-small">
-            <span className="text-on-stage/80">Resumed where you left off</span>
-            <button type="button" onClick={startOver} className="rounded-sm py-1 underline underline-offset-4">
-              Start over
-            </button>
-          </p>
-        ) : null}
-
         {/* Positioned by a wrapper: the button itself is `relative`, which would win over `absolute`. */}
         {ARROWS.map(({ step, label, Icon, side }) => (
           <span
@@ -1125,7 +1132,7 @@ export function Lightbox({
             {glassGroup(
               glass,
               `${label} file`,
-              <ToolbarButton label={label} onClick={() => go(step)} disabled={!files[index + step]} className="bg-stage/60">
+              <ToolbarButton label={label} onClick={() => go(step)} disabled={!files[index + step]} className={glass ? undefined : "bg-stage/60"}>
                 <Icon />
               </ToolbarButton>,
             )}

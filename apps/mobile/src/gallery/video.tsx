@@ -2,8 +2,9 @@ import { useEvent } from "expo";
 import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ViewInstance } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Keyframe, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
@@ -12,7 +13,7 @@ import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabber
 import { withAlpha } from "../core/material-color";
 import { bufferedShare, clock, playedOut } from "../core/playback";
 import type { Timeline } from "../state/use-pc-smooth";
-import { ExpandIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, SmoothIcon, VolumeIcon } from "../ui/icons";
+import { ExpandIcon, MoreIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, SmoothIcon, VolumeIcon } from "../ui/icons";
 import { useLook, useMaterialSchemes } from "../ui/look";
 import { Slider as GlassSlider } from "../ui/slider";
 import { Text } from "../ui/text";
@@ -71,6 +72,7 @@ export function VideoControls({
   onSkip,
   full,
   onFullscreen,
+  onMore,
   timeline,
 }: {
   player: VideoPlayer;
@@ -88,10 +90,15 @@ export function VideoControls({
   /** The video has the whole screen, and the last button gives it back. */
   full: boolean;
   onFullscreen: () => void;
+  /** Opens the viewer's menu from this button. In full screen the header that has it is gone. */
+  onMore: (button: ViewInstance | null) => void;
 }) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const [speeds, setSpeeds] = useState(false);
   const { glass } = useLook();
+  const more = useRef<ViewInstance>(null);
+  // Upright, full screen has no room for both, and the menu has smooth motion too.
+  const roomy = useWindowDimensions().width >= WIDE;
 
   function toggle() {
     if (isPlaying) {
@@ -141,11 +148,16 @@ export function VideoControls({
           </Button>
         </Cluster>
         <Cluster end>
-          {smooth === null ? null : (
+          {smooth === null || (full && !roomy) ? null : (
             <Button label="Smooth motion" pressed={smooth} onPress={onSmooth}>
               {(color) => <SmoothIcon color={color} />}
             </Button>
           )}
+          {full ? (
+            <Button ref={more} label="More options" onPress={() => onMore(more.current)}>
+              {(color) => <MoreIcon color={color} strokeWidth={3} />}
+            </Button>
+          ) : null}
           <Button label={full ? "Exit fullscreen" : "Fullscreen"} onPress={onFullscreen}>
             {(color) => (full ? <ShrinkIcon color={color} size={22} /> : <ExpandIcon color={color} size={22} />)}
           </Button>
@@ -169,12 +181,14 @@ function Cluster({ middle, end, children }: { middle?: boolean; end?: boolean; c
 }
 
 function Button({
+  ref,
   label,
   value,
   pressed,
   onPress,
   children,
 }: {
+  ref?: Ref<ViewInstance>;
   label: string;
   value?: string;
   pressed?: boolean;
@@ -185,6 +199,7 @@ function Button({
   const { primary } = useMaterialSchemes().dark;
   return (
     <StageButton
+      ref={ref}
       flat
       accessibilityLabel={label}
       accessibilityValue={value ? { text: value } : undefined}
