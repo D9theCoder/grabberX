@@ -845,13 +845,22 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
 - **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
-  whole capsule becomes it, pours down to lie just below (or up, near the bottom) and leaves its place empty until
-  the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
-  button, and its frosted glass gives way to the button's clear glass only as it gets there. Rows are compact, as in the PC's context menu.
-  Menu items have icons (Lucide); lists of values have only the check mark. Menus over a photo or video are dark.
+  whole capsule becomes it, pours down to lie just below (or up, where only that side has room) and leaves its place
+  empty until the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
+  button, and its frosted glass gives way to the button's clear glass only as it gets there.
+  Its look is the PC's glass menu: 15/20 medium words, 12/16 medium headings, 16 dp icons, 24 dp corners around rows with 16, 14 dp inside a row, a line between
+  groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
+  Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
+  over a photo or video are dark.
+- **Buttons** are the PC's: 15/20 semibold words, the main one in accent, the others white (#48484c in the dark) with
+  words in the text color. Only a plain text button in a row or sheet is blue. In a pane of glass a soft button is the text color at 10 %.
+  Toolbar icons are 20 dp on 44 dp of glass. A setting's value sits in a painted capsule with up and down arrows and
+  grows into its menu. Segmented controls are 44 dp capsules with 14 semibold words. Switches and sliders have the
+  kit's own grey and blue (#3291ff).
+- **Questions** are the PC's alert: 320 dp wide, Cancel first and soft, the action solid.
 - **Holding a menu.** A dragged finger moves and stretches the menu a little, and it wobbles back when let go.
-  Holding a menu button opens its menu under the finger; dragging to a row and letting go chooses it. A tap on the
-  button or a row works as usual, and a menu too long for the screen scrolls instead.
+  Holding a menu button opens its menu under the finger, with a haptic tick; dragging to a row and letting
+  go chooses it. A tap on the button or a row works as usual, and a menu too long for the screen scrolls instead.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
@@ -880,17 +889,19 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
   surface, groups and fields the container colours, the accent is primary, lines are outline variant. Light and dark
   follow the phone; over photos and video the dark scheme is used.
 - **Type.** Roboto (the system font), on Material's type scale: each size the app uses maps to a role (headline,
-  title, body, label) with its line height, weight and letter spacing.
+  title, body, label) with its line height, weight and letter spacing. Text set in a role keeps it: a dialog's title is
+  headline small (24/32), a menu's hint and a field's label body small (12/16).
 - **Shape and state.** Fully round buttons, 24 dp groups whose rows are separate pieces 2 dp apart with 4 dp inner
   corners (as in Android's Settings), 12 dp fields and covers, 28 dp sheets and dialogs, 16 dp menus. A press shows
-  Android's ripple at 10 % of the content's colour instead of shrinking.
+  Android's ripple at 10 % of the content's colour instead of shrinking. A filled button that is off has the text
+  colour at 12 % behind it and at 38 % for its label.
 - **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
   container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
   same navigation bar. Choosing items puts a bottom app bar in its place.
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
   with a check), checkbox, filled, tonal and text buttons, outlined text fields, and a slider on the video in primary.
-- **Menus** are Material's menu: a plain panel next to the control that opened it, growing from the corner by the
-  control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
+- **Menus** are Material's menu: a plain panel below the control that opened it (above, where only that side has room),
+  growing from the corner by the control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
 - **Sheets and questions.** Sheets rise from the bottom edge with a small handle and a 32 % scrim. Questions and
   renames are dialogs in the middle, with text buttons at the end; a step that can't be undone is in the error colour.
   Messages and connection problems are a snackbar.
