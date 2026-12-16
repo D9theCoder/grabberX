@@ -107,7 +107,7 @@ export async function RunDetail({ id }: { id: string }) {
           </span>
         </Row>
         <Row label="Started by">
-          <span className="text-ink-2">{run.scheduled ? "Automatic updates" : run.remote ? "A phone" : "You"}</span>
+          <span className="text-ink-2">{run.scheduled ? "Automatic updates" : run.phone ? "Your phone, by itself" : run.remote ? "A phone" : "You"}</span>
         </Row>
       </Group>
 

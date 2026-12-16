@@ -1,10 +1,12 @@
 import "server-only";
 import { countOpen } from "@/server/update-priority";
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
+import { gzipSync } from "node:zlib";
 import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
@@ -62,6 +64,7 @@ import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/in
 import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
+import { archiveLines, phoneAccounts, phoneLease, receivePhoneFile, recordPhoneRun } from "@/server/phone-sync";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
@@ -82,6 +85,8 @@ const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
 // Room for a full batch of FAVORITE_BATCH post keys.
 const MAX_FAVORITES_BODY_BYTES = 256 * 1024;
+/** A run's record with the end of its log. */
+const MAX_PHONE_RUN_BYTES = 512 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
 const STATUS_RUN_LIMIT = 20;
 /** A phone lists this many runs; the rest stay on the PC's History page. */
@@ -595,6 +600,31 @@ const onOfflineThumb = paired(async (req, res) => {
   res.end(isHead(req) ? undefined : outcome.bytes);
 });
 
+const onPhoneAccounts = read(async () => ok({ accounts: await phoneAccounts() }));
+
+const onPhoneArchive = paired(async (req, res) => {
+  const lines = await archiveLines(urlOf(req).searchParams.get("account") ?? "");
+  if (lines === null) return fail(res, 404, NO_SUCH_ACCOUNT, {}, isHead(req));
+  const body = gzipSync(lines);
+  const headers = { "content-type": "text/plain; charset=utf-8", "content-encoding": "gzip", "cache-control": "no-store", "content-length": String(body.length) };
+  res.writeHead(200, { ...securityHeaders(), ...headers });
+  res.end(isHead(req) ? undefined : body);
+});
+
+/** The body is the file's own bytes, not JSON, so it has checks of its own. */
+const onPhoneFile: Handler = async (req, res) => {
+  if (!isSameOriginPost(req.headers)) return fail(res, 403, WRONG_ORIGIN);
+  // No form can send this type, so no other site's page can make a browser do it.
+  if (req.headers["content-type"] !== "application/octet-stream") return fail(res, 400, INVALID);
+  await paired(async (_req, _res, token) => {
+    if (!canDeviceDownload(token)) return fail(res, 403, DOWNLOAD_FORBIDDEN);
+    const { status, body } = await receivePhoneFile(urlOf(req).searchParams, req);
+    sendJson(res, status, body);
+    // What is left of a body nobody read would be taken for the next request.
+    req.resume();
+  })(req, res);
+};
+
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
 /** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
@@ -796,6 +826,23 @@ export function createMobileHooks(): GatewayHooks {
     onAccount: guard("That account couldn't be read.", onAccount),
     onPostInfo: guard("That post couldn't be read.", onPostInfo),
     onAct: guard("That didn't work on the PC. Try again.", write(PHONE_ACT_BODY_BYTES, onAct)),
+    onPhoneAccounts: guard("The PC's accounts couldn't be read.", onPhoneAccounts),
+    onPhoneArchive: guard("That account couldn't be read.", onPhoneArchive),
+    onPhoneLease: guard(
+      "That didn't work on the PC. Try again.",
+      write(MAX_BODY_BYTES, async (res, body, token) => {
+        const result = await phoneLease(createHash("sha256").update(token).digest("hex"), body);
+        sendJson(res, result.status, result.body);
+      }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
+    ),
+    onPhoneRun: guard(
+      "That run couldn't be saved.",
+      write(MAX_PHONE_RUN_BYTES, async (res, body) => {
+        const result = await recordPhoneRun(body);
+        sendJson(res, result.status, result.body);
+      }, canDeviceDownload, DOWNLOAD_FORBIDDEN),
+    ),
+    onPhoneFile: guard("That file couldn't be saved.", onPhoneFile),
     onPair: guard("Pairing failed. Try again.", onPair),
     onLogout: guard("This phone couldn't be signed out.", onLogout),
     onDownloadsStatus: guard("Downloads couldn't be read.", onDownloadsStatus),

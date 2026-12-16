@@ -90,6 +90,8 @@ export interface Run {
   scheduled?: boolean;
   /** True when a paired phone started it, so mobile Stop only affects remote runs. */
   remote?: boolean;
+  /** True when a phone downloaded it by itself and sent the files over later. */
+  phone?: boolean;
   startedAt?: string;
   endedAt?: string;
   exitCode?: number;

@@ -16,6 +16,7 @@ import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
 import { freeGB as defaultFreeGB } from "@/server/disk-space";
 import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
+import { phoneIsUsing } from "@/server/phone-hold";
 import { serial } from "@/server/pool";
 import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
 import type { RequestBudget } from "@/server/request-budget";
@@ -49,6 +50,8 @@ const PROGRESS_TICK_MS = 1000;
 const SPACE_CHECK_TICKS = 15;
 /** How soon a queue held for disk space looks again. */
 const SPACE_RETRY_MS = 60_000;
+/** How soon a queue held for a phone's own download looks again. The phone also says when it is done. */
+const PHONE_RETRY_MS = 20_000;
 
 export function isTerminalStatus(status: RunStatus): boolean {
   return status === "done" || status === "failed" || status === "stopped" || status === "interrupted";
@@ -402,6 +405,12 @@ export class RunQueue {
       this.wakeIn(until - Date.now());
       return true;
     }
+    // Not even a download the user asked for: the phone and the PC would use up one limit together.
+    if (phoneIsUsing(site)) {
+      this.holds.set(run.id, `Your phone is downloading from ${siteName(site)}`);
+      this.wakeIn(PHONE_RETRY_MS);
+      return true;
+    }
     if (run.spec.simulate || !(await this.isLow(settings))) return false;
     this.holds.set(run.id, "Waiting for disk space");
     this.wakeIn(SPACE_RETRY_MS);
@@ -440,6 +449,8 @@ export class RunQueue {
     // A Stop can land during that await. It has already marked the run stopped and told the user so,
     // so the run must not start after all.
     if (run.status !== "queued") return;
+    // A phone may have been given the site during it, too. The run starts when the phone is done.
+    if (phoneIsUsing(siteKey(run.spec))) return this.wakeIn(PHONE_RETRY_MS);
     run.status = "running";
     run.startedAt = new Date().toISOString();
     run.stepIndex = 0;
