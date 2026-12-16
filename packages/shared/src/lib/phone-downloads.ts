@@ -45,7 +45,9 @@ export function phoneSteps(spec: JobSpec, dirs: PhoneDirs): string[][] {
   return buildCommand({ ...spec, advanced }, { mediaRoot: dirs.root, cookies: advanced.cookies }).map(({ argv }) => {
     const own = [...argv];
     own[own.indexOf("--download-archive") + 1] = `${dirs.archives}/${folder}.sqlite3`;
-    own.splice(own.length - 1, 0, "-o", `downloader.part-directory=${JSON.stringify(dirs.parts)}`);
+    // File names as the PC's Windows allows them: the same file has the same name on both.
+    const names = ["-o", "path-restrict=windows", "-o", "path-strip=windows"];
+    own.splice(own.length - 1, 0, ...names, "-o", `downloader.part-directory=${JSON.stringify(dirs.parts)}`);
     return own;
   });
 }

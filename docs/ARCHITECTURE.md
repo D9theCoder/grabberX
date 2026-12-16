@@ -1261,3 +1261,34 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Undo:** favorites, album posts, the pause and the Drive choice are kept in memory for 30 minutes. Undo moves the
   folder back and puts them back. After a restart the folder can still be restored from the Recycle Bin, without them.
 - **Google Drive** is never changed. Its files are no longer listed, as with a deleted file.
+
+### ADR-36: The phone downloads by itself when the PC is out of reach
+
+- **Context:** the PC is off while the user is away, so a phone that only asks the PC can't download anything. Both use the
+  same sign-in, and the sites count requests per sign-in.
+- **Decision:** the phone runs gallery-dl itself, keeps what it downloads, and hands it to the PC when the two meet. The
+  PC's library stays the main one. Sync only ever adds: nothing deleted on one side is deleted on the other.
+- **gallery-dl on Android:** Python 3.13 from Chaquopy (MIT) in the module `apps/mobile/modules/phone-downloads`. A phone
+  may not run a program it downloaded, so gallery-dl runs inside the app's process. `grabberx_engine.py` imports it
+  afresh for each run, hands its output over line by line, and makes `time.sleep` end on Stop. gallery-dl itself is not in
+  the APK: the first download fetches its wheel from PyPI and checks its SHA-256, and it looks for a newer one every three
+  days. A site that changes doesn't wait for an app release, and gallery-dl's licence (GPL-2.0) stays its own.
+- **The same command:** `phoneSteps` is `buildCommand` with the phone's folders, Windows' rules for file names and no browser
+  cookies, so a file has one path and one archive entry on both.
+- **Sign-in:** the site's own page in a WebView. Only the session is kept, encrypted with a key in Android's keystore, given
+  to gallery-dl in memory, and never sent to the PC or written to a log.
+- **Work in the background:** a foreground service, one download at a time, the queue in SQLite. Android 15 allows it six hours
+  a day with the app closed; what is left goes back in line and continues when the app opens. A run that was cut off goes on
+  without "stop after n files that are here", which would end it at its own files.
+- **Taking turns at a site:** with the PC in reach the phone asks before a run and every 25 s during it
+  (`POST /m/api/phone/lease`). The PC refuses while it downloads from that site, and holds its own runs for the site while the
+  phone has it. The phone's requests count in the PC's request budget. A phone that goes away lets go after 90 s. Out of reach,
+  each follows the limits the site itself sends.
+- **Never twice:** the phone reads each account's archive and update plan from the PC (`/m/api/phone/accounts`,
+  `/m/api/phone/archive`) whenever the archive changed. Each file the phone sends brings its archive entry, added after the file is in place. The
+  PC never replaces a file, and one it knows but no longer has was deleted there and stays so.
+- **No gap in an account:** an update starts from the last run that read the whole account. The phone's run is therefore recorded
+  on the PC first, as cut off, and marked done only once every file has arrived (`phone-sync.ts`). Until then the PC starts
+  from its older checkpoint. The phone follows the same rule for its own updates (`phoneUpdateSpec`).
+- **Files in transit:** parts of 8 MB, continued after a lost connection, checked by SHA-256 as a whole, then renamed into place.
+- **Not done:** scheduled updates on the phone, and Pixiv, whose login gallery-dl makes on a PC.

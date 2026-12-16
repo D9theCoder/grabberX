@@ -6,12 +6,13 @@
  */
 import "./load-app.mjs";
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findOrStartDevice, matching, PACKAGE, sleep } from "./lib/device.mjs";
 import { ACCOUNTS, ThrowawayPc } from "./lib/pc.mjs";
+import { PictureSite } from "./lib/site.mjs";
 
 const sharp = createRequire(new URL("../../desktop/package.json", import.meta.url))("sharp");
 const artifacts = fileURLToPath(new URL(".artifacts/", import.meta.url));
@@ -461,6 +462,142 @@ async function downloadScreen(look) {
     await openApp().catch(() => {});
   }
   return `${look}, light and dark; ${steps.join("; ")}`;
+}
+
+/** Enters a link under "Other URL" and starts it on this phone. */
+async function downloadLink(url, { here = false } = {}) {
+  await device.tapOn("Download");
+  await device.waitFor("Run on");
+  if (here) await device.tapOn("This phone");
+  if (!(await device.nodes()).some((node) => node.desc === "Page URL")) {
+    await press(/^Site/);
+    await device.tapOn("Other URL");
+    await sleep(700);
+  }
+  await press("Page URL", { up: true });
+  // Over whatever an earlier link left there.
+  await device.shell("input keycombination 113 29; input keyevent 67");
+  await device.type(url);
+  if ((await device.shell("dumpsys input_method")).includes("mInputShown=true")) await device.back();
+  await sleep(500);
+  const button = matching(await device.nodes(), "Download").find((node) => node.y < device.height * 0.85 && node.height > 40);
+  assert(button, "There is no Download button.");
+  await device.tap(button.x, button.y);
+}
+
+/**
+ * The whole way of a file: gallery-dl is fetched, downloads from a site while the PC is out of reach, the picture is
+ * in the library from the phone's own storage, and it reaches the PC once that is back.
+ */
+async function ownDownloads() {
+  const site = new PictureSite();
+  await site.start();
+  cleanups.push(() => site.stop());
+  await device.adb("reverse", `tcp:${site.port}`, `tcp:${site.port}`);
+  await pc.allowDownloads(true);
+  await device.shell(`pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS`).catch(() => {});
+  await openApp();
+  // Long enough for the phone to learn the PC's accounts first.
+  await device.until("the phone to read the PC's archives", async () => pc.requests.some((r) => r.url.startsWith("/m/api/phone/archive") && r.status === 200), 60_000);
+
+  pc.plug(false);
+  await openApp();
+  await device.tapOn("Download");
+  await device.waitFor(/Saved here, then sent to your PC/, 40_000);
+  await shot("own-01-run-on-phone");
+  await downloadLink(site.url("small.jpg"));
+  await device.waitFor(/on this phone/, 60_000);
+  await shot("own-02-queued");
+  await device.until("the phone to fetch the picture", async () => site.served("small.jpg") > 0, 180_000);
+  await device.tapOn("History");
+  await device.waitFor(/^127.*small.*, Done$/, 60_000);
+  await shot("own-03-history");
+  await downloadLink(site.url("big.jpg"));
+  await device.until("the phone to fetch the big picture", async () => site.served("big.jpg") > 0, 60_000);
+  // Asked for again, the phone's own record says it is here already.
+  await device.tapOn("History");
+  await device.waitFor(/^127.*big.*, Done$/, 60_000);
+  await device.tapOn(/^127.*big.*, Done$/);
+  await device.waitFor("Log");
+  await device.waitFor(/It goes to your PC when it's in reach/);
+  await shot("own-04-run");
+
+  await openApp();
+  const album = /^127[^,]*small[^,]*, 1 file$/;
+  await device.waitFor(album, 30_000);
+  await device.waitFor(/^127[^,]*big[^,]*, 1 file$/);
+  await shot("own-05-library");
+  await device.tapOn(album);
+  await device.waitFor(TILE);
+  await sleep(1500);
+  const png = await shot("own-06-album");
+  await assertPictures(png, clearTiles(await device.nodes()));
+  await device.tapOn(TILE);
+  await sleep(2000);
+  await shot("own-07-viewer");
+  await device.back();
+
+  // A slow one is stopped halfway, and leaves nothing behind.
+  await openApp();
+  await downloadLink(site.url("slow.jpg"));
+  await device.until("the slow picture to start", async () => site.asked("slow.jpg") > 0, 60_000);
+  await device.tapOn("History");
+  await device.tapOn(/^127.*, Running$/, 30_000);
+  await device.tapOn("Stop");
+  await device.waitFor(/^Stopped/, 20_000);
+  await shot("own-08-stopped");
+  const left = await device.shell(`ls /data/data/${PACKAGE}/no_backup/phone/parts | wc -l`).catch(() => "0");
+  assert(Number(left.trim()) === 0, "The stopped download left unfinished files.");
+
+  await openApp();
+  await device.tapOn("Settings");
+  await device.tapOn("Phone");
+  await device.waitFor("Sync with your PC");
+  await shot("own-09-settings-waiting");
+  const mark = pc.requests.length;
+  pc.plug(true);
+  await openApp();
+  const folders = ["127.0.0.1_small.jpg", "127.0.0.1_big.jpg"];
+  const onPc = (folder) => readdir(join(pc.media, folder, "Image")).then((names) => names.filter((name) => name.endsWith(".jpg")), () => []);
+  await device.until("both files to reach the PC", async () => (await Promise.all(folders.map(onPc))).every((names) => names.length === 1), 120_000, 1000);
+  for (const folder of folders) {
+    const [name] = await onPc(folder);
+    assert(site.isOwn(await readFile(join(pc.media, folder, "Image", name))), `${name} isn't the picture the site has.`);
+  }
+  await device.until("the run to be told to the PC", async () => pc.requests.slice(mark).filter((r) => r.url === "/m/api/phone/run" && r.status === 200).length >= 4, 60_000);
+  const { DatabaseSync } = await import("node:sqlite");
+  for (const folder of folders) {
+    const ledger = new DatabaseSync(join(pc.media, folder, "archive.sqlite3"), { readOnly: true });
+    const entries = ledger.prepare("SELECT entry FROM archive").all();
+    ledger.close();
+    assert(entries.length === 1, `${folder}'s archive on the PC has ${entries.length} entries, not 1.`);
+  }
+  const refused = pc.requests.slice(mark).filter((r) => r.url.startsWith("/m/api/phone/") && r.status >= 400);
+  assert(refused.length === 0, `The PC refused ${refused.map((r) => `${r.status} ${r.url}`).join(", ")}`);
+
+  // Downloaded again on the phone, nothing is fetched: both know the file.
+  const before = site.asked("small.jpg");
+  await downloadLink(site.url("small.jpg"), { here: true });
+  await device.tapOn("History");
+  await sleep(6000);
+  assert(site.asked("small.jpg") === before, "A file that is here was downloaded again.");
+
+  await openApp();
+  await device.tapOn("Settings");
+  await device.tapOn("Phone");
+  await device.waitFor(/Your PC has every file/, 30_000);
+  await shot("own-10-settings-synced");
+  await device.tapOn("Delete this phone's copies of what the PC has");
+  await sleep(700);
+  await shot("own-11-free-up");
+  await device.tapOn("Free up");
+  await device.waitFor("Nothing yet.", 20_000);
+  await openApp();
+  await device.tapOn(album);
+  await device.waitFor(TILE);
+  await sleep(2500);
+  await assertPictures(await shot("own-12-from-the-pc"), clearTiles(await device.nodes()));
+  return `gallery-dl fetched, 2 files saved without the PC, 1 stopped cleanly, both synced byte for byte, then freed`;
 }
 
 /** The month names on screen: the pill in the toolbar, and the titles in the grid. */
@@ -1010,6 +1147,7 @@ try {
   await test("Sideways touches from the left side stay with the screen (Liquid Glass)", sidewaysTouches);
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
+  await test("Downloads by itself while the PC is away, then syncs", ownDownloads);
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
   setupFailed = true;

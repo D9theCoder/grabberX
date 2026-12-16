@@ -765,11 +765,13 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Download.** The desktop form's parts at touch size: the account field with its site menu and hint, then Media,
   Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
   a run) under the form. The ⋯ menu has **Clear the form**. **Running now** (or **Recent runs**) follows, and **See
-  all** opens History. There is no terminal command: the phone never sees PC paths. Without **Can start downloads**, one
+  all** opens History. First comes **Run on** (PC or This phone), which is This phone by itself while the PC can't be reached;
+  on the phone the form leaves out parallel downloads, metadata and the browser for cookies, and a site it isn't signed in
+  to opens that sign-in when **Download** is pressed. There is no terminal command: the phone never sees PC paths. Without **Can start downloads**, one
   notice takes the form's place and names the switch to turn on in PC Settings → Phones.
 - **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and clearing in
   the menu. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
-  **Delete from History**.
+  **Delete from History**. The phone's own downloads are in the same list, marked "On this phone", until the PC has them.
 - **Settings.** Tabs in a bar at the bottom, where the thumb is, in place of the app's tab bar (Liquid Glass: a floating
   capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is
   remembered while the app runs. **General**: Look, Group a post's files, Pinch to zoom (Fade or Live), the PC's sign-in cookies, and in Liquid Glass the **Glass** group
@@ -777,7 +779,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone, then **Processed
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
   full screen; **Stop**, **Remove**, **Delete** and **Delete all** need **Can change settings**. The group is left out
-  when the PC has none to tell of or runs an older version. **Phone**: what this
+  when the PC has none to tell of or runs an older version. **Phone**: the sites
+  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), what this
   phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
   Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
@@ -792,7 +795,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   (**Resume sync**) and **Clear offline data**. The phone syncs by itself while the app is open.
 - **When the PC stops answering.** The phone gives it 3 s, then shows "Can't reach your PC" with **Try again**. The
   library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
-  are disabled.
+  are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
+  albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
   and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
   and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A

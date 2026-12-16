@@ -19,6 +19,7 @@ describe("phoneSteps", () => {
     expect(after("-d")).toBe("/data/library");
     expect(after("--download-archive")).toBe("/data/archives/alice.sqlite3");
     expect(argv).toContain('downloader.part-directory="/data/parts"');
+    expect(argv).toContain("path-restrict=windows");
     expect(argv).not.toContain("--cookies-from-browser");
     expect(argv).not.toContain("--write-metadata");
     expect(argv!.at(-1)).toMatch(/^https:\/\/x\.com\/alice/);

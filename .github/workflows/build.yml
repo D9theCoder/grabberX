@@ -214,6 +214,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # Chaquopy installs the phone's Python packages with the same Python the app runs (ADR-36).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - uses: gradle/actions/setup-gradle@v4
 
       # Smooth motion's native libraries, with the NDK the runner has (ADR-23).
