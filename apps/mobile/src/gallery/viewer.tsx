@@ -159,6 +159,7 @@ export function Viewer({
   const file = view.files[index]!;
   const data = view.source.get(file.id)!;
   const isVideo = data.kind === "video";
+  const mixed = useMemo(() => view.files.some((entry) => entry.account !== view.files[0]!.account), [view]);
   // The PC lists no size for most videos; their thumbnail has the right shape.
   const known = data.width && data.height ? data.width / data.height : (measured[file.id] ?? (isVideo ? shapeOf(data.id) : undefined));
   const fullOn = full && isVideo;
@@ -584,6 +585,8 @@ export function Viewer({
 
   if (!session) return null;
   const title = viewerTitle(file);
+  // In Favorites the date alone doesn't say whose it is.
+  const subtitle = mixed ? `${file.account}, ${title.sub}` : title.sub;
   // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
   const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
@@ -681,7 +684,7 @@ export function Viewer({
               {title.day}
             </Text>
             <Text numberOfLines={1} style={[type.small, styles.sub]}>
-              {title.sub}
+              {subtitle}
             </Text>
           </View>
           <MenuAnchor

@@ -1,6 +1,5 @@
-import { accountSections, favoriteSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
+import { accountSections, fileIdOf, viewerFiles } from "@grabberx/shared/gallery/sections";
 import type { GridSection, GridTile, ViewerFile } from "@grabberx/shared/gallery/sections";
-import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import type { GalleryFilter, GalleryItem, GallerySort } from "@grabberx/shared/lib/gallery";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
@@ -306,31 +305,6 @@ export function accountView(
   return view;
 }
 
-/** Favorite posts of every account, one section per account, as the PC's own list. */
-export function favoritesView(listing: Listing, grouped = true): AccountView {
-  const byAccount = filesByAccount(listing);
-  const source = new Map<string, OfflineIndexFile>();
-  const favorites = new Set<string>();
-  const groups = listing.accounts
-    .filter((account) => account.favorites?.length)
-    .map((account) => {
-      for (const key of account.favorites!) favorites.add(fileIdOf(account.folder, key));
-      // Only the favorite posts' files go on to be grouped and sorted: a few stars in a big album is the usual case.
-      const wanted = new Set(account.favorites);
-      const items: GalleryItem[] = [];
-      for (const file of byAccount.get(account.folder) ?? NO_FILES) {
-        const item = galleryItem(file);
-        if (!wanted.has(postKeyOf(item, account.site))) continue;
-        source.set(file.id, file);
-        items.push(item);
-      }
-      return { account: account.folder, site: account.site, items, meta: { dimensions: {}, durations: {} }, resume: {} };
-    })
-    .sort((a, b) => compareNames(a.account, b.account));
-  const sections = favoriteSections(groups, favorites, grouped);
-  return { sections, files: viewerFiles(sections), source };
-}
-
 export type GridRow =
   | { type: "month"; key: string; title: string; count: number; posts: number }
   | { type: "tiles"; key: string; tiles: { tile: GridTile; index: number }[] };
@@ -355,7 +329,8 @@ export function gridRows(sections: readonly GridSection[], columns: number): Gri
       type: "month",
       key: section.id,
       title: section.title,
-      posts: new Set(section.tiles.map((tile) => tile.post.key)).size,
+      // Two accounts can hold the same post, and a month of favorites can hold both.
+      posts: new Set(section.tiles.map((tile) => fileIdOf(tile.account, tile.post.key))).size,
       count: section.tiles.reduce((sum, tile) => sum + tile.post.items.length, 0),
     });
     for (let start = 0; start < section.tiles.length; start += columns) {

@@ -760,8 +760,17 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   from the PC (`GET /m/api/post`) when the sheet opens. A filmstrip that can be swiped to scrub sits above the bar **Download**, **Favorite**,
   **Details**, and **Delete** when the phone may delete. Full screen keeps the app's own player and turns the screen to
   landscape for a wide video.
-- **Favorites.** One section per account, the same list as on the PC. Empty: "No favorites yet. Press the star on a
-  photo or video to keep it here." While **Can change favorites** is off for this phone, the list is read-only.
+- **Favorites.** The PC's list, in the album's grid: the same column count and pinch, Show (All, Photos, Videos) and Sort
+  by row, press and hold, and select mode. Under the title, "128 posts from 14 accounts", or "31 of 128 posts" while
+  something narrows it. With more than one account, **Find an account** narrows the sections to names that hold what is
+  typed. The header has **Select** and a **⋯** menu, **Arrange by**: Account name, Most favorites, or Month, which puts all
+  accounts together. These hold until the app is closed; only the column count is kept. A section's title opens the account,
+  is pinned in Classic and Material and shown in the toolbar's pill in Liquid Glass, as months are; while selecting, **Select**
+  at its end takes the whole section. The bottom bar has **Save to phone**, **Share** and **Unfavorite**, which answers
+  "Removed 3 favorites." with **Undo**. There is no Delete here. Tiles carry no star, as every one has it, and the viewer's
+  second line starts with the account. Empty: "No favorites yet. Press the star on a photo or video to keep it here.", and,
+  while **Can change favorites** is off for this phone, where to turn it on. With the PC away the list stays browsable and
+  changing it is off.
 - **Download.** The desktop form's parts at touch size: the account field with its site menu and hint, then Media,
   Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
   a run) under the form. The ⋯ menu has **Clear the form**. **Running now** (or **Recent runs**) follows, and **See
