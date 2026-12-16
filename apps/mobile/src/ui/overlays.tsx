@@ -747,7 +747,9 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
   // Which way it is going, for the worklets: they must not see the new way before the springs have it.
   const closing = useSharedValue(false);
   const tall = useSharedValue(0);
-  const [measured, setMeasured] = useState(false);
+  // Its height as it opened, which decides the side it lies on: a list that changes later stays where it is.
+  const [height, setHeight] = useState<number>();
+  const measured = height !== undefined;
   const [choice, setChoice] = useState({ count: 0, x: 0, y: 0 });
   const choose = useCallback((x: number, y: number) => setChoice((last) => ({ count: last.count + 1, x, y })), []);
   useBackLayer(open, onClose);
@@ -816,7 +818,7 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
     },
   );
 
-  const { maxHeight, origin: _origin, ...position } = placeMenu(anchor, screen, insets, WIDTH);
+  const { maxHeight, origin: _origin, ...position } = placeMenu(anchor, screen, insets, WIDTH, height);
   const screenHeight = screen.height;
   // Worklets copy what they capture: numbers only, never the body, whose elements can't be copied.
   const from = home && { x: home.x, y: home.y, width: home.width, height: home.height };
@@ -978,7 +980,7 @@ function Bubble({ open, onClose, onGone, onStage = false, children }: PopoverPro
               style={[popoverStyles.content, { transformOrigin: position.top === undefined ? "bottom" : "top" }, content]}
               onLayout={(event) => {
                 tall.value = event.nativeEvent.layout.height;
-                if (!measured) setMeasured(true);
+                if (!measured) setHeight(event.nativeEvent.layout.height);
               }}
             >
               <InGlass value>
@@ -1141,19 +1143,21 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
   const { still } = useLook();
   const m = useOverlayScheme(onStage);
   const [anchor] = useState(lastAnchor);
+  const [height, setHeight] = useState<number>();
+  const measured = height !== undefined;
   const shown = useSharedValue(0);
   useBackLayer(open, onClose);
   useEffect(() => {
     if (open) {
-      shown.value = still ? 1 : withTiming(1, M3.enter);
+      if (measured) shown.value = still ? 1 : withTiming(1, M3.enter);
       return;
     }
     shown.value = withTiming(0, still ? { duration: 0 } : M3.exit, (done) => {
       "worklet";
       if (done) scheduleOnRN(onGone);
     });
-  }, [open]);
-  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH);
+  }, [open, measured]);
+  const { maxHeight, origin, ...position } = placeMenu(anchor, screen, insets, MATERIAL_MENU_WIDTH, height);
   const grow = useAnimatedStyle(() => ({ opacity: Math.min(1, shown.value * 1.5), transform: [{ scale: 0.8 + 0.2 * shown.value }] }));
   const groups = groupRows(children);
   return (
@@ -1162,6 +1166,9 @@ function MaterialPopup({ open, onClose, onGone, onStage = false, children }: Pop
       <Animated.View
         style={[materialMenuStyles.panel, position, { backgroundColor: m.surfaceContainer, transformOrigin: origin }, grow]}
         pointerEvents={open ? "auto" : "none"}
+        onLayout={(event) => {
+          if (!measured) setHeight(event.nativeEvent.layout.height);
+        }}
       >
         {/* Clips what scrolls, not the shadow. */}
         <View style={materialMenuStyles.clip}>
