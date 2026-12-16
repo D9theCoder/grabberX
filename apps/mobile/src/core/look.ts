@@ -88,19 +88,23 @@ const MARGIN = 12;
 /** `sideOffset` of the PC's menus: how far a menu lies from the control that turned into it. */
 const GAP = 8;
 
-/** A menu lies below the control it poured out of, or above it, whichever side of the screen has more room. */
+/**
+ * A menu lies below the control it came out of, as on the PC, or above it where only that side has room for its
+ * `height`. Before that is known, or where neither has the room, it takes the side with more.
+ */
 export function placeMenu(
   anchor: Rect | null,
   screen: { width: number; height: number },
   insets: { top: number; bottom: number },
   width: number,
+  height = Infinity,
 ): MenuPlace {
   const from = anchor ?? { x: screen.width / 2, y: screen.height - insets.bottom - 80, width: 0, height: 0 };
   const under = from.y + from.height + GAP;
   const over = screen.height - from.y + GAP;
   const roomBelow = screen.height - insets.bottom - MARGIN - under;
   const roomAbove = screen.height - insets.top - MARGIN - over;
-  const down = roomBelow >= roomAbove;
+  const down = roomBelow >= Math.min(height, roomAbove);
   const alignRight = from.x + from.width / 2 > screen.width / 2;
   const wanted = anchor ? (alignRight ? from.x + from.width - width : from.x) : from.x - width / 2;
   const left = Math.max(MARGIN, Math.min(wanted, screen.width - width - MARGIN));

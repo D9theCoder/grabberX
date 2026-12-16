@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useFrameCallback, useSharedValue, withSpring } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { Backdrop, Glass, useRealGlass } from "./glass";
+import { Backdrop, Glass, useGlassRail, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { GLASS_SPRING, glassSpring } from "./motion";
 import { ON_STAGE, STAGE, useColors } from "./theme";
@@ -20,7 +20,7 @@ const STAGE_HEIGHT = 48;
 /** motionSmoothing and motionStretch: the thumb follows its value on a stiff spring, and squashes as it speeds. */
 const FOLLOW = glassSpring(30, 1);
 const STRETCH = 3;
-const WHITE = { color: "#ffffff", strength: 1, edge: "#e9ebef" };
+const WHITE = { color: "#ffffff", strength: 1 };
 
 const clamp = (value: number, low = 0, high = 1) => {
   "worklet";
@@ -66,6 +66,7 @@ export function Slider({
   stage?: boolean;
 }) {
   const colors = useColors();
+  const rail = useGlassRail();
   const { solid, still } = useLook();
   const real = useRealGlass();
   const [width, setWidth] = useState(0);
@@ -204,8 +205,8 @@ export function Slider({
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         <Backdrop active={!solid} style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
-          <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : colors.line }]}>
-            <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : colors.accent }, filled]} />
+          <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : rail.off }]}>
+            <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : rail.on }, filled]} />
           </View>
         </Backdrop>
         <Animated.View style={[styles.thumb, { width: box.width, height: box.height, top: (height - box.height) / 2 }, thumb]} pointerEvents="none">

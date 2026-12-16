@@ -1,9 +1,9 @@
 /** The Library as a list: the PC's table (`src/components/library-table.tsx`), one account to a row. */
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentType, ReactElement, ReactNode } from "react";
-import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
+import type { ComponentType, ReactElement } from "react";
+import { Pressable, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, TextStyle, ViewInstance, ViewStyle } from "react-native";
 import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
@@ -15,6 +15,7 @@ import type { AccountState } from "../core/api";
 import { filesByAccount, isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
+import { withAlpha } from "../core/material-color";
 import { isPhoneOnly } from "../core/phone-files";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
@@ -25,18 +26,20 @@ import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
-import { NOTICE_SPACE } from "../ui/bars";
+import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
-import { TextButton } from "../ui/controls";
+import { PILL_HEIGHT, PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
-import { GlassRow } from "../ui/glass";
-import { Capsule } from "../ui/header";
+import { Glass, GlassRow } from "../ui/glass";
+import { Capsule, LargeTitle } from "../ui/header";
 import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
+import { FilterChip, IconButton } from "../ui/material";
 import { AlbumIcon, BinIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
-import { useTabSpace } from "../ui/tab-space";
+import { Portal, useBackLayer } from "../ui/portal";
+import { useHideTabs, useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { NewBadge } from "./album-card";
@@ -91,14 +94,17 @@ interface RowSkin {
   ink: TextStyle;
   ink2: TextStyle;
   danger: TextStyle;
-  accent: TextStyle;
   ink3: TextStyle;
+  /** The row's Update: a painted capsule in Liquid Glass, bare words elsewhere. */
+  update: ViewStyle;
+  updateWord: TextStyle;
   moreIcon: ReactElement;
 }
 
 export function AccountList({
   cards,
-  title,
+  summary,
+  top,
   empty,
   pc,
   onOpen,
@@ -108,8 +114,10 @@ export function AccountList({
 }: {
   /** In the order chosen. */
   cards: readonly AlbumCard[];
-  /** The screen's large title, which scrolls with the list. */
-  title: ReactNode;
+  /** Under the screen's large title, while no filter is on. */
+  summary: string | null;
+  /** How much of the list's top the floating header covers. */
+  top: number;
   /** Shown when the library has nothing to list. */
   empty: ReactElement | null;
   pc: ReturnType<typeof useAct>;
@@ -124,7 +132,8 @@ export function AccountList({
   const colors = useColors();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
-  const { still, material } = useLook();
+  const { still, glass, material } = useLook();
+  const focused = useIsFocused();
   const tabSpace = useTabSpace();
   const { runs, reload: reloadRuns } = useAccountRuns();
   const states = usePc("account-states", fetchAccountStates, () => null);
@@ -151,16 +160,18 @@ export function AccountList({
       dark,
       still,
       row: { borderRadius: shape.segment },
-      rowStriped: { borderRadius: shape.segment, backgroundColor: colors.sunken },
+      // Material's lists have no stripes.
+      rowStriped: { borderRadius: shape.segment, backgroundColor: material ? undefined : colors.sunken },
       cover: { backgroundColor: colors.fill },
       ink: { color: colors.ink },
       ink2: { color: colors.ink2 },
       danger: { color: colors.danger },
-      accent: { color: colors.accent },
       ink3: { color: colors.ink3 },
+      update: glass ? { height: PILL_HEIGHT, borderRadius: PILL_HEIGHT / 2, backgroundColor: withAlpha(colors.ink, 0.07) } : {},
+      updateWord: glass ? { color: colors.ink, fontWeight: "600" } : { color: colors.accent },
       moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
     }),
-    [dark, still, material, shape.segment, colors],
+    [dark, still, glass, material, shape.segment, colors],
   );
 
   /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
@@ -361,74 +372,90 @@ export function AccountList({
 
   const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
 
-  const header = useMemo(
-    () => (
-      <View>
-        {title}
-        {cards.length > 0 ? (
-          <View style={styles.toolbar}>
-            {/* How the list is sorted and filtered, and Update all: round glass, as the header's buttons. A chosen
-                filter shows its word. What to do with the selection or the stale accounts sits by the count below. */}
-            <GlassRow>
-              <View style={styles.tools}>
-                <Tool menu icon={SortIcon} accessibilityLabel={`Sort: ${sortLabel}`} onPress={() => setPicking({ what: "sort", open: true })} />
-                <Tool
-                  menu
-                  icon={FilterIcon}
-                  label={statusFilter === "all" ? undefined : statusLabel}
-                  accessibilityLabel={known ? `Status: ${statusLabel}` : "Status, once your PC answers"}
-                  disabled={!known}
-                  onPress={() => setPicking({ what: "status", open: true })}
-                />
-                {showSite ? (
-                  <Tool
-                    menu
-                    icon={GlobeIcon}
-                    label={siteFilter === "all" ? undefined : siteDef(siteFilter).label}
-                    accessibilityLabel={`Site: ${siteFilter === "all" ? "All sites" : siteDef(siteFilter).label}`}
-                    onPress={() => setPicking({ what: "site", open: true })}
-                  />
-                ) : null}
-                <View style={styles.fill} />
-                <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={() => void latest.current.update(undefined)} />
-              </View>
-            </GlassRow>
-            {visible.length > 0 ? (
-              <GlassRow>
-                <View style={[styles.heading, { borderBottomColor: colors.line }]}>
-                  <Checkbox label="Select all visible accounts" checked={allSelected} onChange={() => latest.current.toggleAll()} dark={dark} still={still} />
-                  <Text numberOfLines={1} style={[type.small, styles.numbers, styles.fill, { color: colors.ink2 }]}>
-                    {chosen.length > 0 ? `${formatCount(chosen.length)} selected` : "Select all"}
-                  </Text>
-                  {chosen.length > 0 ? (
-                    <>
-                      <Tool
-                        icon={ReloadIcon}
-                        label={`Update ${formatCount(chosen.length)}`}
-                        accessibilityLabel={`Update ${counted(chosen.length, "selected account")}`}
-                        disabled={busy}
-                        onPress={() => void latest.current.update(chosen, () => setSelected(new Set()))}
-                      />
-                      <Tool icon={CloseIcon} accessibilityLabel="Clear selection" onPress={() => setSelected(new Set())} />
-                    </>
-                  ) : someStale ? (
-                    <Tool
-                      icon={ReloadIcon}
-                      label={`Update stale (${formatCount(stale.length)})`}
-                      accessibilityLabel={`Update ${counted(stale.length, "stale account")}`}
-                      disabled={busy}
-                      onPress={() => void latest.current.update(stale)}
-                    />
-                  ) : null}
-                </View>
-              </GlassRow>
-            ) : null}
+  const status = statusFilter !== "all";
+  const site = siteFilter !== "all";
+  const statusSpoken = known ? `Status: ${statusLabel}` : "Status, once your PC answers";
+  const siteLabel = site ? siteDef(siteFilter).label : "All sites";
+  const filters = [status && statusLabel, site && siteLabel].filter(Boolean).join(", ");
+  const subtitle = filters ? `${formatCount(visible.length)} of ${counted(cards.length, "account")}: ${filters}` : summary;
+  const choosing = chosen.length > 0;
+
+  const header = useMemo(() => {
+    const pickFrom = (what: "sort" | "status" | "site") => () => setPicking({ what, open: true });
+    const heading = <LargeTitle title="Library" subtitle={subtitle} inset={false} />;
+    if (cards.length === 0) return <View style={[styles.title, { paddingTop: top }]}>{heading}</View>;
+    const sortTool = (
+      // In Classic it says the order, until a filter's word needs the room.
+      <Tool key="sort" menu icon={SortIcon} label={glass || filters ? undefined : sortLabel} accessibilityLabel={`Sort: ${sortLabel}`} onPress={pickFrom("sort")} />
+    );
+    const filterTools = [
+      <Tool
+        key="status"
+        menu
+        icon={FilterIcon}
+        label={status && !glass ? statusLabel : undefined}
+        on={status}
+        accessibilityLabel={statusSpoken}
+        disabled={!known}
+        onPress={pickFrom("status")}
+      />,
+      showSite ? (
+        <Tool key="site" menu icon={GlobeIcon} label={site && !glass ? siteLabel : undefined} on={site} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} />
+      ) : null,
+    ];
+    const staleLabel = `Update stale (${formatCount(stale.length)})`;
+    const staleSpoken = `Update ${counted(stale.length, "stale account")}`;
+    const updateStale = () => void latest.current.update(stale);
+    const updateAll = () => void latest.current.update(undefined);
+    const updateAllTool = <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={updateAll} />;
+    return (
+      <View style={[styles.header, { paddingTop: top }]}>
+        <View style={styles.title}>
+          <View style={styles.fill}>{heading}</View>
+          {/* One quiet body beside the title, which says in words what the filters that are on let through. */}
+          {glass ? (
+            <Capsule flat>
+              {sortTool}
+              {filterTools}
+            </Capsule>
+          ) : null}
+        </View>
+        {material ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips} contentContainerStyle={styles.chipRow}>
+            <FilterChip label={sortLabel} accessibilityLabel={`Sort: ${sortLabel}`} onPress={pickFrom("sort")} />
+            <FilterChip label={status ? statusLabel : "Status"} accessibilityLabel={statusSpoken} on={status} disabled={!known} onPress={pickFrom("status")} />
+            {showSite ? <FilterChip label={site ? siteLabel : "Site"} accessibilityLabel={`Site: ${siteLabel}`} on={site} onPress={pickFrom("site")} /> : null}
+          </ScrollView>
+        ) : glass ? null : (
+          <View style={styles.tools}>
+            {sortTool}
+            <View style={styles.fill} />
+            {filterTools}
+          </View>
+        )}
+        {visible.length > 0 ? (
+          <View style={[styles.heading, { borderBottomColor: colors.line }, !glass && !material && styles.ruled]}>
+            <Checkbox label="Select all visible accounts" checked={allSelected} onChange={() => latest.current.toggleAll()} dark={dark} still={still} />
+            <Text numberOfLines={1} style={[type.small, styles.fill, { color: colors.ink2 }]}>
+              Select all
+            </Text>
+            {/* What to do with the chosen ones is in the bar at the bottom. */}
+            {choosing ? null : material ? (
+              <>
+                {someStale ? <SecondaryButton label={staleLabel} accessibilityLabel={staleSpoken} disabled={busy} onPress={updateStale} /> : null}
+                <IconButton label="Update all" icon={(color) => <ReloadIcon color={color} size={22} />} disabled={busy} onPress={updateAll} />
+              </>
+            ) : (
+              <>
+                {someStale ? <TextButton label={staleLabel} accessibilityLabel={staleSpoken} disabled={busy} onPress={updateStale} /> : null}
+                {glass ? <Capsule flat>{updateAllTool}</Capsule> : updateAllTool}
+              </>
+            )}
           </View>
         ) : null}
       </View>
-    ),
-    [title, cards.length, sortLabel, statusFilter, statusLabel, known, showSite, siteFilter, busy, visible.length, colors.line, colors.ink2, allSelected, dark, still, chosen, someStale, stale],
-  );
+    );
+  }, [subtitle, filters, top, cards.length, sortLabel, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, stale, someStale, choosing, visible.length, allSelected, busy, glass, material, colors, dark, still]);
 
   const actingState = acting ? known?.get(acting.folder) : undefined;
   const close = () => setActing((current) => current && { ...current, open: false });
@@ -453,6 +480,15 @@ export function AccountList({
         ListHeaderComponent={header}
         ListEmptyComponent={cards.length > 0 ? <Text style={[type.body, styles.none, { color: colors.ink2 }]}>No accounts match these filters.</Text> : empty}
       />
+
+      {focused && choosing ? (
+        <ChosenBar
+          count={chosen.length}
+          busy={busy}
+          onUpdate={() => void update(chosen, () => setSelected(new Set()))}
+          onClear={() => setSelected(new Set())}
+        />
+      ) : null}
 
       <Menu open={picking?.open ?? false} onClose={closePicker}>
         {picking?.what === "sort" ? (
@@ -538,39 +574,76 @@ export function AccountList({
   );
 }
 
-/**
- * A button of the list's own toolbar: round glass as the header's buttons are in Liquid Glass, a plain icon in Classic.
- * A menu it opens grows out of it; a `label` stands beside the icon.
- */
+/** An icon of the list's own tools: in the toolbar's ink on Liquid Glass's capsule, in the accent on a plain page. */
 function Tool({
   icon: Icon,
-  label,
-  accessibilityLabel,
-  menu,
   disabled,
-  onPress,
+  ...button
 }: {
   icon: ComponentType<IconProps>;
   label?: string;
   accessibilityLabel: string;
   menu?: boolean;
+  on?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
-  const { glass, material } = useLook();
   const colors = useColors();
-  const button = (
-    <TextButton
-      menu={menu}
-      // Material's icon buttons are drawn in the variant colour.
-      icon={<Icon color={disabled ? colors.ink3 : glass ? colors.ink : material ? colors.ink2 : colors.accent} size={22} />}
-      label={label}
-      accessibilityLabel={accessibilityLabel}
-      disabled={disabled}
-      onPress={onPress}
-    />
+  return <TextButton {...button} disabled={disabled} icon={<Icon color={disabled ? colors.ink3 : colors.accent} size={22} />} />;
+}
+
+const NO_LAYOUT = () => {};
+
+/**
+ * What to do with the chosen accounts, in the tab bar's place: the way out, how many, and the update. Liquid Glass
+ * floats the three over the list, Classic lays them on a toolbar, and Material on its bottom app bar.
+ */
+function ChosenBar({ count, busy, onUpdate, onClear }: { count: number; busy: boolean; onUpdate: () => void; onClear: () => void }) {
+  const colors = useColors();
+  const { glass, material } = useLook();
+  useHideTabs(true);
+  useBackLayer(true, onClear);
+  const selected = `${formatCount(count)} selected`;
+  const label = `Update ${formatCount(count)}`;
+  const spoken = `Update ${counted(count, "selected account")}`;
+  const words = (
+    <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.label, styles.count, { color: colors.ink }]}>
+      {selected}
+    </Text>
   );
-  return glass ? <Capsule>{button}</Capsule> : button;
+  return (
+    <Portal>
+      <SelectionBar note={null} onLayout={NO_LAYOUT}>
+        {material ? (
+          <View style={styles.chosen}>
+            <IconButton label="Clear selection" icon={(color) => <CloseIcon color={color} />} onPress={onClear} />
+            <View style={styles.fill}>{words}</View>
+            <PrimaryButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+          </View>
+        ) : glass ? (
+          <GlassRow>
+            <View style={[styles.chosen, styles.between]} pointerEvents="box-none">
+              <Capsule>
+                <TextButton accessibilityLabel="Clear selection" icon={<CloseIcon color={colors.ink} />} onPress={onClear} />
+              </Capsule>
+              <Glass radius={TOUCH / 2} style={styles.countGlass}>
+                {words}
+              </Glass>
+              <Capsule>
+                <TextButton label={label} accessibilityLabel={spoken} icon={<ReloadIcon color={colors.ink} />} disabled={busy} onPress={onUpdate} />
+              </Capsule>
+            </View>
+          </GlassRow>
+        ) : (
+          <View style={[styles.chosen, styles.between]}>
+            <TextButton label="Clear" accessibilityLabel="Clear selection" onPress={onClear} />
+            {words}
+            <TextButton label={label} accessibilityLabel={spoken} disabled={busy} onPress={onUpdate} />
+          </View>
+        )}
+      </SelectionBar>
+    </Portal>
+  );
 }
 
 interface RowActions {
@@ -666,7 +739,9 @@ const AccountRow = memo(function AccountRow({
         onPress={() => actions.update(folder)}
         style={updateStyle}
       >
-        <Text style={[type.body, updateDisabled || blocked ? skin.ink3 : skin.accent]}>{label}</Text>
+        <View style={[styles.updateFace, skin.update]}>
+          <Text style={[type.label, skin.updateWord, (updateDisabled || blocked) && skin.ink3]}>{label}</Text>
+        </View>
       </Pressable>
       <Pressable
         ref={more}
@@ -685,18 +760,20 @@ const AccountRow = memo(function AccountRow({
 });
 
 const styles = StyleSheet.create({
-  toolbar: { gap: space.small, paddingBottom: space.tight },
-  // The header's spacing between buttons of glass, which melt into one another when closer.
-  tools: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.tight },
+  header: { gap: space.tight, paddingBottom: space.tight },
+  title: { flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
+  tools: { flexDirection: "row", alignItems: "center" },
+  // To the screen's edges, so a chip scrolls off it and not under a margin.
+  chips: { marginHorizontal: -space.small },
+  chipRow: { gap: space.small, paddingHorizontal: space.screen, paddingVertical: space.small },
   fill: { flex: 1 },
-  heading: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.small,
-    paddingHorizontal: space.tight,
-    paddingBottom: space.tight,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  // As tall as Material's icon button, so nothing moves as it goes while accounts are chosen.
+  heading: { minHeight: TOUCH + 4, flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight },
+  ruled: { borderBottomWidth: StyleSheet.hairlineWidth },
+  chosen: { minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.small },
+  between: { justifyContent: "space-between" },
+  count: { fontWeight: "600", fontVariant: ["tabular-nums"] },
+  countGlass: { height: TOUCH, justifyContent: "center", paddingHorizontal: space.screen },
   row: { flexDirection: "row", alignItems: "center", gap: space.tight, paddingHorizontal: space.tight, paddingVertical: 6 },
   account: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium },
   accountPressed: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.medium, opacity: 0.5 },
@@ -707,8 +784,9 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.
-  update: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
-  updatePressed: { minHeight: TOUCH, minWidth: 72, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, opacity: 0.5 },
+  update: { minHeight: TOUCH, justifyContent: "center" },
+  updatePressed: { minHeight: TOUCH, justifyContent: "center", opacity: 0.5 },
+  updateFace: { minWidth: 76, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   more: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center" },
   morePressed: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center", opacity: 0.5 },
   none: { padding: space.medium },

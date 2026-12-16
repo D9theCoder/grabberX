@@ -207,6 +207,60 @@ async function pcRoutes() {
   return `History, one run and the PC settings rendered; ${made.length} /m/api requests, none failed`;
 }
 
+async function chooseLook(label) {
+  await openApp();
+  await device.tapOn("Settings");
+  await device.tapOn("General");
+  const choice = await device.scrollTo(label);
+  await device.tap(choice.x, choice.y);
+  await sleep(1500);
+}
+
+/** The Library as a list: its tools, a menu, and the bar that takes the tab bar's place while accounts are chosen. */
+async function libraryList(look) {
+  const pid = await device.pid();
+  await openApp();
+  await device.tapOn("List");
+  try {
+    await device.waitFor(/^Sort: /);
+    await sleep(1200);
+    await shot(`list-${look}`);
+    let nodes = await device.nodes();
+    const round = ["Settings", "Offline on this phone", "Library options", "Update all", ...(look === "glass" ? [/^Sort: /, /^Status/] : [])];
+    for (const label of round) {
+      const button = matching(nodes, label)[0];
+      assert(button, `${label} isn't on screen.`);
+      assert(Math.abs(button.width - button.height) <= 1, `${label} is ${button.width} by ${button.height} px, not a square.`);
+    }
+    assertCleanText(nodes, `${look}, the list`);
+
+    await device.tapOn(/^Sort: /);
+    await device.waitFor(/^Sort accounts$/i);
+    await sleep(900);
+    await shot(`list-${look}-sort`);
+    await device.back();
+    await sleep(900);
+
+    await device.tapOn("Select aurora");
+    await device.waitFor("1 selected");
+    await sleep(700);
+    await shot(`list-${look}-selected`);
+    nodes = await device.nodes();
+    assert(matching(nodes, "Update 1 selected account").length === 1, "The chosen account can't be updated.");
+    assert(matching(nodes, "Clear selection").length === 1, "The selection can't be cleared.");
+    assert(tabsShown(nodes).length === 0, `The tab bar is still there while choosing: ${tabsShown(nodes)}`);
+    await device.back();
+    await sleep(900);
+    nodes = await device.nodes();
+    assert(matching(nodes, "1 selected").length === 0, "Back didn't clear the selection.");
+    assert(tabsShown(nodes).length === 4, "The tab bar didn't come back.");
+  } finally {
+    await device.tapOn("Grid").catch(() => {});
+  }
+  await assertAlive(pid);
+  return `${look}: round buttons are square, the sort menu opens, choosing shows its bar and Back clears it`;
+}
+
 const SLIDERS = ["Transparency", "Blur", "Edge bending", "Color fringe", "Magnify", "Color strength", "Shine", "Shadow"];
 const VALUE = /^(Standard|\d+%|\d+ px)$/;
 
@@ -1141,7 +1195,9 @@ try {
   await test("History, a run and the PC settings load from /m/api", pcRoutes);
   await test("Download screen is clear and complete (Classic)", () => downloadScreen("classic"));
   await test("No swipe back; Android's Back and the header's button slide back (Classic)", () => noSwipeBack("classic"));
+  await test("Library list (Classic)", () => libraryList("classic"));
   await test("Liquid Glass and all of its settings", liquidGlass);
+  await test("Library list (Liquid Glass)", () => libraryList("glass"));
   await test("Download screen is clear and complete (Liquid Glass)", () => downloadScreen("glass"));
   await test("Month label and tab bar while scrolling (Liquid Glass)", monthsAndTabBar);
   await test("No swipe back; Android's Back and the header's button slide back (Liquid Glass)", () => noSwipeBack("glass"));
@@ -1149,6 +1205,10 @@ try {
   await test("Rapid open and Back leaves nothing hidden", rapidOpenClose);
   await test("Frame timing of scrolling, opening and gestures", frameTiming);
   await test("Downloads by itself while the PC is away, then syncs", ownDownloads);
+  await test("Library list (Material 3)", async () => {
+    await chooseLook("Material 3");
+    return libraryList("material");
+  });
   await test("No crashes or ANRs", noCrashes);
 } catch (error) {
   setupFailed = true;

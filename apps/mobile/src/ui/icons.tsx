@@ -56,6 +56,9 @@ export const PencilIcon = createIcon(ICON_PATHS.pencil);
 export const StopIcon = createIcon(ICON_PATHS.stop);
 export const ListIcon = createIcon(ICON_PATHS.list);
 export const ChevronIcon = createIcon(ICON_PATHS.chevron);
+export const UpDownIcon = createIcon(ICON_PATHS.upDown);
+/** The arrow on a Material chip that opens a menu. Drawn `filled`. */
+export const DropDownIcon = createIcon("M7 10l5 5 5-5z", 0);
 export const SearchIcon = createIcon(ICON_PATHS.search);
 export const PhotosIcon = createIcon(ICON_PATHS.photos);
 export const SmoothIcon = createIcon(ICON_PATHS.smooth);

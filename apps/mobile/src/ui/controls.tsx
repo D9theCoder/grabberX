@@ -1,22 +1,39 @@
-import { createContext, use, useCallback, useMemo, useRef, useState } from "react";
+import { cloneElement, createContext, isValidElement, use, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
+import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
-import { Glass, InGlass, useRealGlass } from "./glass";
+import { useRealGlass } from "./glass";
+import type { IconProps } from "./icons";
 import { useLook } from "./look";
-import { ripple } from "./material";
-import { menuFinger } from "./menu-finger";
+import { offButton, ripple } from "./material";
+import { menuFinger, tick } from "./menu-finger";
 import { PressScale } from "./motion";
 import { Text } from "./text";
 import { radius, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 
 const HOLD_MS = 220;
 
+/** A painted capsule on a page of Liquid Glass: the PC's 32 px at the phone's text size. A finger gets 44 around it. */
+export const PILL_HEIGHT = 36;
+
 /** Set inside a floating toolbar, where buttons are drawn in the text color and not the accent. */
 export const InToolbar = createContext(false);
+
+/** The PC's toolbar draws a 16 px icon on 40 px of glass. This is that on 44 dp, with a little more for arm's length. */
+const TOOL_ICON = 20;
+
+/** Set inside a group's box: Liquid Glass's buttons there are the PC's white (#48484c in the dark) on the box's grey. */
+export const InGroup = createContext(false);
+
+/** The fill of a painted capsule in Liquid Glass, for where it lies. */
+export function useCapsuleFill() {
+  const colors = useColors();
+  return use(InGroup) ? { backgroundColor: colors.soft, borderColor: colors.line } : { backgroundColor: withAlpha(colors.ink, 0.1), borderColor: "transparent" };
+}
 
 /** A button on a body of glass, which answers the press for it: on its own it neither shrinks nor dims. */
 export function GlassItem({ to, dim, progress, ...props }: ComponentProps<typeof PressScale>) {
@@ -38,7 +55,10 @@ export function HoldMenu({ onOpen, children }: { onOpen: () => void; children: R
 function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const latest = useRef(onOpen);
   latest.current = onOpen;
-  const open = useCallback(() => latest.current(), []);
+  const open = useCallback(() => {
+    tick();
+    latest.current();
+  }, []);
   // Kept stable so re-renders don't tear down and re-register the native gesture handler on every update.
   const config = useMemo(
     () => ({
@@ -67,6 +87,11 @@ function GlassHoldMenu({ onOpen, children }: { onOpen: () => void; children: Rea
   );
 }
 
+/**
+ * A button that is words, or an icon alone in an exact square, so that the capsule of glass around it is a circle. In a
+ * toolbar the icon's size and color are set here, whoever passes it. On a page of Liquid Glass words lie in a painted
+ * capsule, as the PC's quiet buttons do; Classic has them bare, in blue.
+ */
 export function TextButton({
   label,
   onPress,
@@ -76,7 +101,10 @@ export function TextButton({
   accessibilityLabel,
   style,
   menu,
+  on,
 }: {
+  /** What it sets is in force, such as a filter: in a toolbar of glass its icon takes the accent. */
+  on?: boolean;
   /** It opens a menu. */
   menu?: boolean;
   /** Looks unavailable but still answers, to say why. An icon is coloured by whoever draws it. */
@@ -92,7 +120,8 @@ export function TextButton({
   const toolbar = use(InToolbar);
   const body = use(InAnchor);
   const button = useRef<ViewInstance>(null);
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const capsule = useCapsuleFill();
   const Item = toolbar ? GlassItem : PressScale;
   const press = () => {
     rememberAnchor(button.current, body);
@@ -118,6 +147,19 @@ export function TextButton({
     );
     return item;
   }
+  const toolColor = disabled || off ? colors.ink3 : on ? colors.accent : colors.ink;
+  const face = toolbar && isValidElement<IconProps>(icon) ? cloneElement(icon, { color: toolColor, size: TOOL_ICON }) : icon;
+  const pill = glass && !toolbar && label !== undefined;
+  const content = (
+    <>
+      {face}
+      {label ? (
+        <Text numberOfLines={1} style={[type.label, glass && styles.glassLabel, { color: disabled || off ? colors.ink3 : glass ? colors.ink : colors.accent }]}>
+          {label}
+        </Text>
+      ) : null}
+    </>
+  );
   const item = (
     <Item
       ref={button}
@@ -128,10 +170,9 @@ export function TextButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={press}
-      style={[styles.textButton, style]}
+      style={[label === undefined ? styles.iconButton : pill ? styles.pillTarget : [styles.textButton, toolbar && styles.toolbarWord], style]}
     >
-      {icon}
-      {label ? <Text style={[type.body, { color: disabled || off ? colors.ink3 : toolbar ? colors.ink : colors.accent }]}>{label}</Text> : null}
+      {pill ? <View style={[styles.pill, capsule]}>{content}</View> : content}
     </Item>
   );
   return menu ? <HoldMenu onOpen={press}>{item}</HoldMenu> : item;
@@ -139,43 +180,44 @@ export function TextButton({
 
 interface ButtonProps {
   label: string;
+  /** What a screen reader says, when the label is too short on its own. */
+  accessibilityLabel?: string;
   onPress: () => void;
   busy?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }: ButtonProps & { fill: string; ink: string; tint?: string }) {
+/** A button that lies on the page. In Liquid Glass it is painted too: with nothing behind it to bend, glass is a grey blob. */
+function FilledButton({ label, accessibilityLabel = label, onPress, busy, disabled, style, fill, ink }: ButtonProps & { fill: string; ink: string }) {
   const shape = useShape();
   const button = useRef<ViewInstance>(null);
   const off = busy || disabled;
-  const { glass } = useLook();
-  const inGlass = use(InGlass);
-  const real = useRealGlass();
-  const { paper } = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const m = useMaterial();
   const press = () => {
     rememberAnchor(button.current);
     onPress();
   };
   if (material) {
     // Material's filled, tonal and text buttons: 40 dp, fully round, label large, a ripple for the press.
+    const face = disabled ? { fill: fill === "transparent" ? fill : offButton(m).fill, ink: offButton(m).ink } : { fill, ink };
     return (
       <Pressable
         ref={button}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled: off, busy }}
         disabled={off}
         android_ripple={ripple(ink)}
         hitSlop={4}
         onPress={press}
-        style={[styles.materialButton, { backgroundColor: fill }, disabled && styles.materialOff, style]}
+        style={[styles.materialButton, { backgroundColor: face.fill }, style]}
       >
         {busy ? (
           <ActivityIndicator color={ink} />
         ) : (
-          <Text numberOfLines={1} style={[type.label, { color: ink }]}>
+          <Text numberOfLines={1} style={[type.label, { color: face.ink }]}>
             {label}
           </Text>
         )}
@@ -185,33 +227,15 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   const face = busy ? (
     <ActivityIndicator color={ink} />
   ) : (
-    <Text numberOfLines={1} style={[type.body, styles.buttonLabel, { color: ink }]}>
+    <Text numberOfLines={1} style={[type.label, glass && styles.glassLabel, { color: ink }]}>
       {label}
     </Text>
   );
-  if (glass && real && !inGlass) {
-    // GlassButton: tinted glass on a page; the glass swells, lights and follows the finger instead of shrinking.
-    return (
-      <Glass control inert={off} dim={disabled ? styles.off.opacity : 1} radius={shape.button} tint={tint ? { color: tint, strength: 1 } : undefined} ground={paper} style={[styles.glassButton, style]}>
-        <Pressable
-          ref={button}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled: off, busy }}
-          disabled={off}
-          onPress={press}
-          style={styles.glassPress}
-        >
-          {face}
-        </Pressable>
-      </Glass>
-    );
-  }
   return (
     <PressScale
       ref={button}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={press}
@@ -222,22 +246,27 @@ function FilledButton({ label, onPress, busy, disabled, style, fill, ink, tint }
   );
 }
 
-export function PrimaryButton(props: ButtonProps) {
+/** `danger` is the answer to a question that removes something. */
+export function PrimaryButton({ danger, ...props }: ButtonProps & { danger?: boolean }) {
   const colors = useColors();
-  return <FilledButton {...props} fill={colors.accent} ink={colors.onAccent} tint={colors.accent} />;
+  return <FilledButton {...props} fill={danger ? colors.danger : colors.accent} ink={colors.onAccent} />;
 }
 
 /**
- * `plain` draws the words in the text color, as the way out of a question does. In Material it is the tonal button,
- * `danger` the error container's, and `plain` a text button.
+ * `plain` draws the words in the text color, as the way out of a question does, and as every one is in Liquid Glass.
+ * In Material it is the tonal button, `danger` the error container's, and `plain` a text button.
  */
 export function SecondaryButton({ danger, plain, ...props }: ButtonProps & { danger?: boolean; plain?: boolean }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const m = useMaterial();
   if (material) {
     const [fill, ink] = danger ? [m.errorContainer, m.onErrorContainer] : plain ? ["transparent", m.primary] : [m.secondaryContainer, m.onSecondaryContainer];
     return <FilledButton {...props} fill={fill} ink={ink} />;
+  }
+  if (glass) {
+    // GlassDialogClose's soft button.
+    return <FilledButton {...props} fill={withAlpha(colors.ink, 0.1)} ink={danger ? colors.danger : colors.ink} />;
   }
   return <FilledButton {...props} fill={colors.fill} ink={danger ? colors.danger : plain ? colors.ink : colors.accent} />;
 }
@@ -273,14 +302,16 @@ export function Notice({
 }
 
 const styles = StyleSheet.create({
-  textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 2 },
+  iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
+  textButton: { minHeight: TOUCH, minWidth: TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: 12, gap: 6 },
   off: { opacity: 0.4 },
   button: { minHeight: 48, borderRadius: radius.large, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
-  glassButton: { minHeight: 48 },
-  glassPress: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
-  buttonLabel: { fontWeight: "600" },
+  // GlassButton's words are a step bolder than the Classic button's.
+  glassLabel: { fontWeight: "600" },
+  pillTarget: { minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
+  pill: { minHeight: PILL_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 14, borderRadius: PILL_HEIGHT / 2, borderWidth: StyleSheet.hairlineWidth },
+  toolbarWord: { paddingHorizontal: 14 },
   materialButton: { minHeight: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, overflow: "hidden" },
-  materialOff: { opacity: 0.38 },
   materialText: { minHeight: 40, minWidth: 48, paddingHorizontal: 12, borderRadius: 20, overflow: "hidden", gap: 8 },
   materialIcon: { width: 48, height: 48, borderRadius: 24 },
   notice: { flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 6, minHeight: TOUCH + 8 },

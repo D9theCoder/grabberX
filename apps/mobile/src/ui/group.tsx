@@ -1,13 +1,15 @@
-import { Children, createContext, isValidElement, useContext, useEffect, useState } from "react";
+import { Children, createContext, isValidElement, use, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, processColor, StyleSheet, Switch, View } from "react-native";
+import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
 import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
+import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { Backdrop, throughColor, TrackLens, useRealGlass } from "./glass";
+import { InGroup, InToolbar, PILL_HEIGHT, useCapsuleFill } from "./controls";
+import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
-import { ChevronIcon } from "./icons";
+import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
 import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
@@ -75,13 +77,15 @@ export function Group({
           })}
         </View>
       ) : (
-        <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
-          {rows.map((row, index) => (
-            <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
-              <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
-            </Edges.Provider>
-          ))}
-        </View>
+        <InGroup value>
+          <View style={{ backgroundColor: colors.sunken, borderRadius: shape.group }}>
+            {rows.map((row, index) => (
+              <Edges.Provider key={row.key} value={{ top: index === 0 ? shape.group : 0, bottom: index === rows.length - 1 ? shape.group : 0 }}>
+                <View style={index > 0 && [styles.line, { borderTopColor: colors.line }]}>{row}</View>
+              </Edges.Provider>
+            ))}
+          </View>
+        </InGroup>
       )}
       {footer ? <Text style={[type.small, { paddingHorizontal: shape.rowPadding, color: colors.ink2 }]}>{footer}</Text> : null}
     </View>
@@ -205,7 +209,7 @@ export function SwitchRow({
           value={value}
           disabled={disabled}
           onValueChange={onChange}
-          trackColor={{ true: colors.accent, false: colors.line }}
+          trackColor={{ true: colors.accent, false: colors.switchOff }}
           thumbColor="#ffffff"
         />
       )}
@@ -227,12 +231,27 @@ export function SelectRow<T extends string>({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
-  // Material keeps a list item's value as its supporting text, under the label.
-  const shown = <Text style={[material ? type.small : type.body, { color: disabled ? colors.ink3 : material ? colors.ink2 : colors.accent }]}>{current}</Text>;
+  const capsule = useCapsuleFill();
+  const m = useMaterial();
+  const ink = material ? (disabled ? colors.ink3 : m.onSecondaryContainer) : disabled ? colors.ink3 : glass ? colors.ink : colors.accent;
+  // The PC's GlassPicker in Liquid Glass, a capsule that grows into its menu (painted, as a settings page holds many),
+  // Material's tonal button with a menu's arrow, and Classic's blue value.
+  const shown = (
+    <View style={[styles.picker, material ? styles.tonalPicker : glass && styles.glassPicker]}>
+      <Text style={[glass || material ? type.label : type.body, styles.word, glass && styles.glassWord, { color: ink }]}>{current}</Text>
+      {material ? (
+        <DropDownIcon filled color={ink} size={18} />
+      ) : (
+        <View style={styles.arrows}>
+          <UpDownIcon color={ink} size={16} />
+        </View>
+      )}
+    </View>
+  );
   return (
     <>
       <PressRow
@@ -244,23 +263,18 @@ export function SelectRow<T extends string>({
           setOpen(true);
         }}
       >
-        {material ? (
-          <View style={styles.labels}>
-            <Text style={[type.body, { color: disabled ? colors.ink3 : colors.ink }]}>{text.label}</Text>
-            <MenuAnchor body={chosen} label={shown}>
-              {shown}
-            </MenuAnchor>
-            {text.hint ? <Hint text={text.hint} tone={text.tone} /> : null}
-            {text.onReset ? <Reset label={text.label} onReset={text.onReset} /> : null}
-          </View>
-        ) : (
-          <>
-            <Labels {...text} />
-            <MenuAnchor body={chosen} label={shown}>
-              {shown}
-            </MenuAnchor>
-          </>
-        )}
+        <Labels {...text} />
+        <View style={styles.value}>
+          <MenuAnchor body={chosen} label={shown}>
+            {material ? (
+              <View style={[styles.tonal, { backgroundColor: disabled ? withAlpha(m.onSurface, 0.12) : m.secondaryContainer }]}>{shown}</View>
+            ) : glass ? (
+              <View style={[styles.capsule, capsule]}>{shown}</View>
+            ) : (
+              shown
+            )}
+          </MenuAnchor>
+        </View>
       </PressRow>
       <Menu open={open} onClose={() => setOpen(false)}>
         <SheetHeading>{text.label}</SheetHeading>
@@ -308,7 +322,8 @@ export function SheetFieldRow({
   disabled?: boolean;
 }) {
   const colors = useColors();
-  const { material } = useLook();
+  const { glass, material } = useLook();
+  const capsule = useCapsuleFill();
   const [open, setOpen] = useState(false);
   const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
   return (
@@ -320,10 +335,23 @@ export function SheetFieldRow({
         onPress={() => setOpen(true)}
       >
         <Labels {...text} />
-        <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
-          {shown}
-        </Text>
-        <ChevronIcon color={colors.ink3} size={16} />
+        {glass ? (
+          <View style={[styles.summary, styles.picker, styles.glassPicker, styles.capsule, capsule]}>
+            <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: disabled ? colors.ink3 : value.trim() === "" ? colors.ink2 : colors.ink }]}>
+              {shown}
+            </Text>
+            <View style={styles.arrows}>
+              <ChevronIcon color={disabled ? colors.ink3 : colors.ink} size={16} />
+            </View>
+          </View>
+        ) : (
+          <>
+            <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
+              {shown}
+            </Text>
+            <ChevronIcon color={colors.ink3} size={16} />
+          </>
+        )}
       </PressRow>
       {open ? (
         <PromptSheet
@@ -405,14 +433,19 @@ export function Segmented<T extends string>({
   );
 }
 
-const segmentFace = (option: SegmentOption<string>, color: string) =>
+const segmentFace = (option: SegmentOption<string>, color: string, glass = false) =>
   option.icon ? (
     option.icon(color)
   ) : (
-    <Text numberOfLines={1} style={[type.label, { color }]}>
+    <Text numberOfLines={1} style={[type.label, glass && styles.glassSegmentWord, { color }]}>
       {option.label}
     </Text>
   );
+
+/** An option of a segmented control, and the space around them in Liquid Glass (`p-1` in glass-tabs.tsx). */
+const SEGMENT_HEIGHT = TOUCH - 8;
+const SEGMENT_INSET = 4;
+const SEGMENT_RADIUS = SEGMENT_HEIGHT / 2 + SEGMENT_INSET;
 
 /** Liquid Glass: the options under a sliding lens (the PC's GlassTabs) that a finger can also drag along them. */
 function GlassSegmented<T extends string>({
@@ -431,8 +464,10 @@ function GlassSegmented<T extends string>({
   // The lens is placed by where the pressable options are laid out, so the copies it looks at must be laid out alike.
   const segment = [styles.segment, dense && styles.dense];
   const colors = useColors();
-  const shape = useShape();
+  const pill = useColorScheme() === "dark" ? "#404040" : colors.segment;
   const { still } = useLook();
+  // In a floating toolbar the track is glass; on a page it is painted, as there is nothing behind it.
+  const floating = use(InToolbar);
   const [spots, setSpots] = useState<number[]>([]);
   const [height, setHeight] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
@@ -443,7 +478,7 @@ function GlassSegmented<T extends string>({
       <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.words]}>
         {options.map((option) => (
           <View key={option.value} style={segment}>
-            {segmentFace(option, color(Boolean(option.disabled)))}
+            {segmentFace(option, color(Boolean(option.disabled)), true)}
           </View>
         ))}
       </Backdrop>
@@ -470,13 +505,13 @@ function GlassSegmented<T extends string>({
           return next;
         });
       }}
-      style={[segment, { borderRadius: shape.segment - 2 }]}
+      style={[segment, styles.glassSegment]}
     >
-      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2)}
+      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2, true)}
     </Pressable>
   ));
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
+  const track = (
+    <>
       {GlassTrackView ? (
         <GlassTrackView
           style={styles.words}
@@ -484,12 +519,15 @@ function GlassSegmented<T extends string>({
           index={index}
           optionTop={0}
           optionHeight={height}
-          pillRadius={shape.segment - 2}
-          highlight={processColor(colors.segment) as number}
-          under={processColor(colors.sunken) as number}
-          fill={processColor(colors.fill) as number}
-          fillRadius={shape.segment}
-          fillOutset={2}
+          highlight={processColor(pill) as number}
+          {...(floating
+            ? null
+            : {
+                under: processColor(colors.sunken) as number,
+                fill: processColor(colors.fill) as number,
+                fillRadius: SEGMENT_RADIUS,
+                fillOutset: SEGMENT_INSET,
+              })}
           still={still}
           onPick={(event) => {
             const option = options[event.nativeEvent.index];
@@ -499,11 +537,24 @@ function GlassSegmented<T extends string>({
           <View style={styles.words}>{words}</View>
           {copies((disabled) => (disabled ? colors.ink3 : through), "back")}
           {copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
-          <TrackLens color={colors.segment} />
+          <TrackLens color={pill} />
         </GlassTrackView>
       ) : (
         words
       )}
+    </>
+  );
+  const group = { accessibilityRole: "radiogroup", accessibilityLabel: label } as const;
+  if (floating) {
+    return (
+      <Glass {...group} radius={SEGMENT_RADIUS} style={[styles.segmented, styles.glassSegmented]}>
+        {track}
+      </Glass>
+    );
+  }
+  return (
+    <View {...group} style={[styles.segmented, styles.glassSegmented, { backgroundColor: colors.fill }]}>
+      {track}
     </View>
   );
 }
@@ -532,7 +583,7 @@ export function FieldRow({
 }) {
   const colors = useColors();
   const shape = useShape();
-  const { material } = useLook();
+  const { glass, material } = useLook();
   const m = useMaterial();
   const [focused, setFocused] = useState(false);
   const input = (
@@ -556,6 +607,8 @@ export function FieldRow({
         styles.input,
         wide ? styles.wide : styles.narrow,
         { backgroundColor: colors.paper, color: disabled ? colors.ink3 : colors.ink, borderRadius: shape.input },
+        // The PC's fields are capsules in Liquid Glass.
+        glass && styles.glassInput,
         // Material's outlined text field: a 1 dp outline, 2 dp in primary while typed in, red with an error.
         material && { backgroundColor: "transparent", borderWidth: focused ? 2 : 1, borderColor: error ? colors.danger : focused ? colors.accent : m.outline },
       ]}
@@ -623,14 +676,28 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
   stacked: { gap: 6, paddingVertical: 10 },
   labels: { flex: 1 },
+  picker: { flexDirection: "row", alignItems: "center", gap: 4 },
+  glassPicker: { minHeight: PILL_HEIGHT, paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
+  tonalPicker: { minHeight: 40, paddingLeft: 16, paddingRight: 12, paddingVertical: 6, gap: 8 },
+  tonal: { borderRadius: 20 },
+  value: { maxWidth: "65%" },
+  word: { flexShrink: 1 },
+  glassWord: { fontWeight: "600" },
+  arrows: { opacity: 0.6 },
+  capsule: { borderRadius: PILL_HEIGHT / 2, borderWidth: StyleSheet.hairlineWidth },
   summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
   start: { alignSelf: "flex-start" },
-  segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  // Capsules, 44 dp with the space around the options, as GlassTabs is 40 px on the PC.
+  glassSegmented: { padding: SEGMENT_INSET, borderRadius: SEGMENT_RADIUS },
+  glassSegment: { borderRadius: SEGMENT_HEIGHT / 2 },
+  glassSegmentWord: { fontSize: 14, fontWeight: "600" },
+  segment: { minHeight: SEGMENT_HEIGHT, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
+  glassInput: { borderRadius: TOUCH / 2, paddingHorizontal: 14 },
   wide: { alignSelf: "stretch" },
   narrow: { width: 120 },
 });

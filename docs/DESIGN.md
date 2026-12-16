@@ -735,8 +735,12 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Delete folder, Download with options).
-  Above the rows: the sort, Status and Site filters, **Update all** and `Update stale (n)`, or `Update selected (n)`
-  and **Clear**, then select all. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
+  Above the rows: the sort, Status and Site filters, select all, `Update stale (n)` and **Update all**. While a filter is
+  on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
+  a bar in the tab bar's place with the way out, `n selected` and `Update n`; Back clears the choice. Each look lays
+  these out its own way: Liquid Glass has the sort and filters as icons in one flat capsule beside the title and a
+  floating bar for the choice, Classic a row of blue icons with the chosen words and a toolbar, Material filter chips, a
+  tonal **Update stale** and its bottom app bar. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
   offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
@@ -803,7 +807,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
-- **Checkbox.** The PC's (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
+- **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
   phone the cap is drawn, not refracted.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.
@@ -861,19 +865,34 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
   a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
-- **Toolbar.** No header bar. Back, Cancel and each action float in a capsule of their own, as the controls of a PC
-  toolbar do. Content scrolls under them, with a soft fade at both edges.
+- **Toolbar.** No header bar. Back and Cancel float in a circle, each action in words in a capsule, and the icons
+  together in one, as a PC toolbar's groups do. A switch in the toolbar, such as Grid and List, is glass too. Content scrolls under them, with a soft fade at both edges.
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
 - **Menus and questions** grow out of the control that was pressed. A menu is that control's glass, as on the PC: the
-  whole capsule becomes it, pours down to lie just below (or up, near the bottom) and leaves its place empty until
-  the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
-  button, and its frosted glass gives way to the button's clear glass only as it gets there. Rows are compact, as in the PC's context menu.
-  Menu items have icons (Lucide); lists of values have only the check mark. Menus over a photo or video are dark.
+  whole capsule becomes it, pours down to lie just below (or up, where only that side has room) and leaves its place
+  empty until the menu has gone back in. It moves on the PC menu's springs, both ways; closing, the shape shrinks all the way to the
+  button, and its frosted glass gives way to the button's clear glass only as it gets there.
+  Its look is the PC's glass menu: 15/20 medium words, 12/16 medium headings, 16 dp icons, 24 dp corners around rows with 16, 14 dp inside a row, a line between
+  groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
+  Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
+  over a photo or video are dark.
+- **Where glass goes.** Only on what floats: toolbars, the tab bar, menus, the bar for a choice. Glass can't show the
+  page it lies in, so on a page it would turn into an opaque grey lump. What lies there is painted.
+- **Buttons** on a page or in a pane are painted capsules with 15/20 semibold words: the main one in accent, a quiet one
+  the PC's white (#48484c in the dark) in a group's box and the text color at 10 % elsewhere, with words in the text
+  color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+  is always an exact circle.
+- **Values.** A setting's value sits in a 36 dp capsule with up and down arrows and grows into its menu, a long text in
+  one with a chevron, and a field is a 44 dp capsule.
+- **Switches, sliders and segmented controls** have the kit's own grey and blue (#3291ff). Their knob, thumb and chosen
+  pill are one flat color at rest, with no rim, halo or shadow, and turn to glass only while held or moving, showing the
+  track under them. So they may lie on a page. Segmented controls are 44 dp capsules with 14 semibold words.
+- **Questions** are the PC's alert: 320 dp wide, Cancel first and soft, the action solid, in red as it removes something.
 - **Holding a menu.** A dragged finger moves and stretches the menu a little, and it wobbles back when let go.
-  Holding a menu button opens its menu under the finger; dragging to a row and letting go chooses it. A tap on the
-  button or a row works as usual, and a menu too long for the screen scrolls instead.
+  Holding a menu button opens its menu under the finger, with a haptic tick; dragging to a row and letting
+  go chooses it. A tap on the button or a row works as usual, and a menu too long for the screen scrolls instead.
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
@@ -907,22 +926,25 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
   surface, groups and fields the container colours, the accent is primary, lines are outline variant. Light and dark
   follow the phone; over photos and video the dark scheme is used.
 - **Type.** Roboto (the system font), on Material's type scale: each size the app uses maps to a role (headline,
-  title, body, label) with its line height, weight and letter spacing.
+  title, body, label) with its line height, weight and letter spacing. Text set in a role keeps it: a dialog's title is
+  headline small (24/32), a menu's hint and a field's label body small (12/16).
 - **Shape and state.** Fully round buttons, 24 dp groups whose rows are separate pieces 2 dp apart with 4 dp inner
   corners (as in Android's Settings), 12 dp fields and covers, 28 dp sheets and dialogs, 16 dp menus. A press shows
-  Android's ripple at 10 % of the content's colour instead of shrinking.
+  Android's ripple at 10 % of the content's colour instead of shrinking. A filled button that is off has the text
+  colour at 12 % behind it and at 38 % for its label.
 - **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
   container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
   same navigation bar. Choosing items puts a bottom app bar in its place.
 - **Filters.** Show over a grid is a row of filter chips (the chosen one filled, with a check), which scrolls sideways where
   it doesn't fit, and the sort an icon button at its end.
+- **Pickers.** A setting's value is a tonal button with a menu's arrow.
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
   with a check), checkbox, filled, tonal and text buttons, and outlined text fields.
 - **Video player.** From the dark scheme: Play is the one filled button (primary), a toggle that is on is tinted primary,
   and the scrubber is Material's slider, with a gap either side of an upright handle, what is loaded in the rest of the
   track, and a dot at the end. The viewer's header has the arrow back and its title at the start.
-- **Menus** are Material's menu: a plain panel next to the control that opened it, growing from the corner by the
-  control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
+- **Menus** are Material's menu: a plain panel below the control that opened it (above, where only that side has room),
+  growing from the corner by the control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
 - **Sheets and questions.** Sheets rise from the bottom edge with a small handle and a 32 % scrim. Questions and
   renames are dialogs in the middle, with text buttons at the end; a step that can't be undone is in the error colour.
   Messages and connection problems are a snackbar.

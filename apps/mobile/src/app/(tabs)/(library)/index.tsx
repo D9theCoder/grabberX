@@ -36,7 +36,7 @@ import { GridIcon, ListIcon, MoreIcon, OfflineIcon, SettingsIcon } from "../../.
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
-import { space, type, useColors, useShape } from "../../../ui/theme";
+import { type, useColors, useShape } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
 const cardKey = (card: AlbumCard) => card.folder;
@@ -203,7 +203,7 @@ export default function LibraryScreen() {
 
   const titleOf = (measured: boolean) => (
     <View
-      style={[styles.titleBlock, list && styles.listTitle, { paddingTop: top }]}
+      style={[styles.titleBlock, { paddingTop: top }]}
       onLayout={measured ? (event) => (geometry.current.header = event.nativeEvent.layout.height) : undefined}
     >
       <LargeTitle title="Library" subtitle={summary} inset={false} />
@@ -235,7 +235,8 @@ export default function LibraryScreen() {
         {list ? (
           <AccountList
             cards={ranked}
-            title={title}
+            summary={summary}
+            top={top}
             empty={nothing}
             pc={pc}
             onOpen={fly}
@@ -285,7 +286,6 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   titleBlock: { paddingHorizontal: 7 },
-  listTitle: { paddingHorizontal: space.small },
   empty: { alignItems: "center", gap: 12, paddingTop: 48 },
   emptyText: { paddingHorizontal: 7 },
 });
