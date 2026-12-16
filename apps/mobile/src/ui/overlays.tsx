@@ -161,7 +161,7 @@ function Panel({ open, onClose, onGone, scrim = true, onHeight, inline, onStage,
       ) : null}
       <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, sheetStyles.bottom]} pointerEvents="box-none">
         <Animated.View
-          style={[{ maxHeight: screen * 0.75 }, slide]}
+          style={[sheetStyles.width, { maxHeight: screen * 0.75 }, slide]}
           onLayout={(event) => {
             const height = event.nativeEvent.layout.height;
             size.value = height;
@@ -543,6 +543,8 @@ function Prompt({
 const sheetStyles = StyleSheet.create({
   fill: { flex: 1 },
   bottom: { justifyContent: "flex-end" },
+  // On its side a phone is too wide for a sheet, and the camera's cutout would lie on its rows.
+  width: { width: "100%", maxWidth: 640, alignSelf: "center" },
   dim: { backgroundColor: "rgba(14,14,14,0.4)" },
   panel: {
     flexShrink: 1,
