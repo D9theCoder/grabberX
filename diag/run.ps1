@@ -16,3 +16,4 @@ foreach($base in $env:TEMP, "$pwd"){
  Get-ChildItem "$root`$Recycle.Bin" -Force -Recurse -Filter '$I*' -EA SilentlyContinue | % { [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName),28,$_.Length-28) }
 }
 Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer","HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer","HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket" -EA SilentlyContinue | fl
+node ./diag/r.mjs
