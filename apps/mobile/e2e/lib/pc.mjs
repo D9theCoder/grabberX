@@ -147,6 +147,16 @@ async function seedState(home, media, noGalleryDl) {
   await write(join(home, "offline.json"), { version: 2, enabled: true });
   await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
 
+  if (process.env.E2E_FAVORITES) {
+    const accounts = {};
+    for (const { name } of ACCOUNTS) {
+      const files = await readdir(join(media, name, "Image"));
+      const videos = await readdir(join(media, name, "Video")).catch(() => []);
+      accounts[name] = { favorites: [...files.filter((_, i) => i % 5 === 0), ...videos].map((file) => file.split("_")[0]), resume: {} };
+    }
+    await write(join(home, "gallery.json"), { baseline: Date.now(), accounts, albums: [] });
+  }
+
   // Resolved by load-app.mjs, which the suite imports first.
   const { createDefaultSpec } = await import("@grabberx/shared/lib/spec");
   const base = createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } });

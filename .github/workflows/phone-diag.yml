@@ -32,8 +32,11 @@ jobs:
         with: { name: apk, path: apps/mobile/dist/*.apk, retention-days: 3 }
   e2e:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix: { suite: [downloads, tour] }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,7 +52,8 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          E2E_ONLY: ${{ vars.PHONE_E2E_ONLY || 'by itself' }}
+          E2E_ONLY: by itself
+          E2E_FAVORITES: "1"
         with:
           api-level: 35
           target: google_apis
@@ -58,7 +62,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: cd apps/mobile && node e2e/android.mjs; code=$?; adb logcat -d > e2e/.artifacts/logcat.txt; exit $code
+          script: cd apps/mobile && node e2e/${{ matrix.suite == 'tour' && 'tour.mjs' || 'android.mjs' }}; code=$?; adb logcat -d > e2e/.artifacts/logcat.txt; exit $code
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: e2e, path: apps/mobile/e2e/.artifacts, include-hidden-files: true, retention-days: 3 }
+        with: { name: "e2e-${{ matrix.suite }}", path: apps/mobile/e2e/.artifacts, include-hidden-files: true, retention-days: 3 }
