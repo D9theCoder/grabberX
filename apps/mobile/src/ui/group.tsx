@@ -1,6 +1,6 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, processColor, StyleSheet, Switch, View } from "react-native";
+import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
 import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
@@ -419,14 +419,18 @@ export function Segmented<T extends string>({
   );
 }
 
-const segmentFace = (option: SegmentOption<string>, color: string) =>
+const segmentFace = (option: SegmentOption<string>, color: string, glass = false) =>
   option.icon ? (
     option.icon(color)
   ) : (
-    <Text numberOfLines={1} style={[type.label, { color }]}>
+    <Text numberOfLines={1} style={[type.label, glass && styles.glassSegmentWord, { color }]}>
       {option.label}
     </Text>
   );
+
+/** An option of a segmented control, and the space around them in Liquid Glass (`p-1` in glass-tabs.tsx). */
+const SEGMENT_HEIGHT = TOUCH - 8;
+const SEGMENT_INSET = 4;
 
 /** Liquid Glass: the options under a sliding lens (the PC's GlassTabs) that a finger can also drag along them. */
 function GlassSegmented<T extends string>({
@@ -445,7 +449,7 @@ function GlassSegmented<T extends string>({
   // The lens is placed by where the pressable options are laid out, so the copies it looks at must be laid out alike.
   const segment = [styles.segment, dense && styles.dense];
   const colors = useColors();
-  const shape = useShape();
+  const pill = useColorScheme() === "dark" ? "#404040" : colors.segment;
   const { still } = useLook();
   const [spots, setSpots] = useState<number[]>([]);
   const [height, setHeight] = useState(0);
@@ -457,7 +461,7 @@ function GlassSegmented<T extends string>({
       <Backdrop active ghost={ghost} style={[StyleSheet.absoluteFill, styles.words]}>
         {options.map((option) => (
           <View key={option.value} style={segment}>
-            {segmentFace(option, color(Boolean(option.disabled)))}
+            {segmentFace(option, color(Boolean(option.disabled)), true)}
           </View>
         ))}
       </Backdrop>
@@ -484,13 +488,13 @@ function GlassSegmented<T extends string>({
           return next;
         });
       }}
-      style={[segment, { borderRadius: shape.segment - 2 }]}
+      style={[segment, styles.glassSegment]}
     >
-      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2)}
+      {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2, true)}
     </Pressable>
   ));
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, { backgroundColor: colors.fill, borderRadius: shape.segment }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, styles.glassSegmented, { backgroundColor: colors.fill }]}>
       {GlassTrackView ? (
         <GlassTrackView
           style={styles.words}
@@ -498,12 +502,11 @@ function GlassSegmented<T extends string>({
           index={index}
           optionTop={0}
           optionHeight={height}
-          pillRadius={shape.segment - 2}
-          highlight={processColor(colors.segment) as number}
+          highlight={processColor(pill) as number}
           under={processColor(colors.sunken) as number}
           fill={processColor(colors.fill) as number}
-          fillRadius={shape.segment}
-          fillOutset={2}
+          fillRadius={SEGMENT_HEIGHT / 2 + SEGMENT_INSET}
+          fillOutset={SEGMENT_INSET}
           still={still}
           onPick={(event) => {
             const option = options[event.nativeEvent.index];
@@ -513,7 +516,7 @@ function GlassSegmented<T extends string>({
           <View style={styles.words}>{words}</View>
           {copies((disabled) => (disabled ? colors.ink3 : through), "back")}
           {copies((disabled) => (disabled ? colors.ink3 : colors.ink), "front")}
-          <TrackLens color={colors.segment} />
+          <TrackLens color={pill} />
         </GlassTrackView>
       ) : (
         words
@@ -648,7 +651,11 @@ const styles = StyleSheet.create({
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
   start: { alignSelf: "flex-start" },
-  segment: { minHeight: TOUCH - 8, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  // Capsules, 44 dp with the space around the options, as GlassTabs is 40 px on the PC.
+  glassSegmented: { padding: SEGMENT_INSET, borderRadius: SEGMENT_HEIGHT / 2 + SEGMENT_INSET },
+  glassSegment: { borderRadius: SEGMENT_HEIGHT / 2 },
+  glassSegmentWord: { fontSize: 14, fontWeight: "600" },
+  segment: { minHeight: SEGMENT_HEIGHT, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   dense: { minWidth: TOUCH - 4, paddingHorizontal: 8 },
   words: { flexDirection: "row" },
   input: { minHeight: TOUCH, paddingHorizontal: 10 },
