@@ -1,11 +1,12 @@
-import { Children, createContext, isValidElement, useContext, useEffect, useState } from "react";
+import { Children, createContext, isValidElement, use, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
 import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { Backdrop, throughColor, TrackLens, useRealGlass } from "./glass";
+import { InToolbar } from "./controls";
+import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, UpDownIcon } from "./icons";
 import { useLook } from "./look";
@@ -431,6 +432,7 @@ const segmentFace = (option: SegmentOption<string>, color: string, glass = false
 /** An option of a segmented control, and the space around them in Liquid Glass (`p-1` in glass-tabs.tsx). */
 const SEGMENT_HEIGHT = TOUCH - 8;
 const SEGMENT_INSET = 4;
+const SEGMENT_RADIUS = SEGMENT_HEIGHT / 2 + SEGMENT_INSET;
 
 /** Liquid Glass: the options under a sliding lens (the PC's GlassTabs) that a finger can also drag along them. */
 function GlassSegmented<T extends string>({
@@ -451,6 +453,8 @@ function GlassSegmented<T extends string>({
   const colors = useColors();
   const pill = useColorScheme() === "dark" ? "#404040" : colors.segment;
   const { still } = useLook();
+  // In a floating toolbar the track is glass; on a page it is painted, as there is nothing behind it.
+  const floating = use(InToolbar);
   const [spots, setSpots] = useState<number[]>([]);
   const [height, setHeight] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
@@ -493,8 +497,8 @@ function GlassSegmented<T extends string>({
       {segmentFace(option, option.disabled ? colors.ink3 : colors.ink2, true)}
     </Pressable>
   ));
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segmented, styles.glassSegmented, { backgroundColor: colors.fill }]}>
+  const track = (
+    <>
       {GlassTrackView ? (
         <GlassTrackView
           style={styles.words}
@@ -503,10 +507,14 @@ function GlassSegmented<T extends string>({
           optionTop={0}
           optionHeight={height}
           highlight={processColor(pill) as number}
-          under={processColor(colors.sunken) as number}
-          fill={processColor(colors.fill) as number}
-          fillRadius={SEGMENT_HEIGHT / 2 + SEGMENT_INSET}
-          fillOutset={SEGMENT_INSET}
+          {...(floating
+            ? null
+            : {
+                under: processColor(colors.sunken) as number,
+                fill: processColor(colors.fill) as number,
+                fillRadius: SEGMENT_RADIUS,
+                fillOutset: SEGMENT_INSET,
+              })}
           still={still}
           onPick={(event) => {
             const option = options[event.nativeEvent.index];
@@ -521,6 +529,19 @@ function GlassSegmented<T extends string>({
       ) : (
         words
       )}
+    </>
+  );
+  const group = { accessibilityRole: "radiogroup", accessibilityLabel: label } as const;
+  if (floating) {
+    return (
+      <Glass {...group} radius={SEGMENT_RADIUS} style={[styles.segmented, styles.glassSegmented]}>
+        {track}
+      </Glass>
+    );
+  }
+  return (
+    <View {...group} style={[styles.segmented, styles.glassSegmented, { backgroundColor: colors.fill }]}>
+      {track}
     </View>
   );
 }
@@ -652,7 +673,7 @@ const styles = StyleSheet.create({
   segmented: { flexDirection: "row", padding: 2 },
   start: { alignSelf: "flex-start" },
   // Capsules, 44 dp with the space around the options, as GlassTabs is 40 px on the PC.
-  glassSegmented: { padding: SEGMENT_INSET, borderRadius: SEGMENT_HEIGHT / 2 + SEGMENT_INSET },
+  glassSegmented: { padding: SEGMENT_INSET, borderRadius: SEGMENT_RADIUS },
   glassSegment: { borderRadius: SEGMENT_HEIGHT / 2 },
   glassSegmentWord: { fontSize: 14, fontWeight: "600" },
   segment: { minHeight: SEGMENT_HEIGHT, minWidth: TOUCH, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
