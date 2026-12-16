@@ -55,7 +55,7 @@ try {
   await device.waitFor(card, 60_000);
   await pc.allowDownloads(true).catch(() => {});
 
-  for (const [look, label] of [["glass", "Liquid Glass"], ["classic", "Classic"], ["material", "Material 3"]]) {
+  for (const [look, label] of [["glass", "Liquid Glass"], ["classic", "Classic"], ["material", "Material 3"]].filter(([look]) => !process.env.E2E_LOOK || look === process.env.E2E_LOOK)) {
     await step(`${look}-choose`, async () => {
       await home();
       await device.tapOn("Settings");

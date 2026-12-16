@@ -35,7 +35,7 @@ jobs:
     permissions: { contents: write }
     strategy:
       fail-fast: false
-      matrix: { suite: [downloads, tour] }
+      matrix: { suite: [downloads, glass, classic, material] }
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -55,6 +55,7 @@ jobs:
         env:
           E2E_ONLY: by itself
           E2E_FAVORITES: "1"
+          E2E_LOOK: ${{ matrix.suite }}
         with:
           api-level: 35
           target: google_apis
@@ -63,7 +64,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: cd apps/mobile && node e2e/${{ matrix.suite == 'tour' && 'tour.mjs' || 'android.mjs' }}; code=$?; adb logcat -d > e2e/.artifacts/logcat.txt; exit $code
+          script: cd apps/mobile && node e2e/${{ matrix.suite == 'downloads' && 'android.mjs' || 'tour.mjs' }}; code=$?; adb logcat -d > e2e/.artifacts/logcat.txt; exit $code
       # Screenshots go to a throwaway branch, as the place artifacts are kept can't be reached from where they are read.
       - name: Keep the screenshots
         if: always()
