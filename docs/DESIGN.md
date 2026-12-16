@@ -744,7 +744,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
   or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
-  turns to icons too when its words don't fit beside the sort. It scrolls away with the title. There is no "New since
+  turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
+  way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. There is no "New since
   your last visit" section, and the phone never marks anything as seen.
 - **Select mode.** The header has **Cancel**, "n selected" and **Select all**; the bottom bar has **Download**,
   **Favorite** and **Delete**. Delete asks first ("They go to the Recycle Bin on the PC, so you can restore them
@@ -864,6 +865,8 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
+- **In the page.** Nothing in a list or its header is glass, as it would scroll along with what it is meant to lie over.
+  Show is plain words with the chosen one on a quiet fill, the sort one bare icon, and **Find an account** a filled field.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
   check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in both looks, as on
   the PC.
@@ -896,6 +899,8 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
 - **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
   container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
   same navigation bar. Choosing items puts a bottom app bar in its place.
+- **Filters.** Show over a grid is a row of filter chips (the chosen one filled, with a check), which scrolls sideways where
+  it doesn't fit, and the sort an icon button at its end.
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
   with a check), checkbox, filled, tonal and text buttons, outlined text fields, and a slider on the video in primary.
 - **Menus** are Material's menu: a plain panel next to the control that opened it, growing from the corner by the
