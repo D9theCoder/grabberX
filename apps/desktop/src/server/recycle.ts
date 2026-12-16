@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, win32 } from "node:path";
+import { retryTransient } from "@/server/fs-retry";
 import { collect } from "@/server/runner";
 
 const RECYCLE_TIMEOUT_MS = 120_000;
@@ -234,27 +235,37 @@ async function itemsIn(bin: string, extensions: ReadonlySet<string>): Promise<Bi
 const pathKey = (path: string) => path.replaceAll("/", "\\").toLowerCase();
 
 /**
- * The names a deleted path may have in the bin. Windows records where it really was, which differs from the path the app
- * uses when the library is reached through a link or an old short name (`RUNNER~1`).
+ * A path as Windows itself names it. The library may be reached through a link or an old short name (`RUNNER~1`), and
+ * the bin records one or the other. What is gone is named after the part of the path that is still there.
  */
-async function keysOf(fullPath: string): Promise<Set<string>> {
-  const keys = new Set([pathKey(fullPath)]);
+async function realKey(fullPath: string): Promise<string> {
   let rest = basename(fullPath);
   for (let dir = dirname(fullPath); ; rest = join(basename(dir), rest), dir = dirname(dir)) {
     const real = await realpath(dir).catch(() => null);
-    if (real !== null) return keys.add(pathKey(join(real, rest)));
-    if (dirname(dir) === dir) return keys;
+    if (real !== null) return pathKey(join(real, rest));
+    if (dirname(dir) === dir) return pathKey(fullPath);
   }
+}
+
+/** Says whether a record in the bin is of this path. Only one with the same last name is worth a look at the disk. */
+async function matcherOf(fullPath: string): Promise<(item: BinItem) => Promise<boolean>> {
+  const [key, real] = [pathKey(fullPath), await realKey(fullPath)];
+  const last = key.slice(key.lastIndexOf("\\") + 1);
+  return async ({ originalPath }) => {
+    const recorded = pathKey(originalPath);
+    if (recorded === key || recorded === real) return true;
+    return recorded.endsWith(`\\${last}`) && (await realKey(originalPath)) === real;
+  };
 }
 
 /** Puts a folder back where it was, with everything in it. False when it is no longer in the bin or its place is taken. */
 export async function restoreFolderFromRecycleBin(fullPath: string): Promise<boolean> {
-  const keys = await keysOf(fullPath);
+  const matches = await matcherOf(fullPath);
   const extensions = new Set(["", extname(fullPath).toLowerCase()]);
   let best: BinItem | null = null;
   for (const bin of await binsFor(fullPath)) {
     for (const item of await itemsIn(bin, extensions)) {
-      if (keys.has(pathKey(item.originalPath)) && (!best || item.deletedAt > best.deletedAt)) best = item;
+      if ((!best || item.deletedAt > best.deletedAt) && (await matches(item))) best = item;
     }
   }
   return best ? putBack(best, fullPath, "folder") : false;
@@ -271,13 +282,13 @@ export async function restoreFromRecycleBin(fullPaths: readonly string[]): Promi
   const extensions = new Set(fullPaths.map((path) => extname(path).toLowerCase()));
   const results: boolean[] = [];
   for (const path of fullPaths) {
-    const keys = await keysOf(path);
+    const matches = await matcherOf(path);
     let best: BinItem | null = null;
     for (const bin of await binsFor(path)) {
       let items = byBin.get(bin);
       if (!items) byBin.set(bin, (items = await itemsIn(bin, extensions)));
       for (const item of items) {
-        if (keys.has(pathKey(item.originalPath)) && (!best || item.deletedAt > best.deletedAt)) best = item;
+        if ((!best || item.deletedAt > best.deletedAt) && (await matches(item))) best = item;
       }
     }
     results.push(best ? await putBack(best, path) : false);
@@ -292,8 +303,10 @@ async function putBack(item: BinItem, target: string, kind: "file" | "folder" = 
   if (await lstat(target).catch(() => null)) return false;
   try {
     await mkdir(dirname(target), { recursive: true });
-    await rename(item.content, target);
-  } catch {
+    // Windows may still be looking through what it just put in the bin.
+    await retryTransient(() => rename(item.content, target), { attempts: 5, delayMs: 200 });
+  } catch (error) {
+    console.error("grabberX: could not move something back from the Recycle Bin.", error);
     return false;
   }
   await unlink(item.record).catch(() => {});

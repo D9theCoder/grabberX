@@ -5,5 +5,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - shell: powershell
-        run: ./diag/run.ps1
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - run: npm ci --ignore-scripts
+      - shell: bash
+        run: npx vitest run -c apps/desktop/vitest.config.mts apps/desktop/src/server/recycle.test.ts; pwsh -c 'Get-ChildItem "C:\$Recycle.Bin" -Force -Recurse | % FullName'
