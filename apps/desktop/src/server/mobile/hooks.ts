@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { gzipSync } from "node:zlib";
+import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
@@ -27,6 +28,7 @@ import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-s
 import { parseXPostUrl } from "@/lib/x-url";
 import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
+import { duplicateScan, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
@@ -281,6 +283,8 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       });
     case "files.delete": {
       const { deleted, failed, folderRemoved } = await recycleAccountFiles(action.account, action.paths);
+      // So the duplicates a phone or the PC shows next don't list them again.
+      forgetDuplicates(new Set(deleted.map((path) => fileIdOf(action.account, path))));
       return ok({ deleted, failed, ...(folderRemoved ? { folderRemoved } : {}) });
     }
     case "files.restore": {
@@ -317,6 +321,9 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       return ok();
     case "smooth.clear":
       await clearCopies();
+      return ok();
+    case "duplicates.scan":
+      startDuplicateScan();
       return ok();
   }
 }
@@ -640,6 +647,9 @@ const onPhoneFile: Handler = async (req, res) => {
 
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
+/** Where the PC's duplicate finder is, and what it found last. */
+const onDuplicates = read(async () => ok({ scan: duplicateScan() }));
+
 /** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
 function describeForPhone(ask: PhoneSmoothAsk, speed: number) {
   return describeSmooth(ask.account, ask.path, screenRateOf(ask.screen), true, speed, {
@@ -867,6 +877,7 @@ export function createMobileHooks(): GatewayHooks {
     onOfflineThumb: guard("That thumbnail couldn't be built.", onOfflineThumb),
     onOfflineFile: guard("That offline copy couldn't be built.", onOfflineFile),
     onSmooth: guard("The processed videos couldn't be read.", onSmooth),
+    onDuplicates: guard("The duplicates couldn't be read.", onDuplicates),
     onSmoothFile: guard("That video couldn't be read.", onSmoothFile),
     onSmoothInfo: guard("Smooth motion couldn't be checked.", onSmoothInfo),
     onSmoothStream: guard("Smooth motion couldn't run on this video.", onSmoothStream),

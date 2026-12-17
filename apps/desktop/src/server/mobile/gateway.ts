@@ -37,6 +37,7 @@ const READ_HOOKS = {
   "/m/api/smooth/info": ["smooth-info", "onSmoothInfo"],
   "/m/api/smooth/stream": ["smooth-stream", "onSmoothStream"],
   "/m/api/smooth/lsfg": ["smooth-lsfg", "onSmoothLsfg"],
+  "/m/api/duplicates": ["duplicates", "onDuplicates"],
 } as const;
 
 /** The POST routes a hook answers. All but pair and logout need the page's own origin and a session. */

@@ -129,14 +129,17 @@ export function useFileActions() {
     [session, say, changed],
   );
 
-  /** Asks first. `onDeleted` gets the ids of the files that went. */
-  const remove = useCallback(
-    (account: string, files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => {
+  /**
+   * Asks first. `onDeleted` gets the ids of the files that went. The files may be in several accounts, as the
+   * spares of a duplicate are; each account's go to the PC in their own requests.
+   */
+  const removeAll = useCallback(
+    (files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => {
       if (!session || files.length === 0) return;
       const plan = deletePlan(files, away);
-      const pathOf = (file: OfflineIndexFile) => file.id.slice(account.length + 1);
+      const pathOf = (file: OfflineIndexFile) => file.id.slice(file.account.length + 1);
       /** This phone's own originals. Those the PC has too go only once the PC's are gone. */
-      const removeHere = (from: readonly OfflineIndexFile[]) => deletePhoneFiles(from.map((file) => [account, pathOf(file)]));
+      const removeHere = (from: readonly OfflineIndexFile[]) => deletePhoneFiles(from.map((file) => [file.account, pathOf(file)]));
       const runHere = async () => {
         setBusy(true);
         try {
@@ -152,23 +155,38 @@ export function useFileActions() {
       const run = async () => {
         setBusy(true);
         say("Deleting…");
-        const paths = plan.onPc.map(pathOf);
-        const result = await deleteFiles(session, account, paths);
+        const byAccount = new Map<string, string[]>();
+        for (const file of plan.onPc) byAccount.set(file.account, [...(byAccount.get(file.account) ?? []), pathOf(file)]);
+        const gone = new Set<string>();
+        const undone: [string, string[]][] = [];
+        let failed = 0;
+        let error: string | null = null;
+        let folderRemoved = false;
+        for (const [account, paths] of byAccount) {
+          const result = await deleteFiles(session, account, paths);
+          for (const path of result.deleted) gone.add(`${account}/${path}`);
+          if (result.deleted.length > 0) undone.push([account, result.deleted]);
+          failed += result.failed;
+          error ??= result.error;
+          folderRemoved ||= result.folderRemoved;
+        }
         setBusy(false);
-        const gone = new Set(result.deleted.map((path) => `${account}/${path}`));
         const here = plan.onPhone.filter((file) => gone.has(file.id) || isPhoneOnly(file.id));
-        if (here.length > 0) await removeHere(here).catch((error) => console.warn("Couldn't delete the phone's copies.", error));
+        if (here.length > 0) await removeHere(here).catch((problem) => console.warn("Couldn't delete the phone's copies.", problem));
         for (const file of here) gone.add(file.id);
         if (gone.size > 0) {
           removeFiles(files.filter((file) => gone.has(file.id)));
           onDeleted(gone);
         }
-        if (result.failed > 0) {
-          say(result.error ?? `${count(result.failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
+        const deleted = undone.reduce((sum, [, paths]) => sum + paths.length, 0);
+        if (failed > 0) {
+          say(error ?? `${count(failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
         } else {
-          say(`Moved ${count(result.deleted.length)}${result.folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
+          say(`Moved ${count(deleted)}${folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
             label: "Undo",
-            onPress: () => void undo(account, result.deleted),
+            onPress: () => void (async () => {
+              for (const [account, paths] of undone) await undo(account, paths);
+            })(),
           });
         }
       };
@@ -183,7 +201,13 @@ export function useFileActions() {
     [session, away, say, removeFiles, undo],
   );
 
-  return { message, busy, say, blockedFor, save, share, favorite, unfavorite, remove };
+  /** The files of one account, as the grid and the viewer delete them. */
+  const remove = useCallback(
+    (_account: string, files: readonly OfflineIndexFile[], onDeleted: (ids: Set<string>) => void) => removeAll(files, onDeleted),
+    [removeAll],
+  );
+
+  return { message, busy, say, blockedFor, save, share, favorite, unfavorite, remove, removeAll };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

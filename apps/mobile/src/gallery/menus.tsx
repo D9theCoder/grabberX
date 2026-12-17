@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNot } from "../core/runs";
@@ -9,6 +10,7 @@ import {
   ByNameIcon,
   BySizeIcon,
   CalendarIcon,
+  CopiesIcon,
   GearIcon,
   PauseBarsIcon,
   RecentIcon,
@@ -151,6 +153,13 @@ export function LibraryMenu({
         disabled={busy || !listing?.accounts.length || (!here && blocked !== null)}
         hint={here ? "On this phone, as your PC can't be reached." : blocked}
         onPress={choose(onUpdateAll)}
+      />
+      <SheetRow
+        label="Duplicates"
+        icon={CopiesIcon}
+        disabled={away}
+        hint={away ? "Needs your PC, and it can't be reached right now." : null}
+        onPress={choose(() => router.push("/duplicates"))}
       />
       <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />
     </Menu>

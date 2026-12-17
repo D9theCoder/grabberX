@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dhashOf, findDuplicates, hammingHex, sharedSizes } from "@/lib/duplicates";
-import type { Fingerprinted } from "@/lib/duplicates";
+import { dhashOf, findDuplicates, hammingHex, sharedSizes } from "./duplicates";
+import type { Fingerprinted } from "./duplicates";
 
 const file = (id: string, extra: Partial<Fingerprinted> = {}): Fingerprinted => ({
   id,
