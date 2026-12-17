@@ -1,0 +1,155 @@
+import { router } from "expo-router";
+import { useState } from "react";
+import { act } from "../core/api";
+import { filesByAccount } from "../core/library";
+import { isPhoneOnly } from "../core/phone-files";
+import { whyNot } from "../core/runs";
+import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
+import { updateOnPhone } from "../state/phone";
+import type { UpdateAnswer } from "../state/phone";
+import { useLibrary } from "../state/library-context";
+import { useAccountRuns } from "../state/use-account-runs";
+import type { useAct } from "../state/use-pc";
+import { SettingsIcon } from "../ui/icons";
+import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
+import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { RenameFolderSheet } from "./menus";
+import { useDeleteFolder } from "./use-delete-folder";
+
+/**
+ * One account's menu, the same as the PC's right click: the list row's More button and a hold on a row or a grid cover
+ * open it. `pausedOf` says whether automatic updates skip an account, or undefined while the PC hasn't said.
+ */
+export function useAccountMenu(
+  pc: ReturnType<typeof useAct>,
+  { pausedOf, onChanged }: { pausedOf: (folder: string) => boolean | undefined; onChanged?: () => void },
+) {
+  const { listing, access, changed, albumRenamed } = useLibrary();
+  const { runs, reload: reloadRuns } = useAccountRuns();
+  // What the menu shows stays while it closes; only `open` changes.
+  const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  // Away from the PC the phone updates accounts itself.
+  const here = pc.away && phoneDownloadsAvailable;
+  const updateBlocked = here ? null : whyNot(pc.away, access, "canDownload");
+
+  async function updateOne(folder: string) {
+    if (updateBlocked) {
+      pc.say(updateBlocked, true);
+      return;
+    }
+    await pc.perform<UpdateAnswer>(
+      "update",
+      (session) => (here ? updateOnPhone([folder]) : act(session, { action: "account.update", account: folder })),
+      (done) =>
+        !here
+          ? `Queued an update of ${folder}. Follow it in History.`
+          : done.started === 0
+            ? `This phone is updating ${folder} already.`
+            : `Updating ${folder} on this phone. Follow it in History.`,
+    );
+    void reloadRuns();
+  }
+
+  async function setPaused(folder: string, paused: boolean) {
+    await pc.perform(
+      "pause",
+      (session) => act(session, { action: "account.pause", account: folder, paused }),
+      () => (paused ? `Automatic updates skip ${folder} now.` : `Automatic updates include ${folder} again.`),
+    );
+    onChanged?.();
+  }
+
+  async function rename(folder: string, to: string) {
+    const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: folder, to }));
+    if (!done?.folder) return;
+    albumRenamed(folder, done.folder);
+    await changed();
+    onChanged?.();
+  }
+
+  /** An album only this phone has needs no PC to go. */
+  const whyNotDelete = (folder: string) => {
+    const files = (listing && filesByAccount(listing).get(folder)) ?? [];
+    return files.length > 0 && files.every((file) => isPhoneOnly(file.id)) ? null : whyNot(pc.away, access, "canManageFiles");
+  };
+  const deleteFolder = useDeleteFolder(pc, { onDeleted: () => onChanged?.() });
+
+  const close = () => setActing((current) => current && { ...current, open: false });
+  const choose = afterClosing(close);
+  const paused = acting ? pausedOf(acting.folder) : undefined;
+  const site = acting ? listing?.accounts.find((account) => account.folder === acting.folder)?.site : undefined;
+
+  const sheets = (
+    <>
+      <Menu open={acting?.open ?? false} onClose={close}>
+        {acting ? (
+          <>
+            <SheetHeading exact>{acting.folder}</SheetHeading>
+            <SheetRow
+              label="Open"
+              icon={AlbumIcon}
+              onPress={choose(() => router.push({ pathname: "/account/[name]", params: { name: acting.folder } }))}
+            />
+            <SheetRow
+              label="Update"
+              icon={ReloadIcon}
+              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
+              hint={updateBlocked}
+              onPress={choose(() => void updateOne(acting.folder))}
+            />
+            <SheetRow
+              label="Update with limits…"
+              icon={CalendarIcon}
+              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
+              hint={updateBlocked}
+              onPress={choose(() => router.push({ pathname: "/update-limits", params: { name: acting.folder } }))}
+            />
+            <SheetRow
+              label={paused ? "Resume updates" : "Pause updates"}
+              icon={paused ? ResumeIcon : PauseBarsIcon}
+              disabled={pc.busy !== null || pc.away || paused === undefined || !access.canChangeSettings}
+              hint={whyNot(pc.away, access, "canChangeSettings")}
+              onPress={choose(() => void setPaused(acting.folder, !paused))}
+            />
+            <SheetRow
+              label="Rename…"
+              icon={RenameIcon}
+              disabled={pc.busy !== null || pc.away || !access.canManageFiles}
+              hint={whyNot(pc.away, access, "canManageFiles")}
+              onPress={choose(() => setRenaming(acting.folder))}
+            />
+            <SheetRow
+              danger
+              label="Delete folder"
+              icon={BinIcon}
+              disabled={pc.busy !== null || runs.has(acting.folder) || whyNotDelete(acting.folder) !== null}
+              hint={whyNotDelete(acting.folder)}
+              onPress={choose(() => deleteFolder(acting.folder))}
+            />
+            <SheetRow
+              label="Download with options"
+              icon={SettingsIcon}
+              onPress={choose(() =>
+                router.push({
+                  pathname: "/download",
+                  params: { account: acting.folder, site: site ?? "x", asked: String(Date.now()) },
+                }),
+              )}
+            />
+          </>
+        ) : null}
+      </Menu>
+
+      <RenameFolderSheet
+        open={renaming !== null}
+        folder={renaming ?? ""}
+        onClose={() => setRenaming(null)}
+        onRename={(to) => renaming && void rename(renaming, to)}
+      />
+    </>
+  );
+
+  return { show: (folder: string) => setActing({ folder, open: true }), sheets, runs, reloadRuns };
+}

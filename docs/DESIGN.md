@@ -792,7 +792,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
   `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update with limits…,
-  Pause or Resume updates, Rename…, Delete folder, Download with options). Above the rows: the sort, Status and Site filters and select
+  Pause or Resume updates, Rename…, Delete folder, Download with options). Touching and holding a row, or an album's
+  cover in the grid, opens the same menu with a haptic tick, as right-clicking does on the PC. Above the rows: the sort, Status and Site filters and select
   all. A paused album's cover in the grid carries the mark in the corner opposite `New` (a `warn` dot at six across). While a filter is
   on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
   a bar in the tab bar's place with the way out, `n selected` and `Update n`; Back clears the choice. Each look lays
@@ -807,8 +808,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   `Resume`, a folded `Not checked`, and `Update every account`. Away from the PC the phone updates accounts itself and
   the check waits for the PC. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
-- **Update with limits.** From an account's ⋯ menu (list row or the account's own menu): a screen with **Get**
-  (`Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`), **Ask me after the first file**, and
+- **Update with limits.** From an account's menu (a list row's ⋯, a held row or cover, or the account's own menu): a screen with **Get**
+  (`Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`; in Material the file counts sit on their own line under **Files**, as
+  its segments need the width), **Ask me after the first file**, and
   a button that names what it gets (`Update the newest 10 files`). The PC narrows its update as the desktop's dialog
   does; away from the PC the phone narrows its own. The first-file question is the app's usual confirm (`Stop here`,
   `Keep going`), asked from any screen while the app is open. A PC too old for limits says so and nothing starts.

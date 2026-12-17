@@ -17,6 +17,7 @@ import { phoneDownloadsAvailable } from "../../../../modules/phone-downloads";
 import { updateOnPhone } from "../../../state/phone";
 import type { UpdateAnswer } from "../../../state/phone";
 import { AccountList, COVER_RADIUS, rowCovers } from "../../../gallery/account-list";
+import { useAccountMenu } from "../../../gallery/account-menu";
 import { AlbumCardView, PRESSED } from "../../../gallery/album-card";
 import { CardMorph } from "../../../gallery/card-morph";
 import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
@@ -30,12 +31,14 @@ import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
+import { rememberAnchor } from "../../../ui/anchor";
 import { TextButton } from "../../../ui/controls";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
 import { GridIcon, ListIcon, MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
+import { tick } from "../../../ui/menu-finger";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { type, useColors, useShape } from "../../../ui/theme";
@@ -66,7 +69,20 @@ export default function LibraryScreen() {
   const [offline, setOffline] = useState(false);
   const pullToRefresh = usePullRefresh(refresh);
   // The Updates button's count, and which covers say Paused.
-  const { count: updatesCount, check, paused } = useUpdates();
+  const { count: updatesCount, check, paused, accounts, updates } = useUpdates();
+  // A held cover opens the same account menu as a list row. The list view keeps its own, with its own states.
+  const accountMenu = useAccountMenu(pc, {
+    pausedOf: (folder) => (accounts ? paused.has(folder) : undefined),
+    onChanged: () => void updates.reload(),
+  });
+  const showMenu = useRef(accountMenu.show);
+  showMenu.current = accountMenu.show;
+  const hold = useCallback((card: AlbumCard) => {
+    if (zoomRef.current.justPinched()) return;
+    tick();
+    rememberAnchor(covers.current.get(card.folder) ?? null);
+    showMenu.current(card.folder);
+  }, []);
 
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   // Covers don't order by file count.
@@ -188,9 +204,10 @@ export default function LibraryScreen() {
         paused={paused.has(item.folder)}
         onPress={open}
         onPressIn={ready}
+        onHold={hold}
       />
     ),
-    [open, ready, layout, fresh, paused],
+    [open, ready, hold, layout, fresh, paused],
   );
   const flip = useCardFlip(
     sorted,
@@ -295,6 +312,7 @@ export default function LibraryScreen() {
       </View>
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onSettings={openSettings} />
       <OfflineSheet open={offline} onClose={() => setOffline(false)} />
+      {list ? null : accountMenu.sheets}
     </Screen>
   );
 }

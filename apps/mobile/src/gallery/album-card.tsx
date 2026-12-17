@@ -17,6 +17,7 @@ import { Text } from "../ui/text";
 import { PausedBadge } from "./paused-badge";
 import { Thumb } from "./thumb";
 import { CardsMoving } from "./use-card-flip";
+import { HOLD_MS } from "@grabberx/shared/gallery/hold-select";
 
 /** How far a card shrinks under the finger. */
 export const PRESSED = 0.97;
@@ -50,6 +51,7 @@ export const AlbumCardView = memo(function AlbumCardView({
   paused = false,
   onPress,
   onPressIn,
+  onHold,
 }: {
   card: AlbumCard;
   layout: CardLayout;
@@ -61,6 +63,8 @@ export const AlbumCardView = memo(function AlbumCardView({
   covers: Map<string, ViewInstance>;
   onPress: (card: AlbumCard, pressed: SharedValue<number>) => void;
   onPressIn?: (card: AlbumCard) => void;
+  /** A finger held on the cover: the account's menu, the same as the list row's. */
+  onHold?: (card: AlbumCard) => void;
 }) {
   const colors = useColors();
   const shape = useShape();
@@ -88,6 +92,9 @@ export const AlbumCardView = memo(function AlbumCardView({
         accessibilityLabel={`${card.folder}, ${counted(card.files, "file")}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}`}
         onPress={() => onPress(card, pressed)}
         onPressIn={onPressIn && (() => onPressIn(card))}
+        onLongPress={onHold && (() => onHold(card))}
+        delayLongPress={HOLD_MS}
+        accessibilityHint={onHold ? "Touch and hold for more actions" : undefined}
         style={{ paddingHorizontal: layout.cardInset, paddingBottom: layout.bottom }}
       >
         <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>

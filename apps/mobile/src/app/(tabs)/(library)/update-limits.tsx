@@ -17,8 +17,9 @@ import { updateOnPhone } from "../../../state/phone";
 import { useAct } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { PrimaryButton } from "../../../ui/controls";
-import { FieldRow, Group, Row, Segmented, SwitchRow } from "../../../ui/group";
+import { FieldRow, Group, Row, Segmented, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
+import { useLook } from "../../../ui/look";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
@@ -64,6 +65,7 @@ const canAsk = (draft: Draft) => !(draft.kind === "newest" && (draft.count === "
 export default function UpdateLimitsScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
   const colors = useColors();
+  const { material } = useLook();
   const top = useTopSpace();
   const tabSpace = useTabSpace();
   const onScroll = useTabScroll();
@@ -122,9 +124,16 @@ export default function UpdateLimitsScreen() {
           </Row>
           {draft.kind === "newest" ? (
             <>
-              <Row label="Files">
-                <Segmented label="Files" value={draft.count} options={COUNTS} dense onChange={(count) => patch({ count })} />
-              </Row>
+              {material ? (
+                // Material's segments carry a check mark and need the whole width, or the label is squeezed to a letter a line.
+                <StackedRow label="Files">
+                  <Segmented label="Files" value={draft.count} options={COUNTS} dense stretch onChange={(count) => patch({ count })} />
+                </StackedRow>
+              ) : (
+                <Row label="Files">
+                  <Segmented label="Files" value={draft.count} options={COUNTS} dense onChange={(count) => patch({ count })} />
+                </Row>
+              )}
               {draft.count === "other" ? (
                 <FieldRow label="How many" placeholder="25" keyboard="number-pad" value={draft.other} error={problem} onChange={(other) => patch({ other })} />
               ) : null}

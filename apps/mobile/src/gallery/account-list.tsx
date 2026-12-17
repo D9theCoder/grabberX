@@ -1,6 +1,6 @@
 /** The Library as a list: the PC's table (`src/components/library-table.tsx`), one account to a row. */
 import { FlashList } from "@shopify/flash-list";
-import { router, useIsFocused } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 import { Pressable, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
@@ -13,16 +13,14 @@ import { siteDef } from "@grabberx/shared/lib/sites";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
-import { filesByAccount, isNewAlbum, LIST_SORTS } from "../core/library";
+import { isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
-import { isPhoneOnly } from "../core/phone-files";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
 import { updateOnPhone } from "../state/phone";
 import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
-import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
@@ -33,11 +31,11 @@ import { PrimaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
 import { Capsule, LargeTitle } from "../ui/header";
-import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
+import { CloseIcon, MoreIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { FilterChip, IconButton } from "../ui/material";
-import { AlbumIcon, BinIcon, CalendarIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
+import { FilterIcon, GlobeIcon, ReloadIcon, SortIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
@@ -45,8 +43,8 @@ import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { NewBadge } from "./album-card";
 import { PausedBadge } from "./paused-badge";
-import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
-import { useDeleteFolder } from "./use-delete-folder";
+import { LIBRARY_ICONS } from "./menus";
+import { useAccountMenu } from "./account-menu";
 import { Thumb } from "./thumb";
 
 type StatusFilter = "all" | "needsUpdate" | "upToDate" | "failed" | "paused";
@@ -138,22 +136,22 @@ export function AccountList({
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   refreshControl: ReactElement<RefreshControlProps>;
 }) {
-  const { listing, prefs, setSort, access, changed, albumRenamed } = useLibrary();
+  const { listing, prefs, setSort, access } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const dark = useColorScheme() === "dark";
   const { still, glass, material } = useLook();
   const focused = useIsFocused();
   const tabSpace = useTabSpace();
-  const { runs, reload: reloadRuns } = useAccountRuns();
   const states = usePc("account-states", fetchAccountStates, () => null);
+  const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
+  const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, onChanged: () => void states.reload() });
+  const { runs, reloadRuns } = menu;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   // What a menu shows stays while it closes; only `open` changes.
   const [picking, setPicking] = useState<{ what: "sort" | "status" | "site"; open: boolean } | null>(null);
-  const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
 
   // A run starting or ending changes what the PC says about its account.
   const working = [...runs].map(([folder, status]) => `${folder}:${status}`).join();
@@ -182,8 +180,7 @@ export function AccountList({
     [dark, still, material, shape.segment, colors],
   );
 
-  /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
-  const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
+  // `known` is null from a PC that can't say, undefined until it has answered. Either way no status is shown.
   const sites = useMemo(() => new Map(listing?.accounts.map((account) => [account.folder, account.site])), [listing]);
   const present = useMemo(() => [...new Set(cards.flatMap((card) => sites.get(card.folder) ?? []))], [cards, sites]);
   const visible = useMemo(
@@ -220,48 +217,6 @@ export function AccountList({
     void reloadRuns();
   }
 
-  async function updateOne(folder: string) {
-    if (updateBlocked) {
-      pc.say(updateBlocked, true);
-      return;
-    }
-    await pc.perform<UpdateAnswer>(
-      "update",
-      (session) => (here ? updateOnPhone([folder]) : act(session, { action: "account.update", account: folder })),
-      (done) =>
-        !here
-          ? `Queued an update of ${folder}. Follow it in History.`
-          : done.started === 0
-            ? `This phone is updating ${folder} already.`
-            : `Updating ${folder} on this phone. Follow it in History.`,
-    );
-    void reloadRuns();
-  }
-
-  async function setPaused(folder: string, paused: boolean) {
-    await pc.perform(
-      "pause",
-      (session) => act(session, { action: "account.pause", account: folder, paused }),
-      () => (paused ? `Automatic updates skip ${folder} now.` : `Automatic updates include ${folder} again.`),
-    );
-    void reloadStates();
-  }
-
-  async function rename(folder: string, to: string) {
-    const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: folder, to }));
-    if (!done?.folder) return;
-    albumRenamed(folder, done.folder);
-    await changed();
-    void reloadStates();
-  }
-
-  /** An album only this phone has needs no PC to go. */
-  const whyNotDelete = (folder: string) => {
-    const files = (listing && filesByAccount(listing).get(folder)) ?? [];
-    return files.length > 0 && files.every((file) => isPhoneOnly(file.id)) ? null : whyNot(pc.away, access, "canManageFiles");
-  };
-  const deleteFolder = useDeleteFolder(pc, { onDeleted: () => void reloadStates() });
-
   function toggle(folder: string) {
     setSelected((current) => {
       const next = new Set(current);
@@ -281,7 +236,6 @@ export function AccountList({
     });
   }
 
-  const open = (folder: string) => router.push({ pathname: "/account/[name]", params: { name: folder } });
   async function openRow(card: AlbumCard, cover: ViewInstance | null) {
     onOpen(card, card.cover ? await windowRect(cover) : null, COVER_RADIUS);
   }
@@ -318,8 +272,7 @@ export function AccountList({
     update,
     openRow,
     onPressIn,
-    updateOne,
-    more: (folder: string) => setActing({ folder, open: true }),
+    more: menu.show,
   });
   latest.current = {
     toggle,
@@ -327,8 +280,7 @@ export function AccountList({
     update,
     openRow,
     onPressIn,
-    updateOne,
-    more: (folder: string) => setActing({ folder, open: true }),
+    more: menu.show,
   };
   const rowActions = useMemo<RowActions>(
     () => ({
@@ -441,9 +393,6 @@ export function AccountList({
     );
   }, [subtitle, filters, top, cards.length, sortLabel, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
 
-  const actingState = acting ? known?.get(acting.folder) : undefined;
-  const close = () => setActing((current) => current && { ...current, open: false });
-  const choose = afterClosing(close);
   const closePicker = () => setPicking((current) => current && { ...current, open: false });
   const pick = afterClosing(closePicker);
 
@@ -500,67 +449,7 @@ export function AccountList({
         ) : null}
       </Menu>
 
-      <Menu open={acting?.open ?? false} onClose={close}>
-        {acting ? (
-          <>
-            <SheetHeading exact>{acting.folder}</SheetHeading>
-            <SheetRow label="Open" icon={AlbumIcon} onPress={choose(() => open(acting.folder))} />
-            <SheetRow
-              label="Update"
-              icon={ReloadIcon}
-              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
-              hint={updateBlocked}
-              onPress={choose(() => void updateOne(acting.folder))}
-            />
-            <SheetRow
-              label="Update with limits…"
-              icon={CalendarIcon}
-              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
-              hint={updateBlocked}
-              onPress={choose(() => router.push({ pathname: "/update-limits", params: { name: acting.folder } }))}
-            />
-            <SheetRow
-              label={actingState?.paused ? "Resume updates" : "Pause updates"}
-              icon={actingState?.paused ? ResumeIcon : PauseBarsIcon}
-              disabled={pc.busy !== null || pc.away || !actingState || !access.canChangeSettings}
-              hint={whyNot(pc.away, access, "canChangeSettings")}
-              onPress={choose(() => void setPaused(acting.folder, !actingState?.paused))}
-            />
-            <SheetRow
-              label="Rename…"
-              icon={RenameIcon}
-              disabled={pc.busy !== null || pc.away || !access.canManageFiles}
-              hint={whyNot(pc.away, access, "canManageFiles")}
-              onPress={choose(() => setRenaming(acting.folder))}
-            />
-            <SheetRow
-              danger
-              label="Delete folder"
-              icon={BinIcon}
-              disabled={pc.busy !== null || runs.has(acting.folder) || whyNotDelete(acting.folder) !== null}
-              hint={whyNotDelete(acting.folder)}
-              onPress={choose(() => deleteFolder(acting.folder))}
-            />
-            <SheetRow
-              label="Download with options"
-              icon={SettingsIcon}
-              onPress={choose(() =>
-                router.push({
-                  pathname: "/download",
-                  params: { account: acting.folder, site: sites.get(acting.folder) ?? "x", asked: String(Date.now()) },
-                }),
-              )}
-            />
-          </>
-        ) : null}
-      </Menu>
-
-      <RenameFolderSheet
-        open={renaming !== null}
-        folder={renaming ?? ""}
-        onClose={() => setRenaming(null)}
-        onRename={(to) => renaming && void rename(renaming, to)}
-      />
+      {menu.sheets}
     </>
   );
 }
