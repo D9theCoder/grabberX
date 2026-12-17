@@ -23,6 +23,8 @@ export const FavoriteIcon = icon(
 const calendar = "M8 2v3M16 2v3M3 9h18";
 export const NewestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.37", "M15 18l3 3v-6M18 21l3-3");
 export const OldestIcon = icon(calendar, "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7", "M15 18l3-3 3 3M18 21v-6");
+/** Lucide's copy, for Duplicates. */
+export const CopiesIcon = icon(box(8, 8, 14, 14, 2), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2");
 export const ColumnsIcon = icon(box(3, 3, 18, 18, 2), "M3 9h18M3 15h18M9 3v18M15 3v18");
 export const RecentIcon = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2");
 export const ByNameIcon = icon("M3 16l4 4 4-4M7 20V4M20 8h-5M15 10V6.5a2.5 2.5 0 0 1 5 0V10M15 14h5l-5 6h5");

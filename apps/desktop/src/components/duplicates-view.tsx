@@ -8,7 +8,7 @@ import { deleteSelection } from "@/components/gallery/file-actions";
 import { PlayIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import type { DuplicateGroup, DuplicateScan, Fingerprinted } from "@/lib/duplicates";
+import type { DuplicateGroup, DuplicateScan, Fingerprinted } from "@grabberx/shared/lib/duplicates";
 import { mediaUrl } from "@/lib/media-url";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 

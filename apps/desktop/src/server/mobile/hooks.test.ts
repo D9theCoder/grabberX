@@ -494,6 +494,30 @@ describe("phone actions on files, accounts and settings", () => {
     expect((await readdir(dir)).sort()).toEqual(["1800000001_1.png", "1800000002_1.png"]);
   });
 
+  it('finds duplicates for a phone that may delete, and leaves deleted files out of the result', async () => {
+    const dir = join(box.media, "dupes_acct", "Image");
+    await put(join(box.media, "dupes_acct"), "archive.sqlite3", "");
+    for (const name of ["1800000001_1.mp4", "1800000002_1.mp4"]) await put(dir, name, "the same bytes");
+    const cookie = await pairPhone();
+    expect((await get("/m/api/duplicates")).status).toBe(401);
+    expect(await getJson("/m/api/duplicates", cookie)).toEqual({ ok: true, scan: { state: "idle" } });
+    expect((await act(cookie, { action: "duplicates.scan" })).status).toBe(403);
+
+    await grant("canManageFiles");
+    expect((await act(cookie, { action: "duplicates.scan" })).status).toBe(200);
+    type Scan = { state: string; groups?: { files: { path: string }[] }[] };
+    let scan: Scan = { state: "running" };
+    for (let tries = 0; tries < 100 && scan.state === "running"; tries++) {
+      await settle();
+      scan = (await getJson<{ scan: Scan }>("/m/api/duplicates", cookie)).scan;
+    }
+    expect(scan.state).toBe("done");
+    expect(scan.groups?.[0]?.files.map((file) => file.path).sort()).toEqual(["Image/1800000001_1.mp4", "Image/1800000002_1.mp4"]);
+
+    expect((await act(cookie, { action: "files.delete", account: "dupes_acct", paths: ["Image/1800000002_1.mp4"] })).status).toBe(200);
+    expect((await getJson<{ scan: Scan }>("/m/api/duplicates", cookie)).scan.groups).toEqual([]);
+  });
+
   it("serves a file's caption and post link from the metadata saved beside it", async () => {
     const dir = join(box.media, "meta_acct", "Image");
     await put(dir, "1800000003_1.jpg");

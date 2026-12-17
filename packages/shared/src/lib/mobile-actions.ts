@@ -115,6 +115,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("smooth.stop"), id: smoothId }),
   z.strictObject({ action: z.literal("smooth.delete"), id: smoothId }),
   z.strictObject({ action: z.literal("smooth.clear") }),
+  // Looks for copies and lookalikes across the PC's library, as Duplicates does there. It reads files and deletes nothing.
+  z.strictObject({ action: z.literal("duplicates.scan") }),
 ]);
 
 export type PhoneAction = z.infer<typeof phoneActionSchema>;
@@ -144,6 +146,8 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "smooth.stop": "canChangeSettings",
   "smooth.delete": "canChangeSettings",
   "smooth.clear": "canChangeSettings",
+  // The only reason to look is to delete the spares, which needs the same switch.
+  "duplicates.scan": "canManageFiles",
 };
 
 export function phoneForbiddenMessage(permission: PhonePermission): string {

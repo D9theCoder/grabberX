@@ -1,6 +1,7 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
 import { z } from "zod";
 import type { PhoneDrive } from "@grabberx/shared/lib/drive";
+import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
 import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
@@ -454,6 +455,36 @@ export async function fetchSmoothLibrary(session: Session, fetchImpl: Fetch = fe
   const { status, body } = await readRecords(session, "/m/api/smooth", fetchImpl);
   if (status === 404) return null;
   return readable(smoothLibrarySchema, body?.library);
+}
+
+const duplicateFileSchema = z.object({
+  id: z.string(),
+  account: z.string(),
+  path: z.string(),
+  kind: z.enum(["image", "video"]),
+  size: z.number(),
+  addedAt: z.number(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+
+const duplicateScanSchema: z.ZodType<DuplicateScan> = z.union([
+  z.object({ state: z.literal("idle") }),
+  z.object({ state: z.literal("running"), done: z.number(), total: z.number(), startedAt: z.number() }),
+  z.object({
+    state: z.literal("done"),
+    groups: z.array(z.object({ match: z.enum(["exact", "similar"]), files: z.array(duplicateFileSchema), spare: z.number() })),
+    files: z.number(),
+    finishedAt: z.number(),
+  }),
+  z.object({ state: z.literal("failed"), error: z.string() }),
+]);
+
+/** Where the PC's duplicate finder is, and what it found last. Null from a PC too old to show them to a phone. */
+export async function fetchDuplicates(session: Session, fetchImpl: Fetch = fetch): Promise<DuplicateScan | null> {
+  const { status, body } = await readRecords(session, "/m/api/duplicates", fetchImpl);
+  if (status === 404) return null;
+  return readable(duplicateScanSchema, body?.scan);
 }
 
 export const smoothFileSource = (session: Session, id: string) => ({

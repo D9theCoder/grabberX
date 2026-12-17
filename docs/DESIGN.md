@@ -483,6 +483,12 @@ deletes them), through the same path as the gallery, so favorites, albums and Dr
 once, then **Show more groups**. Fingerprints are kept in `fingerprints.json` in the state folder by file version, so
 a later scan reads only new or changed files.
 
+On the phone, **Duplicates** in the Library's ⋯ menu opens the same finder: the PC does the looking (`duplicates.scan`
+through `/m/api/act`, progress from `GET /m/api/duplicates`), and the phone shows the same line, groups and **Keep**
+ring, three squares across, with the account and "1200 × 800 · 2.1 MB" under each. **Delete the other one / the other 3**
+asks and deletes as the gallery does, with Undo, and a file the phone keeps a copy of loses that too. It needs
+"Can delete and rename" and the PC; away from it the row says so. Thirty groups show at once, then **Show more groups**.
+
 ### 6.3.3 Storage (`/library?view=storage`, and the phone's Settings)
 
 Reached from **Storage** under the Library's title. A line says what the library and grabberX's own copies take.
