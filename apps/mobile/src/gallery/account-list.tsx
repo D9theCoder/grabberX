@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 import { Pressable, ScrollView, StyleSheet, useColorScheme, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, TextStyle, ViewInstance, ViewStyle } from "react-native";
+import { HOLD_MS } from "@grabberx/shared/gallery/hold-select";
 import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
@@ -26,6 +27,7 @@ import { useAccountRuns } from "../state/use-account-runs";
 import { usePc } from "../state/use-pc";
 import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
+import { tick } from "../ui/menu-finger";
 import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
 import { PILL_HEIGHT, PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
@@ -689,6 +691,7 @@ const AccountRow = memo(function AccountRow({
 }) {
   const cover = useRef<ViewInstance>(null);
   const more = useRef<ViewInstance>(null);
+  const row = useRef<ViewInstance>(null);
   // Hidden while its copy flies into the album, as a grid card's cover is.
   const away = useAway(card.cover?.id ?? "");
   const { folder } = card;
@@ -704,13 +707,21 @@ const AccountRow = memo(function AccountRow({
   const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
   const updateDisabled = busy || running !== undefined;
   return (
-    <View style={[styles.row, striped ? skin.rowStriped : skin.row]}>
+    <View ref={row} collapsable={false} style={[styles.row, striped ? skin.rowStriped : skin.row]}>
       <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${folder}, ${meta}${fresh ? ", new files" : ""}, ${status}`}
+        accessibilityHint="Touch and hold for more actions"
         onPressIn={() => actions.ready(card)}
         onPress={() => actions.open(card, cover.current)}
+        // The same menu as the row's More button and the PC's right click, opening from the row that was held.
+        onLongPress={() => {
+          tick();
+          rememberAnchor(row.current);
+          actions.more(folder);
+        }}
+        delayLongPress={HOLD_MS}
         style={accountStyle}
       >
         <View ref={cover} collapsable={false} style={[styles.cover, skin.cover, away && styles.away]}>
