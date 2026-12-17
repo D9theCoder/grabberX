@@ -8,6 +8,7 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { act, fetchRun, stopOwnRun } from "../../../core/api";
 import type { RunDetail, Session } from "../../../core/api";
 import { isPhoneRun, outcomeOf, phoneRuns } from "../../../core/phone-runs";
+import { openAlbumFrom } from "../../../gallery/album-origin";
 import { forgetPhoneJob, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
 import { downloadOnPhone, usePhone } from "../../../state/phone";
 import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
@@ -158,7 +159,7 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, remove: rem
     });
   }
 
-  const openAlbum = () => router.push({ pathname: "/account/[name]", params: { name: run!.account } }, { withAnchor: true });
+  const openAlbum = () => openAlbumFrom("history", run!.account);
   const choose = afterClosing(() => setMenu(false));
 
   return (

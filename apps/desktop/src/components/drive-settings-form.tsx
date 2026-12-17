@@ -13,6 +13,7 @@ import {
   syncDriveNowAction,
 } from "@/app/settings/drive-actions";
 import type { DriveSettingsSaveResult } from "@/app/settings/drive-actions";
+import { DisclosureRow } from "@/components/download/disclosure-row";
 import { DriveEncryptionGroup } from "@/components/drive-encryption-group";
 import { DraftRow, SwitchRow, toggleName, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@grabberx/shared/lib/drive";
-import { formatBytes } from "@grabberx/shared/lib/format";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 
 const STATUS_POLL_MS = 3000;
 
@@ -256,14 +257,20 @@ export function DriveSettingsForm({
             title="Accounts to sync"
             foot="Only photos and videos are uploaded. archive.sqlite3 is never uploaded, and local or Drive files are never deleted automatically."
           >
-            <CheckList
-              items={accountList}
-              checked={(folder) => selectedSet.has(folder.toLowerCase())}
-              note={(folder) => describeDriveAccount(statusByAccount.get(folder.toLowerCase()), selectedSet.has(folder.toLowerCase()))}
-              onToggle={(folder, on) => save({ accounts: toggleName(settings.accounts, folder, on) })}
-              disabled={busy}
-              empty="No accounts in the library yet."
-            />
+            {/* As the phone shows it: closed to a count, and once open, each account on two lines in a list that scrolls. */}
+            <DisclosureRow label="Accounts" summary={`${accountList.filter((folder) => selectedSet.has(folder.toLowerCase())).length} of ${formatCount(accountList.length)} chosen`}>
+              <CheckList
+                items={accountList}
+                checked={(folder) => selectedSet.has(folder.toLowerCase())}
+                note={(folder) =>
+                  describeDriveAccount(statusByAccount.get(folder.toLowerCase()), selectedSet.has(folder.toLowerCase())) || "Not synced"
+                }
+                noteUnder
+                onToggle={(folder, on) => save({ accounts: toggleName(settings.accounts, folder, on) })}
+                disabled={busy}
+                empty="No accounts in the library yet."
+              />
+            </DisclosureRow>
           </Group>
 
           <Group title="Local cache">

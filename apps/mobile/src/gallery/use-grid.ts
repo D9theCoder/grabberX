@@ -132,6 +132,8 @@ interface Opening {
   offset: number;
   row: number;
   into: number;
+  /** The list's own header (the album's title) is still on screen there. */
+  atTop: boolean;
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -531,7 +533,7 @@ export function useGrid({
     const offset = asked?.columns === layout.columns ? asked.offset : heldOffset(before, layout, scroll.current.offset, frameNow());
     const y = offset - scroll.current.header;
     const row = rowAt(layout, y);
-    return { offset, row, into: y - layout.tops[row]! };
+    return { offset, row, into: y - layout.tops[row]!, atTop: y <= 0 };
   }, [layout.columns]);
 
   useLayoutEffect(() => {
@@ -705,10 +707,12 @@ export function useGrid({
       const id = morphing.current?.id;
       if (id !== undefined && handed.current === id && done.current === id) uncover(true);
     },
-    startAt: {
-      initialScrollIndex: opening?.row,
-      initialScrollIndexParams: opening ? { viewOffset: opening.into } : undefined,
-    },
+    // With the title still on screen the new list starts at its top and `arrive` takes it the rest of the way. A start
+    // index there makes FlashList take the first row's top for where it is, so it pins that row's month over the title.
+    startAt:
+      opening && !opening.atTop
+        ? { initialScrollIndex: opening.row, initialScrollIndexParams: { viewOffset: opening.into } }
+        : { initialScrollIndex: undefined, initialScrollIndexParams: undefined },
     choose,
     rows: grid.rows,
     /** Scrolls to a distance in the grid's measure, as `scroll` has it, and not the list's own. */

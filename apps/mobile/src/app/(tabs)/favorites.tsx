@@ -1,5 +1,4 @@
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
@@ -15,6 +14,7 @@ import { fileOfTile, FILTERS } from "../../core/library";
 import type { GridRow } from "../../core/library";
 import { counted } from "../../core/look";
 import { FindField } from "../../gallery/find-field";
+import { openAlbumFrom } from "../../gallery/album-origin";
 import { GridMorph, GridReflow } from "../../gallery/grid-morph";
 import { GridTools } from "../../gallery/grid-tools";
 import { HoldPreview } from "../../gallery/hold-preview";
@@ -129,7 +129,7 @@ export default function FavoritesScreen() {
               accessibilityLabel={`Open ${row.title}`}
               to={1}
               dim={0.5}
-              onPress={() => router.push({ pathname: "/account/[name]", params: { name: row.title } }, { withAnchor: true })}
+              onPress={() => openAlbumFrom("favorites", row.title)}
               style={styles.name}
             >
               {name}

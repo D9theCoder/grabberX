@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { albumCards } from "../../core/library";
 import { counted, matchingCards } from "../../core/look";
 import { Thumb } from "../../gallery/thumb";
+import { openAlbumFrom } from "../../gallery/album-origin";
 import { useLibrary } from "../../state/library-context";
 import { LargeTitle } from "../../ui/header";
 import { ChevronIcon } from "../../ui/icons";
@@ -50,7 +51,7 @@ export default function SearchScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${item.folder}, ${count}`}
-              onPress={() => router.push({ pathname: "/account/[name]", params: { name: item.folder } }, { withAnchor: true })}
+              onPress={() => openAlbumFrom("search", item.folder)}
               style={({ pressed }) => [styles.row, { minHeight: shape.row }, pressed && { backgroundColor: colors.fill }]}
             >
               <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.badge }]}>

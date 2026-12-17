@@ -21,6 +21,7 @@ import { GridTools } from "../../../../gallery/grid-tools";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useMonthPill } from "../../../../gallery/month-pill";
+import { useAlbumBack } from "../../../../gallery/album-origin";
 import { leaveWithoutFlight, useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
@@ -59,7 +60,7 @@ const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
-  const { name } = useLocalSearchParams<{ name: string }>();
+  const { name, from } = useLocalSearchParams<{ name: string; from?: string }>();
   const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed } = useLibrary();
   const columns = prefs.columns;
   const tabSpace = useTabSpace();
@@ -120,6 +121,7 @@ export default function AccountScreen() {
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
   useAlbumFlight(name, view, grid, navigation, top);
+  const goBack = useAlbumBack(name, from, navigation);
   // Rows off the screen wait for the way in, which the ones on it already make heavy.
   const settled = useSettled();
 
@@ -250,8 +252,7 @@ export default function AccountScreen() {
   const deleteFolder = useDeleteFolder(pc, {
     leave: () => {
       leaveWithoutFlight(name);
-      if (router.canGoBack()) router.back();
-      else router.replace("/");
+      goBack.back();
     },
   });
 
@@ -277,7 +278,7 @@ export default function AccountScreen() {
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} middle={month.pill}>
+            <Header back={{ label: goBack.label, onPress: goBack.back }} middle={month.pill}>
               {/* The glass toolbar has the month in its middle, so it has room for the icon only. */}
               <TextButton
                 label={glass ? undefined : updateLabel}
