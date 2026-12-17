@@ -2,6 +2,7 @@ import { z } from "zod";
 import { driveSettingsPatchSchema } from "./drive";
 import { offlineSettingsPatchSchema } from "./offline";
 import { SMOOTH_ID } from "./smooth-cache";
+import { updateLimitSchema } from "./update-limits";
 
 /** The switches in Settings → Phones that a phone's write needs; mirrors `DevicePermission` on the server. */
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
@@ -81,7 +82,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("runs.stopAll") }),
   z.strictObject({ action: z.literal("runs.clearQueue") }),
   z.strictObject({ action: z.literal("runs.clearHistory") }),
-  z.strictObject({ action: z.literal("account.update"), account: folder }),
+  // `limit`: only the newest files or a date window. An older PC refuses the field, so the phone says it needs an update.
+  z.strictObject({ action: z.literal("account.update"), account: folder, limit: updateLimitSchema.optional() }),
   z.strictObject({ action: z.literal("accounts.update"), accounts: z.array(folder).min(1).max(1000).optional() }),
   z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
   // The whole folder, to the PC's Recycle Bin, and Undo for it.

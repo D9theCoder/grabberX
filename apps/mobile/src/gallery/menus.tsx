@@ -8,6 +8,7 @@ import {
   BinIcon,
   ByNameIcon,
   BySizeIcon,
+  CalendarIcon,
   GearIcon,
   PauseBarsIcon,
   RecentIcon,
@@ -30,6 +31,9 @@ export function AccountMenu({
   onPause,
   onRename,
   onDelete,
+  onLimits,
+  updateBlocked,
+  updating,
 }: {
   open: boolean;
   onClose: () => void;
@@ -43,12 +47,25 @@ export function AccountMenu({
   onPause: (paused: boolean) => void;
   onRename: () => void;
   onDelete: () => void;
+  /** Opens Update with limits. */
+  onLimits: () => void;
+  /** Why this phone can't update the account now, if it can't. */
+  updateBlocked: string | null;
+  /** The account is updating already. */
+  updating: boolean;
 }) {
   const choose = afterClosing(onClose);
   const noDelete = onlyHere ? null : whyNot(away, access, "canManageFiles");
 
   return (
     <Menu open={open} onClose={onClose}>
+      <SheetRow
+        label="Update with limits…"
+        icon={CalendarIcon}
+        disabled={busy || updating || updateBlocked !== null}
+        hint={updateBlocked}
+        onPress={choose(onLimits)}
+      />
       <SheetRow
         label={paused ? "Resume automatic updates" : "Pause automatic updates"}
         icon={paused ? ResumeIcon : PauseBarsIcon}

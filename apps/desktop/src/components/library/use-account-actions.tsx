@@ -8,7 +8,7 @@ import { updateAccount, updateSelected } from "@/app/library/actions";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
+import { ClockIcon, FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
 import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
@@ -37,6 +37,7 @@ export function useAccountActions({
   const menu = useContextMenu();
   const [paused, setPaused] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [limiting, setLimiting] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -123,6 +124,7 @@ export function useAccountActions({
     return [
       { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
       { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
+      { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting(folder) },
       { label: "Open folder", glassIcon: <FolderIcon />, onSelect: () => openFolder(folder) },
       {
         label: isPaused(folder) ? "Resume updates" : "Pause updates",
@@ -152,6 +154,8 @@ export function useAccountActions({
     updateMany,
     renaming,
     rename: setRenaming,
+    limiting,
+    limit: setLimiting,
     deleting,
     askDelete: setDeleting,
     openMenu,

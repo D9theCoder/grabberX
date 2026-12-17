@@ -25,7 +25,7 @@ function isRealDate(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
 
-const isoDate = z
+export const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use dates like 2025-10-31.")
   .refine(isRealDate, "That date doesn't exist.")
@@ -130,8 +130,8 @@ export const jobSpecSchema = z.strictObject({
   folder: folderName.optional(),
   media: z.enum(["images", "videos", "all"], "Pick images, videos or both."),
   /** ISO yyyy-mm-dd */
-  dateFrom: isoDate.optional(),
-  dateTo: isoDate.optional(),
+  dateFrom: isoDateSchema.optional(),
+  dateTo: isoDateSchema.optional(),
   layout,
   /** "Preview files": runs gallery-dl --simulate. */
   simulate: z.boolean(),

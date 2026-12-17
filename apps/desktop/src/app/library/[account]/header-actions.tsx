@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { FolderIcon } from "@/components/icons";
+import { ClockIcon, FolderIcon } from "@/components/icons";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
+import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
 import { GlassBar } from "@/components/ui/glass";
@@ -32,6 +33,7 @@ export function HeaderActions({
 }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [limiting, setLimiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<UpdateMessage | null>(null);
 
@@ -70,6 +72,9 @@ export function HeaderActions({
               </Button>
             </>
           ) : null}
+          <Button icon={<ClockIcon />} disabled={runStatus !== undefined || removed} onClick={() => setLimiting(true)}>
+            Update with limits
+          </Button>
           <Button variant="primary" loading={busy} disabled={runStatus !== undefined || removed} onClick={() => void update()}>
             <SwapLabel others={["Update", "Queued", "Running"]}>
               {runStatus === undefined ? "Update" : runStatus === "queued" ? "Queued" : "Running"}
@@ -86,6 +91,7 @@ export function HeaderActions({
       >
         {message?.text}
       </p>
+      <UpdateLimitDialog folder={limiting ? account : null} onClose={() => setLimiting(false)} onMessage={setMessage} />
       <DeleteFolderDialog folder={deleting ? account : null} size={size} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
     </div>
   );

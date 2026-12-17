@@ -37,7 +37,7 @@ import { CloseIcon, MoreIcon, SettingsIcon } from "../ui/icons";
 import type { IconProps } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { FilterChip, IconButton } from "../ui/material";
-import { AlbumIcon, BinIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
+import { AlbumIcon, BinIcon, CalendarIcon, FilterIcon, GlobeIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon, SortIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { Portal, useBackLayer } from "../ui/portal";
 import { useHideTabs, useTabSpace } from "../ui/tab-space";
@@ -511,6 +511,13 @@ export function AccountList({
               disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
               hint={updateBlocked}
               onPress={choose(() => void updateOne(acting.folder))}
+            />
+            <SheetRow
+              label="Update with limits…"
+              icon={CalendarIcon}
+              disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
+              hint={updateBlocked}
+              onPress={choose(() => router.push({ pathname: "/update-limits", params: { name: acting.folder } }))}
             />
             <SheetRow
               label={actingState?.paused ? "Resume updates" : "Pause updates"}

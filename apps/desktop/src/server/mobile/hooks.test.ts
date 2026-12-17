@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -572,6 +572,29 @@ describe("phone actions on files, accounts and settings", () => {
     expect((await save({ phoneBudgetMB: 4000 }, "offline.save")).status).toBe(200);
     expect((await save({ phoneBudgetMB: 10 }, "offline.save")).status).toBe(400);
     expect(upstreamHits).toBe(0);
+  });
+
+  it("updates an account with limits, and refuses limits that don't make sense", async () => {
+    await mkdir(join(box.media, "limit_acct", "Image"), { recursive: true });
+    await writeFile(join(box.media, "limit_acct", "archive.sqlite3"), "");
+    const cookie = await pairPhone(true);
+    const update = (limit?: unknown) => act(cookie, { action: "account.update", account: "limit_acct", ...(limit ? { limit } : {}) });
+    expect((await update({ kind: "newest", files: 0 })).status).toBe(400);
+    expect((await update({ kind: "between", from: "2026-06-01", to: "2026-01-01" })).status).toBe(400);
+
+    const newest = await update({ kind: "newest", files: 5 });
+    expect(newest.status).toBe(200);
+    const first = (await finished(newest))!;
+    expect(first.spec.advanced.range).toBe(5);
+    expect(first.spec.dateFrom).toBeUndefined();
+
+    const window = await update({ kind: "between", from: "2026-01-01", to: "2026-06-30" });
+    expect(window.status).toBe(200);
+    const second = (await finished(window))!;
+    expect(second.spec).toMatchObject({ dateFrom: "2026-01-01", dateTo: "2026-06-30" });
+    expect(second.spec.advanced.range).toBeUndefined();
+    expect(second.spec.advanced.abortAfterSkipped).toBeUndefined();
+    expect(stepCalls().some((argv) => argv.includes("--date-after"))).toBe(true);
   });
 });
 

@@ -1,5 +1,8 @@
 import "server-only";
 import type { ActionResult, LibraryEntry, Run, RunStatus, Settings } from "@grabberx/shared/lib/spec";
+import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
+import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
+import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { activeSkipReason } from "@/lib/update-messages";
 import { buildUpdateSpec, folderKey, runsForFolder } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
@@ -28,6 +31,8 @@ interface UpdateContext {
 export interface QueueOptions {
   /** A phone asked for it, so the phone may stop it again. */
   remote?: boolean;
+  /** Only the newest files or a date window, instead of everything new (`@grabberx/shared/lib/update-limits`). */
+  limit?: UpdateLimit;
   /** Leave out paused accounts. On by default when every folder is asked for. */
   skipPaused?: boolean;
 }
@@ -119,13 +124,22 @@ export async function updateAccountFolder(folder: string, options: QueueOptions 
   const archiveTip = await readArchiveTip(context.settings.mediaRoot, entry.folder);
   const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip });
   if (!built.ok) return built;
+  const plan = limited(built.data, options.limit);
+  if (!plan.ok) return plan;
 
-  const queued = await queueUpdate(entry.folder, built.data, options);
+  const queued = await queueUpdate(entry.folder, plan.data, options);
   if (!queued.ok) {
     return { ok: false, error: queued.active ? alreadyActive(entry.folder) : "The update couldn't be started." };
   }
   const assumedSite = built.data.assumedSite;
   return { ok: true, data: assumedSite ? { runId: queued.runId, assumedSite } : { runId: queued.runId } };
+}
+
+/** The update narrowed to `limit`, checked again as any run is. */
+function limited(plan: UpdatePlan, limit: UpdateLimit | undefined): ActionResult<UpdatePlan> {
+  if (!limit) return { ok: true, data: plan };
+  const parsed = parseJobSpec(applyUpdateLimit(plan.spec, limit));
+  return parsed.ok ? { ok: true, data: { ...plan, spec: parsed.data } } : parsed;
 }
 
 /** Queues updates for the chosen library folders, or for every folder when `only` is left out. */

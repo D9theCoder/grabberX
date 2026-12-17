@@ -24,6 +24,7 @@ export default function LibraryStack() {
       <Stack.Screen name="processed" />
       <Stack.Screen name="phone-storage" />
       <Stack.Screen name="updates" />
+      <Stack.Screen name="update-limits" />
     </Stack>
   );
 }

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { pausedAccountList, setAccountPausedAction, stopRun } from "@/app/actions";
 import { updateAccount, updateAll, updateStale } from "@/app/library/actions";
+import { FirstFilePrompt } from "@/components/first-file-prompt";
 import { PausedMark } from "@/components/paused-mark";
 import { ReloadIcon } from "@/components/icons";
 import { useTasks } from "@/components/task-bubble";
@@ -195,6 +196,7 @@ export function UpdatesMenu() {
 
   return (
     <div ref={root} className="relative flex">
+      <FirstFilePrompt tasks={tasks} />
       <button
         ref={button}
         type="button"

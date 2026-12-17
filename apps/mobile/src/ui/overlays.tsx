@@ -1248,6 +1248,10 @@ interface Question {
   body: string;
   action: string;
   onConfirm: () => void;
+  /** The other answer's label, Cancel unless given. */
+  cancel?: string;
+  /** Runs for that answer, and when the question is dismissed. */
+  onCancel?: () => void;
 }
 
 let ask: ((question: Question) => void) | null = null;
@@ -1275,10 +1279,15 @@ export function ConfirmHost() {
   }, []);
 
   const close = () => setOpen(false);
+  const dismissed = () => {
+    close();
+    question?.onCancel?.();
+  };
   const confirmed = () => {
     close();
     question?.onConfirm();
   };
+  const cancel = question?.cancel ?? "Cancel";
   const content = (
     <>
       <View style={[confirmStyles.words, glass && confirmStyles.glassWords]}>
@@ -1288,7 +1297,7 @@ export function ConfirmHost() {
         <Text style={[glass ? confirmStyles.glassBody : type.body, { color: colors.ink2 }]}>{question?.body}</Text>
       </View>
       <View style={[confirmStyles.buttons, glass && confirmStyles.glassButtons]}>
-        <SecondaryButton plain label="Cancel" onPress={close} style={confirmStyles.fill} />
+        <SecondaryButton plain label={cancel} onPress={dismissed} style={confirmStyles.fill} />
         {glass ? (
           // The PC's alert: the answer that was asked for is the solid one, in red here, as each of these removes something.
           <PrimaryButton danger label={question?.action ?? ""} onPress={confirmed} style={confirmStyles.fill} />
@@ -1302,13 +1311,13 @@ export function ConfirmHost() {
   if (material) {
     // Material's dialog: a headline, the body in the variant colour, and text buttons at the end.
     return (
-      <Dialog open={open} onClose={close}>
+      <Dialog open={open} onClose={dismissed}>
         <Text accessibilityRole="header" style={[materialType.headlineSmall, { color: colors.ink }]}>
           {question?.title}
         </Text>
         <Text style={[materialType.bodyMedium, { color: colors.ink2 }]}>{question?.body}</Text>
         <View style={dialogStyles.actions}>
-          <MaterialTextButton label="Cancel" onPress={close} />
+          <MaterialTextButton label={cancel} onPress={dismissed} />
           <MaterialTextButton label={question?.action ?? ""} danger onPress={confirmed} />
         </View>
       </Dialog>
@@ -1316,13 +1325,13 @@ export function ConfirmHost() {
   }
   if (glass) {
     return (
-      <Dialog open={open} onClose={close}>
+      <Dialog open={open} onClose={dismissed}>
         {content}
       </Dialog>
     );
   }
   return (
-    <Sheet open={open} onClose={close}>
+    <Sheet open={open} onClose={dismissed}>
       <View style={confirmStyles.sheet}>{content}</View>
     </Sheet>
   );
