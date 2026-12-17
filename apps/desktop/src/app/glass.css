@@ -173,8 +173,9 @@
   }
 
   /*
-   * The viewer: the picture takes the whole window and every control floats on it. Its ground is dark in both
-   * themes, and --glass-tint is the kit's way to say what colour the glass over it takes.
+   * The viewer: as in the other looks, the toolbar sits above the picture and the film strip below it, so nothing
+   * covers the photo. The controls keep their glass on the dark ground. Its ground is dark in both themes, and
+   * --glass-tint is the kit's way to say what colour the glass over it takes.
    */
   & [data-viewer] {
     --glass-tint: #1c1c1e;
@@ -185,30 +186,19 @@
     --color-danger: #ff6961;
   }
   & [data-viewer-part="header"] {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
+    position: relative;
     z-index: 30;
     gap: 8px 16px;
-    padding: 12px;
+    padding: 12px 12px 8px;
     border: 0;
-    pointer-events: none;
-  }
-  & [data-viewer-part="header"] [role="toolbar"] {
-    pointer-events: auto;
   }
   & [data-viewer-part="strip"] {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-    z-index: 20;
+    margin: 8px 12px 12px;
     overflow: hidden;
     border-radius: 20px;
-    background: rgb(18 18 20 / 0.72);
+    background: rgb(255 255 255 / 0.06);
   }
-  /* An action's result, under the toolbar. Empty, it is still there to be announced into, but draws nothing. */
+  /* An action's result, just under the toolbar. Empty, it is still there to be announced into, but draws nothing. */
   & [data-viewer-part="status"] {
     position: absolute;
     top: 72px;
@@ -226,16 +216,12 @@
     padding: 0;
     background: none;
   }
+  /* Under the video, not over it: the same place the other looks give it. */
   & [data-viewer-part="controls"] {
-    position: absolute;
-    bottom: 104px;
-    left: 50%;
+    position: relative;
     z-index: 20;
     width: min(1120px, calc(100% - 24px));
-    translate: -50% 0;
-  }
-  & [data-viewer]:not(:has([data-viewer-part="strip"])) [data-viewer-part="controls"] {
-    bottom: 16px;
+    margin: 8px auto 0;
   }
   & [data-viewer-part="resumed"] {
     position: absolute;
@@ -250,7 +236,7 @@
   & [data-viewer-part="details"] {
     position: relative;
     z-index: 31;
-    margin: 72px 12px 12px 0;
+    margin: 0 12px 12px 0;
     border: 0;
     border-radius: 26px;
     background: rgb(255 255 255 / 0.1);

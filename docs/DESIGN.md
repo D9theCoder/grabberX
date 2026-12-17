@@ -81,9 +81,10 @@ WebGL2 (ADR-20). It bends what is behind it whether or not Windows' Transparency
 - **Menus and questions.** A picker grows into its menu. A confirmation is the kit's alert, with Cancel first.
 - **Shapes.** Capsule buttons, fields and segmented controls; 54 px rows; 22 px group corners; section names in title
   case.
-- **Viewer and selection.** The picture takes the whole window, dark in both themes. Its buttons are glass on the
-  picture; the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules (§6.4). The selection's actions are a floating bar
-  over the grid.
+- **Viewer and selection.** Dark in both themes. As in the other looks, the toolbar has its own row above the picture
+  and the filmstrip its own below it, so nothing covers the photo; the toolbar's buttons are glass on the dark ground,
+  the filmstrip and details sit on plain dark panels, and the video controls are see-through capsules under the video
+  (§6.4), floating over it only in full screen. The selection's actions are a floating bar over the grid.
 - **Accessibility.** Increased contrast strengthens lines and text and drops the cover colour. Under reduced motion the
   glass stands still. Without WebGL2 the controls keep a plain CSS look.
 - **Glass settings.** While the look is Liquid Glass, Settings → General has a **Glass** group: a preview over colour,
@@ -531,7 +532,7 @@ empty page says to turn on **Save metadata**.
   - **Classic** is Apple's player: the scrubber with its times at the ends, under it Play larger in the middle, volume at the
     start, and the choices and fullscreen at the end. In fullscreen it is a panel in the middle of the bottom edge. The
     volume slider comes out from its button when pointed at where the bar is narrow.
-  - **Liquid Glass** is one row of capsules over the picture, the scrubber with its times the longest; under 896 px the
+  - **Liquid Glass** is one row of capsules under the picture (over it in fullscreen), the scrubber with its times the longest; under 896 px the
     scrubber has a row of its own. They are plainly see-through, not glass: the kit pictures what is behind it once, so over
     a playing video it would show an old frame or draw the viewer again for every one. The sliders' thumbs are glass.
   - **shadcn** has the scrubber across the top, then Play at the start with "0:42 / 2:01" and the volume, which comes out when
