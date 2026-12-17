@@ -67,7 +67,7 @@ export default function LibraryScreen() {
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   // Covers don't order by file count.
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
-  const ranked = useMemo(() => sortCards(cards, sort, prefs.openedAt), [cards, sort, prefs.openedAt]);
+  const ranked = useMemo(() => sortCards(cards, sort, prefs.openedAt, prefs.views), [cards, sort, prefs.openedAt, prefs.views]);
   // Opening an album moves its card to the front; that waits until the album has faded in over the cards.
   const focused = useIsFocused();
   const [sorted, setSorted] = useState(ranked);

@@ -6,6 +6,8 @@ import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, remov
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
 import type { AccountMarks, ResumePoint } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
+import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { ImportedMarks } from "@/lib/marks-import";
 import { folderKey } from "@/lib/update-spec";
 import { retryTransient } from "@/server/fs-retry";
@@ -25,6 +27,8 @@ const SITES: readonly SiteId[] = ["x", "instagram", "bluesky", "pixiv", "reddit"
 interface Account {
   seenAt?: number;
   openedAt?: number;
+  /** How much it is looked at, for "Most viewed". */
+  views?: ViewScore;
   site?: SiteId;
   favorites: Set<string>;
   resume: Map<string, ResumePoint>;
@@ -82,6 +86,8 @@ function parseAccount(value: Record<string, unknown>): Account {
   const account = emptyAccount();
   if (isTime(value.seenAt)) account.seenAt = value.seenAt;
   if (isTime(value.openedAt)) account.openedAt = value.openedAt;
+  const views = parseViewScore(value.views);
+  if (views) account.views = views;
   const site = SITES.find((known) => known === value.site);
   if (site) account.site = site;
   if (Array.isArray(value.favorites)) {
@@ -127,10 +133,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, site, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, views, site, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, site, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, openedAt, views, site, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -213,6 +219,7 @@ function marksOf(state: State, account: string): AccountMarks {
   return {
     seenAt: entry?.seenAt ?? state.baseline,
     ...(entry?.openedAt === undefined ? {} : { openedAt: entry.openedAt }),
+    ...(entry?.views === undefined ? {} : { views: entry.views }),
     ...(entry?.site === undefined ? {} : { site: entry.site }),
     favorites: entry ? [...entry.favorites] : [],
     resume: entry ? Object.fromEntries(entry.resume) : {},
@@ -264,7 +271,9 @@ export function markSeen(account: string, at: number = Date.now()): Promise<void
 export function recordOpened(account: string, at: number = Date.now()): Promise<void> {
   return update(
     (state) => {
-      accountOf(state, account).openedAt = at;
+      const entry = accountOf(state, account);
+      entry.openedAt = at;
+      entry.views = viewed(entry.views, at);
       return true;
     },
     { notify: false },

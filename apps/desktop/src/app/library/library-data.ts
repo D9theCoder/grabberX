@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
+import { viewScoreAt } from "@grabberx/shared/lib/view-score";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
@@ -13,6 +14,8 @@ export interface LibraryRow {
   entry: LibraryEntry;
   /** Read up front, so "Last opened" is in order before any folder is scanned. */
   openedAt?: number;
+  /** The "Most viewed" score, read up front for the same reason. */
+  views?: number;
   /** Null when the folder couldn't be read. */
   card: Promise<AccountCard | null>;
 }
@@ -22,17 +25,18 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
   const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const activeRuns = runQueue.list();
   const history = groupRunsByFolder(runs);
+  const now = Date.now();
   return Promise.all(
     accounts.map(async (account) => {
       const enriched = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], activeRuns);
       const site = await accountSite(enriched.folder, enriched.site);
       const entry = site ? { ...enriched, site } : enriched;
-      const { openedAt } = await getAccountMarks(entry.folder);
+      const { openedAt, views } = await getAccountMarks(entry.folder);
       const card = getAccountCard(entry.folder, entry.site).catch((error: unknown) => {
         console.warn(`grabberX: could not read ${entry.folder}.`, error);
         return null;
       });
-      return { entry, ...(openedAt === undefined ? {} : { openedAt }), card };
+      return { entry, ...(openedAt === undefined ? {} : { openedAt }), ...(views ? { views: viewScoreAt(views, now) } : {}), card };
     }),
   );
 });

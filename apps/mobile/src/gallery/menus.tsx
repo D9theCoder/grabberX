@@ -14,6 +14,7 @@ import {
   ReloadIcon,
   RenameIcon,
   ResumeIcon,
+  ViewedIcon,
 } from "../ui/menu-icons";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
 
@@ -90,7 +91,7 @@ export function RenameFolderSheet({ open, folder, onClose, onRename }: { open: b
   );
 }
 
-export const LIBRARY_ICONS = { opened: RecentIcon, updated: ReloadIcon, name: ByNameIcon, size: BySizeIcon, files: AllFilesIcon };
+export const LIBRARY_ICONS = { opened: RecentIcon, updated: ReloadIcon, viewed: ViewedIcon, name: ByNameIcon, size: BySizeIcon, files: AllFilesIcon };
 
 export function LibraryMenu({
   open,

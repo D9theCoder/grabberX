@@ -740,7 +740,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `/m/api/account`) return them, so the app needs a PC release that has these.
 - **Shared code:** post grouping, sorting and types are imported from `@grabberx/shared` (`packages/shared`), which
   both apps depend on as an npm workspace. It must stay free of DOM and Node APIs.
-- **Consequences:** "Last opened" is remembered on the phone, since the index does
+- **Consequences:** "Last opened" and "Most viewed" are remembered on the phone, since the index does
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
 - **Since:** the app ships as an APK (ADR-22), which allows cleartext traffic (`app.json`).
 - **Revisit if:** the APK should use a certificate it pins instead.
