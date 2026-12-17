@@ -59,6 +59,9 @@ interface Library {
   /** Whether offline saving waits while Android's Battery Saver is on. */
   setPauseOnBatterySaver: (on: boolean) => void;
   setGroupPosts: (on: boolean) => void;
+  /** Keeps an account's offline copies off this phone, removing the ones here, or lets them come again. */
+  setOfflineLeftOut: (folder: string, out: boolean, files: readonly OfflineIndexFile[]) => void;
+  setPhoneBadge: (on: boolean) => void;
   /** Deletes everything saved for offline use, and leaves the sync paused. */
   clearOffline: () => Promise<void>;
   /** Rejects with the PC's reason when it couldn't save the change. */
@@ -142,6 +145,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const syncRef = useRef<SyncEngine | null>(null);
   /** The phone's own choice, read where the sync engine is started and when Battery Saver changes. */
   const batteryPause = useRef(DEFAULT_PREFS.pauseOnBatterySaver);
+  /** Accounts whose offline copies stay off this phone, read where the sync engine is started. */
+  const leftOut = useRef<ReadonlySet<string>>(new Set());
   const refreshedAt = useRef(0);
   /** Unpairing still deleting what was saved, which a new pairing must not start under. */
   const forgetting = useRef(Promise.resolve());
@@ -189,6 +194,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setProblem(null);
     setPrefs(DEFAULT_PREFS);
     batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
+    leftOut.current = new Set();
     setUnpairedReason(reason);
     forgetting.current = forgetting.current.then(async () => {
       // Stopped first, so nothing is written after it has been deleted.
@@ -278,6 +284,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       });
       engine.setPaused(paused);
       engine.setBatterySaving(batteryPause.current && isPowerSaving());
+      engine.setLeftOut(leftOut.current);
       engine.setForeground(AppState.currentState !== "background");
       try {
         engine.load();
@@ -310,6 +317,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setListing(listingRef.current);
       setPrefs(savedPrefs);
       batteryPause.current = savedPrefs.pauseOnBatterySaver;
+      leftOut.current = new Set(savedPrefs.offlineLeftOut);
       if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
       // Left over if the app was closed while unpairing.
       else {
@@ -472,6 +480,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
   const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
+  const setPhoneBadge = useCallback((phoneBadge: boolean) => changePrefs((current) => ({ ...current, phoneBadge })), [changePrefs]);
+  const setOfflineLeftOut = useCallback(
+    (folder: string, out: boolean, files: readonly OfflineIndexFile[]) => {
+      const next = new Set(leftOut.current);
+      if (out) next.add(folder);
+      else next.delete(folder);
+      leftOut.current = next;
+      syncRef.current?.setLeftOut(next);
+      if (out) syncRef.current?.dropCopies(files);
+      changePrefs((current) => ({ ...current, offlineLeftOut: [...next] }));
+    },
+    [changePrefs],
+  );
 
   const clearOffline = useCallback(async () => {
     const current = sessionRef.current;
@@ -535,6 +556,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSyncPaused,
       setPauseOnBatterySaver,
       setGroupPosts,
+      setOfflineLeftOut,
+      setPhoneBadge,
       clearOffline,
       setFavorite,
       removeFiles,
@@ -575,6 +598,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSyncPaused,
       setPauseOnBatterySaver,
       setGroupPosts,
+      setOfflineLeftOut,
+      setPhoneBadge,
       clearOffline,
       setFavorite,
       removeFiles,

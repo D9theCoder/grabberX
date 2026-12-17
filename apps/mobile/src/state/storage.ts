@@ -53,6 +53,10 @@ export interface Prefs {
   groupPosts: boolean;
   /** Offline saving waits while Android's Battery Saver is on. */
   pauseOnBatterySaver: boolean;
+  /** Accounts whose offline copies this phone doesn't keep (Settings → Phone → On this phone). */
+  offlineLeftOut: string[];
+  /** A small phone mark on tiles whose file is kept on this phone. */
+  phoneBadge: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -69,6 +73,8 @@ export const DEFAULT_PREFS: Prefs = {
   videoMuted: false,
   groupPosts: true,
   pauseOnBatterySaver: true,
+  offlineLeftOut: [],
+  phoneBadge: true,
 };
 
 export async function loadSession(): Promise<Session | null> {
@@ -123,6 +129,8 @@ export async function loadPrefs(): Promise<Prefs> {
       videoMuted: value.videoMuted === true,
       groupPosts: value.groupPosts !== false,
       pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
+      offlineLeftOut: Array.isArray(value.offlineLeftOut) ? value.offlineLeftOut.filter((name) => typeof name === "string") : [],
+      phoneBadge: value.phoneBadge !== false,
     };
   } catch {
     return DEFAULT_PREFS;
