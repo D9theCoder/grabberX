@@ -42,6 +42,11 @@ export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
     away.value = withTiming(hidden ? 1 : 0, BASE);
   }, [hidden, away]);
   const slide = useAnimatedStyle(() => ({ transform: [{ translateY: away.value * (height + 8) }] }));
+  // Liquid Glass keeps Search in a circle of its own; the other looks give it the bar's last place.
+  const withSearch: Tab[] = [
+    ...props.tabs,
+    { key: "search", label: "Search", icon: (color) => <SearchIcon color={color} />, current: props.searching, onPress: props.onSearch },
+  ];
 
   return (
     <Animated.View
@@ -54,13 +59,13 @@ export function TabBar({ hidden, ...props }: Props & { hidden: boolean }) {
       {glass ? (
         <FloatingTabs {...props} />
       ) : material ? (
-        <MaterialNavBar items={props.tabs} />
+        <MaterialNavBar items={withSearch} />
       ) : (
         <View
           accessibilityRole="tablist"
           style={[styles.bar, { backgroundColor: colors.paper, borderTopColor: colors.line, paddingBottom: insets.bottom }]}
         >
-          {props.tabs.map((tab) => {
+          {withSearch.map((tab) => {
             const color = tab.current ? colors.accent : colors.ink2;
             return (
               <PressScale

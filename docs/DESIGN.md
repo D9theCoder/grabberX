@@ -783,7 +783,9 @@ look at touch sizes (§2) with iOS conventions: large titles, accent text button
 Photos is the reference for the gallery's layout and gestures. Targets are at least 44 px.
 
 - **Pairing.** **Scan QR code**, or paste the link, from grabberX → Settings → Phones → **Pair a phone**.
-- **Tabs.** A bar at the bottom: **Library**, **Favorites**, **Download** and **History**, the current one in accent.
+- **Tabs.** A bar at the bottom: **Library**, **Favorites**, **Download**, **History** and **Search**, the current one in accent.
+  Search opens the screen that finds accounts by name, as Liquid Glass's search circle does: a way back to the Library
+  and the field at the bottom, above the keyboard, plain on the bar's ground (no glass) in Classic and Material.
   The viewer covers it; select mode replaces it.
 - **Back.** Android Back closes the top layer first (menu, sheet, viewer details, viewer, select mode) and only then
   leaves the screen.
@@ -918,6 +920,11 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   NVIDIA Optical Flow otherwise play while the PC makes them, and a seek waits a few seconds; RIFE and EMA-VFI leave the
   original playing and say how far the PC has got, then change over at the same place. That line shows with the bars.
   Anything that stops the PC doing it is said the same way, and the original plays.
+  While the PC's saved copy plays, the viewer's **Download** asks which file, **Smoothed video** or **Original video**,
+  as on the PC, and the menu has **Download smoothed video** under Video. It goes to the phone's photos as
+  `<name>_smooth.mp4`. Settings → Motion's processed videos have **Save** beside each saved one, which keeps the PC's
+  own name for it (`<name>_<what made it>.mp4`). What is being made as it plays, on the PC or on the phone, has no
+  file yet, so it has nothing to save, as on the PC.
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
@@ -1011,7 +1018,8 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
   Android's ripple at 10 % of the content's colour instead of shrinking. A filled button that is off has the text
   colour at 12 % behind it and at 38 % for its label.
 - **Bars.** A top app bar (64 dp) with an arrow back and the title at the start; a navigation bar (80 dp) on the
-  container colour, whose pill indicator grows out from the middle of the current tab. Settings' sections use the
+  container colour, whose pill indicator grows out from the middle of the current tab, with **Search** as its last
+  destination. Settings' sections use the
   same navigation bar. Choosing items puts a bottom app bar in its place.
 - **Filters.** Show over a grid is a row of filter chips (the chosen one filled, with a check), which scrolls sideways where
   it doesn't fit, and the sort an icon button at its end.

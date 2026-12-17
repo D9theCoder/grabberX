@@ -15,7 +15,7 @@ import { useHideTabs, useTabSpace } from "../../ui/tab-space";
 import { space, type, useColors, useShape } from "../../ui/theme";
 import { Text } from "../../ui/text";
 
-/** Liquid Glass only: finds an account by name. The field takes the tab bar's place. */
+/** Finds an account by name, from the tab bar's Search button. The field takes the tab bar's place. */
 export default function SearchScreen() {
   const { listing, connection } = useLibrary();
   const colors = useColors();

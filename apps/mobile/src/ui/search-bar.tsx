@@ -7,16 +7,97 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass, useRealGlass } from "./glass";
 import { CloseIcon, PhotosIcon, SearchIcon } from "./icons";
 import { useLook } from "./look";
-import { bars, space, type, useColors } from "./theme";
+import { ripple } from "./material";
+import { bars, radius, space, type, useColors } from "./theme";
 import { TextInput } from "./text";
 
 const SIZE = bars.floatingTabs - 8;
 /** What the field's end gives up to the clear droplet: the droplet and the gap before it (APART in glass-input.tsx). */
 const ROOM = SIZE * 1.25;
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
+/** The plain looks' field, as tall as the Library's own find field. */
+const PLAIN = 44;
+const PLAIN_MATERIAL = 48;
+
+interface Props {
+  value: string;
+  onChange: (value: string) => void;
+  onClose: () => void;
+}
 
 /** Takes the tab bar's place on the search screen: a way back, and the field, which rides up with the keyboard. */
-export function SearchBar({ value, onChange, onClose }: { value: string; onChange: (value: string) => void; onClose: () => void }) {
+export function SearchBar(props: Props) {
+  const { glass } = useLook();
+  return glass ? <GlassSearchBar {...props} /> : <PlainSearchBar {...props} />;
+}
+
+/** Classic and Material: the same row on the bar's own ground, with a plain field and no glass. */
+function PlainSearchBar({ value, onChange, onClose }: Props) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { material } = useLook();
+  const input = useRef<TextInputInstance>(null);
+  const height = material ? PLAIN_MATERIAL : PLAIN;
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(() => input.current?.focus(), 100);
+      return () => clearTimeout(timer);
+    }, []),
+  );
+  return (
+    <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, styles.bottom]} pointerEvents="box-none">
+      <View
+        style={[
+          styles.row,
+          styles.plain,
+          material ? null : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+          { backgroundColor: colors.paper, paddingBottom: insets.bottom + space.small },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to Library"
+          android_ripple={material ? ripple(colors.ink2, true, height / 2) : undefined}
+          onPress={onClose}
+          style={({ pressed }) => [{ width: height, height, borderRadius: height / 2 }, styles.center, !material && pressed && { opacity: 0.6 }]}
+        >
+          <PhotosIcon color={colors.ink} />
+        </Pressable>
+        <View style={[styles.field, { height, borderRadius: material ? height / 2 : radius.medium, backgroundColor: material ? colors.surface : colors.fill }]}>
+          <SearchIcon color={colors.ink2} size={20} />
+          <TextInput
+            ref={input}
+            accessibilityLabel="Search accounts"
+            placeholder="Search accounts"
+            placeholderTextColor={colors.ink2}
+            value={value}
+            onChangeText={onChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={[type.body, styles.input, { color: colors.ink }]}
+          />
+          {value.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              android_ripple={material ? ripple(colors.ink2, true, 20) : undefined}
+              onPress={() => {
+                onChange("");
+                input.current?.focus();
+              }}
+              style={[styles.center, { width: height, height, marginRight: -space.screen }]}
+            >
+              <CloseIcon color={colors.ink2} size={18} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function GlassSearchBar({ value, onChange, onClose }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const input = useRef<TextInputInstance>(null);
@@ -101,6 +182,8 @@ const styles = StyleSheet.create({
   bottom: { justifyContent: "flex-end" },
   row: { flexDirection: "row", gap: space.medium, paddingHorizontal: space.screen },
   round: { width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" },
+  center: { alignItems: "center", justifyContent: "center" },
+  plain: { alignItems: "center", paddingTop: space.small },
   field: { flex: 1, height: SIZE, flexDirection: "row", alignItems: "center", gap: space.small, paddingHorizontal: space.screen },
   words: { flex: 1, height: "100%" },
   input: { flex: 1, padding: 0 },

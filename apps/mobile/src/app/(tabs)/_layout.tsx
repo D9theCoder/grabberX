@@ -71,7 +71,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="favorites" />
           <Tabs.Screen name="download" />
           <Tabs.Screen name="history" />
-          {/* Not one of the tabs: Liquid Glass opens it from its search button. */}
+          {/* Not one of the tabs: Liquid Glass opens it from its search circle, the other looks from the bar's last button. */}
           <Tabs.Screen name="search" />
         </Tabs>
         <DetachedNotice />
