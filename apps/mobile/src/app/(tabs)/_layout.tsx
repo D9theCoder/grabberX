@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 import { useEffect } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { FirstFileWatch } from "../../gallery/first-file-watch";
 import { useShare } from "../../state/share";
 import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { Portal } from "../../ui/portal";
@@ -62,6 +63,7 @@ export default function TabsLayout() {
   }, [shared]);
   return (
     <TabVisibility>
+      <FirstFileWatch />
       <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
         <Tabs.Screen name="(library)" />
         <Tabs.Screen name="favorites" />

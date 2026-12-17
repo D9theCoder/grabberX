@@ -8,6 +8,7 @@ import { captureCovers, coversAcross, settleCovers } from "@/components/library/
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { RenameDialog } from "@/components/library/rename-dialog";
+import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { LIBRARY_COLUMN_OPTIONS, parseLibraryColumns, stepLibraryColumns } from "@/lib/library-columns";
@@ -267,6 +268,7 @@ export function LibraryView({
       )}
 
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} onMessage={setMessage} />
+      <UpdateLimitDialog folder={actions.limiting} onClose={() => actions.limit(null)} onMessage={setMessage} />
       <DeleteFolderDialog
         folder={actions.deleting}
         size={actions.deleting === null ? null : sizeOf(cards[actions.deleting])}

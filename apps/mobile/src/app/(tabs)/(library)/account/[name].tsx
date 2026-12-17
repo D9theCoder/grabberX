@@ -403,6 +403,9 @@ export default function AccountScreen() {
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
+        onLimits={() => router.push({ pathname: "/update-limits", params: { name } })}
+        updateBlocked={updateBlocked}
+        updating={running !== undefined}
       />
       <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
       {selection.preview ? (

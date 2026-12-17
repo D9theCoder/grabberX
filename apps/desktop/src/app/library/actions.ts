@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
+import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
+import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
@@ -11,8 +13,15 @@ import { updateChecker } from "@/server/update-check";
 
 // The logic lives in src/server/library-commands.ts, which the phone's gateway shares; these only refresh the pages.
 
-export async function updateAccount(folder: string): Promise<ActionResult<UpdateAccountData>> {
-  const result = await updateAccountFolder(folder);
+/** `limit` narrows the run to the newest files or a date window; see `@grabberx/shared/lib/update-limits`. */
+export async function updateAccount(folder: string, limit?: unknown): Promise<ActionResult<UpdateAccountData>> {
+  let checked: UpdateLimit | undefined;
+  if (limit !== undefined) {
+    const parsed = updateLimitSchema.safeParse(limit);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Those limits don't work." };
+    checked = parsed.data;
+  }
+  const result = await updateAccountFolder(folder, { limit: checked });
   if (result.ok) revalidatePath("/history");
   return result;
 }

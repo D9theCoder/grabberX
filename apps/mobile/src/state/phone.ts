@@ -6,6 +6,8 @@ import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec } from "@grabberx/shared/lib
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
+import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
+import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import {
   dropMissingPhoneFiles,
   enqueuePhoneJobs,
@@ -106,6 +108,11 @@ const active = new Set(["queued", "running", "stopping"]);
 
 /** Puts downloads in the phone's line. Opens the site's sign-in first where it needs one. Returns how many it took. */
 export async function downloadOnPhone(specs: readonly JobSpec[]): Promise<number> {
+  return (await queueOnPhone(specs)).length;
+}
+
+/** `downloadOnPhone`, answering the ids of the jobs it queued. */
+async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
@@ -127,7 +134,7 @@ export async function downloadOnPhone(specs: readonly JobSpec[]): Promise<number
   }
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);
-  return jobs.length;
+  return jobs.map((job) => job.id);
 }
 
 /** How many accounts an update took on, whichever of the two does it. */
@@ -136,8 +143,8 @@ export interface UpdateAnswer {
   skipped?: number;
 }
 
-/** Updates of these accounts on the phone, or of all it knows but the paused ones. */
-export async function updateOnPhone(folders?: readonly string[]): Promise<{ started: number; skipped: number }> {
+/** Updates of these accounts on the phone, or of all it knows but the paused ones. `limit` narrows each one. */
+export async function updateOnPhone(folders?: readonly string[], limit?: UpdateLimit): Promise<{ started: number; skipped: number; ids: string[] }> {
   await startPhone();
   const jobs = phone.state?.jobs ?? [];
   const all = new Set([...phone.accounts.filter((account) => !account.paused).map((account) => account.folder), ...phone.files.map((file) => file.folder)]);
@@ -145,7 +152,7 @@ export async function updateOnPhone(folders?: readonly string[]): Promise<{ star
   const specs = wanted.flatMap((folder) => {
     const runs = jobs.filter((job) => job.folder === folder);
     const spec = phoneUpdateSpec(onPc(folder)?.spec ?? null, runs);
-    return spec && spec.site !== "pixiv" ? [spec] : [];
+    return spec && spec.site !== "pixiv" ? [limit ? applyUpdateLimit(spec, limit) : spec] : [];
   });
   if (specs.length === 0) {
     throw new Error(
@@ -154,6 +161,6 @@ export async function updateOnPhone(folders?: readonly string[]): Promise<{ star
         : "This phone doesn't know your accounts yet. It learns them from the PC the next time it is in reach.",
     );
   }
-  const started = await downloadOnPhone(specs);
-  return { started, skipped: wanted.length - started };
+  const ids = await queueOnPhone(specs);
+  return { started: ids.length, skipped: wanted.length - ids.length, ids };
 }

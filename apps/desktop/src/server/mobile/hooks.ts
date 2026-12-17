@@ -247,7 +247,7 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     case "runs.clearHistory":
       return ok({ count: await clearFinishedRuns() });
     case "account.update": {
-      const result = await updateAccountFolder(action.account, { remote: true });
+      const result = await updateAccountFolder(action.account, { remote: true, limit: action.limit });
       return result.ok ? ok({ runId: result.data.runId }) : { status: 409, body: result };
     }
     case "accounts.update": {

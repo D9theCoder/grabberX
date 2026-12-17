@@ -364,7 +364,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
   with "n new" in accent. **Covers per row** (beside the sort, remembered) is **Fit window** (as many 168 px covers as
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
-  that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
+  that appears on hover: Open, Update, Update with limits…, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
 - **Paused accounts** are left out of `Update all`, the check's update button and automatic updates. A paused cover
   carries a `Paused` mark (pause bars, `warn` on the page's surface) in its top left corner, and a list row's status
   reads `Paused` in the same mark, so a paused account can't be missed now that updating lives in the Updates menu. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
@@ -376,6 +376,16 @@ grabberX's job (§5.4); sorting and filtering are done here.
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
   already-stored posts; after a failed or stopped update it still bounds the retry by the last completed run's
   checkpoint, and only walks the full account when no complete run exists yet.
+- `Update with limits…` (also a button on the account's page) opens a small dialog for an update that doesn't walk
+  everything new: **Newest files** (1, 10, 50, 200 or a number; counts files already here, and each media step can
+  take that many), **Since a date**, or **Between dates** (either end may stay empty). It opens on the last limits
+  used. The update is built as `Update` builds it and then narrowed (`packages/shared/src/lib/update-limits.ts`):
+  newest files is `--range 1-N` and keeps the stop at stored posts; a date window is `--date-after`/`--date-before`
+  without that stop, so an older window is reached. A limited run never counts as covering the whole account, so the
+  next `Update` still bounds itself by the last complete run. **Ask me after the first file** (on by default; hidden
+  for one file) makes the Updates menu ask, once the run saves its first file, "First file from X is in" with `Stop
+  here` and `Keep going`. The ask is kept in the window's storage, so a reload doesn't lose it; a run that ends first
+  is let go without asking.
 - `Delete folder…` (not for an account that is only on Google Drive) asks first, naming the folder, its files and their
   size, then moves the whole folder to the Recycle Bin. A bar offers Undo for 8 seconds. It refuses while a run is
   queued or running, when the folder is bigger than the Recycle Bin has room for, and on a drive without one; the
@@ -761,8 +771,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
-  `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Pause or Resume
-  updates, Rename…, Delete folder, Download with options). Above the rows: the sort, Status and Site filters and select
+  `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Update with limits…,
+  Pause or Resume updates, Rename…, Delete folder, Download with options). Above the rows: the sort, Status and Site filters and select
   all. A paused album's cover in the grid carries the mark in the corner opposite `New` (a `warn` dot at six across). While a filter is
   on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
   a bar in the tab bar's place with the way out, `n selected` and `Update n`; Back clears the choice. Each look lays
@@ -777,6 +787,11 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   `Resume`, a folded `Not checked`, and `Update every account`. Away from the PC the phone updates accounts itself and
   the check waits for the PC. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
+- **Update with limits.** From an account's ⋯ menu (list row or the account's own menu): a screen with **Get**
+  (`Newest`, `Since`, `Between`), the number of files or the dates (`YYYY-MM-DD`), **Ask me after the first file**, and
+  a button that names what it gets (`Update the newest 10 files`). The PC narrows its update as the desktop's dialog
+  does; away from the PC the phone narrows its own. The first-file question is the app's usual confirm (`Stop here`,
+  `Keep going`), asked from any screen while the app is open. A PC too old for limits says so and nothing starts.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
