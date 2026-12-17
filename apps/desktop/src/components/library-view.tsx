@@ -2,15 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-<<<<<<< HEAD
-import { useEffect, useRef, useState, useTransition } from "react";
-import { compareViews } from "@grabberx/shared/lib/view-score";
-import { updateAll, updateStale } from "@/app/library/actions";
-import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon } from "@/components/icons";
-=======
 import { useEffect, useRef, useState } from "react";
+import { compareViews } from "@grabberx/shared/lib/view-score";
 import { GridIcon, ListIcon } from "@/components/icons";
->>>>>>> feat/updates-menu
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";

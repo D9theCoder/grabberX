@@ -352,10 +352,10 @@ grabberX's job (§5.4); sorting and filtering are done here.
 ### 6.1 All accounts
 
 - Top row: **Search** (`/` focuses it from anywhere, Enter opens the first match, Escape clears it), **Sort
-<<<<<<< HEAD
-  accounts** (Last opened, Last updated, Most viewed, Name, Size), **View as** Grid or List, `Update all` and `Check for
-  updates` (the filled button until a check finds something). Sort and view are remembered (`localStorage`, key
-  `grabberx.library`).
+  accounts** (Last opened, Last updated, Most viewed, Name, Size) and **View as** Grid or List. Sort and view are remembered
+  (`localStorage`, key `grabberx.library`). Updating every account and `Check for updates` live in the sidebar's
+  **Updates** menu (§ Updates menu); the Library keeps `Update` only in each account's right-click and ⋯ menu and in
+  `Update selected`.
 - Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
 - **Most viewed** ranks accounts by how much they are opened, weighing how often against how lately. Each visit
   adds 1 to a score that halves every 21 days; visits less than 30 minutes after the one before are the same sitting
@@ -364,19 +364,8 @@ grabberX's job (§5.4); sorting and filtering are done here.
   a hundredth are equal; ties, including every account never opened, go by Last opened, then name. The PC keeps its
   scores in `gallery.json` beside Last opened, and the phone keeps its own (`prefs.json`), as it does Last opened, so
   each ranks by what is looked at on it. The rules are in `packages/shared/src/lib/view-score.ts`.
-- `Check for updates` looks at every account without downloading, one at a time. A panel under the title shows
-  progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
-  100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
-  carry the same count as a blue badge on the corner. An account leaves the list once a download is queued for it.
-=======
-  accounts** (Last opened, Last updated, Name, Size) and **View as** Grid or List. Sort and view are remembered
-  (`localStorage`, key `grabberx.library`). Updating every account and `Check for updates` live in the sidebar's
-  **Updates** menu (§ Updates menu); the Library keeps `Update` only in each account's right-click and ⋯ menu and in
-  `Update selected`.
-- Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
 - `Check for updates` looks at every account without downloading, one at a time, and the Updates menu shows how it
   goes (counting stops at 100, shown as `100+`). Albums carry each account's count as a blue badge on the corner. An account leaves the list once a download is queued for it.
->>>>>>> feat/updates-menu
   While a site needs a rest the line reads "Checked 12 of 40. Goes on at 14:32, when X takes more requests." and the check
   goes on by itself. A download held back says why in the task list: "Waiting for X until 14:32", "Waiting for disk space".
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
