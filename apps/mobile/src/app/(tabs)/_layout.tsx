@@ -3,6 +3,7 @@ import { Tabs } from "expo-router/js-tabs";
 import { useEffect } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { useShare } from "../../state/share";
+import { DetachedFrame, DetachedNotice } from "../../ui/detached";
 import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
@@ -62,14 +63,17 @@ export default function TabsLayout() {
   }, [shared]);
   return (
     <TabVisibility>
-      <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
-        <Tabs.Screen name="(library)" />
-        <Tabs.Screen name="favorites" />
-        <Tabs.Screen name="download" />
-        <Tabs.Screen name="history" />
-        {/* Not one of the tabs: Liquid Glass opens it from its search button. */}
-        <Tabs.Screen name="search" />
-      </Tabs>
+      <DetachedFrame>
+        <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
+          <Tabs.Screen name="(library)" />
+          <Tabs.Screen name="favorites" />
+          <Tabs.Screen name="download" />
+          <Tabs.Screen name="history" />
+          {/* Not one of the tabs: Liquid Glass opens it from its search button. */}
+          <Tabs.Screen name="search" />
+        </Tabs>
+        <DetachedNotice />
+      </DetachedFrame>
     </TabVisibility>
   );
 }

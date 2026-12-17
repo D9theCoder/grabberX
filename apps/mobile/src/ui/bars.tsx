@@ -224,11 +224,10 @@ export function ProblemNotice({ message, above }: { message?: Message | null; ab
   const m = useMaterial();
   const shape = useShape();
   const tabs = useTabSpace();
-  const text = !problem
+  // A PC that doesn't answer has its own label at the top of the app (ui/detached.tsx), so it gets no notice here.
+  const text = !problem || problem.kind === "unreachable"
     ? null
-    : problem.kind === "unreachable"
-      ? "Can't reach your PC"
-      : problem.kind === "disabled"
+    : problem.kind === "disabled"
         ? OFFLINE_OFF_TEXT
         : problem.message;
   if (!message && text === null) return null;
