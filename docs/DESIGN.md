@@ -835,7 +835,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   the PC to prepare 30 more copies.`, `Waiting for Battery Saver to be off.`, `Sync is paused.`, `Can't reach your
   PC.`), a second line for the reason or time left, a progress bar and storage used, **Check now**, **Pause sync**
   (**Resume sync**) and **Clear offline data**. The phone syncs by itself while the app is open.
-- **When the PC stops answering.** The phone gives it 3 s, then shows "Can't reach your PC" with **Try again**. The
+- **When the PC stops answering (detached mode).** The phone gives it 3 s, then runs detached: a quiet **Detached**
+  label sits across the top of the app under the status bar (tap it to try again), and a notice says `Running in
+  detached mode` with **Try again** for 3 s, then leaves on its own. The notice comes back only when the PC is lost
+  again after it answered; nothing stays on screen that has to be closed. Sheets and the viewer cover the label. The
   library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
   albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
