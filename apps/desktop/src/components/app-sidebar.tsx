@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { DownloadCircleIcon, ClockIcon, ExternalIcon, MoonIcon, PhotosIcon, SlidersIcon, SunIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/refresh-button";
 import { TaskBubble } from "@/components/task-bubble";
+import { UpdatesMenu } from "@/components/updates-menu";
 import { useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/shadcn/button";
 import {
@@ -109,6 +110,7 @@ export function AppSidebar() {
         );
       })}
       <div className="flex items-center gap-1 max-md:order-2 max-md:ml-auto md:mt-auto md:mb-1 md:flex-col md:items-stretch">
+        <UpdatesMenu />
         <TaskBubble />
         {inBrowser ? (
           <a
@@ -160,6 +162,7 @@ function ShadcnSidebar({ pathname, inBrowser }: { pathname: string; inBrowser: b
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="gap-1 max-md:order-last max-md:flex-row md:border-t">
+          <UpdatesMenu />
           <TaskBubble />
           {inBrowser ? (
             <SidebarMenuButton size="sm" className="max-md:hidden" render={<a href={RELEASES_URL} target="_blank" rel="noreferrer" />}>

@@ -11,6 +11,8 @@ import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
+import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { applyIndex } from "./listing";
@@ -427,6 +429,21 @@ const accountStatesSchema = z.array(
 export async function fetchAccountStates(session: Session, fetchImpl: Fetch = fetch): Promise<AccountState[] | null> {
   const parsed = accountStatesSchema.safeParse((await readRecords(session, "/m/api/account", fetchImpl)).body?.accounts);
   return parsed.success ? parsed.data : null;
+}
+
+export interface UpdatesState {
+  /** Null from a PC that can't say. */
+  accounts: AccountState[] | null;
+  /** The PC's Check for updates. Null from a PC too old to share it. */
+  check: UpdateCheckState | null;
+}
+
+/** What the Updates screen shows: each account's state and the PC's last or running check, in one read. */
+export async function fetchUpdates(session: Session, fetchImpl: Fetch = fetch): Promise<UpdatesState> {
+  const body = (await readRecords(session, "/m/api/account", fetchImpl)).body;
+  const accounts = accountStatesSchema.safeParse(body?.accounts);
+  const check = updateCheckStateSchema.safeParse(body?.check);
+  return { accounts: accounts.success ? accounts.data : null, check: check.success ? check.data : null };
 }
 
 const smoothItemSchema = z.object({

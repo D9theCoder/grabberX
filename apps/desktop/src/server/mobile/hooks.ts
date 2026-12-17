@@ -1,5 +1,6 @@
 import "server-only";
 import { countOpen } from "@/server/update-priority";
+import { updateChecker } from "@/server/update-check";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -267,6 +268,17 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     }
     case "account.pause":
       return displayable(async () => ({ ok: true, count: (await setAccountPaused(action.account, action.paused)).length }));
+    // The phone reads how the check goes from `GET /m/api/account`, beside the accounts it lists.
+    case "updates.check":
+      return displayable(async () => {
+        await updateChecker.start();
+        return { ok: true };
+      });
+    case "updates.stopCheck":
+      return displayable(async () => {
+        await updateChecker.cancel();
+        return { ok: true };
+      });
     case "files.delete": {
       const { deleted, failed, folderRemoved } = await recycleAccountFiles(action.account, action.paths);
       return ok({ deleted, failed, ...(folderRemoved ? { folderRemoved } : {}) });
@@ -438,7 +450,8 @@ async function accountStates() {
 
 const onAccount = read(async (url) => {
   // Without a name: every account, for the phone's list.
-  if (!url.searchParams.has("account")) return ok({ accounts: await accountStates() });
+  // `check` is the PC's Check for updates, for the phone's Updates screen; older phones ignore it.
+  if (!url.searchParams.has("account")) return ok({ accounts: await accountStates(), check: updateChecker.snapshot() });
   const account = url.searchParams.get("account");
   if (!isGalleryAccount(account)) return refused(400, NO_SUCH_ACCOUNT);
   const { mediaRoot, pausedAccounts } = await getSettings();

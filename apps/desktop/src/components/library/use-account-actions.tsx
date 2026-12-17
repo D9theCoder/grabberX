@@ -11,6 +11,7 @@ import { TrashIcon } from "@/components/gallery/gallery-icons";
 import { FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
+import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
 import { notifyRunsChanged } from "@/lib/task-list";
 import { updateAccountMessage, updateAllMessage } from "@/lib/update-messages";
 
@@ -41,15 +42,20 @@ export function useAccountActions({
 
   useEffect(() => {
     let cancelled = false;
-    pausedAccountList()
-      .then((list) => {
-        if (!cancelled) setPaused(list);
-      })
-      .catch(() => {
-        if (!cancelled) setPaused([]);
-      });
+    const load = () =>
+      pausedAccountList()
+        .then((list) => {
+          if (!cancelled) setPaused(list);
+        })
+        .catch(() => {
+          if (!cancelled) setPaused([]);
+        });
+    void load();
+    // The Updates menu can resume an account while this page is open.
+    window.addEventListener(PAUSED_CHANGED_EVENT, load);
     return () => {
       cancelled = true;
+      window.removeEventListener(PAUSED_CHANGED_EVENT, load);
     };
   }, [version]);
 
@@ -63,8 +69,10 @@ export function useAccountActions({
     startTransition(async () => {
       try {
         const result = await setAccountPausedAction({ folder, paused: next });
-        if (result.ok) setPaused(result.data);
-        else setMessage({ tone: "danger", text: result.error });
+        if (result.ok) {
+          setPaused(result.data);
+          notifyPausedChanged();
+        } else setMessage({ tone: "danger", text: result.error });
       } catch {
         setMessage({ tone: "danger", text: "That account's pause couldn't be changed." });
       }

@@ -9,13 +9,12 @@ import { HEALTH_COPY } from "@grabberx/shared/lib/account-health";
 import { formatBytes, formatCount, formatRelative } from "@grabberx/shared/lib/format";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { siteDef } from "@grabberx/shared/lib/sites";
-import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act, fetchAccountStates } from "../core/api";
 import type { AccountState } from "../core/api";
 import { filesByAccount, isNewAlbum, LIST_SORTS } from "../core/library";
 import type { AlbumCard } from "../core/library";
 import { counted } from "../core/look";
-import { withAlpha } from "../core/material-color";
 import { isPhoneOnly } from "../core/phone-files";
 import { STATUS_WORD, updatedAllMessage, updatedHereMessage, whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
@@ -28,7 +27,7 @@ import type { useAct } from "../state/use-pc";
 import { rememberAnchor } from "../ui/anchor";
 import { NOTICE_SPACE, SelectionBar } from "../ui/bars";
 import { Checkbox } from "../ui/checkbox";
-import { PILL_HEIGHT, PrimaryButton, SecondaryButton, TextButton } from "../ui/controls";
+import { PrimaryButton, TextButton } from "../ui/controls";
 import { interruptLandings, useAway, windowRect } from "../ui/flight";
 import { Glass, GlassRow } from "../ui/glass";
 import { Capsule, LargeTitle } from "../ui/header";
@@ -43,6 +42,7 @@ import { useHideTabs, useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { NewBadge } from "./album-card";
+import { PausedBadge } from "./paused-badge";
 import { LIBRARY_ICONS, RenameFolderSheet } from "./menus";
 import { useDeleteFolder } from "./use-delete-folder";
 import { Thumb } from "./thumb";
@@ -71,13 +71,24 @@ export const COVER_RADIUS = 6;
 const COVER_SIZE = 40;
 /** The covers of the rows on screen, for an album on its way back to one. */
 export const rowCovers = new Map<string, ViewInstance>();
-const EMPTY_STATUS = { text: " ", danger: false };
+const EMPTY_STATUS: RowStatus = { text: " ", danger: false, paused: false };
 
-function describeState(state: AccountState, now: Date): { text: string; danger: boolean } {
+interface RowStatus {
+  text: string;
+  danger: boolean;
+  /** Automatic updates skip it: the row says so with a badge beside the name. */
+  paused: boolean;
+}
+
+function describeState(state: AccountState, now: Date): RowStatus {
   const ran = state.lastRunAt ? formatRelative(state.lastRunAt, now) : "";
   // "Failed" alone says no more than the row's time does, so it keeps the old wording below.
   const health = state.health && state.health !== "failed" ? HEALTH_COPY[state.health].short : null;
-  if (state.paused) return { text: health ? `Paused · ${health}` : "Paused", danger: false };
+  const said = describeRun(state, ran, health);
+  return { ...said, paused: state.paused };
+}
+
+function describeRun(state: AccountState, ran: string, health: string | null): { text: string; danger: boolean } {
   if (health) return { text: health, danger: true };
   if (state.lastRunFailed) return { text: ran ? `Failed ${ran}` : "Failed", danger: true };
   if (state.upToDate) return { text: "Up to date", danger: false };
@@ -95,9 +106,6 @@ interface RowSkin {
   ink2: TextStyle;
   danger: TextStyle;
   ink3: TextStyle;
-  /** The row's Update: a painted capsule in Liquid Glass, bare words elsewhere. */
-  update: ViewStyle;
-  updateWord: TextStyle;
   moreIcon: ReactElement;
 }
 
@@ -167,11 +175,9 @@ export function AccountList({
       ink2: { color: colors.ink2 },
       danger: { color: colors.danger },
       ink3: { color: colors.ink3 },
-      update: glass ? { height: PILL_HEIGHT, borderRadius: PILL_HEIGHT / 2, backgroundColor: withAlpha(colors.ink, 0.07) } : {},
-      updateWord: glass ? { color: colors.ink, fontWeight: "600" } : { color: colors.accent },
       moreIcon: <MoreIcon color={material ? colors.ink2 : colors.accent} />,
     }),
-    [dark, still, glass, material, shape.segment, colors],
+    [dark, still, material, shape.segment, colors],
   );
 
   /** Null from a PC that can't say, undefined until it has answered. Either way no status is shown. */
@@ -190,12 +196,6 @@ export function AccountList({
   );
   const chosen = useMemo(() => cards.filter((card) => selected.has(card.folder)).map((card) => card.folder), [cards, selected]);
   const allSelected = visible.length > 0 && visible.every((card) => selected.has(card.folder));
-  const stale = useMemo(
-    () => cards.filter((card) => known?.get(card.folder)?.upToDate === false && !known.get(card.folder)!.paused).map((card) => card.folder),
-    [cards, known],
-  );
-  // When every account is stale, Update all in the header's menu says it already.
-  const someStale = stale.length > 0 && stale.length < cards.length;
   const statusLabel = STATUS_FILTERS.find((filter) => filter.value === statusFilter)!.label;
   const sortLabel = LIST_SORTS.find((sort) => sort.value === prefs.sort)!.label;
 
@@ -304,7 +304,7 @@ export function AccountList({
 
   const statusByFolder = useMemo(() => {
     if (!known) return null;
-    const map = new Map<string, { text: string; danger: boolean }>();
+    const map = new Map<string, RowStatus>();
     for (const [folder, state] of known) map.set(folder, describeState(state, now));
     return map;
   }, [known, now]);
@@ -333,23 +333,23 @@ export function AccountList({
       toggle: (folder) => latest.current.toggle(folder),
       open: (card, cover) => void latest.current.openRow(card, cover),
       ready: (card) => latest.current.onPressIn(card),
-      update: (folder) => void latest.current.updateOne(folder),
       more: (folder) => latest.current.more(folder),
     }),
     [],
   );
 
   const busy = pc.busy !== null;
-  const blocked = updateBlocked !== null;
   const extraData = useMemo(
-    () => ({ runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin }),
-    [runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin],
+    () => ({ runs, statusByFolder, metaByFolder, fresh, selected, skin }),
+    [runs, statusByFolder, metaByFolder, fresh, selected, skin],
   );
 
   const renderRow = useCallback(
     ({ item: card, index }: { item: AlbumCard; index: number }) => {
       const running = runs.get(card.folder);
-      const status = running ? { text: STATUS_WORD[running], danger: false } : (statusByFolder?.get(card.folder) ?? EMPTY_STATUS);
+      const known = statusByFolder?.get(card.folder) ?? EMPTY_STATUS;
+      // A run says how it goes; the badge still says Paused, as one asked for by hand runs all the same.
+      const status = running ? { text: STATUS_WORD[running], danger: false, paused: known.paused } : known;
       return (
         <AccountRow
           card={card}
@@ -358,16 +358,14 @@ export function AccountList({
           fresh={fresh.has(card.folder)}
           status={status.text}
           failed={status.danger}
-          running={running}
+          paused={status.paused}
           selected={selected.has(card.folder)}
-          busy={busy}
-          blocked={blocked}
           skin={skin}
           actions={rowActions}
         />
       );
     },
-    [runs, statusByFolder, metaByFolder, fresh, selected, busy, blocked, skin, rowActions],
+    [runs, statusByFolder, metaByFolder, fresh, selected, skin, rowActions],
   );
 
   const contentStyle = useMemo(() => ({ paddingHorizontal: space.small, paddingBottom: tabSpace + NOTICE_SPACE }), [tabSpace]);
@@ -403,11 +401,6 @@ export function AccountList({
         <Tool key="site" menu icon={GlobeIcon} label={site && !glass ? siteLabel : undefined} on={site} accessibilityLabel={`Site: ${siteLabel}`} onPress={pickFrom("site")} />
       ) : null,
     ];
-    const staleLabel = `Update stale (${formatCount(stale.length)})`;
-    const staleSpoken = `Update ${counted(stale.length, "stale account")}`;
-    const updateStale = () => void latest.current.update(stale);
-    const updateAll = () => void latest.current.update(undefined);
-    const updateAllTool = <Tool icon={ReloadIcon} accessibilityLabel="Update all" disabled={busy} onPress={updateAll} />;
     return (
       <View style={[styles.header, { paddingTop: top }]}>
         <View style={styles.title}>
@@ -439,23 +432,12 @@ export function AccountList({
             <Text numberOfLines={1} style={[type.small, styles.fill, { color: colors.ink2 }]}>
               Select all
             </Text>
-            {/* What to do with the chosen ones is in the bar at the bottom. */}
-            {choosing ? null : material ? (
-              <>
-                {someStale ? <SecondaryButton label={staleLabel} accessibilityLabel={staleSpoken} disabled={busy} onPress={updateStale} /> : null}
-                <IconButton label="Update all" icon={(color) => <ReloadIcon color={color} size={22} />} disabled={busy} onPress={updateAll} />
-              </>
-            ) : (
-              <>
-                {someStale ? <TextButton label={staleLabel} accessibilityLabel={staleSpoken} disabled={busy} onPress={updateStale} /> : null}
-                {glass ? <Capsule flat>{updateAllTool}</Capsule> : updateAllTool}
-              </>
-            )}
+            {/* What to do with the chosen ones is in the bar at the bottom; updating every account is on the Updates screen. */}
           </View>
         ) : null}
       </View>
     );
-  }, [subtitle, filters, top, cards.length, sortLabel, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, stale, someStale, choosing, visible.length, allSelected, busy, glass, material, colors, dark, still]);
+  }, [subtitle, filters, top, cards.length, sortLabel, status, statusLabel, statusSpoken, known, showSite, site, siteLabel, visible.length, allSelected, glass, material, colors, dark, still]);
 
   const actingState = acting ? known?.get(acting.folder) : undefined;
   const close = () => setActing((current) => current && { ...current, open: false });
@@ -650,12 +632,10 @@ interface RowActions {
   toggle: (folder: string) => void;
   open: (card: AlbumCard, cover: ViewInstance | null) => void;
   ready: (card: AlbumCard) => void;
-  update: (folder: string) => void;
   more: (folder: string) => void;
 }
 
 const accountStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.accountPressed : styles.account);
-const updateStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.updatePressed : styles.update);
 const moreStyle = ({ pressed }: { pressed: boolean }) => (pressed ? styles.morePressed : styles.more);
 
 /** One account, as a row of the PC's table. Uses plain pressables so scrolling rows hold no Reanimated or gesture work. */
@@ -666,10 +646,8 @@ const AccountRow = memo(function AccountRow({
   fresh,
   status,
   failed,
-  running,
+  paused,
   selected,
-  busy,
-  blocked,
   skin,
   actions,
 }: {
@@ -680,10 +658,8 @@ const AccountRow = memo(function AccountRow({
   fresh: boolean;
   status: string;
   failed: boolean;
-  running: RunStatus | undefined;
+  paused: boolean;
   selected: boolean;
-  busy: boolean;
-  blocked: boolean;
   skin: RowSkin;
   actions: RowActions;
 }) {
@@ -701,14 +677,12 @@ const AccountRow = memo(function AccountRow({
       if (rowCovers.get(folder) === view) rowCovers.delete(folder);
     };
   }, [folder]);
-  const label = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
-  const updateDisabled = busy || running !== undefined;
   return (
     <View style={[styles.row, striped ? skin.rowStriped : skin.row]}>
       <Checkbox subject={folder} label={`Select ${folder}`} checked={selected} onChange={() => actions.toggle(folder)} dark={skin.dark} still={skin.still} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${folder}, ${meta}${fresh ? ", new files" : ""}, ${status}`}
+        accessibilityLabel={`${folder}, ${meta}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}, ${status}`}
         onPressIn={() => actions.ready(card)}
         onPress={() => actions.open(card, cover.current)}
         style={accountStyle}
@@ -721,6 +695,7 @@ const AccountRow = memo(function AccountRow({
             <Text numberOfLines={1} style={[type.label, styles.name, skin.ink]}>
               {folder}
             </Text>
+            {paused ? <PausedBadge /> : null}
             {fresh ? <NewBadge /> : null}
           </View>
           <Text numberOfLines={1} style={[type.small, styles.numbers, skin.ink2]}>
@@ -729,18 +704,6 @@ const AccountRow = memo(function AccountRow({
           <Text numberOfLines={1} style={[type.small, failed ? skin.danger : skin.ink2]}>
             {status}
           </Text>
-        </View>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label} ${folder}`}
-        accessibilityState={{ disabled: updateDisabled }}
-        disabled={updateDisabled}
-        onPress={() => actions.update(folder)}
-        style={updateStyle}
-      >
-        <View style={[styles.updateFace, skin.update]}>
-          <Text style={[type.label, skin.updateWord, (updateDisabled || blocked) && skin.ink3]}>{label}</Text>
         </View>
       </Pressable>
       <Pressable
@@ -784,9 +747,6 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1 },
   numbers: { fontVariant: ["tabular-nums"] },
   // Keeps its width while its word changes, so nothing beside it moves.
-  update: { minHeight: TOUCH, justifyContent: "center" },
-  updatePressed: { minHeight: TOUCH, justifyContent: "center", opacity: 0.5 },
-  updateFace: { minWidth: 76, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   more: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center" },
   morePressed: { minHeight: TOUCH, minWidth: TOUCH, alignItems: "center", justifyContent: "center", opacity: 0.5 },
   none: { padding: space.medium },

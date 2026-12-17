@@ -88,6 +88,9 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("account.delete"), account: folder }),
   z.strictObject({ action: z.literal("account.restore"), account: folder }),
   z.strictObject({ action: z.literal("account.pause"), account: folder, paused: z.boolean() }),
+  // Looks for new posts without downloading them, as Check for updates does on the PC.
+  z.strictObject({ action: z.literal("updates.check") }),
+  z.strictObject({ action: z.literal("updates.stopCheck") }),
   z.strictObject({
     action: z.literal("files.delete"),
     account: folder,
@@ -134,6 +137,8 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "account.delete": "canManageFiles",
   "account.restore": "canManageFiles",
   "account.pause": "canChangeSettings",
+  "updates.check": "canDownload",
+  "updates.stopCheck": "canDownload",
   "files.delete": "canManageFiles",
   "files.restore": "canManageFiles",
   "settings.save": "canChangeSettings",

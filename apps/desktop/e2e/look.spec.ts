@@ -63,14 +63,14 @@ test("the server's first answer already has the glass controls", async ({ page, 
   expect(await (await page.request.get("/library")).text()).toContain("data-glass-host");
   await chooseGlass(page);
   await page.goto("/library");
-  await expect(page.getByRole("button", { name: "Update all" })).toHaveAttribute("data-glass-host", "");
+  await expect(page.locator('[data-glass-host][aria-label="Sort accounts"]')).toBeVisible();
 });
 
 test("icon buttons keep their names, and removing files still asks first", async ({ page }) => {
   await chooseGlass(page);
   await page.goto("/library");
-  await expect(page.getByRole("button", { name: "Update all" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
+  // Updating lives in the sidebar's Updates menu now.
+  await expect(page.getByRole("button", { name: /^(Updates|Checking for updates)/ })).toBeVisible();
   await visit(page, `/library/${account}`);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.locator("[data-index='0']").click();

@@ -5,6 +5,9 @@ import { cancelUpdateCheck, startUpdateCheck, updateCheckState } from "@/app/lib
 import type { UpdateCheckState } from "@/lib/update-check";
 
 const POLL_MS = 800;
+/** Fired when a check starts or stops, so every screen showing its results follows it. */
+const CHECK_CHANGED_EVENT = "gather-check-changed";
+const announce = () => window.dispatchEvent(new Event(CHECK_CHANGED_EVENT));
 
 /** The check runs in the app, not the page, so leaving the Library and coming back shows the same one. */
 export function useUpdateCheck(refreshKey: unknown, initial: UpdateCheckState = { status: "idle" }) {
@@ -14,11 +17,15 @@ export function useUpdateCheck(refreshKey: unknown, initial: UpdateCheckState = 
   // `refreshKey` changes when the page's rows do, which is when a download may have dropped a result.
   useEffect(() => {
     let live = true;
-    updateCheckState()
-      .then((next) => live && setState(next))
-      .catch(() => undefined);
+    const load = () =>
+      updateCheckState()
+        .then((next) => live && setState(next))
+        .catch(() => undefined);
+    void load();
+    window.addEventListener(CHECK_CHANGED_EVENT, load);
     return () => {
       live = false;
+      window.removeEventListener(CHECK_CHANGED_EVENT, load);
     };
   }, [refreshKey]);
 
@@ -42,8 +49,14 @@ export function useUpdateCheck(refreshKey: unknown, initial: UpdateCheckState = 
 
   return {
     state,
-    start: async () => setState(await startUpdateCheck()),
-    cancel: async () => setState(await cancelUpdateCheck()),
+    start: async () => {
+      setState(await startUpdateCheck());
+      announce();
+    },
+    cancel: async () => {
+      setState(await cancelUpdateCheck());
+      announce();
+    },
     reload: async () => setState(await updateCheckState()),
   };
 }
