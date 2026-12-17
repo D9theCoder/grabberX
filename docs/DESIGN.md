@@ -686,10 +686,11 @@ hides the window, a one-time balloon says grabberX is still in the tray, and sch
 working; Quit lives in the tray menu. Off: closing quits, after the usual "downloads are still running"
 question when a run is active.
 
-**Theme switch.** In the sidebar: the moon in light, the sun in dark, labelled "Switch to dark mode" / "Switch to
-light mode". The switch cross-fades the page in 200 ms.
+**Theme switch.** At the foot of the sidebar, leftmost in one row with the Updates button: the moon in light, the sun
+in dark, labelled "Switch to dark mode" / "Switch to light mode". The switch cross-fades the page in 200 ms.
 
-**Updates menu.** The row above the task bubble: the update arrows, `Updates`, and a count of the accounts with new
+**Updates menu.** An icon button right of the theme switch, under the task bubble: the update arrows (no word; its
+tooltip and accessible name read "Updates", or "Updates: 3" with a count) and a count badge of the accounts with new
 posts plus those updating (a spinner while a check or an update runs). It opens a panel (glass in Liquid Glass) that
 holds everything about keeping accounts current: `Check for updates` (or `Stop checking`) with the check's line and a
 bar of accounts checked; **Updating** with each running or queued account, a bar for its progress (flat while queued,

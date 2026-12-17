@@ -195,7 +195,8 @@ export function UpdatesMenu() {
   const label = checking ? "Checking for updates" : count > 0 ? `Updates: ${formatCount(count)}` : "Updates";
 
   return (
-    <div ref={root} className="relative flex">
+    // Not positioned itself: the panel hangs off the row that holds this button, so it clears the whole sidebar.
+    <div ref={root} className="flex">
       <FirstFilePrompt tasks={tasks} />
       <button
         ref={button}
@@ -206,16 +207,15 @@ export function UpdatesMenu() {
         title={label}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "flex h-7 flex-1 items-center gap-2.25 rounded-sm px-2.25 text-small font-medium tabular-nums",
+          "flex h-7 min-w-7 flex-none items-center justify-center gap-1.5 rounded-sm px-1.5 text-small font-medium tabular-nums",
           open ? "bg-fill-2" : "hover:bg-fill",
         )}
       >
         <span className="flex size-4 flex-none items-center justify-center text-link">
           {checking || running ? <Spinner /> : <ReloadIcon strokeWidth={2.25} className="size-3.5" />}
         </span>
-        <span className="max-md:hidden">Updates</span>
         {count > 0 ? (
-          <span className="ml-auto min-w-4.5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-4.5 font-semibold text-on-primary max-md:ml-0">
+          <span className="min-w-4.5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-4.5 font-semibold text-on-primary">
             {count > 99 ? "99+" : count}
           </span>
         ) : null}

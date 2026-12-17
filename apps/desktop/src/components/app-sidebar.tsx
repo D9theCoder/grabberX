@@ -110,7 +110,6 @@ export function AppSidebar() {
         );
       })}
       <div className="flex items-center gap-1 max-md:order-2 max-md:ml-auto md:mt-auto md:mb-1 md:flex-col md:items-stretch">
-        <UpdatesMenu />
         <TaskBubble />
         {inBrowser ? (
           <a
@@ -123,8 +122,10 @@ export function AppSidebar() {
             Get the desktop app
           </a>
         ) : null}
-        <div className="flex md:px-0.5">
+        {/* Theme first, then Updates as an icon; the row is what the Updates panel hangs from. */}
+        <div className="relative flex items-center gap-1 md:px-0.5">
           <ThemeToggle />
+          <UpdatesMenu />
         </div>
       </div>
     </nav>
@@ -162,7 +163,6 @@ function ShadcnSidebar({ pathname, inBrowser }: { pathname: string; inBrowser: b
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="gap-1 max-md:order-last max-md:flex-row md:border-t">
-          <UpdatesMenu />
           <TaskBubble />
           {inBrowser ? (
             <SidebarMenuButton size="sm" className="max-md:hidden" render={<a href={RELEASES_URL} target="_blank" rel="noreferrer" />}>
@@ -170,7 +170,10 @@ function ShadcnSidebar({ pathname, inBrowser }: { pathname: string; inBrowser: b
               <span>Get the desktop app</span>
             </SidebarMenuButton>
           ) : null}
-          <ThemeToggle />
+          <div className="relative flex items-center gap-1">
+            <ThemeToggle />
+            <UpdatesMenu />
+          </div>
         </SidebarFooter>
       </Sidebar>
     </SidebarProvider>
