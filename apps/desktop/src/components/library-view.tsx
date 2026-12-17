@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { compareViews } from "@grabberx/shared/lib/view-score";
 import { updateAll, updateStale } from "@/app/library/actions";
 import { ArrowDownIcon, GridIcon, ListIcon, ReloadIcon } from "@/components/icons";
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
@@ -38,6 +39,7 @@ const PREFS_KEY = "grabberx.library";
 const SORTS = [
   { value: "opened", label: "Last opened" },
   { value: "updated", label: "Last updated" },
+  { value: "viewed", label: "Most viewed" },
   { value: "name", label: "Name" },
   { value: "size", label: "Size" },
 ] as const;
@@ -81,6 +83,7 @@ function compare(sort: SortKey, cards: Record<string, AccountCard | null>) {
     if (sort === "size") return bytes(b) - bytes(a);
     if (sort === "files") return files(b) - files(a);
     if (sort === "updated") return updated(a, b);
+    if (sort === "viewed") return compareViews(a.views ?? 0, b.views ?? 0) || (b.openedAt ?? 0) - (a.openedAt ?? 0) || a.entry.folder.localeCompare(b.entry.folder);
     return (b.openedAt ?? 0) - (a.openedAt ?? 0) || updated(a, b);
   };
 }

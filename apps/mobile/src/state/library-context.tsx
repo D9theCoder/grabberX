@@ -6,6 +6,7 @@ import { AppState } from "react-native";
 import { NO_PHONE_ACCESS } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { viewed } from "@grabberx/shared/lib/view-score";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedia, reportOpened, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
@@ -400,7 +401,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
     (folder: string) => {
-      changePrefs((current) => ({ ...withSeen(current, shownRef.current, folder), openedAt: { ...current.openedAt, [folder]: Date.now() } }));
+      const now = Date.now();
+      changePrefs((current) => ({
+        ...withSeen(current, shownRef.current, folder),
+        openedAt: { ...current.openedAt, [folder]: now },
+        views: { ...current.views, [folder]: viewed(current.views[folder], now) },
+      }));
       // Best effort: away from home the PC just doesn't hear of it.
       if (sessionRef.current) void reportOpened(sessionRef.current, folder).catch(() => {});
     },
@@ -415,8 +421,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
         const openedAt = renamedEntry(current.openedAt, from, to);
+        const views = renamedEntry(current.views, from, to);
         const seen = before && renamedEntry(before, from, to);
-        return openedAt === current.openedAt && seen === current.seen ? current : { ...current, openedAt: { ...openedAt }, seen: seen && { ...seen } };
+        return openedAt === current.openedAt && views === current.views && seen === current.seen
+          ? current
+          : { ...current, openedAt: { ...openedAt }, views: { ...views }, seen: seen && { ...seen } };
       });
     },
     [changePrefs],

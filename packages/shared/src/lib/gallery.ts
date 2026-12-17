@@ -1,6 +1,7 @@
 import { compareNames, postInfoOf } from "./post-info";
 import type { MediaKind } from "./media-types";
 import type { SiteId } from "./spec";
+import type { ViewScore } from "./view-score";
 
 export interface GalleryItem {
   /** Account-relative, "/"-separated. The identity of a file for selection, URLs, delete and zip. */
@@ -43,6 +44,8 @@ export interface AccountMarks {
   /** Files added after this are "new". */
   seenAt: number;
   openedAt?: number;
+  /** How much the account is looked at on this PC, for "Most viewed". */
+  views?: ViewScore;
   /** The last site run history gave for the folder. */
   site?: SiteId;
   /** Post keys. */

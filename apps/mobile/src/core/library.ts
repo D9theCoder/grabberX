@@ -5,6 +5,8 @@ import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { compareNames, postInfoOf } from "@grabberx/shared/lib/post-info";
 import type { SiteId } from "@grabberx/shared/lib/spec";
+import { compareViews, parseViewScore, viewScoreAt } from "@grabberx/shared/lib/view-score";
+import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import type { Listing } from "./listing";
 
 export interface AlbumCard {
@@ -21,11 +23,12 @@ export interface AlbumCard {
   newestKey?: string;
 }
 
-export type LibrarySort = "opened" | "updated" | "name" | "size" | "files";
+export type LibrarySort = "opened" | "updated" | "viewed" | "name" | "size" | "files";
 
 export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
   { value: "opened", label: "Last opened" },
   { value: "updated", label: "Last updated" },
+  { value: "viewed", label: "Most viewed" },
   { value: "name", label: "Name" },
   { value: "size", label: "Size" },
 ];
@@ -237,10 +240,29 @@ export function parseSeenAlbums(value: unknown): Record<string, SeenAlbum> | nul
   return seen;
 }
 
-export function sortCards(cards: readonly AlbumCard[], sort: LibrarySort, openedAt: Readonly<Record<string, number>>): AlbumCard[] {
+/** The saved "Most viewed" scores, leaving out anything that isn't one. */
+export function parseViews(value: unknown): Record<string, ViewScore> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([folder, raw]) => {
+    const views = parseViewScore(raw);
+    return views ? [[folder, views] as const] : [];
+  }));
+}
+
+export function sortCards(
+  cards: readonly AlbumCard[],
+  sort: LibrarySort,
+  openedAt: Readonly<Record<string, number>>,
+  views: Readonly<Record<string, ViewScore>> = {},
+  now: number = Date.now(),
+): AlbumCard[] {
   const byName = (a: AlbumCard, b: AlbumCard) => compareNames(a.folder, b.folder);
   const updated = (a: AlbumCard, b: AlbumCard) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+  const score = new Map(sort === "viewed" ? cards.map((card) => [card.folder, viewScoreAt(views[card.folder], now)]) : []);
   return [...cards].sort((a, b) => {
+    if (sort === "viewed") {
+      return compareViews(score.get(a.folder) ?? 0, score.get(b.folder) ?? 0) || (openedAt[b.folder] ?? 0) - (openedAt[a.folder] ?? 0) || byName(a, b);
+    }
     if (sort === "size") return b.bytes - a.bytes || byName(a, b);
     if (sort === "files") return b.files - a.files || byName(a, b);
     if (sort === "updated") return updated(a, b) || byName(a, b);

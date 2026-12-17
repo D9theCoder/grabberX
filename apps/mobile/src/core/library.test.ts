@@ -9,6 +9,7 @@ import {
   parseHomeColumns,
   parsePinchMode,
   parseSeenAlbums,
+  parseViews,
   renamedEntry,
   seenAlbum,
   seenAlbums,
@@ -138,6 +139,24 @@ describe("sortCards", () => {
     expect(order("updated")).toEqual(["c", "b", "a"]);
     // Never opened here: the last downloaded comes first.
     expect(order("opened", { a: 1 })).toEqual(["a", "c", "b"]);
+  });
+
+  it("puts the most viewed first, then the last opened, then by name", () => {
+    const day = 24 * 60 * 60_000;
+    const now = 30 * day;
+    const views = {
+      // Opened often, but weeks ago.
+      a: { score: 4, at: 0, lastAt: 0 },
+      // Opened twice this week.
+      b: { score: 2, at: now - day, lastAt: now - day },
+    };
+    expect(sortCards(cards, "viewed", { c: now }, views, now).map((card) => card.folder)).toEqual(["b", "a", "c"]);
+    expect(sortCards(cards, "viewed", { c: now, a: 1 }, {}, now).map((card) => card.folder)).toEqual(["c", "a", "b"]);
+  });
+
+  it("reads back only saved scores", () => {
+    expect(parseViews({ a: { score: 1, at: 2, lastAt: 3 }, b: "x" })).toEqual({ a: { score: 1, at: 2, lastAt: 3 } });
+    expect(parseViews(null)).toEqual({});
   });
 });
 

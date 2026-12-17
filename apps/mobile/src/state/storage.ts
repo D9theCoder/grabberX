@@ -3,6 +3,7 @@ import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/li
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
@@ -13,7 +14,7 @@ import { originalSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode, parseSeenAlbums } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews } from "../core/library";
 import type { LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
@@ -33,6 +34,8 @@ export interface Prefs {
   sort: LibrarySort;
   /** When each album was last opened on this phone, by folder name. */
   openedAt: Record<string, number>;
+  /** How much each album is looked at on this phone, for "Most viewed", by folder name. */
+  views: Record<string, ViewScore>;
   /**
    * What each album held when it was last opened or left, by folder name: more or newer files mark it new. Null until
    * the first list after pairing (or after the update that brought it) notes every album there as seen.
@@ -59,6 +62,7 @@ export const DEFAULT_PREFS: Prefs = {
   view: "grid",
   sort: "opened",
   openedAt: {},
+  views: {},
   seen: null,
   syncPaused: false,
   columns: 3,
@@ -113,6 +117,7 @@ export async function loadPrefs(): Promise<Prefs> {
       view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
       sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
       openedAt: value.openedAt ?? {},
+      views: parseViews(value.views),
       seen: parseSeenAlbums(value.seen),
       syncPaused: value.syncPaused === true,
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,

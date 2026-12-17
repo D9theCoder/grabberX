@@ -351,10 +351,17 @@ grabberX's job (§5.4); sorting and filtering are done here.
 ### 6.1 All accounts
 
 - Top row: **Search** (`/` focuses it from anywhere, Enter opens the first match, Escape clears it), **Sort
-  accounts** (Last opened, Last updated, Name, Size), **View as** Grid or List, `Update all` and `Check for
+  accounts** (Last opened, Last updated, Most viewed, Name, Size), **View as** Grid or List, `Update all` and `Check for
   updates` (the filled button until a check finds something). Sort and view are remembered (`localStorage`, key
   `grabberx.library`).
 - Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
+- **Most viewed** ranks accounts by how much they are opened, weighing how often against how lately. Each visit
+  adds 1 to a score that halves every 21 days; visits less than 30 minutes after the one before are the same sitting
+  and add nothing, so going in and out of an account while browsing counts once. An account opened ten times a month
+  ago ranks below one opened five times this week, and an account nobody opens any more sinks by itself. Scores within
+  a hundredth are equal; ties, including every account never opened, go by Last opened, then name. The PC keeps its
+  scores in `gallery.json` beside Last opened, and the phone keeps its own (`prefs.json`), as it does Last opened, so
+  each ranks by what is looked at on it. The rules are in `packages/shared/src/lib/view-score.ts`.
 - `Check for updates` looks at every account without downloading, one at a time. A panel under the title shows
   progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
   100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
@@ -748,7 +755,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   The viewer covers it; select mode replaces it.
 - **Back.** Android Back closes the top layer first (menu, sheet, viewer details, viewer, select mode) and only then
   leaves the screen.
-- **Library.** A **Grid** / **List** switch leads the header, remembered. **Grid** is 2, 4 or 6 albums across (pinch;
+- **Library.** A **Grid** / **List** switch leads the header, remembered. Its sort is Last opened, Last updated, Most viewed
+  (§6.1, scored on the phone), Name or Size, and in List also Files. **Grid** is 2, 4 or 6 albums across (pinch;
   remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
