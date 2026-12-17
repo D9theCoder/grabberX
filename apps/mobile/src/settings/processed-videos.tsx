@@ -10,12 +10,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
-import { smoothRemoveLabel, smoothStateText } from "@grabberx/shared/lib/smooth-cache";
+import { downloadName, smoothRemoveLabel, smoothStateText } from "@grabberx/shared/lib/smooth-cache";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 import { act, fetchSmoothLibrary, onlineThumbSource, smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { IDLE_POLL_MS } from "../core/runs";
 import { useLibrary } from "../state/library-context";
+import { saveSmoothedToGallery } from "../state/storage";
 import { useAct, usePc } from "../state/use-pc";
 import { TextButton, Notice } from "../ui/controls";
 import { Group, Row } from "../ui/group";
@@ -36,8 +37,9 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
   const { session, access } = useLibrary();
   const colors = useColors();
   const pc = usePc("smooth", fetchSmoothLibrary, (data) => (data?.items.some(working) ? BUSY_POLL_MS : IDLE_POLL_MS));
-  const { busy, message, perform, away } = useAct();
+  const { busy, message, say, perform, away } = useAct();
   const [playing, setPlaying] = useState<SmoothItem | null>(null);
+  const [saving, setSaving] = useState(false);
   const library = pc.data;
   const title = limit === undefined ? undefined : "Processed videos";
 
@@ -49,6 +51,22 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
   const locked = !access.canChangeSettings || away || busy !== null;
   const shown = library.items.slice(0, limit);
   const saved = library.items.some((item) => item.state === "saved");
+
+  /** As the PC's own list downloads one: the copy, under the original's name and what made it. */
+  async function save(item: SmoothItem) {
+    if (!session || saving) return;
+    setSaving(true);
+    say("Saving the smoothed video to your phone…");
+    try {
+      const problem = await saveSmoothedToGallery(session, downloadName(item.path, item.madeWith), item.id);
+      if (problem) say(problem, true);
+      else say("Saved the smoothed video to your phone's photos.");
+    } catch (error) {
+      say(`Couldn't save the smoothed video. ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 120) : ""}`, true);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function change(action: PhoneAction) {
     await perform(action.action, (session) => act(session, action));
@@ -72,6 +90,8 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
                 item={item}
                 locked={locked}
                 onPlay={item.state === "saved" && !away ? () => setPlaying(item) : undefined}
+                onSave={item.state === "saved" && !away ? () => void save(item) : undefined}
+                saving={saving}
                 onRemove={() => void change({ action: item.state === "saved" ? "smooth.delete" : "smooth.stop", id: item.id })}
               />
             ))
@@ -120,13 +140,17 @@ function VideoRow({
   item,
   locked,
   onPlay,
+  onSave,
+  saving,
   onRemove,
 }: {
   session: Session;
   item: SmoothItem;
   locked: boolean;
-  /** Only a saved video can be played. */
+  /** Only a saved video can be played, or saved to the phone. */
   onPlay?: () => void;
+  onSave?: () => void;
+  saving: boolean;
   onRemove: () => void;
 }) {
   const colors = useColors();
@@ -165,6 +189,9 @@ function VideoRow({
           </Text>
         </View>
       </Pressable>
+      {onSave ? (
+        <TextButton label="Save" accessibilityLabel={`Save ${nameOf(item)} to this phone`} disabled={saving} onPress={onSave} style={styles.remove} />
+      ) : null}
       <TextButton label={label} accessibilityLabel={`${label} ${nameOf(item)}`} disabled={locked} onPress={onRemove} style={styles.remove} />
     </View>
   );

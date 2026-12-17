@@ -41,6 +41,8 @@ export interface PcSmooth {
   clip: VideoClip | null;
   timeline: Timeline | null;
   note: string | null;
+  /** The PC's saved smoothed copy while it is what plays; a stream still being made has nothing to save. */
+  saved: string | null;
   /** For when what the PC sent won't play. */
   fail: () => void;
 }
@@ -50,6 +52,7 @@ interface Shown {
   clip: VideoClip;
   stream: { offset: number; length: number; madeFor: string } | null;
   note: string | null;
+  saved: string | null;
 }
 
 /** Null when this video isn't the PC's to smooth, and plays as it always does. */
@@ -117,7 +120,7 @@ export function usePcSmooth({
     return { at: (current.current?.stream?.offset ?? 0) + (on?.currentTime ?? 0), playing: on?.playing ?? false };
   }
 
-  function show(clip: VideoClip, stream: Shown["stream"], note: string | null) {
+  function show(clip: VideoClip, stream: Shown["stream"], note: string | null, saved: string | null = null) {
     if (current.current?.clip.uri !== clip.uri) {
       const from = where();
       // A stream already begins there.
@@ -125,7 +128,7 @@ export function usePcSmooth({
     }
     going.current = null;
     setSeeking(null);
-    setShown({ file: file.id, clip, stream, note });
+    setShown({ file: file.id, clip, stream, note, saved });
   }
 
   useEffect(() => {
@@ -144,7 +147,7 @@ export function usePcSmooth({
       }
       if (!live) return;
       if (plan.kind === "file") return itself(plan.note);
-      if (plan.kind === "copy") return show({ ...smoothFileSource(from, plan.id), contentType: "progressive" }, null, null);
+      if (plan.kind === "copy") return show({ ...smoothFileSource(from, plan.id), contentType: "progressive" }, null, null, plan.id);
       if (plan.kind === "stream") {
         const offset = where().at;
         const source = smoothStreamSource(from, ask, rate, offset, ++sequence.current);
@@ -192,6 +195,7 @@ export function usePcSmooth({
         }
       : null,
     note: now?.note ?? null,
+    saved: now?.saved ?? null,
     fail: () => show(original, null, "Your PC couldn't smooth this video."),
   };
 }

@@ -123,7 +123,7 @@ export function Viewer({
   const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
-  const [menuView, setMenuView] = useState<"main" | "method">("main");
+  const [menuView, setMenuView] = useState<"main" | "method" | "download">("main");
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [smoothSpeed, setSmoothSpeedState] = useState<number>(DEFAULT_SPEED);
@@ -610,12 +610,22 @@ export function Viewer({
   const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
   const undo = actions.message?.action ?? null;
 
+  /** The PC's saved smoothed copy while it is what plays, as on the PC, where Download then asks which file. */
+  const smoothed = pc?.saved ?? null;
+  const saveSmoothed = () => {
+    if (smoothed) void actions.saveSmoothed(data, smoothed);
+  };
   const download = {
     label: "Download",
     off: actions.busy,
     blocked: blocked.transfer,
     icon: <SaveIcon color={ON_STAGE} />,
-    onPress: () => void actions.save([data]),
+    onPress: () => {
+      if (smoothed === null) return void actions.save([data]);
+      rememberAnchor(null, more);
+      setMenuView("download");
+      setMenu(true);
+    },
   };
   const star = {
     label: "Favorite",
@@ -868,7 +878,13 @@ export function Viewer({
 
       {menuUsed.current ? (
         <Menu onStage open={menu} onClose={() => setMenu(false)}>
-          {menuView === "method" ? (
+          {menuView === "download" ? (
+            <>
+              <SheetHeading>Download</SheetHeading>
+              <SheetRow label="Smoothed video" icon={SmoothIcon} disabled={actions.busy} onPress={choose(saveSmoothed)} />
+              <SheetRow label="Original video" icon={SaveIcon} disabled={actions.busy} onPress={choose(() => void actions.save([data]))} />
+            </>
+          ) : menuView === "method" ? (
             <>
               <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
               <SheetHeading>{smooth.pc ? "Algorithm" : "Method"}</SheetHeading>
@@ -903,6 +919,9 @@ export function Viewer({
                   {canSmooth ? (
                     <>
                       <SheetRow label="Smooth motion" icon={SmoothIcon} checked={smooth.on} onPress={choose(() => changeSmooth({ on: !smooth.on }))} />
+                      {smoothed ? (
+                        <SheetRow label="Download smoothed video" icon={SaveIcon} disabled={actions.busy} onPress={choose(saveSmoothed)} />
+                      ) : null}
                       <SheetRow
                         label={smooth.pc ? "Algorithm" : "Method"}
                         hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}

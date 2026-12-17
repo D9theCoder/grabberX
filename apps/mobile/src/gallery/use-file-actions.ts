@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
+import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { deleteFiles, restoreFiles } from "../core/api";
 import { counted } from "../core/look";
 import { deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
 import { deletePhoneFiles } from "../../modules/phone-downloads";
-import { saveToGallery, shareFile } from "../state/storage";
+import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
 import { confirm } from "../ui/overlays";
 import { useMessage } from "../ui/bars";
@@ -44,6 +45,26 @@ export function useFileActions() {
         else say(`Saved ${count(result.saved)} to your phone's photos.`);
       } catch (error) {
         say(`Couldn't save to this phone. ${error instanceof Error ? error.message : ""}`, true);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [session, busy, say],
+  );
+
+  /** The PC's smoothed copy of a video, as a file of the phone's own, as the PC's own Download smoothed video does. */
+  const saveSmoothed = useCallback(
+    async (file: OfflineIndexFile, id: string) => {
+      if (!session || busy) return;
+      setBusy(true);
+      say("Saving the smoothed video to your phone…");
+      try {
+        // The video's own name with "_smooth"; the PC's list of processed videos names it with what made it.
+        const problem = await saveSmoothedToGallery(session, downloadName(file.filename, "smooth"), id);
+        if (problem) say(problem, true);
+        else say("Saved the smoothed video to your phone's photos.");
+      } catch (error) {
+        say(`Couldn't save the smoothed video. ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 120) : ""}`, true);
       } finally {
         setBusy(false);
       }
@@ -207,7 +228,7 @@ export function useFileActions() {
     [removeAll],
   );
 
-  return { message, busy, say, blockedFor, save, share, favorite, unfavorite, remove, removeAll };
+  return { message, busy, say, blockedFor, save, saveSmoothed, share, favorite, unfavorite, remove, removeAll };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

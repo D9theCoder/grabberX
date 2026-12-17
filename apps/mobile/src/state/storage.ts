@@ -10,7 +10,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { fileNames } from "../../modules/system";
-import { originalSource } from "../core/api";
+import { originalSource, smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
@@ -343,6 +343,25 @@ export async function saveToGallery(
   const left = files.length - saved;
   if (left === 0) return { saved, problem: null };
   return { saved, problem: `${left} ${left === 1 ? "file wasn't" : "files weren't"} saved. ${reason.split("\n")[0]!.slice(0, 120)}` };
+}
+
+/**
+ * Saves the PC's smoothed copy of a video to the phone's gallery under `name` (from downloadName, as the PC's own
+ * download is named). Null when it is saved, or why it can't be.
+ */
+export async function saveSmoothedToGallery(session: Session, name: string, id: string): Promise<string | null> {
+  if (!(await mayAddToGallery())) return "Saving needs the storage permission. Allow it in your phone's settings.";
+  clearExports();
+  const directory = new Directory(exportRoot(), "0");
+  directory.create({ intermediates: true, idempotent: true });
+  const { uri, headers } = smoothFileSource(session, id);
+  const local = await File.downloadFileAsync(uri, new File(directory, name), { headers, idempotent: true });
+  try {
+    await Asset.create(local.uri);
+  } finally {
+    if (local.exists) local.delete();
+  }
+  return null;
 }
 
 export async function shareFile(session: Session, file: OfflineIndexFile): Promise<void> {
