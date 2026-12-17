@@ -494,7 +494,12 @@ and sized, a bar against the largest, and its total; files only on Drive are cou
 
 The phone's Settings → Phone has **Storage on this phone**: Offline copies (count and size, **Clear** asks as the
 offline sheet does) and Played videos (expo-video's cache, **Clear**; refused while a video is open, which the
-row's hint then says). The foot gives the phone's free space.
+row's hint then says). The foot gives the phone's free space. **By account** (**Manage**) opens **On this phone**: a
+switch **Mark photos kept on this phone** (`phoneBadge`, on by default) and every account with something saved here,
+largest first, with what it keeps (downloaded here, only here, offline copies) and its size. Tapping one opens a menu:
+**Open album**, **Free up** (this phone's own downloads the PC also has), **Remove offline copies** (also keeps new ones
+off, `offlineLeftOut`; the account stays listed with **Save offline copies again**) and, in red, **Delete … only here**
+(asks first: nothing else has them).
 
 ### 6.3.4 Find posts (`/library?view=search&q=…`)
 
@@ -762,7 +767,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
-  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite. The header has
+  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and a small phone top left
+  when the file is saved on this phone (its own download or an offline copy). The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
   or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show

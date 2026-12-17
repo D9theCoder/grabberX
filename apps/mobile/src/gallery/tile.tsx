@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Animated as Eased, Easing as EasedCurve, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, withSpring } from "react-native-reanimated";
@@ -6,8 +6,10 @@ import type { GridTile } from "@grabberx/shared/gallery/sections";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { GAP } from "../core/grid-geometry";
+import { phoneCopyOf } from "../core/phone-files";
+import { useLibrary, useMedia } from "../state/library-context";
 import { useAway } from "../ui/flight";
-import { CheckIcon, StackIcon, StarIcon } from "../ui/icons";
+import { CheckIcon, PhoneIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { Pop, SPRING } from "../ui/motion";
 import { Text } from "../ui/text";
@@ -32,15 +34,18 @@ export interface TileSkin {
   ink: string;
   paper: string;
   badgeRadius: number;
+  /** Marks a tile whose file is kept on this phone (Settings → Phone). */
+  phoneBadge: boolean;
 }
 
 export function useTileSkin(): TileSkin {
   const { sunken, accent, onAccent, ink, paper } = useColors();
   const { glass } = useLook();
   const badgeRadius = useShape().badge;
+  const phoneBadge = useLibrary().prefs.phoneBadge;
   return useMemo(
-    () => ({ glass, sunken, accent, onAccent, ink, paper, badgeRadius }),
-    [glass, sunken, accent, onAccent, ink, paper, badgeRadius],
+    () => ({ glass, sunken, accent, onAccent, ink, paper, badgeRadius, phoneBadge }),
+    [glass, sunken, accent, onAccent, ink, paper, badgeRadius, phoneBadge],
   );
 }
 
@@ -79,6 +84,7 @@ export const Tile = memo(function Tile({
   const press = useCallback(() => onPress(index), [onPress, index]);
   const pressIn = useCallback(() => onPressIn?.(index), [onPressIn, index]);
   const starred = useJustStarred(file.id, favorite);
+  const onPhone = useOnPhone(file, skin.phoneBadge && !selecting);
   const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
   // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
@@ -90,7 +96,7 @@ export const Tile = memo(function Tile({
     <Pressable
       accessibilityRole={selecting ? "checkbox" : "imagebutton"}
       accessibilityState={selecting ? { checked: selected } : undefined}
-      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}`}
+      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${onPhone ? ", on this phone" : ""}`}
       onPress={press}
       onPressIn={pressIn}
       style={{ width: size, height: size }}
@@ -100,6 +106,11 @@ export const Tile = memo(function Tile({
           <Thumb file={file} />
         </Eased.View>
         {selecting || holding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={selected} /> : null}
+        {onPhone ? (
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[badge, styles.topLeft]}>
+            <PhoneIcon color={ON_STAGE} size={12} />
+          </View>
+        ) : null}
         {parts > 1 ? (
           <View style={[badge, styles.topRight]}>
             <StackIcon color={ON_STAGE} size={12} />
@@ -164,6 +175,20 @@ function useEased(id: string, target: number, timing: { duration: number; easing
   return value.current && (target !== 1 || moving) ? value.current : 1;
 }
 
+const NO_SYNC = () => () => {};
+
+/**
+ * Whether the phone keeps this file: an original it downloaded itself, or an offline copy of the PC's. Only a change of
+ * that answer draws the tile again, so copies arriving elsewhere in the library cost a tile nothing.
+ */
+function useOnPhone(file: OfflineIndexFile, wanted: boolean): boolean {
+  const { sync } = useMedia();
+  return useSyncExternalStore(
+    wanted ? (sync?.subscribe ?? NO_SYNC) : NO_SYNC,
+    () => wanted && (phoneCopyOf(file.id) !== null || (sync?.copyBytes(file) ?? null) !== null),
+  );
+}
+
 /** Whether the star was set on the file this tile was already showing. One recycled onto a favorite must not pop. */
 function useJustStarred(id: string, favorite: boolean): boolean {
   const last = useRef({ id, favorite, just: false });
@@ -213,6 +238,7 @@ const styles = StyleSheet.create({
   badge: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
   badgeText: { color: ON_STAGE, fontSize: 11, fontVariant: ["tabular-nums"] },
   topRight: { top: 4, right: 4 },
+  topLeft: { top: 4, left: 4 },
   bottomRight: { bottom: 4, right: 4 },
   bottomLeft: { bottom: 4, left: 4 },
   washed: { backgroundColor: "rgba(252,252,252,0.25)" },

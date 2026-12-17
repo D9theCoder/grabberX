@@ -197,6 +197,24 @@ describe("SyncEngine copies", () => {
     expect(disk.copies.size).toBe(1);
   });
 
+  it("keeps an account's copies off the phone when asked, drops what it had, and lets them come again", async () => {
+    const other = (n: number): OfflinePlanEntry => ({ ...entry(n), id: `b/${n}.jpg`, account: "b" });
+    const { engine, disk } = run([entry(1), other(2)]);
+    await settle();
+    expect(disk.copies.size).toBe(2);
+    expect(engine.copyBytes(other(2))).toBe(BYTES);
+    engine.setLeftOut(new Set(["b"]));
+    engine.dropCopies([other(2)]);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
+    expect(engine.copyBytes(other(2))).toBeNull();
+    // The left-out copy never comes, so the count reads finished.
+    expect(engine.snapshot().copies).toMatchObject({ done: 1, planned: 1 });
+    engine.setLeftOut(new Set());
+    await settle();
+    expect(disk.copies.size).toBe(2);
+  });
+
   it("waits for the PC, then carries on without being asked", async () => {
     const { engine, disk, setReachable } = run([entry(1)], {}, (made) => made.setReachable(false));
     await settle();

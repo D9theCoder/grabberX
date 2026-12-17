@@ -1,4 +1,5 @@
 import { Paths } from "expo-file-system";
+import { router } from "expo-router";
 import { clearVideoCacheAsync, getCurrentVideoCacheSize } from "expo-video";
 import { useState, useSyncExternalStore } from "react";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
@@ -51,6 +52,9 @@ export function PhoneStorage() {
             })
           }
         />
+      </Row>
+      <Row label="By account" hint="See what each account keeps here, and free it up.">
+        <TextButton label="Manage" accessibilityLabel="Manage storage by account" onPress={() => router.push("/phone-storage")} />
       </Row>
       <Row
         label="Played videos"

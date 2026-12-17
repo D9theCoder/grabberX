@@ -136,6 +136,8 @@ export class SyncEngine {
   /** Copies the PC says it can't make, by key. */
   private readonly impossible = new Set<string>();
   private readonly thumbSkip = new Map<string, number>();
+  /** Accounts whose copies this phone doesn't keep, by folder name. Their thumbnails still come. */
+  private leftOut: ReadonlySet<string> = new Set();
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly now: () => number;
 
@@ -197,6 +199,13 @@ export class SyncEngine {
     this.interrupt();
   }
 
+  /** Copies of these accounts are not collected. What is already here stays until `dropCopies`. */
+  setLeftOut(accounts: ReadonlySet<string>): void {
+    this.leftOut = accounts;
+    this.interrupt();
+    this.emit();
+  }
+
   setBatterySaving(saving: boolean): void {
     if (this.saving === saving) return;
     this.saving = saving;
@@ -253,6 +262,23 @@ export class SyncEngine {
   copyUri(file: Pick<OfflineIndexFile, "id" | "v">): string | null {
     const copy = this.copies.get(fileKey(file));
     return copy ? this.options.store.uri("copies", copy.name) : null;
+  }
+
+  /** The size of this phone's copy of a file, when it has one. */
+  copyBytes(file: Pick<OfflineIndexFile, "id" | "v">): number | null {
+    return this.copies.get(fileKey(file))?.bytes ?? null;
+  }
+
+  /** Removes the copies of these files to free the phone, keeping their thumbnails. */
+  dropCopies(files: readonly Pick<OfflineIndexFile, "id" | "v">[]): void {
+    for (const file of files) {
+      const key = fileKey(file);
+      const copy = this.copies.get(key);
+      if (!copy) continue;
+      this.options.store.remove("copies", copy.name);
+      this.dropCopy(key);
+    }
+    this.emit();
   }
 
   /** Drops what is saved for files that were just deleted. */
@@ -372,7 +398,7 @@ export class SyncEngine {
 
     const skips = (entry: OfflinePlanEntry) => {
       const key = fileKey(entry);
-      return this.impossible.has(key) || (this.cooling.get(key)?.until ?? 0) > this.now();
+      return this.leftOut.has(entry.account) || this.impossible.has(key) || (this.cooling.get(key)?.until ?? 0) > this.now();
     };
     const todo = nextDownloads(plan, this.copies, skips, BATCH);
     if (todo.length > 0) {
@@ -524,7 +550,7 @@ export class SyncEngine {
       copies: {
         done: this.copies.size,
         bytes: this.copiesBytes,
-        planned: info ? Math.max(0, info.totals.planned - info.totals.failed) : 0,
+        planned: info ? Math.max(0, info.totals.planned - info.totals.failed - this.leftOutPlanned()) : 0,
         pending,
         failed: (info?.totals.failed ?? 0) + this.impossible.size,
         budgetBytes: info?.budgetBytes ?? 0,
@@ -532,6 +558,14 @@ export class SyncEngine {
       background: false,
       lastSyncedAt: this.lastSyncedAt,
     };
+  }
+
+  /** Planned copies of accounts kept off this phone, which will never come, so the progress can still finish. */
+  private leftOutPlanned(): number {
+    if (this.leftOut.size === 0 || !this.plan) return 0;
+    let count = 0;
+    for (const entry of this.plan.ordered) if (this.leftOut.has(entry.account)) count += 1;
+    return count;
   }
 
   /** Tells the screens at most a few times a second. */
