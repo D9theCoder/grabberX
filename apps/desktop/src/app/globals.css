@@ -153,6 +153,16 @@
   animation: gx-pop-in var(--duration-slow) var(--ease-spring-pop) backwards;
 }
 
+/* The Updates menu's bar for a run whose site gave no total. */
+@keyframes gx-stripe {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 300% 0;
+  }
+}
+
 @keyframes gx-loading {
   50% {
     opacity: 1;

@@ -137,7 +137,7 @@ The design system ships live previews of: `Button`, `TextField`, `Segmented`, `S
 ```
 
 **Sidebar** (212 px, `side`, full height): the wordmark with **Refresh** beside it, then Download, Library and
-History, each with an accent icon; the current one has a `fill-2` background. At the bottom: the task bubble,
+History, each with an accent icon; the current one has a `fill-2` background. At the bottom: **Updates**, the task bubble,
 `Get the desktop app` (in a browser only), the theme switch and Settings. Below 768 px it is one row across the
 top of the window; below 480 px the names are hidden and the icons remain.
 
@@ -352,6 +352,7 @@ grabberX's job (§5.4); sorting and filtering are done here.
 ### 6.1 All accounts
 
 - Top row: **Search** (`/` focuses it from anywhere, Enter opens the first match, Escape clears it), **Sort
+<<<<<<< HEAD
   accounts** (Last opened, Last updated, Most viewed, Name, Size), **View as** Grid or List, `Update all` and `Check for
   updates` (the filled button until a check finds something). Sort and view are remembered (`localStorage`, key
   `grabberx.library`).
@@ -367,6 +368,15 @@ grabberX's job (§5.4); sorting and filtering are done here.
   progress and `Stop checking`, then the stale accounts with how many files each has to download (counting stops at
   100, shown as `100+`), `Update stale (n)`, and a folded `Not checked` list with a reason per account. Albums
   carry the same count as a blue badge on the corner. An account leaves the list once a download is queued for it.
+=======
+  accounts** (Last opened, Last updated, Name, Size) and **View as** Grid or List. Sort and view are remembered
+  (`localStorage`, key `grabberx.library`). Updating every account and `Check for updates` live in the sidebar's
+  **Updates** menu (§ Updates menu); the Library keeps `Update` only in each account's right-click and ⋯ menu and in
+  `Update selected`.
+- Title `Library` with "38 accounts, 21,661 files, 31.1 GB".
+- `Check for updates` looks at every account without downloading, one at a time, and the Updates menu shows how it
+  goes (counting stops at 100, shown as `100+`). Albums carry each account's count as a blue badge on the corner. An account leaves the list once a download is queued for it.
+>>>>>>> feat/updates-menu
   While a site needs a rest the line reads "Checked 12 of 40. Goes on at 14:32, when X takes more requests." and the check
   goes on by itself. A download held back says why in the task list: "Waiting for X until 14:32", "Waiting for disk space".
 - **Grid** (default): square covers of the newest picture (about 168 px, rounded), then the name and "n files"
@@ -374,11 +384,12 @@ grabberX's job (§5.4); sorting and filtering are done here.
   fit, the default) or 2, 4 or 6; Ctrl+wheel or a touchpad pinch over the grid steps 2, 4, 6, from Fit window to the
   nearest count that way. The cover under the pointer stays under it and the others FLIP to their places. **Favorites** is the first tile (hidden while searching). Right-click, or the ⋯ button
   that appears on hover: Open, Update, Open folder, Pause or Resume updates, Rename…, Download with options, Delete folder….
-- **Paused accounts** are left out of `Update all`, `Check for updates`, the check's update button and automatic
-  updates. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
+- **Paused accounts** are left out of `Update all`, the check's update button and automatic updates. A paused cover
+  carries a `Paused` mark (pause bars, `warn` on the page's surface) in its top left corner, and a list row's status
+  reads `Paused` in the same mark, so a paused account can't be missed now that updating lives in the Updates menu. Updating one by hand (`Update`, `Update selected`) still works. A run or check that finds an account
   deleted, suspended or taken down, and gets no file at all, pauses it by itself (`apps/desktop/src/lib/account-gone.ts`).
-- **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters, `Update selected` and
-  `Update stale`, and `Update` and ⋯ per row. The ⋯ menu is the same as the grid's.
+- **List**: checkbox (the kit's, as every checkbox in the app) · Account · Files · Size · Updates, with Status and Site filters, `Update selected`,
+  and ⋯ per row. The ⋯ menu is the same as the grid's.
 - `Update` starts a run with the account's saved settings, "Stop when caught up" on via `-T 20`, and a post-level
   cutoff at the newest stored post ID from `archive.sqlite3` for X, Instagram, Fapello, Pixiv and TikTok, or at
   the last full run's date for Bluesky and Reddit user pages, so both passes stop as soon as they reach
@@ -673,6 +684,15 @@ question when a run is active.
 **Theme switch.** In the sidebar: the moon in light, the sun in dark, labelled "Switch to dark mode" / "Switch to
 light mode". The switch cross-fades the page in 200 ms.
 
+**Updates menu.** The row above the task bubble: the update arrows, `Updates`, and a count of the accounts with new
+posts plus those updating (a spinner while a check or an update runs). It opens a panel (glass in Liquid Glass) that
+holds everything about keeping accounts current: `Check for updates` (or `Stop checking`) with the check's line and a
+bar of accounts checked; **Updating** with each running or queued account, a bar for its progress (flat while queued,
+moving while the site gives no total) and Stop or Cancel; **New posts found** with how many files each has to
+download, `Update` per account and `Update all n`; **Paused** with the `Paused` mark, what a check found for it and
+`Resume`; a folded `Not checked` list with a reason per account; and a footer with `Open History` and `Update every
+account`. Esc, a click outside or going to another page closes it. The phone's Updates screen is the same (§ phone).
+
 **Task bubble.** While any run is running or queued, a row at the bottom of the sidebar shows how many (a spinner
 while one runs, a clock while all wait), labelled "Tasks: 1 running, 2 queued". It disappears when the queue is
 empty. Clicking it opens a panel listing running runs first, then the queue in start order: the folder, its
@@ -766,14 +786,21 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   remembered; two at first): a square cover of the newest post, the folder name and the file count, which six across
   leaves to the screen reader. **List** is the PC's table with one
   account to a row: checkbox, cover, name, files and size, status (`Queued`, `Running`, `Paused`, `Failed 2 days ago`,
-  `Up to date`, `Last run …`), `Update` and ⋯ (Open, Update, Pause or Resume updates, Rename…, Delete folder, Download with options).
-  Above the rows: the sort, Status and Site filters, select all, `Update stale (n)` and **Update all**. While a filter is
+  `Up to date`, `Last run …`), a `Paused` mark beside a paused account's name, and ⋯ (Open, Update, Pause or Resume
+  updates, Rename…, Delete folder, Download with options). Above the rows: the sort, Status and Site filters and select
+  all. A paused album's cover in the grid carries the mark in the corner opposite `New` (a `warn` dot at six across). While a filter is
   on, the line under the title says what it lets through (`3 of 45 accounts: Failed, Instagram`). Choosing accounts puts
   a bar in the tab bar's place with the way out, `n selected` and `Update n`; Back clears the choice. Each look lays
   these out its own way: Liquid Glass has the sort and filters as icons in one flat capsule beside the title and a
-  floating bar for the choice, Classic a row of blue icons with the chosen words and a toolbar, Material filter chips, a
-  tonal **Update stale** and its bottom app bar. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
-  offline progress. **Open folder** and **Check for updates** are the PC's alone. A PC too old to say what each
+  floating bar for the choice, Classic a row of blue icons with the chosen words and a toolbar, Material filter chips and
+  its bottom app bar. A menu sorts the accounts, updates all of them and opens **Settings**; a button shows
+  offline progress. **Open folder** is the PC's alone.
+- **Updates.** The update arrows at the top of the Library open the Updates screen; a count on them says how many
+  accounts have new posts or are updating. The screen is the PC's Updates menu: `Check` (asks the PC to look, the
+  phone follows the check's line and bar; `Stop` while it runs), **Updating now** with each run's progress (a tap opens
+  it in History), **New posts found** with `Open` and `Update` per account and `Update all`, **Paused** with the mark and
+  `Resume`, a folded `Not checked`, and `Update every account`. Away from the PC the phone updates accounts itself and
+  the check waits for the PC. A PC too old to check for a phone says so in place of `Check`. A PC too old to say what each
   account's updates came to leaves the status line empty and offers no Status filter.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and a small phone top left

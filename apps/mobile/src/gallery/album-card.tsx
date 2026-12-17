@@ -14,6 +14,7 @@ import { useAway } from "../ui/flight";
 import { PressScale } from "../ui/motion";
 import { type, useColors, useShape } from "../ui/theme";
 import { Text } from "../ui/text";
+import { PausedBadge } from "./paused-badge";
 import { Thumb } from "./thumb";
 import { CardsMoving } from "./use-card-flip";
 
@@ -46,6 +47,7 @@ export const AlbumCardView = memo(function AlbumCardView({
   layout,
   covers,
   fresh = false,
+  paused = false,
   onPress,
   onPressIn,
 }: {
@@ -53,6 +55,8 @@ export const AlbumCardView = memo(function AlbumCardView({
   layout: CardLayout;
   /** Files came in since the album was last opened. */
   fresh?: boolean;
+  /** Automatic updates skip the account. */
+  paused?: boolean;
   /** Where each mounted card is, unscaled by the press, for the flight to the album. */
   covers: Map<string, ViewInstance>;
   onPress: (card: AlbumCard, pressed: SharedValue<number>) => void;
@@ -81,7 +85,7 @@ export const AlbumCardView = memo(function AlbumCardView({
         to={PRESSED}
         progress={pressed}
         accessibilityRole="button"
-        accessibilityLabel={`${card.folder}, ${counted(card.files, "file")}${fresh ? ", new files" : ""}`}
+        accessibilityLabel={`${card.folder}, ${counted(card.files, "file")}${fresh ? ", new files" : ""}${paused ? ", paused" : ""}`}
         onPress={() => onPress(card, pressed)}
         onPressIn={onPressIn && (() => onPressIn(card))}
         style={{ paddingHorizontal: layout.cardInset, paddingBottom: layout.bottom }}
@@ -89,6 +93,8 @@ export const AlbumCardView = memo(function AlbumCardView({
         <View style={[styles.cover, { backgroundColor: colors.sunken, borderRadius: shape.cover }, away && styles.away]}>
           {card.cover ? <Thumb file={card.cover} /> : null}
           {fresh ? <NewBadge dot={corner.dot} style={corner.style} /> : null}
+          {/* Opposite "New", in the same inset. */}
+          {paused ? <PausedBadge onCover dot={corner.dot} style={{ position: "absolute", top: corner.style.top, right: corner.style.left }} /> : null}
         </View>
         <CardLabel card={card} layout={layout} />
       </PressScale>

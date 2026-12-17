@@ -22,12 +22,14 @@ import { CardMorph } from "../../../gallery/card-morph";
 import { liftOff, useAlbumHome } from "../../../gallery/use-album-flight";
 import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-flip";
 import { LibraryMenu } from "../../../gallery/menus";
+import { UpdatesButton } from "../../../gallery/updates-button";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
+import { useUpdates } from "../../../state/use-updates";
 import { TextButton } from "../../../ui/controls";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
@@ -63,6 +65,8 @@ export default function LibraryScreen() {
   const [menu, setMenu] = useState(false);
   const [offline, setOffline] = useState(false);
   const pullToRefresh = usePullRefresh(refresh);
+  // The Updates button's count, and which covers say Paused.
+  const { count: updatesCount, check, paused } = useUpdates();
 
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   // Covers don't order by file count.
@@ -176,9 +180,17 @@ export default function LibraryScreen() {
   const { layout } = zoom;
   const renderCard = useCallback(
     ({ item }: { item: AlbumCard }) => (
-      <AlbumCardView card={item} layout={layout} covers={covers.current} fresh={fresh.has(item.folder)} onPress={open} onPressIn={ready} />
+      <AlbumCardView
+        card={item}
+        layout={layout}
+        covers={covers.current}
+        fresh={fresh.has(item.folder)}
+        paused={paused.has(item.folder)}
+        onPress={open}
+        onPressIn={ready}
+      />
     ),
-    [open, ready, layout, fresh],
+    [open, ready, layout, fresh, paused],
   );
   const flip = useCardFlip(
     sorted,
@@ -187,7 +199,7 @@ export default function LibraryScreen() {
   );
   const moving = flip.reflow?.moving ?? NONE_MOVING;
   // What redraws the cards on screen, besides the list's own data.
-  const drawn = useMemo(() => ({ moving, fresh }), [moving, fresh]);
+  const drawn = useMemo(() => ({ moving, fresh, paused }), [moving, fresh, paused]);
   const scrolled = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       geometry.current.offset = event.nativeEvent.contentOffset.y;
@@ -197,8 +209,10 @@ export default function LibraryScreen() {
   );
   const copies = useRef(new Map<string, ViewInstance>());
   const drawMoving = useCallback(
-    (card: AlbumCard) => <AlbumCardView card={card} layout={layout} covers={copies.current} fresh={fresh.has(card.folder)} onPress={() => {}} />,
-    [layout, fresh],
+    (card: AlbumCard) => (
+      <AlbumCardView card={card} layout={layout} covers={copies.current} fresh={fresh.has(card.folder)} paused={paused.has(card.folder)} onPress={() => {}} />
+    ),
+    [layout, fresh, paused],
   );
 
   const titleOf = (measured: boolean) => (
@@ -224,6 +238,7 @@ export default function LibraryScreen() {
     <Screen
       header={
         <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
+          <UpdatesButton count={updatesCount} checking={check?.status === "checking"} />
           <TextButton accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={openSettings} />
           <TextButton accessibilityLabel="Offline on this phone" icon={<OfflineIcon color={colors.accent} />} onPress={() => setOffline(true)} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />

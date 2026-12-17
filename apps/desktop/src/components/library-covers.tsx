@@ -6,6 +6,7 @@ import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
 import { HeartIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
 import { libraryColumnsTemplate } from "@/lib/library-columns";
@@ -128,7 +129,12 @@ export function LibraryCovers({
                   {card && card.newCount > 0 ? <span className="text-link">, {formatCount(card.newCount)} new</span> : null}
                 </span>
                 {found ? <span className="sr-only">{formatCount(found.newFiles)} to download</span> : null}
+                {actions.isPaused(entry.folder) ? <span className="sr-only">, paused</span> : null}
               </Link>
+              {actions.isPaused(entry.folder) ? (
+                // On the cover, where it can't be missed: automatic updates and Update all skip this account.
+                <PausedMark className="pointer-events-none absolute top-2 left-2 bg-surface/90 shadow-float backdrop-blur-sm" />
+              ) : null}
               {found ? (
                 <span
                   aria-hidden="true"

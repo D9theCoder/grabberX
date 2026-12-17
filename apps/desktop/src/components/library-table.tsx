@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { MoreIcon } from "@/components/icons";
+import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
 import { useShadcn } from "@/components/look-provider";
@@ -67,9 +68,6 @@ export function LibraryTable({
 
   const relative = (iso: string) => formatRelative(iso, new Date(now));
   const sitesPresent = [...new Set(rows.flatMap((row) => (row.entry.site ? [row.entry.site] : [])))];
-  const staleFolders = rows
-    .filter((row) => !row.entry.upToDate && !isPaused(row.entry.folder))
-    .map((row) => row.entry.folder);
 
   const visible = rows.filter((row) => {
     if (siteFilter !== "all" && row.entry.site !== siteFilter) return false;
@@ -103,8 +101,6 @@ export function LibraryTable({
     });
   }
 
-  // After a check, its own button knows more than the run history does.
-  const someStale = stale.size === 0 && staleFolders.length > 0 && staleFolders.length < rows.length;
   /** "…" while the folder is being read, a dash if it couldn't be. */
   const stat = (folder: string, read: (card: AccountCard) => string) => {
     const card = cards[folder];
@@ -118,7 +114,12 @@ export function LibraryTable({
     if (found) return <span className="font-medium text-link">{found}</span>;
     const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
     if (isPaused(entry.folder)) {
-      return <span title={health?.long}>{health ? `Paused · ${health.short}` : "Paused"}</span>;
+      return (
+        <span className="inline-flex max-w-full items-center gap-1.5" title={health?.long}>
+          <PausedMark />
+          {health ? <span className="truncate">{health.short}</span> : null}
+        </span>
+      );
     }
     if (health) {
       return (
@@ -162,16 +163,6 @@ export function LibraryTable({
               Clear
             </Button>
           </div>
-        ) : someStale ? (
-          <Button
-            size="sm"
-            className="ml-auto"
-            loading={busy === "stale"}
-            disabled={busy !== null}
-            onClick={() => actions.updateMany(staleFolders, "stale")}
-          >
-            Update stale ({formatCount(staleFolders.length)})
-          </Button>
         ) : null}
       </div>
 
@@ -197,7 +188,7 @@ export function LibraryTable({
               <Part.Head className={cn(head, "w-20")}>Files</Part.Head>
               <Part.Head className={cn(head, "w-24 max-sm:hidden")}>Size</Part.Head>
               <Part.Head className={cn(head, "w-36 max-lg:hidden")}>Updates</Part.Head>
-              <Part.Head className={cn(head, "w-28")}>
+              <Part.Head className={cn(head, "w-12")}>
                 <span className="sr-only">Actions</span>
               </Part.Head>
             </Part.Row>
@@ -233,15 +224,6 @@ export function LibraryTable({
                   <Part.Cell className={cn(cell, "truncate text-ink-2 max-lg:hidden")}>{status(row)}</Part.Cell>
                   <Part.Cell className={cell}>
                     <div className="flex justify-end gap-1">
-                      <Button
-                        size="sm"
-                        variant="plain"
-                        loading={busy === entry.folder}
-                        disabled={busy !== null}
-                        onClick={() => actions.update(entry.folder)}
-                      >
-                        Update
-                      </Button>
                       <Button size="sm" variant="ghost" aria-label={`More actions for ${entry.folder}`} aria-haspopup="menu" onClick={(event) => actions.openMenu(event, entry.folder)}>
                         <MoreIcon strokeWidth={2.5} />
                       </Button>

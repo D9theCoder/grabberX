@@ -26,7 +26,7 @@ export async function fetchTasks(): Promise<TaskSummary[] | null> {
 }
 
 /** Polls the queue: quickly while something runs, slowly otherwise, not at all in a hidden tab. */
-function useTasks(): TaskSummary[] {
+export function useTasks(): TaskSummary[] {
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
 
   useEffect(() => {
