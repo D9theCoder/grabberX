@@ -81,11 +81,12 @@ test("the folder goes with its last file only when the setting is on", async ({ 
     expect(await exists("e2e_last_off", "archive.sqlite3")).toBe(true);
 
     const toggle = page.getByRole("switch", { name: "Remove empty accounts" });
+    const saved = page.getByRole("status").filter({ hasText: "Saved" });
     await visit(page, "/settings");
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect(toggle).toBeChecked();
-    await page.waitForLoadState("networkidle");
+    await expect(saved).toBeVisible();
     try {
       await visit(page, "/library/e2e_last_on");
       await deleteFirst();
@@ -98,7 +99,7 @@ test("the folder goes with its last file only when the setting is on", async ({ 
       await visit(page, "/settings");
       await toggle.click();
       await expect(toggle).not.toBeChecked();
-      await page.waitForLoadState("networkidle");
+      await expect(saved).toBeVisible();
     }
   });
 });
