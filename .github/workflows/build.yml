@@ -128,6 +128,15 @@ jobs:
       - name: Page tests against the dev server
         run: npm run test:e2e
 
+      - name: Upload Playwright failure results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
       # scripts/fetch-ffmpeg.mjs skips the download when build/ffmpeg holds a verified ffmpeg.exe and .archive-sha256.
       - name: Cache bundled FFmpeg
         id: ffmpeg-cache

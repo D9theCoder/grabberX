@@ -136,7 +136,7 @@ test.describe("Google Drive settings", () => {
     }
   });
 
-  test("accounts to sync are only marked until Save, in every look", async ({ page }) => {
+  test("accounts to sync are only marked until Save, in every look", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const accounts = ["example_drive_a", "example_drive_b", "example_drive_c", "example_drive_d"];
     const colours: [number, number, number][] = [[200, 90, 90], [90, 160, 90], [90, 110, 200], [190, 160, 70]];
@@ -157,10 +157,26 @@ test.describe("Google Drive settings", () => {
             await expect(dialog).toBeVisible({ timeout: 3000 });
           }).toPass();
         const box = (account: string) => dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox");
+        // If an earlier attempt failed after saving accounts, start this retry from zero chosen.
+        if (testInfo.retry > 0 && look === "classic" && !(await page.getByText(/^0 of \d+ chosen$/).isVisible())) {
+          await openPicker();
+          await dialog.getByRole("button", { name: "Clear" }).click();
+          await dialog.getByRole("button", { name: "Save" }).click();
+          await expect(dialog).toBeHidden();
+          await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
+        }
         await openPicker();
         await expect(dialog.getByRole("listitem").filter({ hasText: accounts[0] }).locator("img")).toBeVisible({ timeout: 20_000 });
         const left = await Promise.all(accounts.map(async (account) => (await dialog.getByRole("listitem").filter({ hasText: account }).boundingBox())!));
         expect(new Set(left.map((place) => Math.round(place.x))).size, "three across").toBeLessThanOrEqual(3);
+        const list = dialog.locator("[data-check-list]");
+        const horizontal = await list.evaluate((el) => {
+          el.scrollLeft = 50;
+          return { overflowX: getComputedStyle(el).overflowX, scrollLeft: el.scrollLeft, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+        });
+        expect(horizontal.overflowX, `overflow-x in ${look}`).toBe("hidden");
+        expect(horizontal.scrollWidth, `no horizontal overflow in ${look}`).toBeLessThanOrEqual(horizontal.clientWidth);
+        expect(horizontal.scrollLeft, `cannot scroll sideways in ${look}`).toBe(0);
         await dialog.getByRole("button", { name: "Clear" }).click();
         await box(accounts[0]!).click();
         await expect(box(accounts[0]!)).toBeChecked();
@@ -177,13 +193,16 @@ test.describe("Google Drive settings", () => {
         await expect(box(accounts[1]!)).toBeChecked();
         await box(accounts[3]!).click();
         await expect(box(accounts[3]!)).toBeChecked();
+        await expect(dialog.getByText(/^2 of \d+ chosen$/)).toBeVisible();
         await dialog.getByRole("button", { name: "Save" }).click();
         await expect(dialog).toBeHidden();
         await expect(page.getByText(/^2 of \d+ chosen$/)).toBeVisible();
         await openPicker();
         await expect(box(accounts[3]!)).toBeChecked();
         await dialog.getByRole("button", { name: "Clear" }).click();
+        await expect(dialog.getByText(/^0 of \d+ chosen$/)).toBeVisible();
         await dialog.getByRole("button", { name: "Save" }).click();
+        await expect(dialog).toBeHidden();
         await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
 
         const about = page.getByRole("button", { name: "About Accounts to sync" });

@@ -47,7 +47,7 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
   }
 
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <span aria-live="polite" className="text-small text-ink-2 tabular-nums">
           {count} of {formatCount(accounts.length)} chosen
@@ -65,7 +65,7 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
       <ul
         data-check-list
         aria-label="Accounts"
-        className="m-0 -mx-1 grid max-h-[min(56dvh,30rem)] list-none auto-rows-max grid-cols-3 gap-3 overflow-y-auto overscroll-contain p-1"
+        className="m-0 -mx-3 grid max-h-[min(56dvh,30rem)] list-none auto-rows-max grid-cols-3 gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-1 pb-2"
       >
         {accounts.map((account) => {
           const on = chosen.has(account.toLowerCase());
@@ -73,14 +73,14 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
           const text = note(account);
           return (
             <li key={account} className="min-w-0">
-              <label className="flex cursor-pointer flex-col gap-1.5" title={`${account}\n${text}`}>
+              <label className="flex min-w-0 cursor-pointer flex-col gap-1.5" title={`${account}\n${text}`}>
                 <span
                   aria-hidden="true"
                   className={cn("relative aspect-square overflow-hidden rounded-lg bg-sunken outline-2 outline-offset-2", on ? "outline-link" : "outline-transparent")}
                 >
                   {cover ? <CoverPicture account={account} item={cover} size={240} /> : null}
                 </span>
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center justify-between gap-2">
                   <span className="min-w-0">
                     <span className="block truncate">{account}</span>
                     <span className="block truncate text-small text-ink-2 tabular-nums">{text}</span>
