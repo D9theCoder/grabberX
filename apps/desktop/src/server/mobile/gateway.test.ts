@@ -54,6 +54,7 @@ const ROUTES: Record<string, string[]> = {
   "phone-lease": ["POST /m/api/phone/lease"],
   "phone-run": ["POST /m/api/phone/run"],
   "phone-file": ["POST /m/api/phone/file?account=alice&path=Image%2F1.jpg"],
+  "drive-access": ["POST /m/api/drive/access"],
   "offline-index": ["GET /m/api/offline/index", "HEAD /m/api/offline/index", "GET /m/api/offline/index?since=abc"],
   "offline-plan": ["GET /m/api/offline/plan", "HEAD /m/api/offline/plan", "GET /m/api/offline/plan?since=4&epoch=abc"],
   "offline-thumb": ["GET /m/api/offline/thumb?account=a&path=Image%2F1.jpg", "HEAD /m/api/offline/thumb?account=a&path=Image%2F1.jpg"],
@@ -68,7 +69,7 @@ const ROUTES: Record<string, string[]> = {
     "GET /m", "GET /m/acct", "GET /m/history", "GET /m/settings", "GET /m/offline", "GET /m/sw.js", "GET /manifest.webmanifest",
     "GET /_next/static/chunks/app.js", "GET /_next/image?url=%2Fx", "GET /_next/data/x.json", "GET /mobile", "GET /welcome",
     "GET /", "GET /library", "GET /library/someone", "GET /history", "GET /settings", "GET /settings?tab=drive",
-    "POST /settings?tab=drive", "GET /m/api/drive", "POST /m/api/drive", "GET /api/runs", "GET /api/runs/abc/events",
+    "POST /settings?tab=drive", "GET /m/api/drive", "POST /m/api/drive", "GET /m/api/drive/access", "GET /api/runs", "GET /api/runs/abc/events",
     "GET /api/open-folder", "GET /api/health", "GET /api/smooth/library", "GET /api/smooth/file?key=abc",
     // Writes on the media and page routes, including a Server Action call on a mobile page.
     ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].flatMap((method) => [`${method} /api/media`, `${method} /m`, `${method} /m/acct`]),

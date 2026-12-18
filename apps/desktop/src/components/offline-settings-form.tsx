@@ -84,9 +84,10 @@ export function OfflineSettingsForm({
         <SavedMark on={saved === true} />
       </div>
 
-      <Group foot="Saved files are visible to anyone who can unlock the phone.">
+      <Group>
         <SwitchRow
           label="Allow offline sync on paired phones"
+          info="Saved files are visible to anyone who can unlock the phone."
           checked={settings.enabled}
           disabled={busy}
           onChange={(enabled) => save({ enabled })}

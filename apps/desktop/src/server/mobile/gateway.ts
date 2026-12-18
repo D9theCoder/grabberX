@@ -53,6 +53,8 @@ const WRITE_HOOKS = {
   "/m/api/phone/lease": ["phone-lease", "onPhoneLease"],
   "/m/api/phone/run": ["phone-run", "onPhoneRun"],
   "/m/api/phone/file": ["phone-file", "onPhoneFile"],
+  // What the phone needs to read Google Drive without this PC, sealed to its own key. The body is that key.
+  "/m/api/drive/access": ["drive-access", "onDriveAccess"],
   "/m/api/pair": ["pair", "onPair"],
   "/m/api/logout": ["logout", "onLogout"],
 } as const;

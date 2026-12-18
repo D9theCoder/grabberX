@@ -9,12 +9,15 @@ import {
   describeUserAgent,
   hashToken,
   listDevices,
+  deviceAccess,
   MAX_DEVICES,
+  pinDriveKey,
   renameDevice,
   revokeAllDevices,
   revokeDevice,
   revokeSession,
   setDeviceCanDownload,
+  setDevicePermission,
 } from "@/server/mobile/devices";
 import { fileSandbox } from "@/test/kit";
 
@@ -96,6 +99,24 @@ describe("devices", () => {
     await writeFile(join(home, "devices.json"), "{not json", "utf8");
     forget();
     expect(listDevices()).toEqual([]);
+  });
+
+  it("pins the first key a phone sends while it may view Drive, until the switch is turned off", async () => {
+    const { token, device } = await phone();
+    expect(deviceAccess(token).canUseDrive).toBe(false);
+    expect(await pinDriveKey(token, "key-1")).toBe("forbidden");
+    await setDevicePermission(device.id, "canUseDrive", true);
+    expect(await pinDriveKey(token, "key-1")).toBe("pinned");
+    forget();
+    expect(await pinDriveKey(token, "key-2")).toBe("other");
+    expect(await pinDriveKey(token, "key-1")).toBe("pinned");
+    expect(await pinDriveKey("wrong", "key-1")).toBe("forbidden");
+    expect(JSON.stringify(listDevices())).not.toContain("key-1");
+
+    await setDevicePermission(device.id, "canUseDrive", false);
+    expect(await pinDriveKey(token, "key-1")).toBe("forbidden");
+    await setDevicePermission(device.id, "canUseDrive", true);
+    expect(await pinDriveKey(token, "key-2")).toBe("pinned");
   });
 
   it("defaults canDownload to false, toggles per device, persists, and removes on revoke", async () => {

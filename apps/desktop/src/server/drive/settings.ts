@@ -46,11 +46,13 @@ function update(change: (current: DriveSettings) => Partial<DriveSettings>): Pro
 export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<DriveSettings> {
   const parsed = driveSettingsPatchSchema.safeParse(patch);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Those Drive settings aren't valid.");
-  const { enabled, accounts, cacheLimitMB } = parsed.data;
+  const { enabled, accounts, cacheLimitMB, uploadConcurrency, paused } = parsed.data;
   return update(() => ({
     ...(enabled === undefined ? {} : { enabled }),
     ...(accounts === undefined ? {} : { accounts: normalizeAccountFolders(accounts) }),
     ...(cacheLimitMB === undefined ? {} : { cacheLimitMB }),
+    ...(uploadConcurrency === undefined ? {} : { uploadConcurrency }),
+    ...(paused === undefined ? {} : { paused }),
   }));
 }
 

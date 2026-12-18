@@ -37,6 +37,11 @@ const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: s
     label: "Can change settings",
     hint: "Change cookies, defaults, automatic updates and offline sync. Paths, pairing and these switches stay on this PC.",
   },
+  {
+    key: "canUseDrive",
+    label: "Can view Google Drive away from the PC",
+    hint: "Sends this phone your Google sign-in and encryption keys, so it can open your files on Drive when this PC is off. Only for a phone of your own.",
+  },
 ];
 
 const FIREWALL_COMMAND = (port: number) =>
@@ -121,7 +126,10 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
             </Row>
           ))}
         </Group>
-        <Group title="This phone may" foot="With everything off it can only browse and save files.">
+        <Group
+          title="This phone may"
+          info="With everything off it can only browse and save files. Turning off Google Drive takes the sign-in and keys off the phone the next time it connects. If the phone is lost, also remove grabberX's access in your Google Account."
+        >
           {PERMISSIONS.map(({ key, label, hint }) => (
             <SwitchRow
               key={key}
@@ -166,7 +174,9 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
           hint={
             on
               ? "Phones on this network can browse and save files. They stay read-only unless you allow more."
-              : "Off. Nothing listens on the network."
+              : status.devices.length > 0
+                ? "Off. Nothing listens on the network, so paired phones can't connect."
+                : "Off. Nothing listens on the network."
           }
         />
         {!on ? (
@@ -183,10 +193,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
         </Notice>
       ) : null}
 
-      <Group
-        title="Paired phones"
-        foot={!on && status.devices.length > 0 ? "Sharing is off, so these phones can't connect until you turn it on." : undefined}
-      >
+      <Group title="Paired phones">
         {status.devices.length === 0 ? <Row label={<span className="text-ink-2">No phone is paired.</span>} /> : null}
         {status.devices.map((entry) => {
           const allowed = PERMISSIONS.filter(({ key }) => entry[key]).length;
@@ -250,8 +257,8 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
         }}
       >
         {status.addresses.length > 1 ? (
-          <Group foot={hasTailnet ? "The Tailscale address works at home and away." : undefined}>
-            <Row label="Address the phone will use">
+          <Group>
+            <Row label="Address the phone will use" hint={hasTailnet ? "The Tailscale address works at home and away." : undefined}>
               <Select
                 label="Address the phone will use"
                 value={address}

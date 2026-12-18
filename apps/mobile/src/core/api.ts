@@ -1,6 +1,8 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
 import { z } from "zod";
 import type { PhoneDrive } from "@grabberx/shared/lib/drive";
+import { phoneDriveGrantSchema } from "@grabberx/shared/lib/drive-remote";
+import type { PhoneDriveGrant } from "@grabberx/shared/lib/drive-remote";
 import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
 import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
@@ -16,6 +18,7 @@ import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
 import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
+import { driveCopyOf } from "./drive-files";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
 import { phoneCopyOf } from "./phone-files";
@@ -287,6 +290,25 @@ export async function act(session: Session, action: PhoneAction, fetchImpl: Fetc
   return body;
 }
 
+/**
+ * Asks the PC for this phone's Google Drive access, sealed to `publicKey`. `held` names the one it has. `refused` is the
+ * PC's reason for giving none, after which the phone must not keep an earlier one; anything else throws.
+ */
+export async function fetchDriveGrant(
+  session: Session,
+  publicKey: string,
+  held: string | null,
+  fetchImpl: Fetch = fetch,
+): Promise<PhoneDriveGrant | { refused: string }> {
+  const init = { method: "POST", headers: { ...authHeaders(session), "content-type": "application/json" }, body: JSON.stringify({ publicKey, held }) };
+  return request(fetchImpl, `${session.baseUrl}/m/api/drive/access`, init, SHORT_TIMEOUT_MS, async (response) => {
+    if (response.status === 403 || response.status === 409) return { refused: (await errorFrom(response)).message };
+    if (!response.ok) throw await errorFrom(response);
+    const grant = readable(phoneDriveGrantSchema, await response.json().catch(() => null));
+    return grant.id === null ? { refused: "Google Drive isn't ready on the PC. Turn on sync and sign in there, in Settings → Drive." } : grant;
+  });
+}
+
 function readable<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new ApiError("refused", UNREADABLE);
@@ -366,6 +388,18 @@ const settingsSchema = z.object({
       signedIn: z.boolean(),
       email: z.string().nullable(),
       cacheLimitMB: z.number(),
+      uploadConcurrency: z.number().optional(),
+      paused: z.boolean().optional(),
+      sync: z
+        .object({
+          headline: z.string(),
+          detail: z.string().nullable(),
+          failed: z.boolean(),
+          activity: z.string().nullable(),
+          progress: z.object({ done: z.number(), total: z.number(), fraction: z.number() }).nullable(),
+          counts: z.object({ onDrive: z.number(), waiting: z.number(), driveOnly: z.number() }),
+        })
+        .optional(),
       cacheBytes: z.number(),
       headline: z.string(),
       detail: z.string().nullable(),
@@ -571,11 +605,13 @@ export const onlineThumbSource = (session: Session, file: FileRef) => source(ses
 export const offlineThumbSource = (session: Session, file: FileRef) =>
   source(session, offlineThumbUrl(file.account, file.folder, file.filename, file.v), "thumb");
 
-/** The file itself: this phone's own when it downloaded it, else the PC's. */
+/** The file itself: this phone's own when it downloaded it, else Google Drive's with the PC out of reach, else the PC's. */
 export const originalSource = (session: Session, file: FileRef): MediaSource => {
   const id = `${file.account}/${offlineRelPath(file.folder, file.filename)}`;
   const own = phoneCopyOf(id);
-  return own ? { uri: own.uri, headers: {}, cacheKey: `phone:${id}:${file.v}` } : source(session, mediaPath(file), "file");
+  if (own) return { uri: own.uri, headers: {}, cacheKey: `phone:${id}:${file.v}` };
+  const drive = driveCopyOf(id);
+  return drive ? { uri: drive.uri, headers: {}, cacheKey: `drive:${id}:${file.v}` } : source(session, mediaPath(file), "file");
 };
 
 export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">) =>
@@ -583,8 +619,9 @@ export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "acco
 
 /**
  * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
- * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, and the PC's URL
- * still finds what the image cache kept from when it was there.
+ * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, then Google Drive's,
+ * and the PC's URL still finds what the image cache kept from when it was there. Drive goes before it because an
+ * address that doesn't answer takes many seconds to give up.
  *
  * Each place is made only when asked for: a tile uses one, and there are dozens of tiles to a flick.
  */
@@ -595,10 +632,13 @@ export function thumbSources(
   away: boolean,
 ): (() => MediaSource | { uri: string })[] {
   // This phone's own file needs no PC: its small picture, then the file itself.
-  const own = phoneCopyOf(`${file.account}/${offlineRelPath(file.folder, file.filename)}`);
+  const id = `${file.account}/${offlineRelPath(file.folder, file.filename)}`;
+  const own = phoneCopyOf(id);
   const kept = [...(own?.thumb ? [own.thumb] : []), ...(own && file.kind === "image" ? [own.uri] : []), ...(saved ? [saved] : [])].map((uri) => () => ({ uri }));
   const sharp = () => onlineThumbSource(session, file);
   const small = () => offlineThumbSource(session, file);
-  if (own || away) return [...kept, sharp, small];
+  const drive = away ? driveCopyOf(id) : null;
+  const remote = drive ? [...(drive.thumb ? [drive.thumb] : []), ...(file.kind === "image" ? [drive.uri] : [])].map((uri) => () => ({ uri })) : [];
+  if (own || away) return [...kept, ...remote, sharp, small];
   return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
 }

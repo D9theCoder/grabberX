@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -8,14 +9,17 @@ import type { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
+import { DRIVE_FOLDER_MIME as FOLDER_MIME } from "@grabberx/shared/lib/drive-remote";
+import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import { DriveAuthError, getValidDriveAccessToken, markDriveAuthExpired } from "@/server/drive/auth";
 import { driveApiBase } from "@/server/drive/settings";
 import { retryTransient } from "@/server/fs-retry";
 import { tempNameFor } from "@/server/offline/cache";
 
-const FOLDER_MIME = "application/vnd.google-apps.folder";
 /** Resumable upload chunk size (must be a multiple of 256 KB per Google Drive spec). */
-const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+/** Google's limit for sending a file and its name in one request. */
+export const SINGLE_REQUEST_BYTES = 5 * 1024 * 1024;
 const ITEM_FIELDS =
   "id,name,mimeType,size,modifiedTime,thumbnailLink,appProperties,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)";
 
@@ -30,18 +34,6 @@ export class DriveApiError extends Error {
   ) {
     super(message);
   }
-}
-
-export interface DriveRemoteItem {
-  id: string;
-  name: string;
-  mimeType: string;
-  size?: string;
-  modifiedTime?: string;
-  thumbnailLink?: string;
-  appProperties?: Record<string, string>;
-  imageMediaMetadata?: { width?: number; height?: number };
-  videoMediaMetadata?: { width?: number; height?: number; durationMillis?: string };
 }
 
 export function isDriveFolderMime(mimeType: string): boolean {
@@ -107,10 +99,13 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
     }
   };
 
-  let response = await request(await accessToken(false));
+  const bearer = await accessToken(false);
+  let response = await request(bearer);
   if (response.status !== 401) return response;
   await response.body?.cancel();
-  response = await request(await accessToken(true));
+  // Another upload may have renewed it while this one was on its way.
+  const current = await accessToken(false);
+  response = await request(current === bearer ? await accessToken(true) : current);
   if (response.status !== 401) return response;
   await markDriveAuthExpired();
   throw new DriveApiError("auth", "Google sign-in expired. Sign in again in Settings.", 401);
@@ -343,9 +338,37 @@ async function sendChunks(
   throw new DriveApiError("other", "Upload ended before Google Drive confirmed the file.");
 }
 
+/** Sends a small file together with its name and properties, which takes one request where a session takes two. */
+async function sendWhole(options: UploadDriveFileOptions, payload: Payload, handle: FileHandle): Promise<DriveRemoteItem> {
+  const boundary = `grabberx-${randomUUID()}`;
+  const head = Buffer.from(
+    `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(payload.metadata)}\r\n` +
+      `--${boundary}\r\ncontent-type: ${payload.mimeType}\r\n\r\n`,
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--`);
+  const body = Buffer.alloc(head.length + payload.size + tail.length);
+  head.copy(body);
+  let filled = 0;
+  while (filled < payload.size) {
+    const at = head.length + filled;
+    const bytesRead = await payload.read(handle, body.subarray(at, head.length + payload.size), filled, payload.size - filled);
+    if (bytesRead <= 0) throw new Error("The file changed while it was being uploaded.");
+    filled += bytesRead;
+  }
+  tail.copy(body, head.length + payload.size);
+  const item = await driveJson<DriveRemoteItem>(`${driveApiBase()}/upload/drive/v3/files?uploadType=multipart&fields=${ITEM_FIELDS}`, {
+    method: "POST",
+    headers: { "content-type": `multipart/related; boundary=${boundary}` },
+    body,
+    signal: options.signal,
+  });
+  options.onProgress?.(payload.size, payload.size);
+  return item;
+}
+
 /**
- * Uploads one media file to Google Drive via resumable upload, streaming chunks from disk and continuing an
- * earlier session where Google left off.
+ * Uploads one media file to Google Drive: a small one in a single request, a larger one in chunks from disk, continuing
+ * an earlier session where Google left off.
  * Hard-refuses `archive.sqlite3` and any non-media file. Never modifies or deletes local or Drive files.
  */
 export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<DriveRemoteItem> {
@@ -362,15 +385,12 @@ export async function uploadDriveFile(options: UploadDriveFileOptions): Promise<
     // A new session never reuses the old one's salt.
     payload = payloadOf(options, false);
   }
-  const uri = resumed && sessionUri ? sessionUri : await openUploadSession(options, payload);
 
+  // Opened first, so a file that is gone by now never opens a session.
   const handle = await open(options.filePath, "r");
   try {
-    if (payload.size === 0) {
-      const response = await putBytes(uri, new Uint8Array(0), { "content-type": payload.mimeType }, signal);
-      if (!response.ok) throw await classifyFailure(response);
-      return (await response.json()) as DriveRemoteItem;
-    }
+    if (!resumed && payload.size <= SINGLE_REQUEST_BYTES) return await sendWhole(options, payload, handle);
+    const uri = resumed && sessionUri ? sessionUri : await openUploadSession(options, payload);
     const offset = resumed?.offset ?? 0;
     if (offset > 0) options.onProgress?.(offset, payload.size);
     return await sendChunks(options, payload, uri, handle, offset);

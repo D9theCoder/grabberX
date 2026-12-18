@@ -41,7 +41,7 @@ export function BackupSettings() {
   return (
     <Group
       title="Favorites and albums"
-      foot="grabberX also keeps a copy for each of the last 14 days they changed, in the backups folder beside its settings."
+      info="grabberX also keeps a copy for each of the last 14 days they changed, in the backups folder beside its settings."
     >
       <Row label="Export" hint="Favorites, albums and where you stopped in videos.">
         {/* An attachment, so the page stays where it is. */}

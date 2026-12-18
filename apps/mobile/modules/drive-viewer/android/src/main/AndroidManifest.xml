@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+
+  <application>
+    <!-- Where this app's own image and video players read a file on Google Drive. No other app can open it. -->
+    <provider
+      android:name="expo.modules.grabberxdrive.DriveProvider"
+      android:authorities="${applicationId}.drive"
+      android:exported="false"
+      android:grantUriPermissions="false" />
+  </application>
+</manifest>

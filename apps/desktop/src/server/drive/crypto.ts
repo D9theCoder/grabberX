@@ -1,6 +1,8 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { Transform } from "node:stream";
+import { blockCount, SEALED_HEADER_BYTES, SEALED_TAG_BYTES } from "@grabberx/shared/lib/drive-remote";
+import type { FileLayout } from "@grabberx/shared/lib/drive-remote";
 
 /*
  * Client-side encryption of the files grabberX puts on Google Drive (ADR-21).
@@ -10,13 +12,15 @@ import { Transform } from "node:stream";
  * costs no extra request. Every file has a random salt and therefore its own keys, which is what makes the block's
  * index a safe nonce. The header is authenticated with every block, so a changed size, a moved, missing or extra block
  * and a block taken from another file all fail to open.
+ *
+ * The phone opens the same files (`DriveFormat.kt`, ADR-37). `format-v1.json` beside it holds the two together.
  */
 
 /** Bytes of the file in one block. A cache chunk (`DRIVE_CHUNK_BYTES`) is a whole number of blocks. */
 export const BLOCK_BYTES = 64 * 1024;
-export const HEADER_BYTES = 64;
+export const HEADER_BYTES = SEALED_HEADER_BYTES;
 export const SALT_BYTES = 32;
-const TAG_BYTES = 16;
+const TAG_BYTES = SEALED_TAG_BYTES;
 const NONCE_BYTES = 12;
 const KEY_BYTES = 32;
 const KEY_ID_BYTES = 8;
@@ -90,26 +94,8 @@ function openBlob(key: Buffer, context: Buffer, sealed: Buffer): Buffer {
   return openWith(key, sealed.subarray(0, NONCE_BYTES), context, sealed.subarray(NONCE_BYTES));
 }
 
-export interface FileLayout {
-  /** The file's own length. */
-  size: number;
-  /** Length of the sealed thumbnail after the header; 0 when there is none. */
-  thumbBytes: number;
-  blockBytes: number;
-}
-
 export function sealedThumbnailBytes(plainBytes: number): number {
   return NONCE_BYTES + plainBytes + TAG_BYTES;
-}
-
-/** An empty file still has one (empty) block, so that its header is authenticated like any other. */
-function blockCount(layout: FileLayout): number {
-  return Math.max(1, Math.ceil(layout.size / layout.blockBytes));
-}
-
-/** How long the encrypted file is on Drive. */
-export function sealedSize(layout: FileLayout): number {
-  return HEADER_BYTES + layout.thumbBytes + layout.size + blockCount(layout) * TAG_BYTES;
 }
 
 export interface FileCipher {

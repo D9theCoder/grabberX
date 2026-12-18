@@ -59,6 +59,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   couldn't load") on Download, Library, History and Settings. Add a case there whenever a component starts
   or stops receiving a new prop shape, and use it to reproduce any report that `curl` cannot.
 
+- Background that isn't needed to use a setting goes behind an ⓘ (`info` on `Group`, `Row`, `SwitchRow`; `InfoTip`), not in a strip
+  under the group. `foot` is for what must be seen, such as a total with its button.
 - The look is in `docs/DESIGN.md` §2-3 and the design system: grouped rows (`apps/desktop/src/components/ui/group.tsx`), Base UI for
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
@@ -160,17 +162,29 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `release`, `test-results`, `playwright-report`, every dot-folder, and `src`, `public`, `e2e` and `mobile`. Nothing
   tracked is in those last four any more, but a checkout from before `apps/` still holds ignored files in them.
 - **Experimental Google Drive sync** (`apps/desktop/src/server/drive/`, `packages/shared/src/lib/drive.ts`, ADR-21): off
-  by default (`drive.json`, `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live only in
-  `GATHER_HOME/drive-auth.json`, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
+  by default (`drive.json`, `enabled: false`). When off, no Drive engine runs and no network calls happen. Credentials/tokens live in
+  `GATHER_HOME/drive-auth.json` and leave the PC only as the next bullet but one says, remote catalog in `drive-index.json`, and LRU file/chunk/thumbnail cache in
   `drive-cache/`. Uploads are strictly additive media-only (`isDriveSyncableFile` hard-refuses `archive.sqlite3`,
   journals, `.part`, and dotfiles), never delete local or Drive files, and pause during active `gallery-dl` runs.
+  Uploads run side by side (`uploadConcurrency`, at most two large files); anything new in `uploadAccount` must
+  survive several files at once, and whatever ends a pass must go through its `uploads` controller.
+  `paused` in the settings is the user's; the engine's state `paused` means a download holds the uploads. The words and figures of
+  the sync status come from `driveSyncView`, for both apps.
   Tests override endpoints with `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL`
   (fake server in `apps/desktop/src/test/fake-drive.ts`).
 - **Drive encryption** (ADR-21, `apps/desktop/src/server/drive/{crypto,keys,sealed}.ts`): uploads are encrypted by default and wait
-  until there is a key; never fall back to a plain copy. Keys live only in `GATHER_HOME/drive-key.json`, are only ever
-  added, and a damaged file is never rewritten; no phone route may carry one. The file format and the `appProperties`
+  until there is a key; never fall back to a plain copy. Keys live in `GATHER_HOME/drive-key.json`, are only ever
+  added, and a damaged file is never rewritten. Only the route in the next bullet may carry one. The file format and the `appProperties`
   names are what existing copies on Drive are made of: change them only with a new format version that still reads the
   old one. Plain copies already on Drive must keep reading. Drive must learn no name or path of an encrypted file.
+- **Drive on the phone without the PC** (ADR-37; read it before touching any of this). `POST /m/api/drive/access` is the only
+  way the Google sign-in and the encryption keys leave the PC, only for a phone with `canUseDrive` (off by default), and
+  only sealed to that phone's own pinned key (`server/drive/phone-access.ts`). Never send them, or part of them, any other way,
+  put them in a log, or widen who gets them. `readDriveSignIn` and `exportDriveKeys` have that one caller. On the phone
+  they stay in Kotlin (`apps/mobile/modules/drive-viewer`) and never reach JavaScript. Google has no read-only form of this sign-in,
+  so `DriveApi.kt` must never send Drive anything but a `GET`. `fixtures/format-v1.json` there is read by the PC's and the phone's
+  tests; a change that breaks it breaks files already on Drive. The Kotlin tests run in the folder the APK is built in:
+  `gradlew :grabberx-drive-viewer:testDebugUnitTest`.
 
 ## Smooth motion (frame interpolation)
 
@@ -246,7 +260,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - The phone side is the native app in `apps/mobile/` (Expo, own `package.json`; read `apps/mobile/README.md` and
   ADR-18). The PC serves no web pages to phones any more, so parts of those ADRs and of `docs/DESIGN.md` about them are
   history. The app shares code with the PC only through `packages/shared`, so keep that free of DOM and Node APIs, and
-  run `npm run typecheck` in `apps/mobile/` after changing it. It has two local native modules, both missing in Expo Go:
+  run `npm run typecheck` in `apps/mobile/` after changing it. It has local native modules, missing in Expo Go, among them
   `apps/mobile/modules/liquid-glass` (the glass) and `apps/mobile/modules/system` (Android's share sheet, Battery Saver, fast
   file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
@@ -305,7 +319,7 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `prepareRunSpec` (`apps/desktop/src/server/run-request.ts`), the same check the desktop `startRun` action uses, so the phone can
   never queue what the desktop form would refuse. `GET /m/api/downloads/hint` (session only) serves the Download form's account
   hint. The only POSTs the gateway accepts are the ones in `classifyRoute`: pair, logout, download start and stop,
-  favorites, `/m/api/act`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
+  favorites, `/m/api/act`, `/m/api/drive/access`, `/m/api/smooth/make`, and the read-only zip. Desktop Server Actions and every other write stay blocked, and
   proxying strips cookies/origin.
 - A phone that downloads by itself (ADR-36, read it first) uses `/m/api/phone/accounts`, `archive`, `lease`, `run` and `file`
   (`server/phone-sync.ts`, `server/phone-hold.ts`); the three writes need `canDownload`. Keep the order in `Sync.kt`: the run as

@@ -3,10 +3,13 @@ import { mediaKindOf } from "./media-types";
 
 export const DRIVE_CACHE_MIN_MB = 128;
 export const DRIVE_CACHE_MAX_MB = 65_536;
+export const DRIVE_UPLOADS_MIN = 1;
+export const DRIVE_UPLOADS_MAX = 8;
 const DRIVE_DEFAULT_ROOT_FOLDER = "grabberX";
 
 const accounts = z.array(z.string().min(1).max(64));
 const cacheLimitMB = z.number().int().min(DRIVE_CACHE_MIN_MB).max(DRIVE_CACHE_MAX_MB);
+const uploadConcurrency = z.number().int().min(DRIVE_UPLOADS_MIN).max(DRIVE_UPLOADS_MAX);
 
 export const driveSettingsSchema = z.object({
   version: z.literal(1).default(1),
@@ -16,6 +19,10 @@ export const driveSettingsSchema = z.object({
   accounts: accounts.default([]),
   /** Local disk cache cap for Drive-only files, chunks, and thumbnails (MB). */
   cacheLimitMB: cacheLimitMB.default(2048),
+  /** Files uploaded at the same time. Large ones are held to fewer (`engine.ts`). */
+  uploadConcurrency: uploadConcurrency.default(4),
+  /** The user stopped uploading for now. What is on Drive still opens. */
+  paused: z.boolean().default(false),
   /** Top-level folder name inside Google Drive. */
   rootFolderName: z.string().min(1).max(64).default(DRIVE_DEFAULT_ROOT_FOLDER),
   /** Remembered Google Drive folder ID for the root folder, if created/discovered. */
@@ -35,6 +42,8 @@ export const driveSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
   accounts: accounts.optional(),
   cacheLimitMB: cacheLimitMB.optional(),
+  uploadConcurrency: uploadConcurrency.optional(),
+  paused: z.boolean().optional(),
 });
 
 export type DriveSettingsPatch = z.infer<typeof driveSettingsPatchSchema>;
@@ -73,7 +82,10 @@ export interface DriveWorking {
   name: string;
   done: number;
   total: number;
+  /** Of the named file, from 0 to 1. Null for a small one, which goes up whole. */
   percent: number | null;
+  /** Files on their way besides the named one. */
+  others: number;
 }
 
 /** What the PC knows about its encryption key. Never the key itself. */
@@ -93,6 +105,8 @@ interface DriveEncryptionStatus extends DriveKeyStatus {
 
 export interface DriveStatus {
   enabled: boolean;
+  /** By the user. `state` is "paused" only while a download holds the uploads. */
+  paused: boolean;
   state: DriveSyncState;
   auth: DriveAuthPublic;
   encryption: DriveEncryptionStatus;
@@ -146,6 +160,10 @@ export interface PhoneDrive {
   signedIn: boolean;
   email: string | null;
   cacheLimitMB: number;
+  /** Missing from a PC that doesn't have the setting yet. */
+  uploadConcurrency?: number;
+  paused?: boolean;
+  sync?: DriveSyncView;
   cacheBytes: number;
   headline: string;
   detail: string | null;
@@ -190,6 +208,7 @@ export function describeDriveStatus(status: DriveStatus): { headline: string; de
       : "Add your Google OAuth Client ID below to sign in.";
     return say("Not signed in to Google Drive.", next);
   }
+  if (status.paused) return say("Paused.", "Nothing is uploaded until you resume. Files already on Drive still open.");
   if (state === "offline") {
     return say("Offline. Sync will resume when your connection returns.", "Already cached files still open while offline.");
   }
@@ -220,4 +239,51 @@ export function describeDriveStatus(status: DriveStatus): { headline: string; de
   const parts = [`${count} ${count === 1 ? "account" : "accounts"} synced`, `${uploaded.toLocaleString()} on Drive`];
   if (remoteOnly > 0) parts.push(`${remoteOnly.toLocaleString()} Drive-only`);
   return say(`${parts.join(" · ")}.`);
+}
+
+/** What the sync status shows, on the PC and on a phone. */
+export interface DriveSyncView {
+  headline: string;
+  detail: string | null;
+  failed: boolean;
+  /** The file on its way, while there is one; it takes the detail's place. */
+  activity: string | null;
+  /** Of the account in the headline. */
+  progress: { done: number; total: number; fraction: number } | null;
+  /** Over every account. */
+  counts: { onDrive: number; waiting: number; driveOnly: number };
+}
+
+export function driveSyncView(status: DriveStatus): DriveSyncView {
+  const sum = (count: (account: DriveAccountStatus) => number) => status.accounts.reduce((total, account) => total + count(account), 0);
+  const { headline, detail } = describeDriveStatus(status);
+  const view: DriveSyncView = {
+    headline: headline.replace(/\.$/, ""),
+    detail,
+    failed: false,
+    activity: null,
+    progress: null,
+    counts: {
+      onDrive: sum((account) => account.uploadedFiles),
+      waiting: sum((account) => account.pendingUploads),
+      driveOnly: sum((account) => account.remoteOnlyFiles),
+    },
+  };
+  const { state, auth, encryption, working } = status;
+  if (!status.enabled || !auth.connected || auth.expired || auth.signingIn || status.paused) return view;
+  if (state === "error" && status.error) return { ...view, failed: true };
+  if (state === "syncing" && working) {
+    const { done, total, percent, others } = working;
+    return {
+      ...view,
+      headline: `Syncing ${working.account}`,
+      detail: null,
+      activity: `${working.name}${percent === null ? "" : `, ${Math.floor(percent * 100)}%`}${others > 0 ? ` (+${others} more)` : ""}`,
+      progress: { done, total, fraction: total > 0 ? Math.min(1, (done + (percent ?? 0)) / total) : 0 },
+    };
+  }
+  const ready = state === "idle" && !encryption.error && encryption.lockedFolders === 0 && !(encryption.on && !encryption.keyId);
+  if (!ready || status.accounts.length === 0) return view;
+  const accounts = status.accounts.length;
+  return { ...view, headline: "Up to date", detail: `${accounts} ${accounts === 1 ? "account" : "accounts"} on Google Drive.` };
 }

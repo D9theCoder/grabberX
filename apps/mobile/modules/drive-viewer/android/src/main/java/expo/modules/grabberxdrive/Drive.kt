@@ -1,0 +1,107 @@
+package expo.modules.grabberxdrive
+
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
+import org.json.JSONObject
+
+/** Everything this app knows of the user's Google Drive, shared by the JavaScript side and the players. */
+class Drive private constructor(private val context: Context) {
+  val vault = Vault(context)
+  val api = DriveApi(vault::grant)
+  private val pieces = Pieces(24)
+  private val thumbs get() = File(context.cacheDir, "drive-thumbs")
+
+  private fun allowed(): Grant = vault.grant() ?: throw IOException("This phone may not read Google Drive.")
+
+  /** A page of the listing with each encrypted item's record opened. What can't be opened is marked `locked`. */
+  fun list(pageToken: String?): JSONObject {
+    val grant = allowed()
+    val page = api.list(pageToken)
+    val files = page.optJSONArray("files") ?: return page
+    for (index in 0 until files.length()) {
+      val file = files.getJSONObject(index)
+      val properties = file.optJSONObject("appProperties") ?: continue
+      if (properties.optString("gbx") != "1") continue
+      val kind = if (file.optString("mimeType") == FOLDER) "folder" else "file"
+      val record = runCatching {
+        var sealed = ""
+        var part = 0
+        while (properties.has("gbxMeta$part")) sealed += properties.remove("gbxMeta${part++}")
+        JSONObject(openRecord(grant.key(properties.getString("gbxKey"))!!, properties.getString("gbxSalt").fromUrlBase64(), kind, sealed.fromUrlBase64()))
+      }.getOrNull()
+      if (record == null) file.put("locked", true) else file.put("record", record)
+    }
+    return page
+  }
+
+  /** The file an address of `DriveProvider` names: its id in the path, and what is needed to open it in the query. */
+  fun reader(uri: Uri): DriveReader {
+    val grant = allowed()
+    val size = uri.getQueryParameter("s")?.toLongOrNull() ?: throw IOException("No size in the address.")
+    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces, api::bytes)
+  }
+
+  private fun sealedOf(uri: Uri, size: Long, grant: Grant): SealedFile? {
+    val keyId = uri.getQueryParameter("k") ?: return null
+    val secret = grant.key(keyId) ?: throw IOException("This phone doesn't have the key to this file.")
+    val keyBytes = keyId.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    return SealedFile(secret, keyBytes, uri.getQueryParameter("r")!!.fromUrlBase64(), size, uri.getQueryParameter("b")!!.toInt(), uri.getQueryParameter("t")!!.toInt())
+  }
+
+  /** The file's small picture, kept in the app's cache once it was fetched. */
+  fun thumbnail(uri: Uri): File {
+    val grant = allowed()
+    val fileId = uri.pathSegments[1]
+    val name = MessageDigest.getInstance("SHA-1").digest(fileId.toByteArray()).joinToString("") { "%02x".format(it) }
+    val file = File(thumbs, name)
+    if (file.exists()) return file
+    val sealed = sealedOf(uri, uri.getQueryParameter("s")?.toLongOrNull() ?: 0, grant)
+    if (sealed != null && sealed.thumbRange.isEmpty()) throw FileNotFoundException("No preview.")
+    val bytes = if (sealed != null) sealed.openThumbnail(api.bytes(fileId, sealed.thumbRange)) else api.preview(fileId) ?: throw FileNotFoundException("No preview.")
+    thumbs.mkdirs()
+    val temp = File.createTempFile("thumb", ".part", thumbs)
+    temp.writeBytes(bytes)
+    // The access may have been taken back while Google was answering.
+    if (vault.grant() == null || !temp.renameTo(file)) {
+      temp.delete()
+      throw IOException("Couldn't keep the preview.")
+    }
+    return file
+  }
+
+  /** Keeps the small pictures under their limit, oldest first out. */
+  fun prune() {
+    val files = thumbs.listFiles()?.sortedBy { it.lastModified() } ?: return
+    var total = files.sumOf { it.length() }
+    for (file in files) {
+      if (total <= THUMBS_LIMIT) break
+      total -= file.length()
+      file.delete()
+    }
+  }
+
+  /** `everything` on unpairing: this phone's key pair goes too. */
+  fun forget(everything: Boolean) {
+    if (everything) vault.wipe() else vault.dropGrant()
+    api.forget()
+    pieces.clear()
+    thumbs.deleteRecursively()
+  }
+
+  companion object {
+    private const val FOLDER = "application/vnd.google-apps.folder"
+    private const val THUMBS_LIMIT = 200L * 1024 * 1024
+
+    @Volatile
+    private var one: Drive? = null
+
+    fun of(context: Context): Drive = one ?: synchronized(this) { one ?: Drive(context.applicationContext).also { one = it } }
+  }
+}
+
+private fun String.fromUrlBase64(): ByteArray = Base64.getUrlDecoder().decode(this)

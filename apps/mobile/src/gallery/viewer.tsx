@@ -23,6 +23,7 @@ import type { Rect } from "@grabberx/shared/lib/motion-core";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
+import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
@@ -144,6 +145,8 @@ export function Viewer({
   const [measured, setMeasured] = useState<Record<string, number>>({});
   // Pictures that arrived in full, from the PC, the phone's cache or a saved copy.
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
+  // Photos Google Drive didn't give, by the connection they were asked for over.
+  const [lost, setLost] = useState<{ connection: number; ids: ReadonlySet<string> }>({ connection: -1, ids: new Set() });
   const [clip, setClip] = useState<{ id: string; player: VideoPlayer } | null>(null);
   const more = useAnchorBody();
   const stageBox = useRef<Rect | null>(null);
@@ -602,6 +605,11 @@ export function Viewer({
   let note: string | null = null;
   if (away && !phoneCopyOf(file.id)) {
     if (copy) note = "Can't reach your PC. Showing the saved offline copy.";
+    // A video shows its own loading and says itself when it can't be played.
+    else if (driveCopyOf(file.id)) {
+      if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
+      else if (!isVideo && !loaded.has(file.id)) note = "Loading from Google Drive…";
+    }
     else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
     else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
   }
@@ -758,8 +766,11 @@ export function Viewer({
                           if (aspect) setMeasured((current) => (current[entry.id] ? current : { ...current, [entry.id]: aspect }));
                           setLoaded((current) => (current.has(entry.id) ? current : new Set(current).add(entry.id)));
                         }}
-                        // The PC may be gone before anything else has noticed.
-                        onFailed={() => void refresh()}
+                        onFailed={() => {
+                          // The PC may be gone before anything else has noticed.
+                          if (!away) void refresh();
+                          else setLost((current) => ({ connection, ids: new Set(current.connection === connection ? current.ids : []).add(entry.id) }));
+                        }}
                       />
                       {/* From the first frame, under the flying thumbnail, so it is loading while that is in the air. */}
                       {page === index && videoSource && (!scrubbing || index === scrubbedFrom.current) ? (
@@ -1182,7 +1193,7 @@ const PageContent = memo(
             onLoad={arrived}
             onError={() => {
               setFailed(connection);
-              if (!away) onFailed();
+              onFailed();
             }}
             style={StyleSheet.absoluteFill}
           />

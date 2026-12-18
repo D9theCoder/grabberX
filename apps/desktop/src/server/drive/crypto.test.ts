@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { describe, expect, it } from "vitest";
+import { sealedSize } from "@grabberx/shared/lib/drive-remote";
 import {
   BLOCK_BYTES,
   decryptStream,
@@ -13,7 +14,6 @@ import {
   parseRecoveryCode,
   recoveryCodeOf,
   SALT_BYTES,
-  sealedSize,
   sealRecord,
 } from "@/server/drive/crypto";
 import type { FileCipher } from "@/server/drive/crypto";

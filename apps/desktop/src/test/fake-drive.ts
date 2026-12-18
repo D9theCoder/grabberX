@@ -34,6 +34,25 @@ function overPropertyLimits(properties: Record<string, string> | undefined): boo
   return entries.length > 30 || entries.some(([key, value]) => Buffer.byteLength(key + value) > 124);
 }
 
+/** The two parts of a `multipart/related` upload, or null when it isn't put together as Drive wants it. */
+function multipartOf(contentType: string, raw: Buffer): { metadata: Metadata; mimeType: string; data: Buffer } | null {
+  const boundary = /^multipart\/related; boundary=(\S+)$/.exec(contentType)?.[1];
+  if (!boundary) return null;
+  const between = Buffer.from(`\r\n--${boundary}`);
+  const first = `--${boundary}\r\n`;
+  const second = raw.indexOf(between, first.length);
+  const end = raw.length - between.length - 2;
+  if (!raw.subarray(0, first.length).equals(Buffer.from(first)) || raw.subarray(end).toString() !== `${between.toString()}--`) return null;
+  const split = (part: Buffer) => {
+    const gap = part.indexOf("\r\n\r\n");
+    return { type: /content-type: ([^\r\n]+)/i.exec(part.subarray(0, gap).toString())?.[1] ?? "", data: part.subarray(gap + 4) };
+  };
+  const metadata = split(raw.subarray(first.length, second));
+  const media = split(raw.subarray(second + between.length + 2, end));
+  if (!metadata.type.startsWith("application/json")) return null;
+  return { metadata: JSON.parse(metadata.data.toString("utf8")) as Metadata, mimeType: media.type, data: Buffer.from(media.data) };
+}
+
 export class FakeDriveServer {
   baseUrl = "";
   stop = async () => {};
@@ -52,6 +71,12 @@ export class FakeDriveServer {
   storageFull = false;
   /** Answers 503 once to the chunk that starts at this byte, keeping what came before it. */
   failChunkAt: number | null = null;
+  /** How long every answer takes, so that requests made together overlap. */
+  delayMs = 0;
+  /** Requests carrying a file's bytes that were being answered at once: now, and at most. */
+  sending = { now: 0, most: 0, mostChunks: 0, chunks: 0 };
+  /** Answers 429 to every upload once this many files are in. */
+  limitAfter = Infinity;
   validToken = "access-token-1";
 
   async start(): Promise<void> {
@@ -110,16 +135,40 @@ export class FakeDriveServer {
     if (this.forceMode === "rate_limit") {
       return json(429, { error: { code: 429, message: "Rate Limit Exceeded" } }, { "retry-after": "2" });
     }
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     if (path === "/drive/v3/about") return json(200, { user: { emailAddress: "owner@example.com", displayName: "Owner" } });
+
+    const refuses = (metadata: Metadata): boolean => {
+      if (this.uploadCount >= this.limitAfter) json(429, { error: { code: 429, message: "Rate Limit Exceeded" } }, { "retry-after": "2" });
+      else if (this.storageFull) {
+        fail(403, "The user's Drive storage quota has been exceeded.", { errors: [{ reason: "storageQuotaExceeded" }] });
+      } else if (this.rejectNames.has(metadata.name ?? "") || overPropertyLimits(metadata.appProperties)) fail(400, "Bad Request");
+      else return false;
+      return true;
+    };
+    const keep = ({ name = "file.bin", mimeType = "application/octet-stream", parents = [], appProperties }: Metadata, data: Buffer) => {
+      this.uploadCount += 1;
+      return json(200, serialize(this.seedNode({ name, mimeType, parents, appProperties, data })));
+    };
+
+    // Everything in one request: the metadata, then the bytes.
+    if (path === "/upload/drive/v3/files" && url.searchParams.get("uploadType") === "multipart") {
+      this.sending.most = Math.max(this.sending.most, ++this.sending.now);
+      try {
+        const parts = multipartOf(req.headers["content-type"] ?? "", await body());
+        if (!parts || parts.data.length > 5 * 1024 * 1024) return fail(400, "Bad Request");
+        if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+        if (res.destroyed || refuses(parts.metadata)) return;
+        return keep({ mimeType: parts.mimeType, ...parts.metadata }, parts.data);
+      } finally {
+        this.sending.now -= 1;
+      }
+    }
 
     // Resumable upload: the session first, then its chunks.
     if (path === "/upload/drive/v3/files" && url.searchParams.get("uploadType") === "resumable") {
       const metadata = await bodyJson<Metadata>();
-      if (this.storageFull) {
-        const errors = [{ reason: "storageQuotaExceeded" }];
-        return fail(403, "The user's Drive storage quota has been exceeded.", { errors });
-      }
-      if (this.rejectNames.has(metadata.name ?? "") || overPropertyLimits(metadata.appProperties)) return fail(400, "Bad Request");
+      if (refuses(metadata)) return;
       const session = `up-${this.nextId++}`;
       this.sessions.set(session, { metadata, chunks: [] });
       return reply(200, { location: `${this.baseUrl}/upload/session/${session}` });
@@ -128,7 +177,8 @@ export class FakeDriveServer {
     if (sessionId !== null && method === "PUT") {
       const session = this.sessions.get(sessionId);
       if (!session) return fail(404, "Upload session not found");
-      const chunk = await body();
+      this.sending.mostChunks = Math.max(this.sending.mostChunks, ++this.sending.chunks);
+      const chunk = await body().finally(() => void (this.sending.chunks -= 1));
       const range = req.headers["content-range"] ?? "";
       if (range.startsWith("bytes */")) {
         const kept = session.chunks.reduce((sum, part) => sum + part.length, 0);
@@ -142,9 +192,7 @@ export class FakeDriveServer {
       session.chunks.push(chunk);
       if (match && Number(match[2]) + 1 < Number(match[3])) return reply(308, { range: `bytes=0-${match[2]}` });
       this.sessions.delete(sessionId);
-      this.uploadCount += 1;
-      const { name = "file.bin", mimeType = "application/octet-stream", parents = [], appProperties } = session.metadata;
-      return json(200, serialize(this.seedNode({ name, mimeType, parents, appProperties, data: Buffer.concat(session.chunks) })));
+      return keep(session.metadata, Buffer.concat(session.chunks));
     }
 
     if (path === "/drive/v3/files" && method === "POST") {
@@ -262,8 +310,8 @@ export async function connect(drive: FakeDriveServer, accounts: string[] = []): 
 
 export const sync = () => getDriveEngine().syncNow();
 
-export const uploadsStarted = (drive: FakeDriveServer) =>
-  drive.requests.filter((r) => r.method === "POST" && r.url.includes("uploadType=resumable")).length;
+export const uploadsStarted = (drive: FakeDriveServer, type: "resumable" | "multipart" = "resumable") =>
+  drive.requests.filter((r) => r.method === "POST" && r.url.includes(`uploadType=${type}`)).length;
 
 /** What the gallery asks the app for. */
 export function media(account: string, path: string, { range, thumb }: { range?: string; thumb?: number } = {}) {

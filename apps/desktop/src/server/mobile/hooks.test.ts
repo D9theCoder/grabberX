@@ -1,9 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
+import { createDriveKey } from "@/server/drive/keys";
+import { saveDriveRootFolderId, saveDriveSettings } from "@/server/drive/settings";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listDevices, revokeAllDevices, setDeviceCanDownload, setDeviceCanFavorite, setDevicePermission } from "@/server/mobile/devices";
 import { startGateway } from "@/server/mobile/gateway";
@@ -368,12 +370,65 @@ describe("remote downloads via mobile hooks", () => {
   });
 });
 
+describe("Google Drive access for a phone", () => {
+  const publicKey = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const ask = (cookie: string, body: unknown) => send("/m/api/drive/access", body, cookie);
+  const secrets = ["client-9", "secret-9", "refresh-9"];
+
+  beforeEach(async () => {
+    const home = process.env.GATHER_HOME!;
+    await writeFile(join(home, "drive-auth.json"), JSON.stringify({ clientId: "client-9", clientSecret: "secret-9", refreshToken: "refresh-9", expired: false }));
+    await saveDriveSettings({ enabled: true });
+    await saveDriveRootFolderId("root-9");
+    await createDriveKey();
+  });
+
+  it("gives nothing to a phone that isn't paired or whose switch is off, whatever else it may do", async () => {
+    const key = publicKey();
+    expect((await ask("", { publicKey: key })).status).toBe(401);
+    const cookie = await pairPhone(true);
+    for (const permission of ["canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings"] as const) await grant(permission);
+    const refused = await ask(cookie, { publicKey: key });
+    expect(refused.status).toBe(403);
+    const body = (await refused.json()) as { error: string; sealed?: unknown };
+    expect(body.error).toContain("Can view Google Drive away from the PC");
+    expect(Object.keys(body)).not.toContain("sealed");
+  });
+
+  it("seals it to the phone's own key while the switch is on, and refuses a second key", async () => {
+    const cookie = await pairPhone();
+    await grant("canUseDrive");
+    expect((await ask(cookie, { publicKey: "nonsense" })).status).toBe(400);
+    const key = publicKey();
+    const first = await ask(cookie, { publicKey: key, held: null });
+    expect(first.status).toBe(200);
+    const text = await first.text();
+    for (const secret of secrets) expect(text).not.toContain(secret);
+    const { id, sealed } = JSON.parse(text) as { id: string; sealed: object };
+    expect(Object.keys(sealed).sort()).toEqual(["data", "ephemeral", "nonce"]);
+    expect(await (await ask(cookie, { publicKey: key, held: id })).json()).toEqual({ ok: true, id });
+    // The same key in another spelling is still the same phone.
+    expect((await ask(cookie, { publicKey: key.replaceAll("+", "-").replaceAll("/", "_"), held: id })).status).toBe(200);
+    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(409);
+
+    await setDevicePermission(listDevices()[0]!.id, "canUseDrive", false);
+    expect((await ask(cookie, { publicKey: key, held: null })).status).toBe(403);
+  });
+
+  it("says so when the key file is damaged, so the phone keeps the keys it has", async () => {
+    const cookie = await pairPhone();
+    await grant("canUseDrive");
+    await writeFile(join(process.env.GATHER_HOME!, "drive-key.json"), "{damaged");
+    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(503);
+  });
+});
+
 describe("phone actions on runs and history", () => {
   it("reports the phone's switches and refuses each action until its switch is on", { timeout: 20_000 }, async () => {
     expect((await get("/m/api/access")).status).toBe(401);
     const cookie = await pairPhone();
     const access = async () => (await getJson("/m/api/access", cookie)).access;
-    const none = { canDownload: false, canFavorite: false, canManageRuns: false, canManageFiles: false, canChangeSettings: false };
+    const none = { canDownload: false, canFavorite: false, canManageRuns: false, canManageFiles: false, canChangeSettings: false, canUseDrive: false };
     expect(await access()).toEqual(none);
 
     runner.mode = "tree";

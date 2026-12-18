@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { driveAccountCoversAction } from "@/app/settings/drive-actions";
+import { CoverPicture } from "@/components/library-cover";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { LookDialog } from "@/components/ui/look-dialog";
+import type { GalleryItem } from "@grabberx/shared/lib/gallery";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
+import { formatCount } from "@grabberx/shared/lib/format";
+import { cn } from "@/lib/cn";
+
+interface PickerProps {
+  accounts: readonly string[];
+  selected: readonly string[];
+  note: (account: string) => string;
+  onSave: (accounts: string[]) => Promise<ActionResult<unknown>>;
+  onClose: () => void;
+}
+
+function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerProps & { covers: Record<string, GalleryItem> }) {
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(selected.map((name) => name.toLowerCase())));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  const count = accounts.filter((name) => chosen.has(name.toLowerCase())).length;
+
+  function toggle(account: string, on: boolean) {
+    const next = new Set(chosen);
+    if (on) next.add(account.toLowerCase());
+    else next.delete(account.toLowerCase());
+    setChosen(next);
+  }
+
+  function save() {
+    const listed = new Set(accounts.map((name) => name.toLowerCase()));
+    // An account chosen before whose folder isn't here now can't be seen in the list, so it isn't unticked either.
+    const unseen = selected.filter((name) => !listed.has(name.toLowerCase()));
+    setError(null);
+    startSaving(async () => {
+      const result = await onSave([...unseen, ...accounts.filter((name) => chosen.has(name.toLowerCase()))]);
+      if (result.ok) onClose();
+      else setError(result.error);
+    });
+  }
+
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <span aria-live="polite" className="text-small text-ink-2 tabular-nums">
+          {count} of {formatCount(accounts.length)} chosen
+        </span>
+        <span className="flex gap-2">
+          <Button disabled={saving} onClick={() => setChosen(new Set(accounts.map((name) => name.toLowerCase())))}>
+            Select all
+          </Button>
+          <Button disabled={saving} onClick={() => setChosen(new Set())}>
+            Clear
+          </Button>
+        </span>
+      </div>
+
+      <ul
+        data-check-list
+        aria-label="Accounts"
+        className="m-0 -mx-1 grid max-h-[min(56dvh,30rem)] list-none auto-rows-max grid-cols-3 gap-3 overflow-y-auto overscroll-contain p-1"
+      >
+        {accounts.map((account) => {
+          const on = chosen.has(account.toLowerCase());
+          const cover = covers[account];
+          const text = note(account);
+          return (
+            <li key={account} className="min-w-0">
+              <label className="flex cursor-pointer flex-col gap-1.5" title={`${account}\n${text}`}>
+                <span
+                  aria-hidden="true"
+                  className={cn("relative aspect-square overflow-hidden rounded-lg bg-sunken outline-2 outline-offset-2", on ? "outline-link" : "outline-transparent")}
+                >
+                  {cover ? <CoverPicture account={account} item={cover} size={240} /> : null}
+                </span>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block truncate">{account}</span>
+                    <span className="block truncate text-small text-ink-2 tabular-nums">{text}</span>
+                  </span>
+                  <Checkbox checked={on} disabled={saving} onChange={(next) => toggle(account, next)} />
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+
+      {error ? (
+        <p role="alert" className="m-0 text-small text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="flex justify-end gap-2">
+        <Button disabled={saving} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="primary" loading={saving} onClick={save}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Which accounts Drive syncs. Ticking only marks them: nothing is saved, so nothing uploads, until Save. */
+export function DriveAccountPicker({ open, ...props }: PickerProps & { open: boolean }) {
+  const [covers, setCovers] = useState<Record<string, GalleryItem>>({});
+  // A new draft each time it opens. Closing keeps the old one, so nothing changes while the dialog fades away.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [opened, setOpened] = useState(0);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpened(opened + 1);
+  }
+
+  // Only once it is opened: a cover means reading that account's folder.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void driveAccountCoversAction()
+      .then((next) => {
+        if (!cancelled) setCovers(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  return (
+    <LookDialog wide open={open} title="Accounts to sync" onClose={props.onClose}>
+      <Picker key={opened} {...props} covers={covers} />
+    </LookDialog>
+  );
+}

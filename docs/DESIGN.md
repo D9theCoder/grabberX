@@ -161,7 +161,7 @@ server, the disk, the shell or the phone's PC) must not push anything.
 - A late line has its place from the start: the account hint, the line under Download's buttons, the offline status,
   a run's progress and file name.
 - Where a place would stay empty, the answer replaces text of the same size instead: "Saved" sits beside a setting's
-  name, a cookie check answers on its row and puts its advice in the group's foot, a phone's permissions change the line
+  name, a cookie check answers with its advice on its row, as tall as the longest answer, a phone's permissions change the line
   under the title.
 - A button the user presses to check something always answers, a pass included.
 - A label that changes keeps one width (`SwapLabel`), and a sentence that follows a choice keeps the height of the
@@ -715,39 +715,58 @@ in the first group.
 "Checking for updates…", "grabberX is up to date. Checked 2 minutes ago.", "Downloading grabberX 0.2.0 · 42%", or
 "Couldn't check for updates: …" (cut short, in full in the tooltip). Once an update is downloaded the button becomes "Restart and update" (asks first while
 downloads run). The tray menu has the same item.
-Under the About group a **gallery-dl source code** link opens its repository, since the installer ships it (GPL-2.0).
+In the About group a **gallery-dl** row links its **Source code**, since the installer ships it (GPL-2.0).
 
 `Check cookies` probes x.com with the selected browser, since Settings has no account to check; the row is hidden when
 the browser is **None**. A pressed check always answers, in a line kept under the row's name: "Not checked yet." ·
 "Asking x.com…" · "Signed in. x.com accepts these cookies." · "Signed out of x.com." · "The cookies can't be read." ·
-"Couldn't tell. Try again." A failed check also replaces the group's foot with one of the same two warnings as the
-Download page; one that couldn't tell replaces it with what to try. The Download page's own probe, which nobody asked
+"Couldn't tell. Check that you're online and gallery-dl is found, then try again." A failed check says one of the same
+two warnings as the Download page in that line. The Download page's own probe, which nobody asked
 for, still speaks only when the cookies are bad.
 
 **Phones.** One switch, **Share the gallery on my network**, with **Turn off automatically after**. Paired phones
-are rows; a row opens that phone's page: its name, when it was paired and last seen, five switches (all off by
+are rows; a row opens that phone's page: its name, when it was paired and last seen, six switches (all off by
 default) and **Remove**. With every switch off a phone can only browse and save files.
 **Can start downloads** lets it queue downloads onto the PC. **Can change
-favorites** lets it add and remove favorites (§8.1). The other three follow ADR-16: **Can manage runs and
+favorites** lets it add and remove favorites (§8.1). Three follow ADR-16: **Can manage runs and
 history** (stop any run, clear the queue, delete runs, clear History), **Can delete and rename** (send files to the
 Recycle Bin, rename or delete an account folder) and **Can change settings** (the phone's Settings page and pausing an
-account). **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
+account). **Can view Google Drive away from the PC** hands the phone the Google sign-in and the encryption keys, so it
+opens Drive's files by itself while the PC can't be reached (ADR-37). The group's ⓘ says what turning it off does and what to do
+about a lost phone. **Pair a phone** opens a sheet with the address, the connection mode and the QR code.
 When a Tailscale address is present, pairing defaults to it and explains that using one address keeps a single browser origin
 and offline cache at home and away.
 
 **Google Drive (Experimental).** Off by default (`Sync selected accounts to Google Drive`); while off, no Drive code
-runs and no network calls happen. Turning it on shows a fixed-height status line, **Google account** (OAuth Client ID,
-optional Client secret, **Sign in with Google** via browser loopback, **Sync now**, **Sign out**, and a collapsible
-setup guide), **Encryption** (below), **Accounts to sync** (per-account checkboxes with inline status such as
-`42 on Drive · 12 Drive-only`, `Syncing…`, `Paused`, `Offline`, `Rate limited`, `Sign-in expired`), and **Local cache**
+runs and no network calls happen. Turning it on shows the sync status (below), **Google account** (OAuth Client ID,
+optional Client secret, **Sign in with Google** via browser loopback, **Sign out**, and a collapsible
+setup guide), **Encryption** (below), **Accounts to sync** (below) and **Local cache**
 (cache limit in MB, current usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` is never
 uploaded, and neither local nor Drive files are deleted automatically. Drive-only files appear directly in the Library
 and account gallery with a quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache
 on demand, and show a loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or
 signed out.
-The phone's Settings has the same **Google Drive** group (switch, two-line status, **Accounts to sync**, **Sync now**,
-cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out and everything about the
-encryption key stay on the PC.
+The phone's Settings has the same **Google Drive** group (switch, sync status, **Accounts to sync**,
+uploads at once, cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out and everything about the
+encryption key stay on the PC. Under it, **On this phone** says whether this phone can open Drive without the PC, or why
+not and which switch on the PC turns it on; it shows while away too.
+
+**Sync status.** Laid out as the Download page shows a run (`driveSyncView` writes the words for the PC and the phone):
+
+- What is going on, with **Pause** and **Sync now** beside it: `Syncing alice`, `Paused`, `Up to date`, or what is in the way.
+- One line for the file on its way, `foo.jpg (+3 more)`. Of several at once the one that started first is named, so the line
+  doesn't jump with every small file, and only a large one shows a percentage. With no upload it holds the explanation.
+- The bar, then the totals (on Drive, waiting, Drive-only) and `198 of 1,524 files · 13%` for that account.
+
+It is read again every few seconds, so every line keeps its place when it is empty and nothing below it moves. **Pause**
+(`paused` in `drive.json`) stops uploads at once, also after a restart, until **Resume**. A large file continues from where it
+was, and Drive-only files still open. It is told apart from `Paused while a download is running`, which ends by itself.
+
+**Accounts to sync.** A row says `3 of 50 chosen` with **Choose…**, which opens a dialog: the accounts as covers, three
+across, each with its name, its status (`42 on Drive · 12 Drive-only`, `Syncing…`, `Paused`, `Offline`, `Rate limited`,
+`Sign-in expired`) and a checkbox; **Select all** and **Clear** above, **Cancel** and **Save** below, which stay in view
+while the covers scroll. Ticking changes nothing by itself: uploading starts with **Save**, and **Cancel** forgets the
+ticks. The phone has the same as a bottom sheet. Under the row, **Uploads at once** takes 1 to 8.
 
 **Encryption.** One switch, **Encrypt uploads** (on by default), and one row, **Recovery key**. With no key the row
 offers **Create key** and **Enter a key**, its line says to enter the old one if another PC used encryption, and the
@@ -756,7 +775,7 @@ Creating one shows it at once, with **Copy**, **Save file** and **I saved it**; 
 line is in the danger tone: `Not saved yet. Without it, your encrypted files can't be opened if this PC's data is lost.`
 Afterwards **Show** and **Hide** reveal it again. **Enter a key** opens a field under the row for a key from another PC;
 a mistyped one is refused under the field. When Drive holds files under a key this PC doesn't have, the status line says
-so. The group's foot: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
+so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
 already on Drive stay as they are.`
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
@@ -881,7 +900,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   when the PC has none to tell of or runs an older version. **Phone**: the sites
   this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), what this
   phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
-  Saver**, and the copies the PC makes. **Drive**: Google Drive. The PC's settings are saved as they change; without
+  Saver**, and the copies the PC makes. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
 - **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the

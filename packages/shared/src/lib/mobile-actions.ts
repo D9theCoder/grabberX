@@ -4,8 +4,8 @@ import { offlineSettingsPatchSchema } from "./offline";
 import { SMOOTH_ID } from "./smooth-cache";
 import { updateLimitSchema } from "./update-limits";
 
-/** The switches in Settings → Phones that a phone's write needs; mirrors `DevicePermission` on the server. */
-export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings";
+/** The switches in Settings → Phones; mirrors `DevicePermission` on the server. `canUseDrive` is no phone write's. */
+export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings" | "canUseDrive";
 export type PhoneAccess = Record<PhonePermission, boolean>;
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
@@ -14,6 +14,7 @@ export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
   canManageRuns: "Can manage runs and history",
   canManageFiles: "Can delete and rename",
   canChangeSettings: "Can change settings",
+  canUseDrive: "Can view Google Drive away from the PC",
 };
 
 /** The switches in the order Settings → Phones lists them. */

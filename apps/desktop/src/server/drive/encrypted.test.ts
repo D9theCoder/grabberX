@@ -306,11 +306,30 @@ describe("Google Drive encryption", () => {
     expect((await readBytes("acct_m", "Image/101_1.png")).equals(photo)).toBe(true);
   });
 
+  it("sends small files sealed in one request each, several at once, and reads them all back", async () => {
+    const small = await sharp(photo).resize(60).png().toBuffer();
+    const files = Object.fromEntries(
+      Array.from({ length: 12 }, (_, n) => [`Image/${2020 + (n % 2)}/${100 + n}_1.png`, Buffer.concat([small, randomBytes(50 + n)])]),
+    );
+    // Previews are made one at a time, so the uploads only overlap when Drive takes longer than that, as it does.
+    box.drive.delayMs = 60;
+    await synced("acct_p", files);
+    expect([uploadsStarted(box.drive, "multipart"), uploadsStarted(box.drive)]).toEqual([12, 0]);
+    expect(box.drive.sending.most).toBeGreaterThan(1);
+    // One flat folder for the account, whatever its folders are here.
+    expect(driveFolders()).toHaveLength(2);
+    expect(new Set(driveFiles().map((node) => node.data.subarray(32, HEADER).toString("hex"))).size).toBe(12);
+    await forgetEverythingRemembered();
+    await removeLocal("acct_p");
+    await sync();
+    for (const [path, data] of Object.entries(files)) expect((await readBytes("acct_p", path)).equals(data), path).toBe(true);
+  });
+
   async function interrupted(video: Buffer): Promise<void> {
     await addFile("acct_r", "Video/300_1.mp4", video);
     await createDriveKey();
     await connect(box.drive, ["acct_r"]);
-    box.drive.failChunkAt = 4 * MB;
+    box.drive.failChunkAt = 8 * MB;
     expect((await sync()).state).toBe("error");
     await stopDriveEngine();
     clearDriveSingletons();
@@ -323,7 +342,7 @@ describe("Google Drive encryption", () => {
   }
 
   it("continues an interrupted upload after a restart with the same bytes", async () => {
-    const video = randomBytes(9 * MB);
+    const video = randomBytes(17 * MB);
     await interrupted(video);
     expect((await sync()).state).toBe("idle");
     expect(uploadsStarted(box.drive)).toBe(0);

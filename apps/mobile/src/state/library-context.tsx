@@ -11,11 +11,14 @@ import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedi
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
+import { mergeDriveFiles } from "../core/drive-files";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
+import { driveAuthority } from "../../modules/drive-viewer";
 import { isPowerSaving, onPowerSaving } from "../../modules/system";
+import { forgetDrive, listDrive, startDrive, syncDriveAccess, useDrive } from "./drive";
 import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
 import { mergePhoneFiles } from "../core/phone-files";
@@ -127,8 +130,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
   const [sync, setSync] = useState<SyncEngine | null>(null);
   const phone = usePhone();
-  /** The PC's list with what this phone downloaded itself: what every screen shows. */
-  const shown = useMemo(() => mergePhoneFiles(listing, phone.files), [listing, phone.files]);
+  const drive = useDrive();
+  /** What Google Drive adds, which is only looked at while the PC can't be reached. */
+  const driveFiles = problem?.kind === "unreachable" && drive.held ? drive.files : null;
+  /** The PC's list with what this phone downloaded itself, and what only Drive has: what every screen shows. */
+  const shown = useMemo(
+    () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority),
+    [listing, phone.files, driveFiles],
+  );
+  const driveReady = driveFiles !== null;
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -205,6 +215,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         Image.clearDiskCache(),
         Image.clearMemoryCache(),
         forgetPreparedMedia(),
+        forgetDrive(),
         (async () => {
           wipeOfflineFiles();
           clearExports();
@@ -235,6 +246,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const allowed = await accessJob;
         if (sessionRef.current !== current) return;
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
+        void syncDriveAccess(current, allowed.canUseDrive);
         const result = await listingJob;
         if (sessionRef.current !== current) return;
         // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
@@ -260,6 +272,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           wasUnreachable.current = true;
           setAccess(NO_PHONE_ACCESS);
           setProblem({ kind: "unreachable" });
+          void listDrive();
         } else {
           setProblem({ kind: "error", message: error instanceof Error ? error.message : "The library couldn't be read." });
         }
@@ -311,7 +324,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs(), startPhone()]);
+      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs(), startPhone(), startDrive()]);
       sessionRef.current = savedSession;
       listingRef.current = savedSession ? savedListing : null;
       setSession(savedSession);
@@ -324,6 +337,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       else {
         wipeOfflineFiles();
         void forgetPreparedMedia();
+        void forgetDrive();
       }
       setBooting(false);
       void refresh();
@@ -375,6 +389,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }, RETRY_MS);
     return () => clearInterval(timer);
   }, [unreachable, refresh]);
+
+  // Pictures that found nothing before Drive's list was here are asked for once more.
+  useEffect(() => {
+    if (driveReady) setConnection((value) => value + 1);
+  }, [driveReady]);
 
   const pairWith = useCallback(
     async (link: string) => {

@@ -78,7 +78,8 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
   const source = useMemo(
     () => (session ? thumbSources(session, file, usable, away)[step]?.() : undefined),
-    [session, file.id, file.v, usable, away, step],
+    // `connection` goes up when Google Drive's list arrives, which adds places to look.
+    [session, file.id, file.v, usable, away, step, connection],
   );
 
   if (!session) return null;

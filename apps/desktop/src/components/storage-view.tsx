@@ -71,7 +71,7 @@ export function StorageView({ overview }: { overview: StorageOverview }) {
         {note?.text}
       </p>
 
-      <Group title="Accounts" foot="Files only on Google Drive take nothing on this PC and aren't counted.">
+      <Group title="Accounts" info="Files only on Google Drive take nothing on this PC and aren't counted.">
         {overview.accounts.length === 0 ? (
           <Row label="No accounts yet" />
         ) : (

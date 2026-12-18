@@ -27,6 +27,7 @@ import { usePc } from "../../../state/use-pc";
 import { confirm } from "../../../ui/overlays";
 import { useSettled } from "../../../ui/apple-stack";
 import { Notice, TextButton } from "../../../ui/controls";
+import { PhoneDriveGroup } from "../../../settings/phone-drive";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
 import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
@@ -413,25 +414,30 @@ export default function SettingsScreen() {
       </>
     ),
 
-    drive: () =>
-      !read ? (
-        unread
-      ) : drive ? (
-        <>
-          {viewOnly}
-          <DriveGroup
-            drive={drive}
-            locked={locked}
-            status={statusOf("drive")}
-            onSave={(patch) => save("drive", { drive: patch })}
-            onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
-            onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
-            onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
-          />
-        </>
-      ) : (
-        <Notice text="Update grabberX on the PC to set up Google Drive from here." />
-      ),
+    drive: () => (
+      <>
+        {!read ? (
+          unread
+        ) : drive ? (
+          <>
+            {viewOnly}
+            <DriveGroup
+              drive={drive}
+              locked={locked}
+              status={statusOf("drive")}
+              onSave={(patch) => save("drive", { drive: patch })}
+              onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
+              onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
+              onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
+              onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
+            />
+          </>
+        ) : (
+          <Notice text="Update grabberX on the PC to set up Google Drive from here." />
+        )}
+        <PhoneDriveGroup allowed={access.canUseDrive} away={away} />
+      </>
+    ),
   };
 
   return (

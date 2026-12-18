@@ -58,7 +58,7 @@ async function loadCatalog(): Promise<Catalog> {
   return catalog;
 }
 
-const memory = () => perHome("drive.catalog", () => ({ loading: null as Promise<Catalog> | null, writes: serial() }));
+const memory = () => perHome("drive.catalog", () => ({ loading: null as Promise<Catalog> | null, saving: null as Promise<void> | null, writes: serial() }));
 
 /** Every caller waits for the one load: reading half of it, or saving over it, would lose what the file holds. */
 function ensureLoaded(): Promise<Catalog> {
@@ -81,7 +81,14 @@ async function mutate(change: (catalog: Catalog) => boolean): Promise<void> {
   const catalog = await ensureLoaded();
   if (!change(catalog)) return;
   catalog.versionTag = null;
-  await memory().writes(() => writeAtomic(catalogFile(), `${JSON.stringify(stored(catalog))}\n`));
+  const held = memory();
+  // Changes made while a write is under way share the next one: the whole index is written each time, and several
+  // uploads finish at once.
+  held.saving ??= held.writes(() => {
+    held.saving = null;
+    return writeAtomic(catalogFile(), `${JSON.stringify(stored(catalog))}\n`);
+  });
+  await held.saving;
 }
 
 /**
@@ -120,6 +127,11 @@ export async function listDriveAccountFiles(account: string, options?: { include
   const files = [...(byAccount.get(key)?.files.values() ?? [])];
   const gone = options?.includeHidden ? undefined : hidden.get(key)?.paths;
   return gone ? files.filter((entry) => !gone.has(entry.path)) : files;
+}
+
+/** `account/path` of every file deleted through the app, whose copy on Drive must stay out of sight. */
+export async function listHiddenDriveFiles(): Promise<string[]> {
+  return [...(await ensureLoaded()).hidden.values()].flatMap(({ account, paths }) => [...paths].map((path) => `${account}/${path}`)).sort();
 }
 
 export async function findDriveFile(account: string, relPath: string): Promise<DriveFileEntry | null> {

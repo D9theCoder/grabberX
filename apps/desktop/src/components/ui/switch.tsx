@@ -4,12 +4,15 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { GlassSwitch } from "@/components/ui/glass";
+import { InfoTip } from "@/components/ui/info-tip";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { ShadcnSwitch } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
 
 export interface SwitchProps {
   label: string;
+  /** Background, behind an ⓘ beside the name. */
+  info?: ReactNode;
   hint?: ReactNode;
   /** Color the hint like a warning the user must read, e.g. "Overwrite existing files". */
   hintTone?: "default" | "danger";
@@ -32,6 +35,7 @@ export function Switch(props: SwitchProps) {
 function OwnSwitch({
   id,
   label,
+  info,
   hint,
   hintTone = "default",
   changed = false,
@@ -57,6 +61,7 @@ function OwnSwitch({
               {label}
             </label>
           )}
+          {info ? <InfoTip about={label}>{info}</InfoTip> : null}
           {saved === undefined ? null : <SavedMark on={saved} />}
         </div>
         {hint || changed ? (

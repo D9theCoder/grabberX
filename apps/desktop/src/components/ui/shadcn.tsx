@@ -30,6 +30,7 @@ import type { ToolbarButtonProps } from "@/components/gallery/toolbar";
 import type { AlertProps } from "@/components/ui/alert";
 import type { ButtonProps } from "@/components/ui/button";
 import type { GroupProps, RowProps } from "@/components/ui/group";
+import { InfoTip } from "@/components/ui/info-tip";
 import { SavedMark } from "@/components/ui/saved-mark";
 import type { SearchFieldProps } from "@/components/ui/search-field";
 import type { SegmentedOption } from "@/components/ui/segmented";
@@ -166,7 +167,7 @@ export function ShadcnAlert({ open, onCancel, title, children, confirmLabel, onC
 }
 
 /** A dialog whose content brings its own buttons, or, with `done`, one to leave it. */
-export function ShadcnDialog({ open, title, onClose, done = false, children }: { open: boolean; title: ReactNode; onClose: () => void; done?: boolean; children: ReactNode }) {
+export function ShadcnDialog({ open, title, wide, onClose, done = false, children }: { open: boolean; title: ReactNode; wide?: boolean; onClose: () => void; done?: boolean; children: ReactNode }) {
   return (
     <Dialog
       open={open}
@@ -174,7 +175,7 @@ export function ShadcnDialog({ open, title, onClose, done = false, children }: {
         if (!next) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={wide ? "sm:max-w-lg" : undefined}>
         <DialogHeader>
           <DialogTitle className="pr-8 break-words">{title}</DialogTitle>
         </DialogHeader>
@@ -192,16 +193,17 @@ export function ShadcnDialog({ open, title, onClose, done = false, children }: {
 const DIVIDERS =
   "[&>*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-0 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border [&>*+*]:before:content-['']";
 
-export function ShadcnGroup({ title, foot, children, className }: GroupProps) {
+export function ShadcnGroup({ title, info, foot, children, className }: GroupProps) {
   return (
     <section className={cn("flex min-w-0 flex-col", className)}>
       <Card className="gap-0 py-0">
         {title ? (
           <CardHeader className="border-b py-3">
-            <CardTitle>
+            <CardTitle className="flex items-center">
               <h2 data-group-title className="m-0">
                 {title}
               </h2>
+              {info ? <InfoTip about={title}>{info}</InfoTip> : null}
             </CardTitle>
           </CardHeader>
         ) : null}
@@ -218,7 +220,7 @@ export function ShadcnGroup({ title, foot, children, className }: GroupProps) {
   );
 }
 
-export function ShadcnRow({ label, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
+export function ShadcnRow({ label, info, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
   const danger = hintTone === "danger" && Boolean(hint);
   return (
     <Field
@@ -236,6 +238,7 @@ export function ShadcnRow({ label, hint, hintTone = "default", htmlFor, children
           ) : (
             <FieldTitle className="min-w-0 break-words">{label}</FieldTitle>
           )}
+          {info ? <InfoTip about={String(label)}>{info}</InfoTip> : null}
           {saved === undefined ? null : <SavedMark on={saved} />}
         </div>
         {hint ? danger ? <FieldError>{hint}</FieldError> : <FieldDescription>{hint}</FieldDescription> : null}
@@ -245,13 +248,14 @@ export function ShadcnRow({ label, hint, hintTone = "default", htmlFor, children
   );
 }
 
-export function ShadcnSwitch({ id, label, hint, hintTone = "default", changed = false, onReset, checked, onChange, disabled, className, saved }: SwitchProps & { id: string }) {
+export function ShadcnSwitch({ id, label, info, hint, hintTone = "default", changed = false, onReset, checked, onChange, disabled, className, saved }: SwitchProps & { id: string }) {
   const danger = hintTone === "danger";
   return (
     <Field data-disabled={disabled || undefined} orientation="horizontal" className={cn("gap-4", className?.includes("min-h-11.5") ? "min-h-13 px-4 py-3" : "py-2.5")}>
       <FieldContent>
         <div className="flex items-center">
           <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          {info ? <InfoTip about={label}>{info}</InfoTip> : null}
           {saved === undefined ? null : <SavedMark on={saved} />}
         </div>
         {hint && danger ? <FieldError>{hint}</FieldError> : null}

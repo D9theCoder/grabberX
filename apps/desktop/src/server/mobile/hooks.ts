@@ -28,6 +28,8 @@ import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-s
 import { parseXPostUrl } from "@/lib/x-url";
 import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
+import { DriveKeysDamagedError } from "@/server/drive/keys";
+import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone-access";
 import { duplicateScan, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
@@ -45,6 +47,7 @@ import {
   createDevice,
   deviceAccess,
   DeviceLimitError,
+  pinDriveKey,
   revokeSession,
 } from "@/server/mobile/devices";
 import {
@@ -101,10 +104,12 @@ const INVALID = "That request wasn't valid.";
 const TOO_LARGE = "That request was too large.";
 const NO_SUCH_RUN = "That run doesn't exist.";
 const NO_SUCH_ACCOUNT = "That account doesn't exist.";
+const OTHER_DRIVE_KEY = "Google Drive access was given to this phone with another key. On the PC, turn its Google Drive switch off and on again.";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
 type Extra = Record<string, string | string[]>;
 
+const canDeviceUseDrive = (token: string) => deviceAccess(token).canUseDrive;
 const isHead = (req: IncomingMessage) => (req.method ?? "GET").toUpperCase() === "HEAD";
 const urlOf = (req: IncomingMessage) => new URL(req.url ?? "/", "http://gateway.invalid");
 const fail = (res: ServerResponse, status: number, error: string, extra: Extra = {}, headOnly = false) =>
@@ -620,6 +625,26 @@ const onOfflineThumb = paired(async (req, res) => {
   res.end(isHead(req) ? undefined : outcome.bytes);
 });
 
+/**
+ * The Google sign-in and encryption keys, for a phone with "Can view Google Drive away from the PC" only. The switch is
+ * read again after the answer is made, so one turned off meanwhile still sends nothing.
+ */
+async function onDriveAccess(res: ServerResponse, body: unknown, token: string) {
+  const { publicKey, held } = (body ?? {}) as { publicKey?: unknown; held?: unknown };
+  const key = parsePhoneKey(publicKey);
+  if (!key) return fail(res, 400, INVALID);
+  const pin = await pinDriveKey(token, phoneKeyText(key));
+  if (pin === "forbidden") return fail(res, 403, phoneForbiddenMessage("canUseDrive"));
+  if (pin === "other") return fail(res, 409, OTHER_DRIVE_KEY);
+  const grant = await driveGrantFor(key, typeof held === "string" ? held : null).catch((error: unknown) => {
+    if (error instanceof DriveKeysDamagedError) return null;
+    throw error;
+  });
+  if (!grant) return fail(res, 503, "The PC can't read its Drive encryption keys. What this phone holds stays as it is.");
+  if (!canDeviceUseDrive(token)) return fail(res, 403, phoneForbiddenMessage("canUseDrive"));
+  sendJson(res, 200, grant);
+}
+
 const onPhoneAccounts = read(async () => ok({ accounts: await phoneAccounts() }));
 
 const onPhoneArchive = paired(async (req, res) => {
@@ -849,6 +874,10 @@ export function createMobileHooks(): GatewayHooks {
     onAccount: guard("That account couldn't be read.", onAccount),
     onPostInfo: guard("That post couldn't be read.", onPostInfo),
     onAct: guard("That didn't work on the PC. Try again.", write(PHONE_ACT_BODY_BYTES, onAct)),
+    onDriveAccess: guard(
+      "Google Drive access couldn't be read.",
+      write(MAX_BODY_BYTES, onDriveAccess, canDeviceUseDrive, phoneForbiddenMessage("canUseDrive")),
+    ),
     onPhoneAccounts: guard("The PC's accounts couldn't be read.", onPhoneAccounts),
     onPhoneArchive: guard("That account couldn't be read.", onPhoneArchive),
     onPhoneLease: guard(

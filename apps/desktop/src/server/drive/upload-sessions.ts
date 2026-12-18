@@ -54,7 +54,7 @@ function update(change: (sessions: UploadSessions) => boolean): Promise<void> {
 }
 
 export async function findUploadSession(key: string, target: UploadTarget): Promise<SavedUpload | undefined> {
-  const saved = (await readSessions())[key];
+  const saved = (await writes(readSessions))[key];
   if (!saved || Date.now() - saved.startedAt >= SESSION_LIFETIME_MS) return undefined;
   const same =
     saved.size === target.size &&

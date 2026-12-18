@@ -2,6 +2,8 @@ import "server-only";
 import { join } from "node:path";
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveFileEntry, DriveSettings, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
+import { isSealedItem, plainFacts } from "@grabberx/shared/lib/drive-remote";
+import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
@@ -23,16 +25,15 @@ import {
   listDriveFolderChildren,
   renameDriveFolder,
   setDriveProperties,
+  SINGLE_REQUEST_BYTES,
   uploadDriveFile,
   verifyDriveFolder,
 } from "@/server/drive/client";
-import type { DriveRemoteItem } from "@/server/drive/client";
 import { BLOCK_BYTES } from "@/server/drive/crypto";
 import type { DriveKey } from "@/server/drive/crypto";
 import { getDriveKeyStatus, loadDriveKeyring } from "@/server/drive/keys";
 import type { DriveKeyring } from "@/server/drive/keys";
 import {
-  isSealedItem,
   newSealedSeed,
   openSealedFile,
   openSealedFolder,
@@ -60,6 +61,8 @@ const BASE_BACKOFF_MS = 15_000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const PAUSE_RECHECK_MS = 4_000;
 const STORAGE_FULL_RECHECK_MS = 60 * 60 * 1000;
+/** Files sent in chunks are held to this many at once: each keeps a whole chunk in memory and can fill the line alone. */
+const LARGE_UPLOADS_AT_ONCE = 2;
 /** A run of failures this long means Drive itself is in trouble, not one file. */
 const MAX_FAILURES_IN_A_ROW = 5;
 
@@ -69,6 +72,8 @@ function stopsThePass(error: unknown): boolean {
 }
 
 const countFiles = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString()} files`);
+
+const isLarge = (file: MediaFile) => file.size > SINGLE_REQUEST_BYTES;
 
 interface LocalMediaFile extends MediaFile {
   /** Account-relative. */
@@ -119,22 +124,6 @@ function driveEntry(account: string, child: DriveRemoteItem, prefix: string, key
     ...(duration !== undefined ? { duration } : {}),
     ...(sealed ? { sealed: sealed.sealed } : child.thumbnailLink ? { thumbnailLink: child.thumbnailLink } : {}),
     syncedAt: Date.now(),
-  };
-}
-
-/** What Drive and the properties grabberX set say about a plain copy. */
-function plainFacts(child: DriveRemoteItem) {
-  const properties = child.appProperties ?? {};
-  const number = (text: string | undefined) => (text && Number.isFinite(Number(text)) ? Number(text) : undefined);
-  const mtime = Number(properties.gatherMtime);
-  const durationMs = number(child.videoMediaMetadata?.durationMillis);
-  const durationProperty = number(properties.gatherDuration);
-  return {
-    size: Number(child.size ?? properties.gatherSize ?? 0) || 0,
-    mtimeMs: mtime > 0 ? mtime : Date.parse(child.modifiedTime ?? "") || Date.now(),
-    width: child.imageMediaMetadata?.width ?? child.videoMediaMetadata?.width ?? number(properties.gatherWidth),
-    height: child.imageMediaMetadata?.height ?? child.videoMediaMetadata?.height ?? number(properties.gatherHeight),
-    duration: durationMs !== undefined ? durationMs / 1000 : durationProperty,
   };
 }
 
@@ -238,6 +227,7 @@ interface Upload {
   parentId: string;
   dimensions?: [number, number];
   duration?: number;
+  onProgress: (sent: number, total: number) => void;
 }
 
 const uploadId = (account: string, file: LocalMediaFile) =>
@@ -357,6 +347,8 @@ export class DriveSyncEngine {
       // Made before the pass first waits for anything, so stopping or reloading always reaches it.
       const controller = new AbortController();
       this.abort = controller;
+      // At once, so whoever pressed Sync now is shown that it started.
+      this.state = "syncing";
       this.running = this.executePass(controller.signal).finally(() => {
         this.running = null;
         this.working = null;
@@ -550,13 +542,22 @@ export class DriveSyncEngine {
       return 0;
     }
     // Uploads never compete with a download.
+    const uploads = new AbortController();
+    let held = false;
     const holdForDownloads = () => {
+      if (held) return true;
       if (!isGalleryDlRunActive()) return false;
+      held = true;
+      uploads.abort();
       status.state = "paused";
       this.waitForDownloads();
       return true;
     };
     if (holdForDownloads()) return null;
+    if (settings.paused) {
+      status.state = "paused";
+      return 0;
+    }
 
     const remote = pass.remote.get(key);
     const existing = sealKey ? remote?.sealed.find((folder) => folder.key.id === sealKey.id)?.id : remote?.plainId;
@@ -565,19 +566,24 @@ export class DriveSyncEngine {
       (sealKey
         ? await createDriveFolder(sealedFolderName(), pass.rootFolderId, sealedFolderProperties(sealKey, account), signal)
         : await findOrCreateDriveFolder(account, pass.rootFolderId, signal));
-    // Subfolder ids inside this account ("Image", "Image/2026", "Video"), by relative path.
-    const folders = new Map([["", accountFolderId]]);
-    const folderId = async (relFolder: string): Promise<string> => {
+    const sending = { ...pass, signal: AbortSignal.any([signal, uploads.signal]) };
+    // Subfolder ids inside this account ("Image", "Image/2026", "Video"), by relative path. The promise is kept, not
+    // the id: two uploads that need the same new folder must not each create it.
+    const folders = new Map([["", Promise.resolve(accountFolderId)]]);
+    const folderId = (relFolder: string): Promise<string> => {
       // An encrypted folder is flat: each file's path is in its sealed record, out of Drive's sight.
-      if (sealKey) return accountFolderId;
-      let id = folders.get(relFolder);
-      if (!id) {
-        const cut = relFolder.lastIndexOf("/");
-        const parent = await folderId(relFolder.slice(0, Math.max(0, cut)));
-        id = await findOrCreateDriveFolder(relFolder.slice(cut + 1), parent, signal);
-        folders.set(relFolder, id);
-      }
-      return id;
+      const known = folders.get(sealKey ? "" : relFolder);
+      if (known) return known;
+      const cut = relFolder.lastIndexOf("/");
+      const found = folderId(relFolder.slice(0, Math.max(0, cut))).then((parent) =>
+        findOrCreateDriveFolder(relFolder.slice(cut + 1), parent, sending.signal),
+      );
+      folders.set(relFolder, found);
+      // So that the next file asks again.
+      found.catch(() => {
+        if (folders.get(relFolder) === found) folders.delete(relFolder);
+      });
+      return found;
     };
     // The local media index already knows dimensions and durations, so uploads carry them without opening files.
     const metas = new Map<string, ReturnType<typeof knownMeta>>();
@@ -586,10 +592,32 @@ export class DriveSyncEngine {
     const failedBefore = (file: LocalMediaFile) => Number(this.failedUploads.has(uploadId(account, file)));
     pending.sort((a, b) => failedBefore(a) - failedBefore(b));
 
+    const queue = [...pending];
     let uploaded = 0;
     let failed = 0;
-    for (const file of pending) {
-      if (signal.aborted || holdForDownloads()) return null;
+    let largeNow = 0;
+    let fatal: { error: unknown } | null = null;
+
+    /** The next file in line, passing over large ones while enough of them are on their way. */
+    const nextFile = (): LocalMediaFile | undefined => {
+      const at = largeNow < LARGE_UPLOADS_AT_ONCE ? 0 : queue.findIndex((file) => !isLarge(file));
+      return at < 0 ? undefined : queue.splice(at, 1)[0];
+    };
+
+    // Of the files on their way the one that started first is named, so the line doesn't jump with every small file.
+    const underway = new Set<{ file: LocalMediaFile; percent: number | null }>();
+    const showWorking = () => {
+      const [first] = underway;
+      if (first) {
+        const { path, name } = first.file;
+        this.working = { account, path, name, done: uploaded, total: pending.length, percent: first.percent, others: underway.size - 1 };
+      }
+    };
+
+    const uploadOne = async (file: LocalMediaFile): Promise<void> => {
+      const shown = { file, percent: isLarge(file) ? 0 : null };
+      underway.add(shown);
+      showWorking();
       try {
         const { dir } = file.folder;
         let meta = metas.get(dir);
@@ -601,27 +629,57 @@ export class DriveSyncEngine {
           parentId: await folderId(file.folder.relFolder),
           dimensions: dimensions[file.name],
           duration: durations[file.name],
+          onProgress: (sent, total) => {
+            if (shown.percent !== null) shown.percent = total > 0 ? sent / total : 1;
+            showWorking();
+            // A large file can take many minutes, and continues later from where it got to.
+            if (isLarge(file)) holdForDownloads();
+          },
         };
-        this.working = { account, path: file.path, name: file.name, done: uploaded, total: pending.length, percent: 0 };
-        await this.uploadFile(pass, upload);
-        if (signal.aborted) return null;
+        await this.uploadFile(sending, upload);
         this.failedUploads.delete(uploadId(account, file));
         pass.failuresInARow = 0;
         uploaded += 1;
         status.uploadedFiles += 1;
         status.pendingUploads = pending.length - uploaded;
       } catch (caught) {
-        if (signal.aborted) return null;
-        if (stopsThePass(caught)) throw caught;
+        if (sending.signal.aborted) return;
         // Deleted or moved since the scan, so there is nothing left to upload.
-        if ((caught as NodeJS.ErrnoException).code === "ENOENT") continue;
+        if ((caught as NodeJS.ErrnoException).code === "ENOENT") return;
+        if (stopsThePass(caught)) {
+          fatal = { error: caught };
+          uploads.abort();
+          return;
+        }
         console.warn(`grabberX: ${account}/${file.path} couldn't be uploaded to Google Drive.`, caught);
         this.failedUploads.add(uploadId(account, file));
         failed += 1;
         pass.failuresInARow += 1;
-        if (pass.failuresInARow >= MAX_FAILURES_IN_A_ROW) throw caught;
+        if (pass.failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+          fatal = { error: caught };
+          uploads.abort();
+        }
+      } finally {
+        underway.delete(shown);
+        showWorking();
       }
-    }
+    };
+
+    const worker = async (): Promise<void> => {
+      while (!sending.signal.aborted && !holdForDownloads()) {
+        const file = nextFile();
+        // Whoever is sending a large file takes the ones that are left.
+        if (!file) return;
+        const large = isLarge(file);
+        if (large) largeNow += 1;
+        await uploadOne(file);
+        if (large) largeNow -= 1;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(settings.uploadConcurrency, pending.length) }, worker));
+    if (signal.aborted || held) return null;
+    const stopped = fatal as { error: unknown } | null;
+    if (stopped) throw stopped.error;
 
     status.state = failed > 0 ? "error" : "synced";
     status.pendingUploads = failed;
@@ -630,12 +688,12 @@ export class DriveSyncEngine {
     return failed;
   }
 
-  private async uploadFile({ signal, sealKey }: Pass, { account, file, parentId, ...meta }: Upload): Promise<void> {
+  private async uploadFile({ signal, sealKey }: Pass, { account, file, parentId, onProgress, ...meta }: Upload): Promise<void> {
     let { dimensions, duration } = meta;
     let thumbnail: Buffer | null = null;
     if (sealKey) {
       const preview = await previewOf(file);
-      if (signal.aborted) return;
+      signal.throwIfAborted();
       thumbnail = preview.thumbnail;
       dimensions ??= preview.dimensions;
       duration ??= preview.seconds;
@@ -671,9 +729,7 @@ export class DriveSyncEngine {
         : undefined,
       sessionUri: saved?.uri,
       onSession: (uri) => (uri ? saveUploadSession(sessionKey, uri, target, seed) : forgetUploadSession(sessionKey)),
-      onProgress: (sent, total) => {
-        if (this.working) this.working = { ...this.working, percent: total > 0 ? sent / total : 1 };
-      },
+      onProgress,
       signal,
     });
 
@@ -735,6 +791,7 @@ export class DriveSyncEngine {
 
     return {
       enabled: settings.enabled,
+      paused: settings.paused,
       state,
       auth,
       encryption: { ...keys, on: settings.encrypt, lockedFolders: settings.enabled ? this.lockedFolders : 0 },

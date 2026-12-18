@@ -1,5 +1,4 @@
-import { InLook } from "@/components/look-provider";
-import { Progress } from "@/components/shadcn/progress";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { formatEta, formatSpeed, progressFraction } from "@grabberx/shared/lib/progress";
 import type { RunProgress } from "@grabberx/shared/lib/spec";
@@ -29,24 +28,7 @@ export function RunProgressView({ progress, active, completed = false }: RunProg
     <div className="flex flex-col gap-1.5">
       {percent !== null && progress.total ? (
         <>
-          <InLook
-            classic={
-              <div
-                role="progressbar"
-                aria-label={showCompleted ? "Progress" : "Estimated progress"}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-line"
-              >
-                <div
-                  className="h-full w-full rounded-full bg-primary transition-transform duration-400 ease-linear"
-                  style={{ transform: `translateX(${percent - 100}%)` }}
-                />
-              </div>
-            }
-            shadcn={<Progress aria-label={showCompleted ? "Progress" : "Estimated progress"} value={percent} />}
-          />
+          <ProgressBar label={showCompleted ? "Progress" : "Estimated progress"} percent={percent} />
           {showCompleted ? (
             <p className="m-0 text-small text-ink-2 tabular-nums">
               100% · {formatCount(processed)} {processed === 1 ? "post" : "posts"}

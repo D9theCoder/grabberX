@@ -5,13 +5,14 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deleteFile } from "@/app/library/[account]/actions";
-import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
+import { driveSyncView, isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
 import { getDriveAuthPublic, getValidDriveAccessToken, signOutDrive } from "@/server/drive/auth";
 import { clearDriveCache, getDriveCacheBytes } from "@/server/drive/cache";
 import { getDriveCatalogVersion, listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
 import { uploadDriveFile } from "@/server/drive/client";
-import { startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
+import { applyDriveSettings, phoneDriveView } from "@/server/drive/commands";
+import { getDriveEngine, startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
 import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
 import { recycleAccountFiles } from "@/server/file-commands";
 import { listAccountMedia } from "@/server/gallery-media";
@@ -201,21 +202,22 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("stops at the first refusal when Drive is full", async () => {
-    await local("acct_a/Image/100_1.png");
-    await local("acct_a/Image/101_1.png");
+    for (let n = 0; n < 12; n += 1) await local(`acct_a/Image/${100 + n}_1.png`);
     box.drive.storageFull = true;
     await connect(box.drive, ["acct_a"]);
+    await saveDriveSettings({ uploadConcurrency: 3 });
     const status = await sync();
     expect(status.state).toBe("error");
     expect(status.error).toContain("Google Drive is full");
     expect(status.retryAt).not.toBeNull();
-    expect(uploadsStarted(box.drive)).toBe(1);
+    // The ones that were already on their way, and no others.
+    expect(uploadsStarted(box.drive, "multipart")).toBeLessThanOrEqual(3);
   });
 
   async function interrupted(path: string, size: number) {
     const video = randomBytes(size);
     await local(path, video);
-    box.drive.failChunkAt = 4 * MB;
+    box.drive.failChunkAt = 8 * MB;
     await connect(box.drive, ["acct_a"]);
     expect((await sync()).state).toBe("error");
     box.drive.requests = [];
@@ -223,7 +225,7 @@ describe("Google Drive sync (experimental)", () => {
   }
 
   it("continues an interrupted upload after a restart instead of starting again", async () => {
-    const video = await interrupted("acct_a/Video/300_1.mp4", 9 * MB);
+    const video = await interrupted("acct_a/Video/300_1.mp4", 17 * MB);
     await restartWith(["acct_a"]);
     expect((await sync()).state).toBe("idle");
     expect(uploadsStarted(box.drive)).toBe(0);
@@ -233,7 +235,7 @@ describe("Google Drive sync (experimental)", () => {
   });
 
   it("starts an upload over when Google no longer has its session", async () => {
-    const video = await interrupted("acct_a/Video/400_1.mp4", 5 * MB);
+    const video = await interrupted("acct_a/Video/400_1.mp4", 9 * MB);
     box.drive.sessions.clear();
     expect((await sync()).state).toBe("idle");
     expect(uploadsStarted(box.drive)).toBe(1);
@@ -410,6 +412,181 @@ describe("Google Drive sync (experimental)", () => {
 
     const offline = await getOfflineIndexSnapshot({ ...DEFAULT_OFFLINE_SETTINGS, enabled: true });
     expect(offline.accounts.map((a) => a.folder)).toEqual(["local_acct"]);
+  });
+});
+
+describe("uploading several files at once", () => {
+  const many = async (count: number, folder = (n: number) => `Image/${2020 + (n % 3)}`) => {
+    for (let n = 0; n < count; n += 1) await local(`acct/${folder(n)}/${1000 + n}_1.png`, Buffer.concat([png, Buffer.from(String(n))]));
+  };
+  const connectWith = async (uploadConcurrency: number) => {
+    await connect(box.drive, ["acct"]);
+    await saveDriveSettings({ uploadConcurrency });
+  };
+
+  it("sends small files in one request each, as many at once as the setting allows, and records every one", async () => {
+    await many(24);
+    box.drive.delayMs = 15;
+    await connectWith(5);
+    const status = await sync();
+    expect(status).toMatchObject({ state: "idle", working: null });
+    expect(status.accounts[0]).toMatchObject({ state: "synced", uploadedFiles: 24, pendingUploads: 0 });
+    expect(box.drive.sending.most).toBe(5);
+    expect([uploadsStarted(box.drive, "multipart"), uploadsStarted(box.drive)]).toEqual([24, 0]);
+    expect(uploaded("1007_1.png")).toMatchObject({ mimeType: "image/png", appProperties: { gatherPath: "Image/2021/1007_1.png" } });
+    expect(uploaded("1007_1.png")!.data.equals(Buffer.concat([png, Buffer.from("7")]))).toBe(true);
+    // The index on disk holds them all, not only the copy in memory.
+    clearDriveSingletons();
+    expect(await drivePaths("acct")).toHaveLength(24);
+  });
+
+  it("makes each folder once, though several files need it at the same moment", async () => {
+    await many(18);
+    box.drive.delayMs = 10;
+    await connectWith(8);
+    await sync();
+    const made = [...box.drive.nodes.values()].filter((node) => node.mimeType.endsWith("folder")).map((node) => node.name);
+    expect(made.sort()).toEqual(["2020", "2021", "2022", "Image", "acct", "grabberX"]);
+  });
+
+  it("uploads one at a time when set to one", async () => {
+    await many(5);
+    box.drive.delayMs = 5;
+    await connectWith(1);
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.sending.most).toBe(1);
+  });
+
+  it("holds large files to two at a time while small ones go past them", async () => {
+    for (const n of [1, 2, 3, 4]) await local(`acct/Video/${n}_1.mp4`, Buffer.alloc(6 * MB, n));
+    await many(6, () => "Image");
+    box.drive.delayMs = 10;
+    await connectWith(6);
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.uploadCount).toBe(10);
+    expect(box.drive.sending.mostChunks).toBeLessThanOrEqual(2);
+    expect([uploadsStarted(box.drive), uploadsStarted(box.drive, "multipart")]).toEqual([4, 6]);
+  });
+
+  it("stops them all at a rate limit and sends only the rest next time", async () => {
+    await many(20);
+    box.drive.delayMs = 5;
+    box.drive.limitAfter = 6;
+    await connectWith(4);
+    const limited = await sync();
+    expect(limited.state).toBe("rate_limited");
+    expect(limited.accounts[0]!.state).toBe("rate_limited");
+    expect(box.drive.uploadCount).toBe(6);
+    expect(uploadsStarted(box.drive, "multipart")).toBeLessThanOrEqual(10);
+    // Nothing is sent after the pass has ended.
+    const requests = box.drive.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(box.drive.requests.length).toBe(requests);
+
+    box.drive.limitAfter = Infinity;
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.uploadCount).toBe(20);
+    expect(new Set([...box.drive.nodes.values()].map((node) => node.name)).size).toBe(box.drive.nodes.size);
+  });
+
+  it("gives up after several failures in a row instead of trying every file", async () => {
+    await many(30, () => "Image");
+    for (let n = 0; n < 30; n += 1) box.drive.rejectNames.add(`${1000 + n}_1.png`);
+    await connectWith(4);
+    expect((await sync()).state).toBe("error");
+    expect(uploadsStarted(box.drive, "multipart")).toBeLessThanOrEqual(9);
+  });
+
+  it("stops promptly when sync is turned off", async () => {
+    await many(40);
+    box.drive.delayMs = 20;
+    await connectWith(4);
+    const pass = sync();
+    await until(() => box.drive.uploadCount >= 4);
+    await stopDriveEngine();
+    await pass;
+    expect(box.drive.uploadCount).toBeLessThan(20);
+  });
+
+  it("renews an access token once for all of them", async () => {
+    await many(12, () => "Image");
+    box.drive.delayMs = 5;
+    await connectWith(6);
+    await sync();
+    for (let n = 50; n < 62; n += 1) await local(`acct/Image/${n}_1.png`);
+    box.drive.validToken = "no longer the one on file";
+    box.drive.requests = [];
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.requests.filter((request) => request.url === "/token")).toHaveLength(1);
+  });
+
+  it("uploads nothing while paused, shows what is on Drive all the same, and goes on when resumed", async () => {
+    await many(6);
+    box.drive.seed("grabberX/cloud_only/Image/900_1.png", png, { gatherPath: "Image/900_1.png" });
+    await connectWith(4);
+    await saveDriveSettings({ paused: true });
+    const status = await sync();
+    expect(box.drive.uploadCount).toBe(0);
+    expect(status).toMatchObject({ paused: true, state: "idle", retryAt: null });
+    expect(status.accounts.find((a) => a.account === "acct")).toMatchObject({ state: "paused", pendingUploads: 6 });
+    expect(driveSyncView(status)).toMatchObject({ headline: "Paused", progress: null, failed: false, counts: { waiting: 6, driveOnly: 1 } });
+    expect((await media("cloud_only", "Image/900_1.png")).status).toBe(200);
+    expect((await phoneDriveView()).sync?.headline).toBe("Paused");
+
+    await applyDriveSettings({ paused: false });
+    await until(() => box.drive.uploadCount === 6);
+    await until(async () => (await getDriveEngine().status()).state === "idle");
+    expect(driveSyncView(await getDriveEngine().status())).toMatchObject({ headline: "Up to date", counts: { onDrive: 7, waiting: 0 } });
+  });
+
+  it("stops a large upload when paused and continues it from there when resumed", async () => {
+    const video = randomBytes(33 * MB);
+    await local("acct/Video/1_1.mp4", video);
+    box.drive.delayMs = 40;
+    await connectWith(4);
+    const pass = sync();
+    const chunks = () => box.drive.requests.filter((request) => request.method === "PUT").length;
+    await until(() => chunks() >= 2);
+    await applyDriveSettings({ paused: true });
+    await pass;
+    expect(box.drive.uploadCount).toBe(0);
+    const before = chunks();
+    await sync();
+    expect(chunks()).toBe(before);
+
+    await saveDriveSettings({ paused: false });
+    expect((await sync()).state).toBe("idle");
+    expect(uploadsStarted(box.drive)).toBe(1);
+    expect(uploaded("1_1.mp4")!.data.equals(video)).toBe(true);
+  });
+
+  it("says which file, how many more, and how far the account is", async () => {
+    await many(12, () => "Image");
+    box.drive.delayMs = 25;
+    await connectWith(4);
+    const pass = sync();
+    const views: ReturnType<typeof driveSyncView>[] = [];
+    while (box.drive.uploadCount < 12) {
+      const status = await getDriveEngine().status();
+      if (status.working) views.push(driveSyncView(status));
+      await new Promise((resolve) => setTimeout(resolve, 3));
+    }
+    await pass;
+    expect(views.length).toBeGreaterThan(3);
+    expect(views.some((view) => / \(\+3 more\)$/.test(view.activity!))).toBe(true);
+    // A small file goes up whole, so it never shows a percentage of its own.
+    expect(views.every((view) => view.headline === "Syncing acct" && !view.activity!.includes("%"))).toBe(true);
+    const done = views.map((view) => view.progress!.done);
+    expect(done).toEqual([...done].sort((a, b) => a - b));
+    expect(new Set(views.map((view) => view.progress!.total))).toEqual(new Set([12]));
+  });
+
+  it("keeps settings saved before this one existed, and refuses a number out of range", async () => {
+    expect(await getDriveSettings()).toMatchObject({ uploadConcurrency: 4, paused: false });
+    for (const bad of [0, 9, 2.5]) await expect(saveDriveSettings({ uploadConcurrency: bad })).rejects.toThrow();
+    await saveDriveSettings({ uploadConcurrency: 8 });
+    await restartWith([]);
+    expect((await getDriveSettings()).uploadConcurrency).toBe(8);
   });
 });
 

@@ -231,6 +231,17 @@ With the PC out of reach the phone downloads by itself, at full quality, and sen
   Uninstalling the app deletes those kept in the app, so sync first: Settings says how many the PC doesn't have yet.
 - Building the app needs Python 3.13 on the PC (`winget install Python.Python.3.13`), for Chaquopy to install `requests`.
 
+## Google Drive without the PC
+
+With **Can view Google Drive away from the PC** on for this phone, files on Google Drive that the phone hasn't saved open
+straight from there while the PC can't be reached (ADR-37). The module `modules/drive-viewer` (Kotlin) keeps the sign-in and keys,
+asks Google and decrypts; `src/state/drive.ts` is its JS side and `src/core/drive-files.ts` lays Drive's files over the
+library. It needs Android 8. Its tests run on the PC, in the folder the APK is built in:
+
+```powershell
+Set-Location C:\gx\apps\mobile\android; .\gradlew.bat :grabberx-drive-viewer:testDebugUnitTest
+```
+
 ## Share to grabberX
 
 The app is in Android's share sheet for links: sharing a post or profile fills the Download form. This and Battery

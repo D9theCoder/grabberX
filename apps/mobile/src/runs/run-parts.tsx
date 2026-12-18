@@ -5,6 +5,7 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import { progressLines, runLine, STATUS_WORD } from "../core/runs";
 import { ChevronIcon } from "../ui/icons";
+import { ProgressRail } from "../ui/progress-rail";
 import { space, type, useColors, useShape } from "../ui/theme";
 import { Text } from "../ui/text";
 
@@ -29,15 +30,7 @@ export function Progress({ run }: { run: MobileRunSummary }) {
   if (!lines) return null;
   return (
     <View style={styles.progress}>
-      {lines.fraction !== null ? (
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={{ min: 0, max: 100, now: Math.floor(lines.fraction * 100) }}
-          style={[styles.rail, { backgroundColor: colors.line }]}
-        >
-          <View style={[styles.done, { width: `${lines.fraction * 100}%`, backgroundColor: colors.accent }]} />
-        </View>
-      ) : null}
+      {lines.fraction !== null ? <ProgressRail fraction={lines.fraction} /> : null}
       {lines.estimate ? <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{lines.estimate}</Text> : null}
       {lines.details ? <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{lines.details}</Text> : null}
     </View>
@@ -105,8 +98,6 @@ const styles = StyleSheet.create({
   word: { fontWeight: "500" },
   detail: { fontWeight: "400" },
   progress: { gap: 6, marginTop: space.tight },
-  rail: { height: 6, borderRadius: 3, overflow: "hidden" },
-  done: { height: 6, borderRadius: 3 },
   numbers: { fontVariant: ["tabular-nums"] },
   strong: { fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: space.medium, borderTopWidth: StyleSheet.hairlineWidth },

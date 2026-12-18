@@ -13,15 +13,15 @@ import {
   syncDriveNowAction,
 } from "@/app/settings/drive-actions";
 import type { DriveSettingsSaveResult } from "@/app/settings/drive-actions";
-import { DisclosureRow } from "@/components/download/disclosure-row";
+import { DriveAccountPicker } from "@/components/drive-account-picker";
 import { DriveEncryptionGroup } from "@/components/drive-encryption-group";
-import { DraftRow, SwitchRow, toggleName, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
+import { DriveSyncStatus } from "@/components/drive-sync-status";
+import { DraftRow, SwitchRow, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
 import { Button } from "@/components/ui/button";
-import { CheckList } from "@/components/ui/check-list";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, describeDriveAccount, describeDriveStatus } from "@grabberx/shared/lib/drive";
+import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN, describeDriveAccount } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@grabberx/shared/lib/drive";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 
@@ -51,6 +51,7 @@ export function DriveSettingsForm({
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [saved, setSaved] = useSavedFlash();
+  const [picking, setPicking] = useState(false);
   const { busy, error, setError, run } = useAction();
   const [syncingNow, startSyncNow] = useTransition();
 
@@ -61,6 +62,12 @@ export function DriveSettingsForm({
   }
 
   const save = (patch: DriveSettingsPatch) => run(() => saveDriveSettingsAction(patch), apply);
+
+  async function saveAccounts(accounts: string[]) {
+    const result = await saveDriveSettingsAction({ accounts });
+    if (result.ok) apply(result.data);
+    return result;
+  }
 
   const credentials = () => ({ clientId: clientId.trim(), clientSecret: clientSecret.trim() || undefined });
 
@@ -108,7 +115,6 @@ export function DriveSettingsForm({
     });
   }
 
-  const summary = status ? describeDriveStatus(status) : { headline: "Checking Google Drive…", detail: null };
   const auth = status?.auth;
   const selectedSet = new Set(settings.accounts.map((name) => name.toLowerCase()));
 
@@ -133,20 +139,17 @@ export function DriveSettingsForm({
         <SavedMark on={saved === true} />
       </div>
 
-      <Group foot="Off by default. When off, no Google Drive code runs and no network requests are made.">
+      <Group>
         <SwitchRow
           label="Sync selected accounts to Google Drive"
+          info="While this is off, grabberX never contacts Google."
           checked={settings.enabled}
           disabled={busy}
           onChange={(enabled) => save({ enabled })}
           hint="Backs up photos and videos in the background and opens Drive-only files on demand."
         />
         {settings.enabled ? (
-          // Reserve height so polling status lines never push controls down.
-          <div data-group-text className="flex min-h-16 flex-col gap-0.5 px-3.5 py-3 text-small text-ink-2" aria-live="polite">
-            <span className="text-ink tabular-nums">{summary.headline}</span>
-            {summary.detail ? <span className="truncate tabular-nums">{summary.detail}</span> : null}
-          </div>
+          <DriveSyncStatus status={status} busy={busy} starting={syncingNow} onPause={(paused) => save({ paused })} onSync={syncNow} />
         ) : null}
       </Group>
 
@@ -160,13 +163,10 @@ export function DriveSettingsForm({
 
           <Group
             title="Google account"
-            foot="Tokens stay in this PC's grabberX state folder. Only files grabberX uploads to its own folder are accessible (drive.file scope)."
+            info="The sign-in is kept on this PC, and on a phone you allow in Phones. grabberX can only open the files it uploaded itself."
           >
             {auth?.connected ? (
               <Row label="Signed in" hint={auth.email ?? auth.displayName ?? "Connected to Google Drive"}>
-                <Button loading={syncingNow} disabled={busy} onClick={syncNow}>
-                  Sync now
-                </Button>
                 <Button variant="danger" disabled={busy || syncingNow} onClick={() => run(signOutDriveAction, setStatus)}>
                   Sign out
                 </Button>
@@ -255,23 +255,46 @@ export function DriveSettingsForm({
 
           <Group
             title="Accounts to sync"
-            foot="Only photos and videos are uploaded. archive.sqlite3 is never uploaded, and local or Drive files are never deleted automatically."
+            info="Only photos and videos are uploaded. archive.sqlite3 is never uploaded, and local or Drive files are never deleted automatically."
           >
-            {/* As the phone shows it: closed to a count, and once open, each account on two lines in a list that scrolls. */}
-            <DisclosureRow label="Accounts" summary={`${accountList.filter((folder) => selectedSet.has(folder.toLowerCase())).length} of ${formatCount(accountList.length)} chosen`}>
-              <CheckList
-                items={accountList}
-                checked={(folder) => selectedSet.has(folder.toLowerCase())}
-                note={(folder) =>
-                  describeDriveAccount(statusByAccount.get(folder.toLowerCase()), selectedSet.has(folder.toLowerCase())) || "Not synced"
-                }
-                noteUnder
-                onToggle={(folder, on) => save({ accounts: toggleName(settings.accounts, folder, on) })}
-                disabled={busy}
-                empty="No accounts in the library yet."
-              />
-            </DisclosureRow>
+            <Row
+              label="Accounts"
+              hint={
+                accountList.length === 0
+                  ? "No accounts in the library yet."
+                  : `${accountList.filter((folder) => selectedSet.has(folder.toLowerCase())).length} of ${formatCount(accountList.length)} chosen`
+              }
+            >
+              <Button disabled={busy || accountList.length === 0} onClick={() => setPicking(true)}>
+                Choose…
+              </Button>
+            </Row>
+            <DraftRow
+              label="Uploads at once"
+              type="number"
+              min={DRIVE_UPLOADS_MIN}
+              max={DRIVE_UPLOADS_MAX}
+              value={String(settings.uploadConcurrency)}
+              hint={`${DRIVE_UPLOADS_MIN} to ${DRIVE_UPLOADS_MAX} files. Large ones go at most two at a time.`}
+              disabled={busy}
+              onCommit={(text) => {
+                const value = Number(text);
+                const usable = Number.isInteger(value) && value >= DRIVE_UPLOADS_MIN && value <= DRIVE_UPLOADS_MAX;
+                if (!usable || value === settings.uploadConcurrency) return false;
+                save({ uploadConcurrency: value });
+                return undefined;
+              }}
+            />
           </Group>
+
+          <DriveAccountPicker
+            open={picking}
+            accounts={accountList}
+            selected={settings.accounts}
+            note={(folder) => describeDriveAccount(statusByAccount.get(folder.toLowerCase()), selectedSet.has(folder.toLowerCase())) || "Not synced"}
+            onSave={saveAccounts}
+            onClose={() => setPicking(false)}
+          />
 
           <Group title="Local cache">
             <DraftRow

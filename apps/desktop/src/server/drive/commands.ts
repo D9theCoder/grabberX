@@ -1,5 +1,5 @@
 import "server-only";
-import { describeDriveAccount, describeDriveStatus } from "@grabberx/shared/lib/drive";
+import { describeDriveAccount, describeDriveStatus, driveSyncView } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { pruneDriveCache } from "@/server/drive/cache";
 import { getDriveEngine } from "@/server/drive/engine";
@@ -25,7 +25,7 @@ export async function requestDriveSync(): Promise<void> {
 /** Like the desktop page, this leaves the engine alone while Drive is off. */
 export async function phoneDriveView(): Promise<PhoneDrive> {
   const settings = await getDriveSettings();
-  const base = { enabled: settings.enabled, cacheLimitMB: settings.cacheLimitMB };
+  const base = { enabled: settings.enabled, cacheLimitMB: settings.cacheLimitMB, uploadConcurrency: settings.uploadConcurrency, paused: settings.paused };
   if (!settings.enabled) {
     return { ...base, signedIn: false, email: null, cacheBytes: 0, headline: "Google Drive sync is off.", detail: null, accounts: [] };
   }
@@ -34,6 +34,7 @@ export async function phoneDriveView(): Promise<PhoneDrive> {
   const signedIn = status.auth.connected && !status.auth.expired;
   const { encryption } = status;
   let text: { headline: string; detail: string | null };
+  let sync = driveSyncView(status);
   if (!signedIn) {
     text = {
       headline: status.auth.expired ? "Google sign-in expired." : "Not signed in to Google Drive.",
@@ -47,6 +48,8 @@ export async function phoneDriveView(): Promise<PhoneDrive> {
   } else {
     text = describeDriveStatus(status);
   }
+  // Where the phone is told something else than this PC's own page, that stands in the newer view too.
+  if (text.headline !== describeDriveStatus(status).headline) sync = { ...sync, ...text, failed: false, activity: null, progress: null };
 
   const selected = new Set(settings.accounts.map((name) => name.toLowerCase()));
   const byKey = new Map(status.accounts.map((account) => [account.account.toLowerCase(), account]));
@@ -62,6 +65,7 @@ export async function phoneDriveView(): Promise<PhoneDrive> {
     email: status.auth.email ?? null,
     cacheBytes: status.cacheBytes,
     ...text,
+    sync,
     accounts: [...folders]
       .sort(([, a], [, b]) => a.localeCompare(b))
       .map(([key, folder]) => ({

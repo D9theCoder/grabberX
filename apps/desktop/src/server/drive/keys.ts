@@ -75,6 +75,22 @@ export async function loadDriveKeyring(): Promise<DriveKeyring> {
   };
 }
 
+export class DriveKeysDamagedError extends Error {
+  constructor() {
+    super(DAMAGED);
+  }
+}
+
+/**
+ * Every key, for a phone allowed to read Drive without this PC (`phone-access.ts`, its only caller). Throws when the
+ * file is damaged: "no keys" would replace the good ones the phone may still hold.
+ */
+export async function exportDriveKeys(): Promise<Array<{ id: string; secret: string }>> {
+  const stored = await readStored();
+  if (stored === "damaged") throw new DriveKeysDamagedError();
+  return stored?.keys.map(({ id, secret }) => ({ id, secret })) ?? [];
+}
+
 export async function getDriveKeyStatus(): Promise<DriveKeyStatus> {
   const ring = await loadDriveKeyring();
   return { keyId: ring.active?.id ?? null, saved: ring.saved, error: ring.damaged ? DAMAGED : null };

@@ -105,6 +105,16 @@ export async function signOutDrive(): Promise<DriveAuthPublic> {
   return getDriveAuthPublic();
 }
 
+/**
+ * The sign-in itself, for a phone allowed to read Drive without this PC (`phone-access.ts`, its only caller). Null when
+ * signed out or expired. No access token: the phone gets its own from Google.
+ */
+export async function readDriveSignIn(): Promise<{ clientId: string; clientSecret?: string; refreshToken: string } | null> {
+  const { clientId, clientSecret, refreshToken, expired } = await readAuth();
+  if (!clientId || !refreshToken || expired) return null;
+  return { clientId, ...(clientSecret ? { clientSecret } : {}), refreshToken };
+}
+
 /** With `refreshToken`, only if that is still the sign-in on file. */
 export function markDriveAuthExpired(refreshToken?: string): Promise<void> {
   return updateAuth((current) =>
@@ -286,7 +296,8 @@ async function performRefresh(): Promise<string> {
 
 /** Returns a valid Bearer access token, refreshing automatically when near expiry. */
 export async function getValidDriveAccessToken(forceRefresh = false): Promise<string> {
-  const current = await readAuth();
+  // In line with the writes: on Windows a file being replaced can't be read, which would look like being signed out.
+  const current = await runtime().writes(readAuth);
   if (current.expired) throw new DriveAuthError("expired", EXPIRED_MESSAGE);
   if (!current.accessToken && !current.refreshToken) throw new DriveAuthError("signed_out", "Not signed in to Google Drive.");
   if (!forceRefresh && current.accessToken && current.expiresAt && Date.now() + EXPIRY_SKEW_MS < current.expiresAt) {

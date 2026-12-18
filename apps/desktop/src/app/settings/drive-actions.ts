@@ -4,15 +4,19 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { driveSettingsPatchSchema } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveStatus } from "@grabberx/shared/lib/drive";
+import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { attempt, refuse, succeed } from "@/app/attempt";
 import { cancelDriveSignIn, saveDriveCredentials, signOutDrive, startDriveSignIn } from "@/server/drive/auth";
 import { clearDriveCache } from "@/server/drive/cache";
-import { applyDriveSettings } from "@/server/drive/commands";
+import { applyDriveSettings, requestDriveSync } from "@/server/drive/commands";
 import { parseRecoveryCode } from "@/server/drive/crypto";
 import { getDriveEngine } from "@/server/drive/engine";
 import { addDriveKey, createDriveKey, getDriveRecoveryCode, markDriveKeySaved, WRONG_RECOVERY_KEY } from "@/server/drive/keys";
 import { saveDriveEncryption } from "@/server/drive/settings";
+import { getAccountCard } from "@/server/gallery-media";
+import { accountSite } from "@/server/gallery-state";
+import { listAccounts } from "@/server/library";
 
 const credentialsSchema = z.object({
   clientId: z.string().trim().max(300),
@@ -45,6 +49,17 @@ export async function driveStatusAction(): Promise<DriveStatus | null> {
     console.error("grabberX: could not read the Google Drive status.", error);
     return null;
   }
+}
+
+/** Each account's cover by folder, for the list of accounts to sync. One that can't be read simply has none. */
+export async function driveAccountCoversAction(): Promise<Record<string, GalleryItem>> {
+  const found = await Promise.all(
+    (await listAccounts()).map(async ({ folder, site }) => {
+      const card = await getAccountCard(folder, await accountSite(folder, site)).catch(() => null);
+      return card?.covers[0] ? [[folder, card.covers[0]] as const] : [];
+    }),
+  );
+  return Object.fromEntries(found.flat());
 }
 
 export async function saveDriveSettingsAction(input: unknown): Promise<ActionResult<DriveSettingsSaveResult>> {
@@ -138,11 +153,11 @@ export async function markDriveKeySavedAction(): Promise<ActionResult<DriveStatu
   });
 }
 
+/** Only starts it: Next runs actions one at a time, so waiting here would hold up the status and Pause until it is done. */
 export async function syncDriveNowAction(): Promise<ActionResult<DriveStatus>> {
   return drive("Sync couldn't be started.", async () => {
-    const status = await getDriveEngine().syncNow();
-    revalidatePath("/library");
-    return succeed(status);
+    await requestDriveSync();
+    return succeed(await driveStatus());
   });
 }
 

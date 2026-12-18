@@ -10,8 +10,10 @@ import { gatherHome, writeAtomic } from "@/server/store";
  * `canManageRuns` stops or cancels any run, clears the queue, and deletes or clears run history; `canManageFiles`
  * moves files to the PC's Recycle Bin and renames account folders; `canChangeSettings` changes the settings a phone
  * may change (`phoneSettingsPatchSchema`), the schedule and offline sync.
+ *
+ * `canUseDrive` changes nothing here, but sends the phone the Google sign-in and the Drive encryption keys (ADR-37).
  */
-export const DEVICE_PERMISSIONS = ["canDownload", "canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings"] as const;
+export const DEVICE_PERMISSIONS = ["canDownload", "canFavorite", "canManageRuns", "canManageFiles", "canChangeSettings", "canUseDrive"] as const;
 export type DevicePermission = (typeof DEVICE_PERMISSIONS)[number];
 export type DeviceAccess = Record<DevicePermission, boolean>;
 
@@ -26,6 +28,8 @@ export interface DeviceInfo extends DeviceAccess {
 
 interface StoredDevice extends DeviceInfo {
   tokenHash: string;
+  /** The key this phone's Drive access is sealed to: the first one it sent while `canUseDrive` was on. */
+  driveKey?: string;
 }
 
 interface DeviceState {
@@ -66,6 +70,7 @@ function loadFromDisk(file: string): Map<string, StoredDevice> {
         lastSeenAt: text(d.lastSeenAt, epoch),
         lastIp: text(d.lastIp, ""),
         ...accessOf(d),
+        ...(typeof d.driveKey === "string" ? { driveKey: d.driveKey } : {}),
       });
     }
   } catch {
@@ -91,7 +96,7 @@ function persist(current: DeviceState): Promise<void> {
 }
 
 function publicInfo(device: StoredDevice): DeviceInfo {
-  const { tokenHash: _hash, ...info } = device;
+  const { tokenHash: _hash, driveKey: _key, ...info } = device;
   return info;
 }
 
@@ -167,7 +172,23 @@ async function change(id: string, apply: (device: StoredDevice, current: DeviceS
 export function setDevicePermission(id: string, permission: DevicePermission, on: boolean): Promise<boolean> {
   return change(id, (device) => {
     device[permission] = on;
+    // Turning it on again starts over, for a phone that lost its key.
+    if (permission === "canUseDrive" && !on) delete device.driveKey;
   });
+}
+
+/**
+ * Notes the key a phone's Drive access is sealed to. "other" when the phone sent another key before: a session cookie
+ * overheard on the network can't be used to have the secrets sealed to someone else's key.
+ */
+export async function pinDriveKey(token: string | null, key: string): Promise<"pinned" | "other" | "forbidden"> {
+  const device = deviceOf(token);
+  if (!device?.canUseDrive) return "forbidden";
+  if (device.driveKey === undefined) {
+    device.driveKey = key;
+    await persist(state());
+  }
+  return device.driveKey === key ? "pinned" : "other";
 }
 
 export const setDeviceCanDownload = (id: string, on: boolean) => setDevicePermission(id, "canDownload", on);

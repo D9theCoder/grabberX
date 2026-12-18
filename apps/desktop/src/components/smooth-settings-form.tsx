@@ -299,14 +299,17 @@ export function SmoothSettingsForm({
     <div ref={root} className="flex flex-col gap-5">
       {unavailable ? <Notice tone="danger">{unavailable}</Notice> : null}
       {failed ? <Notice tone="danger">{failed}</Notice> : null}
-      <Group
-        foot={
-          live
-            ? "Turn smooth motion on from a video's controls. A change here applies the next time a video starts."
-            : "Turn smooth motion on from a video's controls to process it. A change here applies to videos processed after it."
-        }
-      >
-        <Row label="Engine" hint={ENGINE_HINTS[settings.engine]} saved={saved === "engine"}>
+      <Group>
+        <Row
+          label="Engine"
+          info={
+            live
+              ? "Turn smooth motion on from a video's controls. A change here applies the next time a video starts."
+              : "Turn smooth motion on from a video's controls to process it. A change here applies to videos processed after it."
+          }
+          hint={ENGINE_HINTS[settings.engine]}
+          saved={saved === "engine"}
+        >
           <Segmented
             label="Engine"
             size="sm"
@@ -482,7 +485,7 @@ export function SmoothSettingsForm({
               {OPTION_FIELDS.filter((field) => field.group === group && field.id !== "smooth.algo").map(option)}
             </Group>
           ))}
-          <Group title="Extra parameters" foot={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
+          <Group title="Extra parameters" info={'Written as open-svpflow reads them, for example {"mask": {"cover": 80}}. They override everything above.'}>
             {EXTRA_FIELDS.map(({ key, label }) => (
               <DraftRow
                 key={`${key}.${resets}`}

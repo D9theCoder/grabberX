@@ -1,5 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import { join } from "node:path";
 import { clip, expect, flipTwice, makeAccount, mediaPath, removeAccount, solidPng, stored, test, accountFor, visit } from "./helpers";
 
 /**
@@ -72,38 +75,191 @@ test("the Offline on phone section in Settings saves without a client error", as
   await flipTwice(page.getByRole("switch", { name: "Include videos" }));
 });
 
-test("the experimental Google Drive tab saves in both Classic and Liquid Glass without a client error", async ({ page }) => {
-  for (const look of ["classic", "glass"] as const) {
-    await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
-    await page.goto("/settings?tab=drive");
-    await expect(heading(page, "Google Drive")).toBeVisible();
-    await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
+test.describe("Google Drive settings", () => {
+  // Both turn the one Drive switch on and off.
+  test.describe.configure({ mode: "serial" });
 
-    const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
-    await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-checked", "true");
-    for (const name of [/Google account/i, /Accounts to sync/i, /Local cache/i, /Encryption/i]) {
-      await expect(heading(page, name)).toBeVisible();
+  /** The look is applied once the page runs, and a click on the switch it replaces is lost. */
+  const turnOn = (toggle: Locator) =>
+    expect(async () => {
+      if ((await toggle.getAttribute("aria-checked")) === "false") await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 3000 });
+    }).toPass();
+
+  test("the experimental Google Drive tab saves in both Classic and Liquid Glass without a client error", async ({ page }) => {
+    for (const look of ["classic", "glass"] as const) {
+      await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
+      await page.goto("/settings?tab=drive");
+      await expect(heading(page, "Google Drive")).toBeVisible();
+      await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
+
+      const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await turnOn(toggle);
+      for (const name of [/Google account/i, /Accounts to sync/i, /Local cache/i, /Encryption/i]) {
+        await expect(heading(page, name)).toBeVisible();
+      }
+      await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+      await expect(page.getByRole("switch", { name: "Encrypt uploads" })).toHaveAttribute("aria-checked", "true");
+      // The key is made once; the second look finds it and only shows it.
+      const create = page.getByRole("button", { name: "Create key" });
+      if (await create.isVisible()) await create.click();
+      else await page.getByRole("button", { name: "Show", exact: true }).click();
+      await expect(page.locator("[data-recovery-key]")).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
+      await page.getByRole("button", { name: "Enter a key" }).click();
+      await page.getByRole("textbox", { name: "Key to add" }).fill("not a key");
+      await page.getByRole("button", { name: "Add key" }).click();
+      await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
+
+      // Restore off by default so other tests never run Drive code.
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await expectNoCrash(page);
     }
-    await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-    await expect(page.getByRole("switch", { name: "Encrypt uploads" })).toHaveAttribute("aria-checked", "true");
-    // The key is made once; the second look finds it and only shows it.
-    const create = page.getByRole("button", { name: "Create key" });
-    if (await create.isVisible()) await create.click();
-    else await page.getByRole("button", { name: "Show", exact: true }).click();
-    await expect(page.locator("[data-recovery-key]")).toHaveText(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/);
-    await page.getByRole("button", { name: "Enter a key" }).click();
-    await page.getByRole("textbox", { name: "Key to add" }).fill("not a key");
-    await page.getByRole("button", { name: "Add key" }).click();
-    await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
+  });
 
-    // Restore off by default so other tests never run Drive code.
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expectNoCrash(page);
-  }
+  test("accounts to sync are only marked until Save, in every look", async ({ page }) => {
+    const accounts = ["example_drive_a", "example_drive_b", "example_drive_c", "example_drive_d"];
+    const colours: [number, number, number][] = [[200, 90, 90], [90, 160, 90], [90, 110, 200], [190, 160, 70]];
+    for (const [index, account] of accounts.entries()) {
+      await makeAccount(account, { "Image/1800000000000000001_1.png": solidPng(160, 120, colours[index]) });
+    }
+    try {
+      for (const look of ["classic", "glass", "shadcn"] as const) {
+        await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
+        await page.goto("/settings?tab=drive");
+        const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
+        await turnOn(toggle);
+
+        const open = page.getByRole("button", { name: "Choose…" });
+        const dialog = page.getByRole("dialog");
+        const box = (account: string) => dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox");
+        await open.click();
+        await expect(dialog.getByRole("listitem").filter({ hasText: accounts[0] }).locator("img")).toBeVisible();
+        const left = await Promise.all(accounts.map(async (account) => (await dialog.getByRole("listitem").filter({ hasText: account }).boundingBox())!));
+        expect(new Set(left.map((place) => Math.round(place.x))).size, "three across").toBeLessThanOrEqual(3);
+        await dialog.getByRole("button", { name: "Clear" }).click();
+        await box(accounts[0]!).click();
+        await expect(box(accounts[0]!)).toBeChecked();
+        await expect(dialog.getByText(/^1 of \d+ chosen$/)).toBeVisible();
+        if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/picker-${look}.png` });
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
+
+        // The ticks that were cancelled are gone; the ones that are saved come back.
+        await open.click();
+        await expect(box(accounts[0]!)).not.toBeChecked();
+        await box(accounts[1]!).click();
+        await box(accounts[3]!).click();
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText(/^2 of \d+ chosen$/)).toBeVisible();
+        await open.click();
+        await expect(box(accounts[3]!)).toBeChecked();
+        await dialog.getByRole("button", { name: "Clear" }).click();
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
+
+        const about = page.getByRole("button", { name: "About Accounts to sync" });
+        await about.hover();
+        await expect(page.getByText(/archive\.sqlite3 is never uploaded/)).toBeVisible();
+        if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/info-${look}.png` });
+        await page.mouse.move(0, 0);
+
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-checked", "false");
+        await expectNoCrash(page);
+      }
+    } finally {
+      for (const account of accounts) await removeAccount(account);
+    }
+  });
+
+  test("the sync status shows the progress, pauses and resumes, and moves nothing below it", async ({ page }) => {
+    test.skip(Boolean(process.env.E2E_BASE_URL), "needs the stand-in for Google Drive");
+    test.setTimeout(120_000);
+    const account = "example_drive_sync";
+    await makeAccount(account, Object.fromEntries(Array.from({ length: 44 }, (_, n) => [`Image/18000000000000000${10 + n}_1.png`, solidPng(60 + n, 40)])));
+    const signIn = join(process.env.GATHER_HOME!, "drive-auth.json");
+    const drive = await startSlowDrive();
+    try {
+      await writeFile(signIn, JSON.stringify({ clientId: "e2e", accessToken: "e2e", refreshToken: "e2e", expiresAt: Date.now() + 3_600_000, expired: false }));
+      for (const look of ["classic", "glass", "shadcn"] as const) {
+        await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
+        await page.goto("/settings?tab=drive");
+        const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
+        await turnOn(toggle);
+        const create = page.getByRole("button", { name: "Create key" });
+        const pause = page.getByRole("button", { name: "Pause", exact: true });
+        await expect(pause).toBeVisible();
+        if (await create.isVisible()) await create.click();
+        if (look === "classic") {
+          await page.getByRole("button", { name: "Choose…" }).click();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByRole("button", { name: "Clear" }).click();
+          await dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox").click();
+          await dialog.getByRole("button", { name: "Save" }).click();
+          await expect(dialog).toBeHidden();
+        } else await page.getByRole("button", { name: "Sync now" }).click();
+
+        const below = async () => Math.round((await heading(page, "Google account").boundingBox())!.y + (await page.evaluate(() => window.scrollY)));
+        const bar = page.getByRole("progressbar", { name: "Files uploaded" });
+        const shot = async (name: string) => {
+          if (!process.env.PW_SHOTS) return;
+          await toggle.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${process.env.PW_SHOTS}/status-${name}-${look}.png` });
+        };
+        await expect(page.getByText(`Syncing ${account}`)).toBeVisible({ timeout: 15_000 });
+        await expect(bar).toBeVisible();
+        await expect(page.getByText(/_1\.png \(\+\d more\)$/)).toBeVisible();
+        await expect(page.getByText(/^\d+ of 44 files · \d+%$/)).toBeVisible();
+        const place = await below();
+        await shot("syncing");
+
+        await pause.click();
+        await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+        await expect(bar).toBeHidden();
+        await expect(page.getByRole("button", { name: "Sync now" })).toBeDisabled();
+        expect(await below()).toBe(place);
+        await shot("paused");
+
+        await page.getByRole("button", { name: "Resume", exact: true }).click();
+        await expect(page.getByText(`Syncing ${account}`)).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText("Up to date", { exact: true })).toBeVisible({ timeout: 30_000 });
+        expect(await below()).toBe(place);
+        await shot("done");
+        await expectNoCrash(page);
+      }
+      const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+    } finally {
+      await rm(signIn, { force: true });
+      drive.closeAllConnections();
+      drive.close();
+      await removeAccount(account);
+    }
+  });
 });
+
+/** Takes every upload after a moment, and forgets it: a listing is always empty, so each pass has everything to send. */
+async function startSlowDrive(): Promise<Server> {
+  const folder = { id: "folder", mimeType: "application/vnd.google-apps.folder" };
+  const server = createServer((req, res) => {
+    const upload = req.url!.startsWith("/upload/");
+    const listing = req.method === "GET" && /^\/drive\/v3\/files\?/.test(req.url!);
+    req.resume().on("end", () => {
+      setTimeout(
+        () => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(listing ? { files: [] } : upload ? { id: "file", name: "x" } : folder)),
+        upload ? 600 : 0,
+      );
+    });
+  });
+  const { port } = new URL(process.env.GATHER_DRIVE_API_BASE!);
+  await new Promise<void>((resolve) => server.listen(Number(port), "127.0.0.1", resolve));
+  return server;
+}
 
 test("library rows fill in their stats instead of staying on the spinner", async ({ page }) => {
   const account = "example_rows_e2e";
@@ -173,7 +329,7 @@ test("the cookie warning renders without a client error", async ({ page }) => {
   await replied;
   await expect(check).not.toHaveAttribute("aria-busy", "true");
   // A pressed check always answers, whatever it found. The other wordings are in the same cell, hidden.
-  const verdict = page.getByText(/^(Signed in\.|Signed out of|The cookies can't|Couldn't tell)/);
+  const verdict = page.getByText(/^(Signed in\.|Signed out of|grabberX can't read|.*cookies.*look signed out|The cookies can't|Couldn't tell)/);
   await expect(verdict.filter({ visible: true })).toHaveCount(1);
   // A readable browser with a signed-in site shows no warning at all; either outcome is healthy.
   const warning = page.getByText(/can't read .*cookies|look signed out/).filter({ visible: true });

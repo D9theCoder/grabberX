@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { InLook } from "@/components/look-provider";
 import { FieldInput } from "@/components/ui/field-input";
+import { InfoTip } from "@/components/ui/info-tip";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { ShadcnGroup, ShadcnRow } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
@@ -13,7 +14,9 @@ const SEPARATORS =
 export interface GroupProps {
   /** Section name above the box; also its accessible name. */
   title?: string;
-  /** One quiet line below the box. */
+  /** Background on the whole section, behind an ⓘ beside its title. Without a title it goes on a row instead. */
+  info?: ReactNode;
+  /** A line below the box that is used, not read: a total with its button. */
   foot?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -36,13 +39,16 @@ export function Group(props: GroupProps) {
   return <InLook classic={<ClassicGroup {...props} />} shadcn={<ShadcnGroup {...props} />} />;
 }
 
-function ClassicGroup({ title, foot, children, className }: GroupProps) {
+function ClassicGroup({ title, info, foot, children, className }: GroupProps) {
   return (
     <section className={cn("flex min-w-0 flex-col", className)}>
       {title ? (
-        <h2 data-group-title className="m-0 px-3.5 pb-1.5 text-label font-semibold">
-          <Heading text={title} />
-        </h2>
+        <div data-group-title className="flex items-center px-3.5 pb-1.5">
+          <h2 className="m-0 text-label font-semibold">
+            <Heading text={title} />
+          </h2>
+          {info ? <InfoTip about={title}>{info}</InfoTip> : null}
+        </div>
       ) : null}
       <div data-group-box className={cn("rounded-lg bg-sunken", SEPARATORS)}>
         {children}
@@ -58,6 +64,8 @@ function ClassicGroup({ title, foot, children, className }: GroupProps) {
 
 export interface RowProps {
   label: ReactNode;
+  /** Background, behind an ⓘ beside the name. Only with a label that is plain text. */
+  info?: ReactNode;
   hint?: ReactNode;
   hintTone?: "default" | "danger";
   /** Names the control the label belongs to. */
@@ -75,7 +83,7 @@ export function Row(props: RowProps) {
   return <InLook classic={<ClassicRow {...props} />} shadcn={<ShadcnRow {...props} />} />;
 }
 
-function ClassicRow({ label, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
+function ClassicRow({ label, info, hint, hintTone = "default", htmlFor, children, className, saved, stacked }: RowProps) {
   const Label = htmlFor ? "label" : "div";
   return (
     <div
@@ -92,6 +100,7 @@ function ClassicRow({ label, hint, hintTone = "default", htmlFor, children, clas
           <Label htmlFor={htmlFor} className="block min-w-0 break-words">
             {label}
           </Label>
+          {info ? <InfoTip about={String(label)}>{info}</InfoTip> : null}
           {saved === undefined ? null : <SavedMark on={saved} />}
         </div>
         {hint ? <div className={cn("text-small", hintTone === "danger" ? "text-danger" : "text-ink-2")}>{hint}</div> : null}

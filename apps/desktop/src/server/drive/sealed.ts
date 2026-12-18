@@ -1,15 +1,15 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
-import { z } from "zod";
 import type { DriveSealedFile } from "@grabberx/shared/lib/drive";
-import type { DriveRemoteItem, SealedUpload } from "@/server/drive/client";
+import { SEALED_MARK as MARK, sealedFileSchema, sealedFolderSchema, sealedSize } from "@grabberx/shared/lib/drive-remote";
+import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
+import type { SealedUpload } from "@/server/drive/client";
 import {
   BLOCK_BYTES,
   fileCipher,
   openRecord,
   SALT_BYTES,
-  sealedSize,
   sealedThumbnailBytes,
   sealRecord,
 } from "@/server/drive/crypto";
@@ -22,7 +22,6 @@ import type { ThumbSize } from "@/server/thumbs";
  * size of a file, and the account of a folder, are in a sealed record split over `appProperties`.
  */
 
-const MARK = "gbx";
 const CHUNK_PREFIX = "gbxMeta";
 /** Drive allows 124 bytes for one property, its name included, and 30 properties on a file. */
 const CHUNK_LENGTH = 100;
@@ -33,19 +32,6 @@ export const SEALED_THUMB_SIZE = 480 satisfies ThumbSize;
 
 type Kind = "file" | "folder";
 
-const fileSchema = z.object({
-  p: z.string(),
-  s: z.number().int().nonnegative(),
-  m: z.number(),
-  t: z.number().int().nonnegative(),
-  b: z.number().int().positive(),
-  w: z.number().optional(),
-  h: z.number().optional(),
-  d: z.number().optional(),
-});
-
-const folderSchema = z.object({ a: z.string() });
-
 export interface SealedFileInfo {
   /** Account-relative path. */
   path: string;
@@ -54,10 +40,6 @@ export interface SealedFileInfo {
   width?: number;
   height?: number;
   duration?: number;
-}
-
-export function isSealedItem(item: Pick<DriveRemoteItem, "appProperties">): boolean {
-  return item.appProperties?.[MARK] === "1";
 }
 
 function recordProperties(key: DriveKey, salt: Buffer, kind: Kind, record: object): Record<string, string> {
@@ -92,7 +74,7 @@ export function openSealedFile(
 ): (SealedFileInfo & { sealed: DriveSealedFile }) | "locked" | null {
   const opened = readRecord(item, keyring, "file");
   if (opened === "locked" || opened === null) return opened;
-  const parsed = fileSchema.safeParse(opened.record);
+  const parsed = sealedFileSchema.safeParse(opened.record);
   if (!parsed.success) return null;
   const { p, s, m, t, b, w, h, d } = parsed.data;
   // A copy cut short or padded counts as absent, so the next sync uploads a good one.
@@ -114,7 +96,7 @@ export function openSealedFolder(
 ): { account: string; key: DriveKey } | "locked" | null {
   const opened = readRecord(item, keyring, "folder");
   if (opened === "locked" || opened === null) return opened;
-  const parsed = folderSchema.safeParse(opened.record);
+  const parsed = sealedFolderSchema.safeParse(opened.record);
   return parsed.success ? { account: parsed.data.a, key: opened.key } : null;
 }
 

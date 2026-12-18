@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { DRIVE_FOLDER_MIME, sealedSize } from "@grabberx/shared/lib/drive-remote";
+import { fetchDriveGrant, originalSource, thumbSources } from "./api";
+import { driveCopyOf, driveFilesOf, mergeDriveFiles, withoutHidden } from "./drive-files";
+import type { DriveFile, NativeDriveItem } from "./drive-files";
+import type { Listing } from "./listing";
+
+const folder = (id: string, name: string, parent: string): NativeDriveItem => ({ id, name, mimeType: DRIVE_FOLDER_MIME, parents: [parent] });
+const plain = (id: string, name: string, parent: string, over: Partial<NativeDriveItem> = {}): NativeDriveItem => ({
+  id,
+  name,
+  mimeType: "image/jpeg",
+  size: "100",
+  parents: [parent],
+  appProperties: { gatherMtime: "5000" },
+  ...over,
+});
+const layout = { size: 2000, thumbBytes: 40, blockBytes: 1024 };
+const sealed = (id: string, path: string, parent: string, over: Partial<NativeDriveItem> = {}): NativeDriveItem => ({
+  id,
+  name: "x.gbx",
+  mimeType: "application/octet-stream",
+  size: String(sealedSize(layout)),
+  parents: [parent],
+  appProperties: { gbx: "1", gbxKey: "0011223344556677", gbxSalt: "salt_-1" },
+  record: { p: path, s: layout.size, m: 5000, t: layout.thumbBytes, b: layout.blockBytes, w: 3, h: 4 },
+  ...over,
+});
+const tree = [folder("alice", "alice", "root"), folder("image", "Image", "alice")];
+const sealedFolder: NativeDriveItem = {
+  id: "bob",
+  name: "scrambled",
+  mimeType: DRIVE_FOLDER_MIME,
+  parents: ["root"],
+  appProperties: { gbx: "1" },
+  record: { a: "bob" },
+};
+const pathsOf = (files: readonly DriveFile[]) => files.map((file) => `${file.account}/${file.path}`).sort();
+
+describe("driveFilesOf", () => {
+  it("finds plain and encrypted files by the folders above them", () => {
+    const files = driveFilesOf([...tree, sealedFolder, plain("p", "1_1.jpg", "image"), sealed("s", "Video/2_1.mp4", "bob")], "root", []);
+    expect(pathsOf(files)).toEqual(["alice/Image/1_1.jpg", "bob/Video/2_1.mp4"]);
+    expect(files[1]).toEqual({
+      fileId: "s",
+      account: "bob",
+      path: "Video/2_1.mp4",
+      size: 2000,
+      mtime: 5000,
+      kind: "video",
+      width: 3,
+      height: 4,
+      sealed: { key: "0011223344556677", salt: "salt_-1", block: 1024, thumb: 40 },
+    });
+  });
+
+  it("leaves out what isn't under grabberX's folder, what was deleted on the PC, and what isn't media", () => {
+    const items = [
+      ...tree,
+      folder("stray", "stray", "elsewhere"),
+      plain("a", "1_1.jpg", "image"),
+      plain("b", "2_1.jpg", "stray"),
+      plain("c", "3_1.jpg", "image"),
+      plain("d", "archive.sqlite3", "alice"),
+      plain("e", "4_1.jpg", "root"),
+    ];
+    expect(pathsOf(driveFilesOf(items, "root", ["Alice/Image/3_1.JPG"]))).toEqual(["alice/Image/1_1.jpg"]);
+  });
+
+  it("survives folders that contain each other", () => {
+    const loop = [folder("a", "a", "b"), folder("b", "b", "a"), plain("p", "1_1.jpg", "a")];
+    expect(driveFilesOf(loop, "root", [])).toEqual([]);
+  });
+
+  it.each<[string, Partial<NativeDriveItem>]>([
+    ["has no key here", { locked: true, record: undefined }],
+    ["was cut short", { size: "900" }],
+    ["doesn't say its key", { appProperties: { gbx: "1", gbxSalt: "s" } }],
+    ["doesn't say its salt", { appProperties: { gbx: "1", gbxKey: "k" } }],
+    ["has a record of another shape", { record: { p: 5 } }],
+    ["names a path outside its account", { record: { p: "../x/1.jpg", s: 2000, m: 1, t: 40, b: 1024 } }],
+  ])("leaves out an encrypted file that %s", (_why, over) => {
+    expect(driveFilesOf([sealedFolder, sealed("s", "Image/1_1.jpg", "bob", over)], "root", [])).toEqual([]);
+  });
+
+  it("takes the newest of two copies, and the encrypted one of two alike", () => {
+    const old = plain("old", "1_1.jpg", "image", { appProperties: { gatherMtime: "4000" } });
+    const same = plain("same", "1_1.jpg", "image");
+    const locked = sealed("enc", "Image/1_1.jpg", "alice");
+    for (const items of [[old, same, locked], [locked, same, old]]) {
+      expect(driveFilesOf([...tree, ...items], "root", []).map((file) => file.fileId)).toEqual(["enc"]);
+    }
+  });
+});
+
+describe("withoutHidden", () => {
+  it("drops what the PC deleted since, and keeps the same list when nothing was", () => {
+    const files = driveFilesOf([...tree, plain("a", "1_1.jpg", "image"), plain("b", "2_1.jpg", "image")], "root", []);
+    expect(pathsOf(withoutHidden(files, ["ALICE/image/1_1.jpg"]))).toEqual(["alice/Image/2_1.jpg"]);
+    expect(withoutHidden(files, ["alice/Image/9_1.jpg"])).toBe(files);
+  });
+});
+
+describe("mergeDriveFiles", () => {
+  const entry = { id: "Alice/Image/1_1.jpg", account: "Alice", folder: "Image", filename: "1_1.jpg", kind: "image" as const, size: 100, mtime: 1, v: "64-1" };
+  const listing: Listing = {
+    version: "1",
+    fetchedAt: 1,
+    accounts: [{ folder: "Alice", layout: "byType", imageCount: 1, videoCount: 0, totalBytes: 100 }],
+    files: [entry],
+  };
+  const session = { baseUrl: "http://pc", token: "t" };
+  const files = driveFilesOf(
+    [...tree, sealedFolder, plain("a", "1_1.jpg", "image"), plain("b", "2_1.jpg", "image"), sealed("s", "Video/2 #1.mp4", "bob")],
+    "root",
+    [],
+  );
+  afterEach(() => void mergeDriveFiles(null, null, ""));
+
+  it("adds what only Drive has, in the library's own spelling, and changes nothing while the PC is there", () => {
+    expect(mergeDriveFiles(listing, null, "app.drive")).toBe(listing);
+    expect(driveCopyOf(entry.id)).toBeNull();
+    const merged = mergeDriveFiles(listing, files, "app.drive")!;
+    expect(merged.files.map((file) => file.id)).toEqual([entry.id, "Alice/Image/2_1.jpg", "bob/Video/2 #1.mp4"]);
+    expect(merged.accounts.map((account) => [account.folder, account.imageCount, account.videoCount])).toEqual([["Alice", 2, 0], ["bob", 0, 1]]);
+    expect(merged.files[0]).toBe(entry);
+    expect(driveCopyOf(entry.id)?.uri).toBe("content://app.drive/file/a/1_1.jpg?s=100");
+  });
+
+  it("works with no library saved, and doesn't open a file of another size under the same name", () => {
+    expect(mergeDriveFiles(null, files, "app.drive")!.files).toHaveLength(3);
+    mergeDriveFiles({ ...listing, files: [{ ...entry, size: 99 }] }, files, "app.drive");
+    expect(driveCopyOf(entry.id)).toBeNull();
+  });
+
+  it("gives the native side what it needs to open an encrypted file, but no secret", () => {
+    mergeDriveFiles(listing, files, "app.drive");
+    const copy = driveCopyOf("bob/Video/2 #1.mp4")!;
+    expect(copy.uri).toBe("content://app.drive/file/s/2%20%231.mp4?s=2000&k=0011223344556677&r=salt_-1&b=1024&t=40");
+    expect(copy.thumb).toBe(copy.uri.replace("/file/", "/thumb/"));
+  });
+
+  it("opens from Drive while the PC is away, after a copy saved on the phone", () => {
+    mergeDriveFiles(listing, files, "app.drive");
+    expect(originalSource(session, entry)).toEqual({ uri: "content://app.drive/file/a/1_1.jpg?s=100", headers: {}, cacheKey: "drive:Alice/Image/1_1.jpg:64-1" });
+    const uris = thumbSources(session, entry, "file:///saved.jpg", true).map((source) => source().uri);
+    expect(uris.slice(0, 3)).toEqual(["file:///saved.jpg", "content://app.drive/thumb/a/1_1.jpg?s=100", "content://app.drive/file/a/1_1.jpg?s=100"]);
+    mergeDriveFiles(listing, null, "");
+    expect(originalSource(session, entry).uri).toMatch(/^http:\/\/pc\//);
+  });
+});
+
+describe("fetchDriveGrant", () => {
+  const session = { baseUrl: "http://pc.test", token: "t" };
+  const answer = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  const box = { ephemeral: "e", nonce: "n", data: "d" };
+
+  it("hands over the sealed access as it came, or that the one held is current", async () => {
+    expect(await fetchDriveGrant(session, "key", null, answer(200, { ok: true, id: "1", sealed: box }))).toEqual({ ok: true, id: "1", sealed: box });
+    expect(await fetchDriveGrant(session, "key", "1", answer(200, { ok: true, id: "1" }))).toEqual({ ok: true, id: "1" });
+  });
+
+  it("says no when the PC does, so the phone drops what it holds", async () => {
+    for (const status of [403, 409]) expect(await fetchDriveGrant(session, "key", null, answer(status, { error: "No." }))).toEqual({ refused: "No." });
+    expect(await fetchDriveGrant(session, "key", null, answer(200, { ok: true, id: null }))).toHaveProperty("refused");
+  });
+
+  it("throws on anything else, so what is held stays", async () => {
+    for (const status of [404, 500, 503]) await expect(fetchDriveGrant(session, "key", "1", answer(status, { error: "Hm." }))).rejects.toThrow();
+    await expect(fetchDriveGrant(session, "key", "1", answer(200, { ok: true }))).rejects.toThrow();
+  });
+});

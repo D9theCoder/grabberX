@@ -392,6 +392,7 @@ The grid never waits on decoding or on a header scan it has done before:
 | Another device on the LAN uses the app | `next start -H 127.0.0.1 -p 3210` in the `start` script. Never `0.0.0.0`. |
 | A malicious website in the same browser fires requests at `localhost:3210` (CSRF / DNS rebinding) | Server Actions check `Origin` against `Host` out of the box. `proxy.ts` also rejects any request whose `Host` is not `127.0.0.1:3210` / `localhost:3210`, which blocks DNS rebinding for Route Handlers too. |
 | Shell injection through form fields | `spawn` with an argv array and `shell: false`. zod validation. Templates only allow `{key}` / `{key:%fmt}` tokens from an allowlist. |
+| A phone, or someone on the Wi-Fi, gets the Google sign-in or the Drive keys | Off per phone by default. Sent only while that phone's switch is on, encrypted to the first key that phone showed (ADR-37). |
 | Leaking cookies | The app never reads or stores cookies; gallery-dl reads Firefox directly. Logs are written as-is, but the run-detail page masks values that look like `auth_token=` / `ct0=`. |
 | Writing outside the media root | Path resolution check (§6.2). |
 
@@ -898,10 +899,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      maintaining a FUSE/WinFsp mount.
   3. **Narrowest possible scope (`drive.file`).** grabberX can only see folders and files it created inside its own
      top-level `grabberX` folder — never unrelated documents on the user's Drive.
-- **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live only in
+- **State & credentials:** Settings live in `GATHER_HOME/drive.json`, OAuth client credentials and tokens live in
   `GATHER_HOME/drive-auth.json` (never sent to the browser or logged; `getDriveAuthPublic()` exposes only connection
-  status, email, and a truncated client ID preview), encryption keys only in `GATHER_HOME/drive-key.json`, the remote
-  file index in `GATHER_HOME/drive-index.json`, unfinished resumable sessions in `GATHER_HOME/drive-uploads.json`, and
+  status, email, and a truncated client ID preview), encryption keys in `GATHER_HOME/drive-key.json`. Neither leaves the
+  PC, except sealed to a phone the user allowed (ADR-37). The remote
+  file index is in `GATHER_HOME/drive-index.json`, unfinished resumable sessions are in `GATHER_HOME/drive-uploads.json`, and
   the LRU cache in `GATHER_HOME/drive-cache/{files,chunks,thumbs}` capped by `cacheLimitMB`. The cache holds files
   decrypted: they sit beside an unencrypted library, and decrypting once keeps replays and seeks free.
 - **Client-side encryption** (`apps/desktop/src/server/drive/{crypto,keys,sealed}.ts`), on by default (`drive.json`, `encrypt`). The
@@ -928,14 +930,25 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
     second PC could read. Keys are only ever added; entering one from another PC makes it the key for new uploads while
     the earlier ones keep opening their files. A damaged key file is never rewritten.
   - **Until there is a key,** nothing is uploaded: never a plain copy instead. Turning **Encrypt uploads** off uploads
-    plain copies as before. Only the PC can change it, create, enter or show a key; no gateway route carries any of it.
+    plain copies as before. Only the PC can change it, create, enter or show a key. One gateway route
+    carries keys, to a phone that may read Drive by itself (ADR-37).
   - **Plain copies already on Drive** keep their folder and are read as before, told apart from encrypted ones by the
     `gbx` property. They count as backed up, so turning encryption on uploads nothing twice and leaves them as they are.
   - **Resume:** a saved upload session also keeps the salt and the sealed thumbnail, so a resumed upload sends the same
     bytes. A new session gets a new salt.
   - **Without the key** a folder can't even be named: the status says another key is needed, and its files are not
     listed. A new key would upload the local files again under it (additive, so only space is lost).
-- **Failures:** an upload over 4 MB saves its session URI and, after an interruption or a restart, asks Google how
+- **Uploads side by side:** most files are small photos, where the time goes into waiting for answers, not into bytes.
+  - A file of up to 5 MB (Google's limit for it) goes up in one request, `uploadType=multipart`, instead of opening a
+    session and then sending. Larger ones keep the resumable session, in 8 MB chunks.
+  - `uploadConcurrency` in `drive.json` (1 to 8, 4 unless changed; **Uploads at once**) files are sent at the same time,
+    of which at most two larger than 5 MB, so memory stays at a few chunks. Files in one account only: accounts still take turns.
+  - A subfolder's id is kept as a promise, so two files that need the same new folder never create it twice.
+  - What ends a pass (below), a starting download, or turning sync off cancels every upload under way. A large one
+    continues from its session next time. A small one whose answer was lost is found by the next listing.
+  - **Pause** (`paused`) goes the same way. The pass after it still lists Drive, so Drive-only files stay current, and sends nothing.
+  - The index is written whole each time, so changes that arrive during a write share the next one.
+- **Failures:** an upload over 8 MB saves its session URI and, after an interruption or a restart, asks Google how
   far it got and continues there (same size, modified time and Drive folder; Google keeps a session for a week). A
   file Drive refuses is skipped, reported (`2 files couldn't be uploaded`) and tried last next pass; five failures in
   a row end the pass, because that means Drive is in trouble. Sign-in, rate limit, offline and a full Drive
@@ -951,13 +964,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
      the offline phone index, and the thumbnail warmer.
   2. **`archive.sqlite3` is untouchable.** `isDriveSyncableFile` (`packages/shared/src/lib/drive.ts`) and `uploadDriveFile` hard-refuse
      `archive.sqlite3`, SQLite journals (`-wal`/`-shm`), `.part` files, dotfiles, and all non-media files.
-  3. **Low impact on downloads and UI.** Uploads stream in 4 MB resumable chunks, skip files already present on Drive by
+  3. **Low impact on downloads and UI.** Uploads are limited in number (above), skip files already present on Drive by
      `(path, size)`, pause automatically while `RunQueue` has an active `gallery-dl` download, back off on offline /
      `429 Retry-After`, and surface `expired` when refresh returns `invalid_grant`.
-  4. **Credentials stay on the PC.** A phone adds no gateway route. `GET /m/api/settings` carries a `drive` summary
+  4. **Credentials leave the PC one way only:** sealed, through `POST /m/api/drive/access`, to a phone whose **Can view
+     Google Drive away from the PC** is on (ADR-37). For every other phone nothing changed: `GET /m/api/settings` carries a `drive` summary
      (on or off, signed-in email, status text, account rows, cache) and `POST /m/api/act` takes `drive.save`,
-     `drive.sync` and `drive.clearCache`, all behind "Can change settings". The client ID, secret, tokens and sign-in
-     link are never sent, and signing in and out happen only on the PC, because Google redirects the sign-in to
+     `drive.sync` and `drive.clearCache`, all behind "Can change settings". Those carry no client ID, secret, token or
+     sign-in link, and signing in and out happen only on the PC, because Google redirects the sign-in to
      `127.0.0.1` there.
 - **Testability:** `GATHER_DRIVE_API_BASE`, `GATHER_DRIVE_AUTH_BASE`, and `GATHER_DRIVE_TOKEN_URL` allow automated
   integration tests (`apps/desktop/src/server/drive/drive.test.ts`, `encrypted.test.ts`) to run the full PKCE loopback flow,
@@ -1292,3 +1306,44 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   from its older checkpoint. The phone follows the same rule for its own updates (`phoneUpdateSpec`).
 - **Files in transit:** parts of 8 MB, continued after a lost connection, checked by SHA-256 as a whole, then renamed into place.
 - **Not done:** scheduled updates on the phone, and Pixiv, whose login gallery-dl makes on a PC.
+
+### ADR-37: A phone may read Google Drive by itself
+
+- **Context:** with the PC off or out of reach a phone showed only what it had saved, although the files are on the user's
+  Google Drive. Until now the sign-in and the encryption keys never left the PC (ADR-21).
+- **Decision:** a per-phone switch, `canUseDrive` (**Can view Google Drive away from the PC**), off by default. While it is
+  on, the PC hands that phone the sign-in and the keys, and the phone lists, decrypts and plays files straight from Drive.
+  Nothing is typed on the phone.
+- **The revised boundary:**
+  1. With the switch off, no client ID, secret, token or key is ever sent to that phone. Being paired, or having any other
+     switch, gives none of it. `POST /m/api/drive/access` checks the switch before it answers and again just before it sends.
+  2. With it on, the phone holds the same power over grabberX's Drive files as the PC: Google has no read-only form of
+     `drive.file` that an existing sign-in could be narrowed to. That the phone only reads is a property of its code
+     (`DriveApi.kt` has one request to Drive, a `GET`), not of the token.
+- **The hand-off:** on Wi-Fi a phone and the PC talk plain HTTP, so the answer is encrypted on its own. The phone makes a
+  P-256 key pair and sends the public half. The PC answers with ECDH against a key made for this one answer, HKDF-SHA256
+  and AES-256-GCM (`phone-access.ts`, `GrantBox.kt`). The payload is the OAuth client, the refresh token, the root folder,
+  the keyring and the paths deleted on the PC. The phone names the version it has, and an unchanged one is answered
+  without any secret.
+- **One key per phone:** the PC remembers the first key a phone sends while the switch is on and refuses another (409), so
+  a session cookie overheard on the Wi-Fi can't be used to have the secrets sealed to someone else. Turning the switch off
+  and on starts over, for a phone that lost its key.
+- **On the phone** (`modules/drive-viewer`, Kotlin): everything secret stays on the native side and never reaches
+  JavaScript. It is in one file outside Android's backups, encrypted with a key in Android's keystore. Nothing logs it.
+- **Taking it back:** the phone asks the PC whenever it reaches it. With the switch off, sync off, or the PC signed out, it
+  deletes the sign-in, the keys, the list and the previews. Unpairing deletes its key pair too. A PC whose key file
+  is damaged answers 503 and the phone keeps what it has, because "no keys" would replace good ones.
+- **Reading:** the listing is one query for everything under `drive.file`, put together in JavaScript (`drive-files.ts`). The
+  players open `content://` addresses of a provider no other app can reach; it fetches about a megabyte at a time and
+  hands on only blocks whose tag matched. A local web server would have been open to every app on the phone. This needs
+  Android 8. The phone renews its access token with Google itself.
+- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive.
+- **Same format, two programs:** `fixtures/format-v1.json`, written by the PC's code, is read by the tests of both sides.
+- **Accepted risks:**
+  - Someone who actively changes traffic on the Wi-Fi at the moment the switch is first used could pass off a key of their
+    own. Use the Tailscale address to rule that out; merely listening is not enough.
+  - Turning the switch off can't reach a phone that is lost and never comes back. Remove grabberX's access in the Google
+    Account, which ends the refresh token everywhere, and sign in again on the PC. Keys the phone held still open copies
+    of encrypted files someone already has.
+- **Not done:** saving or sharing a file from Drive while away, and playing through Drive while the PC is there.
+- **Revisit if:** Google offers a sign-in that can be narrowed to reading, or the gateway gets TLS.

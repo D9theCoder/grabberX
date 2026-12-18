@@ -59,7 +59,7 @@ const COOKIE_STATUS = [
   { value: "ok", text: "Signed in. x.com accepts these cookies.", tone: "text-ink" },
   { value: "signedOut", text: "Signed out of x.com.", tone: "text-danger" },
   { value: "unreadable", text: "The cookies can't be read.", tone: "text-danger" },
-  { value: "unknown", text: "Couldn't tell. Try again.", tone: "text-warn" },
+  { value: "unknown", text: "Couldn't tell. Check that you're online and gallery-dl is found, then try again.", tone: "text-warn" },
 ] as const;
 
 const TABS = [
@@ -374,20 +374,7 @@ export function SettingsForm({
 
           <Group
             title="Sign-in"
-            foot={
-              // A check's advice takes the foot's place, which is as tall as the longest of them: nothing below moves.
-              <span role={cookieMessage ? "alert" : undefined} className={cn("block", cookieMessage && "text-danger")}>
-                <StackedText
-                  current={cookieMessage || cookieStatus === "unknown" ? cookieStatus : "idle"}
-                  options={[
-                    { value: "idle", text: "Sign in to a site in this browser first. gallery-dl reads its cookies on every run." },
-                    { value: "unreadable", text: cookieNotice("unreadable", cookieLabels) ?? "" },
-                    { value: "signedOut", text: cookieNotice("signedOut", cookieLabels) ?? "" },
-                    { value: "unknown", text: "Check that you're online and gallery-dl is found, then try again." },
-                  ]}
-                />
-              </span>
-            }
+            info="Sign in to a site in this browser first. gallery-dl reads its cookies on every run."
           >
             <Row label="Cookies from" saved={saved === "cookies"} {...failure("cookies")}>
               <Select<CookieBrowser>
@@ -425,7 +412,14 @@ export function SettingsForm({
                 label="x.com sign-in"
                 hint={
                   <span role="status" className={cn("block", COOKIE_STATUS.find((s) => s.value === cookieStatus)?.tone)}>
-                    <StackedText current={cookieStatus} options={COOKIE_STATUS} />
+                    {/* As tall as the longest from the start, so a check's advice moves nothing below. */}
+                    <StackedText
+                      current={cookieStatus}
+                      options={COOKIE_STATUS.map(({ value, text }) => ({
+                        value,
+                        text: (value === "signedOut" || value === "unreadable" ? cookieNotice(value, cookieLabels) : null) ?? text,
+                      }))}
+                    />
                   </span>
                 }
               >
@@ -456,21 +450,19 @@ export function SettingsForm({
             </Group>
           ) : null}
 
-          <Group
-            title="About"
-            foot={
-              // The installer ships gallery-dl (GPL-2.0), so its source is linked here (docs/PACKAGING.md).
-              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
-                gallery-dl source code
-              </a>
-            }
-          >
+          <Group title="About">
             {inShell ? <AppUpdate shell={shell} version={appVersion} /> : <Row label={<AppName version={appVersion} />} />}
             {inShell ? (
               <Row label="Logs">
                 <Button onClick={() => void shell?.openLogs()}>Open the logs folder</Button>
               </Row>
             ) : null}
+            {/* The installer ships gallery-dl (GPL-2.0), so its source is linked here (docs/PACKAGING.md). */}
+            <Row label="gallery-dl">
+              <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
+                Source code
+              </a>
+            </Row>
           </Group>
         </Panel>
 
@@ -523,7 +515,7 @@ export function SettingsForm({
 
           <Group
             title="Request limits"
-            foot="Make a private List on x.com, add your accounts to it and paste its address. Accounts that aren't on it are still checked one by one."
+            info="Make a private List on x.com, add your accounts to it and paste its address. Accounts that aren't on it are still checked one by one."
           >
             <SwitchRow
               label="Update quiet accounts less often"

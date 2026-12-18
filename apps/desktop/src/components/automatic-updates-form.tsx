@@ -62,7 +62,7 @@ export function AutomaticUpdatesForm({ initial }: { initial: Settings }) {
     <div className="flex flex-col gap-2">
       <Group
         title="Automatic updates"
-        foot="Pause an account in the Library to leave it out. Each pass only downloads what is new, and a run that needs you to sign in shows up in History."
+        info="Pause an account in the Library to leave it out. Each pass only downloads what is new, and a run that needs you to sign in shows up in History."
       >
         <SwitchRow
           className="py-2"

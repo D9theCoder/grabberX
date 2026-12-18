@@ -107,7 +107,7 @@ export function DriveEncryptionGroup({
   return (
     <Group
       title="Encryption"
-      foot="Files are encrypted on this PC before upload, so Google can't see them or their names. Files already on Drive stay as they are."
+      info="Files are encrypted on this PC before upload, so Google can't see them or their names. Files already on Drive stay as they are."
     >
       <SwitchRow
         label="Encrypt uploads"

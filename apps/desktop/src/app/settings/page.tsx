@@ -28,6 +28,7 @@ export const dynamic = "force-dynamic";
 function disabledDriveStatus(cacheLimitMB: number): DriveStatus {
   return {
     enabled: false,
+    paused: false,
     state: "disabled",
     auth: { connected: false, expired: false, hasClientId: false, hasClientSecret: false, signingIn: false },
     encryption: { on: true, keyId: null, saved: false, error: null, lockedFolders: 0 },
