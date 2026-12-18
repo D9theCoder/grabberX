@@ -80,7 +80,13 @@ export class FakeDriveServer {
   validToken = "access-token-1";
 
   async start(): Promise<void> {
-    const server = await listen((req, res) => void this.handle(req, res));
+    const server = await listen((req, res) => {
+      void this.handle(req, res).catch((error: NodeJS.ErrnoException) => {
+        // Concurrent upload tests abort sibling requests mid-body when a pass stops or pauses.
+        if (error?.code === "ECONNRESET" || error?.message === "aborted" || req.destroyed) return;
+        throw error;
+      });
+    });
     this.baseUrl = `http://127.0.0.1:${server.port}`;
     this.stop = server.close;
   }
@@ -116,11 +122,13 @@ export class FakeDriveServer {
     if (method === "DELETE") this.deleteCount += 1;
 
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+      if (res.writableEnded || res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", ...headers });
       res.end(JSON.stringify(body));
     };
     const fail = (status: number, message: string, more: object = {}) => json(status, { error: { code: status, message, ...more } });
     const reply = (status: number, headers: Record<string, string> = {}, body?: Buffer) => {
+      if (res.writableEnded || res.destroyed) return;
       res.writeHead(status, headers);
       res.end(body);
     };
