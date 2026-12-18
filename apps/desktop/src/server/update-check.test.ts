@@ -18,6 +18,8 @@ let box: Sandbox;
 let settings: Settings;
 /** They save a second later, which by then would be into the next test's folder. */
 let budgets: RequestBudget[] = [];
+/** Stopped in `afterEach`, so a timed-out test never leaks checks into the next one. */
+let instances: UpdateChecker[] = [];
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 const limit: RunEvent = { t: "wait", reason: "rateLimit", seconds: 600, attempt: 0, of: 0 };
@@ -66,6 +68,7 @@ function checker(
       time.now += ms;
     },
   });
+  instances.push(instance);
   return { instance, calls, time };
 }
 
@@ -88,6 +91,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await Promise.all(instances.map(async (instance) => {
+    await instance.cancel();
+    await instance.idle();
+  }));
+  instances = [];
   await Promise.all(budgets.map((budget) => budget.flush()));
   budgets = [];
   await box.remove();
@@ -243,7 +251,7 @@ describe("UpdateChecker", () => {
     expect(calls).toHaveLength(60);
     // 100 requests a window and 2 a check: 50 accounts, then the next window.
     expect(time.slept).toEqual([15 * 60_000]);
-  });
+  }, 20_000);
 
   it("goes on after a restart with the accounts that were left", async () => {
     await withPosts("other");

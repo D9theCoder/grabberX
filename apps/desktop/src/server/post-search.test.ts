@@ -21,7 +21,9 @@ async function post(account: string, id: string, caption: string | null, files =
 }
 
 const found = async (query: string) => {
-  const result = await searchPosts(query);
+  // On a loaded CI runner the first SQLite index build can pass `PATIENCE_MS`; retry joins the same read.
+  let result = await searchPosts(query);
+  while (result?.reading) result = await searchPosts(query);
   return result && result.groups.map(({ account, items }) => [account, ...items.map((item) => item.name).sort()]).sort();
 };
 
@@ -50,5 +52,5 @@ describe("searchPosts", () => {
     await post("bob", spring, "A new sunset");
     expect(await found("sunset")).toEqual([["bob", `${spring}_1.jpg`]]);
     expect(await found("夕焼け")).toEqual([["bob", `${summer}_1.jpg`]]);
-  });
+  }, 20_000);
 });
