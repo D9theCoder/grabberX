@@ -88,11 +88,23 @@ test.describe("Google Drive settings", () => {
   };
 
   /** The look is applied once the page runs, and a click on the switch it replaces is lost. */
-  const turnOn = (toggle: Locator) =>
+  const turnOn = (page: Page, toggle: Locator) =>
     expect(async () => {
       await expect(toggle).toBeEnabled({ timeout: 15_000 });
       if ((await toggle.getAttribute("aria-checked")) === "false") await toggle.click();
       await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
+      // The kit switch flips aria-checked optimistically; wait until the Server Action actually commits enabled=true.
+      await expect(heading(page, /Google account/i)).toBeVisible({ timeout: 15_000 });
+      await expect(toggle).toBeEnabled({ timeout: 15_000 });
+    }).toPass({ timeout: 30_000 });
+
+  /** Waits for the Server Action to commit enabled=false, never returning on an optimistic switch flip. */
+  const turnOff = (page: Page, toggle: Locator) =>
+    expect(async () => {
+      await expect(toggle).toBeEnabled({ timeout: 15_000 });
+      if ((await toggle.getAttribute("aria-checked")) === "true") await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "false", { timeout: 15_000 });
+      await expect(heading(page, /Google account/i)).toBeHidden({ timeout: 15_000 });
       await expect(toggle).toBeEnabled({ timeout: 15_000 });
     }).toPass({ timeout: 30_000 });
 
@@ -100,9 +112,11 @@ test.describe("Google Drive settings", () => {
   test.afterEach(async ({ page }) => {
     const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
     if (!(await toggle.isVisible().catch(() => false))) return;
-    if ((await toggle.getAttribute("aria-checked").catch(() => null)) !== "true") return;
-    await toggle.click().catch(() => {});
-    await expect(toggle).toHaveAttribute("aria-checked", "false", { timeout: 5000 }).catch(() => {});
+    const on =
+      (await toggle.getAttribute("aria-checked").catch(() => null)) === "true" ||
+      (await heading(page, /Google account/i).isVisible().catch(() => false));
+    if (!on) return;
+    await turnOff(page, toggle).catch(() => {});
   });
 
   test("the experimental Google Drive tab saves in both Classic and Liquid Glass without a client error", async ({ page }) => {
@@ -113,7 +127,7 @@ test.describe("Google Drive settings", () => {
 
       const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
       await expect(toggle).toHaveAttribute("aria-checked", "false");
-      await turnOn(toggle);
+      await turnOn(page, toggle);
       for (const name of [/Google account/i, /Accounts to sync/i, /Local cache/i, /Encryption/i]) {
         await expect(heading(page, name)).toBeVisible();
       }
@@ -130,8 +144,7 @@ test.describe("Google Drive settings", () => {
       await expect(page.getByText("That recovery key isn't right. Check it and try again.")).toBeVisible();
 
       // Restore off by default so other tests never run Drive code.
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await turnOff(page, toggle);
       await expectNoCrash(page);
     }
   });
@@ -147,7 +160,7 @@ test.describe("Google Drive settings", () => {
       for (const look of ["classic", "glass", "shadcn"] as const) {
         await gotoLook(page, look);
         const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
-        await turnOn(toggle);
+        await turnOn(page, toggle);
 
         const open = page.getByRole("button", { name: "Choose…" });
         const dialog = page.getByRole("dialog");
@@ -162,7 +175,7 @@ test.describe("Google Drive settings", () => {
           await openPicker();
           await dialog.getByRole("button", { name: "Clear" }).click();
           await dialog.getByRole("button", { name: "Save" }).click();
-          await expect(dialog).toBeHidden();
+          await expect(dialog).toBeHidden({ timeout: 20_000 });
           await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
         }
         await openPicker();
@@ -195,14 +208,14 @@ test.describe("Google Drive settings", () => {
         await expect(box(accounts[3]!)).toBeChecked();
         await expect(dialog.getByText(/^2 of \d+ chosen$/)).toBeVisible();
         await dialog.getByRole("button", { name: "Save" }).click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 20_000 });
         await expect(page.getByText(/^2 of \d+ chosen$/)).toBeVisible();
         await openPicker();
         await expect(box(accounts[3]!)).toBeChecked();
         await dialog.getByRole("button", { name: "Clear" }).click();
         await expect(dialog.getByText(/^0 of \d+ chosen$/)).toBeVisible();
         await dialog.getByRole("button", { name: "Save" }).click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 20_000 });
         await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
 
         const about = page.getByRole("button", { name: "About Accounts to sync" });
@@ -211,8 +224,7 @@ test.describe("Google Drive settings", () => {
         if (process.env.PW_SHOTS) await page.screenshot({ path: `${process.env.PW_SHOTS}/info-${look}.png` });
         await page.mouse.move(0, 0);
 
-        await toggle.click();
-        await expect(toggle).toHaveAttribute("aria-checked", "false");
+        await turnOff(page, toggle);
         await expectNoCrash(page);
       }
     } finally {
@@ -232,7 +244,7 @@ test.describe("Google Drive settings", () => {
       for (const look of ["classic", "glass", "shadcn"] as const) {
         await gotoLook(page, look);
         const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
-        await turnOn(toggle);
+        await turnOn(page, toggle);
         const create = page.getByRole("button", { name: "Create key" });
         const pause = page.getByRole("button", { name: "Pause", exact: true });
         await expect(pause).toBeVisible();
@@ -250,7 +262,7 @@ test.describe("Google Drive settings", () => {
           await check.click();
           await expect(check).toBeChecked();
           await dialog.getByRole("button", { name: "Save" }).click();
-          await expect(dialog).toBeHidden();
+          await expect(dialog).toBeHidden({ timeout: 20_000 });
         } else await page.getByRole("button", { name: "Sync now" }).click();
 
         const below = async () => Math.round((await heading(page, "Google account").boundingBox())!.y + (await page.evaluate(() => window.scrollY)));
@@ -282,8 +294,7 @@ test.describe("Google Drive settings", () => {
         await expectNoCrash(page);
       }
       const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await turnOff(page, toggle);
     } finally {
       await rm(signIn, { force: true });
       drive.closeAllConnections();

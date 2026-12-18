@@ -103,15 +103,22 @@ export function useLiveStatus<T>(
   useEffect(() => {
     if (!poll) return;
     let cancelled = false;
-    const tick = async () => {
-      if (document.visibilityState === "hidden") return;
-      const next = await read().catch(() => null);
-      if (!cancelled && next) setStatus(next);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Wait until a poll finishes before scheduling the next, so a slow server never piles up queued Server Actions.
+    const schedule = () => {
+      if (!cancelled) timer = setTimeout(() => void tick(), everyMs);
     };
-    const timer = setInterval(() => void tick(), everyMs);
+    const tick = async () => {
+      if (document.visibilityState !== "hidden") {
+        const next = await read().catch(() => null);
+        if (!cancelled && next) setStatus(next);
+      }
+      schedule();
+    };
+    schedule();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [poll, read, everyMs]);
 
