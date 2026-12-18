@@ -90,9 +90,11 @@ test.describe("Google Drive settings", () => {
   /** The look is applied once the page runs, and a click on the switch it replaces is lost. */
   const turnOn = (toggle: Locator) =>
     expect(async () => {
+      await expect(toggle).toBeEnabled({ timeout: 15_000 });
       if ((await toggle.getAttribute("aria-checked")) === "false") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 3000 });
-    }).toPass();
+      await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
+      await expect(toggle).toBeEnabled({ timeout: 15_000 });
+    }).toPass({ timeout: 30_000 });
 
   /** Restores Drive to off even if a test fails partway through, so serial retries start clean. */
   test.afterEach(async ({ page }) => {
@@ -172,7 +174,9 @@ test.describe("Google Drive settings", () => {
         await openPicker();
         await expect(box(accounts[0]!)).not.toBeChecked();
         await box(accounts[1]!).click();
+        await expect(box(accounts[1]!)).toBeChecked();
         await box(accounts[3]!).click();
+        await expect(box(accounts[3]!)).toBeChecked();
         await dialog.getByRole("button", { name: "Save" }).click();
         await expect(dialog).toBeHidden();
         await expect(page.getByText(/^2 of \d+ chosen$/)).toBeVisible();
@@ -215,10 +219,17 @@ test.describe("Google Drive settings", () => {
         await expect(pause).toBeVisible();
         if (await create.isVisible()) await create.click();
         if (look === "classic") {
-          await page.getByRole("button", { name: "Choose…" }).click();
+          const open = page.getByRole("button", { name: "Choose…" });
           const dialog = page.getByRole("dialog");
+          await expect(async () => {
+            await expect(open).toBeEnabled({ timeout: 15_000 });
+            if (!(await dialog.isVisible())) await open.click();
+            await expect(dialog).toBeVisible({ timeout: 5000 });
+          }).toPass({ timeout: 30_000 });
           await dialog.getByRole("button", { name: "Clear" }).click();
-          await dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox").click();
+          const check = dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox");
+          await check.click();
+          await expect(check).toBeChecked();
           await dialog.getByRole("button", { name: "Save" }).click();
           await expect(dialog).toBeHidden();
         } else await page.getByRole("button", { name: "Sync now" }).click();

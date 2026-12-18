@@ -31,9 +31,11 @@ function Picker({ accounts, disabled, onSave, onClose }: PickerProps) {
   const names = accounts.map((account) => account.folder);
 
   const toggle = (folder: string) => {
-    const next = new Set(chosen);
-    if (!next.delete(folder)) next.add(folder);
-    setChosen(next);
+    setChosen((current) => {
+      const next = new Set(current);
+      if (!next.delete(folder)) next.add(folder);
+      return next;
+    });
   };
 
   return (

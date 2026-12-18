@@ -26,10 +26,12 @@ function Picker({ accounts, selected, note, onSave, onClose, covers }: PickerPro
   const count = accounts.filter((name) => chosen.has(name.toLowerCase())).length;
 
   function toggle(account: string, on: boolean) {
-    const next = new Set(chosen);
-    if (on) next.add(account.toLowerCase());
-    else next.delete(account.toLowerCase());
-    setChosen(next);
+    setChosen((current) => {
+      const next = new Set(current);
+      if (on) next.add(account.toLowerCase());
+      else next.delete(account.toLowerCase());
+      return next;
+    });
   }
 
   function save() {
