@@ -38,7 +38,7 @@ export function CheckList({
         return (
           <li
             key={item}
-            className="relative overflow-hidden [&+li]:before:pointer-events-none [&+li]:before:absolute [&+li]:before:inset-x-3.5 [&+li]:before:top-0 [&+li]:before:h-px [&+li]:before:bg-line [&+li]:before:content-[''] glass:[&+li]:before:inset-x-4.5"
+            className="relative shrink-0 overflow-hidden [&+li]:before:pointer-events-none [&+li]:before:absolute [&+li]:before:inset-x-3.5 [&+li]:before:top-0 [&+li]:before:h-px [&+li]:before:bg-line [&+li]:before:content-[''] glass:[&+li]:before:inset-x-4.5"
           >
             <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 px-3.5 py-2 glass:px-4.5">
               {noteUnder ? (

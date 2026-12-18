@@ -7,6 +7,10 @@ uploaded anywhere unless you turn on Google Drive sync.
 
 Windows 10 and 11 (64-bit) only for now.
 
+- Website: <https://d9thecoder.github.io/grabberX/>
+- Privacy Policy: <https://d9thecoder.github.io/grabberX/privacy.html>
+- Terms of Service: <https://d9thecoder.github.io/grabberX/terms.html>
+
 ## Install
 
 1. Download `grabberX-Setup-<version>.exe` from the [latest release](https://github.com/D9theCoder/grabberX/releases/latest).

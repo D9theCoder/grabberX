@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>grabberX</title>
+    <meta
+      name="description"
+      content="grabberX is a local desktop media library and downloader with optional client-side encrypted Google Drive sync."
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="brand" href="./">grabberX</a>
+        <nav aria-label="Primary">
+          <a href="./" aria-current="page">Home</a>
+          <a href="./privacy.html">Privacy Policy</a>
+          <a href="./terms.html">Terms of Service</a>
+          <a href="https://github.com/D9theCoder/grabberX">GitHub</a>
+        </nav>
+      </header>
+
+      <h1>Local media library with optional encrypted Google Drive sync</h1>
+      <p class="lead">
+        grabberX is a local-first desktop app for Windows (with an optional Android companion) that downloads and
+        organizes media on your own computer using <code>gallery-dl</code>.
+      </p>
+
+      <section class="card">
+        <h2>Optional Google Drive integration</h2>
+        <p>
+          Google Drive sync is <strong>off by default</strong>. When you choose to turn it on, grabberX connects
+          directly from your PC to your own Google Drive account using OAuth 2.0 with PKCE.
+        </p>
+        <ul>
+          <li>
+            Requests only the minimal <code>drive.file</code> scope so grabberX can only access files and folders it
+            creates itself.
+          </li>
+          <li>
+            Encrypts uploads on your PC before transfer (AES-256-GCM) with keys that stay exclusively on your device.
+          </li>
+          <li>
+            No developer-operated servers: your tokens, media, and encryption keys are never sent to the developer.
+          </li>
+          <li>Strictly additive: never deletes your local or Google Drive files automatically.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>Links</h2>
+        <ul>
+          <li><a href="./privacy.html">Privacy Policy</a> — how grabberX handles Google user data.</li>
+          <li><a href="./terms.html">Terms of Service</a> — terms for using grabberX and its Google Drive sync.</li>
+          <li>
+            <a href="https://github.com/D9theCoder/grabberX">Source code &amp; releases on GitHub</a>
+          </li>
+        </ul>
+      </section>
+
+      <footer>
+        <span>grabberX by D9theCoder</span>
+        <span>
+          <a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> ·
+          <a href="https://github.com/D9theCoder/grabberX/issues">Support</a>
+        </span>
+      </footer>
+    </main>
+  </body>
+</html>
