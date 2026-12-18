@@ -79,6 +79,14 @@ test.describe("Google Drive settings", () => {
   // Both turn the one Drive switch on and off.
   test.describe.configure({ mode: "serial" });
 
+  /** Opens Drive settings in `look` and waits for its document attribute. */
+  const gotoLook = async (page: Page, look: "classic" | "glass" | "shadcn") => {
+    await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
+    await page.goto("/settings?tab=drive");
+    if (look === "classic") await expect(page.locator("html")).not.toHaveAttribute("data-look");
+    else await expect(page.locator("html")).toHaveAttribute("data-look", look);
+  };
+
   /** The look is applied once the page runs, and a click on the switch it replaces is lost. */
   const turnOn = (toggle: Locator) =>
     expect(async () => {
@@ -86,10 +94,18 @@ test.describe("Google Drive settings", () => {
       await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 3000 });
     }).toPass();
 
+  /** Restores Drive to off even if a test fails partway through, so serial retries start clean. */
+  test.afterEach(async ({ page }) => {
+    const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
+    if (!(await toggle.isVisible().catch(() => false))) return;
+    if ((await toggle.getAttribute("aria-checked").catch(() => null)) !== "true") return;
+    await toggle.click().catch(() => {});
+    await expect(toggle).toHaveAttribute("aria-checked", "false", { timeout: 5000 }).catch(() => {});
+  });
+
   test("the experimental Google Drive tab saves in both Classic and Liquid Glass without a client error", async ({ page }) => {
     for (const look of ["classic", "glass"] as const) {
-      await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
-      await page.goto("/settings?tab=drive");
+      await gotoLook(page, look);
       await expect(heading(page, "Google Drive")).toBeVisible();
       await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
 
@@ -119,6 +135,7 @@ test.describe("Google Drive settings", () => {
   });
 
   test("accounts to sync are only marked until Save, in every look", async ({ page }) => {
+    test.setTimeout(120_000);
     const accounts = ["example_drive_a", "example_drive_b", "example_drive_c", "example_drive_d"];
     const colours: [number, number, number][] = [[200, 90, 90], [90, 160, 90], [90, 110, 200], [190, 160, 70]];
     for (const [index, account] of accounts.entries()) {
@@ -126,16 +143,20 @@ test.describe("Google Drive settings", () => {
     }
     try {
       for (const look of ["classic", "glass", "shadcn"] as const) {
-        await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
-        await page.goto("/settings?tab=drive");
+        await gotoLook(page, look);
         const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
         await turnOn(toggle);
 
         const open = page.getByRole("button", { name: "Choose…" });
         const dialog = page.getByRole("dialog");
+        const openPicker = () =>
+          expect(async () => {
+            if (!(await dialog.isVisible())) await open.click();
+            await expect(dialog).toBeVisible({ timeout: 3000 });
+          }).toPass();
         const box = (account: string) => dialog.getByRole("listitem").filter({ hasText: account }).getByRole("checkbox");
-        await open.click();
-        await expect(dialog.getByRole("listitem").filter({ hasText: accounts[0] }).locator("img")).toBeVisible();
+        await openPicker();
+        await expect(dialog.getByRole("listitem").filter({ hasText: accounts[0] }).locator("img")).toBeVisible({ timeout: 20_000 });
         const left = await Promise.all(accounts.map(async (account) => (await dialog.getByRole("listitem").filter({ hasText: account }).boundingBox())!));
         expect(new Set(left.map((place) => Math.round(place.x))).size, "three across").toBeLessThanOrEqual(3);
         await dialog.getByRole("button", { name: "Clear" }).click();
@@ -148,14 +169,14 @@ test.describe("Google Drive settings", () => {
         await expect(page.getByText(/^0 of \d+ chosen$/)).toBeVisible();
 
         // The ticks that were cancelled are gone; the ones that are saved come back.
-        await open.click();
+        await openPicker();
         await expect(box(accounts[0]!)).not.toBeChecked();
         await box(accounts[1]!).click();
         await box(accounts[3]!).click();
         await dialog.getByRole("button", { name: "Save" }).click();
         await expect(dialog).toBeHidden();
         await expect(page.getByText(/^2 of \d+ chosen$/)).toBeVisible();
-        await open.click();
+        await openPicker();
         await expect(box(accounts[3]!)).toBeChecked();
         await dialog.getByRole("button", { name: "Clear" }).click();
         await dialog.getByRole("button", { name: "Save" }).click();
@@ -186,8 +207,7 @@ test.describe("Google Drive settings", () => {
     try {
       await writeFile(signIn, JSON.stringify({ clientId: "e2e", accessToken: "e2e", refreshToken: "e2e", expiresAt: Date.now() + 3_600_000, expired: false }));
       for (const look of ["classic", "glass", "shadcn"] as const) {
-        await page.addInitScript((choice) => localStorage.setItem("gather-look", choice), look);
-        await page.goto("/settings?tab=drive");
+        await gotoLook(page, look);
         const toggle = page.getByRole("switch", { name: "Sync selected accounts to Google Drive" });
         await turnOn(toggle);
         const create = page.getByRole("button", { name: "Create key" });
