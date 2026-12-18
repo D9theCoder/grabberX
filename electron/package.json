@@ -1,7 +1,7 @@
 {
   "name": "grabberx",
   "productName": "grabberX",
-  "version": "1.1.32",
+  "version": "1.1.33",
   "description": "A local front end for gallery-dl.",
   "author": "grabberX",
   "private": true,
