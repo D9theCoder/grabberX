@@ -58,6 +58,7 @@ const ROUTES: Record<string, string[]> = {
   "offline-index": ["GET /m/api/offline/index", "HEAD /m/api/offline/index", "GET /m/api/offline/index?since=abc"],
   "offline-plan": ["GET /m/api/offline/plan", "HEAD /m/api/offline/plan", "GET /m/api/offline/plan?since=4&epoch=abc"],
   "offline-thumb": ["GET /m/api/offline/thumb?account=a&path=Image%2F1.jpg", "HEAD /m/api/offline/thumb?account=a&path=Image%2F1.jpg"],
+  "media-copy": ["GET /m/api/media/copy?account=a&path=1.jpg&v=1&quality=compact", "HEAD /m/api/media/copy?account=a&path=1.jpg&v=1&quality=compact"],
   "offline-file": ["GET /m/api/offline/file?account=a&path=Image%2F1.jpg&v=1", "HEAD /m/api/offline/file?account=a&path=Image%2F1.jpg&v=1"],
   "pair-page": ["GET /m/pair"],
   ca: ["GET /m/ca.crt"],
@@ -81,7 +82,7 @@ const ROUTES: Record<string, string[]> = {
     "POST /m/api/access", "GET /m/api/act", "POST /m/api/act/../downloads", "DELETE /m/api/favorites", "POST /m/api/favorites/all",
     "DELETE /m/api/downloads", "PUT /m/api/downloads", "GET /m/api/pair", "GET /m/api/downloads/stop", "POST /m/api/downloads/hint",
     "GET /m/api/other", "POST /m/api/offline/index", "POST /m/api/offline/plan", "DELETE /m/api/offline/plan",
-    "POST /m/api/offline/thumb", "POST /m/api/offline/file", "DELETE /m/api/offline/file", "DELETE /m/api/offline/index",
+    "POST /m/api/offline/thumb", "POST /m/api/offline/file", "POST /m/api/media/copy", "DELETE /m/api/offline/file", "DELETE /m/api/offline/index",
     "GET /m/api/offline/unknown", "POST /m/api/phone/accounts", "GET /m/api/phone/file", "GET /m/api/phone", "DELETE /m/api/phone/file",
   ],
 };

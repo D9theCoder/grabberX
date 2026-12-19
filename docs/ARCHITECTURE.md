@@ -1387,7 +1387,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - Turning the switch off can't reach a phone that is lost and never comes back. Remove grabberX's access in the Google
     Account, which ends the refresh token everywhere, and sign in again on the PC. Keys the phone held still open copies
     of encrypted files someone already has.
-- **Not done:** saving or sharing a file from Drive while away, and playing through Drive while the PC is there.
+- **Actions while away** (`core/file-permissions.ts`): Save to phone and Share read the file through the provider, like a
+  kept file, and a copy of another size than listed is thrown away. A favorite waits on the phone in
+  `pending-favorites.json` (`core/pending-favorites.ts`), one entry per post, the last press counting. It is laid over the
+  PC's list and never written into it, so an old list can't undo it, and it is sent when the PC answers. One the PC refuses
+  (**Can change favorites** off) is dropped. Nothing is written to Drive, and deleting needs the PC.
+- **Not done:** playing through Drive while the PC is there.
 - **Revisit if:** Google offers a sign-in that can be narrowed to reading, or the gateway gets TLS.
 
 ### ADR-38: Offline saving by rules, on both sides
@@ -1421,7 +1426,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Decision, on the phone:** besides collecting the plan (now with `syncWorkers` side by side and waiting for a charger
   or an unmetered network when asked; `isCharging` and `isUnmetered` in `modules/system`), the phone keeps whole files
   by itself (`core/keep.ts`, `core/keep-engine.ts`, in `Paths.document/kept`, apart from the PC's copies): files kept by
-  hand (the viewer's **Keep on this phone**), every file or the newest N of chosen accounts, favorites, and what was
+  hand (**Keep on this phone**), every file or the newest N of chosen accounts, favorites, and what was
   opened (after 1.5 s in the viewer) within a room of its own, the oldest opened going first. A kept file comes from the
   PC while it answers, and from Google Drive's provider while away (ADR-37), so detached mode can save too. Nothing is
   chosen before there is a list, since an empty one would let everything go. Unpairing deletes them; **Clear offline data**
@@ -1430,5 +1435,15 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   downloaded into the Drive cache after each catalog pass (`server/drive/keep.ts`), are never pruned and don't count
   toward `cacheLimitMB`.
 - **Not done:** smoothed copies are not part of the plan; a kept file absent from today's list is removed and comes back
-  with it; the phone keeps no copy smaller than the original of a file it keeps by choice.
+  with it.
+- **Decision, smaller sizes of what the phone keeps:** files and accounts kept by choice carry a quality for photos and
+  one for videos, from the presets of the offline copies (`KeepPrefs.qualities`, `KeepAccount.quality`; left out means
+  the original). The PC makes them on request at `GET`/`HEAD /m/api/media/copy?account=&path=&v=&quality=` (session only),
+  apart from the plan: with offline copies off, for any file, and past pauses and the battery rule, since a person asked.
+  `OfflineEngine.request` does it in lanes of its own (two photos, one video) with the plan's cache, keys and converter; a
+  copy is safe from pruning for an hour after the phone last asked. The header `x-grabberx-copy` says `ready`,
+  `preparing` (a `HEAD` gets `202`, a download `503`), `refused` (the phone then keeps the original) or `changed`. None of them
+  means a PC from before this, which the phone's settings say. The name of a held file ends in its quality, and only a
+  file of the original's size counts as the file itself for Save, Share and zooming (`wholeUriOf`). While away a smaller
+  size waits for the PC; originals still come from Google Drive. A changed quality replaces the file once the new one is in.
 

@@ -7,6 +7,8 @@ import { formatBytes } from "@grabberx/shared/lib/format";
 import { counted } from "../../../core/look";
 import { isPhoneOnly, phoneCopyOf } from "../../../core/phone-files";
 import { keptAccountOf } from "../../../core/keep";
+import { filesByAccount } from "../../../core/library";
+import { askKeep } from "../../../gallery/keep-sheet";
 import { accountsOnPhone, onPhoneSummary } from "../../../core/phone-storage";
 import type { AccountOnPhone } from "../../../core/phone-storage";
 import { deletePhoneFiles } from "../../../../modules/phone-downloads";
@@ -187,19 +189,15 @@ export default function PhoneStorageScreen() {
             {keptAccountOf(prefs.keep, entry.folder) ? (
               <SheetRow
                 label="Stop keeping every file"
-                hint={entry.kept.length > 0 ? `The ${formatBytes(entry.keptBytes)} kept whole here are removed.` : undefined}
+                hint={entry.kept.length > 0 ? `The ${formatBytes(entry.keptBytes)} kept here are removed.` : undefined}
                 icon={EraseIcon}
                 onPress={choose(() => keepAccount(entry.folder, null))}
               />
             ) : (
               <SheetRow
-                label="Keep every file here"
-                hint="Whole files, from the PC or Google Drive."
+                label="Keep album on this phone…"
                 icon={KeepIcon}
-                onPress={choose(() => {
-                  keepAccount(entry.folder, { media: "both", newest: null });
-                  say(`Every file of ${entry.folder} will be kept here`);
-                })}
+                onPress={choose(() => askKeep({ files: (listing && filesByAccount(listing).get(entry.folder)) ?? [], album: entry.folder, say }))}
               />
             )}
             {entry.only.length > 0 ? (

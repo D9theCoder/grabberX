@@ -17,6 +17,7 @@ import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
+import { keepAction } from "../../../../gallery/keep-sheet";
 import { useFileActions } from "../../../../gallery/use-file-actions";
 import { KEEPS_NO_PLACE, useGrid } from "../../../../gallery/use-grid";
 import { useOpenViewer } from "../../../../gallery/use-open-viewer";
@@ -46,7 +47,7 @@ const rowType = (row: GridRow) => row.type;
 /** Saved media on this phone for one account, opened from the Offline tab's account grid. */
 export default function OfflineAccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { prefs, setColumns, refresh } = useLibrary();
+  const { prefs, setColumns, refresh, pinFiles } = useLibrary();
   const saved = useSaved(true);
   const colors = useColors();
   const { glass } = useLook();
@@ -199,6 +200,7 @@ export default function OfflineAccountScreen() {
                   actions={[
                     {
                       label: "Save to phone",
+                      short: "Save",
                       icon: (color) => <SaveIcon color={color} />,
                       disabled: none || actions.busy,
                       blocked: blocked.transfer,
@@ -207,6 +209,7 @@ export default function OfflineAccountScreen() {
                         stopSelecting();
                       },
                     },
+                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,

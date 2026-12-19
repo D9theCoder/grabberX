@@ -43,6 +43,8 @@ export function useMessage(keep = false) {
 
 export interface Action {
   label: string;
+  /** The word under the icon, where the label is too long for a fifth of the bar. */
+  short?: string;
   icon: (color: string) => ReactNode;
   onPress: () => void;
   /** Nothing to act on. */
@@ -120,10 +122,10 @@ function ActionButton({
       }}
       style={({ pressed }) => [iconOnly ? actionBarStyles.round : actionBarStyles.button, pressed && !onGlass && !material && { opacity: 0.5 }]}
     >
-      {action.icon(color)}
+      <View style={actionBarStyles.icon}>{action.icon(color)}</View>
       {iconOnly ? null : (
         <Text numberOfLines={1} style={[material ? materialType.labelMedium : actionBarStyles.label, { color }]}>
-          {action.label}
+          {action.short ?? action.label}
         </Text>
       )}
     </Pressable>
@@ -134,7 +136,8 @@ const GLASS_SIZE = TOUCH + 12;
 
 const actionBarStyles = StyleSheet.create({
   bar: { flexDirection: "row" },
-  button: { flex: 1, minHeight: TOUCH + 8, alignItems: "center", justifyContent: "center", gap: 2 },
+  button: { flex: 1, minHeight: TOUCH + 8, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
+  icon: { height: 24, justifyContent: "center" },
   label: { fontSize: 11, fontWeight: "500" },
   groups: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.tight },
   capsule: { flexDirection: "row" },

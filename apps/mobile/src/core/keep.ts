@@ -1,24 +1,37 @@
 /**
- * What this phone keeps of the library by itself, as whole originals, apart from the copies the PC plans: files kept by
- * hand, every file of chosen accounts, favorites, and what was opened. It works away from the PC too, from Google Drive.
+ * What this phone keeps of the library by itself, apart from the copies the PC plans: files kept by hand, every file of
+ * chosen accounts, favorites, and what was opened. Files are kept whole, from the PC or from Google Drive while away,
+ * unless a smaller quality was picked for them, which only the PC can make.
  */
 import type { MediaKind } from "@grabberx/shared/lib/media-types";
-import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { OFFLINE_QUALITIES } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 
 export const KEEP_MEDIA = ["both", "images", "videos"] as const;
 export type KeepMedia = (typeof KEEP_MEDIA)[number];
+
+/** The quality photos and videos are kept in. */
+export type KeepQuality = Record<MediaKind, OfflineQuality>;
+
+export const ORIGINALS: KeepQuality = { image: "original", video: "original" };
 
 /** An account kept on this phone: all of its files of these kinds, or the newest few. */
 export interface KeepAccount {
   media: KeepMedia;
   /** Null for every file. */
   newest: number | null;
+  /** Left out for originals. */
+  quality?: KeepQuality;
 }
 
 export interface KeepPrefs {
   /** Kept by hand, by file id, with when. Never let go of for room. */
   pinned: Record<string, number>;
+  /** The quality of those kept by hand in a smaller one, by file id. */
+  qualities: Record<string, OfflineQuality>;
+  /** What was picked last, which the next question starts from. */
+  lastQuality: KeepQuality;
   /** Accounts kept whole, by folder name. */
   accounts: Record<string, KeepAccount>;
   /** Kept because they were opened, by file id, with when last opened. The oldest go first for room. */
@@ -35,6 +48,8 @@ export interface KeepPrefs {
 
 export const DEFAULT_KEEP: KeepPrefs = {
   pinned: {},
+  qualities: {},
+  lastQuality: ORIGINALS,
   accounts: {},
   opened: {},
   autoOpened: "off",
@@ -52,6 +67,15 @@ function times(value: unknown): Record<string, number> {
   return Object.fromEntries(Object.entries(value).filter(([id, at]) => id.length > 0 && typeof at === "number" && Number.isFinite(at)));
 }
 
+const isQuality = (value: unknown): value is OfflineQuality => OFFLINE_QUALITIES.some((quality) => quality === value);
+
+function parseQuality(value: unknown): KeepQuality {
+  const { image, video } = (value ?? {}) as { image?: unknown; video?: unknown };
+  return { image: isQuality(image) ? image : "original", video: isQuality(video) ? video : "original" };
+}
+
+const isWhole = (quality: KeepQuality) => quality.image === "original" && quality.video === "original";
+
 const isMedia = (value: unknown): value is KeepMedia => KEEP_MEDIA.some((media) => media === value);
 
 /** What was saved, with anything missing or not understood at its default. */
@@ -60,16 +84,25 @@ export function parseKeep(value: unknown): KeepPrefs {
   const accounts: Record<string, KeepAccount> = {};
   if (typeof saved.accounts === "object" && saved.accounts !== null) {
     for (const [folder, rule] of Object.entries(saved.accounts)) {
-      const { media, newest } = (rule ?? {}) as { media?: unknown; newest?: unknown };
+      const { media, newest, quality } = (rule ?? {}) as { media?: unknown; newest?: unknown; quality?: unknown };
       if (!folder || !isMedia(media)) continue;
-      accounts[folder] = { media, newest: typeof newest === "number" && Number.isInteger(newest) && newest > 0 ? newest : null };
+      const picked = parseQuality(quality);
+      accounts[folder] = {
+        media,
+        newest: typeof newest === "number" && Number.isInteger(newest) && newest > 0 ? newest : null,
+        ...(isWhole(picked) ? {} : { quality: picked }),
+      };
     }
   }
+  const pinned = times(saved.pinned);
+  const qualities = Object.entries(typeof saved.qualities === "object" && saved.qualities !== null ? saved.qualities : {});
   const auto = saved.autoOpened;
   const limit = saved.openedLimitMB;
   const workers = saved.workers;
   return {
-    pinned: times(saved.pinned),
+    pinned,
+    qualities: Object.fromEntries(qualities.filter(([id, quality]) => id in pinned && isQuality(quality))),
+    lastQuality: parseQuality(saved.lastQuality),
     accounts,
     opened: times(saved.opened),
     autoOpened: auto === "off" || isMedia(auto) ? auto : DEFAULT_KEEP.autoOpened,
@@ -86,6 +119,8 @@ export type KeepReason = "pinned" | "favorite" | "account" | "opened";
 export interface KeepWanted {
   file: OfflineIndexFile;
   reason: KeepReason;
+  /** The original unless a smaller quality was picked. */
+  quality?: OfflineQuality;
 }
 
 /** Newest first by the post id in the file name, as the PC plans. */
@@ -103,14 +138,14 @@ export function keepPlan(
   const byId = new Map(files.map((file) => [file.id, file]));
   const taken = new Set<string>();
   const wanted: KeepWanted[] = [];
-  const take = (file: OfflineIndexFile | undefined, reason: KeepReason) => {
+  const take = (file: OfflineIndexFile | undefined, reason: KeepReason, quality?: OfflineQuality) => {
     if (!file || taken.has(file.id)) return;
     taken.add(file.id);
-    wanted.push({ file, reason });
+    wanted.push(quality && quality !== "original" ? { file, reason, quality } : { file, reason });
   };
 
   const recent = (record: Record<string, number>) => Object.entries(record).sort(([, a], [, b]) => b - a);
-  for (const [id] of recent(prefs.pinned)) take(byId.get(id), "pinned");
+  for (const [id] of recent(prefs.pinned)) take(byId.get(id), "pinned", prefs.qualities[id]);
 
   const accountRules = new Map(Object.entries(prefs.accounts).map(([folder, rule]) => [folder.toLowerCase(), rule]));
   if (prefs.favorites || accountRules.size > 0) {
@@ -124,7 +159,7 @@ export function keepPlan(
       const count = counted.get(key) ?? 0;
       if (rule.newest !== null && count >= rule.newest) continue;
       counted.set(key, count + 1);
-      take(file, "account");
+      take(file, "account", rule.quality?.[file.kind]);
     }
   }
 
@@ -152,24 +187,36 @@ export function noteOpened(prefs: KeepPrefs, file: Pick<OfflineIndexFile, "id" |
 }
 
 /** `prefs` with these files kept by hand, or no longer; letting go also forgets that they were opened. */
-export function pinFiles(prefs: KeepPrefs, ids: readonly string[], on: boolean, now: number): KeepPrefs {
+export function pinFiles(
+  prefs: KeepPrefs,
+  files: readonly Pick<OfflineIndexFile, "id" | "kind">[],
+  on: boolean,
+  now: number,
+  quality: KeepQuality = ORIGINALS,
+): KeepPrefs {
   const pinned = { ...prefs.pinned };
+  const qualities = { ...prefs.qualities };
   const opened = { ...prefs.opened };
-  for (const id of ids) {
-    if (on) pinned[id] = now;
-    else {
+  for (const { id, kind } of files) {
+    delete qualities[id];
+    if (on) {
+      pinned[id] = now;
+      if (quality[kind] !== "original") qualities[id] = quality[kind];
+    } else {
       delete pinned[id];
       delete opened[id];
     }
   }
-  return { ...prefs, pinned, opened };
+  return { ...prefs, pinned, qualities, opened };
 }
 
 /** `prefs` with an account kept whole, or not; null lets it go. */
 export function keepAccount(prefs: KeepPrefs, folder: string, rule: KeepAccount | null): KeepPrefs {
   const key = folder.toLowerCase();
   const accounts = Object.fromEntries(Object.entries(prefs.accounts).filter(([name]) => name.toLowerCase() !== key));
-  return { ...prefs, accounts: rule ? { ...accounts, [folder]: rule } : accounts };
+  if (!rule) return { ...prefs, accounts };
+  const { quality, ...rest } = rule;
+  return { ...prefs, accounts: { ...accounts, [folder]: quality && !isWhole(quality) ? { ...rest, quality } : rest } };
 }
 
 /** The rule an account is kept by, whatever the case of its name. */

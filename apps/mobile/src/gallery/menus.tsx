@@ -11,7 +11,9 @@ import {
   BySizeIcon,
   CalendarIcon,
   CopiesIcon,
+  EraseIcon,
   GearIcon,
+  KeepIcon,
   PauseBarsIcon,
   RecentIcon,
   ReloadIcon,
@@ -20,6 +22,21 @@ import {
   ViewedIcon,
 } from "../ui/menu-icons";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
+
+/** Keeping a whole account on this phone, in the album's menu and in the one its cover opens when held. */
+export function KeepRows({ kept, empty, onKeep, onLetGo }: { kept: boolean; empty: boolean; onKeep: () => void; onLetGo: () => void }) {
+  return (
+    <>
+      <SheetRow
+        label={kept ? "Change kept quality…" : "Keep album on this phone…"}
+        icon={KeepIcon}
+        disabled={empty}
+        onPress={onKeep}
+      />
+      {kept ? <SheetRow label="Stop keeping album" icon={EraseIcon} onPress={onLetGo} /> : null}
+    </>
+  );
+}
 
 /** What an album does less often; what is used often is on the album itself. */
 export function AccountMenu({
@@ -30,6 +47,10 @@ export function AccountMenu({
   busy,
   paused,
   onlyHere,
+  kept,
+  empty,
+  onKeep,
+  onLetGo,
   onPause,
   onRename,
   onDelete,
@@ -46,6 +67,11 @@ export function AccountMenu({
   paused: boolean | null;
   /** Only this phone has its files, so deleting them needs no PC. */
   onlyHere: boolean;
+  /** This phone keeps the account. */
+  kept: boolean;
+  empty: boolean;
+  onKeep: () => void;
+  onLetGo: () => void;
   onPause: (paused: boolean) => void;
   onRename: () => void;
   onDelete: () => void;
@@ -61,6 +87,7 @@ export function AccountMenu({
 
   return (
     <Menu open={open} onClose={onClose}>
+      <KeepRows kept={kept} empty={empty} onKeep={choose(onKeep)} onLetGo={choose(onLetGo)} />
       <SheetRow
         label="Update with limits…"
         icon={CalendarIcon}

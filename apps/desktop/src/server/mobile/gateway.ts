@@ -29,6 +29,8 @@ const READ_HOOKS = {
   "/m/api/offline/plan": ["offline-plan", "onOfflinePlan"],
   "/m/api/offline/thumb": ["offline-thumb", "onOfflineThumb"],
   "/m/api/offline/file": ["offline-file", "onOfflineFile"],
+  // One file in a quality picked on the phone, made when asked for. It only adds to the PC's cache of copies.
+  "/m/api/media/copy": ["media-copy", "onMediaCopy"],
   // For a phone that downloads by itself: what the PC has, so it fetches nothing twice.
   "/m/api/phone/accounts": ["phone-accounts", "onPhoneAccounts"],
   "/m/api/phone/archive": ["phone-archive", "onPhoneArchive"],

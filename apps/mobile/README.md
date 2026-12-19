@@ -80,6 +80,7 @@ yourself to try a change before pushing.
 ```powershell
 npm run apk -w apps/mobile     # from the repo root; writes apps\mobile\dist\grabberX.apk
 $env:GRABBERX_VARIANT = "beta"; npm run apk -w apps/mobile   # grabberX Beta, as grabberX.beta.apk
+npm run apk:fast -w apps/mobile    # the same app built sooner, without R8 and lint: larger, for trying a change
 npm run apk:debug -w apps/mobile   # reads its JavaScript from Metro over USB, as grabberX-debug.apk
 ```
 
@@ -243,7 +244,9 @@ With the PC out of reach the phone downloads by itself, at full quality, and sen
 With **Can view Google Drive away from the PC** on for this phone, files on Google Drive that the phone hasn't saved open
 straight from there while the PC can't be reached (ADR-37). The module `modules/drive-viewer` (Kotlin) keeps the sign-in and keys,
 asks Google and decrypts; `src/state/drive.ts` is its JS side and `src/core/drive-files.ts` lays Drive's files over the
-library. It needs Android 8. Its tests run on the PC, in the folder the APK is built in:
+library. It needs Android 8. Save to phone and Share work from there too, and favorites
+changed meanwhile are sent to the PC when it answers. Delete needs the PC. Its tests run on the PC, in the folder the APK is
+built in:
 
 ```powershell
 Set-Location C:\gx\apps\mobile\android; .\gradlew.bat :grabberx-drive-viewer:testDebugUnitTest

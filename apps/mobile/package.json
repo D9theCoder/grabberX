@@ -9,6 +9,7 @@
     "test:e2e": "node e2e/android.mjs",
     "bench": "node e2e/bench.mjs",
     "apk": "pwsh -NoProfile -File scripts/build-apk.ps1",
+    "apk:fast": "pwsh -NoProfile -File scripts/build-apk.ps1 -Fast",
     "apk:debug": "pwsh -NoProfile -File scripts/build-apk.ps1 -Debug"
   },
   "reanimated": {

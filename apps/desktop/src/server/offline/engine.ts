@@ -46,13 +46,26 @@ const MAX_LANES: Record<MediaKind, number> = { image: 8, video: 4 };
 const UP_NEXT = 8;
 const NO_SKIPS: SkippedCounts = { size: 0, length: 0, favorites: 0, account: 0, budget: 0 };
 
+/** How many files a person picked on a phone are prepared at once, beside the lanes of the plan. */
+const ASKED_LANES: Record<MediaKind, number> = { image: 2, video: 1 };
+/** How long such a copy is safe from being cleared after the phone last asked for it. */
+const ASKED_KEPT_MS = 60 * 60_000;
+
 interface Job {
-  entry: OfflinePlanEntry;
+  /** Asked for by a person, so what the plan says about the file doesn't stop it. */
+  asked: boolean;
   file: OfflineIndexFile;
   key: string;
   quality: OfflineQuality;
   controller: AbortController;
   percent: number | null;
+}
+
+interface Asked {
+  file: OfflineIndexFile;
+  quality: OfflineQuality;
+  settled: Promise<void>;
+  settle: () => void;
 }
 
 interface CopyRef {
@@ -149,6 +162,9 @@ export class OfflineEngine {
   private skipped: SkippedCounts = NO_SKIPS;
   private readonly inFlight = new Map<string, Job>();
   private readonly priority = new Set<string>();
+  /** Copies asked for by name that are waiting or being made, and when each was last asked for, by copy key. */
+  private readonly asked = new Map<string, Asked>();
+  private readonly askedAt = new Map<string, number>();
   private readonly skipUntil = new Map<string, number>();
   private readonly waiters = new Set<() => void>();
   private lanePause: Record<MediaKind, OfflinePause | null> = { image: null, video: null };
@@ -166,7 +182,8 @@ export class OfflineEngine {
     if (this.running) return;
     this.running = true;
     const lanes = (["image", "video"] as const).flatMap((kind) => Array.from({ length: MAX_LANES[kind] }, (_, index) => this.worker(kind, index)));
-    this.loop = Promise.all([...lanes, this.thumbLane()]);
+    const askedLanes = (["image", "video"] as const).flatMap((kind) => Array.from({ length: ASKED_LANES[kind] }, () => this.askedLane(kind)));
+    this.loop = Promise.all([...lanes, ...askedLanes, this.thumbLane()]);
   }
 
   /** How many lanes of a kind work: the settings' number, or for pictures by the processor when it is 0. */
@@ -186,6 +203,8 @@ export class OfflineEngine {
   async stop(): Promise<void> {
     this.running = false;
     for (const job of this.inFlight.values()) job.controller.abort();
+    for (const asked of this.asked.values()) asked.settle();
+    this.asked.clear();
     this.wake();
     await this.loop;
     this.loop = null;
@@ -311,6 +330,7 @@ export class OfflineEngine {
     this.planKey = key;
 
     for (const job of this.inFlight.values()) {
+      if (job.asked) continue;
       const planned = this.planFileById.get(job.file.id);
       if (!planned || planned.refusal || isHeld(job.file.kind, settings) || job.quality !== planned.quality) job.controller.abort();
     }
@@ -326,13 +346,15 @@ export class OfflineEngine {
     // What the plan does not keep (an old quality, a removed file) is dropped, and the cache stays under its limit.
     const limit = settings.pcCacheMB * 1024 * 1024;
     if (relist || this.cache.bytes > limit) {
-      await this.cache.prune(
-        limit,
-        new Set(entries.map((entry) => {
-          const planned = this.planFileById.get(entry.id)!;
-          return listedKey(planned.file, planned.quality);
-        })),
-      );
+      const keep = new Set(entries.map((entry) => {
+        const planned = this.planFileById.get(entry.id)!;
+        return listedKey(planned.file, planned.quality);
+      }));
+      for (const [key, at] of this.askedAt) {
+        if (Date.now() - at < ASKED_KEPT_MS) keep.add(key);
+        else this.askedAt.delete(key);
+      }
+      await this.cache.prune(limit, keep);
     }
   }
 
@@ -355,7 +377,7 @@ export class OfflineEngine {
     const planned = chosen && this.planFileById.get(chosen.id);
     if (!chosen || !planned) return null;
     const job: Job = {
-      entry: chosen,
+      asked: false,
       file: planned.file,
       key: keyOf(chosen, planned.quality),
       quality: planned.quality,
@@ -445,6 +467,70 @@ export class OfflineEngine {
         this.averageMs[file.kind] = previous === null ? took : previous * (1 - AVERAGE_WEIGHT) + took * AVERAGE_WEIGHT;
       }
       this.entriesDirty = true;
+      // A lane may be waiting for this file to be free, to make it in another quality.
+      if (this.asked.size > 0) this.wake();
+    }
+  }
+
+  /**
+   * A copy of one file in a quality someone picked on a phone, made now if there is none. It goes ahead whether or not
+   * offline copies are on, paused or waiting for power: a person is waiting for it. Waits up to `waitMs` for it.
+   */
+  async request(file: OfflineIndexFile, quality: OfflineQuality, waitMs: number): Promise<CachedCopy | "preparing" | "refused"> {
+    await this.ready();
+    const ref = { account: file.account, path: pathInAccount(file), v: file.v, kind: file.kind };
+    const key = keyOf(ref, quality);
+    this.askedAt.set(key, Date.now());
+    const answer = () => this.cache.get(key) ?? (this.isFailed(ref, quality) ? "refused" : null);
+    const known = answer();
+    if (known) return known;
+    if (!this.running || (this.skipUntil.get(file.id) ?? 0) > Date.now() || offlineRetryAt(key) > Date.now()) return "preparing";
+
+    let asked = this.asked.get(key);
+    if (!asked) {
+      let settle = () => {};
+      const settled = new Promise<void>((resolve) => (settle = resolve));
+      asked = { file, quality, settled, settle };
+      this.asked.set(key, asked);
+      this.wake();
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([asked.settled, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+    clearTimeout(timer);
+    return answer() ?? "preparing";
+  }
+
+  /** The next asked copy that nothing is making yet. A plan lane may have made one meanwhile. */
+  private nextAsked(kind: MediaKind): { key: string; asked: Asked } | null {
+    for (const [key, asked] of this.asked) {
+      if (this.cache.get(key)) {
+        this.asked.delete(key);
+        asked.settle();
+      } else if (asked.file.kind === kind && !this.inFlight.has(asked.file.id)) return { key, asked };
+    }
+    return null;
+  }
+
+  private async askedLane(kind: MediaKind): Promise<void> {
+    while (this.running) {
+      const next = this.nextAsked(kind);
+      if (!next) {
+        await this.sleepOrWake(IDLE_MS);
+        continue;
+      }
+      const { key, asked } = next;
+      const { file, quality } = asked;
+      const job: Job = { asked: true, file, key, quality, controller: new AbortController(), percent: null };
+      this.inFlight.set(file.id, job);
+      try {
+        await this.runJob(job, await getOfflineSettings());
+      } catch (error) {
+        console.error(`grabberX: the copy of ${file.id} for a phone hit a problem.`, error);
+      } finally {
+        this.inFlight.delete(file.id);
+        this.asked.delete(key);
+        asked.settle();
+      }
     }
   }
 
@@ -638,7 +724,7 @@ export class OfflineEngine {
       running: this.running,
       paused: this.pause(),
       totals: planTotals(this.tracker.current),
-      working: [...this.inFlight.values()].map((job) => ({ kind: job.entry.kind, name: job.file.filename, percent: job.percent })),
+      working: [...this.inFlight.values()].map((job) => ({ kind: job.file.kind, name: job.file.filename, percent: job.percent })),
       etaSeconds: this.etaSeconds(settings),
       cacheBytes: this.cache.bytes,
       estimate: this.estimate(),

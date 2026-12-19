@@ -8,8 +8,8 @@ import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { offlineFileUrl, offlineRelPath, offlineThumbUrl, phoneOfflineSettingsSchema } from "@grabberx/shared/lib/offline";
-import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
+import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineFileUrl, offlineRelPath, offlineThumbUrl, phoneOfflineSettingsSchema } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineQuality, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
@@ -19,6 +19,7 @@ import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { driveCopyOf } from "./drive-files";
+import type { CopyProbe } from "./keep-engine";
 import { applyIndex } from "./listing";
 import type { Listing } from "./listing";
 import { phoneCopyOf } from "./phone-files";
@@ -47,6 +48,8 @@ export class ApiError extends Error {
   constructor(
     readonly kind: "unreachable" | "unauthorized" | "refused",
     message: string,
+    /** The PC's status code, when it answered with one. */
+    readonly status?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -85,7 +88,7 @@ export async function request<T>(fetchImpl: Fetch, url: string, init: RequestIni
 export async function errorFrom(response: Response): Promise<ApiError> {
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
   if (response.status === 401) return new ApiError("unauthorized", body?.error ?? "This phone is no longer paired.");
-  return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`);
+  return new ApiError("refused", body?.error ?? `The PC answered with an error (${response.status}).`, response.status);
 }
 
 export const authHeaders = (session: Session): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${session.token}` });
@@ -159,6 +162,14 @@ export function fetchPlan(session: Session, since: { epoch: string; seq: number 
 export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number; bytes: number }> {
   return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
     status: response.status,
+    bytes: Number(response.headers.get("content-length") ?? 0),
+  }));
+}
+
+/** Whether the PC has a smaller copy of a file ready, and its size. Asking makes the PC start on it. */
+export function probeKeptCopy(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<CopyProbe> {
+  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
+    state: KEPT_COPY_STATES.find((state) => state === response.headers.get(KEPT_COPY_HEADER)) ?? null,
     bytes: Number(response.headers.get("content-length") ?? 0),
   }));
 }
@@ -607,6 +618,12 @@ export const originalSource = (session: Session, file: FileRef): MediaSource => 
   const drive = driveCopyOf(id);
   return drive ? { uri: drive.uri, headers: {}, cacheKey: `drive:${id}:${file.v}` } : source(session, mediaPath(file), "file");
 };
+
+/** A file in a smaller quality, made by the PC for this phone to keep. */
+export const keptCopySource = (session: Session, file: FileRef, quality: OfflineQuality) => ({
+  uri: `${session.baseUrl}${keptCopyUrl(file, quality)}`,
+  headers: authHeaders(session),
+});
 
 export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">) =>
   source(session, offlineFileUrl(entry.account, "", entry.path, entry.v), "copy");

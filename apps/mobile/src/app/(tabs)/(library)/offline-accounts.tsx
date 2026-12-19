@@ -8,7 +8,7 @@ import { accountRuleOf, describeAccountRule, OFFLINE_ACCOUNT_MODE_LABELS, OFFLIN
 import type { OfflineAccountRule, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 import { act, fetchSettings } from "../../../core/api";
-import { keptAccountOf } from "../../../core/keep";
+import { keptAccountOf, ORIGINALS } from "../../../core/keep";
 import type { KeepAccount, KeepMedia } from "../../../core/keep";
 import { useLibrary } from "../../../state/library-context";
 import { usePc } from "../../../state/use-pc";
@@ -33,6 +33,8 @@ const KEEP_CHOICES = [
   { value: "1000", label: "Newest 1,000" },
 ] as const;
 type KeepChoice = (typeof KEEP_CHOICES)[number]["value"];
+
+const QUALITIES = OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label }));
 
 const MEDIA: { value: KeepMedia; label: string }[] = [
   { value: "both", label: "All" },
@@ -108,6 +110,7 @@ export default function OfflineAccountsScreen() {
 
   const rule = open && rules ? accountRuleOf({ accountRules: rules }, open) : undefined;
   const kept = open ? keptAccountOf(prefs.keep, open) : null;
+  const quality = kept?.quality ?? ORIGINALS;
 
   return (
     <Screen
@@ -144,19 +147,25 @@ export default function OfflineAccountsScreen() {
               <TextButton label="Done" onPress={() => setOpen(null)} />
             </View>
 
-            <Group title="On this phone" footer="Whole files, from the PC at home or Google Drive while away.">
+            <Group title="On this phone" footer="From the PC at home, or Google Drive while away. Smaller sizes come from the PC only.">
               <SelectRow
                 label="Keep here"
                 value={keepChoiceOf(kept)}
                 options={KEEP_CHOICES}
                 onChange={(choice) =>
-                  keepAccount(open, choice === "off" ? null : { media: kept?.media ?? "both", newest: choice === "all" ? null : Number(choice) })
+                  keepAccount(open, choice === "off" ? null : { ...kept, media: kept?.media ?? "both", newest: choice === "all" ? null : Number(choice) })
                 }
               />
               {kept ? (
                 <StackedRow label="Which files">
                   <Segmented label="Which files to keep" value={kept.media} options={MEDIA} onChange={(media) => keepAccount(open, { ...kept, media })} stretch />
                 </StackedRow>
+              ) : null}
+              {kept && kept.media !== "videos" ? (
+                <SelectRow label="Photo quality" value={quality.image} options={QUALITIES} onChange={(image) => keepAccount(open, { ...kept, quality: { ...quality, image } })} />
+              ) : null}
+              {kept && kept.media !== "images" ? (
+                <SelectRow label="Video quality" value={quality.video} options={QUALITIES} onChange={(video) => keepAccount(open, { ...kept, quality: { ...quality, video } })} />
               ) : null}
             </Group>
 

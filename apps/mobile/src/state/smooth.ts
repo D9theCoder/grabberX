@@ -44,6 +44,9 @@ export const currentSmooth = (): Smooth => read();
 /** The viewer's playback speed now. */
 export const smoothPlaybackSpeed = () => playbackSpeed;
 
+/** What VSync stands for here. */
+export const screenRateLine = () => `This screen goes up to ${Math.round(screenFps())} Hz.`;
+
 /** Videos come from the PC already smoothed, so the phone does none of it. */
 export function smoothsOnPc(): boolean {
   const { on, pc } = read();

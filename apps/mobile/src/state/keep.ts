@@ -34,17 +34,19 @@ export function setKeepEngine(engine: KeepEngine | null): void {
   changed();
 }
 
-/** The phone's own whole copy of a file, kept by choice, when it has one. */
+/** What this phone keeps of a file by choice, whole or in a smaller quality. */
 export function keptCopyOf(file: Pick<OfflineIndexFile, "id" | "v">): string | null {
   return current?.uriOf(file) ?? null;
 }
 
+const wholeCopyOf = (file: Pick<OfflineIndexFile, "id" | "v" | "size">) => current?.wholeUriOf(file) ?? null;
+
 /** Whether the file itself is on this phone, downloaded here or kept, so nothing else is needed to show or share it. */
-export const isWholeHere = (file: Pick<OfflineIndexFile, "id" | "v">): boolean => phoneCopyOf(file.id) !== null || keptCopyOf(file) !== null;
+export const isWholeHere = (file: Pick<OfflineIndexFile, "id" | "v" | "size">): boolean => phoneCopyOf(file.id) !== null || wholeCopyOf(file) !== null;
 
 /** The file itself from the nearest place: this phone, then wherever `originalSource` finds it. */
 export function wholeSource(session: Session, file: OfflineIndexFile): MediaSource {
-  const kept = phoneCopyOf(file.id) ? null : keptCopyOf(file);
+  const kept = phoneCopyOf(file.id) ? null : wholeCopyOf(file);
   return kept ? { uri: kept, headers: {}, cacheKey: `kept:${file.id}:${file.v}` } : originalSource(session, file);
 }
 

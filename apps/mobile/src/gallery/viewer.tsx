@@ -17,7 +17,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ViewerFile } from "@grabberx/shared/gallery/sections";
 import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
-import { ALGORITHM_CHOICES, ALGORITHMS, methodOf, withMethod } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, INTERPOLATION_TARGETS, methodOf, TARGET_LABELS, withMethod } from "@grabberx/shared/lib/interpolation";
 import { containRect } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
@@ -37,7 +37,7 @@ import { syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { useCachedCopies, useCopyState } from "../state/smooth-copies";
-import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
+import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
@@ -47,7 +47,7 @@ import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
+import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, RateIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
@@ -55,6 +55,7 @@ import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
 import { smoothedRows, toggleCached } from "./cache-smoothed";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
+import { askKeep } from "./keep-sheet";
 import { STAGE_TOUCH, StageButton, StageRound } from "./stage-button";
 import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
@@ -136,7 +137,7 @@ export function Viewer({
   const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
-  const [menuView, setMenuView] = useState<"main" | "method" | "madeOn" | "download">("main");
+  const [menuView, setMenuView] = useState<"main" | "method" | "rate" | "madeOn" | "download">("main");
   /** Videos with a cached PC smoothed copy that the user explicitly opted to smooth on this phone instead. */
   const [phoneSmoothIds, setPhoneSmoothIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loop, setLoop] = useState(false);
@@ -278,7 +279,7 @@ export function Viewer({
   // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
   const onPhone = smoothPlan.smoothOnPhone;
   const matchingSpeed = onPhone && smooth.settings.matchSpeed;
-  const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const smoothKey = onPhone ? `1 ${smooth.settings.target} ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const heldId = smoothPlan.useCached ? cachedId : null;
   const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
   const original = heldClip ?? plain;
@@ -1015,6 +1016,20 @@ export function Viewer({
                 onPress={choose(() => changeSmooth({ on: true, pc: true }))}
               />
             </>
+          ) : menuView === "rate" ? (
+            <>
+              <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
+              <SheetHeading>Frame rate</SheetHeading>
+              {INTERPOLATION_TARGETS.map((target) => (
+                <SheetRow
+                  key={target}
+                  label={TARGET_LABELS[target]}
+                  hint={target === "screen" ? screenRateLine() : undefined}
+                  checked={smooth.settings.target === target}
+                  onPress={choose(() => changeSmooth({ on: true, settings: { ...smooth.settings, target } }))}
+                />
+              ))}
+            </>
           ) : menuView === "method" ? (
             <>
               <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
@@ -1037,8 +1052,8 @@ export function Viewer({
                   label="Keep on this phone"
                   icon={KeepIcon}
                   checked={data.id in prefs.keep.pinned}
-                  hint="The whole file, saved here to open without the PC."
-                  onPress={choose(() => pinFiles([data], !(data.id in prefs.keep.pinned)))}
+                  hint="Saved here to open without the PC."
+                  onPress={choose(() => (data.id in prefs.keep.pinned ? pinFiles([data], false) : askKeep({ files: [data], say: actions.say })))}
                 />
               )}
               {view.files.length > 1 ? (
@@ -1079,6 +1094,12 @@ export function Viewer({
                         hint={showingPhoneMethods ? (lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
                         icon={TuneIcon}
                         onPress={() => setMenuView("method")}
+                      />
+                      <SheetRow
+                        label="Frame rate"
+                        hint={heldId === null ? TARGET_LABELS[smooth.settings.target] : "The cached copy plays at its own rate."}
+                        icon={RateIcon}
+                        onPress={() => setMenuView("rate")}
                       />
                     </>
                   ) : null}

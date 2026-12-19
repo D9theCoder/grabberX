@@ -20,7 +20,7 @@ import { CommitRow, Disclosure, Group, Row, Segmented, SelectRow, StackedRow, Sw
 import { confirm } from "../ui/overlays";
 
 const NO_KEEP = () => () => {};
-const EMPTY: KeepSnapshot = { held: 0, bytes: 0, wanted: 0, missing: 0, unavailable: 0, current: null, waiting: null };
+const EMPTY: KeepSnapshot = { held: 0, bytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
 
 const AT_ONCE = ["1", "2", "4", "8"] as const;
 
@@ -53,6 +53,7 @@ function keptLine(state: KeepSnapshot): string {
   if (state.waiting === "charging") return `${here}. Waiting for a charger.`;
   if (state.waiting === "unmetered") return `${here}. Waiting for Wi-Fi.`;
   if (state.current) return `${here}. Saving ${state.current}.`;
+  if (state.missing > 0 && state.outdated) return `${here}. Update grabberX on the PC to save smaller files.`;
   if (state.missing > 0 && state.unavailable === state.missing) return `${here}. ${formatCount(state.missing)} more once the PC or Google Drive can be reached.`;
   if (state.missing > 0) return `${here}. ${formatCount(state.missing)} still to save.`;
   return `${here}.`;
@@ -107,7 +108,7 @@ export function OfflinePhoneSettings({ onOpenSheet }: { onOpenSheet: () => void 
 
       <Group
         title="Keep on this phone"
-        footer="Whole files, saved here by this phone itself: from the PC at home, or from Google Drive while you're away when this phone may view it."
+        footer="Saved by this phone itself: from the PC at home, or from Google Drive while you're away when this phone may view it. Smaller sizes come from the PC only."
       >
         <Row label="Kept here" hint={keptLine(kept)}>
           <TextButton
@@ -117,7 +118,7 @@ export function OfflinePhoneSettings({ onOpenSheet }: { onOpenSheet: () => void 
             onPress={() =>
               confirm({
                 title: "Clear kept files?",
-                body: "The whole files kept on this phone are removed. Those you still choose to keep are saved again; the PC keeps everything.",
+                body: "The files kept on this phone are removed. Those you still choose to keep are saved again; the PC keeps everything.",
                 action: "Clear",
                 onConfirm: clearKept,
               })
@@ -141,10 +142,10 @@ export function OfflinePhoneSettings({ onOpenSheet }: { onOpenSheet: () => void 
           value={choices.favorites}
           onChange={(favorites) => change({ favorites })}
         />
-        <Row label="By account" hint={accounts > 0 ? `${formatCount(accounts)} kept whole` : "Keep every file of an account, or its newest."}>
+        <Row label="By account" hint={accounts > 0 ? `${formatCount(accounts)} kept` : "Keep every file of an account, or its newest."}>
           <TextButton label="Choose" accessibilityLabel="Choose accounts to keep" onPress={() => router.push("/offline-accounts")} />
         </Row>
-        <Row label="Kept by hand" hint={pinned > 0 ? `${formatCount(pinned)} ${pinned === 1 ? "file" : "files"}` : "Choose Keep on this phone in the viewer's menu."}>
+        <Row label="Kept by hand" hint={pinned > 0 ? `${formatCount(pinned)} ${pinned === 1 ? "file" : "files"}` : "Hold a file and choose Keep here, or use the viewer's menu."}>
           <TextButton
             label="Let go"
             accessibilityLabel="Let go of the files kept by hand"

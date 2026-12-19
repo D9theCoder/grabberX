@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeepHost } from "../gallery/keep-sheet";
 import { LibraryProvider, useLibrary } from "../state/library-context";
 import { markShown } from "../state/app-lock";
 import { usePhoneServices } from "../state/phone-services";
@@ -33,6 +34,7 @@ export default function RootLayout() {
             <LibraryProvider>
               <PortalHost>
                 <Screens />
+                <KeepHost />
                 <ConfirmHost />
               </PortalHost>
               <FlightLayer />

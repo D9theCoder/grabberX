@@ -351,9 +351,12 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
     (`effectiveAccountRule`, `selectAccountFiles`, `copyRefusal`, `planTierOf`) for the index, the plan and the routes
     alike; don't filter by `accounts` or `includeImages` anywhere else. A new setting starts at today's behaviour, goes in
     `PROFILE_KEYS` if a profile should carry it, and in `phoneOfflineSettingsSchema` as optional.
-  - The phone also keeps whole files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
-    or, while away, Google Drive's provider. It must never be given an empty wanted list before the library is read.
-  - The PC's offline engine has no tests.
+  - The phone also keeps files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
+    or, while away, Google Drive's provider. It must never be given an empty wanted list before the library is read. A
+    smaller quality picked for them comes from `GET /m/api/media/copy` (`OfflineEngine.request`), which ignores the offline
+    settings on purpose. Such a file is not the file itself: use `isWholeHere`/`wholeSource` for Save and Share, never
+    `keptCopyOf`.
+  - The PC's offline engine has few tests (`engine.test.ts`, the copy route in `mobile/hooks.test.ts`).
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
   (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone

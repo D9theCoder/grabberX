@@ -12,12 +12,14 @@ import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
+import { keptAccountOf } from "../../../../core/keep";
 import { isPhoneOnly } from "../../../../core/phone-files";
 import { act, fetchPaused } from "../../../../core/api";
 import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
+import { askKeep, keepAction } from "../../../../gallery/keep-sheet";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useDriveAhead } from "../../../../gallery/use-drive-ahead";
@@ -62,7 +64,7 @@ const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name, from } = useLocalSearchParams<{ name: string; from?: string }>();
-  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed } = useLibrary();
+  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed, pinFiles, keepAccount } = useLibrary();
   const columns = prefs.columns;
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -190,10 +192,11 @@ export default function AccountScreen() {
   const chosenTiles = selection.chosenTiles();
   const none = chosen.length === 0;
   const blocked = actions.blockedFor(chosen);
-  const lacking = [
+  // Away from the PC a permission isn't what is missing.
+  const lacking = (actions.away ? [] : [
     blocked.favorite ? { action: "Favorite", permission: PHONE_PERMISSION_LABEL.canFavorite } : null,
     blocked.remove ? { action: "Delete", permission: PHONE_PERMISSION_LABEL.canManageFiles } : null,
-  ].flatMap((item) => item ?? []);
+  ]).flatMap((item) => item ?? []);
   const barNote = blocked.transfer
     ? "These need your PC, and it can't be reached."
     : lacking.length > 0
@@ -305,6 +308,7 @@ export default function AccountScreen() {
                   actions={[
                     {
                       label: "Save to phone",
+                      short: "Save",
                       icon: (color) => <SaveIcon color={color} />,
                       disabled: none || actions.busy,
                       blocked: blocked.transfer,
@@ -313,6 +317,7 @@ export default function AccountScreen() {
                         stopSelecting();
                       },
                     },
+                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,
@@ -404,6 +409,10 @@ export default function AccountScreen() {
         busy={pc.busy !== null}
         paused={paused.data ?? null}
         onlyHere={onlyHere}
+        kept={keptAccountOf(prefs.keep, name) !== null}
+        empty={all.length === 0}
+        onKeep={() => askKeep({ files: all, album: name, say: actions.say })}
+        onLetGo={() => keepAccount(name, null)}
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}

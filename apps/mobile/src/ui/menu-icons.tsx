@@ -66,5 +66,7 @@ export const KeepIcon = icon(
 );
 /** Lucide's monitor, for "Your PC" in smooth motion menus. */
 export const MonitorIcon = icon(box(2, 3, 20, 14, 2), "M8 21h8M12 17v4");
+/** Lucide's gauge, for the frame rate. */
+export const RateIcon = icon("M12 14l4-4", "M3.34 19a10 10 0 1 1 17.32 0");
 /** Lucide's sliders-horizontal, for smooth motion algorithm/method selection. */
 export const TuneIcon = icon("M21 5h-7M10 5H3M21 12h-9M8 12H3M21 19h-5M12 19H3M14 2v6M8 9v6M16 16v6");

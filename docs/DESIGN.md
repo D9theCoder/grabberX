@@ -891,7 +891,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   "Removed 3 favorites." with **Undo**. There is no Delete here. Tiles carry no star, as every one has it, and the viewer's
   second line starts with the account. Empty: "No favorites yet. Press the star on a photo or video to keep it here.", and,
   while **Can change favorites** is off for this phone, where to turn it on. With the PC away the list stays browsable and
-  changing it is off.
+  can be changed; the PC is told when it answers (ADR-37).
 - **Download.** The desktop form's parts at touch size: the account field with its site menu and hint, then Media,
   Posted and **Options** (the same rows as §5.5), with **Preview files** and **Download** (`Queue` while the account has
   a run) under the form. The ⋯ menu has **Clear the form**. **Running now** (or **Recent runs**) follows, and **See
@@ -917,8 +917,13 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   **By account**, **Kept by hand** with **Let go**); and **Copies made by the PC** with the PC's choices, its presets,
   **Each account** and **More choices**. **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`) and, from a
-  PC with account rules, its rule there. The viewer's menu has **Keep on this phone** (checked while kept), and the
-  phone's storage screen **Keep every file here** for an account. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
+  PC with account rules, its rule there, with a quality for photos
+  and for videos of what is kept. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
+  **Keep here** in the bar under a selection (**Let go** when all of it is kept by hand). **Keep album on this phone…** is in an
+  album's menu, the menu of a held cover and the phone's storage screen; a kept album has **Change kept quality…** and
+  **Stop keeping album** there. Each opens one sheet: `Photo quality` and `Video quality`, only for the kinds there are
+  (Original, Very high, Balanced, Compact), each with its size, the room free on the phone, and **Keep**. It starts
+  from what was picked last. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
 - **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the
@@ -948,8 +953,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   X runs as that link ("Other URL") into its account's folder; such a run is never what **Update** repeats
   (`isPostLinkRun`). Windows has no share target without an MSIX package, so the desktop has none.
 - **Smooth motion.** The viewer's menu has **Smooth motion** and **Method** under Video (picking a method turns smooth
-  motion on). Settings → **Motion** has the PC's open-svpflow choices (including
-  **Match playback speed**, nothing cached), each option group folded under **All
+  motion on), and **Frame rate** with the same choices as Settings. Settings → **Motion** has the PC's open-svpflow choices (including
+  **Match playback speed** and **Frame rate**, with **VSync (screen rate)** for as many frames as the phone's screen shows, nothing cached), each option group folded under **All
   settings**. With speed matching on, **Slow motion limit** under it sets the most frames made for each second of video:
   240, 360, 480 (as it comes) or 600. It holds for both **Made on** choices. **Extra parameters** are rows that show the start of their JSON (or "Not set"); a tap edits it in a
   bottom sheet with a several-line field that says what's wrong before Save. **Start over** resets them all after asking.

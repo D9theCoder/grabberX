@@ -34,6 +34,7 @@ import { FindField } from "./find-field";
 import { GridMorph, GridReflow } from "./grid-morph";
 import { GridTools } from "./grid-tools";
 import { HoldPreview } from "./hold-preview";
+import { keepAction } from "./keep-sheet";
 import { useMonthPill } from "./month-pill";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "./tile";
 import { useFileActions } from "./use-file-actions";
@@ -88,7 +89,7 @@ export function CollectionScreen({
   /** The title says what the header's connection label would. */
   ownTab?: boolean;
 }) {
-  const { listing, refresh, refreshing, prefs, setColumns } = useLibrary();
+  const { listing, refresh, refreshing, prefs, setColumns, pinFiles } = useLibrary();
   const colors = useColors();
   const { glass } = useLook();
   const skin = useTileSkin();
@@ -272,6 +273,7 @@ export function CollectionScreen({
                   actions={[
                     {
                       label: "Save to phone",
+                      short: "Save",
                       icon: (color) => <SaveIcon color={color} />,
                       disabled: none || actions.busy,
                       blocked: blocked.transfer,
@@ -280,6 +282,7 @@ export function CollectionScreen({
                         stopSelecting();
                       },
                     },
+                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,

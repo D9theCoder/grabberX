@@ -25,7 +25,7 @@ import { copyBytes, copyLimit, keepsCopies, setCopyLimit } from "../../modules/s
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
-import { setSmooth, useSmooth } from "../state/smooth";
+import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
 import type { Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
@@ -244,9 +244,9 @@ export function SmoothSettings() {
         ) : null}
         <SelectRow
           label="Frame rate"
+          hint={settings.target === "screen" ? screenRateLine() : undefined}
           value={settings.target}
-          // Matching the screen is the PC's; a phone already stops at its own screen's rate.
-          options={INTERPOLATION_TARGETS.filter((value) => value !== "screen").map((value) => ({ value, label: TARGET_LABELS[value] }))}
+          options={INTERPOLATION_TARGETS.map((value) => ({ value, label: TARGET_LABELS[value] }))}
           onChange={(target) => change({ target })}
         />
         {pc ? null : (

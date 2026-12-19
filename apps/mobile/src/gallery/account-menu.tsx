@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { act } from "../core/api";
+import { keptAccountOf } from "../core/keep";
 import { filesByAccount } from "../core/library";
 import { isPhoneOnly } from "../core/phone-files";
 import { whyNot } from "../core/runs";
@@ -13,7 +14,8 @@ import type { useAct } from "../state/use-pc";
 import { SettingsIcon } from "../ui/icons";
 import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
-import { RenameFolderSheet } from "./menus";
+import { askKeep } from "./keep-sheet";
+import { KeepRows, RenameFolderSheet } from "./menus";
 import { useDeleteFolder } from "./use-delete-folder";
 
 /**
@@ -24,7 +26,7 @@ export function useAccountMenu(
   pc: ReturnType<typeof useAct>,
   { pausedOf, onChanged }: { pausedOf: (folder: string) => boolean | undefined; onChanged?: () => void },
 ) {
-  const { listing, access, changed, albumRenamed } = useLibrary();
+  const { listing, access, changed, albumRenamed, prefs, keepAccount } = useLibrary();
   const { runs, reload: reloadRuns } = useAccountRuns();
   // What the menu shows stays while it closes; only `open` changes.
   const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
@@ -69,9 +71,11 @@ export function useAccountMenu(
     onChanged?.();
   }
 
+  const filesOf = (folder: string) => (listing && filesByAccount(listing).get(folder)) ?? [];
+
   /** An album only this phone has needs no PC to go. */
   const whyNotDelete = (folder: string) => {
-    const files = (listing && filesByAccount(listing).get(folder)) ?? [];
+    const files = filesOf(folder);
     return files.length > 0 && files.every((file) => isPhoneOnly(file.id)) ? null : whyNot(pc.away, access, "canManageFiles");
   };
   const deleteFolder = useDeleteFolder(pc, { onDeleted: () => onChanged?.() });
@@ -91,6 +95,12 @@ export function useAccountMenu(
               label="Open"
               icon={AlbumIcon}
               onPress={choose(() => router.push({ pathname: "/account/[name]", params: { name: acting.folder } }))}
+            />
+            <KeepRows
+              kept={keptAccountOf(prefs.keep, acting.folder) !== null}
+              empty={filesOf(acting.folder).length === 0}
+              onKeep={choose(() => askKeep({ files: filesOf(acting.folder), album: acting.folder, say: pc.say }))}
+              onLetGo={choose(() => keepAccount(acting.folder, null))}
             />
             <SheetRow
               label="Update"

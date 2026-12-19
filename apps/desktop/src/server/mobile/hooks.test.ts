@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -358,6 +358,39 @@ describe("remote downloads via mobile hooks", () => {
     expect(index.version).not.toBe("disabled");
     expect(Array.isArray(index.files)).toBe(true);
   });
+
+  it("makes a copy of one file in the quality a phone asks for, with offline copies off", async () => {
+    const path = "/m/api/media/copy?account=alice&path=Image%2F1_1.png";
+    expect((await get(path)).status).toBe(401);
+    const cookie = await pairPhone();
+    await store.saveSettings({ mediaRoot: box.media });
+    const sharp = (await import("sharp")).default;
+    const size = { width: 2600, height: 1700 };
+    const picture = await sharp({ create: { ...size, channels: 3, background: "#888", noise: { type: "gaussian", mean: 128, sigma: 20 } } }).blur(2).png().toBuffer();
+    const { size: bytes, mtimeMs } = await stat(await put(box.media, "alice/Image/1_1.png", picture));
+    const v = `${bytes.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
+    const state = (res: Response) => `${res.status} ${res.headers.get("x-grabberx-copy")}`;
+
+    expect((await get(`${path}&v=${v}&quality=tiny`, cookie)).status).toBe(400);
+    expect(state(await get(`${path}&v=1-1&quality=compact`, cookie))).toBe("409 changed");
+    // Nothing makes copies before the engine starts, and a download must never save that answer as the file.
+    expect(state(await get(`${path}&v=${v}&quality=compact`, cookie))).toBe("503 preparing");
+
+    const { getOfflineEngine, stopOfflineEngine } = await import("@/server/offline/engine");
+    getOfflineEngine().start();
+    try {
+      const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { cookie } });
+      let head = await ask();
+      while (head.status === 202) head = await ask();
+      expect(state(head)).toBe("200 ready");
+      const copy = Buffer.from(await (await get(`${path}&v=${v}&quality=compact`, cookie)).arrayBuffer());
+      expect(copy.length).toBe(Number(head.headers.get("content-length")));
+      expect(copy.length).toBeLessThan(bytes);
+      expect((await sharp(copy).metadata()).width).toBeLessThanOrEqual(1920);
+    } finally {
+      await stopOfflineEngine();
+    }
+  }, 30_000);
 
   // Starts and kills real process trees, which takes longer than the default on a busy machine.
   it("stops only phone-started runs via taskkill + .part cleanup, and refuses desktop runs", { timeout: 20_000 }, async () => {

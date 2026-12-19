@@ -1,19 +1,19 @@
 import { useCallback, useState } from "react";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { deleteFiles, restoreFiles } from "../core/api";
+import { driveCopyOf } from "../core/drive-files";
+import { blockedActions } from "../core/file-permissions";
 import { counted } from "../core/look";
-import { deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
+import { deletePlan, deleteWords, isPhoneOnly } from "../core/phone-files";
 import { deletePhoneFiles } from "../../modules/phone-downloads";
 import { isWholeHere } from "../state/keep";
 import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
-import { useLibrary } from "../state/library-context";
+import { useLibrary, useMedia } from "../state/library-context";
 import { confirm } from "../ui/overlays";
 import { useMessage } from "../ui/bars";
 
-const NEEDS_PC = "That needs your PC, and it can't be reached right now.";
 const count = (n: number) => counted(n, "file");
 
 /** Save, share, favorite and delete, for the grid's selection and the viewer, with one place that says how it went. */
@@ -23,16 +23,8 @@ export function useFileActions() {
   const { message, say, clear } = useMessage(busy);
 
   const away = problem?.kind === "unreachable";
-  /** Why each action can't be done with these files now; null when it can. What this phone has itself needs no PC. */
-  const blockedFor = (files: readonly OfflineIndexFile[]) => {
-    const here = files.length > 0 && files.every((file) => phoneCopyOf(file.id));
-    const onlyHere = files.length > 0 && files.every((file) => isPhoneOnly(file.id));
-    return {
-      transfer: away && !(files.length > 0 && files.every(isWholeHere)) ? NEEDS_PC : null,
-      favorite: away ? NEEDS_PC : onlyHere ? "Favorites are kept on the PC. It can be one once the file is there." : access.canFavorite ? null : phoneForbiddenMessage("canFavorite"),
-      remove: away ? (here ? null : NEEDS_PC) : onlyHere || access.canManageFiles ? null : phoneForbiddenMessage("canManageFiles"),
-    };
-  };
+  const { away: byItself } = useMedia();
+  const blockedFor = (files: readonly OfflineIndexFile[]) => blockedActions(files, { unreachable: away, away: byItself, access, isWholeHere });
 
   const save = useCallback(
     async (files: readonly OfflineIndexFile[]) => {
@@ -77,13 +69,15 @@ export function useFileActions() {
     async (file: OfflineIndexFile) => {
       if (!session || busy) return;
       setBusy(true);
-      say(isWholeHere(file) ? "Getting the file ready…" : "Getting the file from your PC…");
+      const from = isWholeHere(file) ? "phone" : driveCopyOf(file.id) ? "drive" : "pc";
+      say({ phone: "Getting the file ready…", drive: "Getting the file from Google Drive…", pc: "Getting the file from your PC…" }[from]);
       try {
         await shareFile(session, file);
         clear();
       } catch (error) {
         console.warn("Couldn't share.", error);
-        say(isWholeHere(file) ? "Couldn't share that file." : "Couldn't share that file. Check that your PC is reachable.", true);
+        const check = { phone: "", drive: " Check this phone's internet connection.", pc: " Check that your PC is reachable." }[from];
+        say(`Couldn't share that file.${check}`, true);
       } finally {
         setBusy(false);
       }
@@ -229,7 +223,7 @@ export function useFileActions() {
     [removeAll],
   );
 
-  return { message, busy, say, blockedFor, save, saveSmoothed, share, favorite, unfavorite, remove, removeAll };
+  return { message, busy, say, away, blockedFor, save, saveSmoothed, share, favorite, unfavorite, remove, removeAll };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

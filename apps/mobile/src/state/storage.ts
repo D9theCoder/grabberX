@@ -28,11 +28,15 @@ import type { KeepPrefs } from "../core/keep";
 import type { KeepStore } from "../core/keep-engine";
 import { DEFAULT_SYNC_WORKERS } from "../core/sync-engine";
 import type { Folder, SyncStore } from "../core/sync-engine";
-import { wholeSource } from "./keep";
+import { driveCopyOf } from "../core/drive-files";
+import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
+import type { PendingFavorites } from "../core/pending-favorites";
+import { isWholeHere, wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
 const listingFile = () => new File(Paths.document, "listing.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
+const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
 
 export interface Prefs {
   /** Covers or a list of accounts, as the PC's Library. */
@@ -188,7 +192,7 @@ export function savePrefs(prefs: Prefs): Promise<void> {
 export async function forgetEverything(): Promise<void> {
   prefsProtected = false;
   await SecureStore.deleteItemAsync(SESSION_KEY);
-  for (const file of [listingFile(), prefsFile()]) {
+  for (const file of [listingFile(), prefsFile(), pendingFavoritesFile()]) {
     if (file.exists) file.delete();
   }
 }
@@ -212,6 +216,20 @@ function writeNow(file: File, text: string): void {
     file.writeSync(text);
   } catch (error) {
     console.warn(`Couldn't keep ${file.name}.`, error);
+  }
+}
+
+export const loadPendingFavorites = (): PendingFavorites => readNow(pendingFavoritesFile(), parsePendingFavorites);
+
+/** Written at once: Android may end the app right after a star is pressed, and unpairing must find nothing still to write. */
+export function savePendingFavorites(pending: PendingFavorites): void {
+  if (pending.length > 0) return writeNow(pendingFavoritesFile(), JSON.stringify(pending));
+  try {
+    const file = pendingFavoritesFile();
+    if (file.exists) file.delete();
+  } catch (error) {
+    console.warn("Couldn't clear the waiting favorites.", error);
+    writeNow(pendingFavoritesFile(), JSON.stringify(NO_PENDING));
   }
 }
 
@@ -372,7 +390,7 @@ export function clearExports(): void {
   if (directory.exists) directory.delete();
 }
 
-/** Copies the original, from this phone or the PC, under its own name, which is the name the gallery or the other app shows. */
+/** Copies the original, from this phone, Google Drive or the PC, under its own name, which is the name the gallery or the other app shows. */
 async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: number): Promise<File> {
   const directory = new Directory(exportRoot(), String(slot));
   directory.create({ intermediates: true, idempotent: true });
@@ -383,7 +401,27 @@ async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: num
     await new File(uri).copy(copy);
     return copy;
   }
+  if (!isWholeHere(file) && driveCopyOf(file.id)) return copyFromDrive(uri, file, new File(directory, file.filename));
   return File.downloadFileAsync(uri, new File(directory, file.filename), { headers, idempotent: true });
+}
+
+/** Google Drive's files come through this app's own provider, which can't be downloaded from, only read. */
+async function copyFromDrive(uri: string, file: OfflineIndexFile, target: File): Promise<File> {
+  if (target.exists) target.delete();
+  try {
+    // `c=1` keeps it out of the cache of opened Drive files.
+    await new File(`${uri}&c=1`).copy(target);
+  } catch (error) {
+    console.warn(`Couldn't read ${file.filename} from Google Drive.`, error);
+    if (target.exists) target.delete();
+    throw new Error("Google Drive couldn't be read. Check this phone's internet connection.");
+  }
+  const copy = new File(target.uri);
+  if (copy.size !== file.size) {
+    copy.delete();
+    throw new Error("Google Drive didn't send the whole file. Try again.");
+  }
+  return copy;
 }
 
 /** Android 10 and later let an app add to the gallery without asking; older ones need the storage permission. */
@@ -416,7 +454,7 @@ export async function saveToGallery(
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
       console.warn("Couldn't save a file.", error);
-      // Three in a row means the PC or the phone has a problem the rest would hit too.
+      // Three in a row means the PC, Google Drive or the phone has a problem the rest would hit too.
       if (++failures >= 3) break;
     }
   }

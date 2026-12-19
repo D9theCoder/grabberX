@@ -544,6 +544,16 @@ export function offlineFileUrl(account: string, folder: string, filename: string
   return offlineUrl("file", account, folder, filename, version);
 }
 
+/** What `keptCopyUrl` answers with besides its status. A PC from before that address sends none. */
+export const KEPT_COPY_HEADER = "x-grabberx-copy";
+export const KEPT_COPY_STATES = ["ready", "preparing", "refused", "changed"] as const;
+export type KeptCopyState = (typeof KEPT_COPY_STATES)[number];
+
+/** One file in a quality the phone's owner picked for it, whatever the offline copies' own settings say. */
+export function keptCopyUrl(file: Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">, quality: OfflineQuality): string {
+  return `/m/api/media/copy?${new URLSearchParams({ account: file.account, path: offlineRelPath(file.folder, file.filename), v: file.v, quality })}`;
+}
+
 /** The settings an offline profile carries: what to save and how, never on/off, pauses or where the copies live. */
 const PROFILE_KEYS = [
   "accounts",

@@ -3,9 +3,11 @@
 # Reuses node_modules and the generated android/ project when dependencies and native config haven't changed,
 # so JS/TS and Kotlin-only rebuilds skip npm ci and cold NDK/C++ compiles. Pass -Clean for a fresh prebuild.
 # -Debug builds the app that reads its JavaScript from Metro over USB (see AGENTS.md), into grabberX-debug.apk.
+# -Fast builds the release app without R8 and lint, for trying a change on a phone. CI ignores it.
 param(
   [switch]$Clean,
-  [switch]$Debug
+  [switch]$Debug,
+  [switch]$Fast
 )
 $ErrorActionPreference = "Stop"
 
@@ -16,6 +18,7 @@ $name = if ($env:GRABBERX_VARIANT -eq "beta") { "grabberX.beta" } else { "grabbe
 $kind = if ($Debug) { "debug" } else { "release" }
 $apk = $name + $(if ($abi -ne "arm64-v8a") { "-$abi" }) + $(if ($Debug) { "-debug" }) + ".apk"
 $forceClean = $Clean.IsPresent -or ($env:CI -eq "true")
+$quick = $Fast.IsPresent -and -not $Debug -and ($env:CI -ne "true")
 
 $mobile = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $mobile)
@@ -122,7 +125,7 @@ try {
   Set-Location android
   # In the file and not on the command line, so a plain `gradlew` run in this folder uses the same daemon and cache.
   $gradle = [ordered]@{
-    "org.gradle.jvmargs" = "-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+    "org.gradle.jvmargs" = "-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
     "org.gradle.parallel" = "true"
     "org.gradle.caching" = "true"
     "kotlin.incremental" = "true"
@@ -133,6 +136,11 @@ try {
 
   $task = if ($Debug) { "assembleDebug" } else { "assembleRelease" }
   $gradleArgs = @($task, "-PreactNativeArchitectures=$abi", "--console=plain")
+  if ($quick) {
+    # On the command line, as these are for this build only: gradle.properties is also what the next full build reads.
+    $gradleArgs += "-Pandroid.enableMinifyInReleaseBuilds=false", "-Pandroid.enableShrinkResourcesInReleaseBuilds=false"
+    foreach ($lint in "lintVitalAnalyzeRelease", "lintVitalReportRelease", "lintVitalRelease") { $gradleArgs += "-x", $lint }
+  }
   if ($env:CI -eq "true") { $gradleArgs += "--no-daemon" }
   Invoke-Step "Building the APK" { .\gradlew.bat @gradleArgs }
 }

@@ -14,8 +14,8 @@ import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { KIND_TO_MEDIA, remoteDownloadRequestSchema, remoteStopRequestSchema, summarizeMobileRun } from "@grabberx/shared/lib/mobile-downloads";
-import { effectiveAccountRule, isAccountIncluded, isKindListed, offlinePresetId } from "@grabberx/shared/lib/offline";
-import type { OfflineSettings } from "@grabberx/shared/lib/offline";
+import { effectiveAccountRule, isAccountIncluded, isKindListed, KEPT_COPY_HEADER, OFFLINE_QUALITIES, offlinePresetId } from "@grabberx/shared/lib/offline";
+import type { KeptCopyState, OfflineSettings } from "@grabberx/shared/lib/offline";
 import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { endMessage } from "@grabberx/shared/lib/run-copy";
@@ -65,6 +65,7 @@ import {
 import type { GatewayHooks } from "@/server/mobile/gateway";
 import { classifyPeer } from "@/server/mobile/network";
 import { consumePairingToken } from "@/server/mobile/pairing";
+import type { CachedCopy } from "@/server/offline/cache";
 import { getOfflineEngine, notifyOfflineSettingsChanged } from "@/server/offline/engine";
 import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
 import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
@@ -580,6 +581,14 @@ async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded:
   const settings: OfflineSettings = await getOfflineSettings();
   if (!settings.enabled) return void fail(res, 403, "Offline copies are turned off on the PC.");
   if (!account || !isAccountIncluded(settings, account)) return void fail(res, 403, "That account isn't included in offline browsing.");
+  const media = await mediaFile(res, account, path);
+  if (!media) return;
+  if (!isKindListed(settings, account, media.kind)) return void fail(res, 403, excluded);
+  return { account, path, settings, ...media, versioned: query.get("v") === media.version };
+}
+
+/** A media file of the library with its version, or undefined once a refusal has been answered. */
+async function mediaFile(res: ServerResponse, account: string, path: string) {
   let file: Awaited<ReturnType<typeof statMediaFile>>;
   try {
     file = await statMediaFile(account, path);
@@ -590,9 +599,7 @@ async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded:
   }
   const kind = mediaKindOf(file.name);
   if (!kind) return void fail(res, 400, "That isn't a media file.");
-  if (!isKindListed(settings, account, kind)) return void fail(res, 403, excluded);
-  const version = etagOf(file.info).replaceAll('"', "");
-  return { account, path, settings, file, kind, version, versioned: query.get("v") === version };
+  return { file, kind, version: etagOf(file.info).replaceAll('"', "") };
 }
 
 const offlineCacheHeaders = (etag: string, versioned: boolean, modified: Date) => ({
@@ -834,12 +841,60 @@ const onOfflineFile = paired(async (req, res) => {
     return sendJson(res, 202, { ok: false, preparing: true, paused: engine.pause(), retryAfter: 5 }, { "retry-after": "5" }, isHead(req));
   }
   if (notModified(req, res, headers)) return;
-  // A copy of kind "pass" is the original file itself: it was already small and playable, so nothing was written.
-  const served =
-    copy.kind === "pass"
-      ? { path: file.full, size: file.info.size, contentType: copy.contentType }
-      : { path: copy.path!, size: copy.size, contentType: copy.contentType };
-  serveFileRange(req, res, served, headers);
+  serveFileRange(req, res, servedCopy(copy, file), headers);
+});
+
+/** A copy of kind "pass" is the original file itself: it was already small and playable, so nothing was written. */
+const servedCopy = (copy: CachedCopy, file: Awaited<ReturnType<typeof statMediaFile>>) =>
+  copy.kind === "pass"
+    ? { path: file.full, size: file.info.size, contentType: copy.contentType }
+    : { path: copy.path!, size: copy.size, contentType: copy.contentType };
+
+/** Most pictures are ready within this, so the phone gets them with its first request. */
+const COPY_WAIT_MS = 2000;
+
+/**
+ * One file in a quality its owner picked on the phone ("Keep on this phone"). Not the offline copies: it works with those
+ * turned off, for any file of the library, and the phone may read every original anyway.
+ */
+const onMediaCopy = paired(async (req, res) => {
+  const query = urlOf(req).searchParams;
+  const account = query.get("account") ?? "";
+  const path = query.get("path") ?? "";
+  const quality = OFFLINE_QUALITIES.find((value) => value === query.get("quality"));
+  if (!account || !path || !quality) return fail(res, 400, INVALID);
+  const media = await mediaFile(res, account, path);
+  if (!media) return;
+  const { file, kind, version } = media;
+  const state = (value: KeptCopyState) => ({ [KEPT_COPY_HEADER]: value });
+  // The phone checks what it gets against the version it listed, so another version is of no use to it.
+  if (query.get("v") !== version) return fail(res, 409, "That file has changed since it was listed.", state("changed"), isHead(req));
+
+  const slash = path.lastIndexOf("/");
+  const engine = getOfflineEngine();
+  const copy = await engine.request(
+    {
+      id: `${account}/${path}`,
+      account,
+      folder: path.slice(0, Math.max(0, slash)),
+      filename: path.slice(slash + 1),
+      kind,
+      size: file.info.size,
+      mtime: Math.floor(file.info.mtimeMs),
+      v: version,
+    },
+    quality,
+    COPY_WAIT_MS,
+  );
+  if (copy === "refused") {
+    const noFfmpeg = kind === "video" && engine.ffmpegMissing;
+    return fail(res, noFfmpeg ? 501 : 422, "The PC can't make a smaller copy of this file.", state("refused"), isHead(req));
+  }
+  // A download must not take this answer for the start of the file, so only a HEAD gets a 2xx.
+  if (copy === "preparing") return sendJson(res, isHead(req) ? 202 : 503, { ok: false, preparing: true }, { ...state("preparing"), "retry-after": "5" }, isHead(req));
+  const headers = { ...offlineCacheHeaders(`"${version}-${offlinePresetId(kind, quality)}"`, true, file.info.mtime), ...state("ready") };
+  if (notModified(req, res, headers)) return;
+  serveFileRange(req, res, servedCopy(copy, file), headers);
 });
 
 async function sendMedia(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -917,6 +972,7 @@ export function createMobileHooks(): GatewayHooks {
     onOfflinePlan: guard("The offline plan couldn't be built.", onOfflinePlan),
     onOfflineThumb: guard("That thumbnail couldn't be built.", onOfflineThumb),
     onOfflineFile: guard("That offline copy couldn't be built.", onOfflineFile),
+    onMediaCopy: guard("That copy couldn't be built.", onMediaCopy),
     onSmooth: guard("The processed videos couldn't be read.", onSmooth),
     onDuplicates: guard("The duplicates couldn't be read.", onDuplicates),
     onSmoothFile: guard("That video couldn't be read.", onSmoothFile),

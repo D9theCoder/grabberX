@@ -5,9 +5,9 @@ import type { ReactNode } from "react";
 import { AppState } from "react-native";
 import { NO_PHONE_ACCESS } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
-import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import { viewed } from "@grabberx/shared/lib/view-score";
-import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, originalSource, pair, probeMedia, reportOpened, saveFavorites } from "../core/api";
+import { ApiError, fetchAccess, fetchListing, fetchPlan, keptCopySource, logout, originalSource, pair, probeKeptCopy, probeMedia, reportOpened, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
@@ -15,11 +15,13 @@ import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
 import { keepAccount, keepPlan, noteOpened, pinFiles } from "../core/keep";
-import type { KeepAccount, KeepPrefs } from "../core/keep";
+import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
+import { dropFavorites, groupFavorites, NO_PENDING, queueFavorites, sendFavorites, withoutEntries, withPendingFavorites } from "../core/pending-favorites";
+import type { PendingFavorites } from "../core/pending-favorites";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
 import type { SyncCondition } from "../core/sync-engine";
@@ -37,9 +39,11 @@ import {
   DEFAULT_PREFS,
   forgetEverything,
   loadListing,
+  loadPendingFavorites,
   loadPrefs,
   loadSession,
   saveListing,
+  savePendingFavorites,
   savePrefs,
   saveSession,
 } from "./storage";
@@ -84,8 +88,8 @@ interface Library {
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
   setKeep: (change: (current: KeepPrefs) => KeepPrefs) => void;
-  /** Keeps these files on this phone by hand, or lets them go. */
-  pinFiles: (files: readonly OfflineIndexFile[], on: boolean) => void;
+  /** Keeps these files on this phone by hand, as originals unless a quality is given, or lets them go. */
+  pinFiles: (files: readonly OfflineIndexFile[], on: boolean, quality?: KeepQuality) => void;
   /** Keeps an account whole on this phone, or lets it go. */
   keepAccount: (folder: string, rule: KeepAccount | null) => void;
   /** A file was opened in the viewer, which may keep it. */
@@ -94,7 +98,7 @@ interface Library {
   clearKept: () => void;
   /** How many offline copies are fetched at once, and what saving waits for. */
   setSyncOptions: (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => void;
-  /** Rejects with the PC's reason when it couldn't save the change. */
+  /** Rejects with the PC's reason when it refused the change. While the PC is out of reach the change waits on this phone. */
   setFavorite: (account: string, keys: readonly string[], on: boolean) => Promise<void>;
   /** Takes files that were deleted on the PC off the phone. */
   removeFiles: (files: readonly OfflineIndexFile[]) => void;
@@ -147,6 +151,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
+  /** Favorites changed here that the PC hasn't been told of. */
+  const [pendingFavorites, setPendingFavorites] = useState<PendingFavorites>(NO_PENDING);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [connection, setConnection] = useState(0);
@@ -168,11 +174,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const onDrive = away && canAskDrive(reach);
   /** What Google Drive adds, which is only looked at then. */
   const driveFiles = away && drive.held ? drive.files : null;
-  /** The PC's list with what this phone downloaded itself, and what only Drive has: what every screen shows. */
-  const shown = useMemo(
+  /** The PC's list with what this phone downloaded itself, and what only Drive has. */
+  const merged = useMemo(
     () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive),
     [listing, phone.files, driveFiles, onDrive],
   );
+  /** The same with the favorites still to be sent: what every screen shows. */
+  const shown = useMemo(() => withPendingFavorites(merged, pendingFavorites), [merged, pendingFavorites]);
   const driveReady = driveFiles !== null && onDrive;
   const shownRef = useRef(shown);
   shownRef.current = shown;
@@ -180,6 +188,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // The refresh in flight reads these, and must notice that the phone was unpaired while it waited.
   const sessionRef = useRef<Session | null>(null);
   const listingRef = useRef<Listing | null>(null);
+  const pendingRef = useRef<PendingFavorites>(NO_PENDING);
+  /** Waiting favorites being sent, which a newer change must not overtake. */
+  const sendingFavorites = useRef<Promise<void> | null>(null);
   /** The newest list the PC sent: only such a list can say an album is gone, not one kept on the phone. */
   const fetchedListing = useRef<Listing | null>(null);
   /** What was seen in albums let go of since the app started, by folder. */
@@ -216,8 +227,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const hold = holdState.current;
     return !hold.foreground || hold.saving;
   };
-  /** The PC's original while it can be reached, else Google Drive's copy, else nothing for now. */
-  const keepSourceOf = (current: Session, file: OfflineIndexFile): KeepSource => {
+  /** The PC's original while it can be reached, else Google Drive's copy, else nothing for now. Only the PC makes smaller ones. */
+  const keepSourceOf = (current: Session, file: OfflineIndexFile, quality: OfflineQuality): KeepSource => {
+    if (quality !== "original") return awayRef.current ? null : { kind: "copy", ...keptCopySource(current, file, quality) };
     if (!awayRef.current) return { kind: "url", ...originalSource(current, file) };
     const drive = driveCopyOf(file.id);
     // `c=1` keeps the copy out of the cache of opened Drive files: the kept file has its own place.
@@ -252,6 +264,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [flushListing],
   );
 
+  const changePending = useCallback((next: PendingFavorites) => {
+    if (next === pendingRef.current) return;
+    pendingRef.current = next;
+    setPendingFavorites(next);
+    savePendingFavorites(next);
+  }, []);
+
   const forget = useCallback((reason: string | null): Promise<void> => {
     // A write still waiting would put the list back after it was deleted.
     const waiting = unsaved.current;
@@ -267,6 +286,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setAccess(NO_PHONE_ACCESS);
     sessionRef.current = null;
     listingRef.current = null;
+    pendingRef.current = NO_PENDING;
+    setPendingFavorites(NO_PENDING);
     fetchedListing.current = null;
     letGo.current = {};
     setSession(null);
@@ -294,6 +315,41 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
     return forgetting.current;
   }, []);
+
+  const changeListing = useCallback((change: (current: Listing) => Listing) => {
+    if (!listingRef.current) return;
+    const next = change(listingRef.current);
+    listingRef.current = next;
+    setListing(next);
+    keepListing(next);
+  }, [keepListing]);
+
+  /** Tells the PC, which just answered, of the favorites changed while it was away. True when it took any. */
+  const sendPending = useCallback(
+    async (current: Session): Promise<boolean> => {
+      if (sendingFavorites.current || pendingRef.current.length === 0) return false;
+      let took = false;
+      const job = (async () => {
+        const { saved, refused } = await sendFavorites(pendingRef.current, (account, keys, on) => saveFavorites(current, account, keys, on));
+        if (sessionRef.current !== current) return;
+        // Into the list in the same moment they stop waiting, so no star blinks. One changed again since still waits.
+        const still = new Set(pendingRef.current);
+        for (const { account, on, entries } of groupFavorites(saved.filter((entry) => still.has(entry)))) {
+          changeListing((listing) => withFavorites(listing, account, entries.map(({ key }) => key), on));
+        }
+        changePending(withoutEntries(pendingRef.current, [...saved, ...refused]));
+        took = saved.length > 0;
+      })();
+      sendingFavorites.current = job;
+      try {
+        await job;
+      } finally {
+        sendingFavorites.current = null;
+      }
+      return took;
+    },
+    [changeListing, changePending],
+  );
 
   const refresh = useCallback((): Promise<void> => {
     const current = sessionRef.current;
@@ -336,6 +392,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           syncRef.current?.nudge();
           keepRef.current?.nudge();
         }
+        // Not waited for: the list is already here. What was sent is read back, as after any other change.
+        void sendPending(current).then((took) => (took ? refresh() : undefined));
       } catch (error) {
         if (sessionRef.current !== current) return;
         if (error instanceof ApiError && error.kind === "unauthorized") {
@@ -356,7 +414,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [forget, keepListing]);
+  }, [forget, keepListing, sendPending]);
 
   const startSync = useCallback(
     (current: Session, paused: boolean) => {
@@ -369,7 +427,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         },
         onRevoked: () => void forget("This phone was unpaired on the PC. Pair it again."),
         blockedBy: conditionBlocking,
-        // A file kept whole on this phone needs no smaller copy too.
+        // A file this phone keeps by choice, whole or smaller, needs no copy of the sync's too.
         heldInFull: (file) => keepRef.current?.has(file) ?? false,
       });
       engine.setWorkers(conditions.current.workers);
@@ -398,7 +456,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
       // The whole files this phone keeps by itself go on with the same session, apart from the copies.
       if (!keepRef.current) {
-        const kept = new KeepEngine({ store: keepStore, sourceOf: (file) => keepSourceOf(current, file), blockedBy: conditionBlocking });
+        const kept = new KeepEngine({
+          store: keepStore,
+          sourceOf: (file, quality) => keepSourceOf(current, file, quality),
+          probe: (uri) => probeKeptCopy(current, uri),
+          blockedBy: conditionBlocking,
+        });
         try {
           kept.load();
         } catch (error) {
@@ -431,6 +494,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       listingRef.current = savedSession ? savedListing : null;
       setSession(savedSession);
       setListing(listingRef.current);
+      if (savedSession) {
+        pendingRef.current = loadPendingFavorites();
+        setPendingFavorites(pendingRef.current);
+      }
       setPrefs(savedPrefs);
       batteryPause.current = savedPrefs.pauseOnBatterySaver;
       leftOut.current = new Set(savedPrefs.offlineLeftOut);
@@ -445,6 +512,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // Left over if the app was closed while unpairing.
       else {
         wipeOfflineFiles();
+        savePendingFavorites(NO_PENDING);
         void forgetPreparedMedia();
         void forgetDrive();
       }
@@ -674,7 +742,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
   const pinFilesNow = useCallback(
-    (files: readonly OfflineIndexFile[], on: boolean) => setKeep((current) => pinFiles(current, files.map((file) => file.id), on, Date.now())),
+    (files: readonly OfflineIndexFile[], on: boolean, quality?: KeepQuality) => setKeep((current) => pinFiles(current, files, on, Date.now(), quality)),
     [setKeep],
   );
   const keepAccountNow = useCallback((folder: string, rule: KeepAccount | null) => setKeep((current) => keepAccount(current, folder, rule)), [setKeep]);
@@ -732,14 +800,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     startSync(current, true);
   }, [changePrefs, startSync]);
 
-  const changeListing = useCallback((change: (current: Listing) => Listing) => {
-    if (!listingRef.current) return;
-    const next = change(listingRef.current);
-    listingRef.current = next;
-    setListing(next);
-    keepListing(next);
-  }, [keepListing]);
-
   /** Reads the list again after a change. A read already under way may have started before it. */
   const refreshAfterChange = useCallback(async () => {
     await inFlight.current?.job;
@@ -750,21 +810,36 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (account: string, keys: readonly string[], on: boolean) => {
       const current = sessionRef.current;
       if (!current) return;
+      const at = Date.now();
+      if (awayRef.current) {
+        changePending(queueFavorites(pendingRef.current, account, keys, on, at));
+        // Where favorites are kept whole, this one is fetched from Google Drive now.
+        keepRef.current?.nudge();
+        return;
+      }
+      changePending(dropFavorites(pendingRef.current, account, keys));
       const before = new Set(listingRef.current?.accounts.find((item) => item.folder === account)?.favorites);
       const changed = keys.filter((key) => before.has(key) !== on);
       changeListing((listing) => withFavorites(listing, account, changed, on));
       try {
+        // An older change still on its way to the PC must not land after this one.
+        await sendingFavorites.current?.catch(() => {});
         await saveFavorites(current, account, keys, on);
         // Where favorites are kept whole, this one is fetched while the PC is sure to be there.
         keepRef.current?.nudge();
       } catch (error) {
+        if (sessionRef.current !== current) return;
         changeListing((listing) => withFavorites(listing, account, changed, !on));
+        if (error instanceof ApiError && error.kind === "unreachable") {
+          changePending(queueFavorites(pendingRef.current, account, keys, on, at));
+          return;
+        }
         throw error;
       } finally {
         void refreshAfterChange();
       }
     },
-    [changeListing, refreshAfterChange],
+    [changeListing, changePending, refreshAfterChange],
   );
 
   const removeFiles = useCallback(
