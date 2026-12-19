@@ -350,6 +350,15 @@ describe("remote downloads via mobile hooks", () => {
     expect(await hint("site=nope&account=alice")).toEqual({ kind: "empty" });
   });
 
+  it("lists the library for a paired phone while offline copies are off, and says copies are off", async () => {
+    const cookie = await pairPhone();
+    const index = await getJson<{ enabled: boolean; version: string; files: unknown[] }>("/m/api/offline/index", cookie);
+    expect(index.enabled).toBe(false);
+    // A PC before 1.1.41 sent "disabled" and no files; phones read that as "nothing listed".
+    expect(index.version).not.toBe("disabled");
+    expect(Array.isArray(index.files)).toBe(true);
+  });
+
   // Starts and kills real process trees, which takes longer than the default on a busy machine.
   it("stops only phone-started runs via taskkill + .part cleanup, and refuses desktop runs", { timeout: 20_000 }, async () => {
     const cookie = await pairPhone(true);

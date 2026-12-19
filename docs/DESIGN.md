@@ -778,8 +778,9 @@ a mistyped one is refused under the field. When Drive holds files under a key th
 so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
 already on Drive stay as they are.`
 
-**Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
-off by default). The PC prepares the copies by itself, and a phone collects them whenever it is
+**Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Make offline copies for phones`,
+off by default). It stops only the copies: phones list and browse the library either way, and the phone's Google Drive
+cache, files kept on the phone and smooth-motion copies have their own settings and keep working when it is off. The PC prepares the copies by itself, and a phone collects them whenever it is
 online, so nothing here needs to be pressed again. While it is on, a status box says in one sentence what the PC is doing
 (`412 of 840 files ready (1.1 GB).`, then `Preparing the rest, about 20 min to go.`, or why it is paused: a running
 download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`), what is left out and why

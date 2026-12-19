@@ -195,8 +195,8 @@ export function OfflinePcSettings({
   return (
     <Group title="Copies made by the PC" status={status}>
       <SwitchRow
-        label="Allow offline sync on paired phones"
-        hint="The PC prepares copies of your library, and paired phones collect them when online."
+        label="Make offline copies for phones"
+        hint="The PC prepares copies of your library, and paired phones collect them when online. Off only stops these copies: browsing, the Google Drive cache and the smooth-motion cache have their own settings."
         value={offline.enabled}
         disabled={locked}
         onChange={(enabled) => save({ enabled })}

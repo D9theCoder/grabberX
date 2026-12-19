@@ -175,12 +175,12 @@ export function OfflineSettingsForm({
 
       <Group>
         <SwitchRow
-          label="Allow offline sync on paired phones"
+          label="Make offline copies for phones"
           info="Saved files are visible to anyone who can unlock the phone."
           checked={settings.enabled}
           disabled={busy}
           onChange={(enabled) => save({ enabled })}
-          hint="This PC prepares copies, and a paired phone collects them by itself."
+          hint="This PC prepares copies, and a paired phone collects them by itself. Off only stops the copies: phones still browse the library, and the Google Drive and smooth-motion caches work either way."
         />
         {settings.enabled ? (
           <>

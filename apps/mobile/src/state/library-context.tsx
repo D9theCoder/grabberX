@@ -186,7 +186,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const keepRef = useRef<KeepEngine | null>(null);
   /** The phone's own conditions and pause, read by the engines whenever they look. */
   const conditions = useRef({ charging: false, unmetered: false, workers: DEFAULT_PREFS.syncWorkers, keepWorkers: DEFAULT_PREFS.keep.workers });
-  const holdState = useRef({ paused: false, foreground: AppState.currentState !== "background", saving: false });
+  const holdState = useRef({ foreground: AppState.currentState !== "background", saving: false });
   /** Whether Google Drive is what the phone reads, for where a kept file comes from. */
   const awayRef = useRef(false);
 
@@ -198,9 +198,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (wants.unmetered && isUnmetered() === false) return "unmetered";
     return null;
   };
+  /**
+   * Files kept on this phone wait in the background and in Battery Saver (when that pauses saving), never for the offline
+   * sync's own Pause: pausing the PC's copies must not stop what the phone keeps from Google Drive.
+   */
   const isKeepHeld = () => {
     const hold = holdState.current;
-    return hold.paused || !hold.foreground || hold.saving;
+    return !hold.foreground || hold.saving;
   };
   /** The PC's original while it can be reached, else Google Drive's copy, else nothing for now. */
   const keepSourceOf = (current: Session, file: OfflineIndexFile): KeepSource => {
@@ -381,7 +385,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       engine.start();
       syncRef.current = engine;
       setSync(engine);
-      holdState.current.paused = paused;
 
       // The whole files this phone keeps by itself go on with the same session, apart from the copies.
       if (!keepRef.current) {
@@ -608,9 +611,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const setSyncPaused = useCallback(
     (paused: boolean) => {
+      // Only the offline copies: Google Drive previews, opened files and kept files go on.
       syncRef.current?.setPaused(paused);
-      holdState.current.paused = paused;
-      keepRef.current?.setHeld(isKeepHeld());
       changePrefs((current) => ({ ...current, syncPaused: paused }));
     },
     [changePrefs],

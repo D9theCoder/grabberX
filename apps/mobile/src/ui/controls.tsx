@@ -7,6 +7,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { withAlpha } from "../core/material-color";
 import { InAnchor, rememberAnchor } from "./anchor";
 import { useRealGlass } from "./glass";
+import { CloseIcon } from "./icons";
 import type { IconProps } from "./icons";
 import { useLook } from "./look";
 import { offButton, ripple } from "./material";
@@ -278,12 +279,15 @@ export function Notice({
   onAction,
   danger,
   bare,
+  onClose,
 }: {
   text: string;
   action?: string;
   onAction?: () => void;
   danger?: boolean;
   bare?: boolean;
+  /** Puts a close button at the end, for a notice that would otherwise stay. */
+  onClose?: () => void;
 }) {
   const colors = useColors();
   const shape = useShape();
@@ -297,7 +301,17 @@ export function Notice({
           <TextButton label={action} onPress={onAction} />
         </View>
       ) : null}
+      {onClose ? <CloseButton onPress={onClose} color={colors.ink2} /> : null}
     </View>
+  );
+}
+
+/** The cross that closes a notice. */
+export function CloseButton({ onPress, color }: { onPress: () => void; color: string }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onPress} hitSlop={4} style={styles.iconButton}>
+      <CloseIcon color={color} size={20} />
+    </Pressable>
   );
 }
 

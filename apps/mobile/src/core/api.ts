@@ -246,7 +246,8 @@ export async function fetchListing(session: Session, previous: Listing | null, f
     answer.status === 304 ? null : json<OfflineIndexResponse>(answer),
   );
   if (response === null) return { kind: "unchanged" };
-  if (!response.enabled) return { kind: "disabled" };
+  // Only a PC before 1.1.41 lists nothing while offline copies are off; a newer one lists the library either way.
+  if (!response.enabled && response.version === "disabled") return { kind: "disabled" };
   const listing = applyIndex(previous, response, Date.now());
   if (listing) return { kind: "listing", listing };
   if (previous === null) throw new ApiError("refused", "The PC sent a list this app couldn't read.");

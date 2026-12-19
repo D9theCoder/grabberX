@@ -97,7 +97,7 @@ export function describePhoneSync(sync: OfflineSyncSnapshot): { headline: string
     case "revoked":
       return say("This phone was removed from grabberX. Offline data was cleared.");
     case "disabled":
-      return say("Turned off in PC Settings → Offline.");
+      return say("Offline copies are off on the PC.", "Browsing, the Google Drive cache and smooth motion work as usual.");
     case "paused":
       return say("Sync is paused.", "Nothing is downloaded until you resume.");
     case "waiting": {

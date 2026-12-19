@@ -578,7 +578,7 @@ async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded:
   const account = query.get("account") ?? "";
   const path = query.get("path") ?? "";
   const settings: OfflineSettings = await getOfflineSettings();
-  if (!settings.enabled) return void fail(res, 403, "Offline browsing is turned off on the PC.");
+  if (!settings.enabled) return void fail(res, 403, "Offline copies are turned off on the PC.");
   if (!account || !isAccountIncluded(settings, account)) return void fail(res, 403, "That account isn't included in offline browsing.");
   let file: Awaited<ReturnType<typeof statMediaFile>>;
   try {
