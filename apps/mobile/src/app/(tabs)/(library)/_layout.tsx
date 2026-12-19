@@ -23,6 +23,7 @@ export default function LibraryStack() {
       <Stack.Screen name="settings" />
       <Stack.Screen name="processed" />
       <Stack.Screen name="phone-storage" />
+      <Stack.Screen name="offline-accounts" />
       <Stack.Screen name="updates" />
       <Stack.Screen name="update-limits" />
       <Stack.Screen name="duplicates" />

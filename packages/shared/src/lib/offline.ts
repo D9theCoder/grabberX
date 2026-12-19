@@ -165,7 +165,7 @@ export const offlineSettingsPatchSchema = z
   .partial()
   .strict();
 export type OfflineSettings = z.infer<typeof offlineSettingsSchema>;
-export type OfflineSettingsPatch = z.input<typeof offlineSettingsPatchSchema>;
+export type OfflineSettingsPatch = z.infer<typeof offlineSettingsPatchSchema>;
 
 /**
  * What a phone reads of the PC's offline settings: everything but the folder. A PC from before account rules sends only

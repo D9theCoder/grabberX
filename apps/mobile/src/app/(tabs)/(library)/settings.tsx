@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
-import { OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
 import { PINCH_MODES } from "../../../core/library";
@@ -15,6 +14,7 @@ import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber }
 import type { SettingsChange } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { OfflineSheet } from "../../../gallery/offline-sheet";
+import { OfflinePcSettings, OfflinePhoneSettings } from "../../../settings/offline-settings";
 import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
 import { PhoneServicesSettings } from "../../../settings/phone-services";
 import { PhoneStorage } from "../../../settings/phone-storage";
@@ -78,7 +78,7 @@ function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
 }
 
 export default function SettingsScreen() {
-  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPauseOnBatterySaver, setPinchMode } = useLibrary();
+  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPinchMode } = useLibrary();
   const colors = useColors();
   const top = useTopSpace();
   const { look, setLook } = useLook();
@@ -346,68 +346,17 @@ export default function SettingsScreen() {
 
     offline: () => (
       <>
-        <Group title="On this phone">
-          <Row label="Offline on this phone">
-            <TextButton label="Open" accessibilityLabel="Open offline on this phone" onPress={() => setOfflineSheet(true)} />
-          </Row>
-          <SwitchRow
-            label="Pause offline saving in Battery Saver"
-            hint="Copies and thumbnails wait while Android's Battery Saver is on."
-            value={prefs.pauseOnBatterySaver}
-            onChange={setPauseOnBatterySaver}
-          />
-        </Group>
+        <OfflinePhoneSettings onOpenSheet={() => setOfflineSheet(true)} />
         {viewOnly}
         {read ? (
-          <Group title="Copies made by the PC" status={statusOf("offline")}>
-            <SwitchRow
-              label="Allow offline sync on paired phones"
-              hint="The PC prepares smaller copies of your library, newest first, and paired phones collect them when online."
-              value={read.offline.enabled}
-              disabled={locked}
-              onChange={(enabled) => save("offline", { offline: { enabled } })}
-            />
-            <SelectRow
-              label="Offline copy quality"
-              hint={OFFLINE_QUALITY_SPECS[read.offline.quality].blurb}
-              value={read.offline.quality}
-              options={OFFLINE_QUALITIES.map((value) => ({ value, label: OFFLINE_QUALITY_SPECS[value].label, hint: OFFLINE_QUALITY_SPECS[value].blurb }))}
-              disabled={locked}
-              onChange={(quality) => save("offline", { offline: { quality } })}
-            />
-            <CommitRow
-              label="Phone storage limit (MB)"
-              hint="500–50,000 MB. The phone keeps the newest files that fit."
-              keyboard="number-pad"
-              value={String(read.offline.phoneBudgetMB)}
-              disabled={locked}
-              onCommit={(raw) => saveNumber("offline", raw, (phoneBudgetMB) => ({ offline: { phoneBudgetMB } }))}
-            />
-            <CommitRow
-              label="PC cache limit (MB)"
-              hint="256–100,000 MB. Copies stop at the smaller of this and the phone limit."
-              keyboard="number-pad"
-              value={String(read.offline.pcCacheMB)}
-              disabled={locked}
-              onCommit={(raw) => saveNumber("offline", raw, (pcCacheMB) => ({ offline: { pcCacheMB } }))}
-            />
-            <SwitchRow
-              label="Only prepare while plugged in"
-              hint="Pauses preparing while a laptop is on battery. Desktop PCs always count as plugged in."
-              value={read.offline.onlyWhenPluggedIn}
-              disabled={locked}
-              onChange={(onlyWhenPluggedIn) => save("offline", { offline: { onlyWhenPluggedIn } })}
-            />
-            {read.offline.gpuAllVideos !== undefined ? (
-              <SwitchRow
-                label="Use the graphics card for all videos"
-                hint="Off, only videos over 4 minutes use it. On is easier on the PC's processor, but copies may be larger."
-                value={read.offline.gpuAllVideos}
-                disabled={locked}
-                onChange={(gpuAllVideos) => save("offline", { offline: { gpuAllVideos } })}
-              />
-            ) : null}
-          </Group>
+          <OfflinePcSettings
+            offline={read.offline}
+            locked={locked}
+            status={statusOf("offline")}
+            save={(offline) => save("offline", { offline })}
+            saveNumber={(raw, patch) => saveNumber("offline", raw, (value) => ({ offline: patch(value) }))}
+            retry={() => save("offline", { offlineAction: "offline.retry" }, "Trying them again")}
+          />
         ) : (
           unread
         )}

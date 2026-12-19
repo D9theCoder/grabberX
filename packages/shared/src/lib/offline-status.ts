@@ -2,7 +2,7 @@ import { formatBytes, formatCount } from "./format";
 import type { OfflineEngineStatus, OfflinePause } from "./offline";
 
 type SyncPhase = "idle" | "syncing" | "waiting" | "paused" | "disabled" | "revoked";
-type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error" | "battery";
+type SyncWaiting = "network" | "pc" | "storage" | "preparing" | "error" | "battery" | "charging" | "unmetered";
 
 /** Everything a screen shows about a phone's sync. A new object is made for every change. */
 export interface OfflineSyncSnapshot {
@@ -31,6 +31,8 @@ export interface OfflineSyncSnapshot {
   };
   /** Android is downloading copies with the screen off. */
   background: boolean;
+  /** The file being saved now, by name, when there is one. */
+  current?: string | null;
   lastSyncedAt: number | null;
 }
 
@@ -74,6 +76,8 @@ const WAITING: Record<Exclude<SyncWaiting, "preparing" | "error">, [headline: st
   pc: ["Can't reach your PC.", "It keeps trying, and carries on once the PC is on and reachable."],
   storage: ["This phone is out of storage.", "Free some space and it carries on by itself."],
   battery: ["Waiting for Battery Saver to be off.", "It carries on by itself afterwards."],
+  charging: ["Waiting for a charger.", "Saving is set to happen only while this phone charges."],
+  unmetered: ["Waiting for Wi-Fi.", "Saving is set to wait for a network that isn't metered."],
 };
 
 const PC_PAUSED: Record<OfflinePause, string> = {

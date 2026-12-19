@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
@@ -34,6 +36,11 @@ class GrabberxSystemModule : Module() {
 
     Function("isPowerSaving") { isPowerSaving() }
 
+    // For offline saving that waits for a charger or for a network that isn't metered. Asked every few seconds while
+    // it waits, so no receiver is kept for them.
+    Function("isCharging") { isCharging() }
+    Function("isUnmetered") { isUnmetered() }
+
     // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
     Function("dynamicColors") { dynamicColors() }
 
@@ -56,6 +63,22 @@ class GrabberxSystemModule : Module() {
     OnDestroy {
       powerReceiver?.let { appContext.reactContext?.unregisterReceiver(it) }
       powerReceiver = null
+    }
+  }
+
+  /** Null when Android can't say. */
+  private fun isCharging(): Boolean? {
+    val manager = appContext.reactContext?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return null
+    return manager.isCharging
+  }
+
+  /** Whether the network in use costs nothing by the megabyte, as Wi-Fi usually doesn't. Null when Android can't say. */
+  private fun isUnmetered(): Boolean? {
+    val manager = appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+    return try {
+      !manager.isActiveNetworkMetered
+    } catch (_: SecurityException) {
+      null
     }
   }
 

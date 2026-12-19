@@ -7,6 +7,7 @@ import { thumbSources } from "../core/api";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";
+import { keptCopyOf } from "../state/keep";
 import { useMedia } from "../state/library-context";
 import { PlayIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
@@ -49,11 +50,14 @@ export function whenDrawn(ids: Iterable<string>, patience: number, done: () => v
   return stop;
 }
 
-/** The copy to show of a file besides its original: none for a photo this phone downloaded itself, whose original is here. */
+/**
+ * The copy to show of a file besides its original: none for a photo this phone downloaded itself, whose original is
+ * here; the whole file this phone keeps by choice; else the PC's offline copy.
+ */
 export function copyFor(sync: SyncEngine | null, file: OfflineIndexFile): string | null {
   const own = phoneCopyOf(file.id);
   if (own) return file.kind === "video" ? own.uri : null;
-  return sync?.copyUri(file) ?? null;
+  return keptCopyOf(file) ?? sync?.copyUri(file) ?? null;
 }
 
 /** The thumbnail a tile of this file is showing. */

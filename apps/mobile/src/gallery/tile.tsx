@@ -7,6 +7,7 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { GAP } from "../core/grid-geometry";
 import { phoneCopyOf } from "../core/phone-files";
+import { keptCopyOf, subscribeKept } from "../state/keep";
 import { useLibrary, useMedia } from "../state/library-context";
 import { useAway } from "../ui/flight";
 import { CheckIcon, PhoneIcon, StackIcon, StarIcon } from "../ui/icons";
@@ -183,9 +184,22 @@ const NO_SYNC = () => () => {};
  */
 function useOnPhone(file: OfflineIndexFile, wanted: boolean): boolean {
   const { sync } = useMedia();
+  // The PC's copies and the files kept by choice both say so; one subscription for both, made once per engine.
+  const subscribe = useMemo(
+    () =>
+      (listener: () => void) => {
+        const stopSync = sync?.subscribe(listener);
+        const stopKept = subscribeKept(listener);
+        return () => {
+          stopSync?.();
+          stopKept();
+        };
+      },
+    [sync],
+  );
   return useSyncExternalStore(
-    wanted ? (sync?.subscribe ?? NO_SYNC) : NO_SYNC,
-    () => wanted && (phoneCopyOf(file.id) !== null || (sync?.copyBytes(file) ?? null) !== null),
+    wanted ? subscribe : NO_SYNC,
+    () => wanted && (phoneCopyOf(file.id) !== null || (sync?.copyBytes(file) ?? null) !== null || keptCopyOf(file) !== null),
   );
 }
 

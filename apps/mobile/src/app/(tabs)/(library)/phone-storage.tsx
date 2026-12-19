@@ -6,6 +6,7 @@ import type { ViewInstance } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { counted } from "../../../core/look";
 import { isPhoneOnly, phoneCopyOf } from "../../../core/phone-files";
+import { keptAccountOf } from "../../../core/keep";
 import { accountsOnPhone, onPhoneSummary } from "../../../core/phone-storage";
 import type { AccountOnPhone } from "../../../core/phone-storage";
 import { deletePhoneFiles } from "../../../../modules/phone-downloads";
@@ -15,7 +16,7 @@ import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
 import { Group, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon } from "../../../ui/icons";
-import { AlbumIcon, BinIcon, EraseIcon, ResumeIcon } from "../../../ui/menu-icons";
+import { AlbumIcon, BinIcon, EraseIcon, KeepIcon, ResumeIcon } from "../../../ui/menu-icons";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
@@ -32,7 +33,7 @@ const keyOf = (entry: Entry) => entry.folder;
 
 /** Settings → Phone → On this phone: what each account keeps here, and a way to free it. */
 export default function PhoneStorageScreen() {
-  const { listing, sync, prefs, setPhoneBadge, setOfflineLeftOut } = useLibrary();
+  const { listing, sync, keep, prefs, setPhoneBadge, setOfflineLeftOut, keepAccount } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const top = useTopSpace();
@@ -41,6 +42,7 @@ export default function PhoneStorageScreen() {
   const { message, say } = useMessage(false);
   // Copies come and go while this is open, so the counts follow them.
   const snapshot = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NO_SNAPSHOT);
+  const keptState = useSyncExternalStore(keep?.subscribe ?? NO_SYNC, keep?.snapshot ?? NO_SNAPSHOT);
   const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
 
   const entries = useMemo<Entry[]>(() => {
@@ -49,16 +51,17 @@ export default function PhoneStorageScreen() {
       original: (file) => phoneCopyOf(file.id)?.size ?? null,
       isPhoneOnly: (file) => isPhoneOnly(file.id),
       copy: (file) => sync?.copyBytes(file) ?? null,
+      kept: (file) => keep?.bytesOf(file) ?? null,
     }).map((account) => ({ ...account, leftOut: leftOut.has(account.folder) }));
     // An account kept off the phone stays listed with nothing here, so the choice can be undone.
     const listed = new Set(here.map((entry) => entry.folder));
     const kept: Entry[] = [...leftOut]
       .filter((folder) => !listed.has(folder))
       .sort((a, b) => a.localeCompare(b))
-      .map((folder) => ({ folder, backedUp: [], backedUpBytes: 0, only: [], onlyBytes: 0, copies: [], copiesBytes: 0, files: 0, bytes: 0, leftOut: true }));
+      .map((folder) => ({ folder, backedUp: [], backedUpBytes: 0, only: [], onlyBytes: 0, copies: [], copiesBytes: 0, kept: [], keptBytes: 0, files: 0, bytes: 0, leftOut: true }));
     return [...here, ...kept];
-    // `snapshot` stands for the copies, which `sync` reads.
-  }, [listing, sync, snapshot, prefs.offlineLeftOut]);
+    // `snapshot` and `keptState` stand for the copies and kept files, which `sync` and `keep` read.
+  }, [listing, sync, keep, snapshot, keptState, prefs.offlineLeftOut]);
 
   const total = entries.reduce((sum, entry) => ({ files: sum.files + entry.files, bytes: sum.bytes + entry.bytes }), { files: 0, bytes: 0 });
   const entry = acting ? entries.find((item) => item.folder === acting.folder) : undefined;
@@ -179,6 +182,24 @@ export default function PhoneStorageScreen() {
                 hint="No new ones are saved for this account."
                 icon={EraseIcon}
                 onPress={choose(() => (entry.copies.length > 0 ? keepOff(entry) : setOfflineLeftOut(entry.folder, true, [])))}
+              />
+            )}
+            {keptAccountOf(prefs.keep, entry.folder) ? (
+              <SheetRow
+                label="Stop keeping every file"
+                hint={entry.kept.length > 0 ? `The ${formatBytes(entry.keptBytes)} kept whole here are removed.` : undefined}
+                icon={EraseIcon}
+                onPress={choose(() => keepAccount(entry.folder, null))}
+              />
+            ) : (
+              <SheetRow
+                label="Keep every file here"
+                hint="Whole files, from the PC or Google Drive."
+                icon={KeepIcon}
+                onPress={choose(() => {
+                  keepAccount(entry.folder, { media: "both", newest: null });
+                  say(`Every file of ${entry.folder} will be kept here`);
+                })}
               />
             )}
             {entry.only.length > 0 ? (
