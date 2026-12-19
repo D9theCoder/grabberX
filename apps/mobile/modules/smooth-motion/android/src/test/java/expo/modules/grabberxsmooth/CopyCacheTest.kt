@@ -1,0 +1,194 @@
+package expo.modules.grabberxsmooth
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.Collections
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The PC as far as a copy is concerned: one file, which may be made again under the same key. */
+private class FakePc(var file: ByteArray, var tag: String = "v1") : CopyNetwork {
+  val asked: MutableList<LongRange> = Collections.synchronizedList(mutableListOf())
+  var identified = 0
+
+  override fun identify(origin: CopyOrigin): CopyIdentity {
+    identified += 1
+    return CopyIdentity(file.size.toLong(), tag)
+  }
+
+  override fun bytes(origin: CopyOrigin, range: LongRange, identity: CopyIdentity): ByteArray {
+    if (identity.size != file.size.toLong() || identity.tag != tag) throw CopyChangedException()
+    asked += range
+    return file.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
+  }
+}
+
+class CopyCacheTest {
+  private val dir: File = Files.createTempDirectory("copies").toFile()
+  private val origin = CopyOrigin("http://pc/m/api/smooth/file?key=k", mapOf("cookie" to "gather_m=t"), "k")
+  private val piece = 1024L
+
+  @After
+  fun clean() {
+    dir.deleteRecursively()
+  }
+
+  private fun video(size: Int) = ByteArray(size) { (it * 31 + 7).toByte() }
+
+  private fun session(pc: FakePc, store: CopyStore, ahead: Long = 0, threads: Int = 2) =
+    CopySession(origin, store, pc, { ahead }, threads = threads, pieceBytes = piece, graceMs = 200)
+
+  private fun readAll(session: CopySession, chunk: Int = 300): ByteArray {
+    val out = ByteArray(session.size.toInt())
+    val buffer = ByteArray(chunk)
+    var at = 0
+    while (at < out.size) {
+      val got = session.read(at.toLong(), minOf(chunk, out.size - at), buffer)
+      System.arraycopy(buffer, 0, out, at, got)
+      at += got
+    }
+    return out
+  }
+
+  @Test
+  fun readsTheCopyAndKeepsItForTheNextPlay() {
+    val pc = FakePc(video(5000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val first = session(pc, store)
+    first.open()
+    assertArrayEquals(pc.file, readAll(first))
+    first.release()
+    // Each piece once, the last one short.
+    assertEquals(listOf(0L..1023L, 1024L..2047L, 2048L..3071L, 3072L..4095L, 4096L..4999L), pc.asked.sortedBy { it.first })
+
+    pc.asked.clear()
+    val again = session(pc, store)
+    again.open()
+    assertArrayEquals(pc.file, readAll(again, chunk = 777))
+    assertEquals(emptyList<LongRange>(), pc.asked.toList())
+  }
+
+  @Test
+  fun asksWhichVersionAgainWhenAPlayStartsAfreshButNotOnAJump() {
+    val pc = FakePc(video(3000))
+    val playing = CopySession(origin, CopyStore(dir) { 1L shl 30 }, pc, { 0 }, threads = 1, pieceBytes = piece, graceMs = 200, freshMs = 0)
+    playing.open()
+    playing.release()
+    // The player opens the copy again on a jump, while fetching ahead goes on.
+    playing.open()
+    assertEquals(1, pc.identified)
+    playing.release()
+    Thread.sleep(500)
+    playing.open()
+    assertEquals(2, pc.identified)
+    playing.release()
+  }
+
+  @Test
+  fun fetchesAheadOfWhereItReadsAsFarAsItMayAndNoFurther() {
+    val pc = FakePc(video(20 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store, ahead = 6 * piece, threads = 3)
+    playing.open()
+    playing.read(0, 10, ByteArray(10))
+    Thread.sleep(300)
+    // The piece read and the five after it: six pieces' worth from where it reads.
+    assertEquals((0L until 6L).toSet(), pc.asked.map { it.first / piece }.toSet())
+    playing.read(4 * piece, 10, ByteArray(10))
+    Thread.sleep(300)
+    assertEquals((0L until 10L).toSet(), pc.asked.map { it.first / piece }.toSet())
+    assertEquals(pc.asked.size, pc.asked.toSet().size)
+    playing.release()
+  }
+
+  @Test
+  fun stopsFetchingAheadAWhileAfterItIsLetGo() {
+    val pc = FakePc(video(200 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = CopySession(origin, store, pc, { 4 * piece }, threads = 2, pieceBytes = piece, graceMs = 100)
+    playing.open()
+    playing.read(0, 10, ByteArray(10))
+    playing.release()
+    Thread.sleep(400)
+    val before = pc.asked.size
+    Thread.sleep(300)
+    assertEquals(before, pc.asked.size)
+    assertTrue(before <= 4)
+  }
+
+  @Test
+  fun warmingFetchesOnlyTheStartAndOpeningRightAfterAsksNothingAgain() {
+    val pc = FakePc(video(20 * 1024))
+    val playing = session(pc, CopyStore(dir) { 1L shl 30 })
+    playing.warm(2)
+    assertEquals(listOf(0L, 1024L), pc.asked.map { it.first }.sorted())
+    playing.open()
+    assertEquals(1, pc.identified)
+    playing.read(0, 2048, ByteArray(2048))
+    assertEquals(2, pc.asked.size)
+    playing.release()
+  }
+
+  @Test
+  fun aCopyMadeAgainUnderTheSameKeyThrowsTheOldPiecesAway() {
+    val pc = FakePc(video(3000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val first = session(pc, store)
+    first.open()
+    readAll(first)
+    first.release()
+
+    pc.file = ByteArray(3000) { 1 }
+    pc.tag = "v2"
+    pc.asked.clear()
+    val again = session(pc, store)
+    again.open()
+    assertArrayEquals(pc.file, readAll(again))
+    assertEquals(3, pc.asked.size)
+  }
+
+  @Test
+  fun aCopyThatChangesWhileItPlaysFailsTheReadAndIsAskedAboutAgainOnTheNextOpening() {
+    val pc = FakePc(video(3000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store)
+    playing.open()
+    playing.read(0, 10, ByteArray(10))
+    pc.file = video(4000)
+    pc.tag = "v2"
+    assertThrows(IOException::class.java) { playing.read(2048, 10, ByteArray(10)) }
+    playing.release()
+    playing.open()
+    assertEquals(4000L, playing.size)
+    assertEquals(2, pc.identified)
+    assertArrayEquals(pc.file, readAll(playing))
+  }
+
+  @Test
+  fun staysUnderItsLimitButKeepsWhatIsAboutToPlay() {
+    val store = CopyStore(dir) { 3 * piece }
+    val keep = { file: File -> file.name == "0" }
+    for (index in 0L until 8L) {
+      store.put("a", index, ByteArray(piece.toInt()), keep)
+      File(store.folderOf("a"), index.toString()).setLastModified(1_000_000L + index * 1000)
+    }
+    store.prune(keep)
+    val left = store.folderOf("a").listFiles()!!.map { it.name }.filter { it != "id" }.toSet()
+    assertEquals(setOf("0", "6", "7"), left)
+  }
+
+  @Test
+  fun theSameCopyGetsTheSameNameAndTheNewestSignIn() {
+    val pc = FakePc(video(10))
+    val sessions = CopySessions(CopyStore(dir) { 1L shl 30 }, pc) { 0 }
+    val name = sessions.register(origin)
+    assertEquals(name, sessions.register(CopyOrigin("http://other/m/api/smooth/file?key=k", mapOf("cookie" to "gather_m=u"), "k")))
+    assertEquals("http://other/m/api/smooth/file?key=k", sessions.session(name)!!.origin.url)
+    assertTrue(name != sessions.register(CopyOrigin(origin.url, origin.headers, "k2")))
+  }
+}

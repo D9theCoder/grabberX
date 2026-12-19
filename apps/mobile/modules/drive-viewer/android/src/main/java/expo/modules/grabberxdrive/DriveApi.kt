@@ -183,8 +183,14 @@ class DriveApi(
     if (status == 206 || (status == 200 && range == null)) return response.body!!.bytes()
     if (status == 200) throw IOException("Google Drive ignored the range.")
     val seconds = response.header("Retry-After")?.trim()?.toLongOrNull()
+    // Google also says "slow down" as a 403 whose reason names a rate limit. That one is worth waiting for, like a 429;
+    // any other 403 (no access) isn't.
+    if (status == 403 && rateLimited(response)) throw DriveStatusException(429, seconds?.let { it * 1000 })
     throw DriveStatusException(status, seconds?.let { it * 1000 })
   }
+
+  private fun rateLimited(response: Response): Boolean =
+    runCatching { response.peekBody(RATE_BODY_BYTES).string() }.getOrDefault("").contains("ratelimitexceeded", ignoreCase = true)
 
   private fun backoff(tries: Int): Long = (BACKOFF_MS shl (tries - 1)) + Random.nextLong(BACKOFF_MS)
 
@@ -234,8 +240,13 @@ class DriveApi(
     private const val TRIES = 3
     private const val BACKOFF_MS = 400L
     private const val MAX_WAIT_MS = 8_000L
-    /** Requests at once. Over HTTP/2 they share one connection to Google. */
-    private const val LANES = 6
+    /** Google's error answers are small; the reason is near the start. */
+    private const val RATE_BODY_BYTES = 8L * 1024
+    /**
+     * Requests at once. Over HTTP/2 they share one connection to Google. More than this mostly earns Google's "slow down"
+     * answers (429, or 403 with a rate-limit reason), which cost a backoff each and make everything slower.
+     */
+    private const val LANES = 10
 
     /** One for the app, so every request reuses the same connections. */
     private val shared: OkHttpClient by lazy {

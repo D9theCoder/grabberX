@@ -38,6 +38,12 @@ export function setSmoothSpeed(speed: number): boolean {
   return true;
 }
 
+/** How smooth motion is set now, outside a component. */
+export const currentSmooth = (): Smooth => read();
+
+/** The viewer's playback speed now. */
+export const smoothPlaybackSpeed = () => playbackSpeed;
+
 /** Videos come from the PC already smoothed, so the phone does none of it. */
 export function smoothsOnPc(): boolean {
   const { on, pc } = read();

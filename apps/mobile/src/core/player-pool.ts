@@ -20,7 +20,16 @@ export interface PlayerPool<S, P> {
 
 export function createPlayerPool<S extends { uri: string }, P extends Pooled<S>>(
   create: () => P,
-  { spares, later }: { spares: number; later: (task: () => void) => void },
+  {
+    spares,
+    later,
+    before,
+  }: {
+    spares: number;
+    later: (task: () => void) => void;
+    /** Readies a player for `source` just before it loads it. */
+    before?: (player: P, source: S) => void;
+  },
 ): PlayerPool<S, P> {
   // Longest unwanted first. `uri` is null while a player has nothing loaded.
   let waiting: { player: P; uri: string | null }[] = [];
@@ -34,6 +43,7 @@ export function createPlayerPool<S extends { uri: string }, P extends Pooled<S>>
     const slot = at < 0 ? { player: create(), uri: null as string | null } : waiting.splice(at, 1)[0]!;
     if (slot.uri !== source.uri) {
       slot.uri = source.uri;
+      before?.(slot.player, source);
       slot.player.replaceAsync(source).catch(() => {
         if (slot.uri === source.uri) slot.uri = null;
       });

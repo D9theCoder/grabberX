@@ -48,15 +48,15 @@ class ReaderTest {
   }
 
   @Test
-  fun readsFurtherAheadTheLongerItReadsInOrder() {
-    val big = ByteArray(16 * 1024 * 1024) { it.toByte() }
+  fun readsEightPiecesAheadOnceItReadsInOrder() {
+    val big = ByteArray(32 * 1024 * 1024) { it.toByte() }
     val asked = Collections.synchronizedList(mutableListOf<Long>())
     val video = DriveReader("v", big.size.toLong(), null, Pieces(24)) { _, range -> asked += range.first / (2 * 1024 * 1024); part(range, big) }
     val chunk = ByteArray(2 * 1024 * 1024)
-    for (piece in 0 until 5) video.read(piece * 2L * 1024 * 1024, chunk.size, chunk)
+    for (piece in 0 until 2) video.read(piece * 2L * 1024 * 1024, chunk.size, chunk)
     Thread.sleep(300)
-    // After five pieces in order, up to four ahead have been asked for.
-    assertTrue(asked.toSet().containsAll((0L..7L).toList()))
+    // After the second piece in order, the next eight have been asked for, and no further.
+    assertEquals((0L..9L).toSet(), asked.toSet())
     assertEquals(asked.size, asked.toSet().size)
   }
 

@@ -18,8 +18,10 @@ import {
   TARGET_LABELS,
 } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
+import { formatBytes } from "@grabberx/shared/lib/format";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import { copyBytes, copyLimit, keepsCopies, setCopyLimit } from "../../modules/smooth-motion";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
@@ -29,6 +31,39 @@ import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
 import { confirm } from "../ui/overlays";
 import { CommitRow, Disclosure, Group, Row, Segmented, SelectRow, SheetFieldRow, SwitchRow } from "../ui/group";
+
+const GB = 1024 * 1024 * 1024;
+/** How much of the PC's smooth copies this phone may keep. 1 GB is what it starts with. */
+const COPY_LIMITS = [0.5, 1, 2, 4, 8, 16].map((size) => size * GB);
+
+/** Settings → Motion, with the PC making the frames: how much of its copies this phone keeps, and what they take now. */
+function CopiesKept() {
+  const [limit, setLimit] = useState(() => copyLimit() ?? GB);
+  const [used, setUsed] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void copyBytes().then((bytes) => {
+      if (live) setUsed(bytes);
+    });
+    return () => {
+      live = false;
+    };
+  }, [limit]);
+  const options = COPY_LIMITS.includes(limit) ? COPY_LIMITS : [...COPY_LIMITS, limit].sort((a, b) => a - b);
+  return (
+    <SelectRow
+      label="Kept on this phone"
+      hint={`Smooth videos from your PC are kept here as they play, so a replay or a jump back starts at once.${used === null ? "" : ` ${formatBytes(used)} kept now.`}`}
+      value={String(limit)}
+      options={options.map((value) => ({ value: String(value), label: formatBytes(value) }))}
+      onChange={(value) => {
+        const bytes = Number(value);
+        setLimit(bytes);
+        void setCopyLimit(bytes);
+      }}
+    />
+  );
+}
 
 // The phone has no NVIDIA card, so its optical flow is left to the PC.
 const GROUPS = OPTION_GROUPS.filter((group) => group !== "NVIDIA Optical Flow");
@@ -249,6 +284,7 @@ export function SmoothSettings() {
             onChange={(value) => setOption("smooth.algo", Number(value))}
           />
         ) : null}
+        {pc && keepsCopies ? <CopiesKept /> : null}
         {searching ? (
           <SwitchRow
             label="Half-size motion search"

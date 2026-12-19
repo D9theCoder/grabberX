@@ -1064,7 +1064,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Measured** (RTX 4060 Laptop 8 GB, 1080p): RIFE 4.26 takes 21 to 27 ms per new frame. EMA-VFI small takes 117 ms for
   one new frame between two (296 ms without TensorRT), and full 319 ms (861 ms).
 - **Phone:** lists the copies and jobs (`GET /m/api/smooth`, session only), plays a finished one over the network
-  (`GET /m/api/smooth/file`), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
+  (`GET /m/api/smooth/file`, in byte ranges, with an `ETag` of its size and time so a copy made again under the same key
+  is told apart), and with **Can change settings** stops and deletes them (`smooth.stop`, `smooth.delete`,
   `smooth.clear` on `/m/api/act`).
 - **For a phone:** with **Made on: Your PC** the phone plays what the PC makes. It names the algorithm (block search,
   NVIDIA optical flow, RIFE, EMA-VFI), the frame rate and speed matching, capped at its screen and at its slow motion
@@ -1075,6 +1076,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   in it or learn its length: every seek asks for a new one from there, and the phone keeps its own timeline. At 1× a
   copy is always kept, even with `keep` off; at any other speed nothing is, whatever `keepSpeeds` says. No phone switch
   guards it: it adds to a size-limited cache and changes nothing in the library.
+- **Copies kept on the phone** (`CopyCache.kt`, `CopyProvider.kt` in `modules/smooth-motion`): a saved copy plays from
+  `content://<app>.smoothcopy/copy/<name>/copy.mp4`, read as `DriveProvider` reads Drive. The phone fetches it in 4 MB
+  pieces, four at once, from where the player reads up to half the limit ahead, into `cache/smooth-copies` (1 GB by
+  default, **Kept on this phone** in Settings → Motion), apart from expo-video's cache of originals, so neither pushes
+  the other out. A replay reads no network. The PC's `ETag` is checked on every piece; a copy that changed throws its
+  old pieces away. The videos either side, and a tile a finger goes down on, get their first 8 MB ahead
+  (`pc-copies.ts`). A saved copy buffers 1.5 s before it starts and after it runs dry, 30 s ahead up to 96 MB in memory;
+  a live stream 0.5 s; anything else 0.1 s, 20 s ahead up to 48 MB. Unpairing empties it.
 - **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
   these engines itself. A PC too old for these routes leaves the phone playing the original, and says so.
 - **Revisit if:** people want the queue to survive a restart, or to keep the copies on their phone.
@@ -1348,12 +1357,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Requests** (`DriveApi.kt`): one OkHttp client for the app, so requests share connections (HTTP/2 where Google offers
   it). Lists come gzipped, which Google does only for a user agent that names gzip, and without pretty-printing; file
   bytes are asked for uncompressed, as a compressed answer has no byte ranges. 429 and 5xx answers and lost connections
-  are asked again twice, after Google's `Retry-After` or a short backoff. At most six requests run at once (`Lanes`): the
-  file being opened first, then pictures on screen, then what is fetched ahead, which leaves two places free.
+  are asked again twice, after Google's `Retry-After` or a short backoff; so is a 403 whose reason names a rate limit
+  (any other 403 is not). At most ten requests run at once (`Lanes`): the file being opened first, then pictures on
+  screen, then what is fetched ahead, which leaves two places free. More mostly earns Google's "slow down" answers. A
+  video read in order has the next eight pieces (16 MB) fetched ahead at once.
 - **Previews ahead** (`use-drive-ahead.ts`, `drive-ahead.ts`): in an album, the phone fetches the previews of the rows
-  on screen, then three screens in the direction of the scroll, then one back, into its preview store (200 MB). On a
-  network that isn't metered, and unless Battery Saver holds background work, the rest of the album follows, nearest
-  first, up to 1,500. Each new list replaces what hadn't started. A shown preview is marked as used, so the store drops
+  on screen, then three screens in the direction of the scroll, then one back, into its preview store (512 MB). The rest
+  of the album follows, nearest first, on any network and in Battery Saver too, up to 15,000 (about 400 MB, so the
+  last fetched don't push out the first). Each new list replaces what hadn't started. A shown preview is marked as used, so the store drops
   the longest unused first, and it is trimmed as it fills. A tile whose encrypted copy's preview fails is not filled
   with the whole file; a plain copy, whose preview Google may lack, still is.
 - **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. A phone whose PC

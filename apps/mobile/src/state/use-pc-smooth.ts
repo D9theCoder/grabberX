@@ -3,13 +3,12 @@ import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { offlineRelPath } from "@grabberx/shared/lib/offline";
-import { phoneSmoothSpeed, phoneTarget } from "@grabberx/shared/lib/phone-smooth";
-import type { PhoneSmoothAsk } from "@grabberx/shared/lib/phone-smooth";
-import { screenFps } from "../../modules/smooth-motion";
-import { fetchPhoneSmooth, makePhoneSmooth, smoothFileSource, smoothStreamSource } from "../core/api";
+import { phoneSmoothSpeed } from "@grabberx/shared/lib/phone-smooth";
+import { fetchPhoneSmooth, makePhoneSmooth, smoothStreamSource } from "../core/api";
 import type { Session } from "../core/api";
 import { pcPlanOf } from "../core/pc-smooth";
+import { savedCopyClip } from "./media-ready";
+import { phoneAskOf, recentCopy, rememberCopy } from "./pc-copies";
 import type { VideoClip } from "./media-ready";
 import { useSmooth } from "./smooth";
 
@@ -81,17 +80,8 @@ export function usePcSmooth({
   resume: { current: Resume | null };
 }): PcSmooth | null {
   const { settings, pcMethod, speedLimit } = useSmooth();
-  const screen = Math.round(screenFps());
   const rate = phoneSmoothSpeed(pcMethod, settings.matchSpeed, speed);
-  const ask: PhoneSmoothAsk = {
-    account: file.account,
-    path: offlineRelPath(file.folder, file.filename),
-    method: pcMethod,
-    target: phoneTarget(settings.target, screen),
-    match: settings.matchSpeed ? "1" : "0",
-    screen: String(screen),
-    limit: String(speedLimit),
-  };
+  const ask = phoneAskOf(file, { settings, pcMethod, speedLimit });
   const [shown, setShown] = useState<Shown | null>(null);
   const [seeking, setSeeking] = useState<number | null>(null);
   const [moves, setMoves] = useState(0);
@@ -138,16 +128,20 @@ export function usePcSmooth({
     const itself = (note: string | null) => show(original, null, note);
 
     async function look(from: Session) {
+      // Asked a moment ago, for this video as a neighbour or the tile a finger went down on.
+      const recent = recentCopy(from, ask, rate);
+      if (recent !== null) return show(savedCopyClip(from, recent), null, null, recent);
       let plan;
       try {
         plan = pcPlanOf(await fetchPhoneSmooth(from, ask, rate));
+        rememberCopy(from, ask, rate, plan.kind === "copy" ? plan.id : null);
       } catch (error) {
         if (live) itself(`${error instanceof Error ? error.message : "Your PC couldn't be asked."} Playing without smooth motion.`);
         return;
       }
       if (!live) return;
       if (plan.kind === "file") return itself(plan.note);
-      if (plan.kind === "copy") return show({ ...smoothFileSource(from, plan.id), contentType: "progressive" }, null, null, plan.id);
+      if (plan.kind === "copy") return show(savedCopyClip(from, plan.id), null, null, plan.id);
       if (plan.kind === "stream") {
         const offset = where().at;
         const source = smoothStreamSource(from, ask, rate, offset, ++sequence.current);
@@ -196,6 +190,10 @@ export function usePcSmooth({
       : null,
     note: now?.note ?? null,
     saved: now?.saved ?? null,
-    fail: () => show(original, null, "Your PC couldn't smooth this video."),
+    fail: () => {
+      // A copy remembered from before may have gone on the PC since: it is asked about again next time.
+      if (session) rememberCopy(session, ask, rate, null);
+      show(original, null, "Your PC couldn't smooth this video.");
+    },
   };
 }

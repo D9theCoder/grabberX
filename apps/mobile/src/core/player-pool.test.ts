@@ -67,4 +67,22 @@ describe("player pool", () => {
     settle();
     expect(live()).toBe(0);
   });
+
+  it("readies a player for a video just before it loads it", () => {
+    const order: string[] = [];
+    const pool = createPlayerPool(
+      () => ({
+        replaceAsync: (source: { uri: string }) => {
+          order.push(`load ${source.uri}`);
+          return Promise.resolve();
+        },
+        release: () => {},
+      }),
+      { spares: 2, later: () => {}, before: (_player, source) => order.push(`ready ${source.uri}`) },
+    );
+    pool.preload(clip("a"));
+    pool.take(clip("a"));
+    pool.take(clip("b"));
+    expect(order).toEqual(["ready a", "load a", "ready b", "load b"]);
+  });
 });
