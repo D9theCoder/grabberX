@@ -1337,6 +1337,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   players open `content://` addresses of a provider no other app can reach; it fetches about a megabyte at a time and
   hands on only blocks whose tag matched. A local web server would have been open to every app on the phone. This needs
   Android 8. The phone renews its access token with Google itself.
+- **Requests** (`DriveApi.kt`): one OkHttp client for the app, so requests share connections (HTTP/2 where Google offers
+  it). Lists come gzipped, which Google does only for a user agent that names gzip, and without pretty-printing; file
+  bytes are asked for uncompressed, as a compressed answer has no byte ranges. 429 and 5xx answers and lost connections
+  are asked again twice, after Google's `Retry-After` or a short backoff. At most six requests run at once (`Lanes`): the
+  file being opened first, then pictures on screen, then what is fetched ahead, which leaves two places free.
 - **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. A phone whose PC
   couldn't be reached the last time it asked (`drive-away` in its cache) shows Drive's saved list as soon as it starts,
   instead of after the PC's address times out (3 s); the first answer from the PC ends that.

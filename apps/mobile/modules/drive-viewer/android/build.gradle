@@ -15,6 +15,8 @@ android {
 }
 
 dependencies {
+  // React Native ships OkHttp already; this names it for the module's own requests to Google.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
   testImplementation 'junit:junit:4.13.2'
   // Android's own is only a stub outside a phone.
   testImplementation 'org.json:json:20250517'

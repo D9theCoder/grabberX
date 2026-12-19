@@ -43,7 +43,7 @@ class Drive private constructor(private val context: Context) {
   fun reader(uri: Uri): DriveReader {
     val grant = allowed()
     val size = uri.getQueryParameter("s")?.toLongOrNull() ?: throw IOException("No size in the address.")
-    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces, api::bytes)
+    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces) { id, range -> api.bytes(id, range) }
   }
 
   private fun sealedOf(uri: Uri, size: Long, grant: Grant): SealedFile? {
@@ -62,7 +62,7 @@ class Drive private constructor(private val context: Context) {
     if (file.exists()) return file
     val sealed = sealedOf(uri, uri.getQueryParameter("s")?.toLongOrNull() ?: 0, grant)
     if (sealed != null && sealed.thumbRange.isEmpty()) throw FileNotFoundException("No preview.")
-    val bytes = if (sealed != null) sealed.openThumbnail(api.bytes(fileId, sealed.thumbRange)) else api.preview(fileId) ?: throw FileNotFoundException("No preview.")
+    val bytes = if (sealed != null) sealed.openThumbnail(api.bytes(fileId, sealed.thumbRange, Priority.SHOW)) else api.preview(fileId) ?: throw FileNotFoundException("No preview.")
     thumbs.mkdirs()
     val temp = File.createTempFile("thumb", ".part", thumbs)
     temp.writeBytes(bytes)

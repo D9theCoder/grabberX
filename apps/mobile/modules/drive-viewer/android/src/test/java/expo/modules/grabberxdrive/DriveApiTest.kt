@@ -68,7 +68,8 @@ class DriveApiTest {
     Grant(JSONObject("""{"id":"$id","clientId":"client","clientSecret":"se&cret","refreshToken":"refresh","rootFolderId":"r","keys":[],"hidden":[]}"""))
 
   private fun google(answer: (Asked) -> Reply) = FakeGoogle(answer).also { servers += it }
-  private fun api(google: FakeGoogle) = DriveApi({ held }, google.base, "${google.base}/token", { now })
+  private val paused = mutableListOf<Long>()
+  private fun api(google: FakeGoogle) = DriveApi({ held }, google.base, "${google.base}/token", { now }, pause = { paused += it })
   private fun isToken(request: Asked) = request.path == "/token"
 
   @After
@@ -159,5 +160,76 @@ class DriveApiTest {
   fun sendsTheSignInToNoPreviewAddressButGoogles() {
     val google = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else Reply(200, """{"thumbnailLink":"https://googleusercontent.com.evil.example/a=s220"}""") }
     assertEquals(null, api(google).preview("id"))
+  }
+
+  @Test
+  fun asksForCompressedCompactListsAndExactUncompressedBytes() {
+    val google = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else if (it.path.contains("alt=media")) Reply(206, ByteArray(2)) else Reply(200, "{}") }
+    val api = api(google)
+    api.list(null)
+    val list = google.asked.last()
+    assertTrue(list.path.contains("prettyPrint=false"))
+    assertTrue(list.headers["user-agent"]!!.contains("gzip"))
+    assertEquals("gzip", list.headers["accept-encoding"])
+    api.bytes("f", 0L..1L)
+    val media = google.asked.last()
+    assertEquals("identity", media.headers["accept-encoding"])
+    assertFalse(media.path.contains("prettyPrint"))
+  }
+
+  @Test
+  fun readsACompressedList() {
+    val packed = java.io.ByteArrayOutputStream().also { out -> java.util.zip.GZIPOutputStream(out).use { it.write("""{"files":[{"id":"a"}]}""".toByteArray()) } }.toByteArray()
+    val google = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else Reply(200, packed, listOf("Content-Encoding: gzip", "Content-Type: application/json")) }
+    assertEquals("a", api(google).list(null).getJSONArray("files").getJSONObject(0).getString("id"))
+  }
+
+  @Test
+  fun asksAgainWhenGoogleSaysToWaitAndKeepsToItsWord() {
+    var pages = 0
+    val google = google {
+      when {
+        isToken(it) -> Reply(200, """{"access_token":"t"}""")
+        ++pages == 1 -> Reply(429, ByteArray(0), listOf("Retry-After: 2"))
+        pages == 2 -> Reply(503)
+        else -> Reply(200, """{"files":[]}""")
+      }
+    }
+    api(google).list(null)
+    assertEquals(3, pages)
+    assertEquals(2000L, paused[0])
+    assertTrue(paused[1] in 800L..1200L)
+  }
+
+  @Test
+  fun givesUpAfterThreeTriesAndNeverRetriesWhatWontChange() {
+    var asked = 0
+    val busy = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else { asked += 1; Reply(503) } }
+    val error = assertThrows(DriveStatusException::class.java) { api(busy).list(null) }
+    assertEquals(503, error.status)
+    assertEquals(3, asked)
+    asked = 0
+    val gone = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else { asked += 1; Reply(404) } }
+    assertThrows(DriveStatusException::class.java) { api(gone).bytes("f", 0L..1L) }
+    assertEquals(1, asked)
+  }
+
+  @Test
+  fun theFileBeingOpenedGoesAheadOfWhatIsFetchedAhead() {
+    val lanes = Lanes(3)
+    val order = Collections.synchronizedList(mutableListOf<String>())
+    val gate = java.util.concurrent.CountDownLatch(1)
+    // One request fetching ahead holds a place; AHEAD may use only one of three, so the next AHEAD waits.
+    val first = thread { lanes.run(Priority.AHEAD) { gate.await() } }
+    Thread.sleep(50)
+    val ahead = thread { lanes.run(Priority.AHEAD) { order += "ahead" } }
+    Thread.sleep(50)
+    val open = thread { lanes.run(Priority.OPEN) { order += "open" } }
+    open.join(1000)
+    assertEquals(listOf("open"), order.toList())
+    gate.countDown()
+    first.join(1000)
+    ahead.join(1000)
+    assertEquals(listOf("open", "ahead"), order.toList())
   }
 }
