@@ -81,9 +81,12 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
     },
   };
   const onRevoked = vi.fn();
-  const engine = new SyncEngine({ session, store, pc, onRevoked, onPlanChanged: () => {} });
+  /** Files the phone keeps whole elsewhere, by id. */
+  const keptWhole = new Set<string>();
+  const engine = new SyncEngine({ session, store, pc, onRevoked, onPlanChanged: () => {}, heldInFull: (file) => keptWhole.has(file.id) });
   return {
     engine,
+    keptWhole,
     store,
     disk,
     transfers,
@@ -213,6 +216,21 @@ describe("SyncEngine copies", () => {
     engine.setLeftOut(new Set());
     await settle();
     expect(disk.copies.size).toBe(2);
+  });
+
+  it("skips the copy of a file kept whole, drops the one it had, and fetches it again once it is let go", async () => {
+    const { engine, disk, keptWhole } = run([entry(1), entry(2)], {}, (made) => made.keptWhole.add(entry(2).id));
+    await settle();
+    expect([...disk.copies.keys()]).toEqual([saved(1)]);
+    expect(engine.snapshot().copies).toMatchObject({ done: 1, planned: 1 });
+    keptWhole.add(entry(1).id);
+    engine.heldInFullChanged(true);
+    expect(disk.copies.size).toBe(0);
+    keptWhole.clear();
+    engine.heldInFullChanged(false);
+    await settle();
+    expect([...disk.copies.keys()].sort()).toEqual([saved(1), saved(2)].sort());
+    expect(engine.snapshot().copies).toMatchObject({ done: 2, planned: 2 });
   });
 
   it("waits for the PC, then carries on without being asked", async () => {
