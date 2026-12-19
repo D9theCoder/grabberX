@@ -3,10 +3,11 @@ import { stat } from "node:fs/promises";
 import { cpus } from "node:os";
 import { join } from "node:path";
 import type { MediaKind } from "@grabberx/shared/lib/media-types";
-import { OFFLINE_QUALITY_SPECS, offlinePresetId } from "@grabberx/shared/lib/offline";
+import { copyRefusal, DEFAULT_PLAN_TIER, effectiveAccountRule, OFFLINE_QUALITY_SPECS, offlinePresetId, planTierOf } from "@grabberx/shared/lib/offline";
 import type {
   OfflineEngineStatus,
   OfflineEstimate,
+  OfflineIndexAccount,
   OfflineIndexFile,
   OfflinePause,
   OfflinePlanEntry,
@@ -16,18 +17,19 @@ import type {
 } from "@grabberx/shared/lib/offline";
 import { getDerivativeCache, offlineCopyKey } from "@/server/offline/cache";
 import type { CachedCopy } from "@/server/offline/cache";
-import { clearOfflineFailure, hasOfflineFailure, loadOfflineFailures, offlineRetryAt, recordOfflineFailure } from "@/server/offline/failures";
+import { clearAllOfflineFailures, clearOfflineFailure, hasOfflineFailure, loadOfflineFailures, offlineRetryAt, recordOfflineFailure } from "@/server/offline/failures";
 import { detectGpuEncoder, getOfflineEncoderStatus } from "@/server/offline/ffmpeg";
 import { prepareImage } from "@/server/offline/images";
 import { getOfflineIndexSnapshot } from "@/server/offline/index";
-import { buildOfflinePlan, comparePlanOrder, pathInAccount, PlanTracker, planTotals } from "@/server/offline/plan";
-import type { CopyOutcome } from "@/server/offline/plan";
+import { buildOfflinePlan, comparePlanFiles, comparePlanOrder, pathInAccount, PlanTracker, planTotals } from "@/server/offline/plan";
+import type { CopyOutcome, PlanFile, SkippedCounts } from "@/server/offline/plan";
 import { isPluggedIn } from "@/server/offline/power";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { getOfflineThumbnail, hasOfflineThumbnail, isGalleryDlRunActive } from "@/server/offline/thumbs";
 import { prepareVideo } from "@/server/offline/videos";
 import { resolveAccountDir } from "@/server/paths";
 import { globalSingleton } from "@/server/singleton";
+import { postKeyOf } from "@grabberx/shared/lib/gallery";
 import { getSettings } from "@/server/store";
 import { findFfmpeg } from "@/server/video-poster";
 import { folderChanges } from "@/server/warm-signal";
@@ -39,6 +41,10 @@ const BATTERY_THUMB_RECHECK_MS = 30_000;
 const SKIP_MS = 10 * 60_000;
 const AVERAGE_WEIGHT = 0.3;
 const CRASH_PAUSE_MS = 2_000;
+/** Lanes started; the settings say how many of them work. */
+const MAX_LANES: Record<MediaKind, number> = { image: 8, video: 4 };
+const UP_NEXT = 8;
+const NO_SKIPS: SkippedCounts = { size: 0, length: 0, favorites: 0, account: 0, budget: 0 };
 
 interface Job {
   entry: OfflinePlanEntry;
@@ -59,8 +65,6 @@ interface CopyRef {
 const NO_FILES: OfflineIndexFile[] = [];
 
 const isHeld = (kind: MediaKind, settings: OfflineSettings) => (kind === "image" ? settings.pauseImages : settings.pauseVideos);
-const isWanted = (kind: MediaKind, settings: OfflineSettings) =>
-  settings.enabled && (kind === "image" ? settings.includeImages : settings.includeVideos);
 const budgetBytes = (settings: OfflineSettings) => Math.min(settings.phoneBudgetMB, settings.pcCacheMB) * 1024 * 1024;
 const keyOf = (ref: CopyRef, quality: OfflineQuality) =>
   offlineCopyKey(ref.account, ref.path, ref.v, offlinePresetId(ref.kind, quality));
@@ -80,7 +84,24 @@ function listedKey(file: OfflineIndexFile, quality: OfflineQuality): string {
 /** The type a file served as it is goes out with. */
 function passExt(name: string, contentType?: string): string {
   const ext = contentType ? contentType.slice("image/".length) : name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-  return ext === "png" || ext === "webp" ? ext : "jpeg";
+  return ext === "png" || ext === "webp" || ext === "gif" ? ext : "jpeg";
+}
+
+/** The type an original video goes out with, when the quality says to send files as they are. */
+function videoExt(name: string): string {
+  const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  return ext === "webm" || ext === "mov" ? ext : "mp4";
+}
+
+/** What decides each listed file's place and copy; the plan files are worked out again only when it changes. */
+function planShapeKey(settings: OfflineSettings): string {
+  const { quality, favorites, order, maxFileMB, maxVideoMinutes, accountRules } = settings;
+  return JSON.stringify([quality, favorites, order, maxFileMB, maxVideoMinutes, accountRules]);
+}
+
+/** Favorite post keys of each listed account, with the site that turns a file name into its post key. */
+function favoritesOf(accounts: readonly OfflineIndexAccount[]): Map<string, { site: OfflineIndexAccount["site"]; keys: Set<string> }> {
+  return new Map(accounts.map((account) => [account.folder.toLowerCase(), { site: account.site, keys: new Set(account.favorites ?? []) }]));
 }
 
 async function sourceUnchanged(path: string, file: OfflineIndexFile): Promise<boolean> {
@@ -119,8 +140,13 @@ export class OfflineEngine {
   private planKey = "";
   private refreshing: Promise<void> | null = null;
   private listed: readonly OfflineIndexFile[] | null = null;
+  private listedAccounts: readonly OfflineIndexAccount[] = [];
   private ordered: OfflineIndexFile[] = [];
-  private files = new Map<string, OfflineIndexFile>();
+  /** The listed files in the order the room goes, with what decides their copies. */
+  private planFiles: PlanFile[] = [];
+  private planFileById = new Map<string, PlanFile>();
+  private planShape = "";
+  private skipped: SkippedCounts = NO_SKIPS;
   private readonly inFlight = new Map<string, Job>();
   private readonly priority = new Set<string>();
   private readonly skipUntil = new Map<string, number>();
@@ -139,8 +165,22 @@ export class OfflineEngine {
   start(): void {
     if (this.running) return;
     this.running = true;
-    const images = Array.from({ length: this.imageWorkers }, () => this.worker("image"));
-    this.loop = Promise.all([...images, this.worker("video"), this.thumbLane()]);
+    const lanes = (["image", "video"] as const).flatMap((kind) => Array.from({ length: MAX_LANES[kind] }, (_, index) => this.worker(kind, index)));
+    this.loop = Promise.all([...lanes, this.thumbLane()]);
+  }
+
+  /** How many lanes of a kind work: the settings' number, or for pictures by the processor when it is 0. */
+  private laneCount(kind: MediaKind, settings: OfflineSettings): number {
+    if (kind === "video") return Math.min(MAX_LANES.video, settings.videoWorkers);
+    return Math.min(MAX_LANES.image, settings.imageWorkers || this.imageWorkers);
+  }
+
+  /** Forgets every copy given up on and every file left alone for a while, so they are all tried again now. */
+  async retryFailed(): Promise<void> {
+    await clearAllOfflineFailures();
+    this.skipUntil.clear();
+    this.entriesDirty = true;
+    this.wake();
   }
 
   async stop(): Promise<void> {
@@ -197,8 +237,39 @@ export class OfflineEngine {
     const key = listedKey(file, quality);
     const copy = this.cache.get(key);
     if (copy) return { state: "ready", bytes: copy.size };
-    if ((file.kind === "video" && this.noFfmpeg) || hasOfflineFailure(key)) return { state: "failed" };
+    // A file sent as it is needs no converter.
+    if ((file.kind === "video" && this.noFfmpeg && !OFFLINE_QUALITY_SPECS[quality].keep) || hasOfflineFailure(key)) return { state: "failed" };
     return { state: "pending" };
+  }
+
+  /** Each listed file with its account's rule applied, in the order the room goes. */
+  private shapePlan(settings: OfflineSettings): void {
+    const favorites = favoritesOf(this.listedAccounts);
+    const rules = new Map<string, ReturnType<typeof effectiveAccountRule>>();
+    const ruleOf = (account: string) => {
+      const key = account.toLowerCase();
+      let rule = rules.get(key);
+      if (!rule) rules.set(key, (rule = effectiveAccountRule(settings, account)));
+      return rule;
+    };
+    const planFiles = this.ordered.map((file): PlanFile => {
+      const rule = ruleOf(file.account);
+      const marks = favorites.get(file.account.toLowerCase());
+      const favorite = marks !== undefined && marks.keys.size > 0 && marks.keys.has(postKeyOf({ name: file.filename, path: pathInAccount(file) }, marks.site));
+      const tier = planTierOf(settings, rule, favorite);
+      return {
+        file,
+        quality: rule.quality,
+        ...(rule.quality !== settings.quality ? { preset: offlinePresetId(file.kind, rule.quality) } : {}),
+        tier,
+        accountBudget: rule.budgetBytes,
+        refusal: copyRefusal(settings, rule, file, favorite),
+      };
+    });
+    // `ordered` is newest first already, and a plain newest-first plan with no tiers needs no second sort.
+    const reorder = settings.order !== "newest" || planFiles.some((planned) => planned.tier !== DEFAULT_PLAN_TIER);
+    this.planFiles = reorder ? planFiles.sort(comparePlanFiles(settings.order)) : planFiles;
+    this.planFileById = new Map(this.planFiles.map((planned) => [planned.file.id, planned]));
   }
 
   /**
@@ -221,48 +292,57 @@ export class OfflineEngine {
     const relist = this.filesDirty || key !== this.planKey;
     if (relist) {
       this.filesDirty = false;
-      const listed = settings.enabled ? (await getOfflineIndexSnapshot(settings)).files : NO_FILES;
+      const snapshot = settings.enabled ? await getOfflineIndexSnapshot(settings) : null;
+      const listed = snapshot?.files ?? NO_FILES;
       // The listing is cached until a folder changes, so the same array means nothing new: skip the sort.
       if (listed !== this.listed) {
         this.listed = listed;
+        this.listedAccounts = snapshot?.accounts ?? [];
         this.ordered = [...listed].sort(comparePlanOrder);
-        this.files = new Map(listed.map((file) => [file.id, file]));
         this.filesGeneration += 1;
       }
+    }
+    const shape = `${this.filesGeneration}|${planShapeKey(settings)}`;
+    if (shape !== this.planShape) {
+      this.shapePlan(settings);
+      this.planShape = shape;
     }
     this.entriesDirty = false;
     this.planKey = key;
 
     for (const job of this.inFlight.values()) {
-      const { kind } = job.file;
-      if (!isWanted(kind, settings) || isHeld(kind, settings) || job.quality !== settings.quality) job.controller.abort();
+      const planned = this.planFileById.get(job.file.id);
+      if (!planned || planned.refusal || isHeld(job.file.kind, settings) || job.quality !== planned.quality) job.controller.abort();
     }
 
-    const entries = settings.enabled
-      ? buildOfflinePlan({
-          files: this.ordered,
-          sorted: true,
-          quality: settings.quality,
-          budgetBytes: budgetBytes(settings),
-          copyOf: (file) => this.copyOf(file, settings.quality),
-        })
-      : [];
-    this.overBudget = entries.length < this.ordered.length;
+    const built = settings.enabled
+      ? buildOfflinePlan({ files: this.planFiles, budgetBytes: budgetBytes(settings), copyOf: (planned) => this.copyOf(planned.file, planned.quality) })
+      : { entries: [], skipped: NO_SKIPS };
+    const { entries } = built;
+    this.skipped = built.skipped;
+    this.overBudget = built.skipped.budget > 0;
     this.tracker.update(entries);
 
     // What the plan does not keep (an old quality, a removed file) is dropped, and the cache stays under its limit.
     const limit = settings.pcCacheMB * 1024 * 1024;
     if (relist || this.cache.bytes > limit) {
-      await this.cache.prune(limit, new Set(entries.map((entry) => listedKey(this.files.get(entry.id)!, settings.quality))));
+      await this.cache.prune(
+        limit,
+        new Set(entries.map((entry) => {
+          const planned = this.planFileById.get(entry.id)!;
+          return listedKey(planned.file, planned.quality);
+        })),
+      );
     }
   }
 
-  private nextJob(kind: MediaKind, settings: OfflineSettings): Job | null {
+  private nextJob(kind: MediaKind): Job | null {
     const now = Date.now();
     const eligible = (entry: OfflinePlanEntry): boolean => {
       if (entry.kind !== kind || entry.state !== "pending" || this.inFlight.has(entry.id)) return false;
       if ((this.skipUntil.get(entry.id) ?? 0) > now) return false;
-      return offlineRetryAt(keyOf(entry, settings.quality)) <= now;
+      const planned = this.planFileById.get(entry.id);
+      return planned !== undefined && offlineRetryAt(keyOf(entry, planned.quality)) <= now;
     };
     const entries = this.tracker.current;
     let chosen: OfflinePlanEntry | undefined;
@@ -272,13 +352,13 @@ export class OfflineEngine {
       for (const id of this.priority) if (!pending.has(id)) this.priority.delete(id);
     }
     chosen ??= entries.find(eligible);
-    const file = chosen && this.files.get(chosen.id);
-    if (!chosen || !file) return null;
+    const planned = chosen && this.planFileById.get(chosen.id);
+    if (!chosen || !planned) return null;
     const job: Job = {
       entry: chosen,
-      file,
-      key: keyOf(chosen, settings.quality),
-      quality: settings.quality,
+      file: planned.file,
+      key: keyOf(chosen, planned.quality),
+      quality: planned.quality,
       controller: new AbortController(),
       percent: null,
     };
@@ -289,7 +369,7 @@ export class OfflineEngine {
   private async pauseReason(kind: MediaKind, settings: OfflineSettings): Promise<OfflinePause | null> {
     if (isHeld(kind, settings)) return kind === "image" ? "images" : "videos";
     if (settings.onlyWhenPluggedIn && !(await isPluggedIn())) return "battery";
-    if (kind === "video" && isGalleryDlRunActive()) return "download";
+    if (kind === "video" && settings.waitForDownloads && isGalleryDlRunActive()) return "download";
     return null;
   }
 
@@ -303,19 +383,25 @@ export class OfflineEngine {
     if (kind === "image" && timedOut) this.filesDirty = true;
   }
 
-  private async worker(kind: MediaKind): Promise<void> {
+  private async worker(kind: MediaKind, index: number): Promise<void> {
     while (this.running) {
       try {
         const settings = await getOfflineSettings();
+        if (index >= this.laneCount(kind, settings)) {
+          // A lane the settings don't use waits for them to change, or for the engine to stop.
+          await this.sleepOrWake(IDLE_MS);
+          continue;
+        }
         await this.refreshPlan(settings);
-        const wanted = isWanted(kind, settings);
+        const wanted = settings.enabled;
         const pause = wanted ? await this.pauseReason(kind, settings) : null;
-        this.lanePause[kind] = pause;
+        // Only the first lane of a kind speaks for it, so an idle extra lane doesn't hide a pause.
+        if (index === 0) this.lanePause[kind] = pause;
         if (pause) {
           await this.sleepOrWake(PAUSE_POLL_MS);
           continue;
         }
-        const job = wanted ? this.nextJob(kind, settings) : null;
+        const job = wanted ? this.nextJob(kind) : null;
         if (job) await this.runJob(job, settings);
         else await this.idle(kind);
       } catch (error) {
@@ -365,7 +451,14 @@ export class OfflineEngine {
   /** Makes one copy. False when nothing was tried to the end, so the run says nothing about how long a copy takes. */
   private async makeCopy(job: Job, fullPath: string, settings: OfflineSettings): Promise<boolean> {
     const { file, key, controller } = job;
-    const spec = OFFLINE_QUALITY_SPECS[settings.quality];
+    const spec = OFFLINE_QUALITY_SPECS[job.quality];
+
+    if (spec.keep) {
+      // The quality that sends files as they are: nothing to make, only a marker that says so.
+      await this.cache.recordPass(key, file.size, file.kind === "image" ? passExt(file.filename) : videoExt(file.filename));
+      await clearOfflineFailure(key);
+      return true;
+    }
 
     if (file.kind === "image") {
       const result = await prepareImage(fullPath, file.size, spec);
@@ -458,13 +551,13 @@ export class OfflineEngine {
     return "all";
   }
 
-  /** The ready copy of a file in the quality the settings name, if there is one. */
+  /** The ready copy of a file in the quality its account's rule names, if there is one. */
   lookup(ref: CopyRef, quality: OfflineQuality): CachedCopy | undefined {
     return this.cache.get(keyOf(ref, quality));
   }
 
   isFailed(ref: CopyRef, quality: OfflineQuality): boolean {
-    return (ref.kind === "video" && this.noFfmpeg) || hasOfflineFailure(keyOf(ref, quality));
+    return (ref.kind === "video" && this.noFfmpeg && !OFFLINE_QUALITY_SPECS[quality].keep) || hasOfflineFailure(keyOf(ref, quality));
   }
 
   get ffmpegMissing(): boolean {
@@ -476,16 +569,27 @@ export class OfflineEngine {
     return this.lanePause.image ?? this.lanePause.video;
   }
 
-  private etaSeconds(): number | null {
+  private etaSeconds(settings: OfflineSettings): number | null {
     let eta = 0;
     for (const kind of ["image", "video"] as const) {
       const pending = this.tracker.current.filter((entry) => entry.kind === kind && entry.state === "pending").length;
       if (pending === 0) continue;
       const average = this.averageMs[kind];
       if (average === null) return null;
-      eta = Math.max(eta, (pending * average) / (kind === "image" ? this.imageWorkers : 1) / 1000);
+      eta = Math.max(eta, (pending * average) / this.laneCount(kind, settings) / 1000);
     }
     return Math.round(eta);
+  }
+
+  /** The next few files to get a copy, in the order the lanes take them. */
+  private upNext(): NonNullable<OfflineEngineStatus["upNext"]> {
+    const next: NonNullable<OfflineEngineStatus["upNext"]> = [];
+    for (const entry of this.tracker.current) {
+      if (next.length >= UP_NEXT) break;
+      if (entry.state !== "pending" || this.inFlight.has(entry.id)) continue;
+      next.push({ kind: entry.kind, name: entry.path.slice(entry.path.lastIndexOf("/") + 1), account: entry.account });
+    }
+    return next;
   }
 
   private estimate(): OfflineEstimate {
@@ -517,10 +621,12 @@ export class OfflineEngine {
       removed: view.removed,
       totals,
       paused: totals.pending > 0 ? this.pause() : null,
-      etaSeconds: this.etaSeconds(),
+      etaSeconds: this.etaSeconds(settings),
       ffmpeg: !this.noFfmpeg,
-      ...(settings.includeImages ? { imagePreset: offlinePresetId("image", settings.quality) } : {}),
-      ...(settings.includeVideos ? { videoPreset: offlinePresetId("video", settings.quality) } : {}),
+      // Both, whatever the settings for all accounts include: an account's rule can bring in the other kind.
+      imagePreset: offlinePresetId("image", settings.quality),
+      videoPreset: offlinePresetId("video", settings.quality),
+      order: settings.order,
     };
   }
 
@@ -533,10 +639,12 @@ export class OfflineEngine {
       paused: this.pause(),
       totals: planTotals(this.tracker.current),
       working: [...this.inFlight.values()].map((job) => ({ kind: job.entry.kind, name: job.file.filename, percent: job.percent })),
-      etaSeconds: this.etaSeconds(),
+      etaSeconds: this.etaSeconds(settings),
       cacheBytes: this.cache.bytes,
       estimate: this.estimate(),
       encoder: await getOfflineEncoderStatus(),
+      upNext: this.upNext(),
+      skipped: this.skipped,
     };
   }
 }

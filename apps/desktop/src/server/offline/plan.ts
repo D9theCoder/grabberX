@@ -1,8 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { estimateOfflineBytes } from "@grabberx/shared/lib/offline";
+import { DEFAULT_PLAN_TIER, estimateOfflineBytes } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexFile,
+  OfflineOrder,
   OfflinePlanEntry,
   OfflinePlanTotals,
   OfflineQuality,
@@ -13,13 +14,32 @@ const MAX_SKIPPED_RUN = 200;
 
 export type CopyOutcome = { state: "ready"; bytes: number } | { state: "failed" } | { state: "pending" };
 
-export interface PlanInput {
-  files: readonly OfflineIndexFile[];
-  /** True when `files` is already in `comparePlanOrder`, which skips a sort that costs a second on a large library. */
-  sorted?: boolean;
+/** What the plan needs to know about a listed file, worked out once per listing and settings. */
+export interface PlanFile {
+  file: OfflineIndexFile;
   quality: OfflineQuality;
+  /** Set when the account's quality differs from the plan's for its kind, so the phone knows which copy it is. */
+  preset?: string;
+  tier: number;
+  /** The account's own limit, shared by its files; null for none. */
+  accountBudget: number | null;
+  /** Why the file gets no copy; null when it may have one. */
+  refusal: "account" | "size" | "length" | "favorites" | null;
+}
+
+export interface SkippedCounts {
+  size: number;
+  length: number;
+  favorites: number;
+  account: number;
+  budget: number;
+}
+
+export interface PlanInput {
+  /** In the order the room goes (`comparePlanFiles`). */
+  files: readonly PlanFile[];
   budgetBytes: number;
-  copyOf: (file: OfflineIndexFile) => CopyOutcome;
+  copyOf: (file: PlanFile) => CopyOutcome;
 }
 
 /** Newest first: the post id in a file name grows with time. The phone sorts with the same rule. */
@@ -29,38 +49,78 @@ export function comparePlanOrder(a: Pick<OfflineIndexFile, "filename" | "id">, b
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Lower tiers first; within a tier, as `order` says. Sizes are the estimates, which don't change as copies are made. */
+export function comparePlanFiles(order: OfflineOrder): (a: PlanFile, b: PlanFile) => number {
+  return (a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (order === "oldest") return comparePlanOrder(b.file, a.file);
+    if (order === "smallest") {
+      const bySize = estimateOfflineBytes(a.file, a.quality) - estimateOfflineBytes(b.file, b.quality);
+      if (bySize !== 0) return bySize;
+    }
+    return comparePlanOrder(a.file, b.file);
+  };
+}
+
 export function pathInAccount(file: Pick<OfflineIndexFile, "folder" | "filename">): string {
   return file.folder ? `${file.folder}/${file.filename}` : file.filename;
 }
 
 /**
- * The files a phone should keep a copy of: newest first, until the budget is used up. A copy that is ready counts its
- * real size, one that is not counts the estimate. A file that cannot be converted is listed but takes no room.
+ * The files a phone should keep a copy of, in the order of `files`, until the budget is used up. A copy that is ready
+ * counts its real size, one that is not counts the estimate. A file that cannot be converted is listed but takes no
+ * room. An account with a limit of its own stops at it, and leaves the rest of the room to the others.
  */
-export function buildOfflinePlan({ files, sorted = false, quality, budgetBytes, copyOf }: PlanInput): OfflinePlanEntry[] {
-  const ordered = sorted ? files : [...files].sort(comparePlanOrder);
+export function buildOfflinePlan({ files, budgetBytes, copyOf }: PlanInput): { entries: OfflinePlanEntry[]; skipped: SkippedCounts } {
   const entries: OfflinePlanEntry[] = [];
+  const skipped: SkippedCounts = { size: 0, length: 0, favorites: 0, account: 0, budget: 0 };
+  const accountUsed = new Map<string, number>();
   let used = 0;
-  let skipped = 0;
-  for (const file of ordered) {
-    const outcome = copyOf(file);
-    const base = { id: file.id, account: file.account, path: pathInAccount(file), v: file.v, kind: file.kind };
+  let missed = 0;
+  let full = false;
+  for (const planned of files) {
+    const { file } = planned;
+    if (planned.refusal) {
+      skipped[planned.refusal] += 1;
+      continue;
+    }
+    if (full) {
+      skipped.budget += 1;
+      continue;
+    }
+    const outcome = copyOf(planned);
+    const base: OfflinePlanEntry = {
+      id: file.id,
+      account: file.account,
+      path: pathInAccount(file),
+      v: file.v,
+      kind: file.kind,
+      bytes: 0,
+      state: "failed",
+      ...(planned.preset ? { preset: planned.preset } : {}),
+      ...(planned.tier !== DEFAULT_PLAN_TIER ? { tier: planned.tier } : {}),
+    };
     if (outcome.state === "failed") {
-      entries.push({ ...base, bytes: 0, state: "failed" });
+      entries.push(base);
       continue;
     }
-    const bytes = outcome.state === "ready" ? outcome.bytes : estimateOfflineBytes(file, quality);
+    const bytes = outcome.state === "ready" ? outcome.bytes : estimateOfflineBytes(file, planned.quality);
+    const accountKey = file.account.toLowerCase();
+    const accountBytes = accountUsed.get(accountKey) ?? 0;
     // A file too big for what is left is skipped, so one huge video at the top cannot empty the whole plan.
-    if (used + bytes > budgetBytes) {
-      // Past the budget nearly everything is skipped, so stop looking once a long run of files has not fit.
-      if ((skipped += 1) >= MAX_SKIPPED_RUN) break;
+    if (used + bytes > budgetBytes || (planned.accountBudget !== null && accountBytes + bytes > planned.accountBudget)) {
+      skipped.budget += 1;
+      // Past the budget nearly everything is skipped, so stop looking once a long run of files has not fit. An account
+      // at its own limit says nothing about the rest, which may still fit.
+      if (used + bytes > budgetBytes && (missed += 1) >= MAX_SKIPPED_RUN) full = true;
       continue;
     }
-    skipped = 0;
+    missed = 0;
     used += bytes;
+    accountUsed.set(accountKey, accountBytes + bytes);
     entries.push({ ...base, bytes, state: outcome.state });
   }
-  return entries;
+  return { entries, skipped };
 }
 
 export function planTotals(entries: readonly OfflinePlanEntry[]): OfflinePlanTotals {
@@ -104,7 +164,9 @@ export class PlanTracker {
     const changed: string[] = [];
     for (const entry of next) {
       const old = before.get(entry.id);
-      if (!old || old.state !== entry.state || old.bytes !== entry.bytes || old.v !== entry.v) changed.push(entry.id);
+      if (!old || old.state !== entry.state || old.bytes !== entry.bytes || old.v !== entry.v || old.preset !== entry.preset || old.tier !== entry.tier) {
+        changed.push(entry.id);
+      }
     }
     const removed = [...before.keys()].filter((id) => !nextIds.has(id));
     if (changed.length === 0 && removed.length === 0) {

@@ -15,7 +15,10 @@ const CONTENT_TYPES: Record<string, string> = {
   webp: "image/webp",
   jpeg: "image/jpeg",
   png: "image/png",
+  gif: "image/gif",
   mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
 };
 /**
  * Every file the copies folder gets from grabberX starts with its key. The user can point the folder anywhere, so

@@ -113,6 +113,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
   z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
+  // Forgets the copies the PC gave up on, so it tries them again.
+  z.strictObject({ action: z.literal("offline.retry") }),
   // Signing in and the OAuth client stay on the PC: Google sends the sign-in back to the PC itself.
   z.strictObject({ action: z.literal("drive.save"), patch: driveSettingsPatchSchema.strict() }),
   z.strictObject({ action: z.literal("drive.sync") }),
@@ -148,6 +150,7 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "files.restore": "canManageFiles",
   "settings.save": "canChangeSettings",
   "offline.save": "canChangeSettings",
+  "offline.retry": "canChangeSettings",
   "drive.save": "canChangeSettings",
   "drive.sync": "canChangeSettings",
   "drive.clearCache": "canChangeSettings",

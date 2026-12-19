@@ -2,13 +2,14 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { compareOfflineNewestFirst, isAccountIncluded, isKindIncluded, offlineFileId } from "@grabberx/shared/lib/offline";
+import { effectiveAccountRule, isAccountIncluded, offlineFileId, selectAccountFiles } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexAccount,
   OfflineIndexFile,
   OfflineIndexResponse,
   OfflineSettings,
 } from "@grabberx/shared/lib/offline";
+import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
@@ -125,9 +126,26 @@ async function accountFiles(account: string, dir: string, dirSig: string): Promi
   return files;
 }
 
-/** The settings that decide which files the index lists. Quality and the phone's budget shape the plan, not the index. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The settings that decide which files the index lists. Quality and the phone's budget shape the plan, not the index,
+ * but an account's rule is kept whole: the few parts of it that only shape the plan rarely change. A selection by days
+ * moves on with the date, so the day is part of it then.
+ */
 function selectionKey(settings: OfflineSettings): string {
-  return JSON.stringify([settings.accounts, settings.includeImages, settings.includeVideos, settings.selection, settings.newestCount]);
+  const rules = settings.accountRules;
+  const byDays = settings.selection === "days" || Object.values(rules).some((rule) => rule.selection === "days");
+  return JSON.stringify([
+    settings.accounts,
+    settings.includeImages,
+    settings.includeVideos,
+    settings.selection,
+    settings.newestCount,
+    settings.newestDays,
+    rules,
+    byDays ? Math.floor(Date.now() / DAY_MS) : 0,
+  ]);
 }
 
 function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile[], settings: OfflineSettings): string {
@@ -175,11 +193,9 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   for (const [index, { entry }] of found.entries()) {
     const marks = await peekAccountMarks(entry.folder);
     const site = enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
-    const matching = listed[index]!.filter((file) => isKindIncluded(offlineSettings, file.kind));
-    const kept =
-      offlineSettings.selection === "newest"
-        ? [...matching].sort(compareOfflineNewestFirst).slice(0, offlineSettings.newestCount)
-        : matching;
+    const rule = effectiveAccountRule(offlineSettings, entry.folder);
+    const dateOf = (file: OfflineIndexFile) => postInfoOf(file.filename, site)?.date?.getTime() ?? file.mtime;
+    const kept = selectAccountFiles(listed[index]!, rule, dateOf, Date.now());
     for (const file of kept) files.push(file);
     accounts.push({
       ...(site ? { site } : {}),
@@ -200,10 +216,10 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   return state.current;
 }
 
-/** Checks whether `(account, relPath)` is included in the active selection (handles `selection: "newest"`). */
+/** Checks whether `(account, relPath)` is included in the active selection (handles `newest` and `days`). */
 export async function isFileInOfflineSelection(account: string, relPath: string, settings: OfflineSettings): Promise<boolean> {
   if (!isAccountIncluded(settings, account)) return false;
-  if (settings.selection === "all") return true;
+  if (effectiveAccountRule(settings, account).selection === "all") return true;
   const { byId } = await getOfflineIndexSnapshot(settings);
   const target = `${account}/${relPath}`;
   if (byId.has(target)) return true;
