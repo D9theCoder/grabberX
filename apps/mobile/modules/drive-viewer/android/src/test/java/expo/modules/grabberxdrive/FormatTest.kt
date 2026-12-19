@@ -99,8 +99,9 @@ class FormatTest {
     val target = ByteArray(big.size)
     assertEquals(big.size, one.read(0, big.size, target))
     assertArrayEquals(big, target)
-    assertEquals(3, asked.distinct().size)
-    assertEquals(3, asked.size)
+    // Two-megabyte pieces: the first and the 77 bytes after it.
+    assertEquals(2, asked.distinct().size)
+    assertEquals(2, asked.size)
   }
 
   @Test

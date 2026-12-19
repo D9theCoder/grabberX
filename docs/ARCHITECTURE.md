@@ -1334,8 +1334,11 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   deletes the sign-in, the keys, the list and the previews. Unpairing deletes its key pair too. A PC whose key file
   is damaged answers 503 and the phone keeps what it has, because "no keys" would replace good ones.
 - **Reading:** the listing is one query for everything under `drive.file`, put together in JavaScript (`drive-files.ts`). The
-  players open `content://` addresses of a provider no other app can reach; it fetches about a megabyte at a time and
-  hands on only blocks whose tag matched. A local web server would have been open to every app on the phone. This needs
+  players open `content://` addresses of a provider no other app can reach; it fetches two megabytes at a time (a photo
+  up to 24 MB in one request, as the viewer reads it whole), up to four pieces ahead for a reader that keeps reading in
+  order, and hands on only blocks whose tag matched. Fetched pieces are kept in `drive-pieces` in the app's cache (600
+  MB) exactly as Drive sent them, so an encrypted file stays encrypted there and is opened on each read; a second look
+  costs no network, and a piece that no longer opens is fetched again. A local web server would have been open to every app on the phone. This needs
   Android 8. The phone renews its access token with Google itself.
 - **Requests** (`DriveApi.kt`): one OkHttp client for the app, so requests share connections (HTTP/2 where Google offers
   it). Lists come gzipped, which Google does only for a user agent that names gzip, and without pretty-printing; file

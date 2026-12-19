@@ -14,6 +14,7 @@ class Drive private constructor(private val context: Context) {
   val vault = Vault(context)
   val api = DriveApi(vault::grant)
   private val pieces = Pieces(24)
+  private val store = PieceStore(File(context.cacheDir, "drive-pieces"), PIECES_LIMIT)
   private val thumbs get() = File(context.cacheDir, "drive-thumbs")
   private val making = Once<File>()
   private val ahead = AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) }
@@ -46,7 +47,8 @@ class Drive private constructor(private val context: Context) {
   fun reader(uri: Uri): DriveReader {
     val grant = allowed()
     val size = uri.getQueryParameter("s")?.toLongOrNull() ?: throw IOException("No size in the address.")
-    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces) { id, range -> api.bytes(id, range) }
+    val photo = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase() in PHOTOS
+    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces, store, whole = photo) { id, range -> api.bytes(id, range) }
   }
 
   private fun sealedOf(uri: Uri, size: Long, grant: Grant): SealedFile? {
@@ -96,8 +98,9 @@ class Drive private constructor(private val context: Context) {
     return file
   }
 
-  /** Keeps the small pictures under their limit, the longest unused first out. */
+  /** Keeps the small pictures and the kept pieces of files under their limits, the longest unused first out. */
   fun prune() {
+    store.prune()
     val files = thumbs.listFiles()?.sortedBy { it.lastModified() } ?: return
     var total = files.sumOf { it.length() }
     for (file in files) {
@@ -113,6 +116,7 @@ class Drive private constructor(private val context: Context) {
     ahead.clear()
     api.forget()
     pieces.clear()
+    store.clear()
     thumbs.deleteRecursively()
   }
 
@@ -120,6 +124,10 @@ class Drive private constructor(private val context: Context) {
     private const val FOLDER = "application/vnd.google-apps.folder"
     private const val THUMBS_LIMIT = 200L * 1024 * 1024
     private const val PRUNE_EVERY = 64
+    /** Pieces of opened photos and videos kept on disk, still encrypted. */
+    private const val PIECES_LIMIT = 600L * 1024 * 1024
+    /** Read whole by the image viewer, so fetched in one request. */
+    private val PHOTOS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
     /** Previews fetched ahead at once; the lanes keep them from crowding what is on screen. */
     private const val AHEAD_THREADS = 3
 
