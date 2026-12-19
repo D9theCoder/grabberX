@@ -930,10 +930,15 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   PC.`), a second line for the reason or time left, a progress bar and storage used, **Check now**, **Pause sync**
   (**Resume sync**) and **Clear offline data**. The phone syncs by itself while the app is open.
 - **When the PC stops answering (detached mode).** The phone gives it 3 s, then runs detached: a quiet **Detached**
-  label sits across the top of the app under the status bar (tap it to try again), and a notice says `Running in
+  label stands in each screen's header (tap it to try again; **Retrying…** shows only for such a tap). It takes no room
+  of its own, so nothing moves when it comes or goes. A notice says `Running in
   detached mode` with **Try again** for 3 s, then leaves on its own. The notice comes back only when the PC is lost
-  again after it answered; nothing stays on screen that has to be closed. Sheets and the viewer cover the label. The
-  library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
+  again after it answered; nothing stays on screen that has to be closed.
+- **When the phone has no connection.** The label says **Offline**, there is no notice, and **Offline** takes the place of
+  **Download** in the tab bar. The app opens that tab by itself, once nothing covers the screen, and goes back to the
+  Library when the connection returns, if Offline is still in front. Offline lists only what opens without a connection:
+  files kept whole, offline copies, and videos with a cached smoothed copy. Nothing tries Google Drive.
+- **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
   albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
@@ -958,10 +963,14 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   original playing and say how far the PC has got, then change over at the same place. That line shows with the bars.
   Anything that stops the PC doing it is said the same way, and the original plays.
   While the PC's saved copy plays, the viewer's **Download** asks which file, **Smoothed video** or **Original video**,
-  as on the PC, and the menu has **Download smoothed video** under Video. It goes to the phone's photos as
-  `<name>_smooth.mp4`. Settings → Motion's processed videos have **Save** beside each saved one, which keeps the PC's
-  own name for it (`<name>_<what made it>.mp4`). What is being made as it plays, on the PC or on the phone, has no
-  file yet, so it has nothing to save, as on the PC.
+  as on the PC, and the menu has two rows under **Smoothed video**. **Cache locally** keeps it inside the app to play
+  without the PC; it reads `Caching 40%` on the way (tap to stop) and then **Cached** (tap to remove it). **Save to
+  Photos** puts a file in the phone's photos for other apps, as `<name>_smooth.mp4`. Settings → Motion's processed videos
+  have the same two under each video, and there the file keeps the PC's own name (`<name>_<what made it>.mp4`). They play
+  in the app's own player, with the viewer's controls, skips and full screen. With the PC away the list shows the cached
+  ones, and the viewer plays a cached one where smooth motion on the PC is on, or where the phone has nothing else of the
+  video. What is being made as it plays, on the PC or on the phone, has no file yet, so it has nothing to keep, as on the
+  PC.
 - **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

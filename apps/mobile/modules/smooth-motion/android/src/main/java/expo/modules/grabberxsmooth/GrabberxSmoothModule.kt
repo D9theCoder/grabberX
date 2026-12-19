@@ -2,6 +2,7 @@ package expo.modules.grabberxsmooth
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.video.player.VideoPlayer
+import java.io.File
 import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +83,40 @@ class GrabberxSmoothModule : Module() {
     /** The start of a copy that may be opened next, fetched now. Failing is fine: it is fetched when it is opened. */
     AsyncFunction("warmCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
       onDisk { runCatching { Copies.of(context).warm(CopyOrigin(url, headers, key)) }.isSuccess }
+    }
+
+    Events("onCopyProgress")
+
+    /** Fetches the whole of a copy and holds on to it, so it plays without the PC. False when it was cancelled. */
+    AsyncFunction("cacheCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
+      onDisk {
+        Copies.of(context).cache(CopyOrigin(url, headers, key)) { done, size ->
+          sendEvent("onCopyProgress", mapOf("key" to key, "done" to done.toDouble(), "size" to size.toDouble()))
+        }
+      }
+    }
+
+    Function("cancelCacheCopy") { key: String -> Copies.of(context).cancelCache(key) }
+
+    /** How much of a copy is here, how big it is (0 when that isn't known) and whether it is held whole. */
+    AsyncFunction("copyStatus") Coroutine { key: String ->
+      onDisk {
+        val copies = Copies.of(context)
+        mapOf(
+          "bytes" to copies.store.bytesOf(key).toDouble(),
+          "size" to (copies.store.identityOf(key)?.size ?: 0L).toDouble(),
+          "cached" to (copies.cachedIdentity(key) != null),
+        )
+      }
+    }
+
+    AsyncFunction("cachedCopyKeys") Coroutine { -> onDisk { Copies.of(context).cachedKeys() } }
+
+    AsyncFunction("dropCopy") Coroutine { key: String -> onDisk { Copies.of(context).drop(key) } }
+
+    /** Writes a copy held whole to `uri` as one video file. False when it isn't here. */
+    AsyncFunction("exportCopy") Coroutine { key: String, uri: String ->
+      onDisk { Copies.of(context).export(key, File(Uri.parse(uri).path!!)) }
     }
   }
 

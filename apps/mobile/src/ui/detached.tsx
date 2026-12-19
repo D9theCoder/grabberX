@@ -1,17 +1,18 @@
+/** How the app says that it runs without its PC, or without any connection: a label in every screen's header. */
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import type { StyleProp, ViewStyle } from "react-native";
 import { useLibrary } from "../state/library-context";
+import { onlineNow } from "../state/network";
 import { ProblemNotice } from "./bars";
+import { Glass } from "./glass";
 import { Text } from "./text";
-import { type, useColors } from "./theme";
+import { space, type, useColors } from "./theme";
 
 /** How long "Running in detached mode" stays before it leaves on its own. */
 export const DETACHED_NOTICE_MS = 3000;
 
-/** Height of the Detached label under the status bar. */
-const LABEL_HEIGHT = 22;
+const PILL = 32;
 
 /** True while the phone runs without its PC: paired, but the PC does not answer. */
 export function useDetached(): boolean {
@@ -19,48 +20,65 @@ export function useDetached(): boolean {
   return problem?.kind === "unreachable";
 }
 
-/**
- * Puts a "Detached" label across the top of the tabs while the PC does not answer, and moves the screens down under
- * it by shrinking the top inset they see. The tree stays the same either way, so the tabs keep their place when the
- * label comes or goes. Sheets and the viewer are drawn over the whole app and still see the real inset.
- */
-export function DetachedFrame({ children }: { children: ReactNode }) {
+/** "Detached" or "Offline", and the way to try again; null while the PC answers. */
+export function useConnectionLabel(): { text: string; spoken: string; retry: () => void } | null {
   const detached = useDetached();
-  const { refresh, refreshing } = useLibrary();
-  const insets = useSafeAreaInsets();
+  const { offline, refresh } = useLibrary();
+  // Only a try the person asked for is said: the app tries by itself every few seconds, and the label must hold still.
+  const [trying, setTrying] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  if (!detached) return null;
+  return {
+    text: trying ? "Retrying…" : offline ? "Offline" : "Detached",
+    spoken: offline ? "Offline. There is no connection. Tap to try again." : "Detached. The PC isn't answering. Tap to try again.",
+    retry: () => {
+      setTrying(true);
+      void refresh().finally(() => mounted.current && setTrying(false));
+    },
+  };
+}
+
+type Label = NonNullable<ReturnType<typeof useConnectionLabel>>;
+
+/** `hitSlop` makes up for how small it is; whoever holds it gives it the room. */
+export function ConnectionLabel({ label, style }: { label: Label; style?: StyleProp<ViewStyle> }) {
   const colors = useColors();
-  const inner = detached ? { ...insets, top: 0 } : insets;
   return (
-    <View style={styles.fill}>
-      {detached ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Detached. The PC isn't answering. Tap to try again."
-          onPress={() => void refresh()}
-          style={[styles.label, { paddingTop: insets.top, height: insets.top + LABEL_HEIGHT, backgroundColor: colors.sunken, borderBottomColor: colors.line }]}
-        >
-          <View style={[styles.dot, { backgroundColor: colors.ink2 }]} />
-          <Text style={[type.small, { color: colors.ink2 }]}>{refreshing ? "Detached, trying…" : "Detached"}</Text>
-        </Pressable>
-      ) : null}
-      <SafeAreaInsetsContext.Provider value={inner}>
-        <View style={styles.fill}>{children}</View>
-      </SafeAreaInsetsContext.Provider>
-    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={label.spoken} hitSlop={12} onPress={label.retry} style={style}>
+      <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
+        {label.text}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** The label on glass of its own, as photos scroll under Liquid Glass's header. */
+export function ConnectionPill({ label }: { label: Label }) {
+  return (
+    <Glass radius={PILL / 2} style={styles.pill}>
+      <ConnectionLabel label={label} style={styles.inPill} />
+    </Glass>
   );
 }
 
 /**
  * Says "Running in detached mode" with Try again each time the phone loses its PC, the app's opening included, and
- * takes it away after 3 s. The Detached label stays after it.
+ * takes it away after 3 s. The Detached label stays after it. Without any connection Offline opens instead, and the
+ * notice would only be in its way.
  */
 export function DetachedNotice() {
   const detached = useDetached();
-  const { refresh } = useLibrary();
+  const { refresh, offline } = useLibrary();
   const [showing, setShowing] = useState(false);
   const was = useRef(false);
   useEffect(() => {
-    if (detached && !was.current) setShowing(true);
+    if (detached && !was.current && onlineNow() !== false) setShowing(true);
     if (!detached) setShowing(false);
     was.current = detached;
   }, [detached]);
@@ -69,18 +87,15 @@ export function DetachedNotice() {
     const timer = setTimeout(() => setShowing(false), DETACHED_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [showing]);
-  if (!showing) return null;
-  return <ProblemNotice message={{ text: "Running in detached mode", action: { label: "Try again", onPress: () => void refresh() } }} />;
+  if (!showing || offline) return null;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <ProblemNotice message={{ text: "Running in detached mode", action: { label: "Try again", onPress: () => void refresh() } }} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  label: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3 },
+  pill: { height: PILL },
+  inPill: { height: PILL, justifyContent: "center", paddingHorizontal: space.medium },
 });

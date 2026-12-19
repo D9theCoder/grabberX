@@ -1,61 +1,94 @@
+/** A grid of posts from any accounts, by account or by month: what Favorites and Offline are. */
 import { FlashList } from "@shopify/flash-list";
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { tileIds } from "@grabberx/shared/gallery/sections";
+import type { GridTile } from "@grabberx/shared/gallery/sections";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { GallerySort } from "@grabberx/shared/lib/gallery";
-import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
-import { favoritesOf, favoritesView, postKeysByAccount } from "../../core/favorites";
-import type { FavoritesFilter, FavoritesOrder } from "../../core/favorites";
-import { fileOfTile, FILTERS } from "../../core/library";
-import type { GridRow } from "../../core/library";
-import { counted } from "../../core/look";
-import { FindField } from "../../gallery/find-field";
-import { openAlbumFrom } from "../../gallery/album-origin";
-import { GridMorph, GridReflow } from "../../gallery/grid-morph";
-import { GridTools } from "../../gallery/grid-tools";
-import { HoldPreview } from "../../gallery/hold-preview";
-import { useMonthPill } from "../../gallery/month-pill";
-import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../gallery/tile";
-import { useFileActions } from "../../gallery/use-file-actions";
-import { useOpenViewer } from "../../gallery/use-open-viewer";
-import { KEEPS_NO_PLACE, useGrid } from "../../gallery/use-grid";
-import { usePrepareTile } from "../../gallery/use-prepare-tile";
-import { useTileSelection } from "../../gallery/use-tile-selection";
-import { Viewer } from "../../gallery/viewer";
-import { useLibrary } from "../../state/library-context";
-import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../../ui/bars";
-import { TextButton } from "../../ui/controls";
-import { Header, LargeTitle, SelectHeader } from "../../ui/header";
-import { ChevronIcon, MoreIcon, SaveIcon, ShareIcon, UnstarIcon } from "../../ui/icons";
-import { useLook } from "../../ui/look";
-import { ByNameIcon, CalendarIcon, FavoriteIcon } from "../../ui/menu-icons";
-import { PressScale } from "../../ui/motion";
-import { afterClosing, Menu, SheetHeading, SheetRow } from "../../ui/overlays";
-import { Portal } from "../../ui/portal";
-import { Screen, usePullRefresh, useTopSpace } from "../../ui/screen";
-import { SectionBar } from "../../ui/section-bar";
-import { useTabScroll, useTabSpace } from "../../ui/tab-space";
-import { Text } from "../../ui/text";
-import { space, TOUCH, type, useColors } from "../../ui/theme";
+import { favoritesView } from "../core/favorites";
+import type { Favorites, FavoritesFilter, FavoritesOrder } from "../core/favorites";
+import { fileOfTile, FILTERS } from "../core/library";
+import type { GridRow } from "../core/library";
+import { counted } from "../core/look";
+import { useLibrary } from "../state/library-context";
+import { ActionBar, NOTICE_SPACE, ProblemNotice, SelectionBar } from "../ui/bars";
+import { TextButton } from "../ui/controls";
+import { Header, LargeTitle, SelectHeader } from "../ui/header";
+import { ChevronIcon, MoreIcon, SaveIcon, ShareIcon } from "../ui/icons";
+import type { IconProps } from "../ui/icons";
+import { useLook } from "../ui/look";
+import { PressScale } from "../ui/motion";
+import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { Portal } from "../ui/portal";
+import { Screen, usePullRefresh, useTopSpace } from "../ui/screen";
+import { SectionBar } from "../ui/section-bar";
+import { useTabScroll, useTabSpace } from "../ui/tab-space";
+import { Text } from "../ui/text";
+import { space, TOUCH, type, useColors } from "../ui/theme";
+import { FindField } from "./find-field";
+import { GridMorph, GridReflow } from "./grid-morph";
+import { GridTools } from "./grid-tools";
+import { HoldPreview } from "./hold-preview";
+import { useMonthPill } from "./month-pill";
+import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "./tile";
+import { useFileActions } from "./use-file-actions";
+import type { FileActions } from "./use-file-actions";
+import { KEEPS_NO_PLACE, useGrid } from "./use-grid";
+import { useOpenViewer } from "./use-open-viewer";
+import { usePrepareTile } from "./use-prepare-tile";
+import { useTileSelection } from "./use-tile-selection";
+import { Viewer } from "./viewer";
 
 type SectionRow = Extract<GridRow, { type: "month" }>;
+type BarAction = ComponentProps<typeof ActionBar>["actions"][number];
 
 const KINDS = FILTERS.filter((option): option is { value: FavoritesFilter; label: string } => option.value !== "favorites");
-const ORDERS = [
-  { value: "name", label: "Account name", icon: ByNameIcon },
-  { value: "count", label: "Most favorites", icon: FavoriteIcon },
-  { value: "month", label: "Month", hint: "All accounts together", icon: CalendarIcon },
-] as const;
 
 const rowKey = (row: GridRow) => row.key;
 const rowType = (row: GridRow) => row.type;
 
-export default function FavoritesScreen() {
-  const { listing, refresh, refreshing, problem, prefs, setColumns, access } = useLibrary();
+export interface CollectionOrder {
+  value: FavoritesOrder;
+  label: string;
+  hint?: string;
+  icon: ComponentType<IconProps>;
+}
+
+export function CollectionScreen({
+  title,
+  collection,
+  subtitle,
+  orders,
+  starred,
+  empty,
+  onOpenAccount,
+  noteFor,
+  action,
+  ownTab,
+}: {
+  title: string;
+  collection: Favorites | null;
+  /** Under the title while nothing narrows the list; how many of them are shown otherwise. */
+  subtitle: string;
+  orders: readonly CollectionOrder[];
+  /** The favorite posts of an account, where a star says something. */
+  starred?: (account: string) => ReadonlySet<string> | undefined;
+  empty: (by: { filter: FavoritesFilter; query: string; total: number }) => ReactNode;
+  /** Makes an account's name open it. */
+  onOpenAccount?: (name: string) => void;
+  /** What the selection's bar says besides why a transfer can't be done. */
+  noteFor?: (blocked: ReturnType<FileActions["blockedFor"]>) => string | null;
+  /** The bar's last action, after Save and Share. */
+  action?: (chosen: { tiles: GridTile[]; blocked: ReturnType<FileActions["blockedFor"]>; actions: FileActions; done: () => void }) => BarAction;
+  /** The title says what the header's connection label would. */
+  ownTab?: boolean;
+}) {
+  const { listing, refresh, refreshing, prefs, setColumns } = useLibrary();
   const colors = useColors();
   const { glass } = useLook();
   const skin = useTileSkin();
@@ -72,14 +105,13 @@ export default function FavoritesScreen() {
   // The viewer keeps the files it opened with, so taking a star away doesn't pull the picture from under it.
   const viewer = useOpenViewer();
   const grouped = prefs.groupPosts;
-  const favorites = useMemo(() => (listing ? favoritesOf(listing) : null), [listing]);
   const view = useMemo(
-    () => (favorites ? favoritesView(favorites, { filter, sort, order, query, grouped }) : null),
-    [favorites, filter, sort, order, query, grouped],
+    () => (collection ? favoritesView(collection, { filter, sort, order, query, grouped }) : null),
+    [collection, filter, sort, order, query, grouped],
   );
   const grid = useGrid({ view, columns: prefs.columns, width, topInset: top, bottomInset: tabSpace, onColumns: setColumns, mode: prefs.pinchMode });
   const { size, onScroll: gridScrolled } = grid;
-  const section = useMonthPill(grid, top);
+  const section = useMonthPill(grid, top, ownTab);
   const { follow } = section;
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -107,6 +139,9 @@ export default function FavoritesScreen() {
   const prepareTile = usePrepareTile(view);
   const toggle = useRef(selection.toggle);
   toggle.current = selection.toggle;
+  const openAccount = useRef(onOpenAccount);
+  openAccount.current = onOpenAccount;
+  const opens = onOpenAccount !== undefined;
 
   /** Every section's files, for choosing a whole one. */
   const filesOf = useMemo(() => (selecting && view ? new Map(view.sections.map((part) => [part.id, part.tiles.flatMap(tileIds)])) : null), [selecting, view]);
@@ -121,17 +156,10 @@ export default function FavoritesScreen() {
       const all = ids?.every((id) => selected.has(id));
       return (
         <SectionBar style={styles.section}>
-          {order === "month" || selecting ? (
+          {!opens || order === "month" || selecting ? (
             <View style={styles.name}>{name}</View>
           ) : (
-            <PressScale
-              accessibilityRole="link"
-              accessibilityLabel={`Open ${row.title}`}
-              to={1}
-              dim={0.5}
-              onPress={() => openAlbumFrom("favorites", row.title)}
-              style={styles.name}
-            >
+            <PressScale accessibilityRole="link" accessibilityLabel={`Open ${row.title}`} to={1} dim={0.5} onPress={() => openAccount.current?.(row.title)} style={styles.name}>
               {name}
               <ChevronIcon color={colors.ink3} size={16} />
             </PressScale>
@@ -153,7 +181,7 @@ export default function FavoritesScreen() {
         </SectionBar>
       );
     },
-    [colors, order, selecting, selected, filesOf],
+    [colors, opens, order, selecting, selected, filesOf],
   );
   // The list redraws its rows when this changes, so it lists everything a row draws besides its own data.
   const renderRow = useCallback(
@@ -170,8 +198,7 @@ export default function FavoritesScreen() {
               index={index}
               size={size}
               skin={skin}
-              // All of them are, so a star on each would say nothing.
-              favorite={false}
+              favorite={starred?.(tile.account)?.has(tile.post.key) ?? false}
               selecting={selecting}
               selected={selecting && tileIds(tile).every((id) => selected.has(id))}
               holding={holding === index}
@@ -181,37 +208,27 @@ export default function FavoritesScreen() {
           ))}
         </TileRow>
       ),
-    [view, size, skin, selecting, selected, holding, renderSection, onPressTile, prepareTile],
+    [view, size, skin, starred, selecting, selected, holding, renderSection, onPressTile, prepareTile],
   );
 
   const chosen = selection.chosen();
   const chosenTiles = selection.chosenTiles();
   const none = chosen.length === 0;
   const blocked = actions.blockedFor(chosen);
-  const away = problem?.kind === "unreachable";
   const barNote = blocked.transfer
     ? "These need your PC, and it can't be reached."
-    : blocked.favorite && !away
-      ? `To remove favorites, turn on "${PHONE_PERMISSION_LABEL.canFavorite}" for this phone on the PC.`
-      : chosen.length > 1
-        ? "Share sends one file at a time."
-        : null;
+    : (noteFor?.(blocked) ?? (chosen.length > 1 ? "Share sends one file at a time." : null));
 
-  const total = favorites?.posts ?? 0;
+  const total = collection?.posts ?? 0;
   const narrowed = filter !== "all" || query.trim() !== "";
-  const subtitle =
-    !favorites || !view || total === 0
-      ? null
-      : narrowed
-        ? `${formatCount(view.posts)} of ${counted(total, "post")}`
-        : `${counted(total, "post")} from ${counted(favorites.accounts.length, "account")}`;
+  const shownSubtitle = !view || total === 0 ? null : narrowed ? `${formatCount(view.posts)} of ${counted(total, "post")}` : subtitle;
 
   const header = (
     <View style={{ paddingTop: top }}>
-      <LargeTitle title="Favorites" subtitle={subtitle} />
-      {favorites && total > 0 ? (
+      <LargeTitle title={title} subtitle={shownSubtitle} />
+      {collection && total > 0 ? (
         <>
-          {favorites.accounts.length > 1 ? <FindField label="Find an account" value={query} onChange={setQuery} /> : null}
+          {collection.accounts.length > 1 ? <FindField label="Find an account" value={query} onChange={setQuery} /> : null}
           <GridTools<FavoritesFilter> filters={KINDS} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />
         </>
       ) : null}
@@ -219,28 +236,13 @@ export default function FavoritesScreen() {
   );
 
   const nothing =
-    !listing && refreshing ? (
+    !listing && refreshing && !ownTab ? (
       <View style={styles.loading}>
         <ActivityIndicator color={colors.accent} />
         <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>
       </View>
-    ) : !listing ? null : (
-      <View style={styles.empty}>
-        <Text style={[type.body, { color: colors.ink2 }]}>
-          {total === 0
-            ? "No favorites yet. Press the star on a photo or video to keep it here."
-            : query.trim() === ""
-              ? `No ${filter === "videos" ? "videos" : "photos"} in your favorites.`
-              : filter === "all"
-                ? "No account with favorites has that name."
-                : `No favorite ${filter} from an account with that name.`}
-        </Text>
-        {total === 0 && !access.canFavorite && !away ? (
-          <Text style={[type.body, { color: colors.ink2 }]}>
-            This phone can&apos;t add them yet. On the PC, open Settings, then Phones, and turn on &quot;{PHONE_PERMISSION_LABEL.canFavorite}&quot;.
-          </Text>
-        ) : null}
-      </View>
+    ) : !listing && !ownTab ? null : (
+      <View style={styles.empty}>{empty({ filter, query: query.trim(), total })}</View>
     );
   const choose = afterClosing(() => setMenu(false));
 
@@ -255,9 +257,9 @@ export default function FavoritesScreen() {
               onSelectAll={selection.selectAll}
             />
           ) : (
-            <Header middle={section.pill}>
+            <Header middle={section.pill} quiet={ownTab}>
               <TextButton label="Select" disabled={tiles.length === 0} onPress={selection.start} />
-              <TextButton menu accessibilityLabel="Favorites options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
+              <TextButton menu accessibilityLabel={`${title} options`} icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
             </Header>
           )
         }
@@ -288,16 +290,7 @@ export default function FavoritesScreen() {
                         stopSelecting();
                       },
                     },
-                    {
-                      label: "Unfavorite",
-                      icon: (color) => <UnstarIcon color={color} />,
-                      disabled: chosenTiles.length === 0,
-                      blocked: blocked.favorite,
-                      onPress: () => {
-                        void actions.unfavorite(postKeysByAccount(chosenTiles));
-                        stopSelecting();
-                      },
-                    },
+                    ...(action ? [action({ tiles: chosenTiles, blocked, actions, done: stopSelecting })] : []),
                   ]}
                 />
               </SelectionBar>
@@ -342,7 +335,7 @@ export default function FavoritesScreen() {
       </Screen>
       <Menu open={menu} onClose={() => setMenu(false)}>
         <SheetHeading>Arrange by</SheetHeading>
-        {ORDERS.map(({ value, ...row }) => (
+        {orders.map(({ value, ...row }) => (
           <SheetRow key={value} {...row} checked={order === value} onPress={choose(() => setOrder(value))} />
         ))}
       </Menu>

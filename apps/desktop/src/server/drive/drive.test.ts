@@ -445,7 +445,8 @@ describe("uploading several files at once", () => {
 
   it("sends small files in one request each, as many at once as the setting allows, and records every one", async () => {
     await many(24);
-    box.drive.delayMs = 15;
+    // Long enough for five to overlap while the rest of the suite keeps the PC busy.
+    box.drive.delayMs = 60;
     await connectWith(5);
     const status = await sync();
     expect(status).toMatchObject({ state: "idle", working: null });

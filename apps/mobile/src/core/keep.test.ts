@@ -132,4 +132,21 @@ describe("KeepEngine", () => {
     keep.nudge();
     await until(() => keep.has(a));
   });
+
+  it("keeps files already on disk when started before the library gives its wanted list", async () => {
+    const a = file("a", 1);
+    const name = `${fileKey(a)}.${MB}`;
+    const { disk, asked, engine: keep } = world(() => null);
+    disk.set(name, MB);
+    keep.load();
+    keep.start();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(disk.has(name)).toBe(true);
+    expect(keep.has(a)).toBe(true);
+
+    keep.setWanted([{ file: a, reason: "favorite" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(disk.has(name)).toBe(true);
+    expect(asked).toEqual([]);
+  });
 });

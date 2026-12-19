@@ -9,8 +9,9 @@ import { GAP } from "../core/grid-geometry";
 import { phoneCopyOf } from "../core/phone-files";
 import { keptCopyOf, subscribeKept } from "../state/keep";
 import { useLibrary, useMedia } from "../state/library-context";
+import { hasCachedCopyFor, subscribeCachedCopies } from "../state/smooth-copies";
 import { useAway } from "../ui/flight";
-import { CheckIcon, PhoneIcon, StackIcon, StarIcon } from "../ui/icons";
+import { CheckIcon, PhoneIcon, SmoothIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { Pop, SPRING } from "../ui/motion";
 import { Text } from "../ui/text";
@@ -85,8 +86,10 @@ export const Tile = memo(function Tile({
   const press = useCallback(() => onPress(index), [onPress, index]);
   const pressIn = useCallback(() => onPressIn?.(index), [onPressIn, index]);
   const starred = useJustStarred(file.id, favorite);
+  const smoothed = useSmoothed(file);
   const onPhone = useOnPhone(file, skin.phoneBadge && !selecting);
   const badge = [styles.badge, { borderRadius: skin.badgeRadius }];
+  const badgeInline = [styles.badgeInline, { borderRadius: skin.badgeRadius }];
   // The PC's thumbnail: held, the whole tile sinks to 0.96 over the hold; chosen (Classic), the picture steps back to
   // 0.9 inside its frame. Liquid Glass keeps a chosen picture its size and washes it out instead.
   const { still } = useLook();
@@ -97,7 +100,7 @@ export const Tile = memo(function Tile({
     <Pressable
       accessibilityRole={selecting ? "checkbox" : "imagebutton"}
       accessibilityState={selecting ? { checked: selected } : undefined}
-      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${onPhone ? ", on this phone" : ""}`}
+      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone ? ", on this phone" : ""}`}
       onPress={press}
       onPressIn={pressIn}
       style={{ width: size, height: size }}
@@ -123,16 +126,25 @@ export const Tile = memo(function Tile({
             <Text style={styles.badgeText}>{file.duration ? formatDuration(file.duration) : "Video"}</Text>
           </View>
         ) : null}
-        {favorite ? (
-          starred ? (
-            <Animated.View entering={popIn} style={[badge, styles.bottomLeft]}>
-              <StarIcon color={ON_STAGE} size={12} filled />
-            </Animated.View>
-          ) : (
-            <View style={[badge, styles.bottomLeft]}>
-              <StarIcon color={ON_STAGE} size={12} filled />
-            </View>
-          )
+        {favorite || smoothed ? (
+          <View style={[styles.bottomLeft, styles.badgeRow]}>
+            {favorite ? (
+              starred ? (
+                <Animated.View entering={popIn} style={badgeInline}>
+                  <StarIcon color={ON_STAGE} size={12} filled />
+                </Animated.View>
+              ) : (
+                <View style={badgeInline}>
+                  <StarIcon color={ON_STAGE} size={12} filled />
+                </View>
+              )
+            ) : null}
+            {smoothed ? (
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={badgeInline}>
+                <SmoothIcon color={ON_STAGE} size={12} />
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </Eased.View>
     </Pressable>
@@ -203,6 +215,12 @@ function useOnPhone(file: OfflineIndexFile, wanted: boolean): boolean {
   );
 }
 
+/** Whether a smoothed copy of this video is cached locally on this phone. Photos never subscribe. */
+function useSmoothed(file: OfflineIndexFile): boolean {
+  const video = file.kind === "video";
+  return useSyncExternalStore(video ? subscribeCachedCopies : NO_SYNC, () => video && hasCachedCopyFor(file));
+}
+
 /** Whether the star was set on the file this tile was already showing. One recycled onto a favorite must not pop. */
 function useJustStarred(id: string, favorite: boolean): boolean {
   const last = useRef({ id, favorite, just: false });
@@ -250,6 +268,8 @@ const styles = StyleSheet.create({
   picture: { ...StyleSheet.absoluteFill, overflow: "hidden" },
   away: { opacity: 0 },
   badge: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
+  badgeInline: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 5, height: 18, backgroundColor: "rgba(14,14,14,0.75)" },
+  badgeRow: { position: "absolute", flexDirection: "row", alignItems: "center", gap: 4 },
   badgeText: { color: ON_STAGE, fontSize: 11, fontVariant: ["tabular-nums"] },
   topRight: { top: 4, right: 4 },
   topLeft: { top: 4, left: 4 },

@@ -16,6 +16,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Without it the state's default is the real gallery-dl on this PC, and a queued run would ask the real site.
+    env: { GATHER_GALLERY_DL: "no-gallery-dl-in-tests.exe" },
     include: ["apps/desktop/src/**/*.test.ts", "packages/shared/src/**/*.test.ts", "electron/**/*.test.ts"],
   },
 });

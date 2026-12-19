@@ -4,7 +4,8 @@
  */
 import type { FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigation } from "expo-router";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { GestureStateManager, usePinchGesture } from "react-native-gesture-handler";
 import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -14,6 +15,7 @@ import type { GridSection } from "@grabberx/shared/gallery/sections";
 import { clamp } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
 import {
+  atRest,
   gridOffsetOf,
   heldOffset,
   levelAt,
@@ -35,6 +37,7 @@ import { COLUMN_CHOICES, gridRows } from "../core/library";
 import type { AccountView, Columns, GridRow, PinchMode } from "../core/library";
 import { fadeStep } from "../core/pinch-fade";
 import { rowTops } from "../core/selection";
+import type { StackNavigation } from "../ui/apple-stack";
 import { hasLandings, interruptLandings, windowRect } from "../ui/flight";
 import { useLook } from "../ui/look";
 import { FAST, SPRING } from "../ui/motion";
@@ -171,6 +174,11 @@ export function useGrid({
   const list = useRef<FlashListRef<GridRow>>(null);
   const container = useRef<ViewInstance>(null);
   const box = useRef<Rect | null>(null);
+  const measure = async (): Promise<boolean> => {
+    const rect = await windowRect(container.current);
+    if (rect) box.current = atRest(rect);
+    return rect !== null;
+  };
   // `offset` is in the grid's own measure (`tops`), which the list's own scroll distance can differ from: see `ListRow`.
   const scroll = useRef({ offset: 0, header: 0, height: 0 });
   // Classic keeps the month title at the top of the list, over the tiles. In Liquid Glass it scrolls with them.
@@ -240,13 +248,18 @@ export function useGrid({
           await nextFrame();
           await nextFrame();
         }
-        const origin = await windowRect(container.current);
-        if (!origin) return null;
-        box.current = origin;
+        if (!(await measure())) return null;
         return findSync(fileId) ?? null;
       },
     };
   }, []);
+
+  // Measured again once the screen has stopped moving: the first time may have been on the way in.
+  const navigation = useNavigation<StackNavigation>();
+  useEffect(() => {
+    const stops = [navigation.addListener("transitionEnd", () => void measure()), navigation.addListener("focus", () => void measure())];
+    return () => stops.forEach((stop) => stop());
+  }, [navigation]);
 
   // A level is a position along `COLUMN_CHOICES`, and a pinch moves between them without stopping.
   const level = useSharedValue(Math.max(0, COLUMN_CHOICES.indexOf(columns as Columns)));
@@ -738,7 +751,7 @@ export function useGrid({
       collapsable: false,
       onLayout: (event: { nativeEvent: { layout: { height: number } } }) => {
         scroll.current.height = event.nativeEvent.layout.height;
-        void windowRect(container.current).then((rect) => (box.current = rect));
+        void measure();
       },
       onTouchStart: () => {
         // A finger doesn't wait for the tiles to land. The cover goes at once if the list under it can be seen, and as

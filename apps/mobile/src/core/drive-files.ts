@@ -1,6 +1,6 @@
 /** What is on the user's Google Drive, laid over the library while the PC can't be reached (ADR-37). */
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
-import { DRIVE_FOLDER_MIME, isSealedItem, plainFacts, sealedFileSchema, sealedFolderSchema, sealedSize } from "@grabberx/shared/lib/drive-remote";
+import { DRIVE_FOLDER_MIME, isSealedItem, plainFacts, sealedAccountOf, sealedFileOf, sealedSize } from "@grabberx/shared/lib/drive-remote";
 import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { OfflineIndexAccount, OfflineIndexFile } from "@grabberx/shared/lib/offline";
@@ -45,6 +45,8 @@ export interface DriveFile {
 /** The rules of the PC's `parseRelativePath`: nothing hidden, nothing that climbs out, no "%". */
 const usableName = (name: string) => name !== "" && !name.startsWith(".") && !/[\\/%\0]/.test(name);
 
+const usablePath = (path: string) => path !== "" && !/[\\%\0]|^[/.]|\/[/.]|\/$/.test(path);
+
 /**
  * The files grabberX keeps under `rootFolderId`, one for each path. `hidden` are the ones deleted on the PC, which never
  * deletes on Drive.
@@ -62,7 +64,7 @@ export function driveFilesOf(items: readonly NativeDriveItem[], rootFolderId: st
     const folder = folders.get(folderId);
     let place: { account: string; prefix: string } | null = null;
     if (folder?.parents?.[0] === rootFolderId) {
-      const account = isSealedItem(folder) ? sealedFolderSchema.safeParse(folder.record).data?.a : folder.name;
+      const account = isSealedItem(folder) ? sealedAccountOf(folder.record) : folder.name;
       if (account && usableName(account)) place = { account, prefix: "" };
     } else if (folder && usableName(folder.name)) {
       const parent = placeOf(folder.parents?.[0], depth + 1);
@@ -77,7 +79,7 @@ export function driveFilesOf(items: readonly NativeDriveItem[], rootFolderId: st
     if (item.mimeType === DRIVE_FOLDER_MIME || item.locked) continue;
     const place = placeOf(item.parents?.[0]);
     const file = place && fileOf(item, place);
-    if (!file || !file.path.split("/").every(usableName)) continue;
+    if (!file || !usablePath(file.path)) continue;
     const id = `${file.account}/${file.path}`.toLowerCase();
     if (gone.has(id)) continue;
     // Of two copies the newest, and of two alike the encrypted one, as on the PC.
@@ -122,10 +124,10 @@ function fileOf(item: NativeDriveItem, { account, prefix }: { account: string; p
     const path = properties.gatherPath || `${prefix}${item.name}`;
     return { fileId: item.id, account, path, size, mtime: Math.floor(mtimeMs), kind, ...picture(width, height, duration) };
   }
-  const record = sealedFileSchema.safeParse(item.record);
+  const record = sealedFileOf(item.record);
   const { gbxKey: key, gbxSalt: salt } = properties;
-  if (!record.success || !key || !salt) return null;
-  const { p, s, m, t, b, w, h, d } = record.data;
+  if (!record || !key || !salt) return null;
+  const { p, s, m, t, b, w, h, d } = record;
   // A copy cut short or padded can't be opened.
   if (item.size !== undefined && Number(item.size) !== sealedSize({ size: s, thumbBytes: t, blockBytes: b })) return null;
   const name = p.slice(p.lastIndexOf("/") + 1);
@@ -149,10 +151,27 @@ export interface DriveCopy {
   wholeAsThumb: boolean;
 }
 
-let onDrive: ReadonlyMap<string, DriveCopy> = new Map();
+let onDrive: ReadonlyMap<string, DriveFile> = new Map();
+let provider = "";
+/** The addresses made so far. Only the files on screen need one, not every file there is. */
+let addresses = new Map<string, DriveCopy>();
+
+function setOnDrive(files: ReadonlyMap<string, DriveFile>, authority: string) {
+  onDrive = files;
+  provider = authority;
+  addresses = new Map();
+}
 
 /** Where a file can be read from Google Drive. Null while the PC is in reach, which then has it nearer. */
-export const driveCopyOf = (id: string): DriveCopy | null => onDrive.get(id) ?? null;
+export function driveCopyOf(id: string): DriveCopy | null {
+  const known = addresses.get(id);
+  if (known) return known;
+  const file = onDrive.get(id);
+  if (!file) return null;
+  const copy = copyOf(file, provider);
+  addresses.set(id, copy);
+  return copy;
+}
 
 function copyOf(file: DriveFile, authority: string): DriveCopy {
   const query = new URLSearchParams({ s: String(file.size) });
@@ -180,24 +199,25 @@ const EMPTY: Listing = { version: "drive", fetchedAt: 0, accounts: [], files: []
 
 /**
  * The library with what is only on Drive in it, and `driveCopyOf` knowing the rest. `files` is null while the PC is in
- * reach or this phone may not read Drive; the list then comes back as it was.
+ * reach or this phone may not read Drive; the list then comes back as it was. Without internet (`readable` false) the
+ * files are still listed, as some may be kept on this phone, but none can be read from Drive.
  */
-export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFile[] | null, authority: string): Listing | null {
+export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFile[] | null, authority: string, readable = true): Listing | null {
   if (!files || files.length === 0) {
-    onDrive = new Map();
+    setOnDrive(new Map(), authority);
     return listing;
   }
   const base = listing ?? EMPTY;
   const listed = new Map(base.files.map((file) => [file.id.toLowerCase(), file]));
   // Windows takes "Alice" and "alice" for one folder, so Drive's spelling gives way to the library's.
   const accounts = new Map<string, OfflineIndexAccount>(base.accounts.map((account) => [account.folder.toLowerCase(), account]));
-  const copies = new Map<string, DriveCopy>();
+  const copies = new Map<string, DriveFile>();
   const extra: OfflineIndexFile[] = [];
   for (const file of files) {
     const known = listed.get(`${file.account}/${file.path}`.toLowerCase());
     if (known) {
       // Another size is another file under the same name.
-      if (known.size === file.size) copies.set(known.id, copyOf(file, authority));
+      if (known.size === file.size) copies.set(known.id, file);
       continue;
     }
     const key = file.account.toLowerCase();
@@ -210,7 +230,7 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
     });
     const cut = file.path.lastIndexOf("/");
     const id = `${account.folder}/${file.path}`;
-    copies.set(id, copyOf(file, authority));
+    copies.set(id, file);
     extra.push({
       id,
       account: account.folder,
@@ -223,7 +243,7 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
       ...picture(file.width, file.height, file.duration),
     });
   }
-  onDrive = copies;
+  setOnDrive(readable ? copies : new Map(), authority);
   if (extra.length === 0) return listing;
   return { ...base, accounts: [...accounts.values()], files: [...base.files, ...extra] };
 }

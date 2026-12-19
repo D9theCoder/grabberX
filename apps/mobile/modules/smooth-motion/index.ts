@@ -33,6 +33,22 @@ interface Native {
   copyBytes?(): Promise<number>;
   clearCopies?(): Promise<void>;
   warmCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
+  /** Absent in a build from before copies could be cached whole. */
+  cacheCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
+  cancelCacheCopy?(key: string): void;
+  copyStatus?(key: string): Promise<CopyStatus>;
+  cachedCopyKeys?(): Promise<string[]>;
+  dropCopy?(key: string): Promise<void>;
+  exportCopy?(key: string, uri: string): Promise<boolean>;
+  addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
+}
+
+export interface CopyStatus {
+  /** What is here of it, and its whole size; 0 while that isn't known. */
+  bytes: number;
+  size: number;
+  /** Held whole by choice, so it plays without the PC. */
+  cached: boolean;
 }
 
 // Absent anywhere but in the Android build.
@@ -82,6 +98,49 @@ export async function copyBytes(): Promise<number | null> {
 
 export async function clearCopies(): Promise<void> {
   await native?.clearCopies?.();
+}
+
+/** Whether this build can cache a copy whole, to play without the PC. */
+export const cachesCopies = typeof native?.cacheCopy === "function";
+
+/** Fetches all of a copy and holds on to it, telling how far it is. False when it was cancelled. */
+export async function cacheCopy(
+  url: string,
+  headers: Record<string, string>,
+  key: string,
+  onProgress: (done: number, size: number) => void,
+): Promise<boolean> {
+  if (!native?.cacheCopy) return false;
+  const watching = native.addListener("onCopyProgress", (event) => {
+    if (event.key === key) onProgress(event.done, event.size);
+  });
+  try {
+    return await native.cacheCopy(url, headers, key);
+  } finally {
+    watching.remove();
+  }
+}
+
+export function cancelCacheCopy(key: string): void {
+  native?.cancelCacheCopy?.(key);
+}
+
+export async function copyStatus(key: string): Promise<CopyStatus | null> {
+  return native?.copyStatus ? native.copyStatus(key) : null;
+}
+
+/** The copies cached whole, by key. */
+export async function cachedCopyKeys(): Promise<string[]> {
+  return native?.cachedCopyKeys ? native.cachedCopyKeys() : [];
+}
+
+export async function dropCopy(key: string): Promise<void> {
+  await native?.dropCopy?.(key);
+}
+
+/** Writes a copy cached whole to `uri` as one video file. False when it isn't cached. */
+export async function exportCopy(key: string, uri: string): Promise<boolean> {
+  return native?.exportCopy ? native.exportCopy(key, uri) : false;
 }
 
 /** Fetches the start of a copy that may be opened next, so it starts as soon as it is. */

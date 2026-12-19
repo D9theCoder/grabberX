@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import type { DriveSealedFile } from "@grabberx/shared/lib/drive";
-import { SEALED_MARK as MARK, sealedFileSchema, sealedFolderSchema, sealedSize } from "@grabberx/shared/lib/drive-remote";
+import { SEALED_MARK as MARK, sealedAccountOf, sealedFileOf, sealedSize } from "@grabberx/shared/lib/drive-remote";
 import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import type { SealedUpload } from "@/server/drive/client";
 import {
@@ -74,9 +74,9 @@ export function openSealedFile(
 ): (SealedFileInfo & { sealed: DriveSealedFile }) | "locked" | null {
   const opened = readRecord(item, keyring, "file");
   if (opened === "locked" || opened === null) return opened;
-  const parsed = sealedFileSchema.safeParse(opened.record);
-  if (!parsed.success) return null;
-  const { p, s, m, t, b, w, h, d } = parsed.data;
+  const record = sealedFileOf(opened.record);
+  if (!record) return null;
+  const { p, s, m, t, b, w, h, d } = record;
   // A copy cut short or padded counts as absent, so the next sync uploads a good one.
   if (item.size !== undefined && Number(item.size) !== sealedSize({ size: s, thumbBytes: t, blockBytes: b })) return null;
   return {
@@ -96,8 +96,8 @@ export function openSealedFolder(
 ): { account: string; key: DriveKey } | "locked" | null {
   const opened = readRecord(item, keyring, "folder");
   if (opened === "locked" || opened === null) return opened;
-  const parsed = sealedFolderSchema.safeParse(opened.record);
-  return parsed.success ? { account: parsed.data.a, key: opened.key } : null;
+  const account = sealedAccountOf(opened.record);
+  return account === null ? null : { account, key: opened.key };
 }
 
 export function sealedFolderName(): string {

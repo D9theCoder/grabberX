@@ -1,8 +1,8 @@
 # grabberX for Android (React Native)
 
 The phone gallery as a native app, with these tabs: **Library** (browse, view, keep offline copies,
-select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status),
-**History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
+select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status;
+without a connection **Offline** takes its place, with what is saved on the phone), **History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
 PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
 update the PC together with the app. See ADR-18 in `docs/ARCHITECTURE.md`.
 
@@ -80,7 +80,11 @@ yourself to try a change before pushing.
 ```powershell
 npm run apk -w apps/mobile     # from the repo root; writes apps\mobile\dist\grabberX.apk
 $env:GRABBERX_VARIANT = "beta"; npm run apk -w apps/mobile   # grabberX Beta, as grabberX.beta.apk
+npm run apk:debug -w apps/mobile   # reads its JavaScript from Metro over USB, as grabberX-debug.apk
 ```
+
+Only what changed is built again: the native libraries, the packages and the Android project are each left alone while
+what they are made from is the same. `pwsh apps/mobile/scripts/build-apk.ps1 -Clean` starts over.
 
 Copy `apps\mobile\dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks.
 A newer build installs over the old one and keeps the pairing and offline copies.
@@ -157,7 +161,9 @@ erases the app's data on the device, so it refuses a real phone unless `E2E_ALLO
 Paths are inside `apps/mobile/`.
 
 - `src/app/`: screens (Expo Router). `(tabs)/(library)` holds the library, one account and Settings;
-  `(tabs)/favorites`, `(tabs)/download` and `(tabs)/history` are the other tabs; `pair` is the pairing screen.
+  `(tabs)/favorites`, `(tabs)/download`, `(tabs)/offline`, `(tabs)/history` and `(tabs)/search` are the others; `pair` is
+  the pairing screen. Favorites, History and Search have an account screen of their own, so an album opened there is
+  pushed over that tab and the Library never shows on the way.
 - `src/core/`: pure code: what the app asks the PC (`api`), the library
   listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
   selection, where everything in a grid is at each column count (`grid-geometry`), the preloader and video player pool
@@ -170,7 +176,7 @@ Paths are inside `apps/mobile/`.
 - `src/state/`: what is kept on the phone (session in secure storage, the last listing, preferences, offline files),
   saving to the gallery, and the hooks that read from and act on the PC.
 
-Screens in the Library and History tabs are pushed and popped by the JavaScript stack (`expo-router/js-stack`), set up in
+Screens in the Library, Favorites, Search and History tabs are pushed and popped by the JavaScript stack (`expo-router/js-stack`), set up in
 `src/ui/apple-stack.ts` to move as iOS's navigation controller does: the screen under the top one slides back a third of
 the width behind a dim and a soft edge, and everything settles on the iOS spring. There is no swipe back of the app's
 own, so sideways touches belong to the screen; the header's Back button and Android's Back take the slide. Albums are

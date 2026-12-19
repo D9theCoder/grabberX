@@ -247,7 +247,7 @@ export function ProblemNotice({ message, above }: { message?: Message | null; ab
   const m = useMaterial();
   const shape = useShape();
   const tabs = useTabSpace();
-  // A PC that doesn't answer has its own label at the top of the app (ui/detached.tsx), so it gets no notice here.
+  // A PC that does not answer has its own label in the header (ui/detached.tsx), so it gets no notice here.
   // Offline copies turned off on the PC is a choice, so it gets a quiet line in the Offline sheet and no notice.
   const text = !problem || problem.kind === "unreachable" || problem.kind === "disabled" ? null : problem.message;
   useClosedNotices();

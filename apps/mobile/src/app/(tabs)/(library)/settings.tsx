@@ -5,7 +5,7 @@ import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from "react
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
-import { PINCH_MODES } from "../../../core/library";
+import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
 import { act, fetchSettings } from "../../../core/api";
 import type { PcSettings, Session } from "../../../core/api";
@@ -78,7 +78,7 @@ function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
 }
 
 export default function SettingsScreen() {
-  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPinchMode } = useLibrary();
+  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const colors = useColors();
   const top = useTopSpace();
   const { look, setLook } = useLook();
@@ -190,6 +190,16 @@ export default function SettingsScreen() {
             }
           >
             <Segmented label="Pinch to zoom" value={prefs.pinchMode} options={PINCH_MODES} onChange={setPinchMode} />
+          </Row>
+          <Row
+            label="Album transition"
+            hint={
+              prefs.albumTransition === "slide"
+                ? "Albums slide in from the side when opened from the Library or Offline."
+                : "An album opens out of its cover picture and closes back into it."
+            }
+          >
+            <Segmented label="Album transition" value={prefs.albumTransition} options={ALBUM_TRANSITIONS} onChange={setAlbumTransition} />
           </Row>
         </Group>
         {viewOnly}

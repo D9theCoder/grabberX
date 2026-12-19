@@ -1,6 +1,7 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { GlassItem } from "../ui/controls";
+import { Glass } from "../ui/glass";
 import { useLook } from "../ui/look";
 import { ripple } from "../ui/material";
 import { PressScale } from "../ui/motion";
@@ -27,6 +28,23 @@ export function StageButton({ flat, filled, style, children, ...props }: Omit<Co
     <Item accessibilityRole="button" to={0.9} dim={0.6} {...props} style={[styles.button, style]}>
       {children}
     </Item>
+  );
+}
+
+/** A button in the header over a stage: plain in Classic, on a circle of glass in Liquid Glass. */
+export function StageRound({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+  const { glass } = useLook();
+  const button = (
+    <StageButton accessibilityLabel={label} onPress={onPress}>
+      {children}
+    </StageButton>
+  );
+  return glass ? (
+    <Glass clear control radius={STAGE_TOUCH / 2}>
+      {button}
+    </Glass>
+  ) : (
+    button
   );
 }
 

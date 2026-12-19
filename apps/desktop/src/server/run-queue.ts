@@ -39,7 +39,7 @@ import { probeTotal as defaultProbeTotal, totalCacheKey } from "@/server/total-p
 import type { ProbeOptions, ProbeTotal } from "@/server/total-probe";
 import { dropCheckResult } from "@/server/update-check-store";
 import { folderChanged } from "@/server/warm-signal";
-import { startWorkers } from "@/server/workers";
+import { startWorkers, WORKER_STAGGER_MS } from "@/server/workers";
 
 const BUFFERED_EVENTS = 500;
 const LOG_FLUSH_MS = 250;
@@ -90,6 +90,10 @@ interface QueueDeps {
   pauseAccount?: (folder: string) => Promise<unknown>;
   budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
   freeGB?: (dir: string) => Promise<number | null>;
+  /** How far apart parallel workers start. */
+  staggerMs?: number;
+  /** How often a run's progress is read. */
+  tickMs?: number;
 }
 
 /** What a subscriber that joins late is told, plus the run's place in line and its record writes. */
@@ -165,6 +169,8 @@ export class RunQueue {
       pauseAccount: deps.pauseAccount ?? ((folder) => setAccountPaused(folder, true)),
       budget: deps.budget ?? requestBudget,
       freeGB: deps.freeGB ?? defaultFreeGB,
+      staggerMs: deps.staggerMs ?? WORKER_STAGGER_MS,
+      tickMs: deps.tickMs ?? PROGRESS_TICK_MS,
     };
     this.ready = this.markInterrupted().catch((error: unknown) => {
       console.error("grabberX: could not clean up interrupted runs.", error);
@@ -487,7 +493,7 @@ export class RunQueue {
       this.publishProgress(active);
       active.ticks += 1;
       if (active.ticks % SPACE_CHECK_TICKS === 0) void this.endIfLow(active);
-    }, PROGRESS_TICK_MS);
+    }, this.deps.tickMs);
     active.progressTimer.unref?.();
     this.startProbe(active);
     try {
@@ -569,7 +575,7 @@ export class RunQueue {
         return start(step.argv);
       }
     }
-    return startWorkers(workers.map((argv, index) => () => start(argv, `[${index + 1}/${workers.length}]`)));
+    return startWorkers(workers.map((argv, index) => () => start(argv, `[${index + 1}/${workers.length}]`)), this.deps.staggerMs);
   }
 
   /** Each worker kept its unfinished files in its own folder; finished files were moved out, so this is empty or debris. */

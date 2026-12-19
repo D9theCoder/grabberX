@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { GridSection } from "@grabberx/shared/gallery/sections";
 import {
+  atRest,
   between,
   GAP,
   gridOffsetOf,
@@ -88,8 +89,17 @@ describe("pinching never leaves the screen blank", () => {
   });
 
   // The list's own way of keeping its place ignores the scroll that follows a pinch and draws the wrong rows.
-  it.each(["../app/(tabs)/(library)/account/[name].tsx", "../app/(tabs)/favorites.tsx"])("%s turns the list's own place keeping off", (path) => {
+  it.each(["../app/(tabs)/(library)/account/[name].tsx", "../gallery/collection-screen.tsx"])("%s turns the list's own place keeping off", (path) => {
     expect(readFileSync(new URL(path, import.meta.url), "utf8")).toContain("maintainVisibleContentPosition={KEEPS_NO_PLACE}");
+  });
+});
+
+describe("where the grid is in the window", () => {
+  it("is against the left edge, even when measured while its screen slid in or sat behind another", () => {
+    const rect = { left: 0, top: 88, width: WIDTH, height: 700 };
+    expect(atRest({ ...rect, left: 300 })).toEqual(rect);
+    expect(atRest({ ...rect, left: -124 })).toEqual(rect);
+    expect(atRest(rect)).toEqual(rect);
   });
 });
 

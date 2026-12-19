@@ -51,6 +51,7 @@ import { knownMeta } from "@/server/media-index";
 import { isGalleryDlRunActive } from "@/server/offline/thumbs";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings } from "@/server/store";
 import { cachedThumbnail, getThumbnail, readDimensions } from "@/server/thumbs";
@@ -64,6 +65,9 @@ const PAUSE_RECHECK_MS = 4_000;
 const STORAGE_FULL_RECHECK_MS = 60 * 60 * 1000;
 /** Files sent in chunks are held to this many at once: each keeps a whole chunk in memory and can fill the line alone. */
 const LARGE_UPLOADS_AT_ONCE = 2;
+/** Folders listed at once. Most of a listing is waiting for Google's answer. */
+const ACCOUNTS_LISTED_AT_ONCE = 6;
+const SUBFOLDERS_LISTED_AT_ONCE = 3;
 /** A run of failures this long means Drive itself is in trouble, not one file. */
 const MAX_FAILURES_IN_A_ROW = 5;
 
@@ -136,15 +140,19 @@ async function listDriveTree(
   signal: AbortSignal,
 ): Promise<DriveFileEntry[]> {
   const found: DriveFileEntry[] = [];
+  const subfolders: DriveRemoteItem[] = [];
   for (const child of await listDriveFolderChildren(folderId, signal)) {
     if (isDriveFolderMime(child.mimeType)) {
-      if (isMediaName(child.name)) found.push(...(await listDriveTree(account, child.id, `${prefix}${child.name}/`, keyring, signal)));
+      if (isMediaName(child.name)) subfolders.push(child);
       continue;
     }
     const entry = driveEntry(account, child, prefix, keyring);
     if (entry) found.push(entry);
   }
-  return found;
+  const inside = await mapLimit(subfolders, SUBFOLDERS_LISTED_AT_ONCE, (child) =>
+    listDriveTree(account, child.id, `${prefix}${child.name}/`, keyring, signal),
+  );
+  return found.concat(...inside);
 }
 
 interface SealedFolder {
@@ -487,16 +495,15 @@ export class DriveSyncEngine {
   /** Lists every account folder on Drive, so Drive-only accounts and files appear in the Library. */
   private async refreshCatalog({ remote, keyring, settings, signal }: Pass): Promise<void> {
     const selected = new Set(settings.accounts.map((name) => name.toLowerCase()));
-    for (const [key, account] of remote) {
+    await mapLimit([...remote], ACCOUNTS_LISTED_AT_ONCE, async ([key, account]) => {
       if (signal.aborted) return;
-      const files: DriveFileEntry[] = [];
-      for (const folderId of [account.plainId, ...account.sealed.map((folder) => folder.id)]) {
-        if (folderId) files.push(...(await listDriveTree(account.name, folderId, "", keyring, signal)));
-      }
+      const folderIds = [account.plainId, ...account.sealed.map((folder) => folder.id)].filter((id) => id !== null);
+      const files = (await mapLimit(folderIds, SUBFOLDERS_LISTED_AT_ONCE, (id) => listDriveTree(account.name, id, "", keyring, signal))).flat();
+      if (signal.aborted) return;
       // The catalog keeps one copy of a path: the newest file, and of two alike the encrypted one.
       files.sort((a, b) => a.mtimeMs - b.mtimeMs || Number(Boolean(a.sealed)) - Number(Boolean(b.sealed)));
       await replaceDriveAccountFiles(account.name, files);
-      if (selected.has(key)) continue;
+      if (selected.has(key)) return;
       const count = new Set(files.map((entry) => entry.path)).size;
       this.accountStatuses.set(key, {
         account: account.name,
@@ -507,7 +514,7 @@ export class DriveSyncEngine {
         pendingUploads: 0,
         lastSyncedAt: Date.now(),
       });
-    }
+    });
     // With a folder that couldn't be opened there is no telling which account is missing.
     if (!signal.aborted && this.lockedFolders === 0) await retainDriveAccounts([...remote.values()].map((account) => account.name));
     // New files of the accounts kept on this PC come down now, without holding up the pass.

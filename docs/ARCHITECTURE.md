@@ -1084,9 +1084,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   old pieces away. The videos either side, and a tile a finger goes down on, get their first 8 MB ahead
   (`pc-copies.ts`). A saved copy buffers 1.5 s before it starts and after it runs dry, 30 s ahead up to 96 MB in memory;
   a live stream 0.5 s; anything else 0.1 s, 20 s ahead up to 48 MB. Unpairing empties it.
+- **Copies cached by choice** (**Cache locally**): the same store holds all of a copy and pins it, so it never goes to
+  make room and plays without asking the PC. Pinned copies count against the same limit, and one that doesn't fit is
+  refused. The phone notes what each is of in `smooth-copies.json` (`state/smooth-copies.ts`), which is checked against
+  the store: it is in Android's cache folder, which the system may empty when space is short. **Save to Photos** is apart
+  from it: a copy for other apps, joined from the cached pieces when they are all here, else downloaded.
 - **Consequences:** the AI engines need an NVIDIA card. The queue is not kept when the app quits. The phone does not run
   these engines itself. A PC too old for these routes leaves the phone playing the original, and says so.
-- **Revisit if:** people want the queue to survive a restart, or to keep the copies on their phone.
+- **Revisit if:** people want the queue to survive a restart.
 
 ### ADR-25: LSFG runs from the user's own Lossless Scaling, on the PC and the phone
 
@@ -1358,16 +1363,21 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it). Lists come gzipped, which Google does only for a user agent that names gzip, and without pretty-printing; file
   bytes are asked for uncompressed, as a compressed answer has no byte ranges. 429 and 5xx answers and lost connections
   are asked again twice, after Google's `Retry-After` or a short backoff; so is a 403 whose reason names a rate limit
-  (any other 403 is not). At most ten requests run at once (`Lanes`): the file being opened first, then pictures on
-  screen, then what is fetched ahead, which leaves two places free. More mostly earns Google's "slow down" answers. A
-  video read in order has the next eight pieces (16 MB) fetched ahead at once.
+  (any other 403 is not). At most twenty requests run at once (`Lanes`): the file being opened first, then pictures on
+  screen, then what is fetched ahead, which leaves some places free. A "slow down" answer halves the places, and they
+  come back one by one as requests go well. A video read in order has the next eight pieces (16 MB) fetched ahead at
+  once, also after a jump back to its start. While one page of a list is read the next two are fetched, and records and
+  large pieces are opened on several cores (`Cores.kt`). Preview addresses from the last list are used for an hour, so a
+  plain copy's preview takes one request and not two.
 - **Previews ahead** (`use-drive-ahead.ts`, `drive-ahead.ts`): in an album, the phone fetches the previews of the rows
   on screen, then three screens in the direction of the scroll, then one back, into its preview store (512 MB). The rest
   of the album follows, nearest first, on any network and in Battery Saver too, up to 15,000 (about 400 MB, so the
   last fetched don't push out the first). Each new list replaces what hadn't started. A shown preview is marked as used, so the store drops
   the longest unused first, and it is trimmed as it fills. A tile whose encrypted copy's preview fails is not filled
   with the whole file; a plain copy, whose preview Google may lack, still is.
-- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. A phone whose PC
+- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. Without any connection
+  nothing is asked of Drive at all (`canAskDrive` in `core/connectivity.ts`, from Android's own word on the network): its
+  files stay listed, and none counts as readable. A phone whose PC
   couldn't be reached the last time it asked (`drive-away` in its cache) shows Drive's saved list as soon as it starts,
   instead of after the PC's address times out (3 s); the first answer from the PC ends that.
 - **Same format, two programs:** `fixtures/format-v1.json`, written by the PC's code, is read by the tests of both sides.

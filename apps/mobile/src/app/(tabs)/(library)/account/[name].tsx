@@ -22,7 +22,7 @@ import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useDriveAhead } from "../../../../gallery/use-drive-ahead";
 import { useMonthPill } from "../../../../gallery/month-pill";
-import { useAlbumBack } from "../../../../gallery/album-origin";
+import { useAlbumRoutes } from "../../../../gallery/album-origin";
 import { leaveWithoutFlight, useAlbumFlight } from "../../../../gallery/use-album-flight";
 import { MONTH_HEIGHT, Tile, TileRow, useTileSkin } from "../../../../gallery/tile";
 import { useFileActions } from "../../../../gallery/use-file-actions";
@@ -123,8 +123,8 @@ export default function AccountScreen() {
   const { selecting, selected, holding, tiles, barHeight, stop: stopSelecting } = selection;
   const pullToRefresh = usePullRefresh(refresh, !selecting);
   const navigation = useNavigation<StackNavigation>();
-  useAlbumFlight(name, view, grid, navigation, top);
-  const goBack = useAlbumBack(name, from, navigation);
+  useAlbumFlight(name, view, grid, navigation, top, from === undefined && prefs.albumTransition === "flight");
+  const goBack = useAlbumRoutes(name, from);
   // Rows off the screen wait for the way in, which the ones on it already make heavy.
   const settled = useSettled();
 
@@ -407,7 +407,7 @@ export default function AccountScreen() {
         onPause={(value) => void setPaused(value)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
-        onLimits={() => router.push({ pathname: "/update-limits", params: { name } })}
+        onLimits={goBack.openLimits}
         updateBlocked={updateBlocked}
         updating={running !== undefined}
       />

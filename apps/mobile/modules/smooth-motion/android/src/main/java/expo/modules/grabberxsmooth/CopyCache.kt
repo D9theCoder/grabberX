@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** Where one of the PC's saved smooth copies is read from: its address, the headers that sign the phone in, and its key. */
@@ -18,7 +20,14 @@ class CopyOrigin(val url: String, val headers: Map<String, String>, val key: Str
 /** How big a copy is and what the PC calls this version of it, so a copy made again under the same key isn't mixed up. */
 class CopyIdentity(val size: Long, val tag: String) {
   override fun toString() = "$size:$tag"
+
+  companion object {
+    fun parse(text: String): CopyIdentity? = text.substringBefore(':').toLongOrNull()?.let { CopyIdentity(it, text.substringAfter(':', "")) }
+  }
 }
+
+/** Why a copy can't be kept whole: the ones already kept leave it no room. */
+class CopyTooBigException : IOException("There is no room for this video. Remove a cached one, or raise the limit under Settings, Motion.")
 
 /** The PC's copy changed while it was read: its size or version isn't the one the read began with. */
 class CopyChangedException : IOException("The PC's copy changed while it was read.")
@@ -27,6 +36,9 @@ class CopyChangedException : IOException("The PC's copy changed while it was rea
  * Pieces of the PC's smooth copies kept on this phone, apart from the video cache of the originals, so a smooth copy
  * never pushes an original out (or the other way round). Each copy has a folder named after its key, holding its
  * version and its pieces as files. The longest unused pieces go first once the whole holds more than `limit` bytes.
+ *
+ * A copy the person asked to have here is pinned: it never goes by itself, and its key is written down, as the folder's
+ * name doesn't give it back.
  */
 class CopyStore(private val dir: File, private val limit: () -> Long) {
   private val written = AtomicInteger()
@@ -41,6 +53,63 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     folder.deleteRecursively()
     folder.mkdirs()
     marker.writeText(identity.toString())
+  }
+
+  /** The version whose pieces are here, when any are. */
+  fun identityOf(key: String): CopyIdentity? =
+    runCatching { File(folderOf(key), ID_FILE).readText() }.getOrNull()?.let(CopyIdentity::parse)
+
+  /** Whether every piece of `identity` is here. */
+  fun complete(key: String, identity: CopyIdentity, pieceBytes: Long): Boolean {
+    var start = 0L
+    while (start < identity.size) {
+      if (!has(key, start / pieceBytes, minOf(pieceBytes, identity.size - start))) return false
+      start += pieceBytes
+    }
+    return true
+  }
+
+  fun pinned(key: String): Boolean = File(folderOf(key), PIN_FILE).exists()
+
+  /** Holds on to `key`'s copy of `bytes`, unless what is pinned already leaves no room for it under the limit. */
+  @Synchronized
+  fun pin(key: String, bytes: Long) {
+    if (pinned(key)) return
+    val others = pinnedKeys().sumOf { identityOf(it)?.size ?: 0L }
+    if (others + bytes > limit()) throw CopyTooBigException()
+    File(folderOf(key), PIN_FILE).writeText(key)
+  }
+
+  @Synchronized
+  fun unpin(key: String) {
+    File(folderOf(key), PIN_FILE).delete()
+  }
+
+  /** The keys of the pinned copies, whether or not all of each is here yet. */
+  fun pinnedKeys(): List<String> =
+    dir.listFiles()?.mapNotNull { folder -> runCatching { File(folder, PIN_FILE).readText() }.getOrNull() }.orEmpty()
+
+  /** The bytes of `key`'s pieces that are here. */
+  fun bytesOf(key: String): Long = folderOf(key).listFiles()?.filter { it.name.toLongOrNull() != null }?.sumOf { it.length() } ?: 0L
+
+  @Synchronized
+  fun drop(key: String) {
+    folderOf(key).deleteRecursively()
+  }
+
+  /** Joins the pieces of a complete copy into `target`. */
+  fun export(key: String, identity: CopyIdentity, pieceBytes: Long, target: File) {
+    target.outputStream().use { out ->
+      var start = 0L
+      while (start < identity.size) {
+        pieceOf(key, start / pieceBytes).inputStream().use { it.copyTo(out, EXPORT_BUFFER) }
+        start += pieceBytes
+      }
+    }
+    if (target.length() != identity.size) {
+      target.delete()
+      throw IOException("The cached video isn't whole.")
+    }
   }
 
   /** Whether piece `index` of `key` is here whole, at `length` bytes. */
@@ -87,11 +156,12 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   /** The bytes held, pieces and markers alike. */
   fun bytes(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-  /** Down to the limit, the longest unused pieces first, except those `keep` holds on to. */
+  /** Down to the limit, the longest unused pieces first, except pinned copies' and those `keep` holds on to. */
   @Synchronized
   fun prune(keep: (File) -> Boolean = { false }) {
-    val pieces = dir.listFiles()?.flatMap { folder -> folder.listFiles()?.filter { it.name != ID_FILE }.orEmpty() }.orEmpty()
-    var total = pieces.sumOf { it.length() }
+    val (held, loose) = dir.listFiles().orEmpty().partition { File(it, PIN_FILE).exists() }
+    val pieces = loose.flatMap { folder -> folder.listFiles()?.filter { it.name != ID_FILE }.orEmpty() }
+    var total = pieces.sumOf { it.length() } + held.sumOf { folder -> folder.listFiles()?.sumOf { it.length() } ?: 0L }
     val most = limit()
     if (total <= most) return
     for (piece in pieces.sortedBy { it.lastModified() }) {
@@ -115,7 +185,9 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
 
   companion object {
     private const val ID_FILE = "id"
+    private const val PIN_FILE = "pin"
     private const val PRUNE_EVERY = 4
+    private const val EXPORT_BUFFER = 1024 * 1024
   }
 }
 
@@ -231,11 +303,25 @@ class CopySession(
     }
   }
 
-  /** Asks the PC which version it has, unless it said so a moment ago or the copy is still being played. */
+  /**
+   * Asks the PC which version it has, unless it said so a moment ago or the copy is still being played. A copy cached
+   * whole by the person's choice needs no PC, and one that can't be asked about plays with what is here of it.
+   */
   private fun identify() {
     val afresh = opened == 0 && workers == 0 && System.currentTimeMillis() - identifiedAt > freshMs
     if (identity != null && !afresh) return
-    val found = network.identify(origin)
+    val held = store.identityOf(origin.key)
+    if (held != null && store.pinned(origin.key) && store.complete(origin.key, held, pieceBytes)) {
+      identity = held
+      return
+    }
+    val found = try {
+      network.identify(origin)
+    } catch (error: IOException) {
+      if (held == null) throw error
+      identity = held
+      return
+    }
     store.claim(origin.key, found)
     identity = found
     identifiedAt = System.currentTimeMillis()
@@ -254,6 +340,42 @@ class CopySession(
       if (index * pieceBytes >= known.size) break
       ensure(index, known, urgent = false)
     }
+  }
+
+  /**
+   * Fetches the whole copy and pins it, several pieces at once, telling `progress` the bytes here and the size. Stops
+   * once `wanted` says no. Left unfinished, what came stays until the room is needed, and the next try goes on from it.
+   */
+  fun cache(wanted: () -> Boolean, progress: (Long, Long) -> Unit) {
+    val known = synchronized(lock) {
+      identify()
+      identity!!
+    }
+    // Its folder may have been deleted since this session learned the version.
+    store.claim(origin.key, known)
+    store.pin(origin.key, known.size)
+    val pieces = (known.size + pieceBytes - 1) / pieceBytes
+    val next = AtomicLong()
+    val here = AtomicLong()
+    val failure = AtomicReference<IOException>()
+    val fetchers = List(threads.coerceAtLeast(1)) {
+      thread(isDaemon = true, name = "grabberx-copy-cache") {
+        while (failure.get() == null && wanted()) {
+          val index = next.getAndIncrement()
+          if (index >= pieces) break
+          try {
+            ensure(index, known, urgent = true)
+            progress(here.addAndGet(pieceLength(index, known)), known.size)
+          } catch (error: IOException) {
+            failure.compareAndSet(null, error)
+          }
+        }
+      }
+    }
+    fetchers.forEach { it.join() }
+    if (store.complete(origin.key, known, pieceBytes)) return
+    store.unpin(origin.key)
+    if (wanted()) throw failure.get() ?: IOException("This phone couldn't store the video. Check its free space.")
   }
 
   fun release() {

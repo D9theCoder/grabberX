@@ -15,6 +15,26 @@ import android.system.OsConstants
 import android.util.Log
 import android.webkit.MimeTypeMap
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The threads that answer reads of opened files. They are kept, as making one for every picture that scrolls into the
+ * viewer costs more than reading a small one. A file gets the thread with the fewest open, as a read waits for Google.
+ */
+private object Readers {
+  private class Reader(number: Int) {
+    val handler = Handler(HandlerThread("grabberx-drive-$number").apply { start() }.looper)
+    val open = AtomicInteger()
+  }
+
+  private val readers by lazy { List(8, ::Reader) }
+
+  /** The thread to read on, and what to call once the file is closed. */
+  fun take(): Pair<Handler, () -> Unit> {
+    val reader = synchronized(this) { readers.minBy { it.open.get() }.also { it.open.incrementAndGet() } }
+    return reader.handler to { reader.open.decrementAndGet() }
+  }
+}
 
 /**
  * Lets the app's image and video players open a file on Google Drive as if it were on the phone, at
@@ -37,13 +57,12 @@ class DriveProvider : ContentProvider() {
       val drive = Drive.of(context)
       if (uri.pathSegments[0] == "thumb") return ParcelFileDescriptor.open(drive.thumbnail(uri), ParcelFileDescriptor.MODE_READ_ONLY)
       val reader = drive.reader(uri)
-      // A thread of its own, as a read waits for Google and one video must not hold up another.
-      val thread = HandlerThread("grabberx-drive").apply { start() }
+      val (handler, letGo) = Readers.take()
       try {
         return context.getSystemService(StorageManager::class.java)
-          .openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Served(reader, thread), Handler(thread.looper))
+          .openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Served(reader, letGo), handler)
       } catch (error: Exception) {
-        thread.quitSafely()
+        letGo()
         throw error
       }
     } catch (error: Exception) {
@@ -52,7 +71,7 @@ class DriveProvider : ContentProvider() {
     }
   }
 
-  private class Served(private val reader: DriveReader, private val thread: HandlerThread) : ProxyFileDescriptorCallback() {
+  private class Served(private val reader: DriveReader, private val letGo: () -> Unit) : ProxyFileDescriptorCallback() {
     override fun onGetSize(): Long = reader.size
 
     override fun onRead(offset: Long, size: Int, data: ByteArray): Int = try {
@@ -62,9 +81,7 @@ class DriveProvider : ContentProvider() {
       throw ErrnoException("read", OsConstants.EIO)
     }
 
-    override fun onRelease() {
-      thread.quitSafely()
-    }
+    override fun onRelease() = letGo()
   }
 
   override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null

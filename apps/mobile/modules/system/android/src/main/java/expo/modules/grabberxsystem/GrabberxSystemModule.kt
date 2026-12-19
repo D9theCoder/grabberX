@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -19,11 +21,12 @@ import java.util.Locale
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
   private var powerReceiver: BroadcastReceiver? = null
+  private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
   override fun definition() = ModuleDefinition {
     Name("GrabberxSystem")
 
-    Events("onShare", "onPowerSaving")
+    Events("onShare", "onPowerSaving", "onOnline")
 
     // The names in a folder and nothing else. expo-file-system builds a URI and asks the disk about every entry, which
     // held up each start for a phone with thousands saved.
@@ -40,6 +43,9 @@ class GrabberxSystemModule : Module() {
     // it waits, so no receiver is kept for them.
     Function("isCharging") { isCharging() }
     Function("isUnmetered") { isUnmetered() }
+
+    // With `onOnline`, so the app turns to what is saved on the phone rather than waiting for requests to fail.
+    Function("isOnline") { isOnline() }
 
     // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
     Function("dynamicColors") { dynamicColors() }
@@ -58,11 +64,56 @@ class GrabberxSystemModule : Module() {
         ContextCompat.RECEIVER_NOT_EXPORTED,
       )
       powerReceiver = receiver
+      watchNetwork()
     }
 
     OnDestroy {
       powerReceiver?.let { appContext.reactContext?.unregisterReceiver(it) }
       powerReceiver = null
+      networkCallback?.let { callback -> runCatching { connectivity()?.unregisterNetworkCallback(callback) } }
+      networkCallback = null
+    }
+  }
+
+  private fun connectivity() = appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+  /** A network that says it has internet and that Android has found it on: a router without any doesn't count. */
+  private fun reachesInternet(capabilities: NetworkCapabilities?): Boolean =
+    capabilities != null &&
+      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+  /** Null when Android can't say. */
+  private fun isOnline(): Boolean? {
+    val manager = connectivity() ?: return null
+    return try {
+      reachesInternet(manager.getNetworkCapabilities(manager.activeNetwork))
+    } catch (_: SecurityException) {
+      null
+    }
+  }
+
+  private fun watchNetwork() {
+    val manager = connectivity() ?: return
+    val callback = object : ConnectivityManager.NetworkCallback() {
+      private var last: Boolean? = isOnline()
+
+      // Android calls back for every change of signal strength; only a change of the answer is passed on.
+      private fun tell(online: Boolean) {
+        if (online == last) return
+        last = online
+        sendEvent("onOnline", bundleOf("online" to online))
+      }
+
+      override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = tell(reachesInternet(capabilities))
+
+      override fun onLost(network: Network) = tell(false)
+    }
+    try {
+      manager.registerDefaultNetworkCallback(callback)
+      networkCallback = callback
+    } catch (_: RuntimeException) {
+      // Too many callbacks in the app, or no permission: the app goes by its own requests.
     }
   }
 

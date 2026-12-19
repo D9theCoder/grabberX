@@ -5,15 +5,15 @@ import android.net.Uri
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Everything this app knows of the user's Google Drive, shared by the JavaScript side and the players. */
 class Drive private constructor(private val context: Context) {
   val vault = Vault(context)
   val api = DriveApi(vault::grant)
-  private val pieces = Pieces(24)
+  private val pieces = Pieces(48, budget = 64L * 1024 * 1024)
   /** Pieces of files being copied to keep on the phone, apart so a copy doesn't push a playing video's pieces out. */
   private val copyPieces = Pieces(24)
   private val store = PieceStore(File(context.cacheDir, "drive-pieces"), PIECES_LIMIT)
@@ -21,16 +21,18 @@ class Drive private constructor(private val context: Context) {
   private val making = Once<File>()
   private val ahead = AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) }
   private val written = java.util.concurrent.atomic.AtomicInteger()
+  /** The listing, opened, the next pages of it fetched while JavaScript is still reading the last one. */
+  private val pages = PagesAhead<JSONObject>(PAGES_AHEAD, { page -> page.optString("nextPageToken").ifEmpty { null } }) { token ->
+    val grant = allowed()
+    api.list(token).also { page -> page.optJSONArray("files")?.let { openItems(it, grant) { files, at -> files.getJSONObject(at) } } }
+  }
 
   private fun allowed(): Grant = vault.grant() ?: throw IOException("This phone may not read Google Drive.")
 
   /** A page of the listing with each encrypted item's record opened. What can't be opened is marked `locked`. */
   fun list(pageToken: String?): JSONObject {
-    val grant = allowed()
-    val page = api.list(pageToken)
-    val files = page.optJSONArray("files") ?: return page
-    for (index in 0 until files.length()) openItem(files.getJSONObject(index), grant)
-    return page
+    allowed()
+    return pages.get(pageToken)
   }
 
   /** Where Drive's list of changes starts now, to be read from on the next look. */
@@ -43,20 +45,23 @@ class Drive private constructor(private val context: Context) {
   fun changes(pageToken: String): JSONObject {
     val grant = allowed()
     val page = api.changes(pageToken)
-    val changes = page.optJSONArray("changes") ?: return page
-    for (index in 0 until changes.length()) changes.getJSONObject(index).optJSONObject("file")?.let { openItem(it, grant) }
+    page.optJSONArray("changes")?.let { openItems(it, grant) { changes, at -> changes.getJSONObject(at).optJSONObject("file") } }
     return page
   }
+
+  /** Opens a page's items on every core: each is an object of its own, so no two threads touch the same one. */
+  private fun openItems(list: JSONArray, grant: Grant, itemAt: (JSONArray, Int) -> JSONObject?) =
+    Cores.split(list.length(), ITEMS_A_CORE) { part -> for (index in part) itemAt(list, index)?.let { openItem(it, grant) } }
 
   private fun openItem(file: JSONObject, grant: Grant) {
     val properties = file.optJSONObject("appProperties") ?: return
     if (properties.optString("gbx") != "1") return
     val kind = if (file.optString("mimeType") == FOLDER) "folder" else "file"
     val record = runCatching {
-      var sealed = ""
+      val sealed = StringBuilder()
       var part = 0
-      while (properties.has("gbxMeta$part")) sealed += properties.remove("gbxMeta${part++}")
-      JSONObject(openRecord(grant.key(properties.getString("gbxKey"))!!, properties.getString("gbxSalt").fromUrlBase64(), kind, sealed.fromUrlBase64()))
+      while (true) sealed.append(properties.remove("gbxMeta${part++}") ?: break)
+      JSONObject(openRecord(grant.key(properties.getString("gbxKey"))!!, properties.getString("gbxSalt").fromUrlBase64(), kind, sealed.toString().fromUrlBase64()))
     }.getOrNull()
     if (record == null) file.put("locked", true) else file.put("record", record)
   }
@@ -85,10 +90,12 @@ class Drive private constructor(private val context: Context) {
   fun thumbnail(uri: Uri, priority: Priority = Priority.SHOW): File {
     val grant = allowed()
     val fileId = uri.pathSegments[1]
-    val name = MessageDigest.getInstance("SHA-1").digest(fileId.toByteArray()).joinToString("") { "%02x".format(it) }
+    val name = cacheName(fileId)
     val file = File(thumbs, name)
-    if (file.exists()) {
-      if (priority != Priority.AHEAD) file.setLastModified(System.currentTimeMillis())
+    // One question to the disk says both whether it is here and how long ago it was used.
+    val usedAt = file.lastModified()
+    if (usedAt > 0) {
+      if (priority != Priority.AHEAD) noteUsed(file, usedAt)
       return file
     }
     return making.get(name) { fetchThumbnail(uri, fileId, file, grant, priority) }
@@ -134,6 +141,7 @@ class Drive private constructor(private val context: Context) {
   fun forget(everything: Boolean) {
     if (everything) vault.wipe() else vault.dropGrant()
     ahead.clear()
+    pages.clear()
     api.forget()
     pieces.clear()
     copyPieces.clear()
@@ -151,7 +159,11 @@ class Drive private constructor(private val context: Context) {
     /** Read whole by the image viewer, so fetched in one request. */
     private val PHOTOS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
     /** Previews fetched ahead at once; the lanes keep them from crowding what is on screen. */
-    private const val AHEAD_THREADS = 8
+    private const val AHEAD_THREADS = 12
+    /** Pages of the listing fetched while the one before is read. */
+    private const val PAGES_AHEAD = 2
+    /** Opening fewer records than this isn't worth another core. */
+    private const val ITEMS_A_CORE = 50
 
     @Volatile
     private var one: Drive? = null

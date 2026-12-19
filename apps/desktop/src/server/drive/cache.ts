@@ -22,6 +22,10 @@ const DRIVE_CHUNK_BYTES = 2 * 1024 * 1024;
 /** Streaming read slice size per pull so memory stays O(1) regardless of file size. */
 const STREAM_SLICE_BYTES = 256 * 1024;
 const PRUNE_EVERY = 24;
+/** Chunks fetched while the one before them is being read, so a video doesn't wait for Drive at every 2 MB. */
+const CHUNKS_AHEAD = 2;
+/** Read before anything is fetched ahead: players open a file several times only to look at its start or end. */
+const AHEAD_AFTER_BYTES = 1024 * 1024;
 
 const runtime = () => perHome("drive.cache", () => ({ inFlight: new Map<string, Promise<unknown>>(), writes: 0 }));
 
@@ -85,7 +89,8 @@ function noteWrite(): void {
 }
 
 export async function clearDriveCache(): Promise<void> {
-  await rm(driveCacheRoot(), { recursive: true, force: true });
+  await Promise.allSettled([...runtime().inFlight.values()]);
+  await rm(driveCacheRoot(), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 /** Returns the local cached path if the full file is already on disk, else null. */
@@ -149,9 +154,11 @@ async function getOrFetchChunk(entry: DriveFileEntry, index: number): Promise<st
   });
 }
 
-/** Bytes `start..end` chunk by chunk, fetching each only once the one before it has been read. */
+/** Bytes `start..end` chunk by chunk. A player that stops reading leaves at most `CHUNKS_AHEAD` chunks fetched for nothing. */
 async function* chunkedRange(entry: DriveFileEntry, start: number, end: number, firstChunk: string) {
   const firstIndex = Math.floor(start / DRIVE_CHUNK_BYTES);
+  const lastIndex = Math.floor(end / DRIVE_CHUNK_BYTES);
+  let asked = firstIndex;
   for (let at = start; at <= end; ) {
     const index = Math.floor(at / DRIVE_CHUNK_BYTES);
     const file = index === firstIndex ? firstChunk : await getOrFetchChunk(entry, index);
@@ -164,6 +171,11 @@ async function* chunkedRange(entry: DriveFileEntry, start: number, end: number, 
     });
     for await (const slice of slices as AsyncIterable<Buffer>) {
       at += slice.length;
+      const ahead = at - start >= AHEAD_AFTER_BYTES ? Math.min(lastIndex, index + CHUNKS_AHEAD) : index;
+      for (; asked < ahead; asked += 1) {
+        // One that fails is asked for again when it is reached, and only then is an error.
+        void getOrFetchChunk(entry, asked + 1).catch(() => {});
+      }
       yield slice;
     }
     // A chunk that came back short ends the stream rather than looping on it.

@@ -120,6 +120,8 @@ function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings
     getSettings: async () => settingsOf({ mediaRoot: media, ...extra }),
     startProcess: start,
     probeTotal: async () => undefined,
+    staggerMs: 50,
+    tickMs: 100,
     ...deps,
   });
 }

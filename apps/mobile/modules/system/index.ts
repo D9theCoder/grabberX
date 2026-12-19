@@ -7,8 +7,10 @@ interface Native {
   /** Absent in a build from before them. */
   isCharging?(): boolean | null;
   isUnmetered?(): boolean | null;
+  isOnline?(): boolean | null;
   dynamicColors(): Record<string, string> | null;
   addListener(event: "onShare", listener: (event: { text: string }) => void): { remove(): void };
+  addListener(event: "onOnline", listener: (event: { online: boolean }) => void): { remove(): void };
   addListener(event: "onPowerSaving", listener: (event: { saving: boolean }) => void): { remove(): void };
 }
 
@@ -52,6 +54,22 @@ export function isUnmetered(): boolean | null {
   } catch {
     return null;
   }
+}
+
+/** Whether the phone's network reaches the internet, as Android has checked; null where it can't be told. */
+export function isOnline(): boolean | null {
+  try {
+    return native?.isOnline?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Tells when the internet comes or goes. Never called in a build from before it. Returns what stops listening. */
+export function onOnline(listener: (online: boolean) => void): () => void {
+  if (typeof native?.isOnline !== "function") return () => {};
+  const subscription = native.addListener("onOnline", (event) => listener(event.online));
+  return () => subscription.remove();
 }
 
 export function onPowerSaving(listener: (saving: boolean) => void): () => void {

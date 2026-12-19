@@ -1,0 +1,288 @@
+/** One of the PC's smoothed videos over the whole screen, with the same controls and gestures as the viewer's videos. */
+import { useEvent } from "expo";
+import { LinearGradient } from "expo-linear-gradient";
+import { setStatusBarStyle } from "expo-status-bar";
+import { useVideoPlayer } from "expo-video";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ViewInstance } from "react-native";
+import { GestureDetector, useExclusiveGestures, useTapGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-player";
+import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
+import type { Session } from "../core/api";
+import { smoothedRows } from "../gallery/cache-smoothed";
+import { STAGE_TOUCH, StageRound } from "../gallery/stage-button";
+import { useFullscreen } from "../gallery/use-fullscreen";
+import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "../gallery/video";
+import { bufferFor, savedCopyClip } from "../state/media-ready";
+import { useCopyState } from "../state/smooth-copies";
+import { useCoversApp } from "../state/viewing";
+import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
+import type { Message } from "../ui/bars";
+import { HoldMenu } from "../ui/controls";
+import { Backdrop } from "../ui/glass";
+import { ArrowBackIcon, BackIcon, MoreIcon } from "../ui/icons";
+import { useLook } from "../ui/look";
+import { LoopIcon } from "../ui/menu-icons";
+import { EASE_OUT } from "../ui/motion";
+import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { Portal, useBackLayer } from "../ui/portal";
+import { Text } from "../ui/text";
+import { ON_STAGE, space, STAGE, type, useShape } from "../ui/theme";
+
+const OVER_VIDEO = "rgba(0,0,0,0.6)";
+const BARS = { duration: 200, easing: EASE_OUT };
+/** How long the controls stay over a playing video in full screen. */
+const BARS_MS = 3000;
+
+export function SmoothedPlayer({
+  session,
+  item,
+  muted,
+  message,
+  saving,
+  onMuted,
+  onCache,
+  onSave,
+  onClose,
+}: {
+  session: Session;
+  item: SmoothItem;
+  muted: boolean;
+  /** How the last action went. The screen that says it is under this one. */
+  message: Message | null;
+  saving: boolean;
+  onMuted: (muted: boolean) => void;
+  onCache: () => void;
+  onSave: () => void;
+  onClose: () => void;
+}) {
+  useCoversApp();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const { glass, material, solid } = useLook();
+  const { field } = useShape();
+  const cacheState = useCopyState(item.id);
+  const [full, setFull] = useState(false);
+  const [bars, setBars] = useState(true);
+  // Goes up with every touch of the controls, which keeps them up a while longer.
+  const [touched, setTouched] = useState(0);
+  const [loop, setLoop] = useState(false);
+  const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
+  const [menu, setMenu] = useState(false);
+  const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
+  const more = useAnchorBody();
+
+  const source = useMemo(() => savedCopyClip(session, item.id), [session, item.id]);
+  // Not from the viewer's pool: those players may carry the phone's own smooth motion, and this video has its frames.
+  const player = useVideoPlayer(source, (made) => {
+    bufferFor(made, source);
+    made.preservesPitch = true;
+    made.timeUpdateEventInterval = 0.25;
+    made.play();
+  });
+  useEffect(() => {
+    player.muted = muted;
+    player.loop = loop;
+    player.playbackRate = speed;
+  }, [player, muted, loop, speed]);
+  const { status } = useEvent(player, "statusChange", { status: player.status });
+  const { videoTrack } = useEvent(player, "videoTrackChange", { videoTrack: player.videoTrack });
+  const size = videoTrack?.size;
+  useFullscreen(full, size ? size.width > size.height : false);
+
+  useEffect(() => {
+    setStatusBarStyle("light");
+    return () => setStatusBarStyle("auto");
+  }, []);
+
+  function leaveFull() {
+    setFull(false);
+    setBars(true);
+  }
+  useBackLayer(true, () => (full ? leaveFull() : onClose()));
+
+  useEffect(() => {
+    if (!full || !bars || menu) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (player.playing) setBars(false);
+      }, BARS_MS);
+    };
+    wait();
+    const started = player.addListener("playingChange", wait);
+    return () => {
+      clearTimeout(timer);
+      started.remove();
+    };
+  }, [full, bars, menu, touched, player]);
+
+  const shown = useSharedValue(1);
+  useEffect(() => {
+    shown.value = withTiming(bars ? 1 : 0, BARS);
+  }, [bars, shown]);
+  const barStyle = useAnimatedStyle(() => ({ opacity: shown.value }));
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 600);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const toggle = () => (player.playing ? player.pause() : player.play());
+  const onTap = () => (full ? setBars((on) => !on) : toggle());
+  function skip(direction: -1 | 1) {
+    player.seekBy(direction * SKIP_SECONDS);
+    setFlash((previous) => {
+      const again = previous && previous.direction === direction && Date.now() - previous.id < 800;
+      return { id: Date.now(), direction, seconds: (again ? previous.seconds : 0) + SKIP_SECONDS };
+    });
+  }
+
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    maxDelay: 250,
+    onDeactivate: (event) => {
+      if (event.canceled) return;
+      if (event.x < width / 3) scheduleOnRN(skip, -1);
+      else if (event.x > (width * 2) / 3) scheduleOnRN(skip, 1);
+      else scheduleOnRN(toggle);
+    },
+  });
+  const tap = useTapGesture({
+    onDeactivate: (event) => {
+      if (!event.canceled) scheduleOnRN(onTap);
+    },
+  });
+  const taps = useExclusiveGestures(doubleTap, tap);
+
+  const menuUsed = useRef(false);
+  if (menu) menuUsed.current = true;
+  function openMenu(button?: ViewInstance | null) {
+    if (button) rememberAnchor(button);
+    else rememberAnchor(null, more);
+    setMenu(true);
+  }
+  const choose = afterClosing(() => setMenu(false));
+  const name = item.path.slice(item.path.lastIndexOf("/") + 1);
+
+  return (
+    <Portal>
+      <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
+        <Backdrop active={glass && !solid} style={StyleSheet.absoluteFill}>
+          <View style={[StyleSheet.absoluteFill, styles.stage]} />
+        </Backdrop>
+        <View style={styles.fill}>
+          <View style={[styles.header, { paddingTop: insets.top }, full && styles.gone]}>
+            <StageRound label="Close" onPress={onClose}>
+              {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
+            </StageRound>
+            <View style={[styles.titles, material && styles.titlesAtStart]}>
+              <Text numberOfLines={1} style={[type.body, styles.title]}>
+                {item.account}, {name}
+              </Text>
+              <Text numberOfLines={1} style={[type.small, styles.sub]}>
+                {item.madeWith}
+              </Text>
+            </View>
+            <MenuAnchor
+              body={more}
+              label={
+                <View style={styles.tool}>
+                  <MoreIcon color={ON_STAGE} strokeWidth={3} />
+                </View>
+              }
+            >
+              <HoldMenu onOpen={() => openMenu()}>
+                <StageRound label="More options" onPress={() => openMenu()}>
+                  <MoreIcon color={ON_STAGE} strokeWidth={3} />
+                </StageRound>
+              </HoldMenu>
+            </MenuAnchor>
+          </View>
+
+          <View style={[styles.fill, styles.clip]}>
+            <GestureDetector gesture={taps}>
+              <View collapsable={false} style={StyleSheet.absoluteFill}>
+                <VideoSurface player={player} />
+              </View>
+            </GestureDetector>
+            <Buffering player={player} seeking={false} />
+            <SkipFlash flash={flash} />
+            {message || status === "error" ? (
+              <View pointerEvents="none" style={[styles.message, { borderRadius: field }, full && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 }]}>
+                <Text accessibilityRole="alert" style={[type.small, styles.messageText]}>
+                  {message?.text ?? "This video couldn't be played. Check that your PC can be reached, or that this phone can play a video this large."}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Animated.View
+            style={[
+              full ? [styles.overVideo, glass && styles.overVideoClear, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }] : { paddingBottom: Math.max(space.medium, insets.bottom) },
+              barStyle,
+            ]}
+            pointerEvents={bars ? "auto" : "none"}
+            onTouchStart={full ? () => setTouched((count) => count + 1) : undefined}
+          >
+            {full && !glass ? (
+              <View style={styles.fade} pointerEvents="none">
+                <LinearGradient colors={["rgba(0,0,0,0)", OVER_VIDEO]} style={styles.fill} />
+              </View>
+            ) : null}
+            <VideoControls
+              player={player}
+              timeline={null}
+              muted={muted}
+              speed={speed}
+              smooth={null}
+              onMuted={onMuted}
+              onSpeed={setSpeed}
+              onSmooth={() => {}}
+              onSkip={skip}
+              full={full}
+              onMore={openMenu}
+              onFullscreen={() => {
+                if (full) return leaveFull();
+                setBars(true);
+                setFull(true);
+              }}
+            />
+          </Animated.View>
+        </View>
+        {menuUsed.current ? (
+          <Menu onStage open={menu} onClose={() => setMenu(false)}>
+            <SheetRow label="Loop" icon={LoopIcon} checked={loop} onPress={choose(() => setLoop((on) => !on))} />
+            <SheetHeading>Smoothed video</SheetHeading>
+            {smoothedRows({ state: cacheState, busy: saving, onCache: choose(onCache), onSave: choose(onSave) })}
+          </Menu>
+        ) : null}
+      </View>
+    </Portal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  clip: { overflow: "hidden" },
+  gone: { display: "none" },
+  stage: { backgroundColor: STAGE },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4, minHeight: 56 },
+  titles: { flex: 1, alignItems: "center" },
+  titlesAtStart: { alignItems: "flex-start", paddingHorizontal: 8 },
+  title: { color: ON_STAGE, fontWeight: "600", lineHeight: 18 },
+  sub: { color: ON_STAGE, opacity: 0.7 },
+  tool: { width: STAGE_TOUCH, height: STAGE_TOUCH, alignItems: "center", justifyContent: "center" },
+  message: { position: "absolute", left: 12, right: 12, bottom: 8, backgroundColor: "rgba(14,14,14,0.85)", paddingHorizontal: 12, paddingVertical: 8 },
+  messageText: { color: ON_STAGE, textAlign: "center" },
+  overVideo: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: OVER_VIDEO },
+  // A trace of color, as a bar with none would let touches between its buttons through to the video's gestures.
+  overVideoClear: { backgroundColor: "rgba(0,0,0,0.01)" },
+  fade: { position: "absolute", left: 0, right: 0, bottom: "100%", height: 64 },
+});

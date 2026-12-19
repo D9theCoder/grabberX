@@ -7,6 +7,7 @@ import { StyleSheet } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { DURATION } from "@grabberx/shared/lib/motion-core";
 import { monthAt } from "../core/selection";
+import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "../ui/detached";
 import { Glass } from "../ui/glass";
 import { useLook } from "../ui/look";
 import { Text } from "../ui/text";
@@ -15,6 +16,7 @@ import { MONTH_HEIGHT } from "./tile";
 import type { useGrid } from "./use-grid";
 
 const HEIGHT = 32;
+const TWO_LINES = 44;
 
 function createStore() {
   let title: string | null = null;
@@ -35,8 +37,11 @@ function createStore() {
   };
 }
 
-/** `pill` goes in the header; `follow` is for every scroll, after the grid has noted where it is. */
-export function useMonthPill(grid: ReturnType<typeof useGrid>, topInset: number) {
+/**
+ * `pill` goes in the header; `follow` is for every scroll, after the grid has noted where it is. `quiet` leaves the
+ * connection out of it, as the header's own does.
+ */
+export function useMonthPill(grid: ReturnType<typeof useGrid>, topInset: number, quiet = false) {
   const { glass } = useLook();
   const [store] = useState(createStore);
   const { rows, sticky, tops, scroll } = grid;
@@ -49,19 +54,23 @@ export function useMonthPill(grid: ReturnType<typeof useGrid>, topInset: number)
   }, [glass, store, rows, sticky, tops, scroll, topInset]);
   // A new filter or order changes what is at the top without a scroll.
   useEffect(follow, [follow]);
-  return { pill: <MonthPill store={store} />, follow };
+  return { pill: <MonthPill store={store} quiet={quiet} />, follow };
 }
 
-function MonthPill({ store }: { store: ReturnType<typeof createStore> }) {
+function MonthPill({ store, quiet }: { store: ReturnType<typeof createStore>; quiet?: boolean }) {
   const title = useSyncExternalStore(store.subscribe, store.get);
   const colors = useColors();
-  if (title === null) return null;
+  // This pill has the header's middle to itself, so it says for the header that the PC can't be reached.
+  const connection = useConnectionLabel();
+  const label = quiet ? null : connection;
+  if (title === null) return label ? <ConnectionPill label={label} /> : null;
   return (
-    <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)}>
-      <Glass radius={HEIGHT / 2} style={styles.pill}>
+    <Animated.View entering={FadeIn.duration(DURATION.base)} exiting={FadeOut.duration(DURATION.fast)} pointerEvents={label ? "box-none" : "none"}>
+      <Glass radius={(label ? TWO_LINES : HEIGHT) / 2} style={[styles.pill, label && styles.twoLines]}>
         <Text numberOfLines={1} style={[type.label, styles.text, { color: colors.ink }]}>
           {title}
         </Text>
+        {label ? <ConnectionLabel label={label} /> : null}
       </Glass>
     </Animated.View>
   );
@@ -69,5 +78,6 @@ function MonthPill({ store }: { store: ReturnType<typeof createStore> }) {
 
 const styles = StyleSheet.create({
   pill: { height: HEIGHT, justifyContent: "center", paddingHorizontal: space.medium },
+  twoLines: { height: TWO_LINES, alignItems: "center" },
   text: { fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

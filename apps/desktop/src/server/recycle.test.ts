@@ -77,14 +77,20 @@ describe("a library reached through a link", () => {
 });
 
 // The real thing, on a folder of its own: the last word on whether a deleted folder can be had back.
-describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle Bin", () => {
-  async function withRealBin(test: (root: string) => Promise<void>) {
+// Side by side, as each has a folder of its own and most of its time goes to starting PowerShell.
+describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle Bin", { concurrent: true }, () => {
+  beforeAll(() => {
     delete process.env.GATHER_TEST_RECYCLE_DIR;
+  });
+  afterAll(() => {
+    process.env.GATHER_TEST_RECYCLE_DIR = bin;
+  });
+
+  async function withRealBin(test: (root: string) => Promise<void>) {
     const root = await mkdtemp(join(box.root, "real-"));
     try {
       await test(root);
     } finally {
-      process.env.GATHER_TEST_RECYCLE_DIR = bin;
       await rm(root, { recursive: true, force: true });
     }
   }
@@ -126,7 +132,8 @@ describe.runIf(process.platform === "win32")("a folder and Windows' own Recycle 
       const shell = (script: string) =>
         execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$bin = (New-Object -ComObject Shell.Application).Namespace(10); $item = @($bin.Items() | Where-Object { $_.Name -eq 'grabberx_explorer' })[0]; ${script}`], { encoding: "utf8" }).trim();
       expect(shell("[Text.Encoding]::UTF8.GetBytes($bin.GetDetailsOf($item, 1)).Length -gt 0")).toBe("True");
-      shell("$item.InvokeVerb('undelete'); Start-Sleep -Seconds 2");
+      // Explorer does it after the verb returns, and only while the process that asked is still there.
+      shell(`$item.InvokeVerb('undelete'); for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath '${folder}'); $i++) { Start-Sleep -Milliseconds 50 }`);
       expect(await readFile(join(folder, "Image", "1_1.jpg"), "utf8")).toBe("picture");
     });
   }, 60_000);

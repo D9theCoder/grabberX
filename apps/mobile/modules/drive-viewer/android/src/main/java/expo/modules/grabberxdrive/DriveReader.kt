@@ -2,7 +2,6 @@ package expo.modules.grabberxdrive
 
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -47,9 +46,20 @@ class Pieces(private val most: Int, private val budget: Long = 40L * 1024 * 1024
   }
 
   companion object {
-    private const val AHEAD_THREADS = 4
+    private const val AHEAD_THREADS = 8
   }
 }
+
+/**
+ * Marks a cached file as just used, so it is among the last to go. Only once an hour: writing it at every look costs the
+ * disk more than the order is worth.
+ */
+fun noteUsed(file: File, usedAt: Long) {
+  val now = System.currentTimeMillis()
+  if (now - usedAt > TOUCH_EVERY_MS) file.setLastModified(now)
+}
+
+private const val TOUCH_EVERY_MS = 60L * 60 * 1000
 
 /**
  * Pieces of files kept on disk exactly as they came from Drive: still encrypted for an encrypted file, and opened again
@@ -62,7 +72,7 @@ class PieceStore(private val dir: File, private val limit: Long) {
   fun get(key: String): ByteArray? {
     val file = fileOf(key)
     return try {
-      file.readBytes().also { file.setLastModified(System.currentTimeMillis()) }
+      file.readBytes().also { noteUsed(file, file.lastModified()) }
     } catch (_: IOException) {
       null
     }
@@ -99,7 +109,7 @@ class PieceStore(private val dir: File, private val limit: Long) {
     dir.deleteRecursively()
   }
 
-  private fun fileOf(key: String) = File(dir, MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
+  private fun fileOf(key: String) = File(dir, cacheName(key))
 
   companion object {
     private const val PRUNE_EVERY = 16
@@ -139,8 +149,9 @@ class DriveReader(
       val index = at / pieceBytes
       val piece = pieces.get(key(index)) { fetch(index) }
       if (index != last) {
-        // Only for someone reading on: a jump says nothing about what comes next.
-        run = if (index == last + 1) run + 1 else 0
+        // Only for someone reading on: a jump says nothing about what comes next. One back to the start does: a video's
+        // index can be at its end, so a player reads that first and then plays from the beginning.
+        run = if (index == last + 1 || index == 0L) run + 1 else 0
         if (run > 0) {
           // As deep as it goes at once: what is read in order is played on, and waiting costs more than data.
           val depth = MAX_AHEAD
@@ -190,7 +201,7 @@ class DriveReader(
     private const val PIECE_BYTES = 2L * 1024 * 1024
     /** A photo up to this size comes in one request. */
     const val WHOLE_BYTES = 24L * 1024 * 1024
-    /** 16 MB ahead, a few seconds of even a heavy video, inside the 40 MB of pieces held in memory. */
+    /** 16 MB ahead, a few seconds of even a heavy video, inside the 64 MB of pieces held in memory. */
     private const val MAX_AHEAD = 8
   }
 }

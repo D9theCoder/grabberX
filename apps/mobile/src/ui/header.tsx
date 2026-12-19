@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, useAnchorBody } from "./anchor";
 import { InToolbar, TextButton } from "./controls";
+import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "./detached";
 import { Glass, GlassRow } from "./glass";
 import { ArrowBackIcon, BackIcon, CloseIcon } from "./icons";
 import { useLook } from "./look";
@@ -17,6 +18,7 @@ export function Header({
   title,
   start,
   middle,
+  quiet,
   children,
 }: {
   back?: { label: string; onPress: () => void };
@@ -24,18 +26,24 @@ export function Header({
   title?: string;
   /** Stands where the way back would, on a screen that has none. */
   start?: ReactNode;
-  /** Shown between the two in Liquid Glass. It takes no touches. */
+  /** Shown between the two in Liquid Glass. It says itself when the PC can't be reached. */
   middle?: ReactNode;
+  /** Leaves out "Detached" and "Offline", on a screen that says so itself. */
+  quiet?: boolean;
   children?: ReactNode;
 }) {
   const colors = useColors();
   const { glass, material } = useLook();
-  if (material) return <TopAppBar back={back} title={title} start={start}>{children}</TopAppBar>;
+  const connection = useConnectionLabel();
+  const label = quiet ? null : connection;
+  if (material) return <TopAppBar back={back} title={title} start={start} label={label}>{children}</TopAppBar>;
   const name = title ? (
     <Text accessibilityRole="header" numberOfLines={1} style={[type.body, styles.name, { color: colors.ink }]}>
       {title}
     </Text>
   ) : null;
+  // Under the title and out of its way, so the title stays where it is when the label comes or goes.
+  const under = name && label ? <ConnectionLabel label={label} style={styles.under} /> : null;
   if (glass) {
     return (
       <GlassRow>
@@ -47,9 +55,10 @@ export function Header({
           ) : (
             <InToolbar value>{start ?? <View />}</InToolbar>
           )}
-          {middle || name ? (
-            <View style={styles.middle} pointerEvents="none">
-              {middle ?? name}
+          {middle || name || label ? (
+            <View style={styles.middle} pointerEvents="box-none">
+              {middle ?? name ?? (label ? <ConnectionPill label={label} /> : null)}
+              {under}
             </View>
           ) : null}
           {/* With nothing on the right, the name still needs the back button's width there to stay in the middle. */}
@@ -61,11 +70,18 @@ export function Header({
   return (
     <View style={styles.header}>
       {name ? (
-        <View style={styles.centred} pointerEvents="none">
+        <View style={styles.centred} pointerEvents="box-none">
           {name}
+          {under}
         </View>
       ) : null}
       {back ? <TextButton label={back.label} icon={<BackIcon color={colors.accent} />} onPress={back.onPress} style={styles.back} /> : <View style={styles.start}>{start}</View>}
+      {/* Between the buttons rather than in the middle of the screen, where an album's buttons reach. */}
+      {label && !name ? (
+        <View style={styles.between} pointerEvents="box-none">
+          <ConnectionLabel label={label} />
+        </View>
+      ) : null}
       <View style={styles.end}>{children}</View>
     </View>
   );
@@ -75,7 +91,19 @@ export function Header({
  * Material's small top app bar: 64 dp, the way back an arrow, the screen's name in title large beside it (a screen
  * with a large title of its own has the headline under the bar instead), actions at the end.
  */
-function TopAppBar({ back, title, start, children }: { back?: { label: string; onPress: () => void }; title?: string; start?: ReactNode; children?: ReactNode }) {
+function TopAppBar({
+  back,
+  title,
+  start,
+  label,
+  children,
+}: {
+  back?: { label: string; onPress: () => void };
+  title?: string;
+  start?: ReactNode;
+  label: ReturnType<typeof useConnectionLabel>;
+  children?: ReactNode;
+}) {
   const colors = useColors();
   return (
     <View style={styles.material}>
@@ -84,12 +112,13 @@ function TopAppBar({ back, title, start, children }: { back?: { label: string; o
       ) : start ? (
         <View style={styles.start}>{start}</View>
       ) : null}
-      <View style={[styles.materialTitle, !back && !start && styles.materialAlone]} pointerEvents="none">
+      <View style={[styles.materialTitle, styles.materialMiddle, !back && !start && styles.materialAlone]} pointerEvents="box-none">
         {title ? (
           <Text accessibilityRole="header" numberOfLines={1} style={[type.title, { color: colors.ink }]}>
             {title}
           </Text>
         ) : null}
+        {label ? <ConnectionLabel label={label} style={title ? [styles.materialUnder, !back && !start && styles.materialAlone] : styles.materialLabel} /> : null}
       </View>
       <View style={styles.end}>{children}</View>
     </View>
@@ -211,7 +240,9 @@ const styles = StyleSheet.create({
   centred: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
   name: { fontWeight: "600" },
   balance: { width: TOUCH },
-  middle: { flex: 1, alignItems: "center" },
+  middle: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  between: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center", paddingHorizontal: space.tight },
+  under: { position: "absolute", bottom: 0 },
   buttons: { flexDirection: "row", gap: space.small },
   // The gap a chevron needs is in its own drawing.
   back: { gap: 2 },
@@ -225,5 +256,8 @@ const styles = StyleSheet.create({
   material: { height: bars.materialHeader, flexDirection: "row", alignItems: "center", paddingHorizontal: space.tight, gap: space.tight },
   materialTitle: { flex: 1, paddingHorizontal: space.tight },
   materialAlone: { paddingLeft: space.medium },
+  materialMiddle: { alignSelf: "stretch", justifyContent: "center" },
+  materialUnder: { position: "absolute", left: 0, bottom: 1, paddingLeft: space.tight },
+  materialLabel: { alignSelf: "flex-start" },
   numbers: { fontVariant: ["tabular-nums"] },
 });

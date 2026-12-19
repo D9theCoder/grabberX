@@ -1,6 +1,6 @@
 import type { ImageSource } from "expo-image";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FADE_MOTION } from "../ui/apple-stack";
 import type { StackNavigation } from "../ui/apple-stack";
 import type { AccountView } from "../core/library";
@@ -116,23 +116,25 @@ export interface AlbumHome {
   find: (folder: string) => Promise<Rect | null>;
 }
 
-let home: AlbumHome | null = null;
+export type AlbumScope = "library" | "offline";
+
+const homes = new Map<AlbumScope, AlbumHome>();
 let homebound: (() => void) | null = null;
 let grounded: string | null = null;
 
-/** For the Library while it is there: where the pictures of closing albums go. */
-export function useAlbumHome(current: AlbumHome): void {
+/** For the Library or Offline tab while it is there: where the pictures of closing albums go. */
+export function useAlbumHome(current: AlbumHome, scope: AlbumScope = "library"): void {
   const latest = useRef(current);
   latest.current = current;
   useEffect(() => {
-    return setAlbumHome({ cover: (folder) => latest.current.cover(folder), find: (folder) => latest.current.find(folder) });
-  }, []);
+    return setAlbumHome({ cover: (folder) => latest.current.cover(folder), find: (folder) => latest.current.find(folder) }, scope);
+  }, [scope]);
 }
 
-export function setAlbumHome(own: AlbumHome): () => void {
-  home = own;
+export function setAlbumHome(own: AlbumHome, scope: AlbumScope = "library"): () => void {
+  homes.set(scope, own);
   return () => {
-    if (home === own) home = null;
+    if (homes.get(scope) === own) homes.delete(scope);
   };
 }
 
@@ -146,9 +148,10 @@ export function leaveWithoutFlight(folder: string): void {
  * the fading album says where the cover is, and flies there. It belongs to no screen, as the album goes meanwhile.
  * Without the tile or the cover in sight the album only fades.
  */
-export function flyHome(folder: string, tile: { rect: Rect; key: string } | null | undefined): void {
+export function flyHome(folder: string, tile: { rect: Rect; key: string } | null | undefined, scope: AlbumScope = "library"): void {
   homebound?.();
   homebound = null;
+  const home = homes.get(scope);
   const cover = home?.cover(folder);
   if (!home || !cover || !tile) return;
   const { find } = home;
@@ -193,7 +196,8 @@ export function flyHome(folder: string, tile: { rect: Rect; key: string } | null
 
 /**
  * The album's half of both journeys: out of the tapped card on the way in, and from its tile on the way back. An album
- * opened any other way slides in as every screen does, and still goes back into its cover.
+ * opened any other way slides in as every screen does, and still goes back into its cover. Only where the Library's
+ * covers are right under it (`overLibrary`, and nothing between them); anywhere else it slides both ways.
  */
 export function useAlbumFlight(
   folder: string,
@@ -201,31 +205,38 @@ export function useAlbumFlight(
   grid: ReturnType<typeof useGrid>,
   navigation: StackNavigation,
   topInset: number,
+  overLibrary: boolean,
+  scope: AlbumScope = "library",
 ): void {
+  // Read as it opens: by the time it closes, its own route may be gone from the stack.
+  const [flies] = useState(() => {
+    const { routes, index } = navigation.getState();
+    return overLibrary && routes[index - 1]?.name === "index";
+  });
   const from = useRef<Handoff | null | undefined>(undefined);
   const { still } = useLook();
-  const latest = useRef({ folder, grid, topInset, still });
-  latest.current = { folder, grid, topInset, still };
+  const latest = useRef({ folder, grid, topInset, still, scope });
+  latest.current = { folder, grid, topInset, still, scope };
 
   // However it came in, it fades on the way out. That is settled while nothing moves: a closing screen keeps the
   // options it had.
   useLayoutEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing) return;
-        const { folder, grid } = latest.current;
+        if (event.data.closing || !flies) return;
+        const { folder, grid, scope } = latest.current;
         settleMotion(folder);
         navigation.setOptions(FADE_MOTION);
         // Finds out where the grid is in the window, which the way back has no time to ask.
-        const cover = home?.cover(folder);
+        const cover = homes.get(scope)?.cover(folder);
         if (cover) void grid.hero.find(cover.fileId, false);
       }),
-    [navigation],
+    [navigation, flies],
   );
 
   useLayoutEffect(() => {
     // Read once: the note is gone after the first look.
-    if (from.current === undefined) from.current = takeOpen(folder);
+    if (from.current === undefined) from.current = flies ? takeOpen(folder) : null;
     const start = from.current;
     if (!start) return;
     const file = view?.source.get(start.fileId);
@@ -280,16 +291,16 @@ export function useAlbumFlight(
         if (!event.data.closing) return;
         // A picture still on its way in would stay behind in the window.
         interruptLandings();
-        const { folder, grid, topInset, still } = latest.current;
+        const { folder, grid, topInset, still, scope } = latest.current;
         const gone = grounded === folder;
         grounded = null;
-        if (still || gone) return;
-        const cover = home?.cover(folder);
+        if (still || gone || !flies) return;
+        const cover = homes.get(scope)?.cover(folder);
         const tile = cover ? grid.hero.findSync(cover.fileId) : null;
         // One mostly under the header would jump out from behind it.
         const middle = tile ? tile.rect.top + tile.rect.height / 2 : 0;
-        flyHome(folder, tile && middle > topInset && middle < grid.scroll.current.height ? tile : null);
+        flyHome(folder, tile && middle > topInset && middle < grid.scroll.current.height ? tile : null, scope);
       }),
-    [navigation],
+    [navigation, flies],
   );
 }

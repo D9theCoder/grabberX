@@ -20,17 +20,23 @@ import { DEFAULT_SPEED, SKIP_SECONDS } from "@grabberx/shared/gallery/video-play
 import { ALGORITHM_CHOICES, ALGORITHMS, methodOf, withMethod } from "@grabberx/shared/lib/interpolation";
 import { containRect } from "@grabberx/shared/lib/motion-core";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
+import { resolveVideoSmooth } from "../core/playback-smooth";
+import { copyOfFile } from "../core/smooth-copies";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
+import { isWholeHere, useKept, wholeSource } from "../state/keep";
 import { useLibrary } from "../state/library-context";
+import { useCoversApp } from "../state/viewing";
 import { syncLsfg, useLsfg } from "../state/lsfg";
-import { bufferFor, prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
+import { useCachedCopies, useCopyState } from "../state/smooth-copies";
 import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
@@ -39,16 +45,17 @@ import { CloseButton, HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
-import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
+import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, PhoneIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, ResumeIcon, SendIcon } from "../ui/menu-icons";
+import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, MonitorIcon, ResumeIcon, SendIcon, TuneIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
 import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
+import { smoothedRows, toggleCached } from "./cache-smoothed";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
-import { STAGE_TOUCH, StageButton } from "./stage-button";
+import { STAGE_TOUCH, StageButton, StageRound } from "./stage-button";
 import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
 import { useFullscreen } from "./use-fullscreen";
@@ -114,7 +121,10 @@ export function Viewer({
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
 }) {
-  const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles } = useLibrary();
+  const { session, problem, offline, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles } = useLibrary();
+  // A file that has just been kept whole is shown from this phone from then on.
+  useKept();
+  useCoversApp();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { glass, material, solid } = useLook();
@@ -126,7 +136,9 @@ export function Viewer({
   const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
-  const [menuView, setMenuView] = useState<"main" | "method" | "download">("main");
+  const [menuView, setMenuView] = useState<"main" | "method" | "madeOn" | "download">("main");
+  /** Videos with a cached PC smoothed copy that the user explicitly opted to smooth on this phone instead. */
+  const [phoneSmoothIds, setPhoneSmoothIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [smoothSpeed, setSmoothSpeedState] = useState<number>(DEFAULT_SPEED);
@@ -231,32 +243,51 @@ export function Viewer({
     },
   });
 
-  const away = problem?.kind === "unreachable";
+  const away = offline || problem?.kind === "unreachable";
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
   const shaders = useLsfg().path;
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
-  // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
-  const onPhone = smooth.on && !smooth.pc;
-  const matchingSpeed = onPhone && smooth.settings.matchSpeed;
-  const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
   const resume = useRef<Resume | null>(null);
   const copy = copyFor(sync, data);
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
   const videoCopy = copy === badCopy ? null : copy;
-  const original = useMemo(
+  const plain = useMemo(
     () => (session && data.kind === "video" ? videoClipOf(session, data, videoCopy, away) : null),
     // `connection` is here to retry a video that failed while the PC was away.
     [session, data, connection, away, videoCopy],
   );
+  // Locally cached PC smoothed copy of this video: always preferred by default when smooth is on, unless the user opts
+  // in to smooth it again on this phone.
+  const cachedCopies = useCachedCopies();
+  const [badSmoothed, setBadSmoothed] = useState<string | null>(null);
+  const cachedEntry = isVideo ? copyOfFile(cachedCopies, data) : null;
+  const cachedId = cachedEntry && cachedEntry.id !== badSmoothed ? cachedEntry.id : null;
+  const phoneOverride = cachedId !== null && phoneSmoothIds.has(data.id);
+  const smoothPlan = resolveVideoSmooth({
+    canSmooth,
+    smoothOn: smooth.on,
+    madeOnPc: smooth.pc,
+    away,
+    hasPlain: plain !== null,
+    cachedId,
+    phoneOverride,
+  });
+  // Only a change to what the phone itself does needs a new player; the PC's videos just change their address.
+  const onPhone = smoothPlan.smoothOnPhone;
+  const matchingSpeed = onPhone && smooth.settings.matchSpeed;
+  const smoothKey = onPhone ? `1 ${lsfg ? `lsfg ${shaders}` : method} ${smooth.settings.matchSpeed ? smoothSpeed : 1}` : "0";
+  const heldId = smoothPlan.useCached ? cachedId : null;
+  const heldClip = useMemo(() => (session && heldId !== null ? savedCopyClip(session, heldId) : null), [session, heldId]);
+  const original = heldClip ?? plain;
   const playerRef = useRef<VideoPlayer | null>(null);
   const pc = usePcSmooth({
     session,
     file: data,
     original,
-    active: canSmooth && smooth.on && smooth.pc && isVideo && !away,
+    active: isVideo && smoothPlan.askPc,
     paused: scrubbing,
     mounted: clip?.id === data.id,
     speed: smoothSpeed,
@@ -264,6 +295,7 @@ export function Viewer({
     resume,
   });
   const videoSource = pc ? pc.clip : original;
+  const cacheState = useCopyState(pc?.saved ?? cachedId);
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && videoSource && clip.id === data.id ? clip.player : null;
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
@@ -373,10 +405,44 @@ export function Viewer({
 
   function changeSmooth(next: Parameters<typeof setSmooth>[0]) {
     // Whatever plays next picks up from here. Where the PC changes the address itself, it says so again.
-    if (player && original) resume.current = { uri: original.uri, at: (pc?.timeline?.offset ?? 0) + player.currentTime, playing: player.playing };
+    const nextPlan = resolveVideoSmooth({
+      canSmooth,
+      smoothOn: next.on ?? smooth.on,
+      madeOnPc: next.pc ?? smooth.pc,
+      away,
+      hasPlain: plain !== null,
+      cachedId,
+      phoneOverride,
+    });
+    const nextClip = nextPlan.useCached && session && cachedId ? savedCopyClip(session, cachedId) : (plain ?? original);
+    if (player && nextClip) resume.current = { uri: nextClip.uri, at: (pc?.timeline?.offset ?? 0) + player.currentTime, playing: player.playing };
     setSmoothSpeed(speed);
     setSmoothSpeedState(speed);
     setSmooth(next);
+    videoPlayers.drain();
+  }
+
+  function togglePhoneOverride() {
+    if (cachedId === null) return;
+    const nextOverride = !phoneOverride;
+    const nextPlan = resolveVideoSmooth({
+      canSmooth,
+      smoothOn: true,
+      madeOnPc: smooth.pc,
+      away,
+      hasPlain: plain !== null,
+      cachedId,
+      phoneOverride: nextOverride,
+    });
+    const nextClip = nextPlan.useCached && session ? savedCopyClip(session, cachedId) : (plain ?? original);
+    if (player && nextClip) resume.current = { uri: nextClip.uri, at: (pc?.timeline?.offset ?? 0) + player.currentTime, playing: player.playing };
+    setPhoneSmoothIds((current) => {
+      const next = new Set(current);
+      if (nextOverride) next.add(data.id);
+      else next.delete(data.id);
+      return next;
+    });
+    if (!smooth.on) setSmooth({ on: true });
     videoPlayers.drain();
   }
 
@@ -614,8 +680,9 @@ export function Viewer({
   const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
-  if (away && !phoneCopyOf(file.id)) {
-    if (copy) note = "Can't reach your PC. Showing the saved offline copy.";
+  if (away && heldId === null && !isWholeHere(data)) {
+    // Offline, what is saved here is all there is, and the screens under the viewer say so.
+    if (copy) note = offline ? null : "Can't reach your PC. Showing the saved offline copy.";
     // A video shows its own loading and says itself when it can't be played.
     else if (driveCopyOf(file.id)) {
       if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
@@ -634,15 +701,20 @@ export function Viewer({
   const undo = actions.message?.action ?? null;
   const closeNote = shownNote !== null && noteKey !== null ? () => setClosedNotes((closed) => new Set(closed).add(noteKey)) : null;
 
-  /** The PC's saved smoothed copy while it is what plays, as on the PC, where Download then asks which file. */
-  const smoothed = pc?.saved ?? null;
+  /** The PC's saved smoothed copy while it is available or playing, as on the PC, where Download then asks which file. */
+  const smoothed = pc?.saved ?? cachedId;
   const saveSmoothed = () => {
     if (smoothed) void actions.saveSmoothed(data, smoothed);
+  };
+  const cacheOrNot = () => {
+    if (!smoothed) return;
+    const copy = { id: smoothed, account: data.account, path: offlineRelPath(data.folder, data.filename), version: data.v, madeWith: pcChoice?.label ?? "Smooth motion", bytes: null, addedAt: Date.now() };
+    toggleCached(session, copy, actions.say);
   };
   const download = {
     label: "Download",
     off: actions.busy,
-    blocked: blocked.transfer,
+    blocked: heldId === null ? blocked.transfer : null,
     icon: <SaveIcon color={ON_STAGE} />,
     onPress: () => {
       if (smoothed === null) return void actions.save([data]);
@@ -682,7 +754,13 @@ export function Viewer({
       }
     : null;
   const groups = [[download], [star, info], trash ? [trash] : []];
-  const methods = smooth.pc
+  const showingPhoneMethods = !smooth.pc || smoothPlan.smoothOnPhone;
+  const madeOnHint = smooth.pc
+    ? smoothPlan.fallbackToPhone
+      ? "This phone (PC detached)"
+      : "Your PC"
+    : "This phone";
+  const methods = !showingPhoneMethods
     ? ALGORITHM_CHOICES.map((entry) => ({
         key: entry.id,
         label: entry.label,
@@ -719,9 +797,9 @@ export function Viewer({
       <View style={styles.fill}>
         {/* Full screen keeps the header's place in the tree, so the stage under it is not mounted again. */}
         <Animated.View style={[styles.header, { paddingTop: insets.top }, fullOn && styles.gone, fromTop]} pointerEvents={bars ? "auto" : "none"}>
-          <Round label="Close" onPress={() => void close()}>
+          <StageRound label="Close" onPress={() => void close()}>
             {material ? <ArrowBackIcon color={ON_STAGE} /> : <BackIcon color={ON_STAGE} />}
-          </Round>
+          </StageRound>
           <View style={[styles.titles, material && styles.titlesAtStart]} accessibilityLiveRegion="polite">
             <Text numberOfLines={1} style={[type.body, styles.day]}>
               {title.day}
@@ -739,9 +817,9 @@ export function Viewer({
             }
           >
             <HoldMenu onOpen={() => openMenu()}>
-              <Round label="More options" onPress={() => openMenu()}>
+              <StageRound label="More options" onPress={() => openMenu()}>
                 <MoreIcon color={ON_STAGE} strokeWidth={3} />
-              </Round>
+              </StageRound>
             </HoldMenu>
           </MenuAnchor>
         </Animated.View>
@@ -793,8 +871,9 @@ export function Viewer({
                         <ViewerVideo
                           key={smoothKey}
                           source={videoSource}
+                          phoneSmooth={smoothPlan.smoothOnPhone}
                           resume={resume}
-                          onBroken={pc && videoSource.uri !== original?.uri ? pc.fail : videoCopy ? () => setBadCopy(videoCopy) : undefined}
+                          onBroken={pc && videoSource.uri !== original?.uri ? pc.fail : heldId !== null ? () => setBadSmoothed(heldId) : videoCopy ? () => setBadCopy(videoCopy) : undefined}
                           autoplay={prefs.videoAutoplay}
                           muted={prefs.videoMuted}
                           loop={loop && !pc?.timeline}
@@ -915,12 +994,31 @@ export function Viewer({
             <>
               <SheetHeading>Download</SheetHeading>
               <SheetRow label="Smoothed video" icon={SmoothIcon} disabled={actions.busy} onPress={choose(saveSmoothed)} />
-              <SheetRow label="Original video" icon={SaveIcon} disabled={actions.busy} onPress={choose(() => void actions.save([data]))} />
+              <SheetRow label="Original video" icon={SaveIcon} disabled={actions.busy || Boolean(blocked.transfer)} hint={blocked.transfer} onPress={choose(() => void actions.save([data]))} />
+            </>
+          ) : menuView === "madeOn" ? (
+            <>
+              <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
+              <SheetHeading>Made on</SheetHeading>
+              <SheetRow
+                label="This phone"
+                hint="Smooths videos locally on this phone."
+                icon={PhoneIcon}
+                checked={!smooth.pc}
+                onPress={choose(() => changeSmooth({ on: true, pc: false }))}
+              />
+              <SheetRow
+                label="Your PC"
+                hint="Uses your PC's Motion settings. Falls back to this phone when detached."
+                icon={MonitorIcon}
+                checked={smooth.pc}
+                onPress={choose(() => changeSmooth({ on: true, pc: true }))}
+              />
             </>
           ) : menuView === "method" ? (
             <>
               <SheetRow label="Back" icon={BackIcon} onPress={() => setMenuView("main")} />
-              <SheetHeading>{smooth.pc ? "Algorithm" : "Method"}</SheetHeading>
+              <SheetHeading>{showingPhoneMethods ? "Method" : "Algorithm"}</SheetHeading>
               {methods.map(({ key, run, ...row }) => (
                 <SheetRow key={key} {...row} onPress={choose(run)} />
               ))}
@@ -961,13 +1059,25 @@ export function Viewer({
                   {canSmooth ? (
                     <>
                       <SheetRow label="Smooth motion" icon={SmoothIcon} checked={smooth.on} onPress={choose(() => changeSmooth({ on: !smooth.on }))} />
-                      {smoothed ? (
-                        <SheetRow label="Download smoothed video" icon={SaveIcon} disabled={actions.busy} onPress={choose(saveSmoothed)} />
+                      <SheetRow
+                        label="Made on"
+                        hint={madeOnHint}
+                        icon={smooth.pc && !smoothPlan.fallbackToPhone ? MonitorIcon : PhoneIcon}
+                        onPress={() => setMenuView("madeOn")}
+                      />
+                      {cachedId !== null && smooth.on ? (
+                        <SheetRow
+                          label="Smooth on this phone"
+                          hint={phoneOverride ? "Smoothing on this phone instead of the cached copy." : "Using cached copy by default."}
+                          icon={PhoneIcon}
+                          checked={phoneOverride}
+                          onPress={choose(togglePhoneOverride)}
+                        />
                       ) : null}
                       <SheetRow
-                        label={smooth.pc ? "Algorithm" : "Method"}
-                        hint={smooth.pc ? pcChoice?.label : lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label}
-                        icon={SmoothIcon}
+                        label={showingPhoneMethods ? "Method" : "Algorithm"}
+                        hint={showingPhoneMethods ? (lsfg ? LSFG_LABEL : ALGORITHMS.find((entry) => entry.value === method)?.label) : pcChoice?.label}
+                        icon={TuneIcon}
                         onPress={() => setMenuView("method")}
                       />
                     </>
@@ -978,6 +1088,12 @@ export function Viewer({
                     checked={prefs.videoAutoplay}
                     onPress={choose(() => setVideoPrefs({ videoAutoplay: !prefs.videoAutoplay }))}
                   />
+                  {smoothed ? (
+                    <>
+                      <SheetHeading>Smoothed video</SheetHeading>
+                      {smoothedRows({ state: cacheState, busy: actions.busy, onCache: choose(cacheOrNot), onSave: choose(saveSmoothed) })}
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </>
@@ -994,6 +1110,7 @@ export function Viewer({
  */
 function ViewerVideo({
   source,
+  phoneSmooth,
   autoplay,
   muted,
   loop,
@@ -1004,6 +1121,7 @@ function ViewerVideo({
   resume,
 }: {
   source: VideoClip;
+  phoneSmooth: boolean;
   resume: { current: Resume | null };
   autoplay: boolean;
   muted: boolean;
@@ -1023,8 +1141,8 @@ function ViewerVideo({
   const ended = useRef(onEnd);
   ended.current = onEnd;
   useLayoutEffect(() => {
-    const taken = videoPlayers.take(source);
-    setSmoothActive(taken, true);
+    const taken = videoPlayers.take(source, phoneSmooth);
+    if (phoneSmooth) setSmoothActive(taken, true);
     // Loaded ahead of time and failed then: worth one more go now that someone wants it.
     if (taken.status === "error") void taken.replaceAsync(source).catch(() => {});
     taken.timeUpdateEventInterval = 0.25;
@@ -1049,7 +1167,7 @@ function ViewerVideo({
       watching.remove();
       ending.remove();
       onPlayer(null);
-      setSmoothActive(taken, false);
+      if (phoneSmooth) setSmoothActive(taken, false);
       videoPlayers.give(taken);
     };
   }, []);
@@ -1083,23 +1201,6 @@ function ViewerVideo({
     player.playbackRate = speed;
   }, [player, muted, loop, speed]);
   return player ? <VideoSurface player={player} /> : null;
-}
-
-/** A button in the header: plain in Classic, on a circle of glass in Liquid Glass. */
-function Round({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
-  const { glass } = useLook();
-  const button = (
-    <StageButton accessibilityLabel={label} onPress={onPress}>
-      {children}
-    </StageButton>
-  );
-  return glass ? (
-    <Glass clear control radius={STAGE_TOUCH / 2}>
-      {button}
-    </Glass>
-  ) : (
-    button
-  );
 }
 
 /** Classic spreads the tools evenly; Liquid Glass puts those that belong together in one capsule. */
@@ -1177,7 +1278,7 @@ const PageContent = memo(
     thumb: ImageSource;
     connection: number;
     away: boolean;
-    /** The offline copy on this phone, when there is one. */
+    /** What this phone has of it: the file kept whole, or its offline copy. */
     copy: string | null;
     /** The filmstrip is passing by: the thumbnail is enough. */
     preview: boolean;
@@ -1188,14 +1289,22 @@ const PageContent = memo(
     onFailed: () => void;
   }) {
     const [failed, setFailed] = useState(-1);
-    const original = originalSource(session, data);
+    // A file kept whole that won't open, so the one elsewhere is used instead.
+    const [badKept, setBadKept] = useState<string | null>(null);
+    const nearest = wholeSource(session, data);
+    const best = nearest.uri === badKept ? originalSource(session, data) : nearest;
+    // Once the picture is up it stays: one kept meanwhile is the same file, and changing the source shows black.
+    const chosen = useRef({ source: best, connection, done: false });
+    if (!chosen.current.done || chosen.current.connection !== connection) chosen.current = { source: best, connection, done: chosen.current.done };
+    const original = chosen.current.source;
     const prepared = usePreparedPicture(original.uri, preview);
     const still = data.kind === "video" || preview;
     // A photo already decoded when it is first wanted shows at once; one that arrives later fades in.
     const fade = useRef<number | null>(null);
     if (!still) fade.current ??= prepared !== null && prepared !== "coming" ? 0 : SHARPEN_MS;
     // Only the copy: the PC is away, or its file wouldn't load.
-    const local = copy !== null && (away || failed === connection);
+    const spare = copy === nearest.uri ? null : copy;
+    const local = spare !== null && (away || failed === connection);
     // Null while the decoded photo is on its way: asking for it here too would fetch it twice.
     const full = prepared === "coming" ? null : (prepared ?? original);
     const arrived = (event: ImageLoadEventData) =>
@@ -1212,8 +1321,8 @@ const PageContent = memo(
           style={StyleSheet.absoluteFill}
         />
         {/* The copy on the phone comes first, and the PC's own file comes in over it. */}
-        {!still && copy ? (
-          <Image source={{ uri: copy }} contentFit="contain" cachePolicy="memory-disk" transition={fade.current} onLoad={arrived} style={StyleSheet.absoluteFill} />
+        {!still && spare ? (
+          <Image source={{ uri: spare }} contentFit="contain" cachePolicy="memory-disk" transition={fade.current} onLoad={arrived} style={StyleSheet.absoluteFill} />
         ) : null}
         {!still && !local && full ? (
           <Image
@@ -1222,8 +1331,15 @@ const PageContent = memo(
             contentFit="contain"
             cachePolicy="memory-disk"
             transition={fade.current}
-            onLoad={arrived}
+            onLoad={(event) => {
+              chosen.current.done = true;
+              arrived(event);
+            }}
             onError={() => {
+              if (original.uri === nearest.uri && nearest.uri === copy) {
+                setBadKept(nearest.uri);
+                return;
+              }
               setFailed(connection);
               onFailed();
             }}
@@ -1233,7 +1349,7 @@ const PageContent = memo(
         {/* Decoding at full size is slow, so it waits until a zoom asks for the detail. */}
         {!still && sharp ? (
           <Image
-            source={local ? { uri: copy } : original}
+            source={local ? { uri: spare } : original}
             contentFit="contain"
             cachePolicy="memory-disk"
             allowDownscaling={false}

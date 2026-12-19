@@ -2,8 +2,10 @@
 # With $env:GRABBERX_VARIANT = "beta" it builds grabberX Beta, into grabberX.beta.apk.
 # Reuses node_modules and the generated android/ project when dependencies and native config haven't changed,
 # so JS/TS and Kotlin-only rebuilds skip npm ci and cold NDK/C++ compiles. Pass -Clean for a fresh prebuild.
+# -Debug builds the app that reads its JavaScript from Metro over USB (see AGENTS.md), into grabberX-debug.apk.
 param(
-  [switch]$Clean
+  [switch]$Clean,
+  [switch]$Debug
 )
 $ErrorActionPreference = "Stop"
 
@@ -11,7 +13,8 @@ $ErrorActionPreference = "Stop"
 # needs x86_64, which gets a file of its own so it can't be mistaken for the phone's.
 $abi = if ($env:GRABBERX_APK_ABI) { $env:GRABBERX_APK_ABI } else { "arm64-v8a" }
 $name = if ($env:GRABBERX_VARIANT -eq "beta") { "grabberX.beta" } else { "grabberX" }
-$apk = if ($abi -eq "arm64-v8a") { "$name.apk" } else { "$name-$abi.apk" }
+$kind = if ($Debug) { "debug" } else { "release" }
+$apk = $name + $(if ($abi -ne "arm64-v8a") { "-$abi" }) + $(if ($Debug) { "-debug" }) + ".apk"
 $forceClean = $Clean.IsPresent -or ($env:CI -eq "true")
 
 $mobile = Split-Path -Parent $PSScriptRoot
@@ -23,7 +26,7 @@ if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk
 # Gradle wants Java 17, which may not be the PC's default Java.
 if (Test-Path "$env:LOCALAPPDATA\Android\jdk-17") { $env:JAVA_HOME = "$env:LOCALAPPDATA\Android\jdk-17" }
 if (-not (Test-Path $env:ANDROID_HOME)) { throw "No Android SDK at $env:ANDROID_HOME. Set ANDROID_HOME." }
-$env:NODE_ENV = "production"
+$env:NODE_ENV = if ($Debug) { "development" } else { "production" }
 # Chaquopy installs gallery-dl's Python packages with the same Python the app runs (ADR-36).
 $python = & py -3.13 -c "print(1)" 2>$null
 if ($python -ne "1") { throw "The phone app needs Python 3.13 to build. Install it from python.org or with: winget install Python.Python.3.13" }
@@ -60,8 +63,9 @@ if (Test-Path "$work\mobile\app.json") {
     if (Test-Path "$work\$old") { Remove-Item "$work\$old" -Recurse -Force }
   }
 }
+# `build` and `.cxx` are what Gradle and CMake made of the modules there. Mirroring them away compiled every module again.
 foreach ($dir in "apps\mobile\src", "apps\mobile\assets", "apps\mobile\modules", "packages\shared") {
-  robocopy "$repo\$dir" "$work\$dir" /MIR /XD node_modules /NFL /NDL /NJH /NJS /NP | Out-Null
+  robocopy "$repo\$dir" "$work\$dir" /MIR /XD node_modules build .cxx /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "Couldn't copy $dir." }
 }
 foreach ($file in "app.json", "app.config.js", "metro.config.js", "package.json", "tsconfig.json") {
@@ -116,7 +120,19 @@ try {
   }
 
   Set-Location android
-  $gradleArgs = @("assembleRelease", "-PreactNativeArchitectures=$abi", "--parallel", "--build-cache", "--console=plain")
+  # In the file and not on the command line, so a plain `gradlew` run in this folder uses the same daemon and cache.
+  $gradle = [ordered]@{
+    "org.gradle.jvmargs" = "-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+    "org.gradle.parallel" = "true"
+    "org.gradle.caching" = "true"
+    "kotlin.incremental" = "true"
+  }
+  $kept = Get-Content gradle.properties | Where-Object { ($_ -split "=", 2)[0].Trim() -notin $gradle.Keys }
+  $wanted = @($kept) + ($gradle.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })
+  if (($wanted -join "`n") -ne ((Get-Content gradle.properties) -join "`n")) { Set-Content gradle.properties $wanted }
+
+  $task = if ($Debug) { "assembleDebug" } else { "assembleRelease" }
+  $gradleArgs = @($task, "-PreactNativeArchitectures=$abi", "--console=plain")
   if ($env:CI -eq "true") { $gradleArgs += "--no-daemon" }
   Invoke-Step "Building the APK" { .\gradlew.bat @gradleArgs }
 }
@@ -125,5 +141,5 @@ finally {
 }
 
 New-Item -ItemType Directory -Force "$mobile\dist" | Out-Null
-Copy-Item "$work\apps\mobile\android\app\build\outputs\apk\release\app-release.apk" "$mobile\dist\$apk" -Force
+Copy-Item "$work\apps\mobile\android\app\build\outputs\apk\$kind\app-$kind.apk" "$mobile\dist\$apk" -Force
 Write-Host "Done: $mobile\dist\$apk"

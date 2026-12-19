@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ANDROID_TARGET, androidEnv, fetchPinned, installJniLibs, read, root, run, windows } from "../native/build.mjs";
+import { ANDROID_TARGET, androidEnv, androidLinker, buildOnce, fetchPinned, inputsOf, installJniLibs, read, root, run, windows } from "../native/build.mjs";
 
 // DXBC to SPIR-V (MIT), for the phone's Vulkan.
 const REPOSITORY = "https://github.com/doitsujin/dxbc-spirv.git";
@@ -70,6 +70,7 @@ function buildDesktop() {
   copyFileSync(join(here, "LICENSE.lsfg-vk.txt"), join(bin, "LICENSE.lsfg-vk.txt"));
   copyFileSync(join(source, "LICENSE"), join(bin, "LICENSE.dxbc-spirv.txt"));
   console.log(`LSFG built into ${bin}`);
+  return ["grabberx-lsfg.exe", "grabberx-lsfg-translate.exe", "LICENSE.lsfg-vk.txt", "LICENSE.dxbc-spirv.txt"].map((name) => join(bin, name));
 }
 
 function buildAndroid() {
@@ -78,9 +79,10 @@ function buildAndroid() {
   run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, "--manifest-path", join(here, "Cargo.toml"), "--lib", "--features", "vulkan"], {
     env: { ...androidEnv(), CARGO_TARGET_DIR: target },
   });
-  const jni = installJniLibs([join(target, ANDROID_TARGET, "release", "libgrabberx_lsfg.so")]);
-  console.log(`The phone's LSFG library built into ${jni}`);
+  const made = installJniLibs([join(target, ANDROID_TARGET, "release", "libgrabberx_lsfg.so")]);
+  console.log(`The phone's LSFG library built into ${dirname(made[0])}`);
+  return made;
 }
 
-if (process.argv.includes("--android")) buildAndroid();
-else buildDesktop();
+const android = process.argv.includes("--android");
+buildOnce(join(work, `${android ? "android" : "desktop"}.stamp.json`), inputsOf(here, android ? [androidLinker()] : [process.platform]), android ? buildAndroid : buildDesktop);

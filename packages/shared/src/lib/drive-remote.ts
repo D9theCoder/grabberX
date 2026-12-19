@@ -35,6 +35,35 @@ export const sealedFileSchema = z.object({
 /** What an encrypted folder's sealed record says: its account. */
 export const sealedFolderSchema = z.object({ a: z.string() });
 
+export type SealedFileRecord = z.infer<typeof sealedFileSchema>;
+
+const isWhole = (value: unknown, least: number): value is number => Number.isSafeInteger(value) && (value as number) >= least;
+const isOptionalNumber = (value: unknown) => value === undefined || Number.isFinite(value);
+
+/**
+ * `sealedFileSchema` and `sealedFolderSchema` by hand: a library has one record for each file, and tens of thousands of
+ * them are read each time the list is put together. The tests hold the two to the same answers.
+ */
+export function sealedFileOf(record: unknown): SealedFileRecord | null {
+  if (typeof record !== "object" || record === null) return null;
+  const { p, s, m, t, b, w, h, d } = record as Record<string, unknown>;
+  const fits =
+    typeof p === "string" &&
+    isWhole(s, 0) &&
+    Number.isFinite(m) &&
+    isWhole(t, 0) &&
+    isWhole(b, 1) &&
+    isOptionalNumber(w) &&
+    isOptionalNumber(h) &&
+    isOptionalNumber(d);
+  return fits ? (record as SealedFileRecord) : null;
+}
+
+export function sealedAccountOf(record: unknown): string | null {
+  const account = typeof record === "object" && record !== null ? (record as { a?: unknown }).a : null;
+  return typeof account === "string" ? account : null;
+}
+
 export const SEALED_HEADER_BYTES = 64;
 export const SEALED_TAG_BYTES = 16;
 

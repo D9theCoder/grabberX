@@ -2,18 +2,18 @@ import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { albumCards } from "../../core/library";
-import { counted, matchingCards } from "../../core/look";
-import { Thumb } from "../../gallery/thumb";
-import { openAlbumFrom } from "../../gallery/album-origin";
-import { useLibrary } from "../../state/library-context";
-import { LargeTitle } from "../../ui/header";
-import { ChevronIcon } from "../../ui/icons";
-import { Screen, useTopSpace } from "../../ui/screen";
-import { SearchBar } from "../../ui/search-bar";
-import { useHideTabs, useTabSpace } from "../../ui/tab-space";
-import { space, type, useColors, useShape } from "../../ui/theme";
-import { Text } from "../../ui/text";
+import { albumCards } from "../../../core/library";
+import { counted, matchingCards } from "../../../core/look";
+import { Thumb } from "../../../gallery/thumb";
+import { openAlbumFrom } from "../../../gallery/album-origin";
+import { useLibrary } from "../../../state/library-context";
+import { LargeTitle } from "../../../ui/header";
+import { ChevronIcon } from "../../../ui/icons";
+import { Screen, useTopSpace } from "../../../ui/screen";
+import { SearchBar } from "../../../ui/search-bar";
+import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
+import { space, type, useColors, useShape } from "../../../ui/theme";
+import { Text } from "../../../ui/text";
 
 /** Finds an account by name, from the tab bar's Search button. The field takes the tab bar's place. */
 export default function SearchScreen() {

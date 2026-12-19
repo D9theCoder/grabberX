@@ -11,12 +11,16 @@ import type { Session } from "../core/api";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import { smoothSourceKind } from "../core/pc-smooth";
+import { resolveVideoSmooth } from "../core/playback-smooth";
 import { createPlayerPool } from "../core/player-pool";
+import type { PlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
-import { clearCopies, copyUri } from "../../modules/smooth-motion";
+import { canSmooth, clearCopies, copyUri } from "../../modules/smooth-motion";
+import { isWholeHere, wholeSource } from "./keep";
 import { forgetLsfg } from "./lsfg";
 import { forgetCopies, warmSavedCopy } from "./pc-copies";
-import { applySmooth, currentSmooth, smoothPlaybackSpeed, smoothsOnPc } from "./smooth";
+import { forgetSmoothed, hasCachedCopyFor } from "./smooth-copies";
+import { attachPhoneSmooth, currentSmooth, smoothPlaybackSpeed, smoothsOnPc } from "./smooth";
 
 export interface VideoClip {
   uri: string;
@@ -82,19 +86,44 @@ export function savedCopyClip(session: Session, id: string): VideoClip {
   return kept ? { uri: kept, contentType: "progressive" } : { uri, headers, contentType: "progressive" };
 }
 
-export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
-  () => {
-    // No builder options: expo-video applies `videoChangeFrameRateStrategy` off the main thread, which crashes.
-    const player = createVideoPlayer(null);
-    // Voices keep their pitch at other speeds, as on the PC. expo-video's Android player starts with this off.
-    player.preservesPitch = true;
-    applySmooth(player);
-    buffering.set(player, PLAIN_BUFFER);
-    player.bufferOptions = PLAIN_BUFFER;
+function makePlayer(phoneSmooth: boolean): VideoPlayer {
+  // No builder options: expo-video applies `videoChangeFrameRateStrategy` off the main thread, which crashes.
+  const player = createVideoPlayer(null);
+  // Voices keep their pitch at other speeds, as on the PC. expo-video's Android player starts with this off.
+  player.preservesPitch = true;
+  if (phoneSmooth) attachPhoneSmooth(player);
+  buffering.set(player, PLAIN_BUFFER);
+  player.bufferOptions = PLAIN_BUFFER;
+  return player;
+}
+
+const poolOptions = { spares: 2, later: (task: () => void) => setTimeout(task, 300), before: bufferFor };
+/** Plain players (no native smooth hook) so cached smoothed copies and unsmoothed videos are never double-smoothed. */
+const plainPlayers = createPlayerPool<VideoClip, VideoPlayer>(() => makePlayer(false), poolOptions);
+/** Players with phone-side smooth motion attached, used for phone smoothing and detached fallback. */
+const smoothPlayers = createPlayerPool<VideoClip, VideoPlayer>(() => makePlayer(true), poolOptions);
+const poolOf = new WeakMap<VideoPlayer, PlayerPool<VideoClip, VideoPlayer>>();
+
+export const videoPlayers = {
+  preload(source: VideoClip, phoneSmooth = false) {
+    (phoneSmooth ? smoothPlayers : plainPlayers).preload(source);
+  },
+  take(source: VideoClip, phoneSmooth = false): VideoPlayer {
+    const pool = phoneSmooth ? smoothPlayers : plainPlayers;
+    const player = pool.take(source);
+    poolOf.set(player, pool);
     return player;
   },
-  { spares: 2, later: (task) => setTimeout(task, 300), before: bufferFor },
-);
+  give(player: VideoPlayer) {
+    const pool = poolOf.get(player) ?? plainPlayers;
+    poolOf.delete(player);
+    pool.give(player);
+  },
+  drain() {
+    plainPlayers.drain();
+    smoothPlayers.drain();
+  },
+};
 
 /**
  * This phone's own file or its copy of the PC's when there is one, else the PC's file, kept on the phone as it plays.
@@ -116,7 +145,7 @@ export function videoClipOf(session: Session, file: OfflineIndexFile, copy: stri
 const pictures = createPreloader<ImageRef>(5);
 
 function wantPicture(session: Session, file: OfflineIndexFile) {
-  const source = originalSource(session, file);
+  const source = wholeSource(session, file);
   // Not `Image.prefetch`: it files the download under the address, and the viewer looks under the source's cache key.
   pictures.want(source.uri, () => {
     const screen = Dimensions.get("screen");
@@ -130,22 +159,32 @@ function wantPicture(session: Session, file: OfflineIndexFile) {
 /** Gets a file ready to be opened: its photo decoded, or its video loading in a waiting player. */
 export function prepare(session: Session, file: OfflineIndexFile, copy: string | null, away: boolean) {
   if (file.kind === "video") {
-    // The PC is asked for another address once the video is on screen, so the original would be fetched for nothing.
-    // Its saved smooth copy is got ready instead, when it has one.
-    if (smoothsOnPc()) {
-      if (!away) void warmSavedCopy(session, file, currentSmooth(), smoothPlaybackSpeed());
+    const cached = hasCachedCopyFor(file);
+    const smooth = currentSmooth();
+    // The PC is asked for another address once the video is on screen, unless a cached copy is already here.
+    if (smoothsOnPc() && !away && !cached) {
+      void warmSavedCopy(session, file, smooth, smoothPlaybackSpeed());
       return;
     }
     const clip = videoClipOf(session, file, copy, away);
-    if (clip) videoPlayers.preload(clip);
-  } else if (!away || phoneCopyOf(file.id) || (!copy && driveCopyOf(file.id))) {
+    const plan = resolveVideoSmooth({
+      canSmooth,
+      smoothOn: smooth.on,
+      madeOnPc: smooth.pc,
+      away,
+      hasPlain: clip !== null,
+      cachedId: cached ? "cached" : null,
+      phoneOverride: false,
+    });
+    if (clip && !plan.useCached) videoPlayers.preload(clip, plan.smoothOnPhone);
+  } else if (!away || isWholeHere(file) || (!copy && driveCopyOf(file.id))) {
     wantPicture(session, file);
   }
 }
 
 /** The photo, if it is decoded already. */
 export function readyPicture(session: Session, file: OfflineIndexFile): ImageRef | null {
-  return pictures.find(originalSource(session, file).uri)?.value ?? null;
+  return pictures.find(wholeSource(session, file).uri)?.value ?? null;
 }
 
 /**
@@ -178,6 +217,7 @@ export async function forgetPreparedMedia() {
   videoPlayers.drain();
   forgetLsfg();
   forgetCopies();
+  forgetSmoothed();
   await clearCopies().catch(() => {});
   // Refused while a player is still in use.
   await clearVideoCacheAsync().catch(() => {});

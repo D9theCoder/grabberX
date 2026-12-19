@@ -50,12 +50,18 @@ export function smoothsOnPc(): boolean {
   return on && pc;
 }
 
-export function applySmooth(player: VideoPlayer) {
-  const { on, pc, settings, speedLimit } = read();
-  if (!on || pc) return;
+/** Attaches phone-side smoothing to a player unconditionally, ignoring `on`/`pc` (used by the smoothed player pool). */
+export function attachPhoneSmooth(player: VideoPlayer) {
+  const { settings, speedLimit } = read();
   const speed = settings.matchSpeed ? playbackSpeed : 1;
   const options = optionsOf(settings, speed, speedLimit);
   if (options) attachSmooth(player, options);
+}
+
+export function applySmooth(player: VideoPlayer) {
+  const { on, pc } = read();
+  if (!on || pc) return;
+  attachPhoneSmooth(player);
 }
 
 function fractionOf(value: number): { num: number; den: number } {

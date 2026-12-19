@@ -59,6 +59,8 @@ class StorageFull extends Error {}
 export class KeepEngine {
   private readonly held = new Map<string, { name: string; bytes: number }>();
   private wanted: KeepWanted[] = [];
+  /** Nothing is dropped before the library has said what is wanted; starting before then would wipe what was kept. */
+  private wantedReady = false;
   private workers = 3;
   private stopped = true;
   private hold = false;
@@ -123,6 +125,7 @@ export class KeepEngine {
 
   setWanted(wanted: KeepWanted[]): void {
     this.wanted = wanted;
+    this.wantedReady = true;
     this.tidyParts = true;
     this.wake();
     this.emit();
@@ -189,7 +192,7 @@ export class KeepEngine {
 
   private async run(): Promise<void> {
     while (!this.stopped) {
-      if (this.hold) {
+      if (this.hold || !this.wantedReady) {
         await this.sleep(null);
         continue;
       }

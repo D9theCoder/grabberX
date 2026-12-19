@@ -9,13 +9,14 @@ import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
+import { exportCopy } from "../../modules/smooth-motion";
 import { fileNames } from "../../modules/system";
-import { originalSource, smoothFileSource } from "../core/api";
+import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
-import { LIST_SORTS, COLUMN_CHOICES, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews } from "../core/library";
-import type { LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
+import { LIST_SORTS, COLUMN_CHOICES, parseAlbumTransition, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews } from "../core/library";
+import type { AlbumTransition, LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
 import { parseListing, serializeListing } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
@@ -27,6 +28,7 @@ import type { KeepPrefs } from "../core/keep";
 import type { KeepStore } from "../core/keep-engine";
 import { DEFAULT_SYNC_WORKERS } from "../core/sync-engine";
 import type { Folder, SyncStore } from "../core/sync-engine";
+import { wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
 const listingFile = () => new File(Paths.document, "listing.json");
@@ -53,6 +55,8 @@ export interface Prefs {
   homeColumns: HomeColumns;
   /** How a pinch changes a grid's column count (Settings → General). */
   pinchMode: PinchMode;
+  /** How an album opens from the Library or Offline (Settings → General). */
+  albumTransition: AlbumTransition;
   historyFilter: HistoryFilter;
   videoAutoplay: boolean;
   videoMuted: boolean;
@@ -84,6 +88,7 @@ export const DEFAULT_PREFS: Prefs = {
   columns: 3,
   homeColumns: 2,
   pinchMode: "live",
+  albumTransition: "flight",
   historyFilter: "all",
   videoAutoplay: false,
   videoMuted: false,
@@ -132,9 +137,14 @@ export function saveListing(listing: Listing): Promise<void> {
   return write(listingFile(), serializeListing(listing));
 }
 
+/** False when `prefs.json` existed on disk but failed to read/parse, so we never overwrite it with defaults. */
+let prefsProtected = false;
+
 export async function loadPrefs(): Promise<Prefs> {
   try {
-    const value = JSON.parse((await read(prefsFile())) ?? "{}") as Partial<Prefs>;
+    const raw = await read(prefsFile());
+    const value = JSON.parse(raw ?? "{}") as Partial<Prefs>;
+    prefsProtected = false;
     return {
       view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
       sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
@@ -145,6 +155,7 @@ export async function loadPrefs(): Promise<Prefs> {
       columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
       homeColumns: parseHomeColumns(value.homeColumns),
       pinchMode: parsePinchMode(value.pinchMode),
+      albumTransition: parseAlbumTransition(value.albumTransition),
       historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
       videoAutoplay: value.videoAutoplay === true,
       videoMuted: value.videoMuted === true,
@@ -160,16 +171,22 @@ export async function loadPrefs(): Promise<Prefs> {
       onlyUnmetered: value.onlyUnmetered === true,
       keep: parseKeep(value.keep),
     };
-  } catch {
+  } catch (error) {
+    if (prefsFile().exists) {
+      prefsProtected = true;
+      console.warn("Couldn't read preferences; keeping existing prefs.json untouched.", error);
+    }
     return DEFAULT_PREFS;
   }
 }
 
 export function savePrefs(prefs: Prefs): Promise<void> {
+  if (prefsProtected) return Promise.resolve();
   return write(prefsFile(), JSON.stringify(prefs));
 }
 
 export async function forgetEverything(): Promise<void> {
+  prefsProtected = false;
   await SecureStore.deleteItemAsync(SESSION_KEY);
   for (const file of [listingFile(), prefsFile()]) {
     if (file.exists) file.delete();
@@ -359,7 +376,7 @@ export function clearExports(): void {
 async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: number): Promise<File> {
   const directory = new Directory(exportRoot(), String(slot));
   directory.create({ intermediates: true, idempotent: true });
-  const { uri, headers } = originalSource(session, file);
+  const { uri, headers } = wholeSource(session, file);
   if (uri.startsWith("file:")) {
     const copy = new File(directory, file.filename);
     if (copy.exists) copy.delete();
@@ -417,9 +434,13 @@ export async function saveSmoothedToGallery(session: Session, name: string, id: 
   clearExports();
   const directory = new Directory(exportRoot(), "0");
   directory.create({ intermediates: true, idempotent: true });
-  const { uri, headers } = smoothFileSource(session, id);
-  const local = await File.downloadFileAsync(uri, new File(directory, name), { headers, idempotent: true });
+  const local = new File(directory, name);
   try {
+    // One cached whole is already here, so nothing is fetched again and no PC is needed.
+    if (!(await exportCopy(id, local.uri))) {
+      const { uri, headers } = smoothFileSource(session, id);
+      await File.downloadFileAsync(uri, local, { headers, idempotent: true });
+    }
     await Asset.create(local.uri);
   } finally {
     if (local.exists) local.delete();

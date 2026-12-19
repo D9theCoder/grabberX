@@ -1,13 +1,13 @@
 import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { thumbSources } from "../core/api";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { SyncEngine } from "../core/sync-engine";
-import { keptCopyOf } from "../state/keep";
+import { keptCopyOf, subscribeKept } from "../state/keep";
 import { useMedia } from "../state/library-context";
 import { PlayIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
@@ -17,7 +17,7 @@ import { useColors } from "../ui/theme";
 // How far down the list a file's thumbnail was found, so a recycled tile and a flying picture go straight there.
 const found = new Map<string, { step: number; connection: unknown }>();
 
-const keyOf = (file: OfflineIndexFile, away: boolean) => `${file.id}|${file.v}|${away}`;
+const keyOf = (file: OfflineIndexFile, away: boolean, whole: string | null) => `${file.id}|${file.v}|${away}|${whole !== null}`;
 
 // Width over height of each thumbnail that has loaded, which is that of its file.
 const shapes = new Map<string, number>();
@@ -62,14 +62,19 @@ export function copyFor(sync: SyncEngine | null, file: OfflineIndexFile): string
 
 /** The thumbnail a tile of this file is showing. */
 export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
-  const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away);
-  return sources[Math.min(found.get(keyOf(file, away))?.step ?? 0, sources.length - 1)]!();
+  const whole = pictureHere(sync, file);
+  const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away, whole);
+  return sources[Math.min(found.get(keyOf(file, away, whole))?.step ?? 0, sources.length - 1)]!();
 }
+
+/** A photo saved on this phone, which can stand in for its own thumbnail. */
+const pictureHere = (sync: SyncEngine | null, file: OfflineIndexFile) => (file.kind === "image" ? copyFor(sync, file) : null);
 
 /** Fills its parent with the file's thumbnail. */
 export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const { session, connection, sync, away } = useMedia();
-  const key = keyOf(file, away);
+  const whole = useSyncExternalStore(subscribeKept, () => pictureHere(sync, file));
+  const key = keyOf(file, away, whole);
   const attempt = `${key}|${connection}`;
   const [failure, setFailure] = useState({ attempt: "", step: 0 });
   // Which attempt has painted, so the tile stops breathing under it.
@@ -81,9 +86,9 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const usable = away || step > 0 ? saved : null;
   // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
   const source = useMemo(
-    () => (session ? thumbSources(session, file, usable, away)[step]?.() : undefined),
+    () => (session ? thumbSources(session, file, usable, away, whole)[step]?.() : undefined),
     // `connection` goes up when Google Drive's list arrives, which adds places to look.
-    [session, file.id, file.v, usable, away, step, connection],
+    [session, file.id, file.v, usable, away, whole, step, connection],
   );
 
   if (!session) return null;
@@ -106,7 +111,7 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
         }}
         onError={() => {
           const next = step + 1;
-          if (next < thumbSources(session, file, saved, away).length) found.set(key, { step: next, connection });
+          if (next < thumbSources(session, file, saved, away, whole).length) found.set(key, { step: next, connection });
           setFailure({ attempt, step: next });
         }}
         style={StyleSheet.absoluteFill}

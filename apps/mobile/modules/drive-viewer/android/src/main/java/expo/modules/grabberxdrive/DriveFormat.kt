@@ -1,6 +1,5 @@
 package expo.modules.grabberxdrive
 
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
@@ -23,8 +22,16 @@ const val NONCE_BYTES = 12
 /** The bytes aren't the ones that were encrypted. */
 class DamagedException : IOException("This file on Google Drive is damaged or was changed, so it can't be opened.")
 
+// Looking one up in Android's providers costs more than opening a small record with it, so each thread keeps its own.
+private val macs = object : ThreadLocal<Mac>() {
+  override fun initialValue(): Mac = Mac.getInstance("HmacSHA256")
+}
+private val ciphers = object : ThreadLocal<Cipher>() {
+  override fun initialValue(): Cipher = Cipher.getInstance("AES/GCM/NoPadding")
+}
+
 private fun hmac(key: ByteArray, vararg parts: ByteArray): ByteArray {
-  val mac = Mac.getInstance("HmacSHA256")
+  val mac = macs.get()!!
   mac.init(SecretKeySpec(key, "HmacSHA256"))
   parts.forEach(mac::update)
   return mac.doFinal()
@@ -33,14 +40,31 @@ private fun hmac(key: ByteArray, vararg parts: ByteArray): ByteArray {
 /** HKDF-SHA256 (RFC 5869) for one 32-byte key, which is its first round. */
 fun hkdf(secret: ByteArray, salt: ByteArray, info: String): ByteArray = hmac(hmac(salt, secret), info.toByteArray(), byteArrayOf(1))
 
+private fun decipher(key: SecretKeySpec, nonce: ByteArray, context: ByteArray): Cipher = ciphers.get()!!.apply {
+  init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
+  updateAAD(context)
+}
+
 /** AES-256-GCM, `ciphertext | tag` in `sealed`. Nothing comes back unless the tag matches. */
 fun openGcm(key: ByteArray, nonce: ByteArray, context: ByteArray, sealed: ByteArray, from: Int = 0, length: Int = sealed.size - from): ByteArray {
   if (length < TAG_BYTES) throw DamagedException()
-  val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-  cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BYTES * 8, nonce))
-  cipher.updateAAD(context)
   try {
-    return cipher.doFinal(sealed, from, length)
+    return decipher(SecretKeySpec(key, "AES"), nonce, context).doFinal(sealed, from, length)
+  } catch (_: GeneralSecurityException) {
+    throw DamagedException()
+  }
+}
+
+/** As `openGcm`, straight into `target` at `at`. */
+private fun openGcmInto(key: SecretKeySpec, nonce: ByteArray, context: ByteArray, sealed: ByteArray, from: Int, length: Int, target: ByteArray, at: Int) {
+  val plain = length - TAG_BYTES
+  try {
+    val cipher = decipher(key, nonce, context)
+    val written =
+      if (target.size - at >= length) cipher.doFinal(sealed, from, length, target, at)
+      // Android's cipher wants room for the tag too, which the end of `target` doesn't have.
+      else cipher.doFinal(sealed, from, length).let { last -> last.copyInto(target, at).let { last.size } }
+    if (written != plain) throw DamagedException()
   } catch (_: GeneralSecurityException) {
     throw DamagedException()
   }
@@ -58,8 +82,8 @@ fun openRecord(secret: ByteArray, salt: ByteArray, kind: String, sealed: ByteArr
 
 /** One encrypted file. `size` is the file's own length. */
 class SealedFile(secret: ByteArray, keyId: ByteArray, salt: ByteArray, val size: Long, val blockBytes: Int, private val thumbBytes: Int) {
-  private val dataKey = hkdf(secret, salt, "$DOMAIN data")
-  private val thumbKey = hkdf(secret, salt, "$DOMAIN thumbnail")
+  private val dataKey = SecretKeySpec(hkdf(secret, salt, "$DOMAIN data"), "AES")
+  private val thumbKey by lazy { hkdf(secret, salt, "$DOMAIN thumbnail") }
   private val stride = (blockBytes + TAG_BYTES).toLong()
 
   /** Authenticated with every block, so a changed size or a block of another file doesn't open. */
@@ -80,18 +104,27 @@ class SealedFile(secret: ByteArray, keyId: ByteArray, salt: ByteArray, val size:
   /** The bytes of the encrypted file that hold blocks `first..last`. */
   fun rangeOf(first: Long, last: Long): LongRange = blockStart(first) until blockStart(last) + plainBytes(last) + TAG_BYTES
 
-  /** Opens blocks `first..last`, given exactly the bytes `rangeOf` names. */
+  /** Opens blocks `first..last`, given exactly the bytes `rangeOf` names. Many of them are opened on several cores. */
   fun openBlocks(first: Long, last: Long, sealed: ByteArray): ByteArray {
     val range = rangeOf(first, last)
     if (sealed.size.toLong() != range.last - range.first + 1) throw DamagedException()
-    val plain = ByteArrayOutputStream(sealed.size)
-    var at = 0
-    for (index in first..last) {
-      val length = plainBytes(index) + TAG_BYTES
-      val nonce = ByteBuffer.allocate(NONCE_BYTES).putInt(0).putLong(index).array()
-      plain.write(openGcm(dataKey, nonce, header, sealed, at, length))
-      at += length
+    val count = (last - first + 1).toInt()
+    val plain = ByteArray(sealed.size - count * TAG_BYTES)
+    // Every block but the file's last is full, so where each one goes is known without opening those before it.
+    Cores.split(count, SHARE_BYTES / blockBytes + 1) { part ->
+      val nonce = ByteBuffer.allocate(NONCE_BYTES)
+      for (step in part) {
+        val index = first + step
+        nonce.clear()
+        nonce.putInt(0).putLong(index)
+        openGcmInto(dataKey, nonce.array(), header, sealed, (step * stride).toInt(), plainBytes(index) + TAG_BYTES, plain, step * blockBytes)
+      }
     }
-    return plain.toByteArray()
+    return plain
+  }
+
+  private companion object {
+    /** Less than this isn't worth handing to another core. */
+    const val SHARE_BYTES = 512 * 1024
   }
 }

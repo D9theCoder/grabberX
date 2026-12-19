@@ -1,11 +1,14 @@
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { offlineMove } from "../../core/connectivity";
 import { FirstFileWatch } from "../../gallery/first-file-watch";
+import { useLibrary } from "../../state/library-context";
 import { useShare } from "../../state/share";
-import { DetachedFrame, DetachedNotice } from "../../ui/detached";
-import { ClockIcon, DownloadCircleIcon, PhotosIcon, StarIcon } from "../../ui/icons";
+import { useAppCovered } from "../../state/viewing";
+import { DetachedNotice } from "../../ui/detached";
+import { ClockIcon, DownloadCircleIcon, OfflineIcon, PhotosIcon, StarIcon } from "../../ui/icons";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
 import { TabVisibility, useFloatingTabs, useTabsHidden } from "../../ui/tab-space";
@@ -15,6 +18,7 @@ const TABS: Record<string, { label: string; icon: (color: string) => ReactNode }
   "(library)": { label: "Library", icon: (color) => <PhotosIcon color={color} /> },
   favorites: { label: "Favorites", icon: (color) => <StarIcon color={color} /> },
   download: { label: "Download", icon: (color) => <DownloadCircleIcon color={color} /> },
+  offline: { label: "Offline", icon: (color) => <OfflineIcon color={color} /> },
   history: { label: "History", icon: (color) => <ClockIcon color={color} /> },
 };
 
@@ -23,9 +27,12 @@ type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0
 function Bar({ state, emitter, navigateToTab }: BarProps) {
   const hidden = useTabsHidden();
   const { small, expand } = useFloatingTabs();
+  const { offline } = useLibrary();
+  // The two share one place: there is nothing to download without a connection, and no need for Offline with one.
+  const out = offline ? "download" : "offline";
   const tabs = state.routes.flatMap((route, index) => {
     const tab = TABS[route.name];
-    if (!tab) return [];
+    if (!tab || route.name === out) return [];
     const current = state.index === index;
     return [
       {
@@ -55,6 +62,20 @@ function Bar({ state, emitter, navigateToTab }: BarProps) {
   );
 }
 
+/** Opens Offline when the connection goes and the Library when it is back, once nothing covers the app. */
+function useOfflineTab() {
+  const { offline } = useLibrary();
+  const path = usePathname();
+  const covered = useAppCovered();
+  const was = useRef(false);
+  useEffect(() => {
+    if (covered) return;
+    const to = offlineMove({ offline, was: was.current, path });
+    was.current = offline;
+    if (to) router.navigate(to);
+  }, [offline, path, covered]);
+}
+
 export default function TabsLayout() {
   const colors = useColors();
   // What another app shared goes to the Download form. These tabs exist only once the phone is paired.
@@ -62,20 +83,21 @@ export default function TabsLayout() {
   useEffect(() => {
     if (shared !== null) router.navigate("/download");
   }, [shared]);
+  useOfflineTab();
   return (
     <TabVisibility>
       <FirstFileWatch />
-      <DetachedFrame>
-        <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
-          <Tabs.Screen name="(library)" />
-          <Tabs.Screen name="favorites" />
-          <Tabs.Screen name="download" />
-          <Tabs.Screen name="history" />
-          {/* Not one of the tabs: Liquid Glass opens it from its search circle, the other looks from the bar's last button. */}
-          <Tabs.Screen name="search" />
-        </Tabs>
-        <DetachedNotice />
-      </DetachedFrame>
+      <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
+        <Tabs.Screen name="(library)" />
+        <Tabs.Screen name="favorites" />
+        <Tabs.Screen name="download" />
+        <Tabs.Screen name="offline" />
+        <Tabs.Screen name="history" />
+        {/* Not one of the tabs: Liquid Glass opens it from its search circle, the other looks from the bar's last button.
+            It always opens on its field, not on an account found earlier. */}
+        <Tabs.Screen name="search" options={{ popToTopOnBlur: true }} />
+      </Tabs>
+      <DetachedNotice />
     </TabVisibility>
   );
 }

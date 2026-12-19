@@ -5,6 +5,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import okhttp3.ConnectionPool
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -22,11 +23,37 @@ enum class Priority { OPEN, SHOW, AHEAD }
 
 /**
  * How many requests run at once, and who goes first. A request waits while one more urgent than it waits, and what is
- * fetched ahead leaves two places free, so the file the person opens or a tile on screen never queues behind it.
+ * fetched ahead leaves some places free, so the file the person opens or a tile on screen never queues behind it.
+ *
+ * Google says "slow down" when too much is asked at once, so `slowDown` halves the places, and they come back one by one
+ * as requests go well again.
  */
 class Lanes(private val most: Int) {
   private val lock = Object()
   private var busy = 0
+  private var limit = most
+  private val least = minOf(most, 4)
+  /** Requests that went well since the last change of `limit`. */
+  private var well = 0
+
+  /** Places there are now. */
+  val places: Int get() = synchronized(lock) { limit }
+
+  fun slowDown() = synchronized(lock) {
+    // Several requests under way are refused together: that is one sign and not many.
+    if (well == 0 && limit < most) return
+    limit = maxOf(least, limit / 2)
+    well = 0
+  }
+
+  private fun wentWell() {
+    well += 1
+    if (limit < most && well >= limit) {
+      limit += 1
+      // Not back to 0, which says that nothing has gone well since Google last refused.
+      well = 1
+    }
+  }
   private val waiting = IntArray(Priority.entries.size)
 
   fun <T> run(priority: Priority, work: () -> T): T {
@@ -39,18 +66,20 @@ class Lanes(private val most: Int) {
       }
       busy += 1
     }
+    var done = false
     try {
-      return work()
+      return work().also { done = true }
     } finally {
       synchronized(lock) {
         busy -= 1
+        if (done) wentWell()
         lock.notifyAll()
       }
     }
   }
 
   private fun free(priority: Priority): Boolean {
-    val room = if (priority == Priority.AHEAD) maxOf(1, most - 2) else most
+    val room = if (priority == Priority.AHEAD) maxOf(1, limit - if (limit >= 12) 4 else 2) else limit
     return busy < room && (0 until priority.ordinal).none { waiting[it] > 0 }
   }
 }
@@ -74,7 +103,15 @@ class DriveApi(
 ) {
   private class Token(val grantId: String, val value: String, val expiresAt: Long)
 
+  @Volatile
   private var token: Token? = null
+
+  private class Link(val address: String, val at: Long)
+
+  /** Where Google's own previews are, as the last listing said, which spares asking for each before fetching it. */
+  private val links = object : LinkedHashMap<String, Link>() {
+    override fun removeEldestEntry(eldest: Map.Entry<String, Link>) = size > LINKS
+  }
 
   @Volatile
   private var expiredGrant: String? = null
@@ -90,7 +127,15 @@ class DriveApi(
       "fields" to "nextPageToken,files($ITEM_FIELDS)",
       pageToken?.let { "pageToken" to it },
     )
-    return json("$apiBase/drive/v3/files?${encode(query)}")
+    val page = json("$apiBase/drive/v3/files?${encode(query)}")
+    page.optJSONArray("files")?.let { files -> for (index in 0 until files.length()) takeLink(files.getJSONObject(index)) }
+    return page
+  }
+
+  /** Keeps a listed file's preview address here, as no one else needs it and it lasts only hours. */
+  private fun takeLink(file: JSONObject) {
+    val link = file.remove("thumbnailLink") as? String ?: return
+    synchronized(links) { links[file.optString("id")] = Link(link, now()) }
   }
 
   /** Where the list of changes starts now: what changes after this moment is read from it. */
@@ -111,7 +156,9 @@ class DriveApi(
       "includeRemoved" to "true",
       "fields" to "nextPageToken,newStartPageToken,changes(fileId,removed,file($ITEM_FIELDS,trashed))",
     )
-    return json("$apiBase/drive/v3/changes?${encode(query)}")
+    val page = json("$apiBase/drive/v3/changes?${encode(query)}")
+    page.optJSONArray("changes")?.let { changes -> for (index in 0 until changes.length()) changes.getJSONObject(index).optJSONObject("file")?.let(::takeLink) }
+    return page
   }
 
   /** Exactly the bytes `range` of a file as it is on Drive. */
@@ -123,10 +170,25 @@ class DriveApi(
     return got
   }
 
-  /** Google's own preview of a file that isn't encrypted; null when it has none. Its address lasts only hours, so it is asked for each time. */
+  /**
+   * Google's own preview of a file that isn't encrypted; null when it has none. Its address lasts only hours, so one from
+   * a listing is used while it is fresh and asked for otherwise.
+   */
   fun preview(fileId: String, priority: Priority = Priority.SHOW): ByteArray? {
+    val listed = synchronized(links) { links[fileId] }
+    if (listed != null && now() - listed.at < LINK_MS) {
+      try {
+        previewAt(listed.address, priority)?.let { return it }
+      } catch (_: DriveStatusException) {
+        // It stopped working sooner than expected.
+      }
+      synchronized(links) { links.remove(fileId) }
+    }
     val answer = json("$apiBase/drive/v3/files/${encode(fileId)}?fields=thumbnailLink", priority)
-    val link = answer.optString("thumbnailLink").ifEmpty { return null }
+    return previewAt(answer.optString("thumbnailLink").ifEmpty { return null }, priority)
+  }
+
+  private fun previewAt(link: String, priority: Priority): ByteArray? {
     // The sign-in goes only to Google.
     val address = URL(link)
     if (address.protocol != "https" || !address.host.endsWith(".googleusercontent.com")) return null
@@ -140,15 +202,18 @@ class DriveApi(
   }
 
   private fun get(url: String, priority: Priority, range: LongRange? = null): ByteArray {
-    var renewed = false
+    var refused: String? = null
     var tries = 0
     while (true) {
       tries += 1
+      var used: String? = null
       val waitMs: Long = try {
         return lanes.run(priority) {
+          val access = accessToken(refused)
+          used = access
           val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer ${accessToken(renewed)}")
+            .header("Authorization", "Bearer $access")
             .header("User-Agent", USER_AGENT)
             .apply {
               // Asked as it is stored: a compressed answer has no byte ranges. Without the header the client asks for
@@ -162,11 +227,12 @@ class DriveApi(
         throw error
       } catch (error: DriveStatusException) {
         if (error.status == 401) {
-          if (renewed) throw ExpiredException()
-          renewed = true
+          if (refused != null) throw ExpiredException()
+          refused = used
           tries -= 1
           continue
         }
+        if (error.status == 429) lanes.slowDown()
         if (error.status !in AGAIN || tries >= TRIES) throw error
         error.waitMs?.coerceAtMost(MAX_WAIT_MS) ?: backoff(tries)
       } catch (error: IOException) {
@@ -194,10 +260,19 @@ class DriveApi(
 
   private fun backoff(tries: Int): Long = (BACKOFF_MS shl (tries - 1)) + Random.nextLong(BACKOFF_MS)
 
-  @Synchronized
-  private fun accessToken(renew: Boolean): String {
+  /** The token for Google, without waiting for anyone while the one held is good. `refused` is one Google just turned down. */
+  private fun accessToken(refused: String?): String {
     val grant = grant() ?: throw IOException("This phone may not read Google Drive.")
-    token?.let { if (!renew && it.grantId == grant.id && now() + SKEW_MS < it.expiresAt) return it.value }
+    return held(grant, refused) ?: renewed(grant, refused)
+  }
+
+  private fun held(grant: Grant, refused: String?): String? =
+    token?.takeIf { it.grantId == grant.id && it.value != refused && now() + SKEW_MS < it.expiresAt }?.value
+
+  /** One at a time: those that waited take the token the first one got. */
+  @Synchronized
+  private fun renewed(grant: Grant, refused: String?): String {
+    held(grant, refused)?.let { return it }
     val form = FormBody.Builder()
       .add("client_id", grant.clientId)
       .apply { grant.clientSecret?.let { add("client_secret", it) } }
@@ -224,6 +299,7 @@ class DriveApi(
   fun forget() {
     token = null
     expiredGrant = null
+    synchronized(links) { links.clear() }
   }
 
   private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
@@ -234,7 +310,7 @@ class DriveApi(
     /** Google compresses an answer only for a user agent that names gzip. */
     const val USER_AGENT = "grabberX-phone (gzip)"
     const val ITEM_FIELDS =
-      "id,name,mimeType,size,modifiedTime,parents,appProperties,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)"
+      "id,name,mimeType,size,modifiedTime,parents,appProperties,thumbnailLink,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)"
     /** Answers that say to wait, or that something went wrong on Google's side: worth asking again. */
     private val AGAIN = setOf(429, 500, 502, 503, 504)
     private const val TRIES = 3
@@ -243,16 +319,21 @@ class DriveApi(
     /** Google's error answers are small; the reason is near the start. */
     private const val RATE_BODY_BYTES = 8L * 1024
     /**
-     * Requests at once. Over HTTP/2 they share one connection to Google. More than this mostly earns Google's "slow down"
-     * answers (429, or 403 with a rate-limit reason), which cost a backoff each and make everything slower.
+     * Requests at once. Over HTTP/2 they share one connection to Google. When that earns Google's "slow down" answers
+     * (429, or 403 with a rate-limit reason), `Lanes` closes some of them for a while.
      */
-    private const val LANES = 10
+    private const val LANES = 20
+    /** Google's preview addresses work for some hours; this is well inside that. */
+    private const val LINK_MS = 60L * 60 * 1000
+    private const val LINKS = 20_000
 
     /** One for the app, so every request reuses the same connections. */
     private val shared: OkHttpClient by lazy {
       OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        // Where Google answers over HTTP/1.1 each lane needs a connection, and the default keeps only five.
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         // Google answers these itself, so a redirect is refused rather than followed with the sign-in attached.
         .followRedirects(false)
         .followSslRedirects(false)

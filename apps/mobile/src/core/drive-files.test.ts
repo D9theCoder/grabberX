@@ -133,6 +133,20 @@ describe("mergeDriveFiles", () => {
     expect(driveCopyOf(entry.id)).toBeNull();
   });
 
+  it("still lists what only Drive has without internet, but reads nothing from it", () => {
+    const merged = mergeDriveFiles(listing, files, "app.drive", false)!;
+    expect(merged.files).toHaveLength(3);
+    expect(merged.files.map((file) => driveCopyOf(file.id))).toEqual([null, null, null]);
+  });
+
+  it("finds a whole file kept on the phone before anything that needs a network", () => {
+    const uris = (away: boolean) => thumbSources(session, entry, null, away, "file:///kept.jpg").map((source) => source().uri);
+    expect(uris(true)[0]).toBe("file:///kept.jpg");
+    expect(uris(false)[1]).toBe("file:///kept.jpg");
+    // A video is no picture of itself.
+    expect(thumbSources(session, { ...entry, kind: "video" }, null, true, "file:///kept.mp4").map((source) => source().uri)).not.toContain("file:///kept.mp4");
+  });
+
   it("gives the native side what it needs to open an encrypted file, but no secret", () => {
     mergeDriveFiles(listing, files, "app.drive");
     const copy = driveCopyOf("bob/Video/2 #1.mp4")!;

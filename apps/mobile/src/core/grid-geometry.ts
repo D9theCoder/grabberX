@@ -4,6 +4,7 @@
  */
 import type { GridSection, GridTile } from "@grabberx/shared/gallery/sections";
 import { clamp, rubberBand } from "@grabberx/shared/lib/motion-core";
+import type { Rect } from "@grabberx/shared/lib/motion-core";
 import { gridRows } from "./library";
 import type { GridRow } from "./library";
 import { rowTops, tileAt } from "./selection";
@@ -35,6 +36,13 @@ export function shapeOf(sections: readonly GridSection[], columns: number, width
   const { rows, rowOfTile } = gridRows(sections, columns);
   return { columns, size, rows, rowOfTile, tops: rowTops(rows, metricsOf(columns, size)) };
 }
+
+/**
+ * Where a grid measured at `rect` in the window is once its screen has come to rest. A grid spans the screen, so any
+ * other left edge is that of a screen on its way in, or pushed aside under another, and a picture aimed at it would
+ * land beside its tile.
+ */
+export const atRest = (rect: Rect): Rect => ({ ...rect, left: 0 });
 
 /** Where a tile is inside the grid, measured from its first row. */
 export function spotOf({ rows, rowOfTile, tops, size }: GridShape, index: number): { left: number; top: number; tile: GridTile } | null {

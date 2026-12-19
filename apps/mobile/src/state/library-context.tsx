@@ -10,7 +10,8 @@ import { viewed } from "@grabberx/shared/lib/view-score";
 import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, originalSource, pair, probeMedia, reportOpened, saveFavorites } from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
-import type { Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
+import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
+import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
 import { keepAccount, keepPlan, noteOpened, pinFiles } from "../core/keep";
@@ -26,6 +27,7 @@ import { driveAuthority } from "../../modules/drive-viewer";
 import { isCharging, isPowerSaving, isUnmetered, onPowerSaving } from "../../modules/system";
 import { forgetDrive, listDrive, noteAway, startDrive, syncDriveAccess, useDrive } from "./drive";
 import { forgetPreparedMedia } from "./media-ready";
+import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { phoneNow, startPhone, usePhone, wakePhone } from "./phone";
@@ -57,6 +59,8 @@ interface Library {
   session: Session | null;
   listing: Listing | null;
   problem: Problem | null;
+  /** Neither the PC nor the internet can be reached, so only what is saved on this phone opens. */
+  offline: boolean;
   refreshing: boolean;
   /** Goes up each time the PC answers again, so pictures that failed meanwhile are asked for once more. */
   connection: number;
@@ -108,6 +112,7 @@ interface Library {
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
+  setAlbumTransition: (transition: AlbumTransition) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
   setVideoPrefs: (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => void;
   /** Reads the list again after something was changed on the PC. */
@@ -154,16 +159,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [keep, setKeepState] = useState<KeepEngine | null>(null);
   const phone = usePhone();
   const drive = useDrive();
-  /** Drive is gone to while the PC can't be reached, and at the start when it couldn't be last time. */
-  const onDrive = readsDrive({ unreachable: problem?.kind === "unreachable", answered: connectedOnce, failed: problem !== null, lastAway: drive.lastAway });
+  const online = useOnline();
+  const reach = { online, unreachable: problem?.kind === "unreachable", driveProblem: drive.problem };
+  const offline = isAppOffline(reach);
+  /** The phone goes by itself while the PC can't be reached, and at the start when it couldn't be last time. */
+  const away = readsDrive({ unreachable: reach.unreachable, answered: connectedOnce, failed: problem !== null, lastAway: drive.lastAway });
+  /** Google Drive is gone to then, unless there is no internet to reach it over. */
+  const onDrive = away && canAskDrive(reach);
   /** What Google Drive adds, which is only looked at then. */
-  const driveFiles = onDrive && drive.held ? drive.files : null;
+  const driveFiles = away && drive.held ? drive.files : null;
   /** The PC's list with what this phone downloaded itself, and what only Drive has: what every screen shows. */
   const shown = useMemo(
-    () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority),
-    [listing, phone.files, driveFiles],
+    () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive),
+    [listing, phone.files, driveFiles, onDrive],
   );
-  const driveReady = driveFiles !== null;
+  const driveReady = driveFiles !== null && onDrive;
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -335,7 +345,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           setAccess(NO_PHONE_ACCESS);
           setProblem({ kind: "unreachable" });
           noteAway(true);
-          void listDrive();
+          if (onlineNow() !== false) void listDrive();
         } else {
           setProblem({ kind: "error", message: error instanceof Error ? error.message : "The library couldn't be read." });
         }
@@ -502,6 +512,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }, RETRY_MS);
     return () => clearInterval(timer);
   }, [unreachable, refresh]);
+  // The phone moved to another network, or lost it: whether the PC is there is worth asking at once.
+  const onlineBefore = useRef(online);
+  useEffect(() => {
+    if (onlineBefore.current === online) return;
+    onlineBefore.current = online;
+    void refresh();
+  }, [online, refresh]);
 
   // Drive's list is read again, if it is old, as soon as it is what the phone shows.
   useEffect(() => {
@@ -599,6 +616,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setColumns = useCallback((columns: Columns) => changePrefs((current) => ({ ...current, columns })), [changePrefs]);
   const setHomeColumns = useCallback((homeColumns: HomeColumns) => changePrefs((current) => ({ ...current, homeColumns })), [changePrefs]);
   const setPinchMode = useCallback((pinchMode: PinchMode) => changePrefs((current) => ({ ...current, pinchMode })), [changePrefs]);
+  const setAlbumTransition = useCallback((albumTransition: AlbumTransition) => changePrefs((current) => ({ ...current, albumTransition })), [changePrefs]);
   const setHistoryFilter = useCallback(
     (historyFilter: HistoryFilter) => changePrefs((current) => ({ ...current, historyFilter })),
     [changePrefs],
@@ -737,6 +755,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       changeListing((listing) => withFavorites(listing, account, changed, on));
       try {
         await saveFavorites(current, account, keys, on);
+        // Where favorites are kept whole, this one is fetched while the PC is sure to be there.
+        keepRef.current?.nudge();
       } catch (error) {
         changeListing((listing) => withFavorites(listing, account, changed, !on));
         throw error;
@@ -779,6 +799,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       session,
       listing: shown,
       problem,
+      offline,
       refreshing,
       connection,
       unpairedReason,
@@ -794,6 +815,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setColumns,
       setHomeColumns,
       setPinchMode,
+      setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
       changed: refreshAfterChange,
@@ -803,6 +825,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       session,
       shown,
       problem,
+      offline,
       refreshing,
       connection,
       unpairedReason,
@@ -835,13 +858,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setColumns,
       setHomeColumns,
       setPinchMode,
+      setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
       refreshAfterChange,
     ],
   );
-  // Pictures come from Drive first whenever its list is what is shown.
-  const away = onDrive;
   awayRef.current = away;
   const media = useMemo(() => ({ session, connection, sync, away }), [session, connection, sync, away]);
   return (

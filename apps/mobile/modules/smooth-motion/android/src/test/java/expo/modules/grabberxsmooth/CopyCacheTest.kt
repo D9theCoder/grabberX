@@ -15,13 +15,16 @@ import org.junit.Test
 private class FakePc(var file: ByteArray, var tag: String = "v1") : CopyNetwork {
   val asked: MutableList<LongRange> = Collections.synchronizedList(mutableListOf())
   var identified = 0
+  var away = false
 
   override fun identify(origin: CopyOrigin): CopyIdentity {
+    if (away) throw IOException("Away")
     identified += 1
     return CopyIdentity(file.size.toLong(), tag)
   }
 
   override fun bytes(origin: CopyOrigin, range: LongRange, identity: CopyIdentity): ByteArray {
+    if (away) throw IOException("Away")
     if (identity.size != file.size.toLong() || identity.tag != tag) throw CopyChangedException()
     asked += range
     return file.copyOfRange(range.first.toInt(), range.last.toInt() + 1)
@@ -180,6 +183,89 @@ class CopyCacheTest {
     store.prune(keep)
     val left = store.folderOf("a").listFiles()!!.map { it.name }.filter { it != "id" }.toSet()
     assertEquals(setOf("0", "6", "7"), left)
+  }
+
+  @Test
+  fun aCopyCachedByChoicePlaysWithoutThePc() {
+    val pc = FakePc(video(5000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val told = Collections.synchronizedList(mutableListOf<Long>())
+    session(pc, store).cache({ true }) { done, size ->
+      told += done
+      assertEquals(5000L, size)
+    }
+    assertEquals(5000L, told.max())
+    assertEquals(5, pc.asked.size)
+    assertEquals(listOf("k"), store.pinnedKeys())
+
+    pc.away = true
+    pc.identified = 0
+    val playing = session(pc, store)
+    playing.open()
+    assertArrayEquals(pc.file, readAll(playing))
+    playing.release()
+    assertEquals(0, pc.identified)
+    assertEquals(5, pc.asked.size)
+
+    val out = File(dir, "out.mp4")
+    store.export("k", store.identityOf("k")!!, piece, out)
+    assertArrayEquals(pc.file, out.readBytes())
+  }
+
+  @Test
+  fun aCopyPlayedInFullBeforeStillPlaysWhenThePcIsGone() {
+    val pc = FakePc(video(3000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val first = session(pc, store)
+    first.open()
+    readAll(first)
+    first.release()
+    pc.away = true
+    val again = session(pc, store)
+    again.open()
+    assertArrayEquals(pc.file, readAll(again))
+    again.release()
+    // With nothing of it here there is nothing to play.
+    assertThrows(IOException::class.java) { CopySession(CopyOrigin("u", emptyMap(), "other"), store, pc, { 0 }).open() }
+  }
+
+  @Test
+  fun cachingGoesOnFromWhatIsHereAndHoldsNothingWhenItFailsOrIsCancelled() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store, threads = 1)
+    playing.warm(2)
+    var pieces = 0
+    playing.cache({ pieces < 4 }) { _, _ -> pieces += 1 }
+    assertEquals(emptyList<String>(), store.pinnedKeys())
+    assertEquals(4, pc.asked.size)
+
+    pc.away = true
+    assertThrows(IOException::class.java) { playing.cache({ true }) { _, _ -> } }
+    assertEquals(emptyList<String>(), store.pinnedKeys())
+
+    pc.away = false
+    playing.cache({ true }) { _, _ -> }
+    assertEquals(8, pc.asked.size)
+    assertEquals(listOf("k"), store.pinnedKeys())
+  }
+
+  @Test
+  fun aCachedCopyOutlivesPruningAndOneThatCannotFitIsRefused() {
+    val pc = FakePc(video(3 * 1024))
+    val store = CopyStore(dir) { 4 * piece }
+    session(pc, store).cache({ true }) { _, _ -> }
+    for (index in 0L until 6L) store.put("a", index, ByteArray(piece.toInt())) { false }
+    store.prune()
+    assertTrue(store.complete("k", store.identityOf("k")!!, piece))
+    assertTrue(store.bytesOf("a") <= piece)
+    val other = CopySession(CopyOrigin("u", emptyMap(), "other"), store, pc, { 0 }, pieceBytes = piece)
+    assertThrows(CopyTooBigException::class.java) { other.cache({ true }) { _, _ -> } }
+
+    store.drop("k")
+    assertEquals(0L, store.bytesOf("k"))
+    other.cache({ true }) { _, _ -> }
+    assertEquals(listOf("other"), store.pinnedKeys())
   }
 
   @Test

@@ -613,7 +613,7 @@ export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "acco
 
 /**
  * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
- * on the phone. With the PC there, its sharper thumbnail comes first. Away, the saved one does, then Google Drive's,
+ * on the phone, and `whole` the file itself or its offline copy there. With the PC there, its sharper thumbnail comes first. Away, the saved one does, then Google Drive's,
  * and the PC's URL still finds what the image cache kept from when it was there. Drive goes before it because an
  * address that doesn't answer takes many seconds to give up.
  *
@@ -624,18 +624,24 @@ export function thumbSources(
   file: FileRef & Pick<OfflineIndexFile, "kind">,
   saved: string | null,
   away: boolean,
+  whole: string | null = null,
 ): (() => MediaSource | { uri: string })[] {
   // This phone's own file needs no PC: its small picture, then the file itself.
   const id = `${file.account}/${offlineRelPath(file.folder, file.filename)}`;
   const own = phoneCopyOf(id);
-  const kept = [...(own?.thumb ? [own.thumb] : []), ...(own && file.kind === "image" ? [own.uri] : []), ...(saved ? [saved] : [])].map((uri) => () => ({ uri }));
+  const kept = [
+    ...(own?.thumb ? [own.thumb] : []),
+    ...(own && file.kind === "image" ? [own.uri] : []),
+    ...(saved ? [saved] : []),
+    ...(whole && file.kind === "image" ? [whole] : []),
+  ].map((uri) => () => ({ uri }));
   const sharp = () => onlineThumbSource(session, file);
   const small = () => offlineThumbSource(session, file);
   const drive = away ? driveCopyOf(id) : null;
   // An encrypted copy carries its own preview, which the phone asks for again after a hiccup; fetching the whole file
   // in its place would cost megabytes for one tile.
-  const whole = drive && file.kind === "image" && drive.wholeAsThumb ? [drive.uri] : [];
-  const remote = drive ? [...(drive.thumb ? [drive.thumb] : []), ...whole].map((uri) => () => ({ uri })) : [];
+  const wholeOnDrive = drive && file.kind === "image" && drive.wholeAsThumb ? [drive.uri] : [];
+  const remote = drive ? [...(drive.thumb ? [drive.thumb] : []), ...wholeOnDrive].map((uri) => () => ({ uri })) : [];
   if (own || away) return [...kept, ...remote, sharp, small];
   return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
 }

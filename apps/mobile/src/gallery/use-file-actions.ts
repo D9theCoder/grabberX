@@ -7,6 +7,7 @@ import { deleteFiles, restoreFiles } from "../core/api";
 import { counted } from "../core/look";
 import { deletePlan, deleteWords, isPhoneOnly, phoneCopyOf } from "../core/phone-files";
 import { deletePhoneFiles } from "../../modules/phone-downloads";
+import { isWholeHere } from "../state/keep";
 import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
 import { useLibrary } from "../state/library-context";
 import { confirm } from "../ui/overlays";
@@ -27,7 +28,7 @@ export function useFileActions() {
     const here = files.length > 0 && files.every((file) => phoneCopyOf(file.id));
     const onlyHere = files.length > 0 && files.every((file) => isPhoneOnly(file.id));
     return {
-      transfer: away && !here ? NEEDS_PC : null,
+      transfer: away && !(files.length > 0 && files.every(isWholeHere)) ? NEEDS_PC : null,
       favorite: away ? NEEDS_PC : onlyHere ? "Favorites are kept on the PC. It can be one once the file is there." : access.canFavorite ? null : phoneForbiddenMessage("canFavorite"),
       remove: away ? (here ? null : NEEDS_PC) : onlyHere || access.canManageFiles ? null : phoneForbiddenMessage("canManageFiles"),
     };
@@ -76,13 +77,13 @@ export function useFileActions() {
     async (file: OfflineIndexFile) => {
       if (!session || busy) return;
       setBusy(true);
-      say(phoneCopyOf(file.id) ? "Getting the file ready…" : "Getting the file from your PC…");
+      say(isWholeHere(file) ? "Getting the file ready…" : "Getting the file from your PC…");
       try {
         await shareFile(session, file);
         clear();
       } catch (error) {
         console.warn("Couldn't share.", error);
-        say(phoneCopyOf(file.id) ? "Couldn't share that file." : "Couldn't share that file. Check that your PC is reachable.", true);
+        say(isWholeHere(file) ? "Couldn't share that file." : "Couldn't share that file. Check that your PC is reachable.", true);
       } finally {
         setBusy(false);
       }

@@ -1,11 +1,37 @@
 /** The engine that keeps whole files on this phone, for what reads it outside React: tiles, the viewer, thumbnails. */
+import { useSyncExternalStore } from "react";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { originalSource } from "../core/api";
+import type { MediaSource, Session } from "../core/api";
 import type { KeepEngine } from "../core/keep-engine";
+import { phoneCopyOf } from "../core/phone-files";
 
 let current: KeepEngine | null = null;
+let unfollow: (() => void) | null = null;
+/** Goes up each time a file is kept or let go. */
+let version = 0;
+// Apart from the engine's own, so whoever listened before the phone was paired, or paired again, still hears of it.
+const listeners = new Set<() => void>();
+
+function changed() {
+  version += 1;
+  for (const listener of [...listeners]) listener();
+}
 
 export function setKeepEngine(engine: KeepEngine | null): void {
+  unfollow?.();
+  unfollow = null;
   current = engine;
+  if (engine) {
+    let last = engine.snapshot();
+    unfollow = engine.subscribe(() => {
+      const now = engine.snapshot();
+      const same = now.held === last.held && now.bytes === last.bytes;
+      last = now;
+      if (!same) changed();
+    });
+  }
+  changed();
 }
 
 /** The phone's own whole copy of a file, kept by choice, when it has one. */
@@ -13,9 +39,20 @@ export function keptCopyOf(file: Pick<OfflineIndexFile, "id" | "v">): string | n
   return current?.uriOf(file) ?? null;
 }
 
-const NOTHING = () => () => {};
+/** Whether the file itself is on this phone, downloaded here or kept, so nothing else is needed to show or share it. */
+export const isWholeHere = (file: Pick<OfflineIndexFile, "id" | "v">): boolean => phoneCopyOf(file.id) !== null || keptCopyOf(file) !== null;
+
+/** The file itself from the nearest place: this phone, then wherever `originalSource` finds it. */
+export function wholeSource(session: Session, file: OfflineIndexFile): MediaSource {
+  const kept = phoneCopyOf(file.id) ? null : keptCopyOf(file);
+  return kept ? { uri: kept, headers: {}, cacheKey: `kept:${file.id}:${file.v}` } : originalSource(session, file);
+}
 
 /** For `useSyncExternalStore`: tells when what is kept changes. */
 export function subscribeKept(listener: () => void): () => void {
-  return current ? current.subscribe(listener) : NOTHING();
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 }
+
+/** Draws again when a file is kept or let go; the number only tells one such moment from another. */
+export const useKept = (): number => useSyncExternalStore(subscribeKept, () => version);

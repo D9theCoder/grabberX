@@ -39,6 +39,12 @@ class Vault(context: Context) {
   private val file = File(context.noBackupFilesDir, "drive.box")
   private var content: JSONObject? = null
 
+  /** The grant as it was last read, as every tile and every request to Google asks for it. */
+  private class Read(val grant: Grant?)
+
+  @Volatile
+  private var read: Read? = null
+
   @Synchronized
   private fun content(): JSONObject = content ?: (read() ?: JSONObject()).also { content = it }
 
@@ -52,6 +58,7 @@ class Vault(context: Context) {
     temp.writeBytes(sealed)
     if (!temp.renameTo(file)) throw java.io.IOException("Couldn't keep the Drive access.")
     content = next
+    read = null
   }
 
   /** The public half of this phone's own pair, which is made the first time it is asked for. */
@@ -75,8 +82,12 @@ class Vault(context: Context) {
     change { put("grant", grant) }
   }
 
-  @Synchronized
-  fun grant(): Grant? = content().optJSONObject("grant")?.let { runCatching { Grant(it) }.getOrNull() }
+  fun grant(): Grant? {
+    read?.let { return it.grant }
+    return synchronized(this) {
+      (read ?: Read(content().optJSONObject("grant")?.let { runCatching { Grant(it) }.getOrNull() }).also { read = it }).grant
+    }
+  }
 
   /** Forgets the sign-in and the keys, and keeps the pair: the PC knows this phone by it. */
   @Synchronized
@@ -87,6 +98,7 @@ class Vault(context: Context) {
   @Synchronized
   fun wipe() {
     content = JSONObject()
+    read = null
     file.delete()
     File(file.path + ".tmp").delete()
     runCatching { KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS) }

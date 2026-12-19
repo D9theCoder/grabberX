@@ -1,8 +1,9 @@
 // What the builds of open-svpflow (scripts/svpflow) and LSFG (scripts/lsfg) share.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -32,7 +33,7 @@ export function fetchPinned(source, repository, commit) {
   if (head() !== commit) throw new Error(`${source} is not at the pinned commit`);
 }
 
-function androidLinker() {
+export function androidLinker() {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || (windows ? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk") : join(homedir(), "Android", "Sdk"));
   const ndks = process.env.ANDROID_NDK_HOME ? [process.env.ANDROID_NDK_HOME] : readdirSync(join(sdk, "ndk")).sort().reverse().map((version) => join(sdk, "ndk", version));
   const host = windows ? "windows-x86_64" : process.platform === "darwin" ? "darwin-x86_64" : "linux-x86_64";
@@ -54,10 +55,55 @@ export function androidEnv() {
   };
 }
 
-/** Copies built libraries into the phone's smooth-motion module and returns that folder. */
+/** What cargo writes; everything else in a script's folder goes into its build. */
+const BUILT = new Set(["target", "node_modules", ".git"]);
+
+function filesUnder(folder) {
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => !BUILT.has(entry.name))
+    .sort((a, b) => (a.name < b.name ? -1 : 1))
+    .flatMap((entry) => (entry.isDirectory() ? filesUnder(join(folder, entry.name)) : [join(folder, entry.name)]));
+}
+
+/** One hash of everything a build is made from: its folder, what both scripts share, the compiler and `more`. */
+export function inputsOf(folder, more = []) {
+  const hash = createHash("sha256").update(JSON.stringify(more)).update(read("rustc", ["-vV"], folder));
+  for (const file of [...filesUnder(folder), fileURLToPath(import.meta.url)]) {
+    // Git may check a file out with either line ending.
+    hash.update(`\0${relative(root, file).replaceAll("\\", "/")}\0`).update(readFileSync(file, "latin1").replaceAll("\r\n", "\n"));
+  }
+  return hash.digest("hex");
+}
+
+const hashOf = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/**
+ * Runs `build`, unless the last run had the same `inputs` and what it made is still there unchanged. `build` returns
+ * the files it made. Asking git, rustup and cargo whether there is anything to do takes seconds each time.
+ */
+export function buildOnce(stamp, inputs, build) {
+  try {
+    const last = JSON.parse(readFileSync(stamp, "utf8"));
+    if (last.inputs === inputs && Object.entries(last.files).every(([file, hash]) => hashOf(join(root, file)) === hash)) {
+      console.log(`Unchanged: ${relative(root, stamp)}`);
+      return;
+    }
+  } catch {
+    // Never built, or something it made is gone.
+  }
+  rmSync(stamp, { force: true });
+  const files = build();
+  mkdirSync(dirname(stamp), { recursive: true });
+  writeFileSync(stamp, JSON.stringify({ inputs, files: Object.fromEntries(files.map((file) => [relative(root, file), hashOf(file)])) }));
+}
+
+/** Copies built libraries into the phone's smooth-motion module and returns the copies. */
 export function installJniLibs(files) {
   const jni = join(root, "apps", "mobile", "modules", "smooth-motion", "android", "src", "main", "jniLibs", "arm64-v8a");
   mkdirSync(jni, { recursive: true });
-  for (const file of files) copyFileSync(file, join(jni, file.split(/[\\/]/).pop()));
-  return jni;
+  return files.map((file) => {
+    const copy = join(jni, basename(file));
+    copyFileSync(file, copy);
+    return copy;
+  });
 }

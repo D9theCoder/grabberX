@@ -17,6 +17,7 @@ import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /** The PC's smooth copies this phone keeps, and the copies being played. One for the app. */
 class Copies private constructor(context: Context) {
@@ -41,8 +42,46 @@ class Copies private constructor(context: Context) {
     sessions.session(sessions.register(origin))?.warm(WARM_PIECES)
   }
 
+  /** Keys being cached whole now; one taken out stops. */
+  private val caching = ConcurrentHashMap.newKeySet<String>()
+
+  /** Fetches all of `origin`'s copy and holds on to it. False when it was cancelled, or is being fetched already. */
+  fun cache(origin: CopyOrigin, progress: (Long, Long) -> Unit): Boolean {
+    val session = sessions.session(sessions.register(origin)) ?: return false
+    if (!caching.add(origin.key)) return false
+    try {
+      session.cache({ origin.key in caching }, progress)
+      return origin.key in caching
+    } finally {
+      caching.remove(origin.key)
+    }
+  }
+
+  fun cancelCache(key: String) {
+    caching.remove(key)
+  }
+
+  /** The version of `key`'s copy when it is here whole by choice, and so needs no PC. */
+  fun cachedIdentity(key: String): CopyIdentity? =
+    store.identityOf(key)?.takeIf { store.pinned(key) && store.complete(key, it, CopySession.PIECE_BYTES) }
+
+  fun cachedKeys(): List<String> = store.pinnedKeys().filter { cachedIdentity(it) != null }
+
+  fun drop(key: String) {
+    caching.remove(key)
+    store.drop(key)
+  }
+
+  /** Writes a cached copy as one video file. False when it isn't here whole. */
+  fun export(key: String, target: File): Boolean {
+    val identity = cachedIdentity(key) ?: return false
+    store.export(key, identity, CopySession.PIECE_BYTES, target)
+    return true
+  }
+
   /** For unpairing: nothing of the PC may stay. */
   fun clear() {
+    caching.clear()
     sessions.clear()
     store.clear()
   }

@@ -8,6 +8,17 @@ Git versions the code (`apps/`, `packages/`, `electron/`, `scripts/`, `build/`, 
 files) and `AGENTS.md`. All media folders are git-ignored via `/*/` in `.gitignore` (the code folders are re-included
 one by one), so never `git add -A` blindly and never assume account folders are tracked.
 
+## Shell & `fastsh` rules
+
+- When `fastsh` MCP (`run`, `run_batch`, `session`) is available, use it for local searches, log/JSON inspection,
+  multi-step checks, git/build/test runs, and web fetches.
+- **Never raise `fastsh` `max_output_bytes` above `16384`** (prefer the default `<= 8800` / `<= 10000` so payloads never
+  exceed 10 KB and trigger `host_spill_risk` context spills). If output would exceed the cap, narrow it with `rg`,
+  `outline`, `slice`, `head`/`tail`, or `compact: true`.
+- **Never concatenate multiple full files with `cat` in a single `fastsh` call** (neither `cat a b c` nor batching
+  multiple full-file `cat` commands in `run_batch`). Use native file-read tools for full files, or `slice`/`rg`/`outline`
+  for targeted excerpts.
+
 ## The grabberX app
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read
@@ -265,6 +276,25 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
+- **USB hot reload, mirroring, and capture on a real phone:** Never use Expo Go (it lacks the 6 local native modules).
+  Use a plain Debug APK (`assembleDebug` in `C:\gx\apps\mobile\android`, `-PreactNativeArchitectures=arm64-v8a`, matching
+  root `package.json` `versionCode`/`versionName`; both debug and release sign with `debug.keystore`, so `adb install -r`
+  swaps between debug and release while keeping pairing, Drive keys and offline cache). Point `$adb` at
+  `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`, forward Metro over USB with `& $adb reverse tcp:8081 tcp:8081`
+  (works even with Wi-Fi / Mobile Data off for offline testing), and run `npx expo start --localhost --port 8081` inside
+  `apps/mobile`. JS/TS edits Fast Refresh immediately; only Kotlin/native edits need an incremental `assembleDebug`
+  reinstall. For live screen mirroring on the desktop, launch `scrcpy` with `$env:ADB = $adb` (`scrcpy --stay-awake`) so
+  it shares the same `adb` daemon and never drops `adb reverse`. To inspect grabberX live while it is in the foreground,
+  capture stills with `& $adb exec-out screencap -p > shot.png`, record transition/playback clips with
+  `& $adb shell screenrecord --time-limit 10 /sdcard/grab.mp4` (then `adb pull` and delete `/sdcard/grab.mp4`), dump UI
+  trees with `uiautomator dump`, and read errors from Metro stdout and `adb logcat`.
+- **Safe edit order & state protection during Metro Fast Refresh:** While Metro is live against a real phone, always
+  save new exports in callee/core modules (e.g. `core/library.ts`) **before** saving callers that import them (especially
+  `state/storage.ts` and `state/library-context.tsx`), so Fast Refresh never reloads a caller with an `undefined` import.
+  Never let a failed `loadPrefs()` silently fall back to `DEFAULT_PREFS` and overwrite an existing `prefs.json` on disk:
+  keep the `prefsProtected` guard in `apps/mobile/src/state/storage.ts` and the `wantedReady` guard in
+  `apps/mobile/src/core/keep-engine.ts` so neither a transient read error nor a startup race can wipe `prefs.json` or
+  `files/kept/`.
 - Every warning, alert, notice, snackbar or banner on either app must leave by itself after a set time or have a close
   button, and a closed one must not come straight back while nothing has changed. On the phone, a floating notice goes
   through `ProblemNotice` (`apps/mobile/src/ui/bars.tsx`), which gives every notice a close button and keeps a closed

@@ -10,7 +10,7 @@
     "dev": "next dev -H 127.0.0.1 -p 3210 apps/desktop",
     "build": "next build apps/desktop",
     "start": "next start -H 127.0.0.1 -p 3210 apps/desktop",
-    "lint": "eslint apps/desktop/src apps/desktop/e2e apps/desktop/*.ts apps/desktop/*.mts packages/shared/src electron scripts",
+    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ apps/desktop/src apps/desktop/e2e apps/desktop/*.ts apps/desktop/*.mts packages/shared/src electron scripts",
     "typecheck": "next typegen apps/desktop && node scripts/typecheck.mjs",
     "test": "vitest run -c apps/desktop/vitest.config.mts",
     "test:e2e": "playwright test -c apps/desktop/playwright.config.ts",

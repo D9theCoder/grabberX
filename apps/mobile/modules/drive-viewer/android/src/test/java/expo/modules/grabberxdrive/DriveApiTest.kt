@@ -163,6 +163,36 @@ class DriveApiTest {
   }
 
   @Test
+  fun requestsRefusedTogetherRenewTheTokenOnce() {
+    var tokens = 0
+    val google = google {
+      if (isToken(it)) Reply(200, """{"access_token":"t${++tokens}"}""")
+      else if (it.headers["authorization"] == "Bearer t1") Reply(401) else Reply(206, ByteArray(1))
+    }
+    val api = api(google)
+    val failures = Collections.synchronizedList(mutableListOf<Throwable>())
+    List(6) { thread { runCatching { api.bytes("f", 0L..0L) }.onFailure { error -> failures += error } } }.forEach { it.join(5000) }
+    assertEquals(emptyList<Throwable>(), failures.toList())
+    assertEquals(2, tokens)
+  }
+
+  @Test
+  fun keepsListedPreviewAddressesToItselfAndTrustsThemNoMore() {
+    val google = google {
+      when {
+        isToken(it) -> Reply(200, """{"access_token":"t"}""")
+        it.path.contains("fields=thumbnailLink") -> Reply(200, "{}")
+        else -> Reply(200, """{"files":[{"id":"a","thumbnailLink":"https://evil.example/a=s220"}]}""")
+      }
+    }
+    val api = api(google)
+    assertFalse(api.list(null).getJSONArray("files").getJSONObject(0).has("thumbnailLink"))
+    assertEquals(null, api.preview("a"))
+    // The listed address wasn't Google's, so Google was asked for one.
+    assertTrue(google.asked.last().path.startsWith("/drive/v3/files/a?fields=thumbnailLink"))
+  }
+
+  @Test
   fun asksForCompressedCompactListsAndExactUncompressedBytes() {
     val google = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else if (it.path.contains("alt=media")) Reply(206, ByteArray(2)) else Reply(200, "{}") }
     val api = api(google)

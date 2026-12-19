@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ANDROID_TARGET, androidEnv, fetchPinned, installJniLibs, root, run, windows } from "../native/build.mjs";
+import { ANDROID_TARGET, androidEnv, androidLinker, buildOnce, fetchPinned, inputsOf, installJniLibs, root, run, windows } from "../native/build.mjs";
 
 const REPOSITORY = "https://github.com/Z1xus/open-svpflow.git";
 const COMMIT = "badc0debd33fe4034d0557bc736b9e0b7cfaf784";
@@ -91,6 +91,7 @@ function buildDesktop() {
   copyFileSync(join(smoothTarget, "release", program), join(bin, program));
   copyFileSync(join(source, "LICENSE"), join(bin, "LICENSE.open-svpflow.txt"));
   console.log(`open-svpflow built into ${bin}`);
+  return [...LIBRARIES.map((name) => library(name, platform)), program, "LICENSE.open-svpflow.txt"].map((name) => join(bin, name));
 }
 
 function buildAndroid() {
@@ -103,13 +104,16 @@ function buildAndroid() {
   run("cargo", ["build", "--release", "--target", ANDROID_TARGET, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
     env: { ...env, CARGO_TARGET_DIR: smoothTarget },
   });
-  const jni = installJniLibs([
+  const made = installJniLibs([
     ...LIBRARIES.map((name) => join(libsTarget, ANDROID_TARGET, "release", library(name, "linux"))),
     join(smoothTarget, ANDROID_TARGET, "release", "libgrabberx_smooth.so"),
   ]);
-  console.log(`Phone libraries built into ${jni}`);
+  console.log(`Phone libraries built into ${dirname(made[0])}`);
+  return made;
 }
 
-fetchSource();
-if (process.argv.includes("--android")) buildAndroid();
-else buildDesktop();
+const android = process.argv.includes("--android");
+buildOnce(join(work, `${android ? "android" : "desktop"}.stamp.json`), inputsOf(here, android ? [androidLinker()] : [process.platform]), () => {
+  fetchSource();
+  return android ? buildAndroid() : buildDesktop();
+});
