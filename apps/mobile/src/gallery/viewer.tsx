@@ -41,7 +41,7 @@ import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
 import { ArrowBackIcon, BackIcon, InfoIcon, MoreIcon, SaveIcon, SmoothIcon, StarIcon, TrashIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
-import { AutoplayIcon, HaltIcon, LoopIcon, ResumeIcon, SendIcon } from "../ui/menu-icons";
+import { AutoplayIcon, HaltIcon, KeepIcon, LoopIcon, ResumeIcon, SendIcon } from "../ui/menu-icons";
 import { BASE, EASE_OUT, FAST, Pop } from "../ui/motion";
 import { afterClosing, Menu, Sheet, SheetHeading, SheetRow } from "../ui/overlays";
 import { useBackLayer } from "../ui/portal";
@@ -72,6 +72,8 @@ const SLIDE_FADE_MS = 250;
 const SHARPEN_MS = 80;
 // How long the filmstrip has to rest on a photo before it is decoded. A finger passing by loads nothing.
 const REST_MS = 100;
+/** How long a file is looked at before it counts as opened, for keeping opened files. */
+const KEEP_AFTER_MS = 1500;
 /** A speed change settles before remaking the smoothed player for it. */
 const SPEED_SETTLE_MS = 400;
 
@@ -112,7 +114,7 @@ export function Viewer({
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
 }) {
-  const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs } = useLibrary();
+  const { session, problem, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles } = useLibrary();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { glass, material, solid } = useLook();
@@ -294,6 +296,13 @@ export function Viewer({
       prepare(session, next, copyFor(sync, next), away);
     }
   }, [index, scrubbing, opening, away, session]);
+  // A file looked at for a moment counts as opened, which keeps it on the phone when Settings say so. Swiping past
+  // doesn't.
+  useEffect(() => {
+    if (opening || scrubbing) return;
+    const timer = setTimeout(() => keepOpened(data), KEEP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [data.id, opening, scrubbing]);
   // So a photo the strip stopped on is there already when the finger lifts.
   useEffect(() => {
     if (!session || !scrubbing || isVideo) return;
@@ -912,6 +921,15 @@ export function Viewer({
                 hint={blocked.transfer}
                 onPress={choose(() => void actions.share(data))}
               />
+              {phoneCopyOf(data.id) ? null : (
+                <SheetRow
+                  label="Keep on this phone"
+                  icon={KeepIcon}
+                  checked={data.id in prefs.keep.pinned}
+                  hint="The whole file, saved here to open without the PC."
+                  onPress={choose(() => pinFiles([data], !(data.id in prefs.keep.pinned)))}
+                />
+              )}
               {view.files.length > 1 ? (
                 <SheetRow
                   label={slideshow ? "Stop slideshow" : "Slideshow"}

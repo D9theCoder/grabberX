@@ -22,7 +22,7 @@ export async function getDriveSettings(): Promise<DriveSettings> {
   const held = memory();
   if (!held.settings) {
     const saved = driveSettingsSchema.parse(validFields(driveSettingsSchema.shape, await readJson(driveFile())));
-    held.settings ??= { ...saved, accounts: normalizeAccountFolders(saved.accounts) };
+    held.settings ??= { ...saved, accounts: normalizeAccountFolders(saved.accounts), keepOnPc: normalizeAccountFolders(saved.keepOnPc) };
   }
   return held.settings;
 }
@@ -46,10 +46,11 @@ function update(change: (current: DriveSettings) => Partial<DriveSettings>): Pro
 export async function saveDriveSettings(patch: DriveSettingsPatch): Promise<DriveSettings> {
   const parsed = driveSettingsPatchSchema.safeParse(patch);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Those Drive settings aren't valid.");
-  const { enabled, accounts, cacheLimitMB, uploadConcurrency, paused } = parsed.data;
+  const { enabled, accounts, keepOnPc, cacheLimitMB, uploadConcurrency, paused } = parsed.data;
   return update(() => ({
     ...(enabled === undefined ? {} : { enabled }),
     ...(accounts === undefined ? {} : { accounts: normalizeAccountFolders(accounts) }),
+    ...(keepOnPc === undefined ? {} : { keepOnPc: normalizeAccountFolders(keepOnPc) }),
     ...(cacheLimitMB === undefined ? {} : { cacheLimitMB }),
     ...(uploadConcurrency === undefined ? {} : { uploadConcurrency }),
     ...(paused === undefined ? {} : { paused }),

@@ -1379,3 +1379,46 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
     of encrypted files someone already has.
 - **Not done:** saving or sharing a file from Drive while away, and playing through Drive while the PC is there.
 - **Revisit if:** Google offers a sign-in that can be narrowed to reading, or the gateway gets TLS.
+
+### ADR-38: Offline saving by rules, on both sides
+
+- **Context:** offline saving had one choice for every account (all files or the newest N, images or videos, one quality,
+  one storage limit), and a phone saved only what the PC planned, so nothing could be kept while the PC was out of reach.
+- **Decision, on the PC** (`.gather/offline.json`, version 3; versions 1 and 2 still load, every new setting starting
+  at today's behaviour): the listing and the plan now go by rules worked out in `packages/shared/src/lib/offline.ts`,
+  shared by both apps and the routes.
+  - **What phones list** (`/m/api/offline/index`): `selection` is `all`, `newest` (`newestCount`) or `days`
+    (`newestDays`, by the post date in the file name, else the file's time). An account's rule
+    (`accountRules[folder]`, `effectiveAccountRule`) can list it whatever `accounts` says (`mode: "copies"`),
+    list it with thumbnails only (`"thumbs"`), keep it off phones (`"hidden"`), or set its own `selection`,
+    `newestCount`, `newestDays` and `media`. The index's signature holds the rules, and the day when anything goes by days.
+  - **What gets a copy** (`/m/api/offline/plan`): `favorites` (`normal`, `first`, `only`), `maxFileMB`,
+    `maxVideoMinutes`, and per account `quality`, `budgetMB` and `priority`. `copyRefusal` says why a listed file gets no
+    copy; the status counts them (`skipped`). The room goes by tier (favorites first when asked, then accounts by
+    priority, `planTierOf`) and then by `order` (`newest`, `oldest`, `smallest`). An entry carries `tier` when it isn't 2
+    and `preset` when its account's quality isn't the plan's; a phone from before ignores both and still works. The plan
+    is shaped once per listing and settings (`shapePlan`), not per copy.
+  - **Quality `original`** sends each file as it is: the engine records a `pass` marker and converts nothing (gif, webm
+    and mov keep their own type).
+  - **Lanes:** `imageWorkers` (0 is the old choice by processor) and `videoWorkers` lanes work; the others wait. Videos
+    wait for a download only while `waitForDownloads` is on. `offline.retry` (phone) and **Try again** (PC) forget the
+    copies given up on.
+  - One account's rule is changed with the patch key `accountRule` inside the one write, so a phone and the PC changing
+    two accounts don't undo each other; `accountRules` replaces them all (an imported profile). A bad rule in the file
+    drops only itself.
+  - **Presets** (`OFFLINE_PRESETS`) set several global choices at once. **Profiles** export and import the choices as
+    JSON (`offlineProfileText`, `parseOfflineProfile`), never `enabled`, pauses or the folder.
+- **Decision, on the phone:** besides collecting the plan (now with `syncWorkers` side by side and waiting for a charger
+  or an unmetered network when asked; `isCharging` and `isUnmetered` in `modules/system`), the phone keeps whole files
+  by itself (`core/keep.ts`, `core/keep-engine.ts`, in `Paths.document/kept`, apart from the PC's copies): files kept by
+  hand (the viewer's **Keep on this phone**), every file or the newest N of chosen accounts, favorites, and what was
+  opened (after 1.5 s in the viewer) within a room of its own, the oldest opened going first. A kept file comes from the
+  PC while it answers, and from Google Drive's provider while away (ADR-37), so detached mode can save too. Nothing is
+  chosen before there is a list, since an empty one would let everything go. Unpairing deletes them; **Clear offline data**
+  does not.
+- **Decision, Drive on the PC:** `drive.json` `keepOnPc` names Drive-only accounts kept whole on the PC. Their files are
+  downloaded into the Drive cache after each catalog pass (`server/drive/keep.ts`), are never pruned and don't count
+  toward `cacheLimitMB`.
+- **Not done:** smoothed copies are not part of the plan; a kept file absent from today's list is removed and comes back
+  with it; the phone keeps no copy smaller than the original of a file it keeps by choice.
+

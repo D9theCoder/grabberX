@@ -147,3 +147,18 @@ describe("copyStatus", () => {
     expect(copyStatus(status)).toBe(meaning);
   });
 });
+
+describe("plans with tiers and an account's own quality", () => {
+  it("puts a changed entry in the place its tier and the plan's order give it", () => {
+    const first = applyPlan(null, response({ order: "oldest", entries: [entry(1), entry(2), entry(3)] }));
+    const next = applyPlan(first, response({ seq: 2, full: false, order: "oldest", entries: [entry(3, { tier: 0 }), entry(4)] }));
+    expect(ids(next.ordered)).toEqual(["a/Image/3_1.jpg", "a/Image/1_1.jpg", "a/Image/2_1.jpg", "a/Image/4_1.jpg"]);
+  });
+
+  it("fetches and keeps a copy at the account's own preset", () => {
+    const own = entry(1, { preset: "img-v2-original" });
+    const current = plan(own, entry(2));
+    expect(ids(nextDownloads(current, readCopies([held(entry(2))]), () => false, 10))).toEqual([own.id]);
+    expect(staleNames(current, [held(own, "img-v2-original"), held(own)])).toEqual([held(own)]);
+  });
+});

@@ -2,6 +2,7 @@ import "server-only";
 import { describeDriveAccount, describeDriveStatus, driveSyncView } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { pruneDriveCache } from "@/server/drive/cache";
+import { keepDriveAccountsNow } from "@/server/drive/keep";
 import { getDriveEngine } from "@/server/drive/engine";
 import { getDriveSettings, isDriveEnabled, saveDriveSettings } from "@/server/drive/settings";
 import { listAccounts } from "@/server/library";
@@ -11,6 +12,7 @@ export async function applyDriveSettings(patch: DriveSettingsPatch): Promise<Dri
   const settings = await saveDriveSettings(patch);
   if (patch.cacheLimitMB !== undefined) await pruneDriveCache(settings.cacheLimitMB * 1024 * 1024);
   await getDriveEngine().reload();
+  if (patch.keepOnPc !== undefined || patch.enabled !== undefined) void keepDriveAccountsNow();
   return settings;
 }
 

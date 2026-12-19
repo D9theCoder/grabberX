@@ -25,6 +25,9 @@ export interface SyncPc {
   probe(session: Session, url: string): Promise<{ status: number; bytes: number }>;
 }
 
+/** Why saving waits for something outside the app: a charger, or a network that isn't metered. */
+export type SyncCondition = "charging" | "unmetered";
+
 interface SyncOptions {
   session: Session;
   store: SyncStore;
@@ -32,6 +35,8 @@ interface SyncOptions {
   /** The PC's plan changed, so its file list probably did too. */
   onPlanChanged: () => void;
   onRevoked: () => void;
+  /** Asked before each round: what the person's own conditions are waiting for, if anything. */
+  blockedBy?: () => SyncCondition | null;
   now?: () => number;
 }
 
@@ -46,6 +51,9 @@ const SPARE_BYTES = 200 * 1024 * 1024;
 const EMIT_MS = 300;
 /** Asking the disk how full it is blocks the app, so thumbnails, which are tiny, ask only now and then. */
 const SPACE_CHECK_EVERY = 25;
+/** How often a wait for a charger or Wi-Fi looks again. */
+const CONDITION_POLL_MS = 15_000;
+export const DEFAULT_SYNC_WORKERS = 4;
 
 /** Whether two snapshots say the same, field by field: they are made up to a few times a second, so no stringify. */
 function sameSnapshot(a: OfflineSyncSnapshot, b: OfflineSyncSnapshot): boolean {
@@ -58,6 +66,7 @@ function sameSnapshot(a: OfflineSyncSnapshot, b: OfflineSyncSnapshot): boolean {
     a.ffmpeg === b.ffmpeg &&
     a.background === b.background &&
     a.lastSyncedAt === b.lastSyncedAt &&
+    a.current === b.current &&
     a.thumbs.done === b.thumbs.done &&
     a.thumbs.total === b.thumbs.total &&
     a.copies.done === b.copies.done &&
@@ -80,6 +89,7 @@ export const INITIAL_SYNC: OfflineSyncSnapshot = {
   copies: { done: 0, bytes: 0, planned: 0, pending: 0, failed: 0, budgetBytes: 0 },
   background: false,
   lastSyncedAt: null,
+  current: null,
 };
 
 /**
@@ -139,6 +149,12 @@ export class SyncEngine {
   /** Accounts whose copies this phone doesn't keep, by folder name. Their thumbnails still come. */
   private leftOut: ReadonlySet<string> = new Set();
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Copies fetched at the same time. */
+  private workers = DEFAULT_SYNC_WORKERS;
+  /** What the person's conditions wait for, from the last look. */
+  private condition: SyncCondition | null = null;
+  /** The copies being fetched now, by name. */
+  private readonly fetching = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly options: SyncOptions) {
@@ -203,6 +219,21 @@ export class SyncEngine {
   setLeftOut(accounts: ReadonlySet<string>): void {
     this.leftOut = accounts;
     this.interrupt();
+    this.emit();
+  }
+
+  /** How many copies to fetch at once, 1 to 8. */
+  setWorkers(count: number): void {
+    this.workers = Math.max(1, Math.min(8, Math.round(count)));
+  }
+
+  /** The PC gave up on some copies, or they were left alone for a while: ask for them all again now. */
+  retryFailed(): void {
+    this.impossible.clear();
+    this.cooling.clear();
+    this.thumbSkip.clear();
+    this.rested = null;
+    this.wake();
     this.emit();
   }
 
@@ -327,6 +358,16 @@ export class SyncEngine {
         await this.sleep(null);
         continue;
       }
+      const condition = this.options.blockedBy?.() ?? null;
+      if (condition !== this.condition) {
+        this.condition = condition;
+        this.emit();
+      }
+      if (condition) {
+        // Nothing tells the app when a charger or Wi-Fi comes, so it looks again now and then.
+        await this.sleep(CONDITION_POLL_MS);
+        continue;
+      }
       const { signal } = this.abort;
       const files = this.files;
       try {
@@ -402,7 +443,7 @@ export class SyncEngine {
     };
     const todo = nextDownloads(plan, this.copies, skips, BATCH);
     if (todo.length > 0) {
-      await this.pool(todo, 2, () => !signal.aborted, (entry) => this.saveCopy(entry, signal));
+      await this.pool(todo, this.workers, () => !signal.aborted, (entry) => this.saveCopy(entry, signal));
       return 0;
     }
     this.emit();
@@ -427,7 +468,7 @@ export class SyncEngine {
 
   private async saveCopy(entry: OfflinePlanEntry, signal: AbortSignal): Promise<void> {
     const { store, pc, session } = this.options;
-    const preset = this.plan && presetOf(this.plan, entry.kind);
+    const preset = this.plan && presetOf(this.plan, entry);
     if (!preset) return;
     if (store.freeBytes() < entry.bytes + SPARE_BYTES) throw new StorageFull();
     const key = fileKey(entry);
@@ -436,10 +477,15 @@ export class SyncEngine {
 
     let size: number | null = null;
     this.loose.add(part);
+    const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+    this.fetching.add(name);
+    this.emit();
     try {
       size = await store.transfer("copies", part, source.uri, source.headers, signal);
     } catch {
       if (signal.aborted) return;
+    } finally {
+      this.fetching.delete(name);
     }
     // A ready entry carries the copy's exact size. Anything else (a 202's short answer included) needs asking about.
     if (size !== entry.bytes) {
@@ -464,12 +510,12 @@ export class SyncEngine {
       }
       size = arrived;
     }
-    const name = copyFileName(key, preset, size);
-    store.rename("copies", part, name);
+    const done = copyFileName(key, preset, size);
+    store.rename("copies", part, done);
     this.loose.delete(part);
     const old = this.copies.get(key);
-    if (old && old.name !== name) store.remove("copies", old.name);
-    this.holdCopy(key, { name, preset, bytes: size });
+    if (old && old.name !== done) store.remove("copies", old.name);
+    this.holdCopy(key, { name: done, preset, bytes: size });
     this.cooling.delete(key);
     this.emit();
   }
@@ -533,7 +579,9 @@ export class SyncEngine {
     const pending = info?.totals.pending ?? 0;
     let waiting: OfflineSyncSnapshot["waiting"] = null;
     if (!this.paused && !this.disabled) {
-      waiting = this.saving ? "battery" : (this.trouble?.kind ?? (this.working === 0 && pending > 0 ? "preparing" : null));
+      waiting = this.saving
+        ? "battery"
+        : (this.condition ?? this.trouble?.kind ?? (this.working === 0 && pending > 0 ? "preparing" : null));
     }
     let phase: OfflineSyncSnapshot["phase"] = this.working > 0 ? "syncing" : "idle";
     if (waiting) phase = "waiting";
@@ -557,6 +605,7 @@ export class SyncEngine {
       },
       background: false,
       lastSyncedAt: this.lastSyncedAt,
+      current: this.fetching.values().next().value ?? null,
     };
   }
 

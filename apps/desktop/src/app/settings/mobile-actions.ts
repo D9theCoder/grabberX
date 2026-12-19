@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { offlineSettingsPatchSchema } from "@grabberx/shared/lib/offline";
+import { offlineSettingsPatchSchema, parseOfflineProfile } from "@grabberx/shared/lib/offline";
 import type { OfflineEngineStatus, OfflineSettings } from "@grabberx/shared/lib/offline";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { attempt, refuse, succeed } from "@/app/attempt";
@@ -102,6 +102,27 @@ export async function saveOfflineSettingsAction(input: unknown): Promise<ActionR
     const settings = await saveOfflineSettings(parsed.data);
     notifyOfflineSettingsChanged();
     return offlineResult(settings);
+  });
+}
+
+/** Applies an exported offline profile. Sync stays on or off as it is; what the profile doesn't name stays too. */
+export async function importOfflineProfileAction(input: unknown): Promise<ActionResult<OfflineSettingsSaveResult & { ignored: number }>> {
+  if (typeof input !== "string" || input.length > 1_000_000) return refuse("That isn't a grabberX offline profile.");
+  const parsed = parseOfflineProfile(input);
+  if ("error" in parsed) return refuse(parsed.error);
+  return attempt("The profile couldn't be applied.", async () => {
+    const settings = await saveOfflineSettings(parsed.patch);
+    notifyOfflineSettingsChanged();
+    const result = await offlineResult(settings);
+    return result.ok ? succeed({ ...result.data, ignored: parsed.ignored }) : result;
+  });
+}
+
+/** Tries again every copy the PC gave up on, and every file it was leaving alone for a while. */
+export async function retryOfflineCopiesAction(): Promise<ActionResult<OfflineSettingsSaveResult>> {
+  return attempt("The copies couldn't be tried again.", async () => {
+    await getOfflineEngine().retryFailed();
+    return offlineResult(await getOfflineSettings());
   });
 }
 

@@ -14,7 +14,7 @@ import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { KIND_TO_MEDIA, remoteDownloadRequestSchema, remoteStopRequestSchema, summarizeMobileRun } from "@grabberx/shared/lib/mobile-downloads";
-import { isAccountIncluded, isKindIncluded, offlinePresetId } from "@grabberx/shared/lib/offline";
+import { effectiveAccountRule, isAccountIncluded, isKindListed, offlinePresetId } from "@grabberx/shared/lib/offline";
 import type { OfflineSettings } from "@grabberx/shared/lib/offline";
 import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
@@ -307,6 +307,9 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
         notifyOfflineSettingsChanged();
         return { ok: true };
       });
+    case "offline.retry":
+      await getOfflineEngine().retryFailed();
+      return ok();
     case "drive.save":
       return displayable(async () => {
         await applyDriveSettings(action.patch);
@@ -426,7 +429,8 @@ const onRun = read(async (url) => {
 const onSettings = read(async () => {
   const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
   const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts } = settings;
-  const { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos } = offline;
+  // Everything but the folder of the copies, which is a path on the PC.
+  const { cacheDir: _cacheDir, version: _version, ...offlineView } = offline;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
@@ -434,7 +438,7 @@ const onSettings = read(async () => {
   });
   return ok({
     settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts },
-    offline: { enabled, quality, phoneBudgetMB, pcCacheMB, onlyWhenPluggedIn, gpuAllVideos },
+    offline: offlineView,
     drive,
   });
 });
@@ -586,7 +590,7 @@ async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded:
   }
   const kind = mediaKindOf(file.name);
   if (!kind) return void fail(res, 400, "That isn't a media file.");
-  if (!isKindIncluded(settings, kind)) return void fail(res, 403, excluded);
+  if (!isKindListed(settings, account, kind)) return void fail(res, 403, excluded);
   const version = etagOf(file.info).replaceAll('"', "");
   return { account, path, settings, file, kind, version, versioned: query.get("v") === version };
 }
@@ -811,13 +815,16 @@ const onOfflineFile = paired(async (req, res) => {
   const { account, path, settings, file, kind, version, versioned } = media;
   if (!(await isFileInOfflineSelection(account, path, settings))) return fail(res, 403, "That file isn't included in your offline selection.");
 
-  const headers = offlineCacheHeaders(`"${version}-${offlinePresetId(kind, settings.quality)}"`, versioned, file.info.mtime);
+  // An account may have a quality of its own, or keep only thumbnails on phones.
+  const { quality, copies } = effectiveAccountRule(settings, account);
+  if (!copies) return fail(res, 403, "This account keeps only thumbnails on phones.");
+  const headers = offlineCacheHeaders(`"${version}-${offlinePresetId(kind, quality)}"`, versioned, file.info.mtime);
   const engine = getOfflineEngine();
   await engine.ready();
   const ref = { account, path, v: version, kind };
-  const copy = engine.lookup(ref, settings.quality);
+  const copy = engine.lookup(ref, quality);
   if (!copy) {
-    if (engine.isFailed(ref, settings.quality)) {
+    if (engine.isFailed(ref, quality)) {
       const noFfmpeg = kind === "video" && engine.ffmpegMissing;
       const error = noFfmpeg ? "This PC has no video converter, so videos cannot be prepared for offline use." : "The PC couldn't make an offline copy of this file.";
       return sendJson(res, noFfmpeg ? 501 : 422, { ok: false, unavailable: true, error }, {}, isHead(req));

@@ -16,7 +16,8 @@ import type { DriveSettingsSaveResult } from "@/app/settings/drive-actions";
 import { DriveAccountPicker } from "@/components/drive-account-picker";
 import { DriveEncryptionGroup } from "@/components/drive-encryption-group";
 import { DriveSyncStatus } from "@/components/drive-sync-status";
-import { DraftRow, SwitchRow, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
+import { DraftRow, SwitchRow, toggleName, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
+import { CheckList } from "@/components/ui/check-list";
 import { Button } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
@@ -33,12 +34,15 @@ export function DriveSettingsForm({
   initialKey,
   statusPromise,
   availableAccounts,
+  driveOnlyAccounts,
 }: {
   initial: DriveSettings;
   /** Known when the page is served, so the encryption rows don't change shape once the status arrives. */
   initialKey: DriveKeyStatus;
   statusPromise: Promise<DriveStatus | null>;
   availableAccounts: string[];
+  /** Accounts only on Drive, which can be kept whole on this PC. */
+  driveOnlyAccounts: string[];
 }) {
   const [settings, setSettings] = useState(initial);
   // While a sign-in waits in the browser the status is read even with sync off.
@@ -54,6 +58,9 @@ export function DriveSettingsForm({
   const [picking, setPicking] = useState(false);
   const { busy, error, setError, run } = useAction();
   const [syncingNow, startSyncNow] = useTransition();
+
+  const keptSet = new Set(settings.keepOnPc.map((name) => name.toLowerCase()));
+  const keep = status?.keep;
 
   function apply(data: DriveSettingsSaveResult) {
     setSettings(data.settings);
@@ -295,6 +302,24 @@ export function DriveSettingsForm({
             onSave={saveAccounts}
             onClose={() => setPicking(false)}
           />
+
+          <Group
+            title="Keep on this PC"
+            info="Every file of an account that is only on Drive is downloaded to this PC once, to open with no network. What is kept takes no room from the cache limit and is never cleared to make room."
+            foot={
+              keep && keep.total > 0
+                ? `${formatCount(keep.done)} of ${formatCount(keep.total)} files here${keep.running ? ", downloading the rest" : ""}${keep.failed > 0 ? `, ${formatCount(keep.failed)} couldn't be downloaded` : ""}.`
+                : undefined
+            }
+          >
+            <CheckList
+              items={driveOnlyAccounts}
+              checked={(folder) => keptSet.has(folder.toLowerCase())}
+              onToggle={(folder, on) => save({ keepOnPc: toggleName(settings.keepOnPc, folder, on) })}
+              disabled={busy}
+              empty="No account is only on Drive."
+            />
+          </Group>
 
           <Group title="Local cache">
             <DraftRow

@@ -8,11 +8,12 @@ import { deleteFile } from "@/app/library/[account]/actions";
 import { driveSyncView, isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
 import { getDriveAuthPublic, getValidDriveAccessToken, signOutDrive } from "@/server/drive/auth";
-import { clearDriveCache, getDriveCacheBytes } from "@/server/drive/cache";
+import { clearDriveCache, getDriveCacheBytes, pruneDriveCache } from "@/server/drive/cache";
 import { getDriveCatalogVersion, listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
 import { uploadDriveFile } from "@/server/drive/client";
 import { applyDriveSettings, phoneDriveView } from "@/server/drive/commands";
 import { getDriveEngine, startDriveEngineIfEnabled, stopDriveEngine } from "@/server/drive/engine";
+import { driveKeepProgress, keepDriveAccountsNow } from "@/server/drive/keep";
 import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
 import { recycleAccountFiles } from "@/server/file-commands";
 import { listAccountMedia } from "@/server/gallery-media";
@@ -184,6 +185,24 @@ describe("Google Drive sync (experimental)", () => {
     await clearDriveCache();
     expect(await getDriveCacheBytes()).toBe(0);
     expect(box.drive.deleteCount).toBe(0);
+  });
+
+  it("keeps a Drive-only account whole on this PC, outside the cache limit", async () => {
+    await signInViaLoopback(box.drive);
+    const photo = Buffer.alloc(300 * 1024, 7);
+    box.drive.seed("grabberX/kept_artist/Image/600_1.png", photo, { gatherPath: "Image/600_1.png" });
+    box.drive.seed("grabberX/kept_artist/Image/601_1.png", photo, { gatherPath: "Image/601_1.png" });
+    await saveDriveSettings({ enabled: true, accounts: [] });
+    await sync();
+
+    await applyDriveSettings({ keepOnPc: ["kept_artist"] });
+    await keepDriveAccountsNow();
+    expect(driveKeepProgress()).toMatchObject({ total: 2, done: 2, failed: 0 });
+    // Kept files are never pruned, even past a limit that can't hold them.
+    await pruneDriveCache(0);
+    const downloads = box.drive.mediaDownloadCount;
+    expect(await bytesOf(await media("kept_artist", "Image/600_1.png"))).toEqual(photo);
+    expect(box.drive.mediaDownloadCount).toBe(downloads);
   });
 
   it("keeps going when one file is refused, and says how many failed", async () => {

@@ -22,6 +22,10 @@ import { parseLook } from "../core/look";
 import type { Look } from "../core/look";
 import { HISTORY_FILTERS } from "../core/runs";
 import type { HistoryFilter } from "../core/runs";
+import { DEFAULT_KEEP, parseKeep } from "../core/keep";
+import type { KeepPrefs } from "../core/keep";
+import type { KeepStore } from "../core/keep-engine";
+import { DEFAULT_SYNC_WORKERS } from "../core/sync-engine";
 import type { Folder, SyncStore } from "../core/sync-engine";
 
 const SESSION_KEY = "grabberx.session";
@@ -60,6 +64,14 @@ export interface Prefs {
   offlineLeftOut: string[];
   /** A small phone mark on tiles whose file is kept on this phone. */
   phoneBadge: boolean;
+  /** Offline copies fetched from the PC at the same time. */
+  syncWorkers: number;
+  /** Saving offline waits for a charger. */
+  onlyWhenCharging: boolean;
+  /** Saving offline waits for a network that isn't metered. */
+  onlyUnmetered: boolean;
+  /** What this phone keeps whole by itself (Settings → Offline → Keep on this phone). */
+  keep: KeepPrefs;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -79,6 +91,10 @@ export const DEFAULT_PREFS: Prefs = {
   pauseOnBatterySaver: true,
   offlineLeftOut: [],
   phoneBadge: true,
+  syncWorkers: DEFAULT_SYNC_WORKERS,
+  onlyWhenCharging: false,
+  onlyUnmetered: false,
+  keep: DEFAULT_KEEP,
 };
 
 export async function loadSession(): Promise<Session | null> {
@@ -136,6 +152,13 @@ export async function loadPrefs(): Promise<Prefs> {
       pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
       offlineLeftOut: Array.isArray(value.offlineLeftOut) ? value.offlineLeftOut.filter((name) => typeof name === "string") : [],
       phoneBadge: value.phoneBadge !== false,
+      syncWorkers:
+        typeof value.syncWorkers === "number" && Number.isInteger(value.syncWorkers) && value.syncWorkers >= 1 && value.syncWorkers <= 8
+          ? value.syncWorkers
+          : DEFAULT_PREFS.syncWorkers,
+      onlyWhenCharging: value.onlyWhenCharging === true,
+      onlyUnmetered: value.onlyUnmetered === true,
+      keep: parseKeep(value.keep),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -214,14 +237,21 @@ export const saveSmooth = (smooth: Smooth) => writeNow(smoothFile(), JSON.string
 // In the app's documents, not its cache, which Android may empty when the phone runs short of space.
 const root = () => new Directory(Paths.document, "offline");
 
-// These calls block the thread that draws the app, so what can be remembered is asked once.
-const made = new Map<Folder, Directory>();
-const bases = new Map<Folder, string>();
+/** The PC's copies and thumbnails, and the files this phone keeps whole by itself. */
+type StoreFolder = Folder | "kept";
 
-function folderOf(folder: Folder): Directory {
+// These calls block the thread that draws the app, so what can be remembered is asked once.
+const made = new Map<StoreFolder, Directory>();
+const bases = new Map<StoreFolder, string>();
+
+// Apart from the PC's copies, so clearing those leaves what was kept here by choice.
+const keptRoot = () => new Directory(Paths.document, "kept");
+const directoryOf = (folder: StoreFolder) => (folder === "kept" ? keptRoot() : new Directory(root(), folder));
+
+function folderOf(folder: StoreFolder): Directory {
   let directory = made.get(folder);
   if (!directory) {
-    directory = new Directory(root(), folder);
+    directory = directoryOf(folder);
     if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
     made.set(folder, directory);
   }
@@ -229,59 +259,92 @@ function folderOf(folder: Folder): Directory {
 }
 
 /** Asked for every tile on screen, so it is plain text work. */
-function uriOf(folder: Folder, name: string): string {
+function uriOf(folder: StoreFolder, name: string): string {
   let base = bases.get(folder);
   if (!base) {
-    const uri = new Directory(root(), folder).uri;
+    const uri = directoryOf(folder).uri;
     base = uri.endsWith("/") ? uri : `${uri}/`;
     bases.set(folder, base);
   }
   return `${base}${name}`;
 }
 
-const fileOf = (folder: Folder, name: string) => new File(folderOf(folder), name);
+const fileOf = (folder: StoreFolder, name: string) => new File(folderOf(folder), name);
+
+// Not `list()`: it builds a native File object for every entry, which takes seconds for thousands of thumbnails.
+function listFolder(folder: StoreFolder): string[] {
+  const directory = folderOf(folder);
+  return fileNames(directory.uri) ?? directory.listAsRecords().map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
+}
+
+function sizeOf(folder: StoreFolder, name: string): number {
+  const file = fileOf(folder, name);
+  return file.exists ? file.size : 0;
+}
+
+async function transferInto(folder: StoreFolder, name: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<number> {
+  const file = fileOf(folder, name);
+  const from = file.exists ? file.size : 0;
+  // On Android a paused download is only "how many bytes there are", so one cut off by a restart continues too.
+  const task =
+    from > 0
+      ? DownloadTask.fromSavable({ url, fileUri: file.uri, isDirectory: false, headers, resumeData: String(from) }, { signal })
+      : File.createDownloadTask(url, file, { headers, signal });
+  await (from > 0 ? task.resumeAsync() : task.downloadAsync());
+  return fileOf(folder, name).size;
+}
+
+function renameIn(folder: StoreFolder, name: string, to: string): void {
+  const target = fileOf(folder, to);
+  if (target.exists) target.delete();
+  fileOf(folder, name).rename(to);
+}
+
+function removeFrom(folder: StoreFolder, name: string): void {
+  const file = fileOf(folder, name);
+  if (file.exists) file.delete();
+}
 
 export const phoneStore: SyncStore = {
-  // Not `list()`: it builds a native File object for every entry, which takes seconds for thousands of thumbnails.
-  list: (folder) => {
-    const directory = folderOf(folder);
-    return (
-      fileNames(directory.uri) ??
-      directory.listAsRecords().map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1))
-    );
-  },
-  size: (folder, name) => {
-    const file = fileOf(folder, name);
-    return file.exists ? file.size : 0;
-  },
-  async transfer(folder, name, url, headers, signal) {
-    const file = fileOf(folder, name);
-    const from = file.exists ? file.size : 0;
-    // On Android a paused download is only "how many bytes there are", so one cut off by a restart continues too.
-    const task =
-      from > 0
-        ? DownloadTask.fromSavable({ url, fileUri: file.uri, isDirectory: false, headers, resumeData: String(from) }, { signal })
-        : File.createDownloadTask(url, file, { headers, signal });
-    await (from > 0 ? task.resumeAsync() : task.downloadAsync());
-    return fileOf(folder, name).size;
-  },
-  rename(folder, name, to) {
-    const target = fileOf(folder, to);
-    if (target.exists) target.delete();
-    fileOf(folder, name).rename(to);
-  },
-  remove(folder, name) {
-    const file = fileOf(folder, name);
-    if (file.exists) file.delete();
-  },
+  list: listFolder,
+  size: sizeOf,
+  transfer: transferInto,
+  rename: renameIn,
+  remove: removeFrom,
   uri: uriOf,
+  freeBytes: () => Paths.availableDiskSpace,
+};
+
+/** Whole files kept by this phone, beside the PC's copies, so unpairing and Clear take them with the rest. */
+export const keepStore: KeepStore = {
+  list: () => listFolder("kept"),
+  size: (name) => sizeOf("kept", name),
+  transfer: (name, url, headers, signal) => transferInto("kept", name, url, headers, signal),
+  // Google Drive's files come through this app's own provider, which decrypts them as they are read.
+  async copyFrom(uri, name) {
+    const target = fileOf("kept", name);
+    if (target.exists) target.delete();
+    await new File(uri).copy(target);
+    return sizeOf("kept", name);
+  },
+  rename: (name, to) => renameIn("kept", name, to),
+  remove: (name) => removeFrom("kept", name),
+  uri: (name) => uriOf("kept", name),
   freeBytes: () => Paths.availableDiskSpace,
 };
 
 export function wipeOfflineFiles(): void {
   const directory = root();
   if (directory.exists) directory.delete();
-  made.clear();
+  made.delete("copies");
+  made.delete("thumbs");
+}
+
+/** For unpairing: the files kept by choice go too. */
+export function wipeKeptFiles(): void {
+  const directory = keptRoot();
+  if (directory.exists) directory.delete();
+  made.delete("kept");
 }
 
 const exportRoot = () => new Directory(Paths.cache, "export");
@@ -300,7 +363,7 @@ async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: num
   if (uri.startsWith("file:")) {
     const copy = new File(directory, file.filename);
     if (copy.exists) copy.delete();
-    new File(uri).copy(copy);
+    await new File(uri).copy(copy);
     return copy;
   }
   return File.downloadFileAsync(uri, new File(directory, file.filename), { headers, idempotent: true });

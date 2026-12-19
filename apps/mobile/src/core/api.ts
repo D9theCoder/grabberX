@@ -8,8 +8,8 @@ import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { offlineFileUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
-import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineSettings } from "@grabberx/shared/lib/offline";
+import { offlineFileUrl, offlineRelPath, offlineThumbUrl, phoneOfflineSettingsSchema } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
@@ -372,15 +372,8 @@ const settingsSchema = z.object({
     // Missing from a PC that predates deleting folders.
     removeEmptyAccounts: z.boolean().optional(),
   }),
-  offline: z.object({
-    enabled: z.boolean(),
-    quality: z.enum(["high", "balanced", "compact"]),
-    phoneBudgetMB: z.number(),
-    pcCacheMB: z.number(),
-    onlyWhenPluggedIn: z.boolean(),
-    // Missing from a PC that predates the setting.
-    gpuAllVideos: z.boolean().optional(),
-  }),
+  // A PC from before account rules sends only its first few settings.
+  offline: phoneOfflineSettingsSchema,
   // Missing from a PC that predates Google Drive on phones.
   drive: z
     .object({
@@ -412,7 +405,7 @@ export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "history
 
 export interface PcSettings {
   settings: PhoneSettings;
-  offline: Pick<OfflineSettings, "enabled" | "quality" | "phoneBudgetMB" | "pcCacheMB" | "onlyWhenPluggedIn"> & Partial<Pick<OfflineSettings, "gpuAllVideos">>;
+  offline: PhoneOfflineSettings;
   drive?: PhoneDrive;
 }
 

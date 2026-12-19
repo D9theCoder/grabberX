@@ -779,19 +779,30 @@ so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google ca
 already on Drive stay as they are.`
 
 **Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Allow offline sync on paired phones`,
-off by default). The PC prepares the copies by itself, newest first, and a phone collects them whenever it is
+off by default). The PC prepares the copies by itself, and a phone collects them whenever it is
 online, so nothing here needs to be pressed again. While it is on, a status box says in one sentence what the PC is doing
 (`412 of 840 files ready (1.1 GB).`, then `Preparing the rest, about 20 min to go.`, or why it is paused: a running
-download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`) and shows the video converter
-(`Video converter: <name>`). The converter ships with grabberX, so the only warning, **Videos can't be prepared**, means a
-damaged install and tells the user to reinstall. Grouped into:
-- **Quality:** `Offline copy quality`, `Very high` (default; photos up to 3072 px, videos up to 1080p), `Balanced` (2560 px,
-  1080p) or `Compact` (1920 px, 720p), with one line saying what it means. Pictures and videos that are already small are
-  kept exactly as they are.
-- **What to save:** `All accounts` or `Selected` account checkboxes, `Files per account` (`All`, `50 newest`, `200 newest`,
-  `500 newest`, or a custom count), `Include images` and `Include videos`.
-- **Limits and behaviour:** `Phone storage limit (MB)` (the phone keeps the newest files that fit), `PC cache limit (MB)`
-  (shows what the prepared copies take now), `Only prepare while plugged in` and `Use the graphics card for all videos` (off by default; the phone's Settings has it too). `Pause picture preparing` and `Pause video converting` sit under the status: each stops the work in progress and new thumbnails for its kind until turned off.
+download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`), what is left out and why
+(`Left out: 12 too large, 300 past the storage limit.`) and shows the video converter. Under it, **Up next** names the next
+few files, and **Copies that couldn't be made** has **Try again**. The converter ships with grabberX, so the only warning,
+**Videos can't be prepared**, means a damaged install and tells the user to reinstall. Grouped into (ADR-38):
+- **Presets:** `Start from a preset` (Everything as is, Standard, Favorites first, Last 30 days, Light, Favorites only)
+  and **Profile** with **Export** and **Import** (a JSON file).
+- **What phones list:** `All accounts` or `Selected`, `Files per account` (`All`, `50`, `200`, `500`, `Days`, with the count
+  or days below), `Include images` and `Include videos`.
+- **Copies:** `Offline copy quality` (`Original`, `Very high` (default), `Balanced`, `Compact`, with one line saying what
+  it means), `Favorites` (`Like any file`, `First`, `Only`), `Keep first` (`Newest`, `Oldest`, `Smallest`), `Skip files
+  over (MB)` and `Skip videos over (minutes)` (0 for no limit).
+- **Each account:** one row per account (those with a rule first; a search above eight; 30 then **Show all**) with a
+  picker (`Follow the settings`, `Copies`, `Thumbnails only`, `Not on phones`) and **More**, which opens its own
+  quality, media, files, limit (MB) and priority. Each choice can be left as `Same as above`.
+- **Limits:** `Phone storage limit (MB)`, `PC cache limit (MB)` (shows what the prepared copies take now) and `Cache folder`.
+- **Preparing on this PC:** `Pictures at once` (`Automatic` or 1 to 8), `Videos at once` (1 to 4), `Wait for downloads`,
+  `Only prepare while plugged in` and `Use the graphics card for all videos`. `Pause picture preparing` and `Pause video
+  converting` sit under the status.
+
+Settings → Drive has **Keep on this PC**: a checklist of the accounts only on Drive, each kept whole on the PC, with a
+line saying how many of their files are here.
 
 The hint notes that anything saved on the phone is visible to anyone who can unlock it.
 
@@ -899,8 +910,14 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   full screen; **Stop**, **Remove**, **Delete** and **Delete all** need **Can change settings**. The group is left out
   when the PC has none to tell of or runs an older version. **Phone**: the sites
   this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), what this
-  phone may do, and **Unpair this phone**. **Offline**: **Offline on this phone**, **Pause offline saving in Battery
-  Saver**, and the copies the PC makes. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
+  phone may do, and **Unpair this phone**. **Offline** (ADR-38): **On this phone** (the sheet, `Saved at once`, **Pause
+  offline saving in Battery Saver**, `Only while charging`, `Only on Wi-Fi`, **Try again** for copies the PC couldn't
+  send); **Keep on this phone** (what is kept here and **Clear**, `Keep what I open` with its room, `Keep favorites`,
+  **By account**, **Kept by hand** with **Let go**); and **Copies made by the PC** with the PC's choices, its presets,
+  **Each account** and **More choices**. **Each account** is a screen of its own: tapping an account opens a sheet with
+  what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`) and, from a
+  PC with account rules, its rule there. The viewer's menu has **Keep on this phone** (checked while kept), and the
+  phone's storage screen **Keep every file here** for an account. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
   **Can change settings** they are view only, and a line says so. The gallery-dl path, the media folder, closing to the
   tray, pairing and the permission switches stay on the PC.
 - **Checkbox.** The PC's, with a clear grey edge on white while empty (a glass cap that swells while pressed, a check that draws itself), in both looks; on the

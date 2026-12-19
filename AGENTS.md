@@ -306,6 +306,12 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
     phone only through the plan.
   - Phone: `apps/mobile/src/core/sync-engine.ts` (`SyncEngine`) keeps the phone's thumbnails and copies matching the plan
     while the app is in front, and reads what it holds from the phone's disk.
+  - Rules (ADR-38, read it first): what phones list and what gets a copy is decided in `packages/shared/src/lib/offline.ts`
+    (`effectiveAccountRule`, `selectAccountFiles`, `copyRefusal`, `planTierOf`) for the index, the plan and the routes
+    alike; don't filter by `accounts` or `includeImages` anywhere else. A new setting starts at today's behaviour, goes in
+    `PROFILE_KEYS` if a profile should carry it, and in `phoneOfflineSettingsSchema` as optional.
+  - The phone also keeps whole files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
+    or, while away, Google Drive's provider. It must never be given an empty wanted list before the library is read.
   - The PC's offline engine has no tests.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions

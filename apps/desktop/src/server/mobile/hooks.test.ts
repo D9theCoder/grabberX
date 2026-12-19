@@ -12,6 +12,7 @@ import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
 import { jobSpec, listen, put, fileSandbox } from "@/test/kit";
+import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
 
 const runner = vi.hoisted(() => ({ mode: "lines" as "lines" | "tree", calls: [] as string[][] }));
 const fixture = fileURLToPath(new URL("../__fixtures__/fake-gallery-dl.mjs", import.meta.url));
@@ -700,7 +701,8 @@ describe("reads a phone's screens ask for", () => {
 
     const settings = await getJson<{ settings: object; offline: object }>("/m/api/settings", cookie);
     expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule"]);
-    const offline = ["enabled", "gpuAllVideos", "onlyWhenPluggedIn", "pcCacheMB", "phoneBudgetMB", "quality"];
+    // Every offline setting but the folder of the copies, which is a path on the PC.
+    const offline = Object.keys(DEFAULT_OFFLINE_SETTINGS).filter((key) => key !== "cacheDir" && key !== "version").sort();
     expect(Object.keys(settings.offline).sort()).toEqual(offline);
 
     await mkdir(join(box.media, "read_acct"), { recursive: true });

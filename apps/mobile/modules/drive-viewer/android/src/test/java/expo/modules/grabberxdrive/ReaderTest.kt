@@ -90,6 +90,23 @@ class ReaderTest {
   }
 
   @Test
+  fun aCopyToKeepReadsTheStoreButAddsNothingToIt() {
+    val store = PieceStore(dir, 1L shl 30)
+    var fetched = 0
+    val copy = DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store, saveToStore = false) { _, range -> fetched += 1; part(range, sealed) }
+    val target = ByteArray(plain.size)
+    copy.read(0, plain.size, target)
+    assertArrayEquals(plain, target)
+    assertEquals(1, fetched)
+    assertEquals(0, dir.listFiles()!!.count { !it.name.endsWith(".part") })
+    // What a viewer stored is used by a copy, with nothing fetched again.
+    DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store) { _, range -> fetched += 1; part(range, sealed) }.read(0, plain.size, ByteArray(plain.size))
+    assertEquals(2, fetched)
+    DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store, saveToStore = false) { _, range -> fetched += 1; part(range, sealed) }.read(0, plain.size, ByteArray(plain.size))
+    assertEquals(2, fetched)
+  }
+
+  @Test
   fun fetchesAgainWhatWasDamagedOnDisk() {
     val store = PieceStore(dir, 1L shl 30)
     var fetched = 0

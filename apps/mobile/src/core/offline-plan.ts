@@ -1,4 +1,5 @@
-import type { OfflineIndexFile, OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
+import { DEFAULT_PLAN_TIER } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineOrder, OfflinePlanEntry, OfflinePlanResponse } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 
 /** What the PC wants this phone to keep, built up from its first answer and the changes after it. */
@@ -25,6 +26,20 @@ function newestFirst(a: OfflinePlanEntry, b: OfflinePlanEntry): number {
   return compareNames(baseName(b.path), baseName(a.path)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/**
+ * The order the PC planned in: its tiers (favorites, then accounts by priority), then newest, oldest or smallest first.
+ * A PC from before tiers sends neither, which is newest first.
+ */
+export function planOrder(order: OfflineOrder | undefined): (a: OfflinePlanEntry, b: OfflinePlanEntry) => number {
+  return (a, b) => {
+    const tiers = (a.tier ?? DEFAULT_PLAN_TIER) - (b.tier ?? DEFAULT_PLAN_TIER);
+    if (tiers !== 0) return tiers;
+    if (order === "oldest") return newestFirst(b, a);
+    if (order === "smallest" && a.bytes !== b.bytes) return a.bytes - b.bytes;
+    return newestFirst(a, b);
+  };
+}
+
 export function applyPlan(previous: Plan | null, response: OfflinePlanResponse): Plan {
   const { ok: _ok, enabled: _enabled, epoch, seq, full, entries, removed, ...info } = response;
   if (full || !previous) {
@@ -36,17 +51,27 @@ export function applyPlan(previous: Plan | null, response: OfflinePlanResponse):
   for (const id of removed) next.delete(id);
   // Most changes are a copy becoming ready, which leaves its entry where it was. Sorting thousands again for each
   // held up the app every few seconds while the PC was preparing.
+  // A file whose tier changed moves to its new place; one that only became ready stays where it was.
+  const moved = (entry: OfflinePlanEntry) => {
+    const old = previous.entries.get(entry.id);
+    return old?.path !== entry.path || old.tier !== entry.tier;
+  };
   const kept: OfflinePlanEntry[] = [];
   for (const old of previous.ordered) {
     const entry = next.get(old.id);
-    if (entry && entry.path === old.path) kept.push(entry);
+    if (entry && !moved(entry)) kept.push(entry);
   }
-  const added = entries.filter((entry) => next.get(entry.id) === entry && previous.entries.get(entry.id)?.path !== entry.path);
-  return { epoch, seq, info, entries: next, ordered: insert(kept, added.sort(newestFirst)) };
+  const compare = planOrder(info.order);
+  const added = entries.filter((entry) => next.get(entry.id) === entry && moved(entry));
+  return { epoch, seq, info, entries: next, ordered: insert(kept, added.sort(compare), compare) };
 }
 
-/** `added` put into `kept`, both newest first. Each place is found by halving, as few are new at a time. */
-function insert(kept: OfflinePlanEntry[], added: readonly OfflinePlanEntry[]): OfflinePlanEntry[] {
+/** `added` put into `kept`, both in plan order. Each place is found by halving, as few are new at a time. */
+function insert(
+  kept: OfflinePlanEntry[],
+  added: readonly OfflinePlanEntry[],
+  compare: (a: OfflinePlanEntry, b: OfflinePlanEntry) => number,
+): OfflinePlanEntry[] {
   if (added.length === 0) return kept;
   const ordered: OfflinePlanEntry[] = [];
   let from = 0;
@@ -55,7 +80,7 @@ function insert(kept: OfflinePlanEntry[], added: readonly OfflinePlanEntry[]): O
     let high = kept.length;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (newestFirst(kept[middle]!, entry) < 0) low = middle + 1;
+      if (compare(kept[middle]!, entry) < 0) low = middle + 1;
       else high = middle;
     }
     for (; from < low; from++) ordered.push(kept[from]!);
@@ -109,8 +134,9 @@ export function readCopies(names: readonly string[]): Map<string, HeldCopy> {
   return held;
 }
 
-export function presetOf(plan: Plan, kind: OfflinePlanEntry["kind"]): string | undefined {
-  return kind === "image" ? plan.info.imagePreset : plan.info.videoPreset;
+/** The preset a copy of this entry is made at: its account's own, or the plan's for its kind. */
+export function presetOf(plan: Plan, entry: Pick<OfflinePlanEntry, "kind" | "preset">): string | undefined {
+  return entry.preset ?? (entry.kind === "image" ? plan.info.imagePreset : plan.info.videoPreset);
 }
 
 /**
@@ -120,7 +146,7 @@ export function presetOf(plan: Plan, kind: OfflinePlanEntry["kind"]): string | u
 export function staleNames(plan: Plan, names: readonly string[]): string[] {
   const wanted = new Set<string>();
   for (const entry of plan.entries.values()) {
-    const preset = presetOf(plan, entry.kind);
+    const preset = presetOf(plan, entry);
     if (preset) wanted.add(`${fileKey(entry)}.${preset}`);
   }
   return names.filter((name) => !wanted.has(name.slice(0, name.lastIndexOf("."))));
@@ -139,7 +165,7 @@ export function nextDownloads(
   for (const entry of plan.ordered) {
     if (todo.length >= limit) break;
     if (entry.state !== "ready") continue;
-    const preset = presetOf(plan, entry.kind);
+    const preset = presetOf(plan, entry);
     if (!preset || held.get(fileKey(entry))?.preset === preset || skip(entry)) continue;
     if (used + entry.bytes > plan.info.budgetBytes) break;
     used += entry.bytes;
