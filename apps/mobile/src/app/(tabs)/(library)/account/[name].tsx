@@ -20,6 +20,7 @@ import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
+import { useDriveAhead } from "../../../../gallery/use-drive-ahead";
 import { useMonthPill } from "../../../../gallery/month-pill";
 import { useAlbumBack } from "../../../../gallery/album-origin";
 import { leaveWithoutFlight, useAlbumFlight } from "../../../../gallery/use-album-flight";
@@ -103,12 +104,14 @@ export default function AccountScreen() {
   const { size, onScroll: gridScrolled } = grid;
   const month = useMonthPill(grid, top);
   const { follow } = month;
+  const driveAhead = useDriveAhead(grid, view);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       tabScrolled(event, gridScrolled(event));
       follow();
+      driveAhead();
     },
-    [gridScrolled, tabScrolled, follow],
+    [gridScrolled, tabScrolled, follow, driveAhead],
   );
   const total = useMemo(() => {
     const own = (listing && filesByAccount(listing).get(name)) ?? [];

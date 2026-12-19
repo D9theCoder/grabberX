@@ -113,6 +113,8 @@ export interface DriveCopy {
   uri: string;
   /** Null when the encrypted copy carries no small picture. */
   thumb: string | null;
+  /** Whether the file itself may stand in for a thumbnail that couldn't be had: a plain copy, whose preview Google may lack. */
+  wholeAsThumb: boolean;
 }
 
 let onDrive: ReadonlyMap<string, DriveCopy> = new Map();
@@ -131,7 +133,7 @@ function copyOf(file: DriveFile, authority: string): DriveCopy {
   }
   const name = file.path.slice(file.path.lastIndexOf("/") + 1);
   const at = (place: "file" | "thumb") => `content://${authority}/${place}/${encodeURIComponent(file.fileId)}/${encodeURIComponent(name)}?${query.toString()}`;
-  return { uri: at("file"), thumb: sealed?.thumb === 0 ? null : at("thumb") };
+  return { uri: at("file"), thumb: sealed?.thumb === 0 ? null : at("thumb"), wholeAsThumb: !sealed || sealed.thumb === 0 };
 }
 
 /**

@@ -1342,6 +1342,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   bytes are asked for uncompressed, as a compressed answer has no byte ranges. 429 and 5xx answers and lost connections
   are asked again twice, after Google's `Retry-After` or a short backoff. At most six requests run at once (`Lanes`): the
   file being opened first, then pictures on screen, then what is fetched ahead, which leaves two places free.
+- **Previews ahead** (`use-drive-ahead.ts`, `drive-ahead.ts`): in an album, the phone fetches the previews of the rows
+  on screen, then three screens in the direction of the scroll, then one back, into its preview store (200 MB). On a
+  network that isn't metered, and unless Battery Saver holds background work, the rest of the album follows, nearest
+  first, up to 1,500. Each new list replaces what hadn't started. A shown preview is marked as used, so the store drops
+  the longest unused first, and it is trimmed as it fills. A tile whose encrypted copy's preview fails is not filled
+  with the whole file; a plain copy, whose preview Google may lack, still is.
 - **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. A phone whose PC
   couldn't be reached the last time it asked (`drive-away` in its cache) shows Drive's saved list as soon as it starts,
   instead of after the PC's address times out (3 s); the first answer from the PC ends that.

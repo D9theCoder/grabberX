@@ -15,6 +15,9 @@ class Drive private constructor(private val context: Context) {
   val api = DriveApi(vault::grant)
   private val pieces = Pieces(24)
   private val thumbs get() = File(context.cacheDir, "drive-thumbs")
+  private val making = Once<File>()
+  private val ahead = AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) }
+  private val written = java.util.concurrent.atomic.AtomicInteger()
 
   private fun allowed(): Grant = vault.grant() ?: throw IOException("This phone may not read Google Drive.")
 
@@ -53,16 +56,33 @@ class Drive private constructor(private val context: Context) {
     return SealedFile(secret, keyBytes, uri.getQueryParameter("r")!!.fromUrlBase64(), size, uri.getQueryParameter("b")!!.toInt(), uri.getQueryParameter("t")!!.toInt())
   }
 
-  /** The file's small picture, kept in the app's cache once it was fetched. */
-  fun thumbnail(uri: Uri): File {
+  /**
+   * The file's small picture, kept in the app's cache once it was fetched. A picture shown is marked as just used, so
+   * the ones looked at most are the last to go.
+   */
+  fun thumbnail(uri: Uri, priority: Priority = Priority.SHOW): File {
     val grant = allowed()
     val fileId = uri.pathSegments[1]
     val name = MessageDigest.getInstance("SHA-1").digest(fileId.toByteArray()).joinToString("") { "%02x".format(it) }
     val file = File(thumbs, name)
+    if (file.exists()) {
+      if (priority != Priority.AHEAD) file.setLastModified(System.currentTimeMillis())
+      return file
+    }
+    return making.get(name) { fetchThumbnail(uri, fileId, file, grant, priority) }
+  }
+
+  /** Fetches what is shown next, in this order, in place of what was asked for before. Only previews of this provider. */
+  fun prefetch(uris: List<String>) {
+    allowed()
+    ahead.replace(uris.mapNotNull { text -> Uri.parse(text).takeIf { it.pathSegments.size >= 2 && it.pathSegments[0] == "thumb" } })
+  }
+
+  private fun fetchThumbnail(uri: Uri, fileId: String, file: File, grant: Grant, priority: Priority): File {
     if (file.exists()) return file
     val sealed = sealedOf(uri, uri.getQueryParameter("s")?.toLongOrNull() ?: 0, grant)
     if (sealed != null && sealed.thumbRange.isEmpty()) throw FileNotFoundException("No preview.")
-    val bytes = if (sealed != null) sealed.openThumbnail(api.bytes(fileId, sealed.thumbRange, Priority.SHOW)) else api.preview(fileId) ?: throw FileNotFoundException("No preview.")
+    val bytes = if (sealed != null) sealed.openThumbnail(api.bytes(fileId, sealed.thumbRange, priority)) else api.preview(fileId, priority) ?: throw FileNotFoundException("No preview.")
     thumbs.mkdirs()
     val temp = File.createTempFile("thumb", ".part", thumbs)
     temp.writeBytes(bytes)
@@ -71,10 +91,12 @@ class Drive private constructor(private val context: Context) {
       temp.delete()
       throw IOException("Couldn't keep the preview.")
     }
+    // Kept under the limit as it fills, not only when Drive is listed again.
+    if (written.incrementAndGet() % PRUNE_EVERY == 0) prune()
     return file
   }
 
-  /** Keeps the small pictures under their limit, oldest first out. */
+  /** Keeps the small pictures under their limit, the longest unused first out. */
   fun prune() {
     val files = thumbs.listFiles()?.sortedBy { it.lastModified() } ?: return
     var total = files.sumOf { it.length() }
@@ -88,6 +110,7 @@ class Drive private constructor(private val context: Context) {
   /** `everything` on unpairing: this phone's key pair goes too. */
   fun forget(everything: Boolean) {
     if (everything) vault.wipe() else vault.dropGrant()
+    ahead.clear()
     api.forget()
     pieces.clear()
     thumbs.deleteRecursively()
@@ -96,6 +119,9 @@ class Drive private constructor(private val context: Context) {
   companion object {
     private const val FOLDER = "application/vnd.google-apps.folder"
     private const val THUMBS_LIMIT = 200L * 1024 * 1024
+    private const val PRUNE_EVERY = 64
+    /** Previews fetched ahead at once; the lanes keep them from crowding what is on screen. */
+    private const val AHEAD_THREADS = 3
 
     @Volatile
     private var one: Drive? = null

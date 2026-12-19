@@ -187,3 +187,18 @@ describe("readsDrive", () => {
     expect(readsDrive({ ...base, lastAway: true, failed: true })).toBe(false);
   });
 });
+
+describe("thumbnails of encrypted copies", () => {
+  it("never fetch the whole encrypted file for a tile whose preview failed", () => {
+    const listing: Listing = { version: "v", fetchedAt: 0, accounts: [], files: [] };
+    const file: DriveFile = { fileId: "s1", account: "alice", path: "p.jpg", size: 2000, mtime: 1, kind: "image", sealed: { key: "00", salt: "s", block: 1024, thumb: 40 } };
+    mergeDriveFiles(listing, [file], "app.drive");
+    const copy = driveCopyOf("alice/p.jpg")!;
+    expect(copy.wholeAsThumb).toBe(false);
+    const session = { baseUrl: "http://pc", token: "t" };
+    const entry = { account: "alice", folder: "", filename: "p.jpg", v: "1", kind: "image" as const, id: "alice/p.jpg" };
+    const uris = thumbSources(session, entry, null, true).map((source) => source().uri);
+    expect(uris.filter((uri) => uri.startsWith("content://"))).toEqual([copy.thumb]);
+    mergeDriveFiles(listing, null, "");
+  });
+});

@@ -1,6 +1,7 @@
 package expo.modules.grabberxdrive
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -36,6 +37,15 @@ class GrabberxDriveModule : Module() {
         state()
       }
     }
+    /** Previews to fetch ahead, in order, in place of the last list. */
+    AsyncFunction("prefetch") Coroutine { uris: List<String> -> onDisk { Drive.of(context).prefetch(uris) } }
+
+    /** Whether the network in use costs nothing by the megabyte, as Wi-Fi usually doesn't. */
+    Function("unmetered") {
+      val connectivity = context.getSystemService(ConnectivityManager::class.java)
+      connectivity != null && !connectivity.isActiveNetworkMetered
+    }
+
     AsyncFunction("forget") Coroutine { everything: Boolean -> onDisk { Drive.of(context).forget(everything) } }
 
     /** A page of what is on Drive, or `{ error }`: "expired", "limited", "offline" or "failed". */

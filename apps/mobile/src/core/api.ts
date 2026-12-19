@@ -638,7 +638,10 @@ export function thumbSources(
   const sharp = () => onlineThumbSource(session, file);
   const small = () => offlineThumbSource(session, file);
   const drive = away ? driveCopyOf(id) : null;
-  const remote = drive ? [...(drive.thumb ? [drive.thumb] : []), ...(file.kind === "image" ? [drive.uri] : [])].map((uri) => () => ({ uri })) : [];
+  // An encrypted copy carries its own preview, which the phone asks for again after a hiccup; fetching the whole file
+  // in its place would cost megabytes for one tile.
+  const whole = drive && file.kind === "image" && drive.wholeAsThumb ? [drive.uri] : [];
+  const remote = drive ? [...(drive.thumb ? [drive.thumb] : []), ...whole].map((uri) => () => ({ uri })) : [];
   if (own || away) return [...kept, ...remote, sharp, small];
   return [sharp, ...kept, file.kind === "video" ? small : () => originalSource(session, file)];
 }
