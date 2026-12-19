@@ -265,6 +265,17 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   file names). A shared link is read by `packages/shared/src/lib/shared-link.ts`; a run of one post is never what Update repeats
   (`isPostLinkRun`). Offline saving pauses in Battery Saver unless the phone says otherwise. Installed phones talk to installed PCs: do not change a gateway
   route's shape without keeping the old one working.
+- Every warning, alert, notice, snackbar or banner on either app must leave by itself after a set time or have a close
+  button, and a closed one must not come straight back while nothing has changed. On the phone, a floating notice goes
+  through `ProblemNotice` (`apps/mobile/src/ui/bars.tsx`), which gives every notice a close button and keeps a closed
+  trouble closed until it clears; a passing result goes through `useMessage`, which times out; a note over the viewer
+  gets its own close button. A state the person chose on purpose (offline copies turned off, a pause) is not a fault:
+  say it quietly where the setting is, never as a notice. An inline line that stands in place of missing content on a
+  page (a list that couldn't load, with Try again) is part of the page, not a notice.
+- Offline copies, the phone's Google Drive cache, files kept on the phone and smooth-motion copies are separate, with
+  separate settings and no shared on/off or pause. "Make offline copies for phones" stops only the copies: the library
+  is still listed on phones (`/m/api/offline/index` lists it either way, with `enabled` saying whether copies are made),
+  and the offline sync's Pause on the phone holds only the copies.
 
 - A gateway (`apps/desktop/src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding

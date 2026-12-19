@@ -59,7 +59,7 @@ test("the automatic updates group saves its switch without a client error", asyn
 test("the Offline on phone section in Settings saves without a client error", async ({ page }) => {
   await page.goto("/settings?tab=offline");
   await expect(heading(page, "Offline on phone")).toBeVisible();
-  await flipTwice(page.getByRole("switch", { name: "Allow offline sync on paired phones" }));
+  await flipTwice(page.getByRole("switch", { name: "Make offline copies for phones" }));
 
   const radio = (group: string, name: string) => page.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
   await radio("Accounts to include", "Selected").click();

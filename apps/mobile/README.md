@@ -15,7 +15,8 @@ packages only (what CI does).
 On the PC, in grabberX:
 
 1. Settings → **Phones**: turn phone access on.
-2. Settings → **Offline**: turn on **Allow offline sync on paired phones**. The app reads the library list from it.
+2. Optional, Settings → **Offline**: turn on **Make offline copies for phones** to have the phone keep copies. The
+   library is listed on the phone either way.
 
 To use the app, [install it with Obtainium](#install-and-update-with-obtainium). To try a change while developing, use Expo Go, where the Liquid Glass
 look is drawn flat (its glass is native code that Expo Go does not have).

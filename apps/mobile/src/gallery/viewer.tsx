@@ -35,7 +35,7 @@ import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
-import { HoldMenu } from "../ui/controls";
+import { CloseButton, HoldMenu } from "../ui/controls";
 import { fly, holdAway, whileLanding } from "../ui/flight";
 import type { Flight } from "../ui/flight";
 import { Backdrop, Glass } from "../ui/glass";
@@ -169,6 +169,8 @@ export function Viewer({
 
   const file = view.files[index]!;
   const data = view.source.get(file.id)!;
+  /** Notes about a file closed with their cross, by file and words, while the viewer is open. */
+  const [closedNotes, setClosedNotes] = useState<ReadonlySet<string>>(() => new Set());
   const isVideo = data.kind === "video";
   const mixed = useMemo(() => view.files.some((entry) => entry.account !== view.files[0]!.account), [view]);
   // The PC lists no size for most videos; their thumbnail has the right shape.
@@ -624,8 +626,13 @@ export function Viewer({
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
   const blocked = actions.blockedFor([data]);
-  const message = actions.message?.text ?? note ?? (bars ? (pc?.note ?? null) : null);
+  // A note about the file stays while it holds, so it can be closed; the result of an action leaves by itself.
+  const fileNote = actions.message ? null : (note ?? (bars ? (pc?.note ?? null) : null));
+  const noteKey = fileNote === null ? null : `${file.id}|${fileNote}`;
+  const shownNote = noteKey !== null && !closedNotes.has(noteKey) ? fileNote : null;
+  const message = actions.message?.text ?? shownNote;
   const undo = actions.message?.action ?? null;
+  const closeNote = shownNote !== null && noteKey !== null ? () => setClosedNotes((closed) => new Set(closed).add(noteKey)) : null;
 
   /** The PC's saved smoothed copy while it is what plays, as on the PC, where Download then asks which file. */
   const smoothed = pc?.saved ?? null;
@@ -815,10 +822,15 @@ export function Viewer({
           {message ? (
             <View
               // In full screen the bar lies over the picture, and the message keeps clear of it.
-              style={[styles.message, { borderRadius: messageRadius }, fullOn && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 }, undo && styles.messageWithAction]}
-              pointerEvents={undo ? "box-none" : "none"}
+              style={[
+                styles.message,
+                { borderRadius: messageRadius },
+                fullOn && { bottom: VIDEO_CONTROLS_HEIGHT + insets.bottom + 8 },
+                (undo || closeNote) && styles.messageWithAction,
+              ]}
+              pointerEvents={undo || closeNote ? "box-none" : "none"}
             >
-              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, undo && styles.messageTextWithAction]}>
+              <Text accessibilityRole={actions.message ? "alert" : undefined} style={[type.small, styles.messageText, (undo || closeNote) && styles.messageTextWithAction]}>
                 {message}
               </Text>
               {undo ? (
@@ -826,6 +838,7 @@ export function Viewer({
                   <Text style={[type.small, styles.messageActionText]}>{undo.label}</Text>
                 </Pressable>
               ) : null}
+              {closeNote ? <CloseButton onPress={closeNote} color={ON_STAGE} /> : null}
             </View>
           ) : null}
         </Animated.View>

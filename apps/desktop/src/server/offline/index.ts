@@ -243,24 +243,27 @@ type OfflineIndexResult =
 
 export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}): Promise<OfflineIndexResult> {
   const offlineSettings = await getOfflineSettings();
-  const snapshot = offlineSettings.enabled ? await getOfflineIndexSnapshot(offlineSettings) : null;
-  const version = snapshot?.version ?? "disabled";
+  // The phones' library is listed whether or not offline copies are made: that switch only stops the copies (the plan
+  // is empty then), never browsing, Google Drive or smooth-motion caching on the phone.
+  const snapshot = await getOfflineIndexSnapshot(offlineSettings);
+  const { version } = snapshot;
   const etag = `"${version}"`;
   if (normalizeEtag(options.ifNoneMatch) === version) return { notModified: true, etag, version };
 
   const payload: OfflineIndexResponse = {
     ok: true,
-    enabled: snapshot !== null,
+    /** Whether offline copies are made. A PC before 1.1.41 listed nothing when this was false. */
+    enabled: offlineSettings.enabled,
     version,
-    generatedAt: snapshot?.generatedAt ?? new Date().toISOString(),
+    generatedAt: snapshot.generatedAt,
     incremental: false,
-    accounts: snapshot?.accounts ?? [],
-    files: snapshot?.files ?? [],
-    totalFiles: snapshot?.files.length ?? 0,
+    accounts: snapshot.accounts,
+    files: snapshot.files,
+    totalFiles: snapshot.files.length,
   };
   const since = options.since?.trim();
-  const previous = snapshot && since ? cacheState().history.get(since) : undefined;
-  if (snapshot && previous) {
+  const previous = since ? cacheState().history.get(since) : undefined;
+  if (previous) {
     payload.incremental = true;
     payload.files = snapshot.files.filter((file) => {
       const old = previous.byId.get(file.id);

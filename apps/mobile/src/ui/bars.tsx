@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { ViewInstance, LayoutChangeEvent } from "react-native";
 import Animated, { SlideInDown, SlideOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLibrary } from "../state/library-context";
-import { Notice } from "./controls";
+import { CloseButton, Notice } from "./controls";
 import { Glass, GlassRow, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { MaterialTextButton, ripple } from "./material";
@@ -208,7 +208,30 @@ const selectionBarStyles = StyleSheet.create({
   material: { borderTopWidth: 0, paddingTop: 8 },
 });
 
-export const OFFLINE_OFF_TEXT = "Phone access to the library is off. In grabberX on the PC, open Settings, then Offline, and turn on \"Allow offline sync on paired phones\".";
+/** Shown in the Offline sheet, never as a notice: turning copies off is a choice, not a fault. */
+export const OFFLINE_OFF_TEXT = "Offline copies are off on the PC. Browsing, the Google Drive cache and smooth motion work as usual.";
+
+/**
+ * Notices closed with their cross, by text, on every screen at once. One comes back only after the trouble went away
+ * and returned, so a closed notice doesn't follow the person from tab to tab.
+ */
+const closedNotices = new Set<string>();
+const closedListeners = new Set<() => void>();
+let closedVersion = 0;
+function changeClosed(change: () => void) {
+  change();
+  closedVersion += 1;
+  for (const listener of closedListeners) listener();
+}
+function useClosedNotices(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      closedListeners.add(listener);
+      return () => closedListeners.delete(listener);
+    },
+    () => closedVersion,
+  );
+}
 
 /** Room a list leaves at its end, so the notice never hides the last row for good. */
 export const NOTICE_SPACE = 80;
@@ -225,35 +248,49 @@ export function ProblemNotice({ message, above }: { message?: Message | null; ab
   const shape = useShape();
   const tabs = useTabSpace();
   // A PC that doesn't answer has its own label at the top of the app (ui/detached.tsx), so it gets no notice here.
-  const text = !problem || problem.kind === "unreachable"
-    ? null
-    : problem.kind === "disabled"
-        ? OFFLINE_OFF_TEXT
-        : problem.message;
-  if (!message && text === null) return null;
+  // Offline copies turned off on the PC is a choice, so it gets a quiet line in the Offline sheet and no notice.
+  const text = !problem || problem.kind === "unreachable" || problem.kind === "disabled" ? null : problem.message;
+  useClosedNotices();
+  // A message closed here stays closed while it is there; once it has gone, the next one shows, even with the same words.
+  const [closedMessage, setClosedMessage] = useState<string | null>(null);
+  const messageText = message?.text ?? null;
+  useEffect(() => {
+    if (messageText === null) setClosedMessage(null);
+  }, [messageText]);
+  // The trouble went away: a later one shows again, even with the same words.
+  useEffect(() => {
+    if (text === null && closedNotices.size > 0) changeClosed(() => closedNotices.clear());
+  }, [text]);
+  const shown = message && message.text !== closedMessage ? message : null;
+  const trouble = text !== null && !closedNotices.has(text) ? text : null;
+  // Every notice can be closed; a message that leaves by itself (`useMessage`) can be closed sooner too.
+  const close = () => {
+    if (shown) setClosedMessage(shown.text);
+    else if (trouble !== null) changeClosed(() => closedNotices.add(trouble));
+  };
+  if (!shown && trouble === null) return null;
   // It floats because it arrives on its own, and nothing on the screen may move when it does.
   const place = [problemNoticeStyles.float, { bottom: (above ?? tabs) + 12 }];
   if (material) {
     // Material's snackbar: the inverse surface, 4 dp corners, and its action in the inverse primary.
     return (
       <View accessibilityRole="alert" style={[place, problemNoticeStyles.snackbar, { backgroundColor: m.inverseSurface }]}>
-        <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{message ? message.text : text}</Text>
-        {message?.action ? (
-          <MaterialTextButton label={message.action.label} color={m.inversePrimary} onPress={message.action.onPress} />
-        ) : message ? null : (
+        <Text style={[materialType.bodyMedium, problemNoticeStyles.snackText, { color: m.inverseOnSurface }]}>{shown ? shown.text : trouble}</Text>
+        {shown?.action ? (
+          <MaterialTextButton label={shown.action.label} color={m.inversePrimary} onPress={shown.action.onPress} />
+        ) : shown ? null : (
           <MaterialTextButton label={refreshing ? "Trying…" : "Try again"} color={m.inversePrimary} onPress={() => void refresh()} />
         )}
+        <CloseButton onPress={close} color={m.inverseOnSurface} />
       </View>
     );
   }
-  const content = message?.action ? (
-    <Notice bare text={message.text} danger={message.danger} action={message.action.label} onAction={message.action.onPress} />
-  ) : message ? (
-    <Text accessibilityRole="alert" style={[type.small, problemNoticeStyles.message, { color: message.danger ? colors.danger : colors.ink }]}>
-      {message.text}
-    </Text>
+  const content = shown?.action ? (
+    <Notice bare text={shown.text} danger={shown.danger} action={shown.action.label} onAction={shown.action.onPress} onClose={close} />
+  ) : shown ? (
+    <Notice bare text={shown.text} danger={shown.danger} onClose={close} />
   ) : (
-    <Notice bare={glass} text={text!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} />
+    <Notice bare={glass} text={trouble!} action={refreshing ? "Trying…" : "Try again"} onAction={() => void refresh()} onClose={close} />
   );
   if (glass) {
     return (

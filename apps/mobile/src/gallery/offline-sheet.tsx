@@ -104,7 +104,9 @@ function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) 
           </>
         )}
       </View>
-      <Text style={[type.small, { color: colors.ink2 }]}>Copies are saved while grabberX is open.</Text>
+      <Text style={[type.small, { color: colors.ink2 }]}>
+        Copies are saved while grabberX is open. Pausing stops only these copies: Google Drive previews and files you keep go on.
+      </Text>
       <View style={styles.clear}>
         <TextButton label="Clear offline data" disabled={copies.done === 0 && thumbs.done === 0} onPress={confirmClear} style={styles.clearButton} />
       </View>
