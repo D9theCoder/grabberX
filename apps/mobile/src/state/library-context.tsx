@@ -355,6 +355,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         },
         onRevoked: () => void forget("This phone was unpaired on the PC. Pair it again."),
         blockedBy: conditionBlocking,
+        // A file kept whole on this phone needs no smaller copy too.
+        heldInFull: (file) => keepRef.current?.has(file) ?? false,
       });
       engine.setWorkers(conditions.current.workers);
       engine.setPaused(paused);
@@ -391,6 +393,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         kept.setWorkers(conditions.current.keepWorkers);
         kept.setHeld(isKeepHeld());
+        // Each file kept, or let go, changes which smaller copies the sync needs.
+        let last = kept.snapshot();
+        kept.subscribe(() => {
+          const now = kept.snapshot();
+          if (now.held === last.held && now.bytes === last.bytes) return;
+          // Only more files kept and none let go needs no new look; a swap counts as both.
+          syncRef.current?.heldInFullChanged(now.held > last.held);
+          last = now;
+        });
         kept.start();
         keepRef.current = kept;
         setKeepEngine(kept);

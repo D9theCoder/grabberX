@@ -37,6 +37,8 @@ interface SyncOptions {
   onRevoked: () => void;
   /** Asked before each round: what the person's own conditions are waiting for, if anything. */
   blockedBy?: () => SyncCondition | null;
+  /** Whether the phone keeps this file whole elsewhere, so its smaller copy would only take the room twice. */
+  heldInFull?: (file: Pick<OfflinePlanEntry, "id" | "v">) => boolean;
   now?: () => number;
 }
 
@@ -256,6 +258,31 @@ export class SyncEngine {
     this.emit();
   }
 
+  /**
+   * The files kept whole elsewhere changed. A copy of one now kept goes; when some stopped being kept (`grew` false),
+   * the engine looks again so their copies come back.
+   */
+  heldInFullChanged(grew: boolean): void {
+    this.dropHeldInFull();
+    if (!grew) this.wake();
+    this.emit();
+  }
+
+  /** Removes the copies of planned files that the phone keeps whole elsewhere. */
+  private dropHeldInFull(): void {
+    const plan = this.plan;
+    const held = this.options.heldInFull;
+    if (!plan || !held) return;
+    for (const entry of plan.ordered) {
+      if (!held(entry)) continue;
+      const key = fileKey(entry);
+      const copy = this.copies.get(key);
+      if (!copy) continue;
+      this.options.store.remove("copies", copy.name);
+      this.dropCopy(key);
+    }
+  }
+
   /** Something changed, or the person asked: look at the PC now. */
   nudge(): void {
     this.cooling.clear();
@@ -434,12 +461,19 @@ export class SyncEngine {
     this.plan = plan;
     if (changed) {
       this.removeStale(plan);
+      this.dropHeldInFull();
       this.options.onPlanChanged();
     }
 
+    const heldInFull = this.options.heldInFull;
     const skips = (entry: OfflinePlanEntry) => {
       const key = fileKey(entry);
-      return this.leftOut.has(entry.account) || this.impossible.has(key) || (this.cooling.get(key)?.until ?? 0) > this.now();
+      return (
+        this.leftOut.has(entry.account) ||
+        (heldInFull?.(entry) ?? false) ||
+        this.impossible.has(key) ||
+        (this.cooling.get(key)?.until ?? 0) > this.now()
+      );
     };
     const todo = nextDownloads(plan, this.copies, skips, BATCH);
     if (todo.length > 0) {
@@ -609,11 +643,15 @@ export class SyncEngine {
     };
   }
 
-  /** Planned copies of accounts kept off this phone, which will never come, so the progress can still finish. */
+  /**
+   * Planned copies that will never come, of accounts kept off this phone or of files it keeps whole elsewhere, so the
+   * progress can still finish.
+   */
   private leftOutPlanned(): number {
-    if (this.leftOut.size === 0 || !this.plan) return 0;
+    const held = this.options.heldInFull;
+    if ((this.leftOut.size === 0 && !held) || !this.plan) return 0;
     let count = 0;
-    for (const entry of this.plan.ordered) if (this.leftOut.has(entry.account)) count += 1;
+    for (const entry of this.plan.ordered) if (this.leftOut.has(entry.account) || (held?.(entry) ?? false)) count += 1;
     return count;
   }
 
