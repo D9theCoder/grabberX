@@ -206,7 +206,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const keepSourceOf = (current: Session, file: OfflineIndexFile): KeepSource => {
     if (!awayRef.current) return { kind: "url", ...originalSource(current, file) };
     const drive = driveCopyOf(file.id);
-    return drive ? { kind: "content", uri: drive.uri } : null;
+    // `c=1` keeps the copy out of the cache of opened Drive files: the kept file has its own place.
+    return drive ? { kind: "content", uri: `${drive.uri}&c=1` } : null;
   };
   const refreshedAt = useRef(0);
   /** Unpairing still deleting what was saved, which a new pairing must not start under. */

@@ -14,6 +14,8 @@ class Drive private constructor(private val context: Context) {
   val vault = Vault(context)
   val api = DriveApi(vault::grant)
   private val pieces = Pieces(24)
+  /** Pieces of files being copied to keep on the phone, apart so a copy doesn't push a playing video's pieces out. */
+  private val copyPieces = Pieces(24)
   private val store = PieceStore(File(context.cacheDir, "drive-pieces"), PIECES_LIMIT)
   private val thumbs get() = File(context.cacheDir, "drive-thumbs")
   private val making = Once<File>()
@@ -64,7 +66,9 @@ class Drive private constructor(private val context: Context) {
     val grant = allowed()
     val size = uri.getQueryParameter("s")?.toLongOrNull() ?: throw IOException("No size in the address.")
     val photo = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase() in PHOTOS
-    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), pieces, store, whole = photo) { id, range -> api.bytes(id, range) }
+    // `c=1`: a copy made to keep the whole file on the phone, which has its own place and needs none in the cache.
+    val copying = uri.getQueryParameter("c") == "1"
+    return DriveReader(uri.pathSegments[1], size, sealedOf(uri, size, grant), if (copying) copyPieces else pieces, store, whole = photo, saveToStore = !copying) { id, range -> api.bytes(id, range) }
   }
 
   private fun sealedOf(uri: Uri, size: Long, grant: Grant): SealedFile? {
@@ -132,6 +136,7 @@ class Drive private constructor(private val context: Context) {
     ahead.clear()
     api.forget()
     pieces.clear()
+    copyPieces.clear()
     store.clear()
     thumbs.deleteRecursively()
   }

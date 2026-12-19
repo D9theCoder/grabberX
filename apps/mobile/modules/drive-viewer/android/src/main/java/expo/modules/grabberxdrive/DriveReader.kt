@@ -118,6 +118,8 @@ class DriveReader(
   private val pieces: Pieces,
   private val store: PieceStore? = null,
   whole: Boolean = false,
+  /** False for a copy made to keep: it reads what the store holds but adds nothing, so it pushes no opened file out. */
+  private val saveToStore: Boolean = true,
   private val bytes: (fileId: String, range: LongRange) -> ByteArray,
 ) {
   private val blockBytes = (sealed?.blockBytes ?: PIECE_BYTES).toLong()
@@ -172,7 +174,7 @@ class DriveReader(
     }
     val fetched = bytes(fileId, range)
     val opened = open(index, end, fetched)
-    store?.put(key(index), fetched)
+    if (saveToStore) store?.put(key(index), fetched)
     return opened
   }
 
