@@ -13,6 +13,20 @@ export type DriveProblem = "expired" | "limited" | "offline" | "failed";
 
 export type NativeDrivePage = { files?: NativeDriveItem[]; nextPageToken?: string; error?: undefined } | { error: DriveProblem };
 
+export type NativeDriveStart = { token: string; error?: undefined } | { error: DriveProblem };
+
+/** One change: the item as it is now, or `removed` when this phone can't see it any more. */
+export interface NativeDriveChange {
+  fileId: string;
+  removed?: boolean;
+  file?: NativeDriveItem & { trashed?: boolean };
+}
+
+/** "stale" when Google no longer knows where the last look ended, so the whole list is read again. */
+export type NativeDriveChanges =
+  | { changes?: NativeDriveChange[]; nextPageToken?: string; newStartPageToken?: string; error?: undefined }
+  | { error: DriveProblem | "stale" };
+
 export interface DriveFile {
   fileId: string;
   account: string;
@@ -72,6 +86,24 @@ export function driveFilesOf(items: readonly NativeDriveItem[], rootFolderId: st
     files.set(id, file);
   }
   return [...files.values()];
+}
+
+/**
+ * The items after `changes`, in the order Google gave them: removed and trashed ones taken out, the rest put in or
+ * replaced. The same object when nothing changed.
+ */
+export function applyDriveChanges(items: readonly NativeDriveItem[], changes: readonly NativeDriveChange[]): readonly NativeDriveItem[] {
+  if (changes.length === 0) return items;
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const change of changes) {
+    const file = change.file;
+    if (change.removed || !file || file.trashed) byId.delete(change.fileId);
+    else {
+      const { trashed: _trashed, ...kept } = file;
+      byId.set(change.fileId, kept);
+    }
+  }
+  return [...byId.values()];
 }
 
 /** `files` without those deleted on the PC since. */

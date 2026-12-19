@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from "expo";
-import type { NativeDrivePage } from "../../src/core/drive-files";
+import type { NativeDriveChanges, NativeDrivePage, NativeDriveStart } from "../../src/core/drive-files";
 
 /** What this phone holds to read Google Drive by itself. The sign-in and the keys stay on the native side. */
 export interface DriveGrantState {
@@ -18,6 +18,9 @@ interface Native {
   accept(ephemeral: string, nonce: string, data: string): Promise<string | null>;
   forget(everything: boolean): Promise<void>;
   list(pageToken: string | null): Promise<string>;
+  /** Absent in a build from before them. */
+  startToken?(): Promise<string>;
+  changes?(pageToken: string): Promise<string>;
   /** Absent in a build from before it. */
   prefetch?(uris: string[]): Promise<void>;
   unmetered?(): boolean;
@@ -38,6 +41,11 @@ export const drivePublicKey = () => native!.publicKey();
 export const acceptDriveGrant = async (sealed: { ephemeral: string; nonce: string; data: string }) =>
   parse(await native!.accept(sealed.ephemeral, sealed.nonce, sealed.data));
 export const listDrivePage = async (pageToken: string | null) => JSON.parse(await native!.list(pageToken)) as NativeDrivePage;
+
+/** Whether this build can read only what changed on Drive. */
+export const driveChangesAvailable = () => typeof native?.changes === "function" && typeof native?.startToken === "function";
+export const driveStartToken = async () => JSON.parse(await native!.startToken!()) as NativeDriveStart;
+export const driveChangesPage = async (pageToken: string) => JSON.parse(await native!.changes!(pageToken)) as NativeDriveChanges;
 
 /** Previews to fetch ahead, in order, in place of the last list asked for. */
 export const prefetchDriveThumbs = async (uris: string[]) => {

@@ -27,20 +27,36 @@ class Drive private constructor(private val context: Context) {
     val grant = allowed()
     val page = api.list(pageToken)
     val files = page.optJSONArray("files") ?: return page
-    for (index in 0 until files.length()) {
-      val file = files.getJSONObject(index)
-      val properties = file.optJSONObject("appProperties") ?: continue
-      if (properties.optString("gbx") != "1") continue
-      val kind = if (file.optString("mimeType") == FOLDER) "folder" else "file"
-      val record = runCatching {
-        var sealed = ""
-        var part = 0
-        while (properties.has("gbxMeta$part")) sealed += properties.remove("gbxMeta${part++}")
-        JSONObject(openRecord(grant.key(properties.getString("gbxKey"))!!, properties.getString("gbxSalt").fromUrlBase64(), kind, sealed.fromUrlBase64()))
-      }.getOrNull()
-      if (record == null) file.put("locked", true) else file.put("record", record)
-    }
+    for (index in 0 until files.length()) openItem(files.getJSONObject(index), grant)
     return page
+  }
+
+  /** Where Drive's list of changes starts now, to be read from on the next look. */
+  fun startToken(): String {
+    allowed()
+    return api.startPageToken()
+  }
+
+  /** A page of what changed since `pageToken`, each changed item opened as `list` opens it. */
+  fun changes(pageToken: String): JSONObject {
+    val grant = allowed()
+    val page = api.changes(pageToken)
+    val changes = page.optJSONArray("changes") ?: return page
+    for (index in 0 until changes.length()) changes.getJSONObject(index).optJSONObject("file")?.let { openItem(it, grant) }
+    return page
+  }
+
+  private fun openItem(file: JSONObject, grant: Grant) {
+    val properties = file.optJSONObject("appProperties") ?: return
+    if (properties.optString("gbx") != "1") return
+    val kind = if (file.optString("mimeType") == FOLDER) "folder" else "file"
+    val record = runCatching {
+      var sealed = ""
+      var part = 0
+      while (properties.has("gbxMeta$part")) sealed += properties.remove("gbxMeta${part++}")
+      JSONObject(openRecord(grant.key(properties.getString("gbxKey"))!!, properties.getString("gbxSalt").fromUrlBase64(), kind, sealed.fromUrlBase64()))
+    }.getOrNull()
+    if (record == null) file.put("locked", true) else file.put("record", record)
   }
 
   /** The file an address of `DriveProvider` names: its id in the path, and what is needed to open it in the query. */

@@ -93,6 +93,27 @@ class DriveApi(
     return json("$apiBase/drive/v3/files?${encode(query)}")
   }
 
+  /** Where the list of changes starts now: what changes after this moment is read from it. */
+  fun startPageToken(): String =
+    json("$apiBase/drive/v3/changes/startPageToken?fields=startPageToken").optString("startPageToken").ifEmpty {
+      throw IOException("Google sent no start of its changes.")
+    }
+
+  /**
+   * One page of what changed since `pageToken`: each change names a file, and carries it as `list` would unless it was
+   * removed or can't be seen any more. The last page has `newStartPageToken`, where the next look starts.
+   */
+  fun changes(pageToken: String): JSONObject {
+    val query = listOf(
+      "pageToken" to pageToken,
+      "pageSize" to "1000",
+      "spaces" to "drive",
+      "includeRemoved" to "true",
+      "fields" to "nextPageToken,newStartPageToken,changes(fileId,removed,file($ITEM_FIELDS,trashed))",
+    )
+    return json("$apiBase/drive/v3/changes?${encode(query)}")
+  }
+
   /** Exactly the bytes `range` of a file as it is on Drive. */
   fun bytes(fileId: String, range: LongRange, priority: Priority = Priority.OPEN): ByteArray {
     if (range.isEmpty()) return ByteArray(0)

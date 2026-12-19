@@ -232,4 +232,25 @@ class DriveApiTest {
     ahead.join(1000)
     assertEquals(listOf("open", "ahead"), order.toList())
   }
+
+  @Test
+  fun readsWhereChangesStartAndWhatChangedSince() {
+    val google = google {
+      when {
+        isToken(it) -> Reply(200, """{"access_token":"t"}""")
+        it.path.startsWith("/drive/v3/changes/startPageToken") -> Reply(200, """{"startPageToken":"41"}""")
+        it.path.startsWith("/drive/v3/changes?") -> Reply(200, """{"newStartPageToken":"42","changes":[{"fileId":"a","removed":true}]}""")
+        else -> Reply(404)
+      }
+    }
+    val api = api(google)
+    assertEquals("41", api.startPageToken())
+    val page = api.changes("41")
+    assertEquals("42", page.getString("newStartPageToken"))
+    val asked = google.asked.last()
+    assertTrue(asked.path.contains("pageToken=41"))
+    assertTrue(asked.path.contains("includeRemoved=true"))
+    assertTrue(java.net.URLDecoder.decode(asked.path, "UTF-8").contains("trashed)"))
+    assertTrue(google.asked.filterNot(::isToken).all { it.method == "GET" })
+  }
 }

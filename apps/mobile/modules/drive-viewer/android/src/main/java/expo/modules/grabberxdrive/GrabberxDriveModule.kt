@@ -37,6 +37,32 @@ class GrabberxDriveModule : Module() {
         state()
       }
     }
+
+    /** Where Drive's list of changes starts now, or `{ error }` as for `list`. */
+    AsyncFunction("startToken") Coroutine { ->
+      onDisk {
+        try {
+          JSONObject().put("token", Drive.of(context).startToken()).toString()
+        } catch (error: IOException) {
+          JSONObject().put("error", problemOf(error)).toString()
+        }
+      }
+    }
+
+    /** A page of what changed on Drive since `pageToken`, or `{ error }`: as for `list`, and "stale" for a start Google no longer knows. */
+    AsyncFunction("changes") Coroutine { pageToken: String ->
+      onDisk {
+        val drive = Drive.of(context)
+        try {
+          drive.prune()
+          drive.changes(pageToken).toString()
+        } catch (error: IOException) {
+          val stale = error is DriveStatusException && error.status in setOf(400, 404, 410)
+          JSONObject().put("error", if (stale) "stale" else problemOf(error)).toString()
+        }
+      }
+    }
+
     /** Previews to fetch ahead, in order, in place of the last list. */
     AsyncFunction("prefetch") Coroutine { uris: List<String> -> onDisk { Drive.of(context).prefetch(uris) } }
 
@@ -56,15 +82,17 @@ class GrabberxDriveModule : Module() {
           if (pageToken == null) drive.prune()
           drive.list(pageToken).toString()
         } catch (error: IOException) {
-          val why = when {
-            error is ExpiredException -> "expired"
-            error is DriveStatusException -> if (error.status == 429 || error.status == 403) "limited" else "failed"
-            else -> "offline"
-          }
-          JSONObject().put("error", why).toString()
+          JSONObject().put("error", problemOf(error)).toString()
         }
       }
     }
+  }
+
+  /** What went wrong, in the words JavaScript knows: "expired", "limited", "failed" or "offline". */
+  private fun problemOf(error: IOException): String = when {
+    error is ExpiredException -> "expired"
+    error is DriveStatusException -> if (error.status == 429 || error.status == 403) "limited" else "failed"
+    else -> "offline"
   }
 
   private suspend fun <T> onDisk(work: () -> T): T = withContext(Dispatchers.IO) { work() }

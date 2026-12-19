@@ -4,12 +4,22 @@
  */
 import { File, Paths } from "expo-file-system";
 import { useSyncExternalStore } from "react";
-import { acceptDriveGrant, drivePublicKey, driveViewerAvailable, forgetDriveGrant, listDrivePage, readDriveGrant } from "../../modules/drive-viewer";
+import {
+  acceptDriveGrant,
+  driveChangesAvailable,
+  driveChangesPage,
+  drivePublicKey,
+  driveStartToken,
+  driveViewerAvailable,
+  forgetDriveGrant,
+  listDrivePage,
+  readDriveGrant,
+} from "../../modules/drive-viewer";
 import type { DriveGrantState } from "../../modules/drive-viewer";
 import { fetchDriveGrant } from "../core/api";
 import type { Session } from "../core/api";
-import { driveFilesOf, withoutHidden } from "../core/drive-files";
-import type { DriveFile, DriveProblem, NativeDriveItem } from "../core/drive-files";
+import { applyDriveChanges, driveFilesOf, withoutHidden } from "../core/drive-files";
+import type { DriveFile, DriveProblem, NativeDriveChange, NativeDriveItem } from "../core/drive-files";
 
 interface DriveState {
   /** The PC handed this phone access to Drive, and hasn't taken it back. */
@@ -28,6 +38,8 @@ const NOTHING: DriveState = { held: false, files: null, problem: null, refused: 
 /** The PC is asked whether anything changed at most this often, and Google for a new list. */
 const GRANT_EVERY_MS = 60_000;
 const LIST_EVERY_MS = 10 * 60_000;
+/** With only what changed to read, one small request, Drive is looked at this often instead. */
+const CHANGES_EVERY_MS = 3 * 60_000;
 const LIST_AGAIN_MS = 60_000;
 
 let state = NOTHING;
@@ -73,17 +85,58 @@ async function savedFiles(): Promise<DriveFile[] | null> {
 }
 
 async function saveFiles(root: string, files: readonly DriveFile[]) {
-  const file = listFile();
+  await writeJson(listFile(), { root, files });
+}
+
+/**
+ * What Drive listed as it came, folders included, and where its list of changes was last read to: what a look at only
+ * what changed builds on. In files apart from the list the screens use, so a look that finds nothing writes nothing,
+ * and one that does rewrites the large file once.
+ */
+const itemsFile = () => new File(Paths.cache, "drive-items.json");
+const tokenFile = () => new File(Paths.cache, "drive-changes.json");
+
+/** Held once read, as the next look needs them again. */
+let lastLook: { root: string; items: readonly NativeDriveItem[]; token: string } | null = null;
+
+async function writeJson(file: File, value: unknown) {
   if (!file.exists) file.create();
-  await file.write(JSON.stringify({ root, files }));
+  await file.write(JSON.stringify(value));
+}
+
+async function readJson<T>(file: File): Promise<T | null> {
+  try {
+    return file.exists ? (JSON.parse(await file.text()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savedChanges(root: string): Promise<typeof lastLook> {
+  if (lastLook?.root === root) return lastLook;
+  const token = await readJson<{ root?: string; token?: string }>(tokenFile());
+  if (token?.root !== root || typeof token.token !== "string") return null;
+  const items = await readJson<{ root?: string; items?: NativeDriveItem[] }>(itemsFile());
+  if (items?.root !== root || !Array.isArray(items.items)) return null;
+  lastLook = { root, items: items.items, token: token.token };
+  return lastLook;
+}
+
+/** Items first: a token saved without them would skip what they missed, while the reverse only reads a change twice. */
+async function saveChanges(root: string, items: readonly NativeDriveItem[] | null, token: string) {
+  if (items) await writeJson(itemsFile(), { root, items });
+  await writeJson(tokenFile(), { root, token });
 }
 
 function deleteSaved() {
-  try {
-    const file = listFile();
-    if (file.exists) file.delete();
-  } catch (error) {
-    console.warn("Couldn't delete the list of Google Drive.", error);
+  lastLook = null;
+  for (const file of [listFile, itemsFile, tokenFile]) {
+    try {
+      const at = file();
+      if (at.exists) at.delete();
+    } catch (error) {
+      console.warn("Couldn't delete the list of Google Drive.", error);
+    }
   }
 }
 
@@ -176,16 +229,52 @@ export function syncDriveAccess(session: Session, allowed: boolean): Promise<voi
   return turn.then(() => {});
 }
 
-/** Lists Drive again if the list is old. `force` for someone who asked. */
+/** Reads Drive again if what is held is old: only what changed when the phone knows where it last looked. `force` for someone who asked. */
 export function listDrive(force = false): Promise<void> {
   const current = grant;
   if (!current || !driveViewerAvailable) return Promise.resolve();
   if (listing) return listing;
-  const wait = state.problem === null && state.files ? LIST_EVERY_MS : LIST_AGAIN_MS;
+  const every = lastLook?.root === current.rootFolderId ? CHANGES_EVERY_MS : LIST_EVERY_MS;
+  const wait = state.problem === null && state.files ? every : LIST_AGAIN_MS;
   if (!force && Date.now() - listedAt < wait) return Promise.resolve();
   const started = listGeneration;
   listedAt = Date.now();
+  const root = current.rootFolderId;
+  const show = async (items: readonly NativeDriveItem[], token: string | null) => {
+    const files = driveFilesOf(items, root, current.hidden);
+    set({ files, problem: null });
+    await saveFiles(root, files);
+    if (token !== null) {
+      lastLook = { root, items, token };
+      await saveChanges(root, items, token);
+    }
+  };
   const job = (async () => {
+    const before = driveChangesAvailable() ? await savedChanges(root) : null;
+    if (started !== listGeneration) return;
+    if (before) {
+      const read = await readChanges(before.token, started);
+      if (read === "dropped") return;
+      if (read !== "stale") {
+        if ("problem" in read) return set({ problem: read.problem });
+        const items = applyDriveChanges(before.items, read.changes);
+        if (items !== before.items) await show(items, read.token);
+        else if (read.token !== before.token) {
+          lastLook = { ...before, token: read.token };
+          await saveChanges(root, null, read.token);
+        }
+        if (state.problem !== null) set({ problem: null });
+        return;
+      }
+    }
+    // Where the changes start is asked first, so whatever changes during the list is read next time.
+    let token: string | null = null;
+    if (driveChangesAvailable()) {
+      const start = await driveStartToken();
+      if (started !== listGeneration) return;
+      if (start.error) return set({ problem: start.error });
+      token = start.token;
+    }
     const items: NativeDriveItem[] = [];
     let pageToken: string | null = null;
     do {
@@ -196,14 +285,14 @@ export function listDrive(force = false): Promise<void> {
       items.push(...(page.files ?? []));
       pageToken = page.nextPageToken ?? null;
     } while (pageToken);
-    const files = driveFilesOf(items, current.rootFolderId, current.hidden);
-    set({ files, problem: null });
-    await saveFiles(current.rootFolderId, files);
-    // Forgotten while it was being written.
-    if (!grant) deleteSaved();
+    await show(items, token);
   })()
+    .then(() => {
+      // Forgotten while it was being written.
+      if (!grant) deleteSaved();
+    })
     .catch((error: unknown) => {
-      console.warn("Couldn't list Google Drive.", error);
+      console.warn("Couldn't read Google Drive.", error);
       if (started === listGeneration) set({ problem: "failed" });
     })
     .finally(() => {
@@ -211,6 +300,25 @@ export function listDrive(force = false): Promise<void> {
     });
   listing = job;
   return job;
+}
+
+/** Every page of what changed since `token`, or why it couldn't be read. */
+async function readChanges(
+  token: string,
+  started: number,
+): Promise<{ changes: NativeDriveChange[]; token: string } | { problem: DriveProblem } | "stale" | "dropped"> {
+  const changes: NativeDriveChange[] = [];
+  let pageToken = token;
+  for (;;) {
+    const page = await driveChangesPage(pageToken);
+    if (started !== listGeneration) return "dropped";
+    if (page.error === "stale") return "stale";
+    if (page.error) return { problem: page.error };
+    changes.push(...(page.changes ?? []));
+    if (page.newStartPageToken) return { changes, token: page.newStartPageToken };
+    if (!page.nextPageToken) return "stale";
+    pageToken = page.nextPageToken;
+  }
 }
 
 /** For unpairing: the access, this phone's key pair and the list all go. */

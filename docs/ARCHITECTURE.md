@@ -1333,7 +1333,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Taking it back:** the phone asks the PC whenever it reaches it. With the switch off, sync off, or the PC signed out, it
   deletes the sign-in, the keys, the list and the previews. Unpairing deletes its key pair too. A PC whose key file
   is damaged answers 503 and the phone keeps what it has, because "no keys" would replace good ones.
-- **Reading:** the listing is one query for everything under `drive.file`, put together in JavaScript (`drive-files.ts`). The
+- **Reading:** the listing is one query for everything under `drive.file`, put together in JavaScript (`drive-files.ts`).
+  The phone asks where Drive's list of changes starts before it lists, and keeps the items as listed
+  (`drive-items.json`) and that place (`drive-changes.json`) in its cache. After that it reads only what changed
+  (`changes.list`, usually one small request, every 3 minutes while Drive is shown) and applies it
+  (`applyDriveChanges`); a look that finds nothing writes nothing. A place Google no longer knows ("stale") lists
+  everything again. The
   players open `content://` addresses of a provider no other app can reach; it fetches two megabytes at a time (a photo
   up to 24 MB in one request, as the viewer reads it whole), up to four pieces ahead for a reader that keeps reading in
   order, and hands on only blocks whose tag matched. Fetched pieces are kept in `drive-pieces` in the app's cache (600

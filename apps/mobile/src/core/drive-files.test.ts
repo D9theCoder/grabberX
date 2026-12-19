@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DRIVE_FOLDER_MIME, sealedSize } from "@grabberx/shared/lib/drive-remote";
 import { fetchDriveGrant, originalSource, thumbSources } from "./api";
-import { driveCopyOf, driveFilesOf, mergeDriveFiles, readsDrive, withoutHidden } from "./drive-files";
+import { applyDriveChanges, driveCopyOf, driveFilesOf, mergeDriveFiles, readsDrive, withoutHidden } from "./drive-files";
 import type { DriveFile, NativeDriveItem } from "./drive-files";
 import type { Listing } from "./listing";
 
@@ -200,5 +200,30 @@ describe("thumbnails of encrypted copies", () => {
     const uris = thumbSources(session, entry, null, true).map((source) => source().uri);
     expect(uris.filter((uri) => uri.startsWith("content://"))).toEqual([copy.thumb]);
     mergeDriveFiles(listing, null, "");
+  });
+});
+
+describe("applyDriveChanges", () => {
+  const items = [folder("alice", "alice", "root"), plain("a", "a.jpg", "alice"), plain("b", "b.jpg", "alice")];
+
+  it("takes out what was removed or trashed, replaces what changed and adds what is new", () => {
+    const after = applyDriveChanges(items, [
+      { fileId: "a", removed: true },
+      { fileId: "b", file: { ...plain("b", "b.jpg", "alice"), trashed: true } },
+      { fileId: "alice", file: folder("alice", "alicia", "root") },
+      { fileId: "c", file: plain("c", "c.jpg", "alice") },
+    ]);
+    expect(after.map((item) => item.id)).toEqual(["alice", "c"]);
+    expect(after[0]!.name).toBe("alicia");
+    expect("trashed" in after[1]!).toBe(false);
+  });
+
+  it("moves every file under a renamed account folder", () => {
+    const after = applyDriveChanges(items, [{ fileId: "alice", file: folder("alice", "alicia", "root") }]);
+    expect(driveFilesOf(after, "root", []).map((file) => file.account)).toEqual(["alicia", "alicia"]);
+  });
+
+  it("is the same list when nothing changed", () => {
+    expect(applyDriveChanges(items, [])).toBe(items);
   });
 });
