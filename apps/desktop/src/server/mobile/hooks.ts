@@ -767,8 +767,12 @@ const onSmoothFile = paired(async (req, res) => {
   if (!info?.isFile()) return fail(res, 404, "That video is no longer saved.", {}, isHead(req));
   // Watching it keeps it from being the next one cleared.
   void touchCopy(key).catch(() => {});
-  serveFileRange(req, res, { path, size: info.size, contentType: "video/mp4" }, { "cache-control": "no-store" });
+  // The same key can be made again after it expires; its version tells the phone's kept pieces of the old one apart.
+  const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+  serveFileRange(req, res, { path, size: info.size, contentType: "video/mp4" }, { "cache-control": "no-store", etag });
 });
+
+const READ_CHUNK_BYTES = 1024 * 1024;
 
 function serveFileRange(
   req: IncomingMessage,
@@ -796,8 +800,9 @@ function serveFileRange(
     res.end();
     return;
   }
-  // `pipeline` closes the file when the phone goes away, and cuts the answer short if reading fails.
-  pipeline(createReadStream(served.path, { start, end }), res, () => {});
+  // `pipeline` closes the file when the phone goes away, and cuts the answer short if reading fails. Read a megabyte at a
+  // time rather than Node's 64 KB: a heavy smooth copy then goes out in far fewer, larger writes.
+  pipeline(createReadStream(served.path, { start, end, highWaterMark: READ_CHUNK_BYTES }), res, () => {});
 }
 
 const onOfflineFile = paired(async (req, res) => {

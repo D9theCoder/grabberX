@@ -138,14 +138,15 @@ class Drive private constructor(private val context: Context) {
 
   companion object {
     private const val FOLDER = "application/vnd.google-apps.folder"
-    private const val THUMBS_LIMIT = 200L * 1024 * 1024
+    /** Room for a whole album's previews fetched ahead (`use-drive-ahead.ts` asks for up to 15,000, about 400 MB). */
+    private const val THUMBS_LIMIT = 512L * 1024 * 1024
     private const val PRUNE_EVERY = 64
     /** Pieces of opened photos and videos kept on disk, still encrypted. */
     private const val PIECES_LIMIT = 600L * 1024 * 1024
     /** Read whole by the image viewer, so fetched in one request. */
     private val PHOTOS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
     /** Previews fetched ahead at once; the lanes keep them from crowding what is on screen. */
-    private const val AHEAD_THREADS = 3
+    private const val AHEAD_THREADS = 8
 
     @Volatile
     private var one: Drive? = null

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { phoneSmoothSettings, phoneSmoothSpeed, phoneTarget } from "@grabberx/shared/lib/phone-smooth";
 import { DEFAULT_INTERPOLATION } from "@grabberx/shared/lib/interpolation";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
-import { pcPlanOf } from "./pc-smooth";
+import { createCopyMemory, pcPlanOf, smoothSourceKind } from "./pc-smooth";
 
 const item: SmoothItem = { id: "a", account: "a", path: "Video/1.mp4", version: "v", madeWith: "RIFE 4.26, 60 fps", state: "processing", progress: 0.456, left: 130, note: null, bytes: null, addedAt: 0 };
 const answer = { ok: true, needed: true, duration: 12, saved: null, ai: null } as const;
@@ -42,5 +42,28 @@ describe("what the phone asks for", () => {
   it("puts its choices on top of the PC's settings", () => {
     const ask = { account: "a", path: "p", method: "nvof", target: "90", match: "0", screen: "120" } as const;
     expect(phoneSmoothSettings({ ...DEFAULT_INTERPOLATION, engine: "rife", preset: "best" }, ask)).toMatchObject({ engine: "svpflow", motion: "nvof", target: "90", matchSpeed: false, preset: "best" });
+  });
+});
+
+describe("the PC's saved copies on the phone", () => {
+  it("tells the PC's saved copies and live smoothing from everything else", () => {
+    expect(smoothSourceKind("content://com.grabberx.mobile.smoothcopy/copy/ab12/copy.mp4")).toBe("copy");
+    expect(smoothSourceKind("https://pc:8443/m/api/smooth/file?key=abc-60000")).toBe("copy");
+    expect(smoothSourceKind("https://pc:8443/m/api/smooth/stream?account=a&speed=2")).toBe("stream");
+    expect(smoothSourceKind("content://com.grabberx.mobile.drive/file/x/v.mp4")).toBe("plain");
+    expect(smoothSourceKind("https://pc:8443/m/api/media/a/Video/1.mp4")).toBe("plain");
+  });
+
+  it("remembers which copy the PC has for a short while, the newest few, and forgets one that turned out gone", () => {
+    const memory = createCopyMemory({ freshMs: 1000, most: 2 });
+    memory.remember("a", "copy-a", 0);
+    expect(memory.recent("a", 999)).toBe("copy-a");
+    expect(memory.recent("a", 1000)).toBeNull();
+    memory.remember("b", "copy-b", 10);
+    memory.remember("c", "copy-c", 20);
+    memory.remember("d", "copy-d", 30);
+    expect([memory.recent("b", 40), memory.recent("c", 40), memory.recent("d", 40)]).toEqual([null, "copy-c", "copy-d"]);
+    memory.remember("c", null, 50);
+    expect(memory.recent("c", 60)).toBeNull();
   });
 });

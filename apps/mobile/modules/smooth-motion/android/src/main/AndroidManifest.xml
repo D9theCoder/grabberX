@@ -2,5 +2,11 @@
   <application>
     <!-- Android 12 and later only let an app load the phone's OpenCL driver when it says so. -->
     <uses-native-library android:name="libOpenCL.so" android:required="false" />
+    <!-- Where this app's own video player reads the PC's saved smooth copies, kept as they play. No other app can open it. -->
+    <provider
+      android:name="expo.modules.grabberxsmooth.CopyProvider"
+      android:authorities="${applicationId}.smoothcopy"
+      android:exported="false"
+      android:grantUriPermissions="false" />
   </application>
 </manifest>

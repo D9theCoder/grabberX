@@ -202,6 +202,25 @@ class DriveApiTest {
   }
 
   @Test
+  fun waitsOnA403ThatNamesARateLimitButNotOnOneThatRefusesAccess() {
+    var pages = 0
+    val google = google {
+      when {
+        isToken(it) -> Reply(200, """{"access_token":"t"}""")
+        ++pages == 1 -> Reply(403, """{"error":{"errors":[{"reason":"userRateLimitExceeded"}],"code":403}}""")
+        else -> Reply(200, """{"files":[]}""")
+      }
+    }
+    api(google).list(null)
+    assertEquals(2, pages)
+    assertEquals(1, paused.size)
+    var refused = 0
+    val denied = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else { refused += 1; Reply(403, """{"error":{"errors":[{"reason":"insufficientFilePermissions"}]}}""") } }
+    assertEquals(403, assertThrows(DriveStatusException::class.java) { api(denied).list(null) }.status)
+    assertEquals(1, refused)
+  }
+
+  @Test
   fun givesUpAfterThreeTriesAndNeverRetriesWhatWontChange() {
     var asked = 0
     val busy = google { if (isToken(it)) Reply(200, """{"access_token":"t"}""") else { asked += 1; Reply(503) } }

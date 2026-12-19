@@ -2,18 +2,21 @@
 import { Image } from "expo-image";
 import type { ImageRef } from "expo-image";
 import { clearVideoCacheAsync, createVideoPlayer, setVideoCacheSizeAsync } from "expo-video";
-import type { VideoPlayer } from "expo-video";
+import type { BufferOptions, VideoPlayer } from "expo-video";
 import { useEffect, useMemo, useState } from "react";
 import { Dimensions, PixelRatio } from "react-native";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { originalSource } from "../core/api";
+import { originalSource, smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
+import { smoothSourceKind } from "../core/pc-smooth";
 import { createPlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
+import { clearCopies, copyUri } from "../../modules/smooth-motion";
 import { forgetLsfg } from "./lsfg";
-import { applySmooth, smoothsOnPc } from "./smooth";
+import { forgetCopies, warmSavedCopy } from "./pc-copies";
+import { applySmooth, currentSmooth, smoothPlaybackSpeed, smoothsOnPc } from "./smooth";
 
 export interface VideoClip {
   uri: string;
@@ -25,6 +28,60 @@ export interface VideoClip {
 // Can only be set while no player exists, which is only certain as the app starts.
 void setVideoCacheSizeAsync(512 * 1024 * 1024).catch(() => {});
 
+const MB = 1024 * 1024;
+
+/**
+ * How a player buffers. Android waits for two seconds of video before it starts; from a PC on the same network a tenth
+ * is plenty. It then keeps 20 seconds ahead, but no more than 48 MB of it in memory, as up to three players buffer at
+ * once (the one on screen and two waiting).
+ */
+const PLAIN_BUFFER: BufferOptions = {
+  minBufferForPlayback: 0.1,
+  preferredForwardBufferDuration: 20,
+  maxBufferBytes: 48 * MB,
+  prioritizeTimeOverSizeThreshold: false,
+};
+
+/**
+ * The PC's saved smooth copies run up to ten times heavier than an original. One waits a moment longer before it starts,
+ * and again after it runs dry, so it doesn't stop and start, and keeps more ahead in memory. Only the player on screen
+ * plays one, and the phone keeps the rest of the copy on disk ahead of this buffer (`copyUri`).
+ */
+const COPY_BUFFER: BufferOptions = {
+  minBufferForPlayback: 1.5,
+  preferredForwardBufferDuration: 30,
+  maxBufferBytes: 96 * MB,
+  prioritizeTimeOverSizeThreshold: false,
+};
+
+/**
+ * The PC smoothing as it sends, at speeds other than 1×. It can't be fetched ahead of how fast the PC makes it, so half
+ * a second in hand before it starts, and again after it runs dry, keeps it from stopping every few frames.
+ */
+const STREAM_BUFFER: BufferOptions = { ...COPY_BUFFER, minBufferForPlayback: 0.5 };
+
+const BUFFERS = { copy: COPY_BUFFER, stream: STREAM_BUFFER, plain: PLAIN_BUFFER };
+
+const buffering = new WeakMap<VideoPlayer, BufferOptions>();
+
+/** Sets how `player` buffers for `clip`, before it loads it. */
+export function bufferFor(player: VideoPlayer, clip: VideoClip) {
+  const wanted = BUFFERS[smoothSourceKind(clip.uri)];
+  if (buffering.get(player) === wanted) return;
+  buffering.set(player, wanted);
+  player.bufferOptions = wanted;
+}
+
+/**
+ * One of the PC's saved smooth copies. Read through the phone's own copy, which keeps it as it plays, apart from the
+ * originals' video cache and under its own limit, so a replay or a jump back costs nothing.
+ */
+export function savedCopyClip(session: Session, id: string): VideoClip {
+  const { uri, headers } = smoothFileSource(session, id);
+  const kept = copyUri(uri, headers, id);
+  return kept ? { uri: kept, contentType: "progressive" } : { uri, headers, contentType: "progressive" };
+}
+
 export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
   () => {
     // No builder options: expo-video applies `videoChangeFrameRateStrategy` off the main thread, which crashes.
@@ -32,11 +89,11 @@ export const videoPlayers = createPlayerPool<VideoClip, VideoPlayer>(
     // Voices keep their pitch at other speeds, as on the PC. expo-video's Android player starts with this off.
     player.preservesPitch = true;
     applySmooth(player);
-    // Android waits for two seconds of video before it starts. From a PC on the same network a tenth is plenty.
-    player.bufferOptions = { minBufferForPlayback: 0.1, preferredForwardBufferDuration: 10, prioritizeTimeOverSizeThreshold: true };
+    buffering.set(player, PLAIN_BUFFER);
+    player.bufferOptions = PLAIN_BUFFER;
     return player;
   },
-  { spares: 2, later: (task) => setTimeout(task, 300) },
+  { spares: 2, later: (task) => setTimeout(task, 300), before: bufferFor },
 );
 
 /**
@@ -73,8 +130,12 @@ function wantPicture(session: Session, file: OfflineIndexFile) {
 /** Gets a file ready to be opened: its photo decoded, or its video loading in a waiting player. */
 export function prepare(session: Session, file: OfflineIndexFile, copy: string | null, away: boolean) {
   if (file.kind === "video") {
-    // The PC is asked for another address once the video is on screen, so this one would be fetched for nothing.
-    if (smoothsOnPc()) return;
+    // The PC is asked for another address once the video is on screen, so the original would be fetched for nothing.
+    // Its saved smooth copy is got ready instead, when it has one.
+    if (smoothsOnPc()) {
+      if (!away) void warmSavedCopy(session, file, currentSmooth(), smoothPlaybackSpeed());
+      return;
+    }
     const clip = videoClipOf(session, file, copy, away);
     if (clip) videoPlayers.preload(clip);
   } else if (!away || phoneCopyOf(file.id) || (!copy && driveCopyOf(file.id))) {
@@ -116,6 +177,8 @@ export async function forgetPreparedMedia() {
   pictures.clear();
   videoPlayers.drain();
   forgetLsfg();
+  forgetCopies();
+  await clearCopies().catch(() => {});
   // Refused while a player is still in use.
   await clearVideoCacheAsync().catch(() => {});
 }

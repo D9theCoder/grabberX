@@ -1,0 +1,437 @@
+package expo.modules.grabberxsmooth
+
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** Where one of the PC's saved smooth copies is read from: its address, the headers that sign the phone in, and its key. */
+class CopyOrigin(val url: String, val headers: Map<String, String>, val key: String)
+
+/** How big a copy is and what the PC calls this version of it, so a copy made again under the same key isn't mixed up. */
+class CopyIdentity(val size: Long, val tag: String) {
+  override fun toString() = "$size:$tag"
+}
+
+/** The PC's copy changed while it was read: its size or version isn't the one the read began with. */
+class CopyChangedException : IOException("The PC's copy changed while it was read.")
+
+/**
+ * Pieces of the PC's smooth copies kept on this phone, apart from the video cache of the originals, so a smooth copy
+ * never pushes an original out (or the other way round). Each copy has a folder named after its key, holding its
+ * version and its pieces as files. The longest unused pieces go first once the whole holds more than `limit` bytes.
+ */
+class CopyStore(private val dir: File, private val limit: () -> Long) {
+  private val written = AtomicInteger()
+
+  /** Makes the folder of `key` hold `identity`'s pieces: an older version's are thrown away. */
+  @Synchronized
+  fun claim(key: String, identity: CopyIdentity) {
+    val folder = folderOf(key)
+    val marker = File(folder, ID_FILE)
+    val kept = runCatching { marker.readText() }.getOrNull()
+    if (kept == identity.toString()) return
+    folder.deleteRecursively()
+    folder.mkdirs()
+    marker.writeText(identity.toString())
+  }
+
+  /** Whether piece `index` of `key` is here whole, at `length` bytes. */
+  fun has(key: String, index: Long, length: Long): Boolean = pieceOf(key, index).length() == length
+
+  /** Copies `count` bytes from `from` within the piece into `target`, or answers -1 when the piece isn't here. */
+  fun read(key: String, index: Long, from: Long, count: Int, target: ByteArray, at: Int): Int {
+    val file = pieceOf(key, index)
+    return try {
+      RandomAccessFile(file, "r").use { piece ->
+        piece.seek(from)
+        var done = 0
+        while (done < count) {
+          val got = piece.read(target, at + done, count - done)
+          if (got < 0) break
+          done += got
+        }
+        done
+      }
+    } catch (_: IOException) {
+      -1
+    }
+  }
+
+  /** Marks a piece as just used, so it is among the last to go. */
+  fun touch(key: String, index: Long) {
+    pieceOf(key, index).setLastModified(System.currentTimeMillis())
+  }
+
+  fun put(key: String, index: Long, bytes: ByteArray, keep: (File) -> Boolean) {
+    val folder = folderOf(key)
+    try {
+      folder.mkdirs()
+      val temp = File.createTempFile("piece", ".part", folder)
+      temp.writeBytes(bytes)
+      if (!temp.renameTo(pieceOf(key, index))) temp.delete()
+    } catch (_: IOException) {
+      // Only a copy: the piece is fetched again next time.
+      return
+    }
+    if (written.incrementAndGet() % PRUNE_EVERY == 0) prune(keep)
+  }
+
+  /** The bytes held, pieces and markers alike. */
+  fun bytes(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+  /** Down to the limit, the longest unused pieces first, except those `keep` holds on to. */
+  @Synchronized
+  fun prune(keep: (File) -> Boolean = { false }) {
+    val pieces = dir.listFiles()?.flatMap { folder -> folder.listFiles()?.filter { it.name != ID_FILE }.orEmpty() }.orEmpty()
+    var total = pieces.sumOf { it.length() }
+    val most = limit()
+    if (total <= most) return
+    for (piece in pieces.sortedBy { it.lastModified() }) {
+      if (total <= most) break
+      if (keep(piece)) continue
+      total -= piece.length()
+      piece.delete()
+    }
+    // A folder with nothing but its marker left is no use.
+    dir.listFiles()?.forEach { folder -> if (folder.listFiles()?.all { it.name == ID_FILE } == true) folder.deleteRecursively() }
+  }
+
+  @Synchronized
+  fun clear() {
+    dir.deleteRecursively()
+  }
+
+  fun pieceOf(key: String, index: Long) = File(folderOf(key), index.toString())
+
+  fun folderOf(key: String) = File(dir, MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
+
+  companion object {
+    private const val ID_FILE = "id"
+    private const val PRUNE_EVERY = 4
+  }
+}
+
+/** The two requests a copy needs from the PC. Apart from the reading so the reading can be tested. */
+interface CopyNetwork {
+  fun identify(origin: CopyOrigin): CopyIdentity
+
+  /** Exactly the bytes of `range`, refused with CopyChangedException when the copy isn't `identity` any more. */
+  fun bytes(origin: CopyOrigin, range: LongRange, identity: CopyIdentity): ByteArray
+}
+
+/** The PC's file route, which answers byte ranges and names its version in an ETag (a PC from before that names none). */
+object PcCopyNetwork : CopyNetwork {
+  override fun identify(origin: CopyOrigin): CopyIdentity {
+    // One byte says the whole size in the answer's range, on any version of the PC.
+    val connection = open(origin, 0L..0L)
+    try {
+      val status = connection.responseCode
+      if (status != 206 && status != 200) throw IOException("The PC answered $status.")
+      val size = connection.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+        ?: connection.getHeaderField("Content-Length")?.toLongOrNull()?.takeIf { status == 200 }
+        ?: throw IOException("The PC didn't say how big the copy is.")
+      return CopyIdentity(size, connection.getHeaderField("ETag").orEmpty())
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  override fun bytes(origin: CopyOrigin, range: LongRange, identity: CopyIdentity): ByteArray {
+    val connection = open(origin, range)
+    try {
+      val status = connection.responseCode
+      if (status == 416 || status == 404) throw CopyChangedException()
+      if (status != 206) throw IOException("The PC answered $status.")
+      val total = connection.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+      val tag = connection.getHeaderField("ETag").orEmpty()
+      if (total != identity.size || tag != identity.tag) throw CopyChangedException()
+      val wanted = (range.last - range.first + 1).toInt()
+      val bytes = ByteArray(wanted)
+      connection.inputStream.use { input ->
+        var done = 0
+        while (done < wanted) {
+          val got = input.read(bytes, done, wanted - done)
+          if (got < 0) throw IOException("The PC sent $done of $wanted bytes.")
+          done += got
+        }
+      }
+      return bytes
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private fun open(origin: CopyOrigin, range: LongRange) = (URL(origin.url).openConnection() as HttpURLConnection).apply {
+    connectTimeout = CONNECT_MS
+    readTimeout = READ_MS
+    instanceFollowRedirects = false
+    for ((name, value) in origin.headers) setRequestProperty(name, value)
+    // A compressed answer has no byte ranges.
+    setRequestProperty("Accept-Encoding", "identity")
+    setRequestProperty("Range", "bytes=${range.first}-${range.last}")
+  }
+
+  private const val CONNECT_MS = 4_000
+  private const val READ_MS = 20_000
+}
+
+/**
+ * One saved copy as the player reads it. Whatever it reads comes from the phone's own pieces, which are fetched from
+ * the PC as they are needed, and well ahead of where it reads: several at once, as fast as the network goes, and as far
+ * as `ahead()` bytes, so a heavy copy keeps ahead of the picture and is kept for the next time it plays.
+ *
+ * The player opens a copy again on every jump, so a session outlives each opening: it stops fetching ahead only a while
+ * after the last one is let go.
+ */
+class CopySession(
+  @Volatile var origin: CopyOrigin,
+  private val store: CopyStore,
+  private val network: CopyNetwork,
+  private val ahead: () -> Long,
+  private val threads: Int = AHEAD_THREADS,
+  private val pieceBytes: Long = PIECE_BYTES,
+  private val graceMs: Long = GRACE_MS,
+  /** How long the PC's word on which version it has is trusted when playing starts afresh. */
+  private val freshMs: Long = FRESH_MS,
+  /** Pieces that pruning must leave, which by default are only this session's next ones. */
+  keep: ((File) -> Boolean)? = null,
+) {
+  private val keep: (File) -> Boolean = keep ?: ::holds
+  private val lock = Object()
+  private val fetching = ConcurrentHashMap<Long, FutureTask<Unit>>()
+  @Volatile private var identity: CopyIdentity? = null
+  @Volatile private var identifiedAt = 0L
+  @Volatile private var broken: IOException? = null
+  /** The piece read last. Fetching ahead starts here. */
+  @Volatile private var cursor = 0L
+  private var opened = 0
+  private var workers = 0
+
+  val size: Long get() = identity?.size ?: 0L
+
+  /**
+   * For one opening of the copy. Asks the PC which version it has whenever playing starts afresh, rather than on a jump
+   * within the same play, as the copy may have been made again since.
+   */
+  fun open() {
+    synchronized(lock) {
+      identify()
+      opened += 1
+      broken = null
+      if (workers == 0) repeat(threads) { startWorker() }
+      lock.notifyAll()
+    }
+  }
+
+  /** Asks the PC which version it has, unless it said so a moment ago or the copy is still being played. */
+  private fun identify() {
+    val afresh = opened == 0 && workers == 0 && System.currentTimeMillis() - identifiedAt > freshMs
+    if (identity != null && !afresh) return
+    val found = network.identify(origin)
+    store.claim(origin.key, found)
+    identity = found
+    identifiedAt = System.currentTimeMillis()
+  }
+
+  /**
+   * Fetches the first `pieces` pieces, for a video that may be opened next, so it starts as soon as it is. Nothing is
+   * fetched beyond them until it is opened.
+   */
+  fun warm(pieces: Int) {
+    val known = synchronized(lock) {
+      identify()
+      identity!!
+    }
+    for (index in 0L until pieces) {
+      if (index * pieceBytes >= known.size) break
+      ensure(index, known, urgent = false)
+    }
+  }
+
+  fun release() {
+    synchronized(lock) {
+      opened -= 1
+      lock.notifyAll()
+    }
+  }
+
+  /** Whether `piece` is one this session is about to need, which the store must keep. */
+  fun holds(piece: File): Boolean {
+    val folder = store.folderOf(origin.key)
+    if (piece.parentFile != folder) return false
+    val index = piece.name.toLongOrNull() ?: return false
+    return index >= cursor && index * pieceBytes < cursor * pieceBytes + ahead()
+  }
+
+  /** Fills `target` from `offset` and says how much there was: less than asked only at the end. */
+  fun read(offset: Long, length: Int, target: ByteArray): Int {
+    val known = identity ?: throw IOException("Not opened.")
+    broken?.let { throw it }
+    val end = minOf(offset + length, known.size)
+    var at = offset
+    while (at < end) {
+      val index = at / pieceBytes
+      if (index != cursor) {
+        cursor = index
+        store.touch(origin.key, index)
+        synchronized(lock) { lock.notifyAll() }
+      }
+      val from = at - index * pieceBytes
+      val count = minOf(pieceLength(index, known) - from, end - at).toInt()
+      var got = -1
+      for (attempt in 0 until 2) {
+        ensure(index, known, urgent = true)
+        got = store.read(origin.key, index, from, count, target, (at - offset).toInt())
+        // Pruned between the two, which only a very small limit allows: fetched again.
+        if (got == count) break
+      }
+      if (got != count) throw IOException("A piece of the copy couldn't be read.")
+      at += count
+    }
+    return (at - offset).toInt().coerceAtLeast(0)
+  }
+
+  private fun pieceLength(index: Long, known: CopyIdentity) = minOf(pieceBytes, known.size - index * pieceBytes)
+
+  /** Makes sure the piece is on the phone, fetching it once however many ask for it at the same time. */
+  private fun ensure(index: Long, known: CopyIdentity, urgent: Boolean) {
+    val length = pieceLength(index, known)
+    if (store.has(origin.key, index, length)) return
+    val mine = FutureTask {
+      if (!store.has(origin.key, index, length)) {
+        val start = index * pieceBytes
+        val bytes = fetchWithRetries(start..start + length - 1, known, if (urgent) TRIES else 1)
+        store.put(origin.key, index, bytes, keep)
+      }
+    }
+    val task = fetching.putIfAbsent(index, mine) ?: mine
+    try {
+      if (task === mine) mine.run()
+      task.get()
+    } catch (error: ExecutionException) {
+      val cause = error.cause
+      if (cause is CopyChangedException) {
+        broken = cause
+        // Asked again on the next opening, which throws the old version's pieces away.
+        identity = null
+      }
+      throw cause as? IOException ?: IOException(cause)
+    } finally {
+      if (task === mine) fetching.remove(index, mine)
+    }
+  }
+
+  private fun fetchWithRetries(range: LongRange, known: CopyIdentity, tries: Int): ByteArray {
+    var tried = 0
+    while (true) {
+      try {
+        return network.bytes(origin, range, known)
+      } catch (error: CopyChangedException) {
+        throw error
+      } catch (error: IOException) {
+        tried += 1
+        if (tried >= tries) throw error
+        Thread.sleep(BACKOFF_MS * tried)
+      }
+    }
+  }
+
+  private fun startWorker() {
+    workers += 1
+    thread(isDaemon = true, name = "grabberx-copy-ahead") { work() }
+  }
+
+  /** Fetches the nearest piece after the cursor that isn't here yet, until the copy has been let go long enough. */
+  private fun work() {
+    var idleSince = 0L
+    while (true) {
+      val next = synchronized(lock) {
+        val known = identity
+        if (known == null) {
+          workers -= 1
+          return
+        }
+        if (opened <= 0) {
+          if (idleSince == 0L) idleSince = System.currentTimeMillis()
+          val left = graceMs - (System.currentTimeMillis() - idleSince)
+          if (left <= 0) {
+            workers -= 1
+            return
+          }
+          lock.wait(left)
+          return@synchronized null
+        }
+        idleSince = 0L
+        val found = nextMissing(known)
+        if (found == null) lock.wait(IDLE_WAIT_MS)
+        found?.let { it to known }
+      } ?: continue
+      try {
+        ensure(next.first, next.second, urgent = false)
+      } catch (_: CopyChangedException) {
+        // The reader sees it on its next read.
+        synchronized(lock) { lock.wait(IDLE_WAIT_MS) }
+      } catch (_: Exception) {
+        // A piece that couldn't be fetched ahead is asked for again when it is read.
+        Thread.sleep(BACKOFF_MS)
+      }
+    }
+  }
+
+  private fun nextMissing(known: CopyIdentity): Long? {
+    if (broken != null) return null
+    val first = cursor
+    val reach = minOf(known.size, first * pieceBytes + ahead())
+    var index = first
+    while (index * pieceBytes < reach) {
+      if (!fetching.containsKey(index) && !store.has(origin.key, index, pieceLength(index, known))) return index
+      index += 1
+    }
+    return null
+  }
+
+  companion object {
+    /** Big enough that each request runs near the network's speed, small enough to start a video quickly. */
+    const val PIECE_BYTES = 4L * 1024 * 1024
+    /** Requests at once, which keeps a phone's Wi-Fi or a VPN busy where one connection alone wouldn't. */
+    private const val AHEAD_THREADS = 4
+    /** How long fetching ahead goes on after the player lets go, which it does on every jump. */
+    private const val GRACE_MS = 15_000L
+    private const val FRESH_MS = 10_000L
+    private const val IDLE_WAIT_MS = 500L
+    private const val TRIES = 3
+    private const val BACKOFF_MS = 300L
+  }
+}
+
+/** The copies this app is playing or has played since it started, each under a name of its own for the provider's address. */
+class CopySessions(private val store: CopyStore, private val network: CopyNetwork, private val ahead: () -> Long) {
+  private val byName = ConcurrentHashMap<String, CopySession>()
+
+  /** The name of the session for `origin`'s copy, the same one as before for the same copy. */
+  fun register(origin: CopyOrigin): String {
+    val name = name(origin.key)
+    byName.compute(name) { _, kept ->
+      // The address or the sign-in may change, the copy behind the key doesn't without the version saying so.
+      kept?.also { it.origin = origin } ?: CopySession(origin, store, network, ahead, keep = ::holds)
+    }
+    return name
+  }
+
+  fun session(name: String): CopySession? = byName[name]
+
+  /** Whether any session is about to need `piece`. */
+  fun holds(piece: File) = byName.values.any { it.holds(piece) }
+
+  fun clear() = byName.clear()
+
+  private fun name(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+}

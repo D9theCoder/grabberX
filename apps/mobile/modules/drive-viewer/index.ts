@@ -23,7 +23,6 @@ interface Native {
   changes?(pageToken: string): Promise<string>;
   /** Absent in a build from before it. */
   prefetch?(uris: string[]): Promise<void>;
-  unmetered?(): boolean;
 }
 
 // Absent anywhere but in the Android build, and in an app built before this module.
@@ -51,9 +50,6 @@ export const driveChangesPage = async (pageToken: string) => JSON.parse(await na
 export const prefetchDriveThumbs = async (uris: string[]) => {
   if (driveViewerAvailable && native?.prefetch) await native.prefetch(uris).catch(() => {});
 };
-
-/** Whether the phone is on a network that costs nothing by the megabyte, as Wi-Fi usually doesn't. */
-export const onUnmeteredNetwork = (): boolean => (driveViewerAvailable && native?.unmetered ? native.unmetered() : false);
 
 /** `everything` also drops this phone's own key pair, which the PC knows it by: for unpairing. */
 export const forgetDriveGrant = async (everything: boolean) => void (await native?.forget(everything));

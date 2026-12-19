@@ -1,7 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
-  <!-- Only to tell Wi-Fi from mobile data, before fetching a whole album's previews ahead. -->
-  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
   <application>
     <!-- Where this app's own image and video players read a file on Google Drive. No other app can open it. -->

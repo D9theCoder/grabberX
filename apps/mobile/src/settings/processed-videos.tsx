@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { setStatusBarStyle } from "expo-status-bar";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEvent } from "expo";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatBytes } from "@grabberx/shared/lib/format";
@@ -12,10 +12,11 @@ import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
 import { downloadName, smoothRemoveLabel, smoothStateText } from "@grabberx/shared/lib/smooth-cache";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
-import { act, fetchSmoothLibrary, onlineThumbSource, smoothFileSource } from "../core/api";
+import { act, fetchSmoothLibrary, onlineThumbSource } from "../core/api";
 import type { Session } from "../core/api";
 import { IDLE_POLL_MS } from "../core/runs";
 import { useLibrary } from "../state/library-context";
+import { bufferFor, savedCopyClip } from "../state/media-ready";
 import { saveSmoothedToGallery } from "../state/storage";
 import { useAct, usePc } from "../state/use-pc";
 import { TextButton, Notice } from "../ui/controls";
@@ -201,7 +202,9 @@ function VideoRow({
 function Player({ session, item, onClose }: { session: Session; item: SmoothItem; onClose: () => void }) {
   useBackLayer(true, onClose);
   const insets = useSafeAreaInsets();
-  const player = useVideoPlayer(smoothFileSource(session, item.id), (made) => {
+  const source = useMemo(() => savedCopyClip(session, item.id), [session, item.id]);
+  const player = useVideoPlayer(source, (made) => {
+    bufferFor(made, source);
     made.preservesPitch = true;
     made.play();
   });

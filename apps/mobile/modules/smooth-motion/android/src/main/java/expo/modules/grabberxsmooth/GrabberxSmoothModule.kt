@@ -2,18 +2,22 @@ package expo.modules.grabberxsmooth
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.video.player.VideoPlayer
 import java.util.WeakHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class SmoothGate {
   @Volatile var active = false
@@ -58,7 +62,29 @@ class GrabberxSmoothModule : Module() {
     Function("setActive") { player: VideoPlayer, active: Boolean ->
       setActive(player, active)
     }
+
+    /** The address the player reads one of the PC's saved copies at, kept on the phone as it plays (`CopyProvider`). */
+    Function("copyUri") { url: String, headers: Map<String, String>, key: String ->
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) null else Copies.of(context).uriOf(CopyOrigin(url, headers, key))
+    }
+
+    /** The most bytes of the PC's copies kept on the phone. */
+    Function("copyLimit") { -> Copies.of(context).limit().toDouble() }
+
+    // On threads for disk and network work, so a slow PC never holds up the other modules' calls.
+    AsyncFunction("setCopyLimit") Coroutine { bytes: Double -> onDisk { Copies.of(context).setLimit(bytes.toLong()) } }
+
+    AsyncFunction("copyBytes") Coroutine { -> onDisk { Copies.of(context).store.bytes().toDouble() } }
+
+    AsyncFunction("clearCopies") Coroutine { -> onDisk { Copies.of(context).clear() } }
+
+    /** The start of a copy that may be opened next, fetched now. Failing is fine: it is fetched when it is opened. */
+    AsyncFunction("warmCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
+      onDisk { runCatching { Copies.of(context).warm(CopyOrigin(url, headers, key)) }.isSuccess }
+    }
   }
+
+  private suspend fun <T> onDisk(work: () -> T): T = withContext(Dispatchers.IO) { work() }
 
   private fun screenFps(): Float {
     val manager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager

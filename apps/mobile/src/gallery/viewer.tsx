@@ -29,7 +29,7 @@ import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
-import { prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
+import { bufferFor, prepare, readyPicture, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
 import { setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
@@ -1031,6 +1031,7 @@ function ViewerVideo({
     resume.current = null;
     from.current = null;
     let current = true;
+    bufferFor(player, source);
     void player
       .replaceAsync(source)
       .then(() => {

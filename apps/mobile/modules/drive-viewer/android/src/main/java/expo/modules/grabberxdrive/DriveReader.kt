@@ -108,8 +108,8 @@ class PieceStore(private val dir: File, private val limit: Long) {
 
 /**
  * Any part of one file on Drive, encrypted or not, as if it were a file here. It is fetched about two megabytes at a
- * time, always whole encrypted blocks, and a reader that reads on gets the next pieces ahead of time, more of them the
- * longer it reads in order. A photo (`whole`) is read whole anyway, so it comes in one request.
+ * time, always whole encrypted blocks, and a reader that reads on gets the next pieces ahead of time, as many as it
+ * may the moment it reads in order. A photo (`whole`) is read whole anyway, so it comes in one request.
  */
 class DriveReader(
   private val fileId: String,
@@ -140,7 +140,8 @@ class DriveReader(
         // Only for someone reading on: a jump says nothing about what comes next.
         run = if (index == last + 1) run + 1 else 0
         if (run > 0) {
-          val depth = minOf(MAX_AHEAD, (run + 1) / 2)
+          // As deep as it goes at once: what is read in order is played on, and waiting costs more than data.
+          val depth = MAX_AHEAD
           for (next in index + 1..index + depth) if (next * pieceBytes < size) pieces.prepare(key(next)) { fetch(next) }
         }
       }
@@ -187,6 +188,7 @@ class DriveReader(
     private const val PIECE_BYTES = 2L * 1024 * 1024
     /** A photo up to this size comes in one request. */
     const val WHOLE_BYTES = 24L * 1024 * 1024
-    private const val MAX_AHEAD = 4
+    /** 16 MB ahead, a few seconds of even a heavy video, inside the 40 MB of pieces held in memory. */
+    private const val MAX_AHEAD = 8
   }
 }

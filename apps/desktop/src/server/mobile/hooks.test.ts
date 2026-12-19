@@ -484,6 +484,9 @@ describe("phone actions on files, accounts and settings", () => {
     expect(await listed()).toEqual([expect.objectContaining({ id: key, bytes: 10, state: "saved" })]);
     const part = await get(`/m/api/smooth/file?key=${key}`, cookie, { range: "bytes=2-5" });
     expect([part.status, part.headers.get("content-type"), await part.text()]).toEqual([206, "video/mp4", "2345"]);
+    // The phone keeps pieces of a copy and tells versions under one key apart by this.
+    expect(part.headers.get("content-range")).toBe("bytes 2-5/10");
+    expect(part.headers.get("etag")).toMatch(/^"a-[0-9a-z]+"$/);
     expect((await get("/m/api/smooth/file?key=..%2Fsettings", cookie)).status).toBe(400);
     expect((await get(`/m/api/smooth/file?key=${"b".repeat(40)}-60000`, cookie)).status).toBe(404);
 
