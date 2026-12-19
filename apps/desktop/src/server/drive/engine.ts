@@ -43,6 +43,7 @@ import {
   sealedFolderProperties,
 } from "@/server/drive/sealed";
 import type { SealedSeed } from "@/server/drive/sealed";
+import { driveKeepProgress, keepDriveAccountsNow } from "@/server/drive/keep";
 import { getDriveSettings, saveDriveRootFolderId } from "@/server/drive/settings";
 import { findUploadSession, forgetUploadSession, saveUploadSession } from "@/server/drive/upload-sessions";
 import { mimeTypeOf, parseRelativePath } from "@/server/media";
@@ -509,6 +510,8 @@ export class DriveSyncEngine {
     }
     // With a folder that couldn't be opened there is no telling which account is missing.
     if (!signal.aborted && this.lockedFolders === 0) await retainDriveAccounts([...remote.values()].map((account) => account.name));
+    // New files of the accounts kept on this PC come down now, without holding up the pass.
+    if (!signal.aborted) void keepDriveAccountsNow();
   }
 
   /** Uploads what this account has and Drive doesn't. Returns how many failed, or null when the pass has to stop. */
@@ -798,6 +801,7 @@ export class DriveSyncEngine {
       working: this.working ? { ...this.working } : null,
       accounts,
       cacheBytes,
+      keep: driveKeepProgress(),
       cacheLimitMB: settings.cacheLimitMB,
       lastSyncedAt: this.lastSyncedAt,
       retryAt: this.retryAt,

@@ -10,6 +10,7 @@ import { decryptStream, DriveKeyError, fileCipher, HEADER_BYTES } from "@/server
 import type { FileCipher } from "@/server/drive/crypto";
 import { loadDriveKeyring } from "@/server/drive/keys";
 import { SEALED_THUMB_SIZE } from "@/server/drive/sealed";
+import { listDriveAccountFiles } from "@/server/drive/catalog";
 import { getDriveSettings, perHome } from "@/server/drive/settings";
 import { evictOldest, listCacheFiles, writeBytesAtomic } from "@/server/offline/cache";
 import { loadSharp } from "@/server/offline/images";
@@ -58,10 +59,22 @@ export async function getDriveCacheBytes(): Promise<number> {
   return (await listCacheEntries()).reduce((sum, entry) => sum + entry.size, 0);
 }
 
+/** The cached files of the accounts kept whole on this PC, which pruning leaves alone and the limit doesn't count. */
+export async function keptDriveFiles(): Promise<{ paths: Set<string>; entries: DriveFileEntry[] }> {
+  const entries = (await Promise.all((await getDriveSettings()).keepOnPc.map((account) => listDriveAccountFiles(account)))).flat();
+  return { paths: new Set(entries.map((entry) => cachedFilePath(entry))), entries };
+}
+
 /** Evicts oldest cached Drive files/chunks/thumbs once total exceeds `cacheLimitMB`. Never touches the user's library. */
 export async function pruneDriveCache(limitBytes?: number): Promise<void> {
   const limit = limitBytes ?? (await getDriveSettings()).cacheLimitMB * 1024 * 1024;
-  await evictOldest(await listCacheEntries(), limit);
+  const { paths } = await keptDriveFiles();
+  await evictOldest((await listCacheEntries()).filter((entry) => !paths.has(entry.path)), limit);
+}
+
+/** Whether a Drive file is in the cache whole, as an account kept on this PC needs. */
+export async function isDriveFileCached(entry: Pick<DriveFileEntry, "fileId" | "name" | "size">): Promise<boolean> {
+  return (await findCachedDriveFile(entry)) !== null;
 }
 
 function noteWrite(): void {

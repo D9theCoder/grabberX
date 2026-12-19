@@ -19,6 +19,11 @@ export const driveSettingsSchema = z.object({
   accounts: accounts.default([]),
   /** Local disk cache cap for Drive-only files, chunks, and thumbnails (MB). */
   cacheLimitMB: cacheLimitMB.default(2048),
+  /**
+   * Drive-only accounts kept whole on this PC, to open with no network: every file is downloaded once, and what is
+   * kept takes no room from the cache limit and is never pruned.
+   */
+  keepOnPc: accounts.default([]),
   /** Files uploaded at the same time. Large ones are held to fewer (`engine.ts`). */
   uploadConcurrency: uploadConcurrency.default(4),
   /** The user stopped uploading for now. What is on Drive still opens. */
@@ -41,6 +46,7 @@ export const DEFAULT_DRIVE_SETTINGS: DriveSettings = driveSettingsSchema.parse({
 export const driveSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
   accounts: accounts.optional(),
+  keepOnPc: accounts.optional(),
   cacheLimitMB: cacheLimitMB.optional(),
   uploadConcurrency: uploadConcurrency.optional(),
   paused: z.boolean().optional(),
@@ -117,6 +123,8 @@ export interface DriveStatus {
   lastSyncedAt: number | null;
   retryAt: number | null;
   error: string | null;
+  /** The Drive-only accounts kept whole on this PC: how many of their files are here. */
+  keep?: { total: number; done: number; running: boolean; failed: number };
 }
 
 export interface DriveFileEntry {

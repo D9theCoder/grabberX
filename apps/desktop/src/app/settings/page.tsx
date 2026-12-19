@@ -107,6 +107,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             initialKey={driveKey}
             statusPromise={driveStatus}
             availableAccounts={accountNames}
+            driveOnlyAccounts={accounts.filter((account) => account.remote).map((account) => account.folder)}
           />
         }
       />
