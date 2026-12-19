@@ -20,9 +20,11 @@ interface DriveState {
   problem: DriveProblem | null;
   /** The PC's own words for why it gave no access. */
   refused: string | null;
+  /** The PC couldn't be reached the last time the phone asked, this run of the app or an earlier one. */
+  lastAway: boolean;
 }
 
-const NOTHING: DriveState = { held: false, files: null, problem: null, refused: null };
+const NOTHING: DriveState = { held: false, files: null, problem: null, refused: null, lastAway: false };
 /** The PC is asked whether anything changed at most this often, and Google for a new list. */
 const GRANT_EVERY_MS = 60_000;
 const LIST_EVERY_MS = 10 * 60_000;
@@ -57,6 +59,8 @@ export const useDrive = (): DriveState => useSyncExternalStore(subscribe, () => 
 
 // In the cache, which Android leaves out of its backups: Drive can always be asked again.
 const listFile = () => new File(Paths.cache, "drive-files.json");
+/** There while the PC couldn't be reached the last time the phone asked, so the next start can show Drive at once. */
+const awayFile = () => new File(Paths.cache, "drive-away");
 
 async function savedFiles(): Promise<DriveFile[] | null> {
   try {
@@ -88,9 +92,22 @@ export async function startDrive(): Promise<void> {
   if (!driveViewerAvailable) return;
   try {
     grant = await readDriveGrant();
-    if (grant) set({ held: true, files: await savedFiles() });
+    if (grant) set({ held: true, files: await savedFiles(), lastAway: awayFile().exists });
   } catch (error) {
     console.warn("Couldn't read this phone's Drive access.", error);
+  }
+}
+
+/** Notes whether the PC answered, for the next start of the app. Writes only when that changed. */
+export function noteAway(away: boolean): void {
+  if (!driveViewerAvailable || state.lastAway === away) return;
+  set({ lastAway: away });
+  try {
+    const file = awayFile();
+    if (away && !file.exists) file.create();
+    else if (!away && file.exists) file.delete();
+  } catch (error) {
+    console.warn("Couldn't note whether the PC answered.", error);
   }
 }
 
@@ -103,6 +120,11 @@ async function drop(everything: boolean) {
   askedAt = 0;
   set(NOTHING);
   deleteSaved();
+  try {
+    if (awayFile().exists) awayFile().delete();
+  } catch {
+    // Only a hint for the next start.
+  }
   await forgetDriveGrant(everything);
 }
 

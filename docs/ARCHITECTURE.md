@@ -1337,7 +1337,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   players open `content://` addresses of a provider no other app can reach; it fetches about a megabyte at a time and
   hands on only blocks whose tag matched. A local web server would have been open to every app on the phone. This needs
   Android 8. The phone renews its access token with Google itself.
-- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive.
+- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. A phone whose PC
+  couldn't be reached the last time it asked (`drive-away` in its cache) shows Drive's saved list as soon as it starts,
+  instead of after the PC's address times out (3 s); the first answer from the PC ends that.
 - **Same format, two programs:** `fixtures/format-v1.json`, written by the PC's code, is read by the tests of both sides.
 - **Accepted risks:**
   - Someone who actively changes traffic on the Wi-Fi at the moment the switch is first used could pass off a key of their

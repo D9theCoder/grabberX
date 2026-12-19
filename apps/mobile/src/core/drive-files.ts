@@ -134,6 +134,14 @@ function copyOf(file: DriveFile, authority: string): DriveCopy {
   return { uri: at("file"), thumb: sealed?.thumb === 0 ? null : at("thumb") };
 }
 
+/**
+ * Whether the phone goes by what is on Google Drive: while the PC can't be reached, and from the start of the app until
+ * the PC first answers when it couldn't be reached last time. That spares the wait for the PC's address to time out.
+ */
+export function readsDrive({ unreachable, answered, failed, lastAway }: { unreachable: boolean; answered: boolean; failed: boolean; lastAway: boolean }): boolean {
+  return unreachable || (lastAway && !answered && !failed);
+}
+
 const EMPTY: Listing = { version: "drive", fetchedAt: 0, accounts: [], files: [] };
 
 /**

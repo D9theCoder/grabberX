@@ -11,14 +11,14 @@ import { ApiError, fetchAccess, fetchListing, fetchPlan, logout, pair, probeMedi
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
-import { mergeDriveFiles } from "../core/drive-files";
+import { mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { withFavorites, withoutFiles } from "../core/listing";
 import type { Listing } from "../core/listing";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
 import { driveAuthority } from "../../modules/drive-viewer";
 import { isPowerSaving, onPowerSaving } from "../../modules/system";
-import { forgetDrive, listDrive, startDrive, syncDriveAccess, useDrive } from "./drive";
+import { forgetDrive, listDrive, noteAway, startDrive, syncDriveAccess, useDrive } from "./drive";
 import { forgetPreparedMedia } from "./media-ready";
 import { clearExports } from "./storage";
 import { mergePhoneFiles } from "../core/phone-files";
@@ -131,8 +131,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [sync, setSync] = useState<SyncEngine | null>(null);
   const phone = usePhone();
   const drive = useDrive();
-  /** What Google Drive adds, which is only looked at while the PC can't be reached. */
-  const driveFiles = problem?.kind === "unreachable" && drive.held ? drive.files : null;
+  /** Drive is gone to while the PC can't be reached, and at the start when it couldn't be last time. */
+  const onDrive = readsDrive({ unreachable: problem?.kind === "unreachable", answered: connectedOnce, failed: problem !== null, lastAway: drive.lastAway });
+  /** What Google Drive adds, which is only looked at then. */
+  const driveFiles = onDrive && drive.held ? drive.files : null;
   /** The PC's list with what this phone downloaded itself, and what only Drive has: what every screen shows. */
   const shown = useMemo(
     () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority),
@@ -259,6 +261,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         setProblem(result.kind === "disabled" ? { kind: "disabled" } : null);
         setConnectedOnce(true);
+        noteAway(false);
         if (wasUnreachable.current) {
           wasUnreachable.current = false;
           setConnection((value) => value + 1);
@@ -272,6 +275,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           wasUnreachable.current = true;
           setAccess(NO_PHONE_ACCESS);
           setProblem({ kind: "unreachable" });
+          noteAway(true);
           void listDrive();
         } else {
           setProblem({ kind: "error", message: error instanceof Error ? error.message : "The library couldn't be read." });
@@ -389,6 +393,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }, RETRY_MS);
     return () => clearInterval(timer);
   }, [unreachable, refresh]);
+
+  // Drive's list is read again, if it is old, as soon as it is what the phone shows.
+  useEffect(() => {
+    if (onDrive && drive.held) void listDrive();
+  }, [onDrive, drive.held]);
 
   // Pictures that found nothing before Drive's list was here are asked for once more.
   useEffect(() => {
@@ -647,7 +656,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       refreshAfterChange,
     ],
   );
-  const away = problem?.kind === "unreachable";
+  // Pictures come from Drive first whenever its list is what is shown.
+  const away = onDrive;
   const media = useMemo(() => ({ session, connection, sync, away }), [session, connection, sync, away]);
   return (
     <LibraryContext value={value}>

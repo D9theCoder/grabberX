@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DRIVE_FOLDER_MIME, sealedSize } from "@grabberx/shared/lib/drive-remote";
 import { fetchDriveGrant, originalSource, thumbSources } from "./api";
-import { driveCopyOf, driveFilesOf, mergeDriveFiles, withoutHidden } from "./drive-files";
+import { driveCopyOf, driveFilesOf, mergeDriveFiles, readsDrive, withoutHidden } from "./drive-files";
 import type { DriveFile, NativeDriveItem } from "./drive-files";
 import type { Listing } from "./listing";
 
@@ -168,5 +168,22 @@ describe("fetchDriveGrant", () => {
   it("throws on anything else, so what is held stays", async () => {
     for (const status of [404, 500, 503]) await expect(fetchDriveGrant(session, "key", "1", answer(status, { error: "Hm." }))).rejects.toThrow();
     await expect(fetchDriveGrant(session, "key", "1", answer(200, { ok: true }))).rejects.toThrow();
+  });
+});
+
+describe("readsDrive", () => {
+  const base = { unreachable: false, answered: false, failed: false, lastAway: false };
+  it("goes to Drive while the PC can't be reached", () => {
+    expect(readsDrive({ ...base, unreachable: true, failed: true, answered: true })).toBe(true);
+  });
+  it("goes to Drive at the start when the PC couldn't be reached last time", () => {
+    expect(readsDrive({ ...base, lastAway: true })).toBe(true);
+  });
+  it("waits for the PC at the start when it answered last time", () => {
+    expect(readsDrive(base)).toBe(false);
+  });
+  it("stops once the PC answers or says something went wrong", () => {
+    expect(readsDrive({ ...base, lastAway: true, answered: true })).toBe(false);
+    expect(readsDrive({ ...base, lastAway: true, failed: true })).toBe(false);
   });
 });
