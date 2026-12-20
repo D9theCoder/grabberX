@@ -7,7 +7,10 @@ import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import { isPcClearable, MB, PC_STORAGE_IDS, pcItem } from "@grabberx/shared/lib/storage";
 import type { PcClearable, PcLimited, PcStorage, PcStorageId } from "@grabberx/shared/lib/storage";
 import type { PcSettings } from "./api";
+import { favoritesOf } from "./favorites";
+import { keepPlan } from "./keep";
 import type { KeepPrefs, KeepWanted } from "./keep";
+import type { Listing } from "./listing";
 
 /** One thing the PC stores, as the phone lists it. */
 export interface PcStorageRow {
@@ -81,5 +84,14 @@ export function whenSummary({ onlyWhenCharging, onlyUnmetered }: { onlyWhenCharg
 /** How much of what is here was kept only because it was opened: what its limit counts. */
 export const openedBytes = (wanted: readonly KeepWanted[], bytesOf: (file: KeepWanted["file"]) => number | null): number =>
   wanted.reduce((sum, { file, reason }) => (reason === "opened" ? sum + (bytesOf(file) ?? 0) : sum), 0);
+
+/**
+ * What the files kept only because they were opened take here, for the limit on them. Favorites are worked out once:
+ * asked again for every file, a large library froze the app for minutes and Android closed it.
+ */
+export function openedHereBytes(listing: Listing, keep: KeepPrefs, bytesOf: (file: KeepWanted["file"]) => number | null): number {
+  const favorites = keep.favorites ? favoritesOf(listing).source : null;
+  return openedBytes(keepPlan(listing.files, keep, (file) => favorites?.has(file.id) ?? false).wanted, bytesOf);
+}
 
 export const toMB = (bytes: number): number => Math.round(bytes / MB);
