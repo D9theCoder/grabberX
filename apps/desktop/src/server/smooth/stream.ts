@@ -266,10 +266,18 @@ export async function startStream(ffmpeg: string, libs: string, file: string, pl
   return { body: helper.stdout, stop, errors: () => log.trim(), done };
 }
 
+/** The first start builds its shaders, which takes seconds. Longer than this is a program that hangs. */
+const START_TIMEOUT_MS = 60_000;
+
 /** Whether the program got its engine and both ffmpegs going, which it says with the size of its frames. */
 function started(helper: Helper): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((answer) => {
     let text = "";
+    const resolve = (going: boolean) => {
+      clearTimeout(timer);
+      answer(going);
+    };
+    const timer = setTimeout(() => resolve(false), START_TIMEOUT_MS);
     const read = (chunk: string) => {
       text += chunk;
       if (!/^size \d+ \d+/m.test(text)) return;

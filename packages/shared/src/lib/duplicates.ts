@@ -187,11 +187,35 @@ export function findDuplicates(files: readonly Fingerprinted[], similarBits = SI
   const result: DuplicateGroup[] = [];
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    const sorted = members.map((index) => files[index]!).sort(better);
-    // Exact only when every member has the same bytes.
-    const sha = sorted[0]!.sha1;
-    const exact = sha !== undefined && sorted.every((file) => file.sha1 === sha && file.size === sorted[0]!.size);
-    result.push({ match: exact ? "exact" : "similar", files: sorted, spare: sorted.slice(1).reduce((sum, file) => sum + file.size, 0) });
+    for (const sorted of alike(members.map((index) => files[index]!).sort(better), similarBits)) result.push(groupOf(sorted));
   }
   return result.sort((a, b) => b.spare - a.spare || a.files[0]!.id.localeCompare(b.files[0]!.id));
+}
+
+/**
+ * Splits a chain of lookalikes into groups whose files all look like each other. Without it A and C are called the
+ * same picture because both look like B, and the user may keep any one of a group. The best file leads each.
+ */
+function alike(sorted: Fingerprinted[], similarBits: number): Fingerprinted[][] {
+  const groups: { files: Fingerprinted[]; shas: Set<string>; hashes: Set<string> }[] = [];
+  for (const file of sorted) {
+    const fits = groups.find(
+      ({ shas, hashes }) =>
+        (file.sha1 !== undefined && shas.has(`${file.size}:${file.sha1}`)) ||
+        (file.dhash !== undefined && informative(file.dhash) && hashes.size > 0 && [...hashes].every((hash) => hammingHex(hash, file.dhash!) <= similarBits)),
+    );
+    const group = fits ?? { files: [], shas: new Set(), hashes: new Set() };
+    if (!fits) groups.push(group);
+    group.files.push(file);
+    if (file.sha1 !== undefined) group.shas.add(`${file.size}:${file.sha1}`);
+    if (file.dhash !== undefined && informative(file.dhash)) group.hashes.add(file.dhash);
+  }
+  return groups.map((group) => group.files).filter((files) => files.length > 1);
+}
+
+function groupOf(sorted: Fingerprinted[]): DuplicateGroup {
+  // Exact only when every member has the same bytes.
+  const sha = sorted[0]!.sha1;
+  const exact = sha !== undefined && sorted.every((file) => file.sha1 === sha && file.size === sorted[0]!.size);
+  return { match: exact ? "exact" : "similar", files: sorted, spare: sorted.slice(1).reduce((sum, file) => sum + file.size, 0) };
 }

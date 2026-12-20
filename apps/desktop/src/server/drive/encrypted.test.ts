@@ -10,7 +10,7 @@ import { listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog
 import { phoneDriveView } from "@/server/drive/commands";
 import { recoveryCodeOf } from "@/server/drive/crypto";
 import { stopDriveEngine } from "@/server/drive/engine";
-import { addDriveKey, createDriveKey, getDriveKeyStatus, getDriveRecoveryCode } from "@/server/drive/keys";
+import { addDriveKey, createDriveKey, getDriveKeyStatus, getDriveRecoveryCode, markDriveKeySaved } from "@/server/drive/keys";
 import { getDriveSettings, saveDriveEncryption, saveDriveSettings } from "@/server/drive/settings";
 import { listAccountMedia } from "@/server/gallery-media";
 import { moveAccountFolder } from "@/server/library";
@@ -60,6 +60,7 @@ const removeLocal = (account: string) => rm(join(box.media, account), { recursiv
 async function synced(account: string, files: Record<string, Buffer>) {
   for (const [path, data] of Object.entries(files)) await addFile(account, path, data);
   await createDriveKey();
+  await markDriveKeySaved();
   await connect(box.drive, [account]);
   return sync();
 }
@@ -81,6 +82,13 @@ describe("Google Drive encryption", () => {
     expect((await phoneDriveView()).detail).toBe("Set it up on the PC, in Settings → Drive.");
 
     await createDriveKey();
+    // A key whose recovery code isn't saved yet uploads nothing either: lose this PC and the backup couldn't be opened.
+    const unsaved = await sync();
+    expect(box.drive.uploadCount).toBe(0);
+    expect(describeDriveStatus(unsaved).headline).toBe("Save your recovery key to start uploading.");
+    expect((await phoneDriveView()).headline).toBe("Uploads are waiting for the recovery key to be saved.");
+
+    await markDriveKeySaved();
     const after = await sync();
     expect(box.drive.uploadCount).toBe(1);
     expect(after.encryption.keyId).toMatch(/^[0-9a-f]{16}$/);
@@ -224,6 +232,7 @@ describe("Google Drive encryption", () => {
   it("asks for the key instead of guessing, and accepts only the right one", async () => {
     await addFile("acct_k", "Image/100_1.png", photo);
     await createDriveKey();
+    await markDriveKeySaved();
     const code = await getDriveRecoveryCode();
     await connect(box.drive, ["acct_k"]);
     await sync();
@@ -286,6 +295,7 @@ describe("Google Drive encryption", () => {
 
     await saveDriveEncryption(true);
     await createDriveKey();
+    await markDriveKeySaved();
     await addFile("acct_m", "Image/101_1.png", photo);
     await sync();
     expect(box.drive.uploadCount).toBe(2);
@@ -328,6 +338,7 @@ describe("Google Drive encryption", () => {
   async function interrupted(video: Buffer): Promise<void> {
     await addFile("acct_r", "Video/300_1.mp4", video);
     await createDriveKey();
+    await markDriveKeySaved();
     await connect(box.drive, ["acct_r"]);
     box.drive.failChunkAt = 8 * MB;
     expect((await sync()).state).toBe("error");

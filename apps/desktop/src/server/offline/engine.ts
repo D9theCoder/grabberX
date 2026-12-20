@@ -20,7 +20,7 @@ import type { CachedCopy } from "@/server/offline/cache";
 import { clearAllOfflineFailures, clearOfflineFailure, hasOfflineFailure, loadOfflineFailures, offlineRetryAt, recordOfflineFailure } from "@/server/offline/failures";
 import { detectGpuEncoder, getOfflineEncoderStatus } from "@/server/offline/ffmpeg";
 import { prepareImage } from "@/server/offline/images";
-import { getOfflineIndexSnapshot } from "@/server/offline/index";
+import { getOfflineIndexSnapshot, relistAccount } from "@/server/offline/index";
 import { buildOfflinePlan, comparePlanFiles, comparePlanOrder, pathInAccount, PlanTracker, planTotals } from "@/server/offline/plan";
 import type { CopyOutcome, PlanFile, SkippedCounts } from "@/server/offline/plan";
 import { isPluggedIn } from "@/server/offline/power";
@@ -78,6 +78,33 @@ interface CopyRef {
 const NO_FILES: OfflineIndexFile[] = [];
 
 const isHeld = (kind: MediaKind, settings: OfflineSettings) => (kind === "image" ? settings.pauseImages : settings.pauseVideos);
+/** The part of the limit asked copies may use when the plan's copies fill it. */
+const ASKED_SHARE = 0.1;
+
+/**
+ * The copies a phone asked for lately that stay in the cache beside the plan's: newest first, and only in the room
+ * the plan's copies leave under the limit, so a large album opened on a phone can't push the cache far past it. With a
+ * full plan they still get a small share, and the newest one always stays: one dropped as soon as it is made would
+ * never reach the phone, which would ask for it again and again.
+ */
+export function askedToKeep(
+  askedAt: ReadonlyMap<string, number>,
+  planned: ReadonlySet<string>,
+  bytesOf: (key: string) => number,
+  limitBytes: number,
+): string[] {
+  let room = Math.max(limitBytes * ASKED_SHARE, limitBytes - [...planned].reduce((total, key) => total + bytesOf(key), 0));
+  const kept: string[] = [];
+  for (const [key] of [...askedAt].sort((a, b) => b[1] - a[1])) {
+    if (planned.has(key)) continue;
+    const bytes = bytesOf(key);
+    if (bytes === 0 || (bytes > room && kept.length > 0)) continue;
+    room -= bytes;
+    kept.push(key);
+  }
+  return kept;
+}
+
 const budgetBytes = (settings: OfflineSettings) => Math.min(settings.phoneBudgetMB, settings.pcCacheMB) * 1024 * 1024;
 const keyOf = (ref: CopyRef, quality: OfflineQuality) =>
   offlineCopyKey(ref.account, ref.path, ref.v, offlinePresetId(ref.kind, quality));
@@ -350,10 +377,13 @@ export class OfflineEngine {
         const planned = this.planFileById.get(entry.id)!;
         return listedKey(planned.file, planned.quality);
       }));
-      for (const [key, at] of this.askedAt) {
-        if (Date.now() - at < ASKED_KEPT_MS) keep.add(key);
-        else this.askedAt.delete(key);
-      }
+      const onDisk = (key: string) => {
+        const copy = this.cache.get(key);
+        return copy?.kind === "file" ? copy.size : 0;
+      };
+      const now = Date.now();
+      for (const [key, at] of this.askedAt) if (now - at >= ASKED_KEPT_MS) this.askedAt.delete(key);
+      for (const key of askedToKeep(this.askedAt, keep, onDisk, limit)) keep.add(key);
       await this.cache.prune(limit, keep);
     }
   }
@@ -445,6 +475,7 @@ export class OfflineEngine {
       if (!fullPath || !(await sourceUnchanged(fullPath, file))) {
         // The listing is stale: the file moved or changed since it was listed. Leave it alone until the next listing.
         skip();
+        if (fullPath) await relistAccount(resolveAccountDir((await getSettings()).mediaRoot, file.account));
         this.filesDirty = true;
         return;
       }
@@ -498,6 +529,16 @@ export class OfflineEngine {
     await Promise.race([asked.settled, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
     clearTimeout(timer);
     return answer() ?? "preparing";
+  }
+
+  /**
+   * How long until the PC tries this copy again after it failed, in milliseconds; 0 when it is being made or only
+   * waits for its turn. A phone told "preparing" can wait this long instead of asking every few seconds.
+   */
+  retryDelay(file: Pick<OfflineIndexFile, "id" | "account" | "folder" | "filename" | "kind" | "v">, quality: OfflineQuality): number {
+    const ref = { account: file.account, path: pathInAccount(file), v: file.v, kind: file.kind };
+    const now = Date.now();
+    return Math.max(0, (this.skipUntil.get(file.id) ?? 0) - now, offlineRetryAt(keyOf(ref, quality)) - now);
   }
 
   /** The next asked copy that nothing is making yet. A plan lane may have made one meanwhile. */

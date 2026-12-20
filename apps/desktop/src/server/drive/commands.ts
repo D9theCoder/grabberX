@@ -45,6 +45,8 @@ export async function phoneDriveView(): Promise<PhoneDrive> {
   } else if (encryption.on && !encryption.keyId) {
     // Keys, like signing in, are only ever handled on the PC.
     text = { headline: "Uploads are waiting for an encryption key.", detail: "Set it up on the PC, in Settings → Drive." };
+  } else if (encryption.on && !encryption.saved) {
+    text = { headline: "Uploads are waiting for the recovery key to be saved.", detail: "Save it on the PC, in Settings → Drive." };
   } else if (encryption.lockedFolders > 0) {
     text = { headline: "Some files on Drive need another key.", detail: "Add it on the PC, in Settings → Drive." };
   } else {

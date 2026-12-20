@@ -99,6 +99,9 @@ export function collect(
   });
 }
 
+const KILL_ATTEMPTS = 5;
+const KILL_WAIT_MS = 5000;
+
 export const startProcess: StartProcess = (options) => {
   let finished = false;
   let resolveDone: (result: ProcessResult) => void = () => {};
@@ -141,18 +144,24 @@ export const startProcess: StartProcess = (options) => {
   const stop = async (): Promise<void> => {
     const pid = child.pid;
     if (!finished && pid !== undefined) {
-      if (process.platform === "win32") {
-        await killTreeWindows(pid);
-      } else {
-        // detached: true made the child a group leader, so the negative pid kills its children too.
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
+      // A stopped run frees its account, so a program that is still alive is killed again before it is given up on.
+      for (let attempt = 0; attempt < KILL_ATTEMPTS && !finished; attempt += 1) {
+        if (process.platform === "win32") {
+          await killTreeWindows(pid);
+        } else {
+          // detached: true made the child a group leader, so the negative pid kills its children too.
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            child.kill("SIGKILL");
+          }
         }
+        await Promise.race([done, new Promise((resolve) => setTimeout(resolve, KILL_WAIT_MS).unref?.())]);
+        // It ended, but something still holds its output open, so "close" may never come.
+        if (child.exitCode !== null || child.signalCode !== null) break;
       }
+      if (!finished && child.exitCode === null && child.signalCode === null) console.warn(`grabberX: process ${pid} could not be stopped.`);
     }
-    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 5000).unref?.())]);
     // If the kill never reports back, resolve anyway so the queue cannot hang on a lost process.
     finish({ exitCode: null });
   };
@@ -160,9 +169,14 @@ export const startProcess: StartProcess = (options) => {
   return { pid: child.pid, done, stop };
 };
 
-export const PART_FILE = /\.part(-.*)?$/i;
+/**
+ * gallery-dl's own unfinished files: `x.jpg.part`, and the fragments its video downloader writes,
+ * `x.mp4.part-Frag3` and `x.mp4.part-Frag3.part`. Only these exact shapes: a finished file whose title
+ * holds ".part-" (a Reddit post called "Set.part-2", say) must never match, or the sweep deletes it.
+ */
+export const PART_FILE = /\.part(-Frag\d+(\.part)?)?$/i;
 
-/** Deletes gallery-dl's leftover `*.part` / `*.part-*` files recursively. Returns the count. */
+/** Deletes gallery-dl's leftover `*.part` / `*.part-Frag*` files recursively. Returns the count. */
 export async function sweepPartFiles(dir: string): Promise<number> {
   if (!isAbsolute(dir)) return 0;
   let removed = 0;

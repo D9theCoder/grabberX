@@ -104,7 +104,8 @@ function change(edit: (stored: Stored | null) => Stored | null): Promise<void> {
     const stored = await readStored();
     if (stored === "damaged") throw new Error(DAMAGED);
     const changed = edit(stored);
-    if (changed) await writeJson(keyFile(), changed);
+    // Flushed first: a key file left empty by a power cut makes the encrypted copies unreadable.
+    if (changed) await writeJson(keyFile(), changed, { durable: true });
   });
 }
 

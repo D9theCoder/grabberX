@@ -45,4 +45,15 @@ describe("a copies folder the user also keeps files in", () => {
     expect((await readdir(dir)).sort()).toEqual(THEIRS);
     expect(await readdir(to)).toEqual([`${KEY}.avif`]);
   });
+
+  it("puts back what it moved when a later copy can't be moved", async () => {
+    const to = join(box.root, "to");
+    const second = `${"b".repeat(40)}.avif`;
+    await put(dir, second, "copy");
+    // A folder in its place, which no file can replace.
+    await put(to, `${second}/inside.txt`);
+    await expect(moveOfflineCopies(dir, to)).rejects.toThrow();
+    expect((await readdir(dir)).sort()).toEqual([...THEIRS, `${KEY}.avif`, second].sort());
+    expect(await readdir(to)).toEqual([second]);
+  });
 });

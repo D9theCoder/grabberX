@@ -1,6 +1,10 @@
 import "server-only";
-import { appendFile, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFile, mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import { connect, createServer } from "node:net";
+import type { Server } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
@@ -90,16 +94,32 @@ export function gatherHome(): string {
 const stateFile = (name: string) => join(gatherHome(), name);
 const runsDir = () => stateFile("runs");
 const settingsFile = () => stateFile("settings.json");
+/** The last settings that were saved whole, for when settings.json itself is found damaged. */
+const settingsBackup = () => stateFile("settings.json.bak");
 const runFile = (id: string) => join(runsDir(), `${id}.json`);
 const logFile = (id: string) => join(runsDir(), `${id}.log`);
 
-let tempCounter = 0;
+export interface WriteOptions {
+  /**
+   * Flush the new contents to the disk before they replace the old file. NTFS journals the rename but not the data,
+   * so without it a power cut can leave the file empty or full of zero bytes. Worth its cost for files that can't
+   * be rebuilt (settings, the Drive catalog and key); left off for caches written often.
+   */
+  durable?: boolean;
+}
 
-export async function writeAtomic(file: string, data: string): Promise<void> {
+export async function writeAtomic(file: string, data: string, { durable = false }: WriteOptions = {}): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${++tempCounter}.tmp`;
+  // Random, not a counter: Next can load this module more than once, and two copies would count alike.
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    await writeFile(temp, data, "utf8");
+    const handle = await open(temp, "w");
+    try {
+      await handle.writeFile(data, "utf8");
+      if (durable) await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await retryTransient(() => rename(temp, file));
   } catch (error) {
     await unlink(temp).catch(() => {});
@@ -108,8 +128,8 @@ export async function writeAtomic(file: string, data: string): Promise<void> {
 }
 
 /** A JSON file written whole, indented, with the trailing newline. */
-export function writeJson(file: string, value: unknown): Promise<void> {
-  return writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+export function writeJson(file: string, value: unknown, options?: WriteOptions): Promise<void> {
+  return writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`, options);
 }
 
 /** What a JSON file holds, or undefined when it is missing or unreadable. */
@@ -118,6 +138,45 @@ export async function readJson(file: string): Promise<unknown> {
     return JSON.parse(await readFile(file, "utf8")) as unknown;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * What reading a state file found. Saving over a file that is only locked for a moment, or damaged, would throw
+ * away what it holds, so callers that write the file back need to tell these apart from a file that isn't there.
+ */
+export type JsonFileRead =
+  | { kind: "missing" }
+  /** It is there but couldn't be opened, even after a few tries (antivirus, a backup tool, another handle). */
+  | { kind: "busy"; error: unknown }
+  /** It was read but isn't JSON: empty, cut short, or zero bytes after a power cut. */
+  | { kind: "damaged" }
+  | { kind: "ok"; value: unknown };
+
+export async function readJsonFile(file: string): Promise<JsonFileRead> {
+  let raw: string;
+  try {
+    raw = await retryTransient(() => readFile(file, "utf8"));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "missing" } : { kind: "busy", error };
+  }
+  try {
+    return { kind: "ok", value: JSON.parse(raw) as unknown };
+  } catch {
+    return { kind: "damaged" };
+  }
+}
+
+/** Moves a damaged state file aside, so a fresh one can start without losing what the old one held. Null when it is gone already. */
+export async function setAsideDamaged(file: string): Promise<string | null> {
+  const aside = `${file}.damaged-${Date.now()}`;
+  try {
+    await retryTransient(() => rename(file, aside));
+    return aside;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -137,15 +196,86 @@ function isProcessAlive(pid: number): boolean {
 }
 
 /**
+ * A named pipe on Windows, a socket in the temp folder elsewhere, one per state folder. The operating system
+ * closes it when its process ends, however it ends, so a lock held this way can't outlive its owner the way a
+ * saved process id can: after a crash and a reboot Windows soon gives that id to another process (often a
+ * service of another user, which reads as alive), and the runs of the crashed session were never cleaned up.
+ */
+export function queueLockAddress(home: string): string {
+  const id = createHash("sha256")
+    .update(process.platform === "win32" ? home.toLowerCase() : home)
+    .digest("hex")
+    .slice(0, 24);
+  return process.platform === "win32" ? `\\\\.\\pipe\\grabberx-queue-${id}` : join(tmpdir(), `grabberx-queue-${id}.sock`);
+}
+
+function listenOn(address: string): Promise<Server | NodeJS.ErrnoException> {
+  return new Promise((resolve) => {
+    // Whoever connects only learns that the lock is held.
+    const server = createServer((socket) => socket.destroy());
+    server.once("error", (error: NodeJS.ErrnoException) => resolve(error));
+    server.listen(address, () => {
+      server.removeAllListeners("error");
+      server.on("error", (error) => console.warn("grabberX: the queue lock stopped listening.", error));
+      // The lock must not keep the process alive on its own.
+      server.unref();
+      resolve(server);
+    });
+  });
+}
+
+/** Whether a live process answers at the address. */
+function answers(address: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(address);
+    const done = (alive: boolean) => {
+      socket.destroy();
+      resolve(alive);
+    };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.setTimeout(2000, () => done(true));
+  });
+}
+
+/**
+ * Takes the lock at `address`: the server while it is held, "taken" when a live process holds it, or the error
+ * when the address can't be used at all.
+ */
+export async function holdLock(address: string): Promise<Server | "taken" | NodeJS.ErrnoException> {
+  const first = await listenOn(address);
+  if (!(first instanceof Error)) return first;
+  if (first.code !== "EADDRINUSE") return first;
+  // A pipe only exists while its owner does. A socket file can be left behind by a crash: try it first.
+  if (process.platform === "win32" || (await answers(address))) return "taken";
+  await unlink(address).catch(() => {});
+  const second = await listenOn(address);
+  if (!(second instanceof Error)) return second;
+  return second.code === "EADDRINUSE" ? "taken" : second;
+}
+
+const queueLocks = () => globalSingleton("store.queueLocks", () => new Map<string, Server>());
+
+/**
  * Whether this process may treat the runs on disk as its own. Another live process (a second server, a
  * build collecting page data) that imports the queue must not mark a running download as interrupted or
- * sweep its files, so the first process records its pid and later ones leave the records alone. A stale
- * pid (crash, reboot) is recognised by the process being gone.
+ * sweep its files, so the first process holds a lock that the system drops when it ends (`queueLockAddress`).
+ * Only when that can't be used is the saved process id trusted, as before.
  */
 export async function claimQueueLock(): Promise<boolean> {
+  const home = gatherHome();
   const file = stateFile("queue.lock");
-  const owner = Number((await readFile(file, "utf8").catch(() => "")).trim());
-  if (Number.isInteger(owner) && owner > 0 && owner !== process.pid && isProcessAlive(owner)) return false;
+  if (queueLocks().has(home)) return true;
+  const held = await holdLock(queueLockAddress(home));
+  if (held === "taken") return false;
+  if (held instanceof Error) {
+    console.warn("grabberX: could not take the queue lock, so the saved process id decides.", held);
+    const owner = Number((await readFile(file, "utf8").catch(() => "")).trim());
+    if (Number.isInteger(owner) && owner > 0 && owner !== process.pid && isProcessAlive(owner)) return false;
+  } else {
+    queueLocks().set(home, held);
+  }
+  // Still written, so the file says who owns the queue when someone looks.
   await writeAtomic(file, `${process.pid}\n`).catch(() => {});
   return true;
 }
@@ -188,7 +318,12 @@ function warnAboutSettings(reason: string): void {
 
 // Every media request asks for the settings, so the parsed file is kept until it changes. Next can load this
 // module in more than one chunk.
-const settingsCache = () => globalSingleton("settings", () => ({ entry: null as { stamp: string; saved: Partial<Settings> } | null }));
+const settingsCache = () =>
+  globalSingleton("settings", () => ({
+    entry: null as { stamp: string; saved: Partial<Settings> } | null,
+    /** A damaged file being moved aside and replaced from the backup, so two readers don't both do it. */
+    recovering: null as Promise<void> | null,
+  }));
 
 function salvageSettings(json: unknown): Partial<Settings> {
   if (!isRecord(json)) return {};
@@ -199,38 +334,71 @@ function salvageSettings(json: unknown): Partial<Settings> {
   return settingsFileSchema.parse(Object.fromEntries(valid));
 }
 
-/** What the settings file holds, or null when there is nothing usable in it. */
-async function readSavedSettings(): Promise<Partial<Settings> | null> {
+/** The usable part of parsed settings JSON. One bad field (a hand-edited concurrency, say) must not throw away the media folder and the rest. */
+function settingsFrom(json: unknown): Partial<Settings> {
+  const parsed = settingsFileSchema.safeParse(json);
+  if (!parsed.success) warnAboutSettings(firstIssue(parsed.error));
+  return parsed.success ? parsed.data : salvageSettings(json);
+}
+
+/**
+ * Puts the last good settings back in place of a damaged settings.json, keeping the damaged file aside. With no
+ * backup the file is only moved aside, so the setup screen asks again instead of the defaults quietly standing
+ * in for the user's media folder, and a later save writing them over it for good.
+ */
+async function recoverDamagedSettings(): Promise<void> {
+  const file = settingsFile();
+  const backup = await readJsonFile(settingsBackup());
+  const aside = await setAsideDamaged(file);
+  if (backup.kind === "ok" && isRecord(backup.value)) {
+    await writeAtomic(file, `${JSON.stringify(backup.value, null, 2)}\n`, { durable: true });
+    console.warn(`grabberX: settings.json was damaged, so the last saved copy was put back${aside ? ` (the damaged file is ${aside})` : ""}.`);
+  } else {
+    console.warn(`grabberX: settings.json was damaged and there was no saved copy${aside ? `; it was kept as ${aside}` : ""}.`);
+  }
+}
+
+type SavedSettings = { kind: "missing" } | { kind: "busy"; error: unknown } | { kind: "ok"; saved: Partial<Settings> };
+
+/** What the settings file holds. A damaged file is replaced from the backup first. */
+async function readSavedSettings(): Promise<SavedSettings> {
   const file = settingsFile();
   const info = await stat(file).catch(() => null);
-  if (!info) return null;
+  if (!info) return { kind: "missing" };
   const stamp = fileStamp(file, info);
   const cache = settingsCache();
-  if (cache.entry?.stamp === stamp) return cache.entry.saved;
+  if (cache.entry?.stamp === stamp) return { kind: "ok", saved: cache.entry.saved };
   const readAt = Date.now();
-  const raw = await readFile(file, "utf8").catch(() => null);
-  if (raw === null) return null;
-  try {
-    const json: unknown = JSON.parse(raw);
-    const parsed = settingsFileSchema.safeParse(json);
-    if (!parsed.success) warnAboutSettings(firstIssue(parsed.error));
-    // One bad field (a hand-edited concurrency, say) must not throw away the media folder and the rest.
-    const saved = parsed.success ? parsed.data : salvageSettings(json);
-    if (isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
-    return saved;
-  } catch (error) {
-    warnAboutSettings(error instanceof Error ? error.message : String(error));
-    return null;
+  const read = await readJsonFile(file);
+  if (read.kind === "missing") return read;
+  if (read.kind === "busy") {
+    warnAboutSettings(read.error instanceof Error ? read.error.message : String(read.error));
+    return read;
   }
+  if (read.kind === "damaged") {
+    cache.recovering ??= recoverDamagedSettings().finally(() => (cache.recovering = null));
+    await cache.recovering;
+    const again = await readJsonFile(file);
+    if (again.kind === "ok") return { kind: "ok", saved: settingsFrom(again.value) };
+    return again.kind === "busy" ? again : { kind: "missing" };
+  }
+  const saved = settingsFrom(read.value);
+  if (isSettled(info.mtimeMs, readAt)) cache.entry = { stamp, saved };
+  return { kind: "ok", saved };
 }
 
 const defined = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
 
-export async function getSettings(): Promise<Settings> {
+function withDefaults(saved: Partial<Settings> | null): Settings {
   const fallback = defaults();
-  const cached = await readSavedSettings();
   // A copy, so a caller that changes a list or an object cannot change what the next caller gets.
-  return cached ? { ...fallback, ...defined(structuredClone(cached)) } : fallback;
+  return saved ? { ...fallback, ...defined(structuredClone(saved)) } : fallback;
+}
+
+/** Never throws: settings that can't be read right now show as the defaults, so a page still renders. */
+export async function getSettings(): Promise<Settings> {
+  const read = await readSavedSettings();
+  return withDefaults(read.kind === "ok" ? read.saved : null);
 }
 
 /** Folder names are case-insensitive on Windows, so one pause per folder. Anything that is not a folder name matches no row. */
@@ -242,11 +410,18 @@ function normalizePausedAccounts(accounts: readonly string[]): string[] {
   return [...kept.values()];
 }
 
-export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+// One at a time: two saves that read the file together would each write it without the other's change, e.g. a
+// run's automatic pause and a rename moving the paused list.
+const settingsWrites = () => globalSingleton("settings.writes", () => serial());
+
+async function saveSettingsNow(patch: Partial<Settings>): Promise<Settings> {
   const parsed = settingsPatchSchema.safeParse(patch);
   if (!parsed.success) throw new Error(firstIssue(parsed.error));
   const saved = parsed.data;
-  const next: Settings = { ...(await getSettings()), ...defined(saved) };
+  const read = await readSavedSettings();
+  // Writing the defaults plus this change over settings that are only locked for a moment would lose the rest.
+  if (read.kind === "busy") throw new Error("Your settings couldn't be read just now, so nothing was changed. Try again in a moment.");
+  const next: Settings = { ...withDefaults(read.kind === "ok" ? read.saved : null), ...defined(saved) };
   if (saved.pausedAccounts) next.pausedAccounts = normalizePausedAccounts(saved.pausedAccounts);
   const root = await stat(next.mediaRoot).catch(() => null);
   if (!root?.isDirectory()) throw new Error(`The media folder ${next.mediaRoot} doesn't exist.`);
@@ -255,21 +430,35 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
   if (saved.mediaRoot !== undefined && isPackaged()) {
     assertSafeMediaRoot(next.mediaRoot, [envAppDir(), gatherHome()].filter((dir): dir is string => dir !== undefined));
   }
-  await writeJson(settingsFile(), next);
+  await writeJson(settingsFile(), next, { durable: true });
+  // The backup comes second, so it always holds settings that were whole when written.
+  await writeJson(settingsBackup(), next, { durable: true }).catch((error: unknown) => console.warn("grabberX: could not keep a copy of the settings.", error));
   settingsCache().entry = null;
   notifySyncChange();
   return next;
 }
 
-// One at a time: two runs that end together would each save a list without the other's account.
-const pauseWrites = serial();
+export function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+  return settingsWrites()(() => saveSettingsNow(patch));
+}
+
+/**
+ * Changes the pause list as it is when the change is written, not as it was read earlier, so a pause made in
+ * between (a run pausing a gone account) is kept. Returns the whole list.
+ */
+export function updatePausedAccounts(change: (current: string[]) => string[]): Promise<string[]> {
+  return settingsWrites()(async () => {
+    const current = (await getSettings()).pausedAccounts;
+    return (await saveSettingsNow({ pausedAccounts: change(current) })).pausedAccounts;
+  });
+}
 
 /** Pauses or resumes one account's updates. Returns the whole pause list. */
 export function setAccountPaused(folder: string, paused: boolean): Promise<string[]> {
-  return pauseWrites(async () => {
-    const key = folder.toLowerCase();
-    const others = (await getSettings()).pausedAccounts.filter((name) => name.toLowerCase() !== key);
-    return (await saveSettings({ pausedAccounts: paused ? [...others, folder] : others })).pausedAccounts;
+  const key = folder.toLowerCase();
+  return updatePausedAccounts((current) => {
+    const others = current.filter((name) => name.toLowerCase() !== key);
+    return paused ? [...others, folder] : others;
   });
 }
 
@@ -451,6 +640,12 @@ export async function readLogTail(id: string, maxBytes: number = LOG_TAIL_BYTES)
   }
 }
 
+/** A record saved for a run that was then refused before it was queued. */
+export function discardRunRecord(id: string): Promise<void> {
+  assertRunId(id);
+  return removeRunFiles(id);
+}
+
 async function removeRunFiles(id: string): Promise<void> {
   await unlink(runFile(id)).catch(() => {});
   await unlink(logFile(id)).catch(() => {});
@@ -500,7 +695,17 @@ export function clearFinishedRuns(): Promise<number> {
  */
 export async function renameFolderInRuns(from: string, to: string): Promise<number> {
   const compare = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
-  const moved = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => compare(folderNameFor(run.spec)) === compare(from));
+  const runs = await listRuns(Number.MAX_SAFE_INTEGER);
+  // Runs already filed under the new name belong to an account whose folder was deleted. Mixed in with the
+  // moved folder's runs, the newest of them could make Update download that account into this folder.
+  if (compare(from) !== compare(to)) {
+    const retiredAt = new Date().toISOString();
+    for (const run of runs.filter((entry) => !entry.folderRetired && compare(folderNameFor(entry.spec)) === compare(to))) {
+      await saveRun({ ...run, folderRetired: retiredAt });
+      runCache.delete(runFile(run.id));
+    }
+  }
+  const moved = runs.filter((run) => !run.folderRetired && compare(folderNameFor(run.spec)) === compare(from));
   for (const run of moved) {
     await saveRun({ ...run, spec: { ...run.spec, folder: to } });
     runCache.delete(runFile(run.id));

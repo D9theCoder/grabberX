@@ -233,17 +233,21 @@ interface BinItem extends RecycleEntry {
 }
 
 /**
- * The bins that can hold a file from this path: the test bin, or each user folder of the drive's `$Recycle.Bin`
+ * The bins that can hold a file from this path: the test bin, or each user folder of its drive's `$Recycle.Bin`
  * that this process may read (in practice only the signed-in user's own).
  */
 async function binsFor(fullPath: string): Promise<string[]> {
   const testBin = process.env.GATHER_TEST_RECYCLE_DIR;
   if (testBin) return [testBin];
-  const root = win32.parse(fullPath).root;
-  if (!root) return [];
-  const top = win32.join(root, "$Recycle.Bin");
-  const users = await readdir(top, { withFileTypes: true }).catch(() => []);
-  return users.filter((entry) => entry.isDirectory()).map((entry) => win32.join(top, entry.name));
+  // Behind a junction or a mounted folder the file was on another drive, and so is the bin it went to.
+  const roots = new Set([fullPath, await realPath(fullPath)].map((path) => win32.parse(path).root.toLowerCase()).filter(Boolean));
+  const bins: string[] = [];
+  for (const root of roots) {
+    const top = win32.join(root, "$Recycle.Bin");
+    const users = await readdir(top, { withFileTypes: true }).catch(() => []);
+    bins.push(...users.filter((entry) => entry.isDirectory()).map((entry) => win32.join(top, entry.name)));
+  }
+  return bins;
 }
 
 /**
@@ -268,23 +272,23 @@ const pathKey = (path: string) => path.replaceAll("/", "\\").toLowerCase();
  * A path as Windows itself names it. The library may be reached through a link or an old short name (`RUNNER~1`), and
  * the bin records one or the other. What is gone is named after the part of the path that is still there.
  */
-async function realKey(fullPath: string): Promise<string> {
+async function realPath(fullPath: string): Promise<string> {
   let rest = basename(fullPath);
   for (let dir = dirname(fullPath); ; rest = join(basename(dir), rest), dir = dirname(dir)) {
     const real = await realpath(dir).catch(() => null);
-    if (real !== null) return pathKey(join(real, rest));
-    if (dirname(dir) === dir) return pathKey(fullPath);
+    if (real !== null) return join(real, rest);
+    if (dirname(dir) === dir) return fullPath;
   }
 }
 
 /** Says whether a record in the bin is of this path. Only one with the same last name is worth a look at the disk. */
 async function matcherOf(fullPath: string): Promise<(item: BinItem) => Promise<boolean>> {
-  const [key, real] = [pathKey(fullPath), await realKey(fullPath)];
+  const [key, real] = [pathKey(fullPath), pathKey(await realPath(fullPath))];
   const last = key.slice(key.lastIndexOf("\\") + 1);
   return async ({ originalPath }) => {
     const recorded = pathKey(originalPath);
     if (recorded === key || recorded === real) return true;
-    return recorded.endsWith(`\\${last}`) && (await realKey(originalPath)) === real;
+    return recorded.endsWith(`\\${last}`) && pathKey(await realPath(originalPath)) === real;
   };
 }
 

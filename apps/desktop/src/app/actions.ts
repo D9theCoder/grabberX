@@ -11,6 +11,7 @@ import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { lastLine, runGalleryDl } from "@/server/gallery-dl";
 import { forgetWalks } from "@/server/gallery-media";
 import { forgetAccountStats, getAccountHint } from "@/server/library";
+import { FolderBusyError } from "@/server/folder-claims";
 import { runQueue } from "@/server/run-queue";
 import { pruneThumbCache } from "@/server/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
@@ -56,11 +57,15 @@ export async function startRun(input: unknown): Promise<ActionResult<{ runId: st
 }
 
 async function queueRun(spec: JobSpec): Promise<ActionResult<{ runId: string; position: number }>> {
-  return attempt(RUN_NOT_STARTED, async () => {
-    const run = await runQueue.enqueue(spec);
-    revalidate("/history", "/library");
-    return succeed({ runId: run.id, position: runQueue.queuePosition(run.id) });
-  });
+  return attempt(
+    RUN_NOT_STARTED,
+    async () => {
+      const run = await runQueue.enqueue(spec);
+      revalidate("/history", "/library");
+      return succeed({ runId: run.id, position: runQueue.queuePosition(run.id) });
+    },
+    (error) => (error instanceof FolderBusyError ? error.message : RUN_NOT_STARTED),
+  );
 }
 
 export async function stopRun(id: string): Promise<ActionResult<null>> {

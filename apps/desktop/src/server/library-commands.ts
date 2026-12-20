@@ -7,6 +7,7 @@ import { activeSkipReason } from "@/lib/update-messages";
 import { buildUpdateSpec, folderKey, runsForFolder } from "@/lib/update-spec";
 import type { UpdateAccountData, UpdateAllResult, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
+import { movingFolders } from "@/server/folder-claims";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
@@ -51,8 +52,8 @@ async function loadContext(runLimit: number): Promise<UpdateContext> {
   return { settings, accounts, runs };
 }
 
-/** Folders being moved or deleted. Nothing starts in one meanwhile. */
-const moving = globalSingleton("library.moving", () => new Set<string>());
+/** Folders being moved or deleted (`@/server/folder-claims`). Nothing starts in one meanwhile. */
+const moving = movingFolders();
 
 /** Folders a phone's file is being written into. Updates may start there; a move or a delete waits. */
 const receiving = globalSingleton("library.receiving", () => new Set<string>());

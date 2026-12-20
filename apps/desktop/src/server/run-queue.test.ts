@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,7 +80,11 @@ beforeEach(async () => {
   // A state folder and library of its own, removed with the file's sandbox.
   const own = await makeSandbox();
   media = own.media;
-  return own.remove;
+  return async () => {
+    // A queue reads the runs of whatever state folder is current, so one still starting would touch the next test's.
+    await Promise.all(made.splice(0).map((queue) => queue.whenReady()));
+    await own.remove();
+  };
 });
 
 const spec = (account = "username", overrides: Partial<JobSpec> = {}) => jobSpec({ account, ...overrides });
@@ -115,8 +120,10 @@ function controlled() {
 
 type Deps = Partial<ConstructorParameters<typeof queueModule.RunQueue>[0]>;
 
+const made: RunQueue[] = [];
+
 function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings> = {}): RunQueue {
-  return new queueModule.RunQueue({
+  const queue = new queueModule.RunQueue({
     getSettings: async () => settingsOf({ mediaRoot: media, ...extra }),
     startProcess: start,
     probeTotal: async () => undefined,
@@ -124,6 +131,8 @@ function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings
     tickMs: 100,
     ...deps,
   });
+  made.push(queue);
+  return queue;
 }
 
 const statusIs = (queue: RunQueue, run: Run, status: RunStatus) => until(() => queue.get(run.id)?.status === status, 10_000);
@@ -582,14 +591,54 @@ describe("RunQueue", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it("refuses a run in a folder that is being moved or deleted, from any caller", async () => {
+    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+    const queue = makeQueue(instant());
+    movingFolders().add("username");
+    try {
+      await expect(queue.enqueue(spec())).rejects.toBeInstanceOf(FolderBusyError);
+      expect(queue.list()).toEqual([]);
+    } finally {
+      movingFolders().delete("username");
+    }
+  });
+
+  it("drops a run whose folder was claimed for a move while its record was being saved", async () => {
+    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+    const queue = makeQueue(instant());
+    await queue.whenReady();
+    const saving = holdSaves((run) => run.status === "queued");
+    const enqueued = queue.enqueue(spec()).catch((error: unknown) => error);
+    await saving.started;
+    movingFolders().add("username");
+    try {
+      saving.release();
+      expect(await enqueued).toBeInstanceOf(FolderBusyError);
+      expect(queue.list()).toEqual([]);
+      expect(await store.getRun(saving.ids[0]!)).toBeUndefined();
+    } finally {
+      movingFolders().delete("username");
+    }
+  });
+
   it("leaves the runs of another live process alone", async () => {
     await put(media, "username/Image/x.jpg.part");
     const running = leftover("username", "running");
     await store.saveRun(running);
-    await writeFile(join(process.env.GATHER_HOME!, "queue.lock"), `${process.ppid}\n`, "utf8");
-    await makeQueue(instant()).whenReady();
-    expect((await stored(running))?.status).toBe("running");
-    expect(await readdir(join(media, "username", "Image"))).toEqual(["x.jpg.part"]);
+    // Another process holds the queue lock for this state folder, as a second server would.
+    const address = store.queueLockAddress(process.env.GATHER_HOME!);
+    const other = spawn(process.execPath, ["-e", `require("node:net").createServer().listen(${JSON.stringify(address)}, () => console.log("ready"))`]);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        other.stdout.once("data", () => resolve());
+        other.once("exit", (code) => reject(new Error(`the lock holder exited with ${code}`)));
+      });
+      await makeQueue(instant()).whenReady();
+      expect((await stored(running))?.status).toBe("running");
+      expect(await readdir(join(media, "username", "Image"))).toEqual(["x.jpg.part"]);
+    } finally {
+      other.kill();
+    }
   });
 
   it("prunes history after a run finishes", async () => {

@@ -5,7 +5,7 @@ import type { DriveSettings, DriveSettingsPatch } from "@grabberx/shared/lib/dri
 import { normalizeAccountFolders, validFields } from "@/server/offline/settings";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
-import { gatherHome, readJson, writeJson } from "@/server/store";
+import { gatherHome, readJsonFile, setAsideDamaged, writeJson } from "@/server/store";
 
 /** What a Drive module keeps in memory, made anew for another state folder so it never sees the previous one's. */
 export function perHome<T>(name: string, create: () => T): T {
@@ -17,13 +17,36 @@ export function perHome<T>(name: string, create: () => T): T {
 
 const memory = () => perHome("drive.settings", () => ({ settings: null as DriveSettings | null, writes: serial() }));
 const driveFile = () => join(gatherHome(), "drive.json");
+/** The last Drive settings that were saved whole, for when drive.json is found damaged. */
+const backupFile = () => join(gatherHome(), "drive.json.bak");
 
+function parseSettings(json: unknown): DriveSettings {
+  const saved = driveSettingsSchema.parse(validFields(driveSettingsSchema.shape, json));
+  return { ...saved, accounts: normalizeAccountFolders(saved.accounts), keepOnPc: normalizeAccountFolders(saved.keepOnPc) };
+}
+
+/** Null when drive.json is there but can't be opened right now: nothing may be saved over it meanwhile. */
+async function readSettings(): Promise<DriveSettings | null> {
+  const read = await readJsonFile(driveFile());
+  if (read.kind === "ok") return parseSettings(read.value);
+  if (read.kind === "missing") return parseSettings(undefined);
+  if (read.kind === "busy") {
+    console.warn("grabberX: the Google Drive settings couldn't be opened; trying again later.", read.error);
+    return null;
+  }
+  const aside = await setAsideDamaged(driveFile());
+  const backup = await readJsonFile(backupFile());
+  console.warn(`grabberX: the Google Drive settings were damaged${aside ? ` and kept as ${aside}` : ""}; ${backup.kind === "ok" ? "the saved copy" : "the defaults"} are used.`);
+  return parseSettings(backup.kind === "ok" ? backup.value : undefined);
+}
+
+/** Settings that can't be opened right now read as the defaults (Drive off) until they can; they are not kept. */
 export async function getDriveSettings(): Promise<DriveSettings> {
   const held = memory();
-  if (!held.settings) {
-    const saved = driveSettingsSchema.parse(validFields(driveSettingsSchema.shape, await readJson(driveFile())));
-    held.settings ??= { ...saved, accounts: normalizeAccountFolders(saved.accounts), keepOnPc: normalizeAccountFolders(saved.keepOnPc) };
-  }
+  if (held.settings) return held.settings;
+  const read = await readSettings();
+  if (!read) return parseSettings(undefined);
+  held.settings ??= read;
   return held.settings;
 }
 
@@ -35,9 +58,13 @@ export async function isDriveEnabled(): Promise<boolean> {
 /** One change at a time: the engine remembering its folder must not write back what the user just changed. */
 function update(change: (current: DriveSettings) => Partial<DriveSettings>): Promise<DriveSettings> {
   return memory().writes(async () => {
-    const current = await getDriveSettings();
+    const current = memory().settings ?? (await readSettings());
+    // Writing the defaults plus this change over settings that are only locked for a moment would lose the rest.
+    if (!current) throw new Error("The Google Drive settings couldn't be read just now, so nothing was changed. Try again in a moment.");
     const next = { ...current, ...change(current) };
-    await writeJson(driveFile(), next);
+    await writeJson(driveFile(), next, { durable: true });
+    // Second, so the backup always holds settings that were whole when written.
+    await writeJson(backupFile(), next, { durable: true }).catch((error: unknown) => console.warn("grabberX: could not keep a copy of the Google Drive settings.", error));
     memory().settings = next;
     return next;
   });

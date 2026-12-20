@@ -185,6 +185,22 @@ export async function readTree(root: string): Promise<Tree> {
   return account.reading;
 }
 
+/** Drops what is kept in memory for an account folder that has gone, so a long session doesn't hold every deleted one. */
+export async function forgetTree(root: string): Promise<void> {
+  const { accounts } = state();
+  const key = folderKey(root);
+  const account = accounts.get(key);
+  if (!account) return;
+  accounts.delete(key);
+  clearTimeout((await account.catch(() => null))?.saveTimer);
+}
+
+/** Every file of this account is asked for its size again the next time it is read. */
+export async function forgetSizes(root: string): Promise<void> {
+  const account = await state().accounts.get(folderKey(root));
+  for (const listing of account?.listings.values() ?? []) Object.assign(listing, { settled: false, sizedAt: 0 });
+}
+
 /** The user asked for a refresh: every folder and file is read again the next time it is needed. */
 export function forgetTrees(): void {
   state().since = Date.now();

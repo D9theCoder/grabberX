@@ -489,7 +489,7 @@ of every account in the background; the line under the title says where it is ("
 and then what it found ("3 groups among 8,000 files. Deleting the spares frees 412 MB." or "No duplicates among
 8,000 files."). That line always holds one line, so nothing below it moves.
 
-- **Same file**: the same size and SHA-1 (files over 512 MB: the same size and first and last megabytes).
+- **Same file**: the same size and SHA-1.
 - **Same picture**: photos whose difference hashes (dHash) are at most 4 bits apart, the same photo saved again at
   another size or quality. A group with both is a "Same picture" group. A plain or smooth picture hashes to
   nearly all zeros whatever it shows, so such photos only match as exact copies.

@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { downloadName } from "@grabberx/shared/lib/smooth-cache";
 import { clearCopies, copyKey, findCopy, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
@@ -57,6 +57,15 @@ describe("saved smoothed videos", () => {
     await keep("a.mp4");
     await sweepCopies();
     expect(await paths()).toEqual(["Video/a.mp4"]);
+  });
+
+  it("all stay while the library's drive is away", async () => {
+    await keep("a.mp4");
+    await keep("b.mp4");
+    await rename(box.media, `${box.media}-unplugged`);
+    await sweepCopies();
+    await rename(`${box.media}-unplugged`, box.media);
+    expect(await paths()).toEqual(["Video/a.mp4", "Video/b.mp4"]);
   });
 
   it("with more frames serve a rate that only follows the screen", async () => {

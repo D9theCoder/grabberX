@@ -39,17 +39,23 @@ export function folderKey(folder: string): string {
   return process.platform === "win32" ? folder.toLowerCase() : folder;
 }
 
-/** The folder's runs, newest first. Queued runs have no startedAt, so the id decides the order. */
+/**
+ * The folder's runs, newest first. An id holds the local time, which goes back an hour in autumn and jumps on a
+ * journey, so runs that all have a start time go by that. Queued runs have none, and then the id decides for all.
+ */
 export function runsForFolder(folder: string, runs: readonly Run[]): Run[] {
-  return runs
-    .filter((run) => folderKey(folderNameFor(run.spec)) === folderKey(folder))
-    .sort((a, b) => compareRunIds(a.id, b.id));
+  const own = runs.filter((run) => !run.folderRetired && folderKey(folderNameFor(run.spec)) === folderKey(folder));
+  const started = new Map(own.map((run) => [run.id, Date.parse(run.startedAt ?? "")]));
+  const timed = [...started.values()].every(Number.isFinite);
+  return own.sort((a, b) => (timed ? started.get(b.id)! - started.get(a.id)! : 0) || compareRunIds(a.id, b.id));
 }
 
 /** Every folder's runs by `folderKey`, so a page with many accounts reads the history once. */
 export function groupRunsByFolder(runs: readonly Run[]): Map<string, Run[]> {
   const groups = new Map<string, Run[]>();
   for (const run of runs) {
+    // A deleted account's runs under a name another folder has taken since (`Run.folderRetired`).
+    if (run.folderRetired) continue;
     const key = folderKey(folderNameFor(run.spec));
     const group = groups.get(key);
     if (group) group.push(run);

@@ -248,7 +248,13 @@ test.describe("Google Drive settings", () => {
         const create = page.getByRole("button", { name: "Create key" });
         const pause = page.getByRole("button", { name: "Pause", exact: true });
         await expect(pause).toBeVisible();
-        if (await create.isVisible()) await create.click();
+        // Nothing is uploaded until the recovery key is marked as saved. An earlier test may have made the key already.
+        if (look === "classic") {
+          const saved = page.getByRole("button", { name: "I saved it" });
+          await create.or(page.getByRole("button", { name: "Show", exact: true })).click();
+          await saved.click();
+          await expect(saved).toBeHidden();
+        }
         if (look === "classic") {
           const open = page.getByRole("button", { name: "Choose…" });
           const dialog = page.getByRole("dialog");

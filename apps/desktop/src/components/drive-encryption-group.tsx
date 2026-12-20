@@ -15,7 +15,7 @@ import type { DriveKeyStatus, DriveStatus } from "@grabberx/shared/lib/drive";
 function keyHint(keys: DriveKeyStatus): string {
   if (keys.error) return keys.error;
   if (!keys.keyId) return "Needed before anything uploads. Used encryption on another PC? Enter that key.";
-  if (!keys.saved) return "Not saved yet. Without it, your encrypted files can't be opened if this PC's data is lost.";
+  if (!keys.saved) return "Not saved yet, so nothing uploads until you save it. Without it, your encrypted files can't be opened if this PC's data is lost.";
   return "Opens your encrypted files on another PC.";
 }
 
