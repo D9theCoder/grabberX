@@ -70,6 +70,16 @@ export function stopMobileGateway(): Promise<void> {
 
 const certHostsFor = (...extra: string[]) => new Set(["127.0.0.1", "localhost", ...lanAddresses().map((entry) => entry.address), ...extra]);
 
+/** Settings still opens while the list of phones can't be read. */
+function pairedDevices(): DeviceInfo[] {
+  try {
+    return listDevices();
+  } catch (error) {
+    console.warn("grabberX: the paired phones couldn't be listed.", error);
+    return [];
+  }
+}
+
 /** A new leaf certificate that also names `host`, or null when there is no CA to sign it. */
 function leafFor(current: Pick<Running, "ca" | "certHosts">, host: string): { key: string; cert: string } | null {
   if (!current.ca) return null;
@@ -152,7 +162,7 @@ export async function getMobileStatus(): Promise<MobileStatus> {
     port: running()?.handle.port ?? mobilePort(),
     addresses: lanAddresses(),
     autoOffAt: saved.autoOffAt,
-    devices: listDevices(),
+    devices: pairedDevices(),
   };
 }
 

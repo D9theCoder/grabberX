@@ -1,10 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeSession,
   canDeviceDownload,
   createDevice,
+  DevicesUnreadableError,
   DeviceLimitError,
   describeUserAgent,
   hashToken,
@@ -98,13 +99,33 @@ describe("devices", () => {
     await expect(phone()).rejects.toBeInstanceOf(DeviceLimitError);
   });
 
-  it("keeps phones paired across a reload from disk, and starts empty when the file is damaged", async () => {
-    const { token } = await phone();
+  it("keeps phones paired across a reload from disk, even when the file is damaged, and starts empty when its copy is too", async () => {
+    const { device } = await phone();
+    // Listed, not asked with its token: that would save the file again in the background.
+    const paired = () => listDevices().map(({ id }) => id);
     forget();
-    expect(auth(token)).toBe(true);
+    expect(paired()).toEqual([device.id]);
     await writeFile(join(home, "devices.json"), "{not json", "utf8");
     forget();
+    expect(paired()).toEqual([device.id]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const name of ["devices.json", "devices.json.bak"]) await writeFile(join(home, name), "{not json", "utf8");
+    forget();
     expect(listDevices()).toEqual([]);
+  });
+
+  it("calls no phone unpaired while the file can't be opened, and reads it again once it can", async () => {
+    const { token } = await phone();
+    const file = join(home, "devices.json");
+    const saved = await readFile(file, "utf8");
+    // A folder in its place can't be read as a file: the stand-in for a file another program holds.
+    await rm(file);
+    await mkdir(file);
+    forget();
+    expect(() => auth(token)).toThrow(DevicesUnreadableError);
+    await rm(file, { recursive: true });
+    await writeFile(file, saved, "utf8");
+    expect(auth(token)).toBe(true);
   });
 
   it("seals Drive access only to the key the phone sent when it paired, never to one sent later", async () => {

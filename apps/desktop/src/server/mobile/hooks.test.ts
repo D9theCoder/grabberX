@@ -113,8 +113,10 @@ afterEach(async () => {
 });
 
 const url = (path: string) => `http://127.0.0.1:${gateway.port}${path}`;
-const JSON_HEADERS = { "content-type": "application/json", "user-agent": "Mozilla/5.0 (Linux; Android 15) Chrome/130.0.0.0 Mobile" };
-const get = (path: string, cookie = "", headers: Record<string, string> = {}) => fetch(url(path), { headers: { cookie, ...headers } });
+/** As Tailscale Serve on this PC marks what reached it over HTTPS: a phone talks to the gateway over TLS only. */
+const TLS = { "x-forwarded-proto": "https" };
+const JSON_HEADERS = { ...TLS, "content-type": "application/json", "user-agent": "Mozilla/5.0 (Linux; Android 15) Chrome/130.0.0.0 Mobile" };
+const get = (path: string, cookie = "", headers: Record<string, string> = {}) => fetch(url(path), { headers: { ...TLS, cookie, ...headers } });
 const getJson = async <T = Record<string, unknown>>(path: string, cookie: string) => (await (await get(path, cookie)).json()) as T;
 /** A string body goes as it is, anything else as JSON. */
 const send = (path: string, body: unknown, cookie = "", headers: Record<string, string> = {}) =>
@@ -123,7 +125,7 @@ const send = (path: string, body: unknown, cookie = "", headers: Record<string, 
     headers: { ...JSON_HEADERS, cookie, ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
-const pair = (token: unknown, headers: Record<string, string> = {}) => send("/m/api/pair", { token }, "", headers);
+const pair = (token: unknown, headers: Record<string, string> = {}, driveKey?: string) => send("/m/api/pair", { token, driveKey }, "", headers);
 const cookieOf = (res: Response) => (res.headers.get("set-cookie") ?? "").split(";")[0]!;
 const download = (cookie: string, body: unknown, headers: Record<string, string> = {}) => send("/m/api/downloads", body, cookie, headers);
 const act = (cookie: string, body: unknown, headers: Record<string, string> = {}) => send("/m/api/act", body, cookie, headers);
@@ -136,8 +138,8 @@ const desktopRun = (account: string) =>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 const account = { mode: "account", account: "alice", kind: "both" };
 
-async function pairPhone(canDownload = false): Promise<string> {
-  const res = await pair(createPairingToken().token);
+async function pairPhone(canDownload = false, driveKey?: string): Promise<string> {
+  const res = await pair(createPairingToken().token, {}, driveKey);
   expect(res.status).toBe(200);
   if (canDownload) expect(await setDeviceCanDownload(listDevices()[0]!.id, true)).toBe(true);
   return cookieOf(res);
@@ -166,8 +168,7 @@ describe("pairing over HTTP", () => {
     const res = await pair(token);
     expect(res.status).toBe(200);
     const cookie = res.headers.get("set-cookie") ?? "";
-    expect(cookie).toMatch(/^gather_m=[A-Za-z0-9_-]{40,}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=\d+$/);
-    expect(cookie).not.toContain("Secure");
+    expect(cookie).toMatch(/^gather_m=[A-Za-z0-9_-]{40,}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=\d+; Secure$/);
 
     const again = await pair(token);
     expect(again.status).toBe(401);
@@ -195,9 +196,27 @@ describe("pairing over HTTP", () => {
 
   it("rate limits repeated wrong codes", async () => {
     for (let i = 0; i < 5; i += 1) expect((await pair("a".repeat(26))).status).toBe(401);
-    const blocked = await pair(createPairingToken().token);
+    const blocked = await pair("a".repeat(26));
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await pair(createPairingToken().token)).status).toBe(200);
+  });
+
+  it("pairs only over HTTPS, keeping the code, and never serves that phone over plain HTTP", async () => {
+    const { token } = createPairingToken();
+    const plain = { "x-forwarded-proto": "http" };
+    expect((await pair(token, plain)).status).toBe(426);
+    expect(listDevices()).toHaveLength(0);
+    const cookie = cookieOf(await pair(token));
+    expect((await get("/m/api/access", cookie, plain)).status).toBe(401);
+    expect((await get("/api/media?account=a&path=b.jpg", cookie, plain)).status).toBe(401);
+    expect((await get("/m/api/access", cookie)).status).toBe(200);
+  });
+
+  it("refuses a Drive key it can't read, keeping the code", async () => {
+    const { token } = createPairingToken();
+    expect((await pair(token, {}, "nonsense")).status).toBe(400);
+    expect((await pair(token)).status).toBe(200);
   });
 
   it("logs a phone out and clears the cookie", async () => {
@@ -379,7 +398,7 @@ describe("remote downloads via mobile hooks", () => {
     const { getOfflineEngine, stopOfflineEngine } = await import("@/server/offline/engine");
     getOfflineEngine().start();
     try {
-      const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { cookie } });
+      const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { ...TLS, cookie } });
       let head = await ask();
       while (head.status === 202) head = await ask();
       expect(state(head)).toBe("200 ready");
@@ -439,10 +458,12 @@ describe("Google Drive access for a phone", () => {
   });
 
   it("seals it to the phone's own key while the switch is on, and refuses a second key", async () => {
-    const cookie = await pairPhone();
+    const key = publicKey();
+    const cookie = await pairPhone(false, key);
     await grant("canUseDrive");
     expect((await ask(cookie, { publicKey: "nonsense" })).status).toBe(400);
-    const key = publicKey();
+    // A copied session posting its own key first gets nothing, and doesn't shut out the phone.
+    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(409);
     const first = await ask(cookie, { publicKey: key, held: null });
     expect(first.status).toBe(200);
     const text = await first.text();
@@ -452,17 +473,25 @@ describe("Google Drive access for a phone", () => {
     expect(await (await ask(cookie, { publicKey: key, held: id })).json()).toEqual({ ok: true, id });
     // The same key in another spelling is still the same phone.
     expect((await ask(cookie, { publicKey: key.replaceAll("+", "-").replaceAll("/", "_"), held: id })).status).toBe(200);
-    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(409);
 
     await setDevicePermission(listDevices()[0]!.id, "canUseDrive", false);
     expect((await ask(cookie, { publicKey: key, held: null })).status).toBe(403);
   });
 
   it("says so when the key file is damaged, so the phone keeps the keys it has", async () => {
-    const cookie = await pairPhone();
+    const key = publicKey();
+    const cookie = await pairPhone(false, key);
     await grant("canUseDrive");
     await writeFile(join(process.env.GATHER_HOME!, "drive-key.json"), "{damaged");
-    expect((await ask(cookie, { publicKey: publicKey() })).status).toBe(503);
+    expect((await ask(cookie, { publicKey: key })).status).toBe(503);
+  });
+
+  it("asks a phone that paired without a key to pair again", async () => {
+    const cookie = await pairPhone();
+    await grant("canUseDrive");
+    const refused = await ask(cookie, { publicKey: publicKey() });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain("Pair this phone again");
   });
 });
 
@@ -817,7 +846,7 @@ describe("a phone that downloads by itself", () => {
   const file = (cookie: string, headers: Record<string, string> = {}) =>
     fetch(url(`/m/api/phone/file?${query}`), {
       method: "POST",
-      headers: { cookie, "content-type": "application/octet-stream", ...headers },
+      headers: { ...TLS, cookie, "content-type": "application/octet-stream", ...headers },
       body: data,
     });
 

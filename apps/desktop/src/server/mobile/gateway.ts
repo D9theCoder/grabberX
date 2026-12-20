@@ -255,7 +255,7 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number, 
 export function createGatewayHandler(options: GatewayOptions) {
   const authorized = (req: IncomingMessage) => options.authorize(readSessionCookie(req.headers.cookie), peerOf(req), isSecureRequest(req));
 
-  return (req: IncomingMessage, res: ServerResponse): void => {
+  const answer = (req: IncomingMessage, res: ServerResponse): void => {
     const { route, hook } = resolveRoute(req.method, req.url);
     const notFound = () => reply(res, 404, "Not found.\n");
     if (route === "blocked") return notFound();
@@ -278,6 +278,16 @@ export function createGatewayHandler(options: GatewayOptions) {
     if (route === "favorites-set" && !options.canFavorite?.(token)) return refuse(res, 403, FAVORITES_FORBIDDEN);
     if ((route === "downloads-start" || route === "downloads-stop") && !options.canDownload?.(token)) return refuse(res, 403, DOWNLOAD_FORBIDDEN);
     return handler(req, res);
+  };
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    try {
+      answer(req, res);
+    } catch (error) {
+      // Which phones are paired can't be read right now. A 401 would have the phone ask to be paired again.
+      console.error("grabberX: a request from a phone couldn't be checked.", error);
+      if (res.headersSent) res.destroy();
+      else refuse(res, 503, "The PC couldn't answer just now. Try again in a moment.");
+    }
   };
 }
 

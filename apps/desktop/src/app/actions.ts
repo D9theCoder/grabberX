@@ -253,7 +253,7 @@ export async function updateGalleryDl(): Promise<ActionResult<{ version: string 
   const problem = runProblem(result, settings.galleryDlPath, "The update timed out. Check your connection.");
   if (problem) return refuse(problem);
   if (result.code !== 0) return refuse(lastLine(result.output) || "The update failed.");
-  const version = await checkGalleryDl(settings.galleryDlPath);
+  const version = await checkGalleryDl();
   revalidate("/settings");
   return version;
 }

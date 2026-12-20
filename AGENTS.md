@@ -310,7 +310,11 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - A gateway (`apps/desktop/src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding
   it to the allowlist in `classifyRoute` and its test.
-- Pairing is a single-use 5-minute token carried in the URL fragment; each phone then holds a hashed, revocable
+- The packaged server answers only requests with the shell's per-launch key (`GATHER_LOCAL_KEY`, header `x-gather-local`,
+  `proxy.ts`). Anything new that calls it from outside its window must send it; `/api/health` is the one open route.
+- Phones talk HTTPS and trust only the pinned root in `.gather/mobile-ca.json` (ADR-18). Never make a new root while the old
+  one still works: every phone would have to pair again. A phone paired over HTTPS is never served over plain HTTP.
+- Pairing is a single-use 5-minute token carried in the URL fragment, with the pin of the PC's root; each phone then holds a hashed, revocable
   session cookie (`.gather/devices.json`, hashes only). Sharing state is `.gather/mobile.json`, off by default.
   When a Tailscale address (`kind: "tailnet"`) exists, pairing prefers it by default so one address works at home
   and away.

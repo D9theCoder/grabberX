@@ -38,7 +38,8 @@ const bootedAt = Date.now();
  * Sent on every request from the window (`x-gather-local`), and to the server as GATHER_LOCAL_KEY: the server answers
  * nothing without it, so another program or Windows user on this PC can't drive it over loopback. New each launch.
  */
-const localKey = randomBytes(32).toString("base64url");
+// The packaged smoke test (scripts/smoke-packaged.mjs) gives its own, so it can ask the server for pages.
+const localKey = (process.env.GATHER_SMOKE && process.env.GATHER_LOCAL_KEY) || randomBytes(32).toString("base64url");
 /** The only web permissions the app's pages use: copying a command, and a video's full screen. */
 const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
 // Next puts inline scripts and styles on its pages, so those stay; scripts from anywhere else, plugins, framing, a

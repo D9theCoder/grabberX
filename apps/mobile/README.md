@@ -105,8 +105,8 @@ The APK is for 64-bit ARM phones (`GRABBERX_APK_ABI = "x86_64"` builds one for a
 and in CI, so either one installs over the other. That is fine for your own phone, but not for the Play Store or for handing to
 other people.
 
-The app talks to the PC over plain HTTP, which `app.json` allows. On Wi-Fi that traffic is not encrypted; over
-Tailscale it is.
+The app talks to the PC over HTTPS and trusts only the PC whose code it scanned (ADR-18). `app.json` still allows plain HTTP
+for phones paired before that; Settings → Connection → **Pair again** moves them over.
 
 ## Check it
 

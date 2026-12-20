@@ -65,12 +65,41 @@ export function hashToken(token: string): string {
 const accessOf = (device: Partial<DeviceAccess> | undefined) =>
   Object.fromEntries(DEVICE_PERMISSIONS.map((permission) => [permission, device?.[permission] === true])) as DeviceAccess;
 
+/**
+ * devices.json is there but can't be opened right now (antivirus, a backup tool). Saying "not paired" to every phone, or
+ * saving an empty list over it, would cost the user every pairing, so requests fail and the next one reads it again.
+ */
+export class DevicesUnreadableError extends Error {}
+
+const backupOf = (file: string) => `${file}.bak`;
+
+/** What devices.json holds, or its copy when it is damaged; null when no phone was ever paired. */
+function readDevicesFile(file: string): unknown {
+  const read = (path: string): string | null => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw new DevicesUnreadableError("The list of paired phones couldn't be opened just now.", { cause: error });
+    }
+  };
+  const text = read(file);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const copy = read(backupOf(file));
+    if (copy === null) throw error;
+    return JSON.parse(copy);
+  }
+}
+
 function loadFromDisk(file: string): Map<string, StoredDevice> {
   const byHash = new Map<string, StoredDevice>();
   const text = (value: unknown, fallback: string) => (typeof value === "string" ? value : fallback);
   const epoch = new Date(0).toISOString();
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { devices?: unknown } | null;
+    const parsed = readDevicesFile(file) as { devices?: unknown } | null;
     for (const d of (Array.isArray(parsed?.devices) ? parsed.devices : []) as Partial<StoredDevice>[]) {
       if (typeof d.tokenHash !== "string" || typeof d.id !== "string") continue;
       byHash.set(d.tokenHash, {
@@ -86,8 +115,10 @@ function loadFromDisk(file: string): Map<string, StoredDevice> {
         ...(typeof d.driveKey === "string" ? { driveKey: d.driveKey } : {}),
       });
     }
-  } catch {
-    // A missing or damaged file means no phone is paired; the user pairs again. Keeping a bad file would block saving.
+  } catch (error) {
+    if (error instanceof DevicesUnreadableError) throw error;
+    // Damaged, and so was the copy: no phone is paired, and the user pairs again. Keeping a bad file would block saving.
+    console.warn("grabberX: the list of paired phones was damaged, so phones have to pair again.", error);
   }
   return byHash;
 }
@@ -102,10 +133,14 @@ function state(): DeviceState {
   return current;
 }
 
-function persist(current: DeviceState): Promise<void> {
+/** `seenOnly` leaves the copy alone: it only has to know which phones are paired and what each may do. */
+function persist(current: DeviceState, seenOnly = false): Promise<void> {
   const snapshot = JSON.stringify({ devices: [...current.byHash.values()] }, null, 2);
   current.lastSaved = Date.now();
-  return current.write(() => writeAtomic(current.file, snapshot));
+  return current.write(async () => {
+    await writeAtomic(current.file, snapshot);
+    if (!seenOnly) await writeAtomic(backupOf(current.file), snapshot);
+  });
 }
 
 const isIdle = (device: StoredDevice, now: number) => now - Date.parse(device.lastSeenAt) > IDLE_LIMIT_MS;
@@ -178,7 +213,7 @@ export function authorizeSession(token: string | null, ip?: string, secure = fal
   const current = state();
   device.lastSeenAt = new Date(now).toISOString();
   if (ip) device.lastIp = ip.slice(0, 64);
-  if (now - current.lastSaved > SEEN_WRITE_INTERVAL_MS) void persist(current).catch(() => {});
+  if (now - current.lastSaved > SEEN_WRITE_INTERVAL_MS) void persist(current, true).catch(() => {});
   return true;
 }
 
