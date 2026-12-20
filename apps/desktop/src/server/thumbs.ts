@@ -209,9 +209,13 @@ async function readThumb(cached: string): Promise<Buffer | null> {
   return bytes;
 }
 
+/** A long tray session opens many thumbnails; past this the set starts over, and a file is only touched once more. */
+const MAX_MARKED = 50_000;
+
 function markUsed(cached: string): void {
   const { marked } = thumbState();
   if (marked.has(cached)) return;
+  if (marked.size >= MAX_MARKED) marked.clear();
   marked.add(cached);
   const now = new Date();
   void utimes(cached, now, now).catch(() => {});
@@ -241,7 +245,10 @@ async function store(cached: string, output: Buffer, usedAt?: number) {
     await writeFile(temp, output);
   }
   if (usedAt !== undefined) await utimes(temp, usedAt / 1000, usedAt / 1000).catch(() => {});
-  else state.marked.add(cached);
+  else {
+    if (state.marked.size >= MAX_MARKED) state.marked.clear();
+    state.marked.add(cached);
+  }
   await rename(temp, cached).catch(() => rm(temp, { force: true }));
   keepHot(cached, output);
   if (state.cacheBytes !== null) state.cacheBytes += output.length;

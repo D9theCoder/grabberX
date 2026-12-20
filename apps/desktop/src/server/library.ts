@@ -15,7 +15,7 @@ import { invalidateMediaPathCache } from "@/server/media";
 import { renameCaptions } from "@/server/caption-index";
 import { renameInCheckHistory } from "@/server/update-priority";
 import { flushMediaIndex, invalidateMediaIndex, moveMediaIndex } from "@/server/media-index";
-import { moveTree, readTree } from "@/server/media-tree";
+import { forgetTree, moveTree, readTree } from "@/server/media-tree";
 import type { Tree } from "@/server/media-tree";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
 import { mapLimit, remember } from "@/server/pool";
@@ -174,6 +174,7 @@ export function invalidateAccountStats(folder: string): void {
 /** Forgets everything read from an account folder that has gone, or has come back. */
 export async function forgetAccountDir(folder: string, dir: string): Promise<void> {
   invalidateAccountStats(folder);
+  await forgetTree(dir);
   invalidateMediaPathCache();
   await flushMediaIndex().catch(() => {});
   invalidateMediaIndex(dir);

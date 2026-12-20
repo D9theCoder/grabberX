@@ -21,6 +21,9 @@ export function listenForShutdown(): void {
       await stopScheduler();
       const { runQueue } = await import("@/server/run-queue");
       await runQueue.shutdown();
+      // Its gallery-dl and temp folder would be left behind by the exit below.
+      const { updateChecker } = await import("@/server/update-check");
+      await updateChecker.cancel();
       const { stopMobileGateway } = await import("@/server/mobile/service");
       await stopMobileGateway();
       const { stopOfflineEngine } = await import("@/server/offline/engine");

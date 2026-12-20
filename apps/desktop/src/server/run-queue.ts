@@ -235,6 +235,7 @@ export class RunQueue {
     if (!run) return false;
 
     if (run.status === "queued") {
+      this.holds.delete(id);
       run.endedAt = new Date().toISOString();
       await this.setStatus(run, "stopped");
       this.rememberFinished(id);
