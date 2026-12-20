@@ -198,8 +198,9 @@ describe("Google Drive sync (experimental)", () => {
     await applyDriveSettings({ keepOnPc: ["kept_artist"] });
     await keepDriveAccountsNow();
     expect(driveKeepProgress()).toMatchObject({ total: 2, done: 2, failed: 0 });
-    // Kept files are never pruned, even past a limit that can't hold them.
+    // Kept files are never pruned, even past a limit that can't hold them, nor cleared.
     await pruneDriveCache(0);
+    await clearDriveCache();
     const downloads = box.drive.mediaDownloadCount;
     expect(await bytesOf(await media("kept_artist", "Image/600_1.png"))).toEqual(photo);
     expect(box.drive.mediaDownloadCount).toBe(downloads);

@@ -72,7 +72,7 @@ class ReaderTest {
 
   @Test
   fun keepsPiecesOnDiskStillEncryptedAndReadsThemWithoutDrive() {
-    val store = PieceStore(dir, 1L shl 30)
+    val store = PieceStore(dir) { 1L shl 30 }
     var fetched = 0
     fun reader() = DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store) { _, range -> fetched += 1; part(range, sealed) }
     val first = ByteArray(plain.size)
@@ -91,7 +91,7 @@ class ReaderTest {
 
   @Test
   fun aCopyToKeepReadsTheStoreButAddsNothingToIt() {
-    val store = PieceStore(dir, 1L shl 30)
+    val store = PieceStore(dir) { 1L shl 30 }
     var fetched = 0
     val copy = DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store, saveToStore = false) { _, range -> fetched += 1; part(range, sealed) }
     val target = ByteArray(plain.size)
@@ -108,7 +108,7 @@ class ReaderTest {
 
   @Test
   fun fetchesAgainWhatWasDamagedOnDisk() {
-    val store = PieceStore(dir, 1L shl 30)
+    val store = PieceStore(dir) { 1L shl 30 }
     var fetched = 0
     fun reader() = DriveReader("s", plain.size.toLong(), opened(), Pieces(24), store) { _, range -> fetched += 1; part(range, sealed) }
     reader().read(0, 10, ByteArray(10))
@@ -121,7 +121,7 @@ class ReaderTest {
 
   @Test
   fun theStoreLetsTheLongestUnusedGo() {
-    val store = PieceStore(dir, 250)
+    val store = PieceStore(dir) { 250 }
     store.put("a", ByteArray(100))
     File(dir.listFiles()!!.single().path).setLastModified(1_000)
     store.put("b", ByteArray(100))
@@ -132,6 +132,36 @@ class ReaderTest {
     assertTrue(store.get("a") != null)
     assertEquals(null, store.get("b"))
     assertTrue(store.get("c") != null)
+  }
+
+  @Test
+  fun aLowerLimitAppliesAtTheNextTidy() {
+    var limit = 1_000L
+    val store = PieceStore(dir) { limit }
+    for (index in 0 until 4) {
+      store.put("k$index", ByteArray(100))
+      dir.listFiles()!!.filter { it.lastModified() > 100_000 }.forEach { it.setLastModified(1_000L * (index + 1)) }
+    }
+    assertEquals(400L, store.bytes())
+    limit = 200
+    store.prune()
+    assertEquals(200L, store.bytes())
+    assertEquals(null, store.get("k0"))
+    assertTrue(store.get("k3") != null)
+  }
+
+  @Test
+  fun clearingLeavesAPieceBeingWrittenAndTheStoreWorking() {
+    val store = PieceStore(dir) { 1L shl 30 }
+    store.put("a", ByteArray(100))
+    val writing = File(dir, "piece1.part").apply { writeBytes(ByteArray(10)) }
+    val abandoned = File(dir, "piece2.part").apply { writeBytes(ByteArray(10)); setLastModified(1_000) }
+    store.empty()
+    assertEquals(null, store.get("a"))
+    assertTrue(writing.exists())
+    assertFalse(abandoned.exists())
+    store.put("b", ByteArray(100))
+    assertTrue(store.get("b") != null)
   }
 
   @Test

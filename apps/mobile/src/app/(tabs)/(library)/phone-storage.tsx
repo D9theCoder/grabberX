@@ -33,7 +33,7 @@ type Entry = AccountOnPhone & { leftOut: boolean };
 
 const keyOf = (entry: Entry) => entry.folder;
 
-/** Settings → Phone → On this phone: what each account keeps here, and a way to free it. */
+/** Settings → Phone → By account: what each account keeps here, and a way to free it. */
 export default function PhoneStorageScreen() {
   const { listing, sync, keep, prefs, setPhoneBadge, setOfflineLeftOut, keepAccount } = useLibrary();
   const colors = useColors();

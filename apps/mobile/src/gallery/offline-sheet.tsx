@@ -5,7 +5,6 @@ import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { describePhoneSync } from "@grabberx/shared/lib/offline-status";
 import type { SyncEngine } from "../core/sync-engine";
 import { useLibrary } from "../state/library-context";
-import { confirm } from "../ui/overlays";
 import { TextButton } from "../ui/controls";
 import { Sheet } from "../ui/overlays";
 import { TOUCH, type, useColors, useShape } from "../ui/theme";
@@ -22,7 +21,7 @@ export function OfflineSheet({ open, onClose }: { open: boolean; onClose: () => 
 
 /** Everything here changes while it is watched, so each part keeps its place whether or not it has something to say. */
 function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) {
-  const { setSyncPaused, clearOffline, refresh } = useLibrary();
+  const { setSyncPaused, refresh } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const state = useSyncExternalStore(sync.subscribe, sync.snapshot);
@@ -41,15 +40,6 @@ function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) 
   const fraction = copies.planned > 0 ? Math.min(1, copies.done / copies.planned) : 0;
   const paused = state.phase === "paused";
   const saving = state.waiting === "battery";
-
-  function confirmClear() {
-    confirm({
-      title: "Clear offline data?",
-      body: "The saved copies and thumbnails are removed from this phone, and sync pauses. The PC keeps everything.",
-      action: "Clear",
-      onConfirm: () => void clearOffline(),
-    });
-  }
 
   return (
     <View style={styles.body}>
@@ -105,11 +95,8 @@ function Contents({ sync, onClose }: { sync: SyncEngine; onClose: () => void }) 
         )}
       </View>
       <Text style={[type.small, { color: colors.ink2 }]}>
-        Copies are saved while grabberX is open. Pausing stops only these copies: Google Drive previews and files you keep go on.
+        Copies are saved while grabberX is open. Pausing stops only these copies: Google Drive previews and files you keep go on. Their limit and Clear are in Settings → Storage.
       </Text>
-      <View style={styles.clear}>
-        <TextButton label="Clear offline data" disabled={copies.done === 0 && thumbs.done === 0} onPress={confirmClear} style={styles.clearButton} />
-      </View>
     </View>
   );
 }
@@ -140,6 +127,4 @@ const styles = StyleSheet.create({
   numbers: { fontVariant: ["tabular-nums"] },
   buttons: { flexDirection: "row", gap: 8 },
   button: { flex: 1, minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
-  clear: { alignItems: "flex-start" },
-  clearButton: { paddingHorizontal: 0 },
 });

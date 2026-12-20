@@ -20,6 +20,7 @@ import { isWholeHere, wholeSource } from "./keep";
 import { forgetLsfg } from "./lsfg";
 import { forgetCopies, warmSavedCopy } from "./pc-copies";
 import { forgetSmoothed, hasCachedCopyFor } from "./smooth-copies";
+import { loadVideoRoom, saveVideoRoom } from "./storage";
 import { attachPhoneSmooth, currentSmooth, smoothPlaybackSpeed, smoothsOnPc } from "./smooth";
 
 export interface VideoClip {
@@ -29,10 +30,10 @@ export interface VideoClip {
   contentType?: "progressive";
 }
 
-// Can only be set while no player exists, which is only certain as the app starts.
-void setVideoCacheSizeAsync(512 * 1024 * 1024).catch(() => {});
-
 const MB = 1024 * 1024;
+
+// Can only be set while no player exists, which is only certain as the app starts.
+void setVideoCacheSizeAsync(loadVideoRoom() * MB).catch(() => {});
 
 /**
  * How a player buffers. Android waits for two seconds of video before it starts; from a PC on the same network a tenth
@@ -209,6 +210,25 @@ export function usePreparedPicture(uri: string, passing: boolean): ImageRef | "c
   if (!entry) return null;
   if (entry.value) return entry.value;
   return late?.of === entry ? late.value : "coming";
+}
+
+/** Gives played videos another limit. False when an open video holds it back: it then counts from the next start. */
+export async function setVideoRoom(mb: number): Promise<boolean> {
+  saveVideoRoom(mb);
+  videoPlayers.drain();
+  return setVideoCacheSizeAsync(mb * MB).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Deletes the played videos. False while a video is open, which holds part of them. */
+export async function clearPlayedVideos(): Promise<boolean> {
+  videoPlayers.drain();
+  return clearVideoCacheAsync().then(
+    () => true,
+    () => false,
+  );
 }
 
 /** For unpairing: nothing of the library, or of the PC, may stay on the phone. */

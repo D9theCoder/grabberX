@@ -8,7 +8,7 @@ import type { DriveRemoteItem } from "@grabberx/shared/lib/drive-remote";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import type { MediaFile } from "@grabberx/shared/lib/media-types";
 import { cancelDriveSignIn, getDriveAuthPublic } from "@/server/drive/auth";
-import { getDriveCacheBytes } from "@/server/drive/cache";
+import { driveCacheUse } from "@/server/drive/cache";
 import {
   clearPendingDriveRename,
   getPendingDriveRenames,
@@ -776,10 +776,10 @@ export class DriveSyncEngine {
   }
 
   async status(): Promise<DriveStatus> {
-    const [settings, auth, cacheBytes, keys] = await Promise.all([
+    const [settings, auth, cache, keys] = await Promise.all([
       getDriveSettings(),
       getDriveAuthPublic(),
-      getDriveCacheBytes(),
+      driveCacheUse(),
       getDriveKeyStatus(),
     ]);
 
@@ -820,7 +820,8 @@ export class DriveSyncEngine {
       encryption: { ...keys, on: settings.encrypt, lockedFolders: settings.enabled ? this.lockedFolders : 0 },
       working: this.working ? { ...this.working } : null,
       accounts,
-      cacheBytes,
+      // Only what the limit is about: accounts kept on this PC are apart.
+      cacheBytes: cache.opened,
       keep: driveKeepProgress(),
       cacheLimitMB: settings.cacheLimitMB,
       lastSyncedAt: this.lastSyncedAt,

@@ -297,14 +297,26 @@ export class KeepEngine {
     return this.held.has(fileKey(file));
   }
 
-  /** Removes everything this keeps, for "Clear". What is still wanted comes again unless it is let go of first. */
-  clear(): void {
+  /**
+   * Removes everything this keeps, for "Clear". What is still wanted is saved again, unless `stop` says it isn't wanted
+   * any more: the choices that wanted it are changed too, but that reaches this a moment later.
+   */
+  clear(stop = false): void {
+    // A file being saved now would otherwise be put back once it is whole.
+    this.abort.abort();
+    this.abort = new AbortController();
+    if (stop) {
+      for (const { file } of this.wanted) this.released.add(fileKey(file));
+      this.wanted = [];
+    }
     for (const held of [...this.held.values(), ...this.spare.values()]) this.options.store.remove(held.name);
     for (const name of this.options.store.list()) if (name.endsWith(PART_SUFFIX)) this.options.store.remove(name);
     this.held.clear();
     this.spare.clear();
     this.missingSince.clear();
     this.saveNotes();
+    this.tidyParts = true;
+    this.wake();
     this.emit();
   }
 

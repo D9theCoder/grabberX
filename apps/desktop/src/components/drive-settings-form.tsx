@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react";
 import {
   cancelDriveSignInAction,
-  clearDriveCacheAction,
   driveStatusAction,
   saveDriveCredentialsAction,
   saveDriveSettingsAction,
@@ -17,14 +16,15 @@ import { DriveAccountPicker } from "@/components/drive-account-picker";
 import { DriveEncryptionGroup } from "@/components/drive-encryption-group";
 import { DriveSyncStatus } from "@/components/drive-sync-status";
 import { DraftRow, SwitchRow, toggleName, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
+import { SettingsTabLink } from "@/components/settings-tab-link";
 import { CheckList } from "@/components/ui/check-list";
 import { Button } from "@/components/ui/button";
 import { Group, InputRow, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { SavedMark } from "@/components/ui/saved-mark";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN, describeDriveAccount } from "@grabberx/shared/lib/drive";
+import { DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN, describeDriveAccount } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveKeyStatus, DriveSettings, DriveSettingsPatch, DriveStatus } from "@grabberx/shared/lib/drive";
-import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 
 const STATUS_POLL_MS = 3000;
 
@@ -322,38 +322,8 @@ export function DriveSettingsForm({
           </Group>
 
           <Group title="Local cache">
-            <DraftRow
-              label="Cache limit (MB)"
-              type="number"
-              min={DRIVE_CACHE_MIN_MB}
-              max={DRIVE_CACHE_MAX_MB}
-              value={String(settings.cacheLimitMB)}
-              hint={
-                status
-                  ? `Using ${formatBytes(status.cacheBytes)} now for cached Drive-only files and thumbnails.`
-                  : "Used for Drive-only photos, video chunks, and thumbnails."
-              }
-              disabled={busy}
-              onCommit={(text) => {
-                const value = Number(text);
-                const usable = Number.isInteger(value) && value >= DRIVE_CACHE_MIN_MB && value <= DRIVE_CACHE_MAX_MB;
-                if (!usable || value === settings.cacheLimitMB) return false;
-                save({ cacheLimitMB: value });
-                return undefined;
-              }}
-            />
-            <Row label="Cached Drive files" hint="Clears temporary copies on this PC. Your library and Google Drive are not touched.">
-              <Button
-                disabled={busy || (status?.cacheBytes ?? 0) === 0}
-                onClick={() =>
-                  run(clearDriveCacheAction, (next) => {
-                    setStatus(next);
-                    setSaved(true);
-                  })
-                }
-              >
-                Clear cache
-              </Button>
+            <Row label="Opened Drive files" hint="How much this PC keeps of them, their limit and Clear.">
+              <SettingsTabLink tab="storage">Open Storage</SettingsTabLink>
             </Row>
           </Group>
         </>

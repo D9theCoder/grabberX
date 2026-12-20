@@ -310,6 +310,22 @@ class CopyCacheTest {
   }
 
   @Test
+  fun aCopyPlaysOnAfterEverythingWasCleared() {
+    val pc = FakePc(video(5000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store)
+    playing.open()
+    playing.read(0, 300, ByteArray(300))
+    store.pin("k", 5000)
+    assertTrue(store.pinnedSize() > 0)
+    store.clear()
+    assertEquals(0L, store.bytes())
+    assertEquals(0L, store.pinnedSize())
+    assertArrayEquals(pc.file, readAll(playing))
+    playing.release()
+  }
+
+  @Test
   fun copiesKeptByChoiceLeaveRoomForOthersToPlay() {
     val store = CopyStore(dir) { 8 * piece }
     val pc = FakePc(video(7 * 1024))

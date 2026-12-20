@@ -12,7 +12,8 @@ import { gatherHome } from "@/server/store";
 import { cachedThumbnail } from "@/server/thumbs";
 import { findFfmpeg } from "@/server/video-poster";
 
-const CACHE_LIMIT_BYTES = 512 * 1024 * 1024;
+export const OFFLINE_THUMBS_MB = 512;
+const CACHE_LIMIT_BYTES = OFFLINE_THUMBS_MB * 1024 * 1024;
 const PRUNE_EVERY = 200;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -20,11 +21,14 @@ const CONCURRENCY = 2;
 
 type FileInfo = { size: number; mtimeMs: number };
 
-const thumbCacheDir = () => join(gatherHome(), "offline-thumbs");
+/** Deletes every thumbnail made for phones. */
+export const clearOfflineThumbs = async (): Promise<void> => evictOldest(await listCacheFiles(offlineThumbDir()), 0);
+
+export const offlineThumbDir = () => join(gatherHome(), "offline-thumbs");
 
 function cachePath(fullPath: string, file: FileInfo): string {
   const key = createHash("sha1").update(`${fullPath}|${OFFLINE_THUMB_SIZE}|${file.size}|${Math.floor(file.mtimeMs)}`).digest("hex");
-  return join(thumbCacheDir(), `${key}.webp`);
+  return join(offlineThumbDir(), `${key}.webp`);
 }
 
 export function isGalleryDlRunActive(): boolean {
@@ -69,7 +73,7 @@ async function store(target: string, output: Buffer): Promise<void> {
   const state = thumbState();
   if (++state.writesSincePrune >= PRUNE_EVERY) {
     state.writesSincePrune = 0;
-    void listCacheFiles(thumbCacheDir())
+    void listCacheFiles(offlineThumbDir())
       .then((files) => evictOldest(files, CACHE_LIMIT_BYTES))
       .catch(() => {});
   }

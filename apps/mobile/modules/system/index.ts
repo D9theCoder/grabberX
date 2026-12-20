@@ -5,6 +5,8 @@ interface Native {
   /** Absent in a build from before it. */
   fileNamesAsync?(uri: string): Promise<string[]>;
   takeSharedText(): string | null;
+  /** Absent in a build from before it. */
+  folderBytes?(uris: string[]): Promise<number[]>;
   isPowerSaving(): boolean;
   /** Absent in a build from before them. */
   isCharging?(): boolean | null;
@@ -30,6 +32,11 @@ export function fileNames(uri: string): string[] | null {
 export async function fileNamesAsync(uri: string): Promise<string[] | null> {
   if (typeof native?.fileNamesAsync === "function") return native.fileNamesAsync(uri);
   return native?.fileNames(uri) ?? null;
+}
+
+/** What each folder holds, 0 for one that isn't there; null in a build that can't count them off the app's thread. */
+export async function folderBytes(uris: string[]): Promise<number[] | null> {
+  return (await native?.folderBytes?.(uris).catch(() => null)) ?? null;
 }
 
 /** The text another app shared to start this one, once. */

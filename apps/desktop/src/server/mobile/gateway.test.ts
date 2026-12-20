@@ -33,6 +33,7 @@ const ROUTES: Record<string, string[]> = {
   history: ["GET /m/api/history", "HEAD /m/api/history"],
   run: ["GET /m/api/history/2026-01-01-abc"],
   settings: ["GET /m/api/settings"],
+  storage: ["GET /m/api/storage"],
   account: ["GET /m/api/account?account=alice"],
   "post-info": ["GET /m/api/post?account=alice&path=Image%2F1.jpg", "HEAD /m/api/post"],
   smooth: ["GET /m/api/smooth"],

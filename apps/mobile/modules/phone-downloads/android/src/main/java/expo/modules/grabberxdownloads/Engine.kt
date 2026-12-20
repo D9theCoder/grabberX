@@ -60,6 +60,16 @@ object Engine {
     found
   }
 
+  fun bytes(context: Context): Long = Store.of(context).engines.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+  /** Deletes gallery-dl; the next download fetches it again. False while a run uses it, or while it is being fetched. */
+  fun remove(context: Context): Boolean = synchronized(installing) {
+    if (running > 0) return false
+    Store.of(context).engines.listFiles()?.forEach { it.deleteRecursively() }
+    Changes.tell("jobs")
+    true
+  }
+
   private fun fetchNewest(context: Context, have: String?): String {
     val index = JSONObject(String(fetch(INDEX), Charsets.UTF_8))
     val version = index.getJSONObject("info").getString("version")

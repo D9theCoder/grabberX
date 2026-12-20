@@ -10,7 +10,7 @@ export type SettingsChange =
   | { settings: Partial<PhoneSettings> }
   | { offline: OfflineSettingsPatch }
   | { drive: DriveSettingsPatch }
-  | { driveAction: "drive.sync" | "drive.clearCache" }
+  | { driveAction: "drive.sync" }
   | { offlineAction: "offline.retry" };
 
 export function changeAction(change: SettingsChange): PhoneAction {

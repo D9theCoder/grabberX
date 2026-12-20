@@ -22,6 +22,7 @@ function parseSmooth(text: string | null): Smooth {
 }
 
 const loadSmooth = (): Smooth => readDocNow("smooth.json", parseSmooth);
+export const defaultSmooth = (): Smooth => parseSmooth(null);
 const saveSmooth = (smooth: Smooth) => writeDocNow("smooth.json", JSON.stringify(smooth));
 
 let current: Smooth | null = null;

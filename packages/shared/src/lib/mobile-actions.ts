@@ -2,6 +2,7 @@ import { z } from "zod";
 import { driveSettingsPatchSchema } from "./drive";
 import { offlineSettingsPatchSchema } from "./offline";
 import { SMOOTH_ID } from "./smooth-cache";
+import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
 
 /** The switches in Settings → Phones; mirrors `DevicePermission` on the server. `canUseDrive` is no phone write's. */
@@ -123,6 +124,9 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("smooth.stop"), id: smoothId }),
   z.strictObject({ action: z.literal("smooth.delete"), id: smoothId }),
   z.strictObject({ action: z.literal("smooth.clear") }),
+  // One kind of thing the PC keeps to be quick, by itself. Never the library, its archives or a sign-in.
+  z.strictObject({ action: z.literal("storage.clear"), id: z.enum(PC_CLEARABLE) }),
+  z.strictObject({ action: z.literal("storage.limit"), id: z.enum(PC_LIMITED), limitMB: z.number().int().min(1).max(10_000_000) }),
   // Looks for copies and lookalikes across the PC's library, as Duplicates does there. It reads files and deletes nothing.
   z.strictObject({ action: z.literal("duplicates.scan") }),
 ]);
@@ -157,6 +161,8 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "smooth.stop": "canChangeSettings",
   "smooth.delete": "canChangeSettings",
   "smooth.clear": "canChangeSettings",
+  "storage.clear": "canChangeSettings",
+  "storage.limit": "canChangeSettings",
   // The only reason to look is to delete the spares, which needs the same switch.
   "duplicates.scan": "canManageFiles",
 };

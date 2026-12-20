@@ -61,12 +61,33 @@ fun noteUsed(file: File, usedAt: Long) {
 
 private const val TOUCH_EVERY_MS = 60L * 60 * 1000
 
+fun bytesIn(dir: File): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
+
+/** Brings a flat folder down to `limit` bytes, the longest unused files first out. */
+fun pruneFolder(dir: File, limit: Long) {
+  val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
+  var total = files.sumOf { it.length() }
+  for (file in files) {
+    if (total <= limit) break
+    total -= file.length()
+    file.delete()
+  }
+}
+
+/** Deletes a flat folder's files but not the folder, nor a file another thread is still writing. */
+fun emptyFolder(dir: File) {
+  val now = System.currentTimeMillis()
+  dir.listFiles()?.forEach { file -> if (!file.name.endsWith(".part") || now - file.lastModified() > STALE_PART_MS) file.delete() }
+}
+
+private const val STALE_PART_MS = 10L * 60 * 1000
+
 /**
  * Pieces of files kept on disk exactly as they came from Drive: still encrypted for an encrypted file, and opened again
  * each time they are read, so a copy of the folder is no use without the key. A second look at a photo, or a video
  * watched again, costs no network. The longest unused go first once it holds more than `limit` bytes.
  */
-class PieceStore(private val dir: File, private val limit: Long) {
+class PieceStore(private val dir: File, private val limit: () -> Long) {
   private var written = 0
 
   fun get(key: String): ByteArray? {
@@ -95,15 +116,12 @@ class PieceStore(private val dir: File, private val limit: Long) {
     fileOf(key).delete()
   }
 
-  fun prune() {
-    val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
-    var total = files.sumOf { it.length() }
-    for (file in files) {
-      if (total <= limit) break
-      total -= file.length()
-      file.delete()
-    }
-  }
+  fun prune() = pruneFolder(dir, limit())
+
+  fun bytes(): Long = bytesIn(dir)
+
+  /** For Clear, while files may be read and written. A piece being read is in memory already, or is fetched again. */
+  fun empty() = emptyFolder(dir)
 
   fun clear() {
     dir.deleteRecursively()

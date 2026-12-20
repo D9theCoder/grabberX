@@ -127,15 +127,41 @@ function Labels({ label, hint, tone, onReset }: RowText) {
   );
 }
 
-/** A label with its control at the end. */
-export function Row({ children, ...text }: RowText & { children?: ReactNode }) {
+/** A label with its control at the end. With `onPress` the row opens something, and a control beside it still has its own press. */
+export function Row({ children, onPress, ...text }: RowText & { children?: ReactNode; onPress?: () => void }) {
+  const colors = useColors();
+  const { material } = useLook();
+  const shape = useRowShape();
+  if (onPress && !children) {
+    return (
+      <PressRow accessibilityLabel={spoken(text)} onPress={onPress}>
+        <Labels {...text} />
+        <ChevronIcon color={colors.ink3} size={16} />
+      </PressRow>
+    );
+  }
   return (
-    <View style={[styles.row, useRowShape()]}>
-      <Labels {...text} />
+    <View style={[styles.row, shape]}>
+      {onPress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={spoken(text)}
+          android_ripple={material ? ripple(colors.ink, true) : undefined}
+          onPress={onPress}
+          style={({ pressed }) => [styles.opens, pressed && !material && styles.dimmed]}
+        >
+          <Labels {...text} />
+          <ChevronIcon color={colors.ink3} size={16} />
+        </Pressable>
+      ) : (
+        <Labels {...text} />
+      )}
       {children}
     </View>
   );
 }
+
+const spoken = ({ label, hint }: RowText) => (hint ? `${label}, ${hint}` : label);
 
 function useRowShape() {
   const shape = useShape();
@@ -671,6 +697,8 @@ const styles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: space.medium },
   title: { fontWeight: "600" },
   status: { flex: 1, textAlign: "right" },
+  opens: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.small, alignSelf: "stretch" },
+  dimmed: { opacity: 0.5 },
   opened: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   line: { borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },

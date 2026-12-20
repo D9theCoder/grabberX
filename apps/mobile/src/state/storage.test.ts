@@ -58,7 +58,7 @@ vi.mock("../../modules/smooth-motion", () => ({}));
 vi.mock("../../modules/system", () => ({}));
 vi.mock("./keep", () => ({}));
 
-const { DEFAULT_PREFS, forgetSavedFiles, loadPrefs, parsePrefs, prefsUnreadable, savePrefs } = await import("./storage");
+const { DEFAULT_PREFS, DEFAULT_VIDEO_ROOM_MB, forgetSavedFiles, loadPrefs, loadVideoRoom, parsePrefs, prefsUnreadable, resetPrefs, savePrefs, saveVideoRoom } = await import("./storage");
 
 const PREFS = "doc/prefs.json";
 const list = { ...DEFAULT_PREFS, view: "list" as const };
@@ -69,11 +69,27 @@ beforeEach(() => {
   forgetSavedFiles();
 });
 
+describe("the room for played videos", () => {
+  it("is what it always was until it is changed, and again when what was saved makes no sense", () => {
+    expect(loadVideoRoom()).toBe(DEFAULT_VIDEO_ROOM_MB);
+    saveVideoRoom(2048);
+    expect(loadVideoRoom()).toBe(2048);
+    disk.set("doc/video-room.txt", "0");
+    expect(loadVideoRoom()).toBe(DEFAULT_VIDEO_ROOM_MB);
+  });
+});
+
 describe("prefs on the phone", () => {
   it("come back as saved, with anything not understood at its default", async () => {
     await savePrefs({ ...list, mayFavorite: false });
     expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false });
     expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, mayFavorite: "yes", syncWorkers: 0 }))).toEqual(DEFAULT_PREFS);
+  });
+
+  it("go back to their defaults without letting go of anything kept here", () => {
+    const keep = { ...DEFAULT_PREFS.keep, favorites: true, openedLimitMB: 5000, pinned: { "a/1.jpg": 1 }, workers: 4 };
+    const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, offlineLeftOut: ["b"], openedAt: { a: 1 }, seen: {}, syncPaused: true, mayFavorite: true, driveOff: true };
+    expect(resetPrefs({ ...list, ...kept, keep, videoMuted: true, onlyUnmetered: true, columns: 5 })).toEqual({ ...DEFAULT_PREFS, ...kept });
   });
 
   it("are read from the version before when the newest was cut short", async () => {

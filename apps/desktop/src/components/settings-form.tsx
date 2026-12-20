@@ -12,8 +12,9 @@ import {
 import { AppName, AppUpdate } from "@/components/app-update";
 import { AutomaticUpdatesForm } from "@/components/automatic-updates-form";
 import { BackupSettings } from "@/components/backup-settings";
+import { SettingsTabContext } from "@/components/settings-tab-link";
 import { GlassSettingsGroup } from "@/components/glass-settings-group";
-import { CloudDownIcon, CloudIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
+import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SlidersIcon, SmoothIcon } from "@/components/icons";
 import { GlassLens } from "@/components/liquid-glass/glass-lens";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
@@ -44,7 +45,6 @@ type FieldKey =
   | "concurrency"
   | "closeToTray"
   | "groupPosts"
-  | "thumbCacheMB"
   | "minFreeGB"
   | "skipQuietAccounts"
   | "removeEmptyAccounts"
@@ -67,7 +67,7 @@ const TABS = [
   { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
   { id: "motion", label: "Motion", Icon: SmoothIcon },
   { id: "phones", label: "Phones", Icon: PhoneIcon },
-  { id: "offline", label: "Offline", Icon: CloudDownIcon },
+  { id: "storage", label: "Storage", Icon: DiskIcon },
   { id: "drive", label: "Drive", Icon: CloudIcon },
 ] as const satisfies ReadonlyArray<{ id: SettingsTab; label: string; Icon: unknown }>;
 
@@ -88,7 +88,7 @@ export function SettingsForm({
   initialTab = "general",
   motionSlot,
   mobileSlot,
-  offlineSlot,
+  storageSlot,
   driveSlot,
 }: {
   /** The desktop app is asking, so its rows are there from the first paint. */
@@ -100,7 +100,7 @@ export function SettingsForm({
   initialTab?: SettingsTab;
   motionSlot?: ReactNode;
   mobileSlot?: ReactNode;
-  offlineSlot?: ReactNode;
+  storageSlot?: ReactNode;
   driveSlot?: ReactNode;
 }) {
   const shell = useShell();
@@ -148,7 +148,7 @@ export function SettingsForm({
   }
 
   /** A number row: saves what changed, and clears an old error when the saved value is typed back. */
-  const numberField = (key: "historyRetention" | "thumbCacheMB" | "minFreeGB") => ({
+  const numberField = (key: "historyRetention" | "minFreeGB") => ({
     type: "number",
     value: String(settings[key]),
     error: errors[key],
@@ -251,7 +251,7 @@ export function SettingsForm({
   }
 
   return (
-    <>
+    <SettingsTabContext value={showTab}>
       <h1 className="sr-only">Settings</h1>
       {shadcn ? (
         <Tabs value={tab} onValueChange={(next) => showTab(next as SettingsTab)} className="sticky top-0 z-10 border-b bg-background px-3 py-3">
@@ -371,13 +371,6 @@ export function SettingsForm({
               onChange={(next) => void save("removeEmptyAccounts", { removeEmptyAccounts: next })}
               saved={saved === "removeEmptyAccounts"}
               {...failure("removeEmptyAccounts", "Deleting an account's last file here or on a phone moves its folder to the Recycle Bin too.")}
-            />
-            <DraftRow
-              label="Space for thumbnails (MB)"
-              min={256}
-              max={20480}
-              hint="Thumbnails nobody looked at for longest go first."
-              {...numberField("thumbCacheMB")}
             />
           </Group>
 
@@ -606,14 +599,14 @@ export function SettingsForm({
           {mobileSlot}
         </Panel>
 
-        <Panel id="offline" current={tab}>
-          {offlineSlot}
+        <Panel id="storage" current={tab}>
+          {storageSlot}
         </Panel>
 
         <Panel id="drive" current={tab}>
           {driveSlot}
         </Panel>
       </div>
-    </>
+    </SettingsTabContext>
   );
 }

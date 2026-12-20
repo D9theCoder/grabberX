@@ -56,6 +56,8 @@ class GrabberxDownloadsModule : Module() {
     AsyncFunction("dropMissing") { Store.of(context).dropMissing() }
 
     AsyncFunction("updateEngine") { Engine.install(context, true) }
+    AsyncFunction("engineBytes") { Engine.bytes(context).toDouble() }
+    AsyncFunction("removeEngine") { Engine.remove(context) }
 
     AsyncFunction("signIn") { site: String, promise: Promise ->
       val asked = SignInSite.of(site)

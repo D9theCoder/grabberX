@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { originalSource } from "../core/api";
 import type { MediaSource, Session } from "../core/api";
-import type { KeepEngine } from "../core/keep-engine";
+import type { KeepEngine, KeepSnapshot } from "../core/keep-engine";
 import { phoneCopyOf } from "../core/phone-files";
 
 let current: KeepEngine | null = null;
@@ -55,6 +55,12 @@ export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
+
+const NO_KEEP = () => () => {};
+const NOTHING_KEPT: KeepSnapshot = { held: 0, bytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
+
+/** How much is kept, and what is still to come. */
+export const useKeepSnapshot = (keep: KeepEngine | null): KeepSnapshot => useSyncExternalStore(keep?.subscribe ?? NO_KEEP, () => keep?.snapshot() ?? NOTHING_KEPT);
 
 /** Draws again when a file is kept or let go; the number only tells one such moment from another. */
 export const useKept = (): number => useSyncExternalStore(subscribeKept, () => version);

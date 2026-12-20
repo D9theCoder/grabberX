@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { access, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { THUMBS_TRIM_TO } from "@grabberx/shared/lib/storage";
 import { mapLimit } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings } from "@/server/store";
@@ -12,7 +13,7 @@ type FileInfo = { size: number; mtimeMs: number };
 
 const MB = 1024 * 1024;
 /** A full cache is brought down to this share of its limit, so the next thumbnail doesn't start it again. */
-const PRUNE_TO = 0.9;
+const PRUNE_TO = THUMBS_TRIM_TO;
 /** The warmer leaves the rest to what the user looks at. Below `PRUNE_TO`, so it never causes a cleanup by itself. */
 const WARM_TO = 0.85;
 /** About 1,500 thumbnails of 480 px: several screens of scrolling, served without touching the disk. */
@@ -94,6 +95,14 @@ async function prune(limit: number): Promise<void> {
     }
   }
   thumbState().cacheBytes = total;
+}
+
+/** Deletes every thumbnail, the ones held in memory too. One being made now is kept once it is done. */
+export async function clearThumbCache(): Promise<void> {
+  // A cleanup under way would otherwise count what is gone.
+  await thumbState().pruning;
+  await pruneThumbCache(0);
+  thumbState().marked.clear();
 }
 
 /** Whether the background warmer may add a thumbnail nobody asked for. */

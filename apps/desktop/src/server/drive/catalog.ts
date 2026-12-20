@@ -166,6 +166,9 @@ export async function getDriveCatalogVersion(): Promise<string> {
   return catalog.versionTag;
 }
 
+/** False while the catalog's file can't be opened, when every account looks empty. */
+export const isDriveCatalogReadable = async (): Promise<boolean> => !(await ensureLoaded()).unreadable;
+
 /** All account names currently known in the Drive catalog with at least one visible (non-deleted) file. */
 export async function listDriveAccounts(): Promise<Array<{ account: string; lastSyncedAt: number }>> {
   const { byAccount, hidden } = await ensureLoaded();

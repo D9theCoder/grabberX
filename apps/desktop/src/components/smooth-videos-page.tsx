@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { clearSmoothCopiesAction, deleteSmoothCopyAction, stopSmoothJobAction } from "@/app/settings/smooth-actions";
+import { deleteSmoothCopyAction, stopSmoothJobAction } from "@/app/settings/smooth-actions";
 import { BackLink } from "@/components/back-link";
 import { SmoothVideos } from "@/components/smooth-videos";
 import { Notice } from "@/components/ui/notice";
@@ -32,7 +32,6 @@ export function SmoothVideosPage({ initial }: { initial: SmoothLibrary }) {
         library={library}
         onStop={(item) => void act(() => stopSmoothJobAction(item.id))}
         onDelete={(item) => void act(() => deleteSmoothCopyAction(item.id))}
-        onDeleteAll={() => act(clearSmoothCopiesAction)}
       />
     </div>
   );

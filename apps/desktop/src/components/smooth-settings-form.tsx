@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  clearSmoothCopiesAction,
   deleteSmoothCopyAction,
   lsfgStatusAction,
   removeAiAction,
@@ -93,7 +92,6 @@ const numberField = (id: string, label: string, hint: string, min: number, max: 
   step,
 });
 const CUT_FIELD = numberField("cut", "Scene cut threshold", "How different two frames must be to count as a cut, from 0 to 1. Nothing is drawn across a cut. 0 is off.", 0, 1, 0.01);
-const LIMIT_FIELD = numberField("limitGB", "Space limit, GB", "Past this, the video watched longest ago is deleted first.", 0.1, 1000, 0.1);
 const DAYS_FIELD = numberField("days", "Delete after, days", "Counted from when you last watched it. 0 keeps videos until the space is needed.", 0, 3650, 1);
 
 function choiceText(field: OptionField, value: OptionValue): string {
@@ -445,7 +443,6 @@ export function SmoothSettingsForm({
         limit={SMOOTH_LISTED}
         onStop={(item) => void act(() => stopSmoothJobAction(item.id))}
         onDelete={(item) => void act(() => deleteSmoothCopyAction(item.id))}
-        onDeleteAll={() => act(clearSmoothCopiesAction)}
       />
 
       <Group title="Keeping processed videos">
@@ -464,7 +461,6 @@ export function SmoothSettingsForm({
           disabled={!cache.keep}
           onChange={(keepSpeeds) => saveCache("keepSpeeds", keepSpeeds)}
         />
-        <NumberOption field={LIMIT_FIELD} value={cache.limitGB} preset={CACHE_DEFAULTS.limitGB} saved={saved === "limitGB"} onChange={(next) => saveCache("limitGB", next ?? CACHE_DEFAULTS.limitGB)} />
         <NumberOption field={DAYS_FIELD} value={cache.days} preset={CACHE_DEFAULTS.days} saved={saved === "days"} onChange={(next) => saveCache("days", Math.round(next ?? CACHE_DEFAULTS.days))} />
       </Group>
 

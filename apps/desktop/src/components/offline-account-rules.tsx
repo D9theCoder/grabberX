@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import { DraftRow } from "@/components/setting-fields";
+import { SizeLimit } from "@/components/size-limit";
 import { Button } from "@/components/ui/button";
 import { Group, Row } from "@/components/ui/group";
 import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import type { ActionResult } from "@grabberx/shared/lib/spec";
+import { ACCOUNT_LIMIT } from "@grabberx/shared/lib/storage";
 import { describeAccountRule, OFFLINE_ACCOUNT_MODE_LABELS, OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import type { OfflineAccountMode, OfflineAccountRule, OfflinePriority, OfflineSettings, OfflineSettingsPatch } from "@grabberx/shared/lib/offline";
 
@@ -17,7 +20,7 @@ const SAME = "same";
 const MODE_OPTIONS = (Object.entries(OFFLINE_ACCOUNT_MODE_LABELS) as [OfflineAccountMode, string][]).map(([value, label]) => ({ value, label }));
 
 /**
- * Settings → Offline → Each account: one row per account, with what it does on the phones and, opened, the choices it
+ * Settings → Storage → Each account: one row per account, with what it does on the phones and, opened, the choices it
  * makes for itself. What an account leaves as "Same as above" follows the settings for every account.
  */
 export function OfflineAccountRules({
@@ -25,11 +28,14 @@ export function OfflineAccountRules({
   accounts,
   busy,
   save,
+  saveSize,
 }: {
   settings: OfflineSettings;
   accounts: readonly string[];
   busy: boolean;
   save: (patch: OfflineSettingsPatch) => void;
+  /** For the size control, which waits for the answer. */
+  saveSize: (patch: OfflineSettingsPatch) => Promise<ActionResult<unknown>>;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -45,12 +51,13 @@ export function OfflineAccountRules({
   const matching = needle ? ordered.filter((folder) => folder.toLowerCase().includes(needle)) : ordered;
   const shown = all || needle ? matching : matching.slice(0, FIRST_SHOWN);
 
-  function change(folder: string, next: Partial<OfflineAccountRule>) {
+  function changed(folder: string, next: Partial<OfflineAccountRule>): OfflineSettingsPatch {
     const merged = { mode: "inherit" as const, ...ruleOf(folder), ...next };
     // A choice set back to "Same as above" is left out, and a rule that says nothing is removed.
     const rule = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== undefined)) as OfflineAccountRule;
-    save({ accountRule: { folder, rule: rule.mode === "inherit" && Object.keys(rule).length === 1 ? null : rule } });
+    return { accountRule: { folder, rule: rule.mode === "inherit" && Object.keys(rule).length === 1 ? null : rule } };
   }
+  const change = (folder: string, next: Partial<OfflineAccountRule>) => save(changed(folder, next));
 
   return (
     <Group
@@ -84,7 +91,7 @@ export function OfflineAccountRules({
                 {expanded ? "Less" : "More"}
               </Button>
             </Row>
-            {expanded ? <AccountDetails folder={folder} rule={rule} busy={busy} change={(next) => change(folder, next)} /> : null}
+            {expanded ? <AccountDetails folder={folder} rule={rule} busy={busy} change={(next) => change(folder, next)} saveLimit={(mb) => saveSize(changed(folder, { budgetMB: mb ?? undefined }))} /> : null}
           </div>
         );
       })}
@@ -104,11 +111,13 @@ function AccountDetails({
   rule,
   busy,
   change,
+  saveLimit,
 }: {
   folder: string;
   rule: OfflineAccountRule | undefined;
   busy: boolean;
   change: (next: Partial<OfflineAccountRule>) => void;
+  saveLimit: (mb: number | null) => Promise<ActionResult<unknown>>;
 }) {
   const files = rule?.selection ?? SAME;
   return (
@@ -172,14 +181,16 @@ function AccountDetails({
           onCommit={(text) => change({ newestDays: wholeOrUndefined(text) })}
         />
       ) : null}
-      <DraftRow
-        type="number"
-        label="Its own limit (MB)"
-        hint="The most room its copies take on a phone. Empty for none."
-        min={1}
-        value={rule?.budgetMB ? String(rule.budgetMB) : ""}
-        onCommit={(text) => change({ budgetMB: wholeOrUndefined(text) })}
-      />
+      <Row label="Its own limit" hint="The most room its copies take on a phone.">
+        <SizeLimit
+          title="Limit for this account on each phone"
+          value={rule?.budgetMB ?? null}
+          none="No limit"
+          range={ACCOUNT_LIMIT}
+          first="A phone over it removes this account's copies that come last in the order."
+          onSave={saveLimit}
+        />
+      </Row>
       <Row label="Priority" hint="High gets room before other accounts when not everything fits.">
         <Segmented
           label={`Priority of ${folder}`}

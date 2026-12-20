@@ -225,7 +225,7 @@ With offline sync on, the app collects the PC's plan by itself while it is open:
 copies of the newest files up to the size set on the PC. They live in the app's own storage, survive restarts and an
 interrupted download continues where it stopped. The button at the top of the library shows progress and pauses it.
 Unpairing, or removing the phone on the PC, deletes everything. It waits while Android's Battery Saver is on, unless
-Settings → Offline says otherwise.
+Settings → Storage → When to save says otherwise.
 
 ## Downloads on the phone
 

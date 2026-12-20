@@ -46,6 +46,7 @@ export const PlayIcon = createIcon(ICON_PATHS.play);
 export const PauseIcon = createIcon(ICON_PATHS.pause, 2.2);
 export const SaveIcon = createIcon(ICON_PATHS.download);
 export const TrashIcon = createIcon(ICON_PATHS.trash);
+export const DiskIcon = createIcon(ICON_PATHS.disk);
 export const OfflineIcon = createIcon(ICON_PATHS.cloudDown);
 export const CloudIcon = createIcon(ICON_PATHS.cloud);
 export const PhoneIcon = createIcon(ICON_PATHS.phone);

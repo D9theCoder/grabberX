@@ -79,6 +79,12 @@ class Copies private constructor(context: Context) {
     return true
   }
 
+  /** For Clear, also while a copy plays: its session stays, and gets the pieces it needs again. */
+  fun empty() {
+    caching.clear()
+    store.clear()
+  }
+
   /** For unpairing: nothing of the PC may stay. */
   fun clear() {
     caching.clear()

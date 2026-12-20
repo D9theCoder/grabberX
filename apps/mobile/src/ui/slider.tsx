@@ -6,6 +6,8 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Backdrop, Glass, useGlassRail, useRealGlass } from "./glass";
 import { useLook } from "./look";
 import { GLASS_SPRING, glassSpring } from "./motion";
+import { PlainSlider } from "./plain-slider";
+import type { SliderProps } from "./plain-slider";
 import { ON_STAGE, STAGE, useColors } from "./theme";
 
 // The PC's slider (controls/RangeSlider.tsx) in its design units: a 132 × 68 pill at rest, a 245 × 120 lens held.
@@ -37,34 +39,17 @@ function centerOf(share: number, width: number, press: number) {
   return clamp(share * width - LEAD * pc, inset, Math.max(inset, width - inset));
 }
 
+/** Picks a value along a line, drawn as the look in use draws it. `stage` is the video player's, glass in every look. */
+export function Slider({ stage, ...props }: SliderProps & { stage?: boolean }) {
+  const { glass } = useLook();
+  return glass || stage ? <GlassSlider {...props} stage={stage} /> : <PlainSlider {...props} />;
+}
+
 /**
  * A track with a lens of glass for a handle: a white pill at rest that turns to a larger clear lens while it is held,
  * so the track shows through it, and stretches as it moves fast. `stage` is the video player's, on a dark picture.
  */
-export function Slider({
-  label,
-  value,
-  valueText,
-  min = 0,
-  max,
-  step = 1,
-  onChange,
-  onDone,
-  stage,
-}: {
-  label: string;
-  value: number;
-  /** The value as it is written, for screen readers. */
-  valueText?: string;
-  min?: number;
-  max: number;
-  /** 0 for any value. */
-  step?: number;
-  onChange: (value: number) => void;
-  /** The finger has let go, at this value. */
-  onDone?: (value: number) => void;
-  stage?: boolean;
-}) {
+function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps & { stage?: boolean }) {
   const colors = useColors();
   const rail = useGlassRail();
   const { solid, still } = useLook();

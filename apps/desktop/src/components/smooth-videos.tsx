@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { downloadSmoothed } from "@/components/gallery/file-actions";
 import { ChevronIcon } from "@/components/icons";
-import { Alert } from "@/components/ui/alert";
+import { SettingsTabLink } from "@/components/settings-tab-link";
 import { Button } from "@/components/ui/button";
 import { Group } from "@/components/ui/group";
 import { formatBytes } from "@grabberx/shared/lib/format";
@@ -39,18 +39,13 @@ export function SmoothVideos({
   limit,
   onStop,
   onDelete,
-  onDeleteAll,
 }: {
   library: SmoothLibrary;
   /** Settings lists this many under a heading, with a way to the page that lists them all. */
   limit?: number;
   onStop: (item: SmoothItem) => void;
   onDelete: (item: SmoothItem) => void;
-  onDeleteAll: () => Promise<void>;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const saved = library.items.filter((item) => item.state === "saved");
   const shown = library.items.slice(0, limit);
 
   return (
@@ -62,11 +57,7 @@ export function SmoothVideos({
             <span className="tabular-nums">
               {formatBytes(library.usedBytes)} of {formatBytes(library.limitBytes)} used
             </span>
-            {saved.length > 0 ? (
-              <Button variant="danger" size="sm" onClick={() => setAsking(true)}>
-                Delete all
-              </Button>
-            ) : null}
+            <SettingsTabLink tab="storage">Limit and Clear</SettingsTabLink>
           </div>
         }
       >
@@ -121,22 +112,6 @@ export function SmoothVideos({
           </Link>
         ) : null}
       </Group>
-      <Alert
-        open={asking}
-        title="Delete all processed videos?"
-        confirmLabel="Delete"
-        busy={deleting}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => {
-          setDeleting(true);
-          void onDeleteAll().finally(() => {
-            setDeleting(false);
-            setAsking(false);
-          });
-        }}
-      >
-        This frees {formatBytes(library.usedBytes)}. Your original videos stay.
-      </Alert>
     </>
   );
 }

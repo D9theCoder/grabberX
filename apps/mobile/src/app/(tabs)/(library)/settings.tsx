@@ -1,30 +1,24 @@
 import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from "react-native";
+import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
-import { act, fetchSettings, needsSecurePairing } from "../../../core/api";
-import type { PcSettings, Session } from "../../../core/api";
-import { IDLE_POLL_MS } from "../../../core/runs";
-import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber } from "../../../core/settings";
-import type { SettingsChange } from "../../../core/settings";
+import { needsSecurePairing } from "../../../core/api";
+import { cookiesPatch, frequencyOfKind } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
-import { OfflineSheet } from "../../../gallery/offline-sheet";
-import { OfflinePcSettings, OfflinePhoneSettings } from "../../../settings/offline-settings";
+import { usePcSettings } from "../../../settings/pc-settings";
 import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
 import { PhoneServicesSettings } from "../../../settings/phone-services";
-import { PhoneStorage } from "../../../settings/phone-storage";
 import { ProcessedVideos } from "../../../settings/processed-videos";
 import { SmoothSettings } from "../../../settings/smooth-settings";
+import { StorageSettings } from "../../../settings/storage";
 import { SettingsTabs } from "../../../settings/tabs";
 import type { SettingsTab } from "../../../settings/tabs";
 import { useLibrary } from "../../../state/library-context";
-import { usePc } from "../../../state/use-pc";
-import { confirm } from "../../../ui/overlays";
 import { useSettled } from "../../../ui/apple-stack";
 import { Notice, TextButton } from "../../../ui/controls";
 import { PhoneDriveGroup } from "../../../settings/phone-drive";
@@ -32,17 +26,15 @@ import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
 import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header } from "../../../ui/header";
-import { CloudIcon, DownloadCircleIcon, OfflineIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
+import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
 import { useLook } from "../../../ui/look";
-import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
+import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
 import { space, type, useColors } from "../../../ui/theme";
 import { Text } from "../../../ui/text";
 
-type TabId = "general" | "downloads" | "motion" | "phone" | "offline" | "drive";
-type Section = "signin" | "downloads" | "schedule" | "offline" | "drive";
-type Status = { section: Section; text: string; danger?: boolean };
+type TabId = "general" | "downloads" | "motion" | "phone" | "storage" | "drive";
 
 /** The PC's tabs, in its order. */
 const ALL_TABS: ReadonlyArray<SettingsTab<TabId>> = [
@@ -50,16 +42,11 @@ const ALL_TABS: ReadonlyArray<SettingsTab<TabId>> = [
   { id: "downloads", label: "Downloads", Icon: DownloadCircleIcon },
   { id: "motion", label: "Motion", Icon: SmoothIcon },
   { id: "phone", label: "Phone", Icon: PhoneIcon },
-  { id: "offline", label: "Offline", Icon: OfflineIcon },
+  { id: "storage", label: "Storage", Icon: DiskIcon },
   { id: "drive", label: "Drive", Icon: CloudIcon },
 ];
 const TABS = ALL_TABS.filter((tab) => tab.id !== "motion" || canSmooth);
 
-/** While Drive is on, what it says it is doing changes on its own. */
-const DRIVE_POLL_MS = 5000;
-
-// What the PC last said, so the screen opens at its full size the next time and its answer pushes nothing down.
-const remembered = new WeakMap<Session, PcSettings>();
 let lastTab: TabId = "general";
 
 /**
@@ -78,29 +65,19 @@ function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
 }
 
 export default function SettingsScreen() {
-  const { session, access, problem, unpair, changed, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
+  const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const colors = useColors();
   const top = useTopSpace();
   const { look, setLook } = useLook();
   const [tab, setTab] = useState<TabId>(lastTab);
   const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([lastTab]));
-  const [offlineSheet, setOfflineSheet] = useState(false);
-  const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
-  /** What the screen shows while changes are on their way. */
-  const [pending, setPending] = useState<PcSettings | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const queue = useRef(Promise.resolve());
-  const waiting = useRef(0);
+  const form = usePcSettings();
+  const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
+  const { message, say } = useMessage();
   // The long parts are built once the slide into the screen is over.
   const settled = useSettled();
   // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
   useHideTabs(true);
-
-  if (session && pc.data) remembered.set(session, pc.data);
-  const shown = pending ?? pc.data ?? (session ? remembered.get(session) : undefined);
-  const away = problem?.kind === "unreachable";
-  // A remembered answer may be out of date, so nothing is changed from it.
-  const locked = !access.canChangeSettings || away || (!pending && !pc.data);
 
   function choose(next: TabId) {
     // Leaves a field being typed in, so it is saved.
@@ -110,62 +87,12 @@ export default function SettingsScreen() {
     setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
   }
 
-  /** One at a time and in order, so a quick second change can't be overtaken by the first. */
-  function save(section: Section, change: SettingsChange, done = "Saved") {
-    if (!session || !shown) return;
-    setPending(applyChange(shown, change));
-    setStatus(null);
-    waiting.current += 1;
-    queue.current = queue.current.then(async () => {
-      try {
-        await act(session, changeAction(change));
-        setStatus({ section, text: done });
-      } catch (error) {
-        setStatus({ section, text: error instanceof Error ? error.message : "That couldn't be saved.", danger: true });
-      }
-      await pc.reload();
-      waiting.current -= 1;
-      if (waiting.current === 0) setPending(null);
-      // The offline settings decide what the phone collects.
-      if (section === "offline") void changed();
-    });
-  }
-
-  function saveNumber(section: Section, raw: string, change: (value: number) => SettingsChange) {
-    const value = wholeNumber(raw);
-    if (value === null) setStatus({ section, text: "Use a whole number.", danger: true });
-    else save(section, change(value));
-  }
-
-  const statusOf = (section: Section) => (status?.section === section ? status : null);
-
-  function confirmUnpair() {
-    confirm({
-      title: "Unpair this phone?",
-      body: "The saved library list, thumbnails and offline copies are removed from the phone. Nothing changes on the PC's files. What this phone downloaded itself stays on it, and shows again once it is paired.",
-      action: "Unpair",
-      onConfirm: () => void unpair(),
-    });
-  }
-
   const settings = shown?.settings;
-  const offline = shown?.offline;
   const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
-  const read = settings && offline && frequency ? { settings, offline, frequency } : null;
+  const read = settings && frequency ? { settings, frequency } : null;
 
-  /** What stands where the PC's settings go until it has answered. */
-  const unread = pc.error ? (
-    <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} />
-  ) : (
-    <ActivityIndicator color={colors.accent} />
-  );
-  const viewOnly = access.canChangeSettings ? null : (
-    <Text style={[type.small, { color: colors.ink2 }]}>
-      This phone can only view the PC&apos;s settings. To change them, turn on &quot;{PHONE_PERMISSION_LABEL.canChangeSettings}&quot; for it on the
-      PC in Settings → Phones.
-    </Text>
-  );
+  const toStorage = (label: string, hint: string) => <Row label={label} hint={hint} onPress={() => choose("storage")} />;
 
   const panels: Record<TabId, () => ReactNode> = {
     general: () => (
@@ -327,6 +254,9 @@ export default function SettingsScreen() {
     motion: () => (
       <>
         <SmoothSettings />
+        <Group title="Storage">
+          {toStorage("Sizes and limits", "Limits and Clear for smooth videos on this phone and on the PC.")}
+        </Group>
         <ProcessedVideos limit={SMOOTH_LISTED} />
       </>
     ),
@@ -335,7 +265,10 @@ export default function SettingsScreen() {
       <>
         <PhoneDownloadsSettings />
         <PhoneServicesSettings />
-        <PhoneStorage />
+        <Group title="On this phone">
+          <Row label="By account" hint="What each account keeps here, with this phone's own downloads, and a way to free it up." onPress={() => router.push("/phone-storage")} />
+          {toStorage("Storage", "Sizes, limits, and how to clear what is saved here.")}
+        </Group>
         <Group
           title="What this phone may do"
           footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
@@ -359,31 +292,12 @@ export default function SettingsScreen() {
               <TextButton label="Pair again" accessibilityLabel="Pair this phone again" onPress={() => router.push("/pair-again")} />
             </Row>
           ) : null}
-          <Row label="Unpair this phone">
-            <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
-          </Row>
+          {toStorage("Unpair this phone", "In Storage, under App data.")}
         </Group>
       </>
     ),
 
-    offline: () => (
-      <>
-        <OfflinePhoneSettings onOpenSheet={() => setOfflineSheet(true)} />
-        {viewOnly}
-        {read ? (
-          <OfflinePcSettings
-            offline={read.offline}
-            locked={locked}
-            status={statusOf("offline")}
-            save={(offline) => save("offline", { offline })}
-            saveNumber={(raw, patch) => saveNumber("offline", raw, (value) => ({ offline: patch(value) }))}
-            retry={() => save("offline", { offlineAction: "offline.retry" }, "Trying them again")}
-          />
-        ) : (
-          unread
-        )}
-      </>
-    ),
+    storage: () => <StorageSettings form={form} shown={tab === "storage"} say={say} />,
 
     drive: () => (
       <>
@@ -397,10 +311,9 @@ export default function SettingsScreen() {
               locked={locked}
               status={statusOf("drive")}
               onSave={(patch) => save("drive", { drive: patch })}
-              onCacheLimit={(raw) => saveNumber("drive", raw, (cacheLimitMB) => ({ drive: { cacheLimitMB } }))}
               onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
               onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
-              onClearCache={() => save("drive", { driveAction: "drive.clearCache" }, "Cache cleared")}
+              onStorage={() => choose("storage")}
             />
           </>
         ) : (
@@ -418,7 +331,7 @@ export default function SettingsScreen() {
       floating={
         <>
           <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
-          <ProblemNotice />
+          <ProblemNotice message={message} />
         </>
       }
     >
@@ -431,7 +344,6 @@ export default function SettingsScreen() {
           ) : null,
         )}
       </View>
-      <OfflineSheet open={offlineSheet} onClose={() => setOfflineSheet(false)} />
     </Screen>
   );
 }

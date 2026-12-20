@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
+import { mkdir, readFile, stat, utimes } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
@@ -10,7 +10,7 @@ import { decryptStream, DriveKeyError, fileCipher, HEADER_BYTES } from "@/server
 import type { FileCipher } from "@/server/drive/crypto";
 import { loadDriveKeyring } from "@/server/drive/keys";
 import { SEALED_THUMB_SIZE } from "@/server/drive/sealed";
-import { listDriveAccountFiles } from "@/server/drive/catalog";
+import { isDriveCatalogReadable, listDriveAccountFiles } from "@/server/drive/catalog";
 import { getDriveSettings, perHome } from "@/server/drive/settings";
 import { evictOldest, listCacheFiles, writeBytesAtomic } from "@/server/offline/cache";
 import { loadSharp } from "@/server/offline/images";
@@ -29,7 +29,7 @@ const AHEAD_AFTER_BYTES = 1024 * 1024;
 
 const runtime = () => perHome("drive.cache", () => ({ inFlight: new Map<string, Promise<unknown>>(), writes: 0 }));
 
-const driveCacheRoot = () => join(gatherHome(), "drive-cache");
+export const driveCacheRoot = () => join(gatherHome(), "drive-cache");
 const cacheDir = (kind: "files" | "chunks" | "thumbs") => join(driveCacheRoot(), kind);
 const safeId = (fileId: string) => createHash("sha1").update(fileId).digest("hex");
 
@@ -69,8 +69,20 @@ export async function keptDriveFiles(): Promise<{ paths: Set<string>; entries: D
   return { paths: new Set(entries.map((entry) => cachedFilePath(entry))), entries };
 }
 
+/** The cache in two parts: what was only opened, which the limit and Clear are about, and the accounts kept whole here. */
+export async function driveCacheUse(): Promise<{ opened: number; kept: number }> {
+  const [entries, { paths }] = await Promise.all([listCacheEntries(), keptDriveFiles()]);
+  const use = { opened: 0, kept: 0 };
+  for (const { path, size } of entries) use[paths.has(path) ? "kept" : "opened"] += size;
+  return use;
+}
+
+/** With the catalog out of reach nothing says which files are kept, so nothing may be deleted. */
+const keptFilesKnown = async () => (await getDriveSettings()).keepOnPc.length === 0 || (await isDriveCatalogReadable());
+
 /** Evicts oldest cached Drive files/chunks/thumbs once total exceeds `cacheLimitMB`. Never touches the user's library. */
 export async function pruneDriveCache(limitBytes?: number): Promise<void> {
+  if (!(await keptFilesKnown())) return;
   const limit = limitBytes ?? (await getDriveSettings()).cacheLimitMB * 1024 * 1024;
   const { paths } = await keptDriveFiles();
   await evictOldest((await listCacheEntries()).filter((entry) => !paths.has(entry.path)), limit);
@@ -88,9 +100,15 @@ function noteWrite(): void {
   void pruneDriveCache().catch(() => {});
 }
 
+/**
+ * Deletes what was only opened. The accounts kept whole on this PC stay, as their files are here by choice, and so does
+ * a file still being downloaded.
+ */
 export async function clearDriveCache(): Promise<void> {
-  await Promise.allSettled([...runtime().inFlight.values()]);
-  await rm(driveCacheRoot(), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  if (!(await keptFilesKnown())) {
+    throw new Error("The Google Drive list couldn't be read just now. Try again in a moment.");
+  }
+  await pruneDriveCache(0);
 }
 
 /** Returns the local cached path if the full file is already on disk, else null. */

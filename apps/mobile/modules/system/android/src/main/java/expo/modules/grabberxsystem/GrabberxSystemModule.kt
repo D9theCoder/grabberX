@@ -39,6 +39,13 @@ class GrabberxSystemModule : Module() {
       withContext(Dispatchers.IO) { File(Uri.parse(uri).path!!).list()?.toList() ?: emptyList<String>() }
     }
 
+    // What folders hold, each counted whole. Off the thread the other modules share: a cache can hold thousands of files.
+    AsyncFunction("folderBytes") Coroutine { uris: List<String> ->
+      withContext(Dispatchers.IO) {
+        uris.map { uri -> File(Uri.parse(uri).path!!).walkTopDown().filter { it.isFile }.sumOf { it.length() }.toDouble() }
+      }
+    }
+
     Function("takeSharedText") { takeSharedText(appContext.currentActivity?.intent) }
 
     // Shared to while the app is already open.

@@ -306,17 +306,19 @@ test("an AI engine that isn't set up says so instead of playing", async ({ page 
 
 test("the cache limits are kept", async ({ page }) => {
   const panel = await motionPanel(page);
-  const limit = panel.getByLabel("Space limit, GB");
   const days = panel.getByLabel("Delete after, days");
-  await expect(limit).toHaveValue("1");
   await expect(days).toHaveValue("7");
-  await limit.fill("2.5");
-  await limit.blur();
+  await panel.getByRole("link", { name: "Limit and Clear" }).click();
+  await page.getByRole("button", { name: "Limit for processed videos: 1 GB" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Or type a size (GB)").fill("2.5");
+  await dialog.getByRole("button", { name: "Set to 2.5 GB" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("tab", { name: "Motion" }).click();
   await days.fill("3");
   await days.blur();
   await expect.poll(() => stored("smooth-cache.json")).toEqual({ keep: true, keepSpeeds: false, limitGB: 2.5, days: 3 });
   await page.reload();
-  await expect(limit).toHaveValue("2.5");
   await expect(panel.getByText("of 2.5 GB used")).toBeVisible();
 });
 

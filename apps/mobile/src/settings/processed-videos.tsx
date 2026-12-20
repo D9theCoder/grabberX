@@ -21,7 +21,6 @@ import { useAct, usePc } from "../state/use-pc";
 import { TextButton, Notice } from "../ui/controls";
 import { Group, Row } from "../ui/group";
 import { ChevronIcon } from "../ui/icons";
-import { confirm } from "../ui/overlays";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors, useShape } from "../ui/theme";
 import { SmoothedPlayer } from "./smoothed-player";
@@ -77,7 +76,7 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
     await pc.reload();
   }
 
-  const used = library ? `${formatBytes(library.usedBytes)} of ${formatBytes(library.limitBytes)} used on the PC.` : "";
+  const used = library ? `${formatBytes(library.usedBytes)} of ${formatBytes(library.limitBytes)} used on the PC. Change the limit or clear them all in Storage.` : "";
   const footer =
     away || !library
       ? "Your PC can't be reached, so only the videos cached on this phone are listed."
@@ -113,23 +112,6 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
             })
           : null}
         {shown.length < items.length ? <MoreRow key="more" count={items.length} /> : null}
-        {library?.items.some((item) => item.state === "saved") ? (
-          <Row key="clear" label="Delete all saved videos">
-            <TextButton
-              label="Delete all"
-              accessibilityLabel="Delete all processed videos"
-              disabled={locked}
-              onPress={() =>
-                confirm({
-                  title: "Delete all processed videos?",
-                  body: `This frees ${formatBytes(library.usedBytes)} on the PC. Your original videos stay.`,
-                  action: "Delete",
-                  onConfirm: () => void change({ action: "smooth.clear" }),
-                })
-              }
-            />
-          </Row>
-        ) : null}
       </Group>
       {playing && session ? (
         <SmoothedPlayer
