@@ -4,11 +4,12 @@ import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
 import { viewScoreAt } from "@grabberx/shared/lib/view-score";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { detectFolderSites } from "@/server/folder-site";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
-import { listRuns } from "@/server/store";
+import { getSettings, listRuns } from "@/server/store";
 
 export interface LibraryRow {
   entry: LibraryEntry;
@@ -22,15 +23,23 @@ export interface LibraryRow {
 
 /** Shared by the sidebar and the page within one request. Folder scans are not awaited here. */
 export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
-  const [accounts, runs] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const activeRuns = runQueue.list();
   const history = groupRunsByFolder(runs);
   const now = Date.now();
   return Promise.all(
     accounts.map(async (account) => {
-      const enriched = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], activeRuns);
-      const site = await accountSite(enriched.folder, enriched.site);
-      const entry = site ? { ...enriched, site } : enriched;
+      const accountRuns = history.get(folderKey(account.folder)) ?? [];
+      const enriched = enrichLibraryEntry(account, accountRuns, activeRuns);
+      const [site, siteInfo] = await Promise.all([
+        accountSite(enriched.folder, enriched.site),
+        account.remote ? Promise.resolve(null) : detectFolderSites(settings.mediaRoot, enriched.folder, accountRuns),
+      ]);
+      const entry: LibraryEntry = {
+        ...enriched,
+        ...(site ? { site } : {}),
+        ...(siteInfo?.mixed ? { mixedSites: siteInfo.sites } : {}),
+      };
       const { openedAt, views } = await getAccountMarks(entry.folder);
       const card = getAccountCard(entry.folder, entry.site).catch((error: unknown) => {
         console.warn(`grabberX: could not read ${entry.folder}.`, error);

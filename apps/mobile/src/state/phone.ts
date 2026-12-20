@@ -4,7 +4,9 @@ import { PermissionsAndroid, Platform } from "react-native";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
-import { folderNameFor } from "@grabberx/shared/lib/sites";
+import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
@@ -121,6 +123,27 @@ function asOnPc(spec: JobSpec): JobSpec {
   const folder = folderNameFor(spec);
   const known = onPc(folder);
   if (!known) return spec;
+  const knownSite = known.spec ? siteOfSpec(known.spec) : undefined;
+  const targetSite = siteOfSpec(spec);
+  if (!isPostLinkRun(spec) && knownSite && knownSite !== targetSite) {
+    if (spec.folder?.trim()) {
+      throw new Error(`"${known.folder}" already holds ${siteDef(knownSite).label} downloads. Choose a different folder name in Options → Folder name.`);
+    }
+    const taken = new Set<string>([known.folder]);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const candidate = disambiguatedFolderName(folder, targetSite, taken);
+      const match = onPc(candidate);
+      const matchSite = match?.spec ? siteOfSpec(match.spec) : undefined;
+      if (!match || !matchSite || matchSite === targetSite) {
+        return {
+          ...spec,
+          folder: match?.folder ?? candidate,
+          ...(match?.spec ? { layout: match.spec.layout } : {}),
+        };
+      }
+      taken.add(candidate);
+    }
+  }
   return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.spec ? { layout: known.spec.layout } : {}) };
 }
 

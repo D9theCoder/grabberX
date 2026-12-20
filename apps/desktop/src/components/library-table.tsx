@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
-import { MoreIcon } from "@/components/icons";
+import { AlertIcon, MoreIcon } from "@/components/icons";
+import { mixedSiteNames } from "@/components/library/split-folder-dialog";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
@@ -111,6 +112,20 @@ export function LibraryTable({
     const found = stale.get(entry.folder);
     const ran = entry.lastRunAt ? relative(entry.lastRunAt) : "";
     if (busy === entry.folder) return <span>Starting…</span>;
+    if (entry.mixedSites) {
+      const names = mixedSiteNames(entry.mixedSites);
+      return (
+        <button
+          type="button"
+          onClick={() => actions.split(entry.folder)}
+          title={`Holds ${names}. Split into separate folders so each site updates on its own.`}
+          className="inline-flex items-center gap-1 font-medium text-warn hover:underline"
+        >
+          <AlertIcon className="size-3.5 shrink-0" />
+          <span>Mixed sites</span>
+        </button>
+      );
+    }
     if (found) return <span className="font-medium text-link">{found}</span>;
     const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
     if (isPaused(entry.folder)) {

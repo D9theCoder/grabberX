@@ -238,13 +238,24 @@ export function recordDriveUploadedFile(entry: DriveFileEntry): Promise<void> {
  * Never touches Google Drive itself.
  */
 export function hideDriveFile(account: string, relPath: string): Promise<void> {
+  return hideDriveFiles(account, [relPath]);
+}
+
+/** Batch version of `hideDriveFile`, e.g. for files moved out of an account when splitting mixed sites. */
+export function hideDriveFiles(account: string, relPaths: readonly string[]): Promise<void> {
+  if (relPaths.length === 0) return Promise.resolve();
   return mutate(({ hidden }) => {
     const key = account.toLowerCase();
-    const path = normalizePath(relPath);
     const group = hidden.get(key) ?? { account, paths: new Set<string>() };
+    let changed = false;
+    for (const relPath of relPaths) {
+      const path = normalizePath(relPath);
+      if (group.paths.has(path)) continue;
+      group.paths.add(path);
+      changed = true;
+    }
+    if (!changed) return false;
     hidden.set(key, group);
-    if (group.paths.has(path)) return false;
-    group.paths.add(path);
     return true;
   });
 }

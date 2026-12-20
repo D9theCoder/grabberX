@@ -8,7 +8,7 @@ import { updateAccount, updateSelected } from "@/app/library/actions";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { ClockIcon, FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
+import { AlertIcon, ClockIcon, FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
 import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
@@ -22,6 +22,7 @@ export function useAccountActions({
   busy,
   version,
   driveOnly,
+  isMixed = () => false,
   onBusy: setBusy,
   onMessage: setMessage,
 }: {
@@ -30,6 +31,8 @@ export function useAccountActions({
   version: unknown;
   /** The account is only on Google Drive, so there is no folder here to delete. */
   driveOnly: (folder: string) => boolean;
+  /** The account holds downloads from more than one site and can be split. */
+  isMixed?: (folder: string) => boolean;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
 }) {
@@ -39,6 +42,7 @@ export function useAccountActions({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [limiting, setLimiting] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [splitting, setSplitting] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -121,7 +125,11 @@ export function useAccountActions({
 
   function menuFor(folder: string): MenuEntry[] {
     const onPc = !driveOnly(folder);
+    const mixed = onPc && isMixed(folder);
     return [
+      ...(mixed
+        ? ([{ label: "Split mixed sites…", glassIcon: <AlertIcon />, disabled: busy !== null, onSelect: () => setSplitting(folder) }, "separator"] satisfies MenuEntry[])
+        : []),
       { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
       { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
       { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting(folder) },
@@ -158,6 +166,8 @@ export function useAccountActions({
     limit: setLimiting,
     deleting,
     askDelete: setDeleting,
+    splitting,
+    split: setSplitting,
     openMenu,
   };
 }

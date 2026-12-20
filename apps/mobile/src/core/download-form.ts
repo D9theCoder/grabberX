@@ -9,8 +9,9 @@ import type { PhoneJob } from "../../modules/phone-downloads";
 import type { Listing } from "./listing";
 import { counted } from "./look";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
-import { postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import type { SharedLink } from "@grabberx/shared/lib/shared-link";
+import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { FOLDER_PATTERN, folderNameFor, followLink, siteDef, validateAccount } from "@grabberx/shared/lib/sites";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { AccountHint, Advanced, JobSpec, Layout, Settings, SiteId } from "@grabberx/shared/lib/spec";
@@ -113,12 +114,46 @@ export function phoneHint(
   jobs: readonly Pick<PhoneJob, "folder" | "status">[],
 ): AccountHint | null {
   if (!target) return null;
-  const folder = folderNameFor({ ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "none" } }), ...target });
+  const specLike = { ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "none" } }), ...target };
+  const baseFolder = folderNameFor(specLike);
+  const targetSite = siteOfSpec(specLike);
+  const findSite = (name: string): { known?: Listing["accounts"][number]; account?: PhoneAccount; site?: SiteId } => {
+    const low = name.toLowerCase();
+    const known = listing?.accounts.find((entry) => entry.folder.toLowerCase() === low);
+    const account = accounts.find((entry) => entry.folder.toLowerCase() === low);
+    const site = account?.spec ? siteOfSpec(account.spec) : known?.site;
+    return { known, account, site };
+  };
+
+  let folder = baseFolder;
+  let collidedWith: { folder: string; site: SiteId } | undefined;
+  const first = findSite(baseFolder);
+  if (!isPostLinkRun(specLike) && first.site && first.site !== targetSite) {
+    const existingFolder = first.known?.folder ?? first.account?.folder ?? baseFolder;
+    if (target.folder?.trim()) {
+      return {
+        kind: "invalid",
+        message: `"${existingFolder}" already holds ${siteDef(first.site).label} downloads. Choose a different folder name in Options → Folder name.`,
+      };
+    }
+    const taken = new Set<string>([existingFolder]);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const candidate = disambiguatedFolderName(baseFolder, targetSite, taken);
+      const check = findSite(candidate);
+      if (!check.site || check.site === targetSite) {
+        folder = check.known?.folder ?? check.account?.folder ?? candidate;
+        collidedWith = { folder: existingFolder, site: first.site };
+        break;
+      }
+      taken.add(candidate);
+    }
+  }
+
   const same = (entry: { folder: string }) => entry.folder.toLowerCase() === folder.toLowerCase();
   const layout = accounts.find(same)?.spec?.layout ?? { kind: "byType" as const };
   if (jobs.some((job) => same(job) && isActiveStatus(job.status))) return { kind: "active", runId: "", resolvedLayout: layout };
   const known = listing?.accounts.find(same);
-  if (!known) return { kind: "new", folder, resolvedLayout: layout };
+  if (!known) return { kind: "new", folder, resolvedLayout: layout, ...(collidedWith ? { collidedWith } : {}) };
   return {
     kind: "exists",
     folder: known.folder,
@@ -127,6 +162,7 @@ export function phoneHint(
     ...(known.lastRunAt ? { lastRunAt: known.lastRunAt } : {}),
     layout: known.layout,
     resolvedLayout: layout,
+    ...(collidedWith ? { collidedWith } : {}),
   };
 }
 
@@ -202,13 +238,15 @@ export function deriveForm(form: DownloadForm, hint: AccountHint | null, default
   const blocked = parallelBlock({ ...form.spec, account, layout });
   const parallel = blocked === null && !singlePost ? form.spec.advanced.parallel : undefined;
   const target = post && !postId ? { site: "url" as const, account: post.post!.url } : { site: form.spec.site, account };
+  const resolvedHintFolder =
+    !folder && (hint?.kind === "new" || hint?.kind === "exists") && hint.collidedWith ? hint.folder : undefined;
   const spec: JobSpec = {
     ...form.spec,
     ...target,
     layout,
     ...(postId ? { postId } : {}),
     // One post's address says nothing about where it belongs, so its folder is named for the account or the site.
-    folder: badFolder ? undefined : folder || (post && !postId ? postFolderOf(post) : undefined),
+    folder: badFolder ? undefined : folder || resolvedHintFolder || (post && !postId ? postFolderOf(post) : undefined),
     advanced: { ...form.spec.advanced, parallel, abortAfterSkipped: caughtUp && !singlePost ? CAUGHT_UP_AFTER : undefined },
   };
   const named = account || (form.spec.site === "url" ? "https://example.com/" : siteDef(form.spec.site).placeholder);
@@ -240,6 +278,7 @@ export function blockedReason(form: DownloadForm, derived: DerivedForm, hint: Ac
   if (!form.accountInput.trim()) return "Enter an account first";
   if (derived.accountError) return "Fix the account first";
   if (hint?.kind === "reserved") return "Choose a different folder name in Options → Folder name";
+  if (hint?.kind === "invalid") return hint.message;
   if (derived.folderError) return "Fix the folder name first";
   return derived.dateError ?? null;
 }
@@ -252,13 +291,20 @@ export interface HintLine {
 export function hintLine(hint: AccountHint | null, accountError: string | undefined, now: Date): HintLine | null {
   if (accountError) return { text: accountError, tone: "danger" };
   switch (hint?.kind) {
-    case "exists":
+    case "exists": {
+      const place = hint.collidedWith ? ` in ${truncateMiddle(hint.folder, 32)}/` : "";
       return {
-        text: `✓ On disk · ${counted(hint.files, "file")} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
+        text: `✓ On disk${place} · ${counted(hint.files, "file")} · ${formatBytes(hint.bytes)}${hint.lastRunAt ? ` · last run ${formatRelative(hint.lastRunAt, now)}` : ""}`,
         tone: "quiet",
       };
+    }
     case "new":
-      return { text: `New account · will create ${truncateMiddle(hint.folder, 40)}/`, tone: "quiet" };
+      return {
+        text: hint.collidedWith
+          ? `${truncateMiddle(hint.collidedWith.folder, 24)}/ is ${siteDef(hint.collidedWith.site).label} · will create ${truncateMiddle(hint.folder, 32)}/`
+          : `New account · will create ${truncateMiddle(hint.folder, 40)}/`,
+        tone: "quiet",
+      };
     case "reserved":
       return { text: `"${hint.folder}" is used by the app itself. Choose a different folder name in Options → Folder name.`, tone: "danger" };
     case "active":

@@ -55,12 +55,17 @@ function hintText(hint: AccountHint, now: number): string | null {
     case "exists": {
       const size = hint.bytes === undefined ? "" : `, ${formatBytes(hint.bytes)}`;
       const lastRun = hint.lastRunAt ? `, last run ${formatRelative(hint.lastRunAt, new Date(now))}` : "";
-      return `✓ On disk · ${formatCount(hint.files)} ${hint.files === 1 ? "file" : "files"}${size}${lastRun}`;
+      const prefix = hint.collidedWith ? `✓ On disk in ${hint.folder}/` : "✓ On disk";
+      return `${prefix} · ${formatCount(hint.files)} ${hint.files === 1 ? "file" : "files"}${size}${lastRun}`;
     }
     case "new":
-      return `New account · will create ${hint.folder}/`;
+      return hint.collidedWith
+        ? `${hint.collidedWith.folder}/ is ${siteDef(hint.collidedWith.site).label} · will create ${hint.folder}/`
+        : `New account · will create ${hint.folder}/`;
     case "active":
       return "A run for this account is in progress.";
+    case "invalid":
+      return hint.message;
     default:
       return null;
   }
@@ -142,11 +147,16 @@ export function RunScreen({
   const parallelReason = parallelBlock({ ...spec, account, layout });
   const parallel = parallelReason === null ? spec.advanced.parallel : undefined;
 
+  const autoFolder =
+    !folderTrimmed && (hint?.kind === "new" || hint?.kind === "exists") && hint.collidedWith
+      ? hint.folder
+      : undefined;
+
   const effectiveSpec: JobSpec = {
     ...spec,
     account,
     layout,
-    folder: folderError ? undefined : folderTrimmed || undefined,
+    folder: folderError ? undefined : folderTrimmed || autoFolder,
     advanced: { ...spec.advanced, parallel, abortAfterSkipped: caughtUp ? CAUGHT_UP_AFTER : undefined },
   };
 
@@ -167,6 +177,7 @@ export function RunScreen({
   else if (!accountInput.trim()) reason = "Enter an account first";
   else if (accountError) reason = "Fix the account first";
   else if (hint?.kind === "reserved") reason = "Choose a different folder name in Options → Folder name";
+  else if (hint?.kind === "invalid") reason = hint.message;
   else if (folderError) reason = "Fix the folder name first";
   else if (dateError) reason = dateError;
 

@@ -5,7 +5,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
-import { HeartIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { AlertIcon, HeartIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { mixedSiteNames } from "@/components/library/split-folder-dialog";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
@@ -129,11 +130,28 @@ export function LibraryCovers({
                   {card && card.newCount > 0 ? <span className="text-link">, {formatCount(card.newCount)} new</span> : null}
                 </span>
                 {found ? <span className="sr-only">{formatCount(found.newFiles)} to download</span> : null}
+                {entry.mixedSites ? <span className="sr-only">, mixed sites ({mixedSiteNames(entry.mixedSites)})</span> : null}
                 {actions.isPaused(entry.folder) ? <span className="sr-only">, paused</span> : null}
               </Link>
-              {actions.isPaused(entry.folder) ? (
-                // On the cover, where it can't be missed: automatic updates and Update all skip this account.
-                <PausedMark className="pointer-events-none absolute top-2 left-2 bg-surface/90 shadow-float backdrop-blur-sm" />
+              {actions.isPaused(entry.folder) || entry.mixedSites ? (
+                <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
+                  {entry.mixedSites ? (
+                    <button
+                      type="button"
+                      aria-label={`Split ${entry.folder}: mixed sites (${mixedSiteNames(entry.mixedSites)})`}
+                      title={`Mixed sites (${mixedSiteNames(entry.mixedSites)}) — click to split`}
+                      onClick={() => actions.split(entry.folder)}
+                      className="inline-flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-small font-medium text-warn shadow-float backdrop-blur-sm hover:bg-surface"
+                    >
+                      <AlertIcon className="size-3.5 shrink-0" />
+                      <span>Mixed</span>
+                    </button>
+                  ) : null}
+                  {actions.isPaused(entry.folder) ? (
+                    // On the cover, where it can't be missed: automatic updates and Update all skip this account.
+                    <PausedMark className="pointer-events-none bg-surface/90 shadow-float backdrop-blur-sm" />
+                  ) : null}
+                </div>
               ) : null}
               {found ? (
                 <span

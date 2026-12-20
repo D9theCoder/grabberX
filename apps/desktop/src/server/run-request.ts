@@ -5,7 +5,9 @@ import { folderNameFor, validateAccount } from "@grabberx/shared/lib/sites";
 import type { JobSpec } from "@grabberx/shared/lib/spec";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { resolveFolderLayout } from "@/server/library";
+import { resolveDownloadFolder } from "@/server/folder-site";
 import { isReserved, isValidFolderName } from "@/server/paths";
+import { getSettings, listRuns } from "@/server/store";
 
 export const accountHintInput = z.object({
   site: z.enum(["x", "instagram", "bluesky", "pixiv", "reddit", "url"]),
@@ -49,11 +51,19 @@ export function prepareRunSpec(input: unknown): PreparedRun {
   return { ok: true, spec };
 }
 
-/** A new run from the desktop or phone form: the PC decides the folder layout, whatever the client sent. */
+/** A new run from the desktop or phone form: the PC decides the folder and layout, whatever the client sent. */
 export async function prepareNewRunSpec(input: unknown): Promise<PreparedRun> {
   const prepared = prepareRunSpec(input);
   if (!prepared.ok) return prepared;
-  const spec: JobSpec = { ...prepared.spec, layout: await resolveFolderLayout(folderNameFor(prepared.spec)) };
+  const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const resolved = await resolveDownloadFolder(prepared.spec, settings.mediaRoot, runs);
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+  const folder = resolved.folder;
+  const spec: JobSpec = {
+    ...prepared.spec,
+    ...(folder !== folderNameFor(prepared.spec) ? { folder } : {}),
+    layout: await resolveFolderLayout(folder),
+  };
   // The form judged parallel downloads by its own idea of the layout; History must not claim a blocked count.
   if (parallelBlock(spec) !== null) {
     const advanced = { ...spec.advanced };

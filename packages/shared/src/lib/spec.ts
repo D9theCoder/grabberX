@@ -142,6 +142,8 @@ export interface LibraryEntry {
   upToDate?: boolean;
   /** Site from the account's latest run history (absent for imported folders with no runs yet). */
   site?: SiteId;
+  /** Present when this folder holds runs or archive entries from more than one site (primary/oldest site first). */
+  mixedSites?: SiteId[];
   /** Status of the latest non-preview run for this folder, when known. */
   lastRunStatus?: RunStatus;
   /** True when the latest non-preview run failed or recorded file failures. */
@@ -165,8 +167,16 @@ export type AccountHint =
       layout: DetectedLayout;
       /** What a new run into this folder will use (DESIGN §5.4). */
       resolvedLayout: Layout;
+      /** Set when the default folder belonged to another site and this run was routed to a site-suffixed folder instead. */
+      collidedWith?: { folder: string; site: SiteId };
     }
-  | { kind: "new"; folder: string; resolvedLayout: Layout }
+  | {
+      kind: "new";
+      folder: string;
+      resolvedLayout: Layout;
+      /** Set when the default folder belonged to another site and this run was routed to a site-suffixed folder instead. */
+      collidedWith?: { folder: string; site: SiteId };
+    }
   | { kind: "active"; runId: string; resolvedLayout: Layout };
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };

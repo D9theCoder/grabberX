@@ -712,3 +712,23 @@ export async function renameFolderInRuns(from: string, to: string): Promise<numb
   }
   return moved.length;
 }
+
+/**
+ * Reassigns specific run records from `from` to new folder names after splitting a mixed-site folder.
+ * Leaves other runs on `from` untouched so each resulting folder keeps only its own site's history.
+ */
+export async function reassignFolderRuns(from: string, assignments: ReadonlyMap<string, string>): Promise<number> {
+  if (assignments.size === 0) return 0;
+  const compare = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
+  const runs = await listRuns(Number.MAX_SAFE_INTEGER);
+  let changed = 0;
+  for (const run of runs) {
+    if (run.folderRetired || compare(folderNameFor(run.spec)) !== compare(from)) continue;
+    const target = assignments.get(run.id);
+    if (!target || target === run.spec.folder) continue;
+    await saveRun({ ...run, spec: { ...run.spec, folder: target } });
+    runCache.delete(runFile(run.id));
+    changed += 1;
+  }
+  return changed;
+}

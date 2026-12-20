@@ -8,6 +8,7 @@ import { resolveLayout } from "@/lib/update-spec";
 import { listDriveAccounts, renameDriveAccountCatalog } from "@/server/drive/catalog";
 import { getDriveEngine } from "@/server/drive/engine";
 import { isDriveEnabled, renameDriveAccountSetting } from "@/server/drive/settings";
+import { resolveDownloadFolder } from "@/server/folder-site";
 import { retryTransient } from "@/server/fs-retry";
 import { isSettled } from "@/server/fs-stamp";
 import { renameAccountState } from "@/server/gallery-state";
@@ -275,14 +276,24 @@ export async function getAccountHint(input: { site: SiteId; account: string; fol
 
   const override = input.folder?.trim();
   if (override && !isValidFolderName(override)) return { kind: "invalid", message: FOLDER_NAME_MESSAGE };
-  const folder = override || folderNameFor({ site: input.site, account: validated.account });
+  const initialFolder = override || folderNameFor({ site: input.site, account: validated.account });
+  if (isReserved(initialFolder)) return { kind: "reserved", folder: initialFolder };
+
+  const [settings, runs] = await Promise.all([getSettings(), listRuns(Number.MAX_SAFE_INTEGER)]);
+  const resolved = await resolveDownloadFolder(
+    { site: input.site, account: validated.account, ...(override ? { folder: override } : {}) },
+    settings.mediaRoot,
+    runs,
+  );
+  if (!resolved.ok) return { kind: "invalid", message: resolved.error };
+  const { folder, collidedWith } = resolved;
   if (isReserved(folder)) return { kind: "reserved", folder };
 
   let dir: string;
   try {
-    dir = resolveAccountDir((await getSettings()).mediaRoot, folder);
+    dir = resolveAccountDir(settings.mediaRoot, folder);
   } catch {
-    return { kind: "new", folder, resolvedLayout: { kind: "byType" } };
+    return { kind: "new", folder, resolvedLayout: { kind: "byType" }, ...(collidedWith ? { collidedWith } : {}) };
   }
 
   const active = runQueue.findActive(folder);
@@ -290,7 +301,9 @@ export async function getAccountHint(input: { site: SiteId; account: string; fol
 
   const state = await inspectFolder(dir);
   // A folder that is gone may still have history, and a new run follows it.
-  if (!state.exists) return { kind: "new", folder, resolvedLayout: await resolveFolderLayout(folder) };
+  if (!state.exists) {
+    return { kind: "new", folder, resolvedLayout: await resolveFolderLayout(folder), ...(collidedWith ? { collidedWith } : {}) };
+  }
 
   const stats = await accountStats(folder, dir);
   return {
@@ -301,5 +314,6 @@ export async function getAccountHint(input: { site: SiteId; account: string; fol
     ...(state.lastRunAt ? { lastRunAt: state.lastRunAt } : {}),
     layout: await detectLayout(dir),
     resolvedLayout: await resolveFolderLayout(folder),
+    ...(collidedWith ? { collidedWith } : {}),
   };
 }

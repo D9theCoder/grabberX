@@ -150,8 +150,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   or Node (its `tsconfig.json` and a lint rule reject them).
 - `apps/desktop/src/lib/` is pure and the PC's own (`command.ts` in `packages/shared` builds argv and `parse-line.ts` there
   reads output). `apps/desktop/src/server/` is `server-only` (queue, runner, `.gather/` state). Run records live in
-  `.gather/` (git-ignored). The app opens an `archive.sqlite3` for writing in one place, `server/phone-sync.ts`, to add the
-  entry of a file a phone sent.
+  `.gather/` (git-ignored). The app writes `archive.sqlite3` in only two places: `server/phone-sync.ts` (to add the
+  entry of a file a phone sent) and `server/archive.ts` (`writeArchiveFile`, called by `server/account-split.ts` when
+  splitting a mixed-site folder).
 - Cache Components is off on purpose (ADR-8). Every page that reads live state exports
   `dynamic = "force-dynamic"`, otherwise Next prerenders it at build time.
 - A promise passed from a Server Component to a Client Component arrives as a Flight thenable whose

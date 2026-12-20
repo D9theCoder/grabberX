@@ -9,6 +9,7 @@ import { captureCovers, coversAcross, settleCovers } from "@/components/library/
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { RenameDialog } from "@/components/library/rename-dialog";
+import { mixedSiteNames, SplitFolderDialog, splitSummaryMessage } from "@/components/library/split-folder-dialog";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { useUpdateCheck } from "@/components/use-update-check";
@@ -23,6 +24,7 @@ import type { AlbumSummary } from "@grabberx/shared/lib/albums";
 import { LibraryTable } from "@/components/library-table";
 import type { LibraryMessage } from "@/components/library-table";
 import { GlassBar } from "@/components/ui/glass";
+import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
@@ -122,11 +124,13 @@ export function LibraryView({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<LibraryMessage | null>(null);
   const [query, setQuery] = useState("");
+  const [dismissedMixed, setDismissedMixed] = useState<string | null>(null);
   const check = useUpdateCheck(rows, initialCheck);
   const actions = useAccountActions({
     busy,
     version: rows,
     driveOnly: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.remote === true),
+    isMixed: (folder) => rows.some((row) => row.entry.folder === folder && Boolean(row.entry.mixedSites?.length)),
     onBusy: setBusy,
     onMessage: setMessage,
   });
@@ -162,6 +166,9 @@ export function LibraryView({
   const sort = options.find((option) => option.value === prefs?.sort)?.value ?? DEFAULT_PREFS.sort;
   const needle = query.trim().toLowerCase();
   const shown = [...rows].sort(compare(sort, cards)).filter((row) => row.entry.folder.toLowerCase().includes(needle));
+  const mixedRows = rows.filter((row) => row.entry.mixedSites && row.entry.mixedSites.length >= 2);
+  const mixedKey = mixedRows.map((row) => `${row.entry.folder}:${row.entry.mixedSites!.join(",")}`).join("|");
+  const showMixedNotice = mixedRows.length > 0 && dismissedMixed !== mixedKey;
 
   const found = staleResults(check.state);
   const staleCounts = new Map(found.map((result) => [result.folder, result]));
@@ -239,9 +246,34 @@ export function LibraryView({
               Storage
             </Link>
           </nav>
-          {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+          {message ? (
+            <Notice tone={message.tone} onClose={() => setMessage(null)}>
+              {message.text}
+            </Notice>
+          ) : null}
         </div>
       </div>
+
+      {showMixedNotice ? (
+        <Notice
+          tone="warning"
+          title={
+            mixedRows.length === 1
+              ? `${mixedRows[0]!.entry.folder} mixes ${mixedSiteNames(mixedRows[0]!.entry.mixedSites!)}`
+              : `${formatCount(mixedRows.length)} folders mix files from more than one site`
+          }
+          onClose={() => setDismissedMixed(mixedKey)}
+          action={
+            <Button size="sm" variant="primary" onClick={() => actions.split(mixedRows[0]!.entry.folder)}>
+              Split {mixedRows[0]!.entry.folder}…
+            </Button>
+          }
+        >
+          {mixedRows.length === 1
+            ? "Updates only check one site while they share a folder. Split it to give each site its own folder."
+            : "Updates only check one site per folder. Split each marked folder so every site updates on its own."}
+        </Notice>
+      ) : null}
 
       {prefs === null ? null : needle && shown.length === 0 ? (
         <p className="m-0 text-ink-2">
@@ -272,6 +304,14 @@ export function LibraryView({
 
       <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} onMessage={setMessage} />
       <UpdateLimitDialog folder={actions.limiting} onClose={() => actions.limit(null)} onMessage={setMessage} />
+      <SplitFolderDialog
+        folder={actions.splitting}
+        onClose={() => actions.split(null)}
+        onSplit={(result) => {
+          setMessage({ tone: "info", text: splitSummaryMessage(result) });
+          router.refresh();
+        }}
+      />
       <DeleteFolderDialog
         folder={actions.deleting}
         size={actions.deleting === null ? null : sizeOf(cards[actions.deleting])}

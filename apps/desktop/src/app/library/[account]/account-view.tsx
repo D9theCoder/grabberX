@@ -1,10 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AutoSync } from "@/components/auto-sync";
 import { BackToLibrary } from "@/components/back-link";
 import { AlbumEnter } from "@/components/gallery/album-transition";
 import { Gallery } from "@/components/gallery/gallery";
+import { mixedSiteNames, SplitFolderDialog, splitSummaryMessage } from "@/components/library/split-folder-dialog";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { applyChanges } from "@/lib/gallery-changes";
 import { newFilesLabel } from "@/lib/update-check";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
@@ -25,8 +29,12 @@ export function AccountView({
   maxZipBytes,
   ...rendered
 }: Shown & { account: string; initialFile?: string; maxZipFiles: number; maxZipBytes: number }) {
+  const router = useRouter();
   const [shown, setShown] = useState<Shown>(rendered);
   const [token, setToken] = useState(rendered.files.token);
+  const [splitting, setSplitting] = useState(false);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [splitNotice, setSplitNotice] = useState<string | null>(null);
   // The server rendered the page again (the Refresh button, a deleted file): that is newer than what was pieced together.
   if (token !== rendered.files.token) {
     setToken(rendered.files.token);
@@ -53,6 +61,8 @@ export function AccountView({
   const { facts, files } = shown;
   const bytes = files.items.reduce((sum, item) => sum + item.size, 0);
   const updated = facts.lastRunAt ? formatRelative(facts.lastRunAt, new Date(facts.now)) : "";
+  const mixedKey = facts.mixedSites && facts.mixedSites.length >= 2 ? `${account}:${facts.mixedSites.join(",")}` : null;
+  const showMixedWarning = mixedKey !== null && dismissedKey !== mixedKey;
 
   return (
     <>
@@ -75,6 +85,27 @@ export function AccountView({
               {facts.waiting ? <span>{newFilesLabel(facts.waiting)}</span> : updated ? <span>Updated {updated}</span> : null}
             </p>
           </div>
+          {showMixedWarning ? (
+            <Notice
+              tone="warning"
+              title={`This folder mixes ${mixedSiteNames(facts.mixedSites!)}`}
+              onClose={() => setDismissedKey(mixedKey)}
+              action={
+                <Button size="sm" variant="primary" onClick={() => setSplitting(true)}>
+                  Split folder…
+                </Button>
+              }
+            >
+              {facts.site
+                ? `Update currently checks ${siteDef(facts.site).label} only. Split this folder so each site has its own folder and updates separately.`
+                : "Update can only track one site per folder. Split this folder so each site updates separately."}
+            </Notice>
+          ) : null}
+          {splitNotice ? (
+            <Notice tone="info" onClose={() => setSplitNotice(null)}>
+              {splitNotice}
+            </Notice>
+          ) : null}
         </div>
         <Gallery
           account={account}
@@ -89,6 +120,14 @@ export function AccountView({
           removed={facts.removed}
         />
       </AlbumEnter>
+      <SplitFolderDialog
+        folder={splitting ? account : null}
+        onClose={() => setSplitting(false)}
+        onSplit={(result) => {
+          setSplitNotice(splitSummaryMessage(result));
+          router.refresh();
+        }}
+      />
     </>
   );
 }

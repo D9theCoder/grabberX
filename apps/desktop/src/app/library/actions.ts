@@ -1,13 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { ActionResult } from "@grabberx/shared/lib/spec";
+import { z } from "zod";
+import type { SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
+import type { ActionResult, SiteId } from "@grabberx/shared/lib/spec";
 import { updateLimitSchema } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { staleResults } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
+import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { updateChecker } from "@/server/update-check";
 
@@ -47,6 +51,25 @@ export async function deleteAccount(folder: string): Promise<ActionResult<{ fold
 export async function restoreAccount(folder: string): Promise<ActionResult<{ folder: string }>> {
   const result = await restoreAccountFolder(folder);
   if (result.ok) revalidatePath("/library", "layout");
+  return result;
+}
+
+const splitTargetsSchema = z.partialRecord(z.enum(SITE_IDS), z.string().max(64)).optional();
+
+/** Dry-run breakdown of how a mixed-site folder would be separated. */
+export async function previewSplitAccount(folder: string): Promise<ActionResult<SplitPlan>> {
+  return planAccountSplit(folder);
+}
+
+/** Separates a mixed-site folder into one folder per site. */
+export async function splitAccount(folder: string, targets?: unknown): Promise<ActionResult<SplitResult>> {
+  const parsed = splitTargetsSchema.safeParse(targets);
+  if (!parsed.success) return { ok: false, error: "Those folder names aren't valid." };
+  const result = await splitAccountFolder(folder, parsed.data as Partial<Record<SiteId, string>> | undefined);
+  if (result.ok) {
+    revalidatePath("/library", "layout");
+    revalidatePath("/history");
+  }
   return result;
 }
 

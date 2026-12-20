@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
 import { findSharedLink } from "@grabberx/shared/lib/shared-link";
-import { deriveForm, hintTarget, newForm, queuedMessage, takeLink, typeAccount } from "./download-form";
+import { blockedReason, deriveForm, hintLine, hintTarget, newForm, phoneHint, queuedMessage, takeLink, typeAccount } from "./download-form";
 import type { RunDefaults } from "./download-form";
 
 const DEFAULTS: RunDefaults = { defaultMedia: "all", cookies: { browser: "firefox" } };
@@ -60,5 +61,40 @@ describe("a pasted link", () => {
 
     expect(form.link).toBeNull();
     expect(derive(form).spec.folder).toBeUndefined();
+  });
+});
+
+describe("multi-site folder collision hints", () => {
+  it("auto-disambiguates a second site and blocks an explicit folder collision", () => {
+    const known = [
+      {
+        folder: "alice",
+        spec: {
+          site: "x" as const,
+          account: "alice",
+          media: "all" as const,
+          layout: { kind: "byType" as const },
+          advanced: { ...DEFAULT_ADVANCED },
+          simulate: false,
+        },
+        paused: false,
+        stamp: "1",
+        lastRunAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+
+    const autoForm = typeAccount(newForm(DEFAULTS, "instagram"), "alice");
+    const autoHint = phoneHint(hintTarget(autoForm), null, known, []);
+    expect(autoHint).toMatchObject({ kind: "new", folder: "alice_instagram", collidedWith: { folder: "alice", site: "x" } });
+    const line = hintLine(autoHint, undefined, new Date());
+    expect(line?.text).toContain("alice/ is X");
+    expect(line?.text).toContain("alice_instagram/");
+    expect(deriveForm(autoForm, autoHint, DEFAULTS).spec.folder).toBe("alice_instagram");
+
+    const forcedForm = { ...autoForm, folder: "alice" };
+    const forcedHint = phoneHint(hintTarget(forcedForm), null, known, []);
+    expect(forcedHint?.kind).toBe("invalid");
+    const derived = deriveForm(forcedForm, forcedHint, DEFAULTS);
+    expect(blockedReason(forcedForm, derived, forcedHint, true)).toMatch(/already holds X/);
   });
 });

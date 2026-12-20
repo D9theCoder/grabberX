@@ -398,6 +398,53 @@ export function renameAccountState(from: string, to: string): Promise<void> {
   });
 }
 
+/**
+ * Splits remembered site, favorites, video resume points and album membership after a mixed-site folder is separated.
+ * `source` keeps `keepSite` and any marks not claimed by a split target.
+ */
+export function splitAccountState(
+  source: string,
+  keepSite: SiteId,
+  splits: ReadonlyArray<{
+    folder: string;
+    site: SiteId;
+    movedPaths: ReadonlySet<string>;
+    movedFavoriteKeys: ReadonlySet<string>;
+  }>,
+): Promise<void> {
+  return update((state) => {
+    const sourceKey = folderKey(source);
+    const from = accountOf(state, source);
+    from.site = keepSite;
+    for (const split of splits) {
+      const targetKey = folderKey(split.folder);
+      if (targetKey === sourceKey) continue;
+      const to = accountOf(state, split.folder);
+      to.site = split.site;
+      if (from.seenAt !== undefined && to.seenAt === undefined) to.seenAt = from.seenAt;
+      for (const path of split.movedPaths) {
+        const point = from.resume.get(path);
+        if (!point) continue;
+        to.resume.set(path, point);
+        from.resume.delete(path);
+      }
+      for (const favKey of split.movedFavoriteKeys) {
+        if (!from.favorites.has(favKey)) continue;
+        to.favorites.add(favKey);
+        from.favorites.delete(favKey);
+      }
+      for (const album of state.albums) {
+        for (const post of album.posts) {
+          if (folderKey(post.account) === sourceKey && split.movedFavoriteKeys.has(post.key)) {
+            post.account = split.folder;
+          }
+        }
+      }
+    }
+    return true;
+  });
+}
+
 /** Everything here as one file, for `importMarks` on this PC or another. */
 export async function exportMarks(): Promise<string> {
   return JSON.stringify({ app: "grabberX", kind: "marks", ...plain(await load()) }, null, 2);

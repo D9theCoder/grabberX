@@ -1,9 +1,12 @@
 import "server-only";
-import { stat } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { archiveTipFromEntries, postTimesFromEntries } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
+import { retryTransient } from "@/server/fs-retry";
 import { resolveAccountDir } from "@/server/paths";
 
 /** At most this many archives' tips are remembered; Check for updates reads a fresh scratch copy each time. */
@@ -14,9 +17,21 @@ interface ArchiveScan {
   tip: ArchiveTip | undefined;
   /** When the newest stored posts were made, newest first. Empty where ids carry no time. */
   postTimes: number[];
+  /** Distinct sites that have at least one entry in this archive. */
+  sites: SiteId[];
 }
 
-const NOTHING: ArchiveScan = { tip: undefined, postTimes: [] };
+const NOTHING: ArchiveScan = { tip: undefined, postTimes: [], sites: [] };
+
+const SITE_PREFIX_RANGES: ReadonlyArray<readonly [SiteId, string, string]> = [
+  ["x", "twitter", "twittes"],
+  ["instagram", "instagram", "instagran"],
+  ["bluesky", "bluesky", "blueskz"],
+  ["pixiv", "pixiv", "pixiw"],
+  ["reddit", "reddit", "reddiu"],
+  ["url", "tiktok", "tiktol"],
+  ["url", "fapello", "fapellp"],
+];
 
 /**
  * What changes whenever gallery-dl writes to the archive: the file itself, and its write-ahead log if it has one.
@@ -53,6 +68,67 @@ export async function readPostTimes(mediaRoot: string, folder: string): Promise<
   return (await scanOf(mediaRoot, folder)).postTimes;
 }
 
+/** Distinct sites that have recorded downloads in `<mediaRoot>/<folder>/archive.sqlite3`. */
+export async function readArchiveSites(mediaRoot: string, folder: string): Promise<SiteId[]> {
+  return (await scanOf(mediaRoot, folder)).sites;
+}
+
+/** Drops any cached archive scan for `folder`, e.g. after splitting its archive. */
+export function invalidateArchiveCache(mediaRoot: string, folder: string): void {
+  try {
+    tipCache.delete(join(resolveAccountDir(mediaRoot, folder), "archive.sqlite3"));
+  } catch {
+    /* invalid folder name has no cache entry */
+  }
+}
+
+/** Reads every raw entry from an archive file. Used by `account-split.ts` when separating mixed sites. */
+export function readAllArchiveEntries(file: string): string[] {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+    const rows = db.prepare("SELECT entry FROM archive").all() as { entry: unknown }[];
+    return rows.flatMap(({ entry }) => (typeof entry === "string" ? [entry] : []));
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/**
+ * Writes a fresh gallery-dl archive containing `entries` and atomically replaces `file`.
+ * Used by `account-split.ts` when separating a mixed-site folder into per-site folders.
+ */
+export async function writeArchiveFile(file: string, entries: readonly string[]): Promise<void> {
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(temp, { timeout: 30_000 });
+    db.exec("CREATE TABLE IF NOT EXISTS archive (entry TEXT PRIMARY KEY) WITHOUT ROWID");
+    db.exec("BEGIN");
+    const insert = db.prepare("INSERT OR IGNORE INTO archive (entry) VALUES (?)");
+    for (const entry of entries) insert.run(entry);
+    db.exec("COMMIT");
+    db.close();
+    db = undefined;
+    // Remove any stale WAL/SHM left by an older SQLite reader before swapping the main file.
+    await unlink(`${file}-wal`).catch(() => {});
+    await unlink(`${file}-shm`).catch(() => {});
+    await retryTransient(() => rename(temp, file), { attempts: 3, delayMs: 150 });
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      /* ignore */
+    }
+    await unlink(temp).catch(() => {});
+    throw error;
+  }
+}
+
 async function scanOf(mediaRoot: string, folder: string): Promise<ArchiveScan> {
   let file: string;
   try {
@@ -87,7 +163,12 @@ function scanArchive(file: string): ArchiveScan {
           OR (entry >= 'twitter0' AND entry < 'twitter:')`,
     );
     const entries = stmt.all().flatMap(({ entry }) => (typeof entry === "string" ? [entry] : []));
-    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries) };
+    const probe = db.prepare("SELECT 1 FROM archive WHERE entry >= ? AND entry < ? LIMIT 1");
+    const sites: SiteId[] = [];
+    for (const [site, low, high] of SITE_PREFIX_RANGES) {
+      if (!sites.includes(site) && probe.get(low, high) !== undefined) sites.push(site);
+    }
+    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries), sites };
   } catch {
     return NOTHING;
   } finally {

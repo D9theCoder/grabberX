@@ -4,6 +4,8 @@ import type { RunStatus, SiteId } from "@grabberx/shared/lib/spec";
 /** What an account page shows besides its files. Small, so it is always sent whole. */
 export interface AccountFacts {
   site?: SiteId;
+  /** Present when this folder holds runs or archive entries from more than one site (primary site first). */
+  mixedSites?: SiteId[];
   marks: AccountMarks;
   lastRunAt?: string;
   runStatus?: RunStatus;
