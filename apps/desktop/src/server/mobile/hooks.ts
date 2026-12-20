@@ -30,7 +30,7 @@ import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { DriveKeysDamagedError } from "@/server/drive/keys";
 import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone-access";
-import { duplicateScan, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
+import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
@@ -78,7 +78,7 @@ import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { clearCopies, copyPath, findCopy, isCopyKey, removeCopy, touchCopy } from "@/server/smooth/cache";
-import { cancelJob, enqueue, jobItem } from "@/server/smooth/jobs";
+import { cancelJob, enqueueForPhone, jobItem } from "@/server/smooth/jobs";
 import { postMetadataFor } from "@/server/post-metadata";
 import { openLiveSmooth } from "@/server/smooth/live";
 import { findLosslessDll, lsfgShaderBundle } from "@/server/smooth/lsfg";
@@ -600,17 +600,17 @@ async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded:
 }
 
 /** A media file of the library with its version, or undefined once a refusal has been answered. */
-async function mediaFile(res: ServerResponse, account: string, path: string) {
+async function mediaFile(res: ServerResponse, account: string, path: string, headers: Record<string, string> = {}, head = false) {
   let file: Awaited<ReturnType<typeof statMediaFile>>;
   try {
     file = await statMediaFile(account, path);
   } catch (error) {
-    if (error instanceof MediaPathError) return void fail(res, error.status, error.message);
+    if (error instanceof MediaPathError) return void fail(res, error.status, error.message, headers, head);
     console.error("grabberX: could not read a file for a phone's offline copy.", error);
-    return void fail(res, 500, "That file couldn't be read.");
+    return void fail(res, 500, "That file couldn't be read.", headers, head);
   }
   const kind = mediaKindOf(file.name);
-  if (!kind) return void fail(res, 400, "That isn't a media file.");
+  if (!kind) return void fail(res, 400, "That isn't a media file.", headers, head);
   return { file, kind, version: etagOf(file.info).replaceAll('"', "") };
 }
 
@@ -696,7 +696,7 @@ const onPhoneFile: Handler = async (req, res) => {
 const onSmooth = read(async () => ok({ library: await smoothLibrary() }));
 
 /** Where the PC's duplicate finder is, and what it found last. */
-const onDuplicates = read(async () => ok({ scan: duplicateScan() }));
+const onDuplicates = read(async () => ok({ scan: await currentDuplicates() }));
 
 /** A phone's choices on top of the PC's Motion settings, at no more frames than the phone set for slow motion. */
 function describeForPhone(ask: PhoneSmoothAsk, speed: number) {
@@ -777,7 +777,7 @@ async function onSmoothMake(res: ServerResponse, body: unknown) {
   if (described.kind === "error") return fail(res, described.status, described.error);
   if (described.kind === "ready") {
     if (!isLiveEngine(described.settings.engine) && !aiEngineReady()) return fail(res, 409, "Set up the AI engine on the PC first, under Settings, then Motion.");
-    enqueue(described.work, true);
+    if (!enqueueForPhone(described.work)) return fail(res, 429, "The PC has enough videos waiting to be smoothed. Try again when some are done.");
   }
   sendJson(res, 200, { ok: true });
 }
@@ -865,24 +865,25 @@ const servedCopy = (copy: CachedCopy, file: Awaited<ReturnType<typeof statMediaF
 /** Most pictures are ready within this, so the phone gets them with its first request. */
 const COPY_WAIT_MS = 2000;
 
-/**
- * One file in a quality its owner picked on the phone ("Keep on this phone"). Not the offline copies: it works with those
- * turned off, for any file of the library, and the phone may read every original anyway.
- */
 /** How soon a phone asks again for a copy being made, and the longest it is told to wait for one that failed. */
 const COPY_RETRY_S = 5;
 const MAX_COPY_RETRY_S = 3600;
 
+/**
+ * One file in a quality its owner picked on the phone ("Keep on this phone"). Not the offline copies: it works with those
+ * turned off, for any file of the library, and the phone may read every original anyway.
+ */
 const onMediaCopy = paired(async (req, res) => {
   const query = urlOf(req).searchParams;
   const account = query.get("account") ?? "";
   const path = query.get("path") ?? "";
   const quality = OFFLINE_QUALITIES.find((value) => value === query.get("quality"));
-  if (!account || !path || !quality) return fail(res, 400, INVALID);
-  const media = await mediaFile(res, account, path);
+  const state = (value: KeptCopyState) => ({ [KEPT_COPY_HEADER]: value });
+  // Every refusal carries the header, so a phone can tell a missing file from a PC that doesn't know this address.
+  if (!account || !path || !quality) return fail(res, 400, INVALID, state("missing"), isHead(req));
+  const media = await mediaFile(res, account, path, state("missing"), isHead(req));
   if (!media) return;
   const { file, kind, version } = media;
-  const state = (value: KeptCopyState) => ({ [KEPT_COPY_HEADER]: value });
   // The phone checks what it gets against the version it listed, so another version is of no use to it.
   if (query.get("v") !== version) return fail(res, 409, "That file has changed since it was listed.", state("changed"), isHead(req));
 

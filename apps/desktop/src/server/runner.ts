@@ -99,6 +99,9 @@ export function collect(
   });
 }
 
+const KILL_ATTEMPTS = 5;
+const KILL_WAIT_MS = 5000;
+
 export const startProcess: StartProcess = (options) => {
   let finished = false;
   let resolveDone: (result: ProcessResult) => void = () => {};
@@ -141,18 +144,24 @@ export const startProcess: StartProcess = (options) => {
   const stop = async (): Promise<void> => {
     const pid = child.pid;
     if (!finished && pid !== undefined) {
-      if (process.platform === "win32") {
-        await killTreeWindows(pid);
-      } else {
-        // detached: true made the child a group leader, so the negative pid kills its children too.
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
+      // A stopped run frees its account, so a program that is still alive is killed again before it is given up on.
+      for (let attempt = 0; attempt < KILL_ATTEMPTS && !finished; attempt += 1) {
+        if (process.platform === "win32") {
+          await killTreeWindows(pid);
+        } else {
+          // detached: true made the child a group leader, so the negative pid kills its children too.
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            child.kill("SIGKILL");
+          }
         }
+        await Promise.race([done, new Promise((resolve) => setTimeout(resolve, KILL_WAIT_MS).unref?.())]);
+        // It ended, but something still holds its output open, so "close" may never come.
+        if (child.exitCode !== null || child.signalCode !== null) break;
       }
+      if (!finished && child.exitCode === null && child.signalCode === null) console.warn(`grabberX: process ${pid} could not be stopped.`);
     }
-    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 5000).unref?.())]);
     // If the kill never reports back, resolve anyway so the queue cannot hang on a lost process.
     finish({ exitCode: null });
   };

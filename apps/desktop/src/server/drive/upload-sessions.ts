@@ -14,6 +14,7 @@ const sessionsSchema = z.record(
     uri: z.string().min(1),
     size: z.number(),
     mtimeMs: z.number(),
+    ctimeMs: z.number().optional(),
     parentId: z.string(),
     startedAt: z.number(),
     /** For an encrypted upload: the salt and the sealed thumbnail it was opened with. */
@@ -27,6 +28,8 @@ type UploadSessions = z.infer<typeof sessionsSchema>;
 interface UploadTarget {
   size: number;
   mtimeMs: number;
+  /** Moves with every write, also one that keeps the size and puts the old date back. */
+  ctimeMs: number;
   parentId: string;
   /** The key the upload is encrypted with; absent for a plain one. */
   keyId?: string;
@@ -59,6 +62,7 @@ export async function findUploadSession(key: string, target: UploadTarget): Prom
   const same =
     saved.size === target.size &&
     saved.mtimeMs === target.mtimeMs &&
+    saved.ctimeMs === target.ctimeMs &&
     saved.parentId === target.parentId &&
     saved.seed?.keyId === target.keyId;
   if (!same) return undefined;
@@ -73,11 +77,12 @@ export function saveUploadSession(key: string, uri: string, target: UploadTarget
     for (const [other, session] of Object.entries(sessions)) {
       if (now - session.startedAt >= SESSION_LIFETIME_MS) delete sessions[other];
     }
-    const { size, mtimeMs, parentId, keyId } = target;
+    const { size, mtimeMs, ctimeMs, parentId, keyId } = target;
     sessions[key] = {
       uri,
       size,
       mtimeMs,
+      ctimeMs,
       parentId,
       startedAt: now,
       ...(keyId && seed ? { seed: { keyId, salt: seed.salt.toString("base64"), thumbnail: seed.thumbnail.toString("base64") } } : {}),

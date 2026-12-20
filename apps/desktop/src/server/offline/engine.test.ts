@@ -55,7 +55,21 @@ describe("askedToKeep", () => {
     expect(askedToKeep(asked, new Set(["plan1", "plan2"]), bytesOf, 100 * MB)).toEqual(["new1", "old1"]);
   });
 
-  it("keeps none once the plan alone fills the cache", () => {
-    expect(askedToKeep(new Map([["new1", 1]]), new Set(["plan1", "plan2"]), bytesOf, 60 * MB)).toEqual([]);
+  it("keeps the newest, and what fits a small share, once the plan alone fills the cache", () => {
+    const asked = new Map([
+      ["old1", 1],
+      ["new2", 2],
+      ["new1", 3],
+    ]);
+    expect(askedToKeep(asked, new Set(["plan1", "plan2"]), bytesOf, 60 * MB)).toEqual(["new1"]);
+    expect(askedToKeep(asked, new Set(["plan1", "plan2"]), bytesOf, 260 * MB)).toEqual(["new1", "new2", "old1"]);
+  });
+
+  it("gives no place to a copy that isn't made yet", () => {
+    const asked = new Map([
+      ["old1", 1],
+      ["waiting", 2],
+    ]);
+    expect(askedToKeep(asked, new Set(["plan1", "plan2"]), bytesOf, 60 * MB)).toEqual(["old1"]);
   });
 });

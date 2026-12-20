@@ -80,7 +80,11 @@ beforeEach(async () => {
   // A state folder and library of its own, removed with the file's sandbox.
   const own = await makeSandbox();
   media = own.media;
-  return own.remove;
+  return async () => {
+    // A queue reads the runs of whatever state folder is current, so one still starting would touch the next test's.
+    await Promise.all(made.splice(0).map((queue) => queue.whenReady()));
+    await own.remove();
+  };
 });
 
 const spec = (account = "username", overrides: Partial<JobSpec> = {}) => jobSpec({ account, ...overrides });
@@ -116,8 +120,10 @@ function controlled() {
 
 type Deps = Partial<ConstructorParameters<typeof queueModule.RunQueue>[0]>;
 
+const made: RunQueue[] = [];
+
 function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings> = {}): RunQueue {
-  return new queueModule.RunQueue({
+  const queue = new queueModule.RunQueue({
     getSettings: async () => settingsOf({ mediaRoot: media, ...extra }),
     startProcess: start,
     probeTotal: async () => undefined,
@@ -125,6 +131,8 @@ function makeQueue(start: StartProcess, deps: Deps = {}, extra: Partial<Settings
     tickMs: 100,
     ...deps,
   });
+  made.push(queue);
+  return queue;
 }
 
 const statusIs = (queue: RunQueue, run: Run, status: RunStatus) => until(() => queue.get(run.id)?.status === status, 10_000);

@@ -5,7 +5,7 @@ import { GB, SMOOTH_ID, smoothCacheSchema } from "@grabberx/shared/lib/smooth-ca
 import type { SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import { MediaPathError, statMediaFile } from "@/server/media";
 import { globalSingleton } from "@/server/singleton";
-import { gatherHome, readJson, writeAtomic, writeJson } from "@/server/store";
+import { gatherHome, getSettings, readJson, writeAtomic, writeJson } from "@/server/store";
 
 const settingsFile = () => join(gatherHome(), "smooth-cache.json");
 export const smoothCacheDir = () => join(gatherHome(), "smooth-cache");
@@ -127,10 +127,12 @@ const STALE_PART_MS = 6 * 60 * 60 * 1000;
 export async function sweepCopies(now = Date.now()): Promise<void> {
   const { days, limitGB } = await getCacheSettings();
   const copies = (await listCopies()).sort((a, b) => b.watchedAt - a.watchedAt);
+  // With the library's drive away every video looks deleted, and some copies take hours to make again.
+  const library = await stat((await getSettings()).mediaRoot).catch(() => null);
   let total = 0;
   for (const [index, copy] of copies.entries()) {
     const expired = days > 0 && now - copy.watchedAt > days * 86_400_000;
-    if (expired || (await sourceGone(copy)) || (index > 0 && total + copy.bytes > limitGB * GB)) await removeCopy(copy.key);
+    if (expired || (library && (await sourceGone(copy))) || (index > 0 && total + copy.bytes > limitGB * GB)) await removeCopy(copy.key);
     else total += copy.bytes;
   }
   const dir = smoothCacheDir();

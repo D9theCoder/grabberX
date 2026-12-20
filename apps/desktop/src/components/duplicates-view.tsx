@@ -27,7 +27,7 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
   const [scan, setScan] = useState(initial);
   // Per group, the file to keep; the best one until the user picks another.
   const [keep, setKeep] = useState<Record<string, string>>({});
-  const [confirm, setConfirm] = useState<{ group: DuplicateGroup; spares: Fingerprinted[] } | null>(null);
+  const [confirm, setConfirm] = useState<{ kept: string; spares: Fingerprinted[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [shown, setShown] = useState(PAGE);
@@ -50,6 +50,17 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
   async function removeSpares() {
     if (!confirm) return;
     setBusy(true);
+    // The result can be hours old: the file to keep may have gone since.
+    const now = await duplicateScanAction().catch(() => null);
+    const group = now?.state === "done" ? now.groups.find((each) => each.files.some((file) => file.id === confirm.kept)) : undefined;
+    const there = new Set(group?.files.map((file) => file.id));
+    if (!confirm.spares.every((file) => there.has(file.id))) {
+      if (now) setScan(now);
+      setBusy(false);
+      setConfirm(null);
+      setMessage(now ? "These files have changed since they were compared. Nothing was deleted." : "Deleting didn't work.");
+      return;
+    }
     const gone: string[] = [];
     let problem: string | undefined;
     const byAccount = new Map<string, Fingerprinted[]>();
@@ -114,7 +125,7 @@ export function DuplicatesView({ initial }: { initial: DuplicateScan }) {
                 <span className="text-small text-ink-2 tabular-nums">
                   {files(group.files.length)} · {formatBytes(spares.reduce((sum, file) => sum + file.size, 0))} to free
                 </span>
-                <Button size="sm" variant="danger" className="ml-auto" disabled={busy} onClick={() => setConfirm({ group, spares })}>
+                <Button size="sm" variant="danger" className="ml-auto" disabled={busy} onClick={() => setConfirm({ kept, spares })}>
                   Delete the other {spares.length === 1 ? "one" : formatCount(spares.length)}
                 </Button>
               </div>

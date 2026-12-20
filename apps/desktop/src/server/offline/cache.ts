@@ -91,30 +91,47 @@ export function applyOfflineCacheDir(dir: string): void {
   if (previous !== undefined && previous !== dir) getDerivativeCache().reset();
 }
 
-/** Moves every copy to another folder (copy and delete across drives). Temporary files of a stopped conversion are dropped. */
+async function moveCopy(source: string, target: string): Promise<void> {
+  try {
+    await retryTransient(() => rename(source, target));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    const partial = `${target}.tmp`;
+    try {
+      await copyFile(source, partial);
+      await retryTransient(() => rename(partial, target));
+    } catch (failure) {
+      await rm(partial, { force: true }).catch(() => {});
+      throw failure;
+    }
+    await rm(source, { force: true });
+  }
+}
+
+/**
+ * Moves every copy to another folder (copy and delete across drives). Temporary files of a stopped conversion are
+ * dropped. When one can't be moved, those that were go back, so the copies are never left in two folders.
+ */
 export async function moveOfflineCopies(from: string, to: string): Promise<number> {
   await mkdir(to, { recursive: true });
   const names = await readdir(/*turbopackIgnore: true*/ from).catch(() => []);
-  let moved = 0;
+  const moved: string[] = [];
   for (const name of names.filter((entry) => OUR_FILE.test(entry))) {
     const source = join(/*turbopackIgnore: true*/ from, name);
     if (name.includes(".tmp")) {
       await rm(source, { force: true }).catch(() => {});
       continue;
     }
-    const target = join(/*turbopackIgnore: true*/ to, name);
     try {
-      await rename(source, target);
+      await moveCopy(source, join(/*turbopackIgnore: true*/ to, name));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-      const partial = `${target}.tmp`;
-      await copyFile(source, partial);
-      await rename(partial, target);
-      await rm(source, { force: true });
+      for (const back of moved) await moveCopy(join(/*turbopackIgnore: true*/ to, back), join(/*turbopackIgnore: true*/ from, back)).catch(() => {});
+      getDerivativeCache().reset();
+      throw error;
     }
-    moved += 1;
+    moved.push(name);
   }
-  return moved;
+  return moved.length;
 }
 
 /** One key per file version and preset, so a changed file or a changed quality makes a new copy. */

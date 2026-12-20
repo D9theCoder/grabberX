@@ -64,6 +64,12 @@ describe("findDuplicates", () => {
     expect(groups[0]!.spare).toBe(50);
   });
 
+  it("doesn't chain lookalikes into one group", () => {
+    const [a, b, c] = ["f0f0f0f0f0f0f0f0", "f0f0f0f0f0f0f0ff", "f0f0f0f0f0f0ffff"];
+    const groups = findDuplicates([file("a/1.jpg", { dhash: a, size: 30 }), file("a/2.jpg", { dhash: b, size: 20 }), file("a/3.jpg", { dhash: c, size: 10 })]);
+    expect(groups.map((group) => group.files.map((entry) => entry.id))).toEqual([["a/1.jpg", "a/2.jpg"]]);
+  });
+
   it("leaves photos further apart than the limit, and videos without a hash", () => {
     expect(findDuplicates([file("a/1.jpg", { dhash: "f0f0f0f0f0f0f0f0" }), file("a/2.jpg", { dhash: "f0f0f0f0f0f0f0ef" })])).toEqual([]);
     expect(findDuplicates([file("a/1.mp4", { kind: "video", dhash: "00" }), file("a/2.mp4", { kind: "video", dhash: "00" })])).toEqual([]);

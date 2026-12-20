@@ -16,6 +16,7 @@ import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { knownMeta } from "@/server/media-index";
 import { getOfflineSettings } from "@/server/offline/settings";
+import { forgetSizes } from "@/server/media-tree";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
 import type { MediaDir } from "@/server/offline/walk";
 import { resolveAccountDir } from "@/server/paths";
@@ -58,6 +59,15 @@ function createState() {
 }
 
 const cacheState = () => globalSingleton("offline.index", createState);
+
+/** A file here is not the one that was listed. Overwritten in place it leaves its folder's time alone, so look again. */
+export async function relistAccount(dir: string): Promise<void> {
+  await forgetSizes(dir);
+  const state = cacheState();
+  state.generation += 1;
+  state.current = null;
+  state.rawAccounts.delete(dir);
+}
 
 async function mtimeMsOrZero(path: string): Promise<number> {
   const info = await stat(path).catch(() => null);

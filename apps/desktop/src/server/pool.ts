@@ -1,13 +1,18 @@
 import "server-only";
 
-/** `task` over every item, at most `limit` at a time, with the results in the items' order. */
+/** `task` over every item, at most `limit` at a time, with the results in the items' order. No more start once one fails. */
 export async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
       const index = next++;
-      results[index] = await task(items[index]!);
+      try {
+        results[index] = await task(items[index]!);
+      } catch (error) {
+        next = items.length;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));

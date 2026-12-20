@@ -36,6 +36,7 @@ interface Job extends Work {
   progress: number;
   note: string | null;
   addedAt: number;
+  failedAt?: number;
   /** When frames started coming, which leaves loading and engine building out of the time left. */
   first: { at: number; progress: number } | null;
   render: Render | null;
@@ -80,6 +81,12 @@ const metaOf = (work: Work, askedAt = Date.now()) => {
   return { account, path, version, base, fps, madeWith, createdAt: askedAt, watchedAt: Date.now() };
 };
 
+/** It may have been cancelled while its copy was being looked up or saved. */
+function drop(state: Queue, job: Job): void {
+  const at = state.jobs.indexOf(job);
+  if (at >= 0) state.jobs.splice(at, 1);
+}
+
 async function pump(): Promise<void> {
   const state = queue();
   if (state.busy) return;
@@ -92,7 +99,7 @@ async function pump(): Promise<void> {
   try {
     // A stream watched to its end may have made the copy while this waited.
     if (await findCopy(job.base, job.fps, false)) {
-      state.jobs.splice(state.jobs.indexOf(job), 1);
+      drop(state, job);
       return;
     }
     part = await partPath(job.key);
@@ -127,10 +134,10 @@ async function pump(): Promise<void> {
     await job.render.done;
     if (!wanted()) return;
     await publishCopy(part, job.key, metaOf(job, job.addedAt));
-    state.jobs.splice(state.jobs.indexOf(job), 1);
+    drop(state, job);
   } catch (error) {
     if (job.paused) Object.assign(job, { state: "waiting", paused: false, progress: 0, note: null });
-    else Object.assign(job, { state: "failed", note: error instanceof Error ? error.message : "This video couldn't be processed." });
+    else Object.assign(job, { state: "failed", failedAt: Date.now(), note: error instanceof Error ? error.message : "This video couldn't be processed." });
   } finally {
     job.render = null;
     if (part) await rm(part, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
@@ -139,9 +146,30 @@ async function pump(): Promise<void> {
   }
 }
 
+/** A failed video is listed this long, so there is time to see why and try again. */
+const FAILED_KEPT_MS = 24 * 60 * 60_000;
+
+function dropOldFailures(state: Queue): void {
+  const now = Date.now();
+  for (const job of [...state.jobs]) if (job.state === "failed" && now - (job.failedAt ?? now) > FAILED_KEPT_MS) drop(state, job);
+}
+
+/** An AI video takes minutes to hours, so a phone can't line up more than this. */
+const PHONE_WAITING_MAX = 20;
+
+/** As `enqueue`, for a phone: false when enough videos are waiting already. */
+export function enqueueForPhone(work: Work): boolean {
+  const { jobs } = queue();
+  const waiting = jobs.filter((job) => job.state === "waiting" && job.key !== work.key).length;
+  if (waiting >= PHONE_WAITING_MAX) return false;
+  enqueue(work, true);
+  return true;
+}
+
 /** `first`: the video someone is waiting for goes ahead of the rest of the queue. */
 export function enqueue(work: Work, first = false): void {
   const state = queue();
+  dropOldFailures(state);
   let job = state.jobs.find((entry) => entry.key === work.key);
   if (job) {
     if (job.state === "processing") return;
@@ -192,6 +220,7 @@ function itemOf(job: Job): SmoothItem {
 }
 
 export function jobItems(): SmoothItem[] {
+  dropOldFailures(queue());
   return queue().jobs.map(itemOf);
 }
 

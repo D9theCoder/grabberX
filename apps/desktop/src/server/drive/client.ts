@@ -86,8 +86,9 @@ async function accessToken(forceRefresh: boolean): Promise<string> {
 /**
  * Authenticated fetch against Google Drive. On a 401, refreshes the access token once and retries.
  * Converts network failures into `DriveApiError("offline")`.
+ * `decidesSignIn`: a second 401 means the sign-in has expired, which only Drive's own API can say.
  */
-async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
+async function driveFetch(url: string, init: RequestInit = {}, { decidesSignIn = true } = {}): Promise<Response> {
   const request = async (bearer: string): Promise<Response> => {
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${bearer}`);
@@ -106,7 +107,7 @@ async function driveFetch(url: string, init: RequestInit = {}): Promise<Response
   // Another upload may have renewed it while this one was on its way.
   const current = await accessToken(false);
   response = await request(current === bearer ? await accessToken(true) : current);
-  if (response.status !== 401) return response;
+  if (response.status !== 401 || !decidesSignIn) return response;
   await markDriveAuthExpired();
   throw new DriveApiError("auth", "Google sign-in expired. Sign in again in Settings.", 401);
 }
@@ -434,7 +435,8 @@ export async function downloadDriveToFile(fileId: string, destPath: string, thro
 /** Fetches a Drive thumbnail link with the user's Bearer token (returns null on failure). */
 export async function fetchDriveThumbnail(thumbnailLink: string, signal?: AbortSignal): Promise<Buffer | null> {
   try {
-    const res = await driveFetch(thumbnailLink, { signal });
+    // A link of another host, which can refuse one that has run out.
+    const res = await driveFetch(thumbnailLink, { signal }, { decidesSignIn: false });
     if (!res.ok) return null;
     return Buffer.from(await res.arrayBuffer());
   } catch {

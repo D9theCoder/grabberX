@@ -1,4 +1,5 @@
 import "server-only";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isDriveSyncableFile } from "@grabberx/shared/lib/drive";
 import type { DriveAccountStatus, DriveFileEntry, DriveSettings, DriveStatus, DriveSyncState, DriveWorking } from "@grabberx/shared/lib/drive";
@@ -495,7 +496,12 @@ export class DriveSyncEngine {
   }
 
   /** Lists every account folder on Drive, so Drive-only accounts and files appear in the Library. */
-  private async refreshCatalog({ remote, keyring, settings, signal }: Pass): Promise<void> {
+  private async refreshCatalog(pass: Pass): Promise<void> {
+    const { remote, keyring, settings } = pass;
+    // Once one account can't be listed the pass ends, and a listing still on its way must not replace the catalog
+    // after the next pass has added its uploads to it.
+    const failed = new AbortController();
+    const signal = AbortSignal.any([pass.signal, failed.signal]);
     const selected = new Set(settings.accounts.map((name) => name.toLowerCase()));
     await mapLimit([...remote], ACCOUNTS_LISTED_AT_ONCE, async ([key, account]) => {
       if (signal.aborted) return;
@@ -516,6 +522,9 @@ export class DriveSyncEngine {
         pendingUploads: 0,
         lastSyncedAt: Date.now(),
       });
+    }).catch((error: unknown) => {
+      failed.abort();
+      throw error;
     });
     // With a folder that couldn't be opened there is no telling which account is missing.
     if (!signal.aborted && this.lockedFolders === 0) await retainDriveAccounts([...remote.values()].map((account) => account.name));
@@ -714,7 +723,8 @@ export class DriveSyncEngine {
     const mtimeMs = Math.floor(file.mtimeMs);
     const size = dimensions ? { width: dimensions[0], height: dimensions[1] } : {};
     const sessionKey = `${account.toLowerCase()}/${file.path}`;
-    const target = { size: file.size, mtimeMs, parentId, keyId: sealKey?.id };
+    const { ctimeMs } = await stat(file.full);
+    const target = { size: file.size, mtimeMs, ctimeMs, parentId, keyId: sealKey?.id };
     const saved = await findUploadSession(sessionKey, target);
     let seed: SealedSeed | undefined;
     const remote = await uploadDriveFile({

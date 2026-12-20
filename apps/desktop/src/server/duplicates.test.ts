@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ describe("the duplicate scan", () => {
     await put(media, "bob/Image/3_1.jpg", small);
     await put(media, "bob/Image/4_1.png", other);
     vi.resetModules();
-    const { duplicateScan, forgetDuplicates, startDuplicateScan } = await import("@/server/duplicates");
+    const { currentDuplicates, duplicateScan, forgetDuplicates, startDuplicateScan } = await import("@/server/duplicates");
 
     startDuplicateScan();
     await until(() => duplicateScan().state === "done");
@@ -61,8 +61,28 @@ describe("the duplicate scan", () => {
     expect(Object.keys(saved).sort()).toEqual(["alice/Image/1_1.png", "bob/Image/2_1.png", "bob/Image/3_1.jpg", "bob/Image/4_1.png"]);
     expect(saved["alice/Image/1_1.png"].sha1).toBe(saved["bob/Image/2_1.png"].sha1);
 
+    // Deleted elsewhere since: a page must not offer to keep it.
+    await rm(join(media, "alice/Image/1_1.png"));
+    const now = await currentDuplicates();
+    expect(now.state === "done" && now.groups[0]!.files.map((file) => file.id)).toEqual(["bob/Image/2_1.png", "bob/Image/3_1.jpg"]);
+
     forgetDuplicates(new Set(["bob/Image/2_1.png", "bob/Image/3_1.jpg"]));
     const after = duplicateScan();
     expect(after.state === "done" && after.groups).toEqual([]);
+  });
+
+  it("doesn't call two animations that start alike the same picture", async () => {
+    const still = await blocks(90, 80).png().toBuffer();
+    const frames = async (second: number) =>
+      sharp([still, await blocks(90, 80, second).png().toBuffer()], { join: { animated: true } }).gif().toBuffer();
+    await put(media, "alice/archive.sqlite3", "");
+    await put(media, "alice/Image/1_1.gif", await frames(3));
+    await put(media, "alice/Image/2_1.gif", await frames(7));
+    vi.resetModules();
+    const { duplicateScan, startDuplicateScan } = await import("@/server/duplicates");
+    startDuplicateScan();
+    await until(() => duplicateScan().state === "done");
+    const scan = duplicateScan();
+    expect(scan.state === "done" && scan.groups).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ import { StorageView } from "@/components/storage-view";
 import { FavoritesGallery } from "@/components/gallery/favorites-gallery";
 import { PostSearchView } from "@/components/gallery/post-search-view";
 import { LibraryView } from "@/components/library-view";
-import { duplicateScan } from "@/server/duplicates";
+import { currentDuplicates } from "@/server/duplicates";
 import { searchPosts } from "@/server/post-search";
 import { storageOverview } from "@/server/storage";
 import { listAlbumGroups, listFavorites } from "@/server/gallery-media";
@@ -44,7 +44,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     return (
       <main className={PAGE}>
         <BackToLibrary className="self-start" />
-        <DuplicatesView initial={duplicateScan()} />
+        <DuplicatesView initial={await currentDuplicates()} />
       </main>
     );
   }

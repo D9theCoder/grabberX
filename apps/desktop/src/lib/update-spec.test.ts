@@ -27,6 +27,14 @@ describe("resolveLayout", () => {
     expect(resolveLayout("username", runs, { kind: "byType" })).toEqual({ kind: "byMonth" });
   });
 
+  it("goes by when runs started, as the local time in an id can go back an hour", () => {
+    const runs = [
+      run("2026-11-01T01-50-00_username", spec({ layout: { kind: "flat" } }), { startedAt: "2026-11-01T05:50:00.000Z" }),
+      run("2026-11-01T01-10-00_username", spec({ layout: { kind: "byMonth" } }), { startedAt: "2026-11-01T06:10:00.000Z" }),
+    ];
+    expect(resolveLayout("username", runs, null)).toEqual({ kind: "byMonth" });
+  });
+
   it("keeps a custom template", () => {
     const layout = { kind: "custom" as const, template: ["{date:%Y}", "{author[name]}"] };
     expect(resolveLayout("username", [run(at("01"), spec({ layout }))], { kind: "flat" })).toEqual(layout);

@@ -20,7 +20,7 @@ import type { CachedCopy } from "@/server/offline/cache";
 import { clearAllOfflineFailures, clearOfflineFailure, hasOfflineFailure, loadOfflineFailures, offlineRetryAt, recordOfflineFailure } from "@/server/offline/failures";
 import { detectGpuEncoder, getOfflineEncoderStatus } from "@/server/offline/ffmpeg";
 import { prepareImage } from "@/server/offline/images";
-import { getOfflineIndexSnapshot } from "@/server/offline/index";
+import { getOfflineIndexSnapshot, relistAccount } from "@/server/offline/index";
 import { buildOfflinePlan, comparePlanFiles, comparePlanOrder, pathInAccount, PlanTracker, planTotals } from "@/server/offline/plan";
 import type { CopyOutcome, PlanFile, SkippedCounts } from "@/server/offline/plan";
 import { isPluggedIn } from "@/server/offline/power";
@@ -78,9 +78,14 @@ interface CopyRef {
 const NO_FILES: OfflineIndexFile[] = [];
 
 const isHeld = (kind: MediaKind, settings: OfflineSettings) => (kind === "image" ? settings.pauseImages : settings.pauseVideos);
+/** The part of the limit asked copies may use when the plan's copies fill it. */
+const ASKED_SHARE = 0.1;
+
 /**
  * The copies a phone asked for lately that stay in the cache beside the plan's: newest first, and only in the room
- * the plan's copies leave under the limit, so a large album opened on a phone can't push the cache past it.
+ * the plan's copies leave under the limit, so a large album opened on a phone can't push the cache far past it. With a
+ * full plan they still get a small share, and the newest one always stays: one dropped as soon as it is made would
+ * never reach the phone, which would ask for it again and again.
  */
 export function askedToKeep(
   askedAt: ReadonlyMap<string, number>,
@@ -88,12 +93,12 @@ export function askedToKeep(
   bytesOf: (key: string) => number,
   limitBytes: number,
 ): string[] {
-  let room = limitBytes - [...planned].reduce((total, key) => total + bytesOf(key), 0);
+  let room = Math.max(limitBytes * ASKED_SHARE, limitBytes - [...planned].reduce((total, key) => total + bytesOf(key), 0));
   const kept: string[] = [];
   for (const [key] of [...askedAt].sort((a, b) => b[1] - a[1])) {
     if (planned.has(key)) continue;
     const bytes = bytesOf(key);
-    if (bytes > room) continue;
+    if (bytes === 0 || (bytes > room && kept.length > 0)) continue;
     room -= bytes;
     kept.push(key);
   }
@@ -470,6 +475,7 @@ export class OfflineEngine {
       if (!fullPath || !(await sourceUnchanged(fullPath, file))) {
         // The listing is stale: the file moved or changed since it was listed. Leave it alone until the next listing.
         skip();
+        if (fullPath) await relistAccount(resolveAccountDir((await getSettings()).mediaRoot, file.account));
         this.filesDirty = true;
         return;
       }

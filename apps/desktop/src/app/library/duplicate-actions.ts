@@ -1,12 +1,12 @@
 "use server";
 
 import type { DuplicateScan } from "@grabberx/shared/lib/duplicates";
-import { duplicateScan, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
+import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 
 // Plain POSTs anything on 127.0.0.1 can send; none takes a path, and the gateway blocks them all.
 
 export async function duplicateScanAction(): Promise<DuplicateScan> {
-  return duplicateScan();
+  return currentDuplicates();
 }
 
 export async function startDuplicateScanAction(): Promise<DuplicateScan> {
