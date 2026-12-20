@@ -146,11 +146,9 @@ export async function driveRecoveryKeyAction(): Promise<ActionResult<string>> {
   return drive("The recovery key couldn't be read.", async () => succeed(await getDriveRecoveryCode()));
 }
 
+/** Encrypted uploads wait for this (see the engine's `openPass`), so the pass starts again once it is saved. */
 export async function markDriveKeySavedAction(): Promise<ActionResult<DriveStatus>> {
-  return drive("That couldn't be saved.", async () => {
-    await markDriveKeySaved();
-    return succeed(await driveStatus());
-  });
+  return changeAndReload(markDriveKeySaved, "That couldn't be saved.");
 }
 
 /** Only starts it: Next runs actions one at a time, so waiting here would hold up the status and Pause until it is done. */

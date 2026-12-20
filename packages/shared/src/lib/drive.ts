@@ -237,6 +237,9 @@ export function describeDriveStatus(status: DriveStatus): { headline: string; de
       ? say("Encrypted files on Drive need their key.", "Enter the recovery key below to keep syncing.")
       : say("Set up encryption to start uploading.", "Create a key below, or enter one you saved.");
   }
+  if (encryption.on && !encryption.saved) {
+    return say("Save your recovery key to start uploading.", "Encrypted uploads wait until you've saved it, so this backup can be opened even if this PC's data is lost.");
+  }
   if (encryption.lockedFolders > 0) {
     return say("Some files on Drive need another key.", "Enter the recovery key they were encrypted with.");
   }
@@ -290,7 +293,7 @@ export function driveSyncView(status: DriveStatus): DriveSyncView {
       progress: { done, total, fraction: total > 0 ? Math.min(1, (done + (percent ?? 0)) / total) : 0 },
     };
   }
-  const ready = state === "idle" && !encryption.error && encryption.lockedFolders === 0 && !(encryption.on && !encryption.keyId);
+  const ready = state === "idle" && !encryption.error && encryption.lockedFolders === 0 && !(encryption.on && !(encryption.keyId && encryption.saved));
   if (!ready || status.accounts.length === 0) return view;
   const accounts = status.accounts.length;
   return { ...view, headline: "Up to date", detail: `${accounts} ${accounts === 1 ? "account" : "accounts"} on Google Drive.` };

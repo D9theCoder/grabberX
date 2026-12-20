@@ -463,7 +463,9 @@ export class DriveSyncEngine {
       signal,
       settings,
       keyring,
-      sealKey: settings.encrypt ? keyring.active : null,
+      // Encrypted uploads wait until the user has saved the key's recovery code: a backup made with a key that exists
+      // only on this PC can't be opened if this PC's disk is lost, which is what the backup is for.
+      sealKey: settings.encrypt && keyring.saved ? keyring.active : null,
       rootFolderId,
       mediaRoot: (await getSettings()).mediaRoot,
       remote,
@@ -546,7 +548,8 @@ export class DriveSyncEngine {
     };
     this.accountStatuses.set(key, status);
     if (pending.length === 0) return 0;
-    // With encryption on and no key yet, nothing goes up: never a plain copy instead.
+    // With encryption on and no key yet, or one whose recovery code isn't saved yet, nothing goes up: never a plain
+    // copy instead.
     if (settings.encrypt && !sealKey) {
       status.state = "idle";
       return 0;
