@@ -902,12 +902,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const keepAccountNow = useCallback((folder: string, rule: KeepAccount | null) => setKeep((current) => keepAccount(current, folder, rule)), [setKeep]);
   const keepOpened = useCallback((file: OfflineIndexFile) => setKeep((current) => noteOpened(current, file, Date.now())), [setKeep]);
+  const openedIds = prefs.keep.opened;
   const clearKept = useCallback(
     (stop = false) => {
       if (stop) setKeep((current) => ({ ...current, pinned: {}, qualities: {}, accounts: {}, favorites: false }));
-      keepRef.current?.clear(stop, "opened");
+      // A favorite or account file that was opened too is kept on as an opened file, so it isn't deleted and fetched again.
+      keepRef.current?.clear(stop, "opened", (file) => file.id in openedIds);
     },
-    [setKeep],
+    [setKeep, openedIds],
   );
   const clearOpened = useCallback(() => {
     setKeep((current) => (Object.keys(current.opened).length === 0 ? current : { ...current, opened: {} }));

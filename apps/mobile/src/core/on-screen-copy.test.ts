@@ -20,4 +20,12 @@ describe("onScreenCopy", () => {
     expect(onScreenCopy(opened, "a 2 false", "file:///kept/a2.mp4").copy).toBe("file:///kept/a2.mp4");
     expect(onScreenCopy(opened, "a 1 true", "file:///kept/a.mp4").copy).toBe("file:///kept/a.mp4");
   });
+
+  it("lets go at once of a copy that is gone while the video plays", () => {
+    const opened = onScreenCopy(null, "a 1 false", "file:///kept/a.mp4");
+    const cleared = onScreenCopy(opened, "a 1 false", null);
+    expect(cleared.copy).toBeNull();
+    // A copy saved again meanwhile waits for the next time it is opened, as any new one does.
+    expect(onScreenCopy(cleared, "a 1 false", "file:///kept/a.mp4").copy).toBeNull();
+  });
 });

@@ -279,6 +279,58 @@ describe("KeepEngine", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("on clear and stop, keeps a favorite that was opened too, so it isn't fetched again", async () => {
+    const starred = file("a", 1);
+    const other = file("a", 2);
+    const { disk, asked, engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: starred, reason: "favorite" }, { file: other, reason: "favorite" }]);
+    await until(() => keep.has(starred) && keep.has(other));
+
+    keep.clear(true, "opened", (item) => item.id === starred.id);
+    expect([...disk.keys()]).toEqual([`${fileKey(starred)}.${MB}`]);
+    // The choices catch up: it is wanted now because it was opened.
+    keep.setWanted([{ file: starred, reason: "opened" }]);
+    keep.nudge();
+    await until(() => keep.snapshot().openedHeld === 1);
+    expect(asked).toHaveLength(2);
+    expect(keep.has(other)).toBe(false);
+  });
+
+  it("counts and clears an opened file waiting after it left the list with the opened files, across restarts", async () => {
+    const pinned = file("a", 1);
+    const opened = file("a", 2);
+    const pc = (item: OfflineIndexFile): KeepSource => ({ kind: "url", uri: `http://pc/${item.filename}`, headers: {} });
+    const { disk, engine: keep, store } = world(pc);
+    keep.start();
+    keep.setWanted([{ file: pinned, reason: "pinned" }, { file: opened, reason: "opened" }]);
+    await until(() => keep.has(pinned) && keep.has(opened));
+
+    // A list without the opened file: it waits, and still counts as opened.
+    keep.setWanted([{ file: pinned, reason: "pinned" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.has(opened)).toBe(true);
+    await until(() => keep.snapshot().openedHeld === 1 && keep.snapshot().held === 2);
+
+    // Clearing kept files leaves it.
+    keep.clear(false, "opened");
+    expect([...disk.keys()]).toEqual([`${fileKey(opened)}.${MB}`]);
+    await until(() => keep.has(pinned));
+    await keep.stop();
+
+    const again = new KeepEngine({ store, sourceOf: pc, now: () => Date.now() + clock.offset });
+    engine = again;
+    again.load();
+    expect(again.snapshot()).toMatchObject({ held: 2, openedHeld: 1, openedBytes: MB });
+    again.start();
+    again.setWanted([{ file: pinned, reason: "pinned" }]);
+
+    // Clearing opened files takes it at once, without waiting out its time.
+    again.forget("opened");
+    await until(() => !again.has(opened));
+    expect([...disk.keys()]).toEqual([`${fileKey(pinned)}.${MB}`]);
+  });
+
   const copies = (item: OfflineIndexFile, quality: string): KeepSource =>
     quality === "original" ? { kind: "url", uri: `http://pc/whole/${item.filename}`, headers: {} } : { kind: "copy", uri: "http://pc/small", headers: {} };
 
