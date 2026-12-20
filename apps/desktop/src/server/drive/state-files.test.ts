@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { hideDriveFile, listHiddenDriveFiles, recordDriveUploadedFile } from "@/server/drive/catalog";
 import { getDriveSettings, resetDriveSettingsCache, saveDriveSettings } from "@/server/drive/settings";
 import { makeSandbox } from "@/test/kit";
@@ -27,7 +28,16 @@ async function restart(): Promise<void> {
   resetDriveSettingsCache();
 }
 
-const entry = (path: string) => ({ fileId: `id-${path}`, account: "alice", path, size: 1, modifiedTime: "2026-12-01T00:00:00.000Z" });
+const entry = (path: string): DriveFileEntry => ({
+  fileId: `id-${path}`,
+  account: "alice",
+  path,
+  name: path.split("/").pop()!,
+  size: 1,
+  mtimeMs: 1,
+  kind: "image",
+  syncedAt: 1,
+});
 
 describe("Drive catalog file", () => {
   it("keeps the hidden files when drive-index.json is found damaged", async () => {
