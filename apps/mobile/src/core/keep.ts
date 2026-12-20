@@ -199,6 +199,17 @@ export function keepPlan(
   return { wanted, letGo };
 }
 
+/**
+ * The files that the choices left after "Clear and stop keeping" (no favorites, accounts or files kept by hand) keep as
+ * opened: those noted as opened that fit the opened files' limit, newest first, as `keepPlan` picks them. One noted as
+ * opened past that limit isn't among them, so it goes with the rest rather than waiting under Kept files.
+ */
+export function openedAfterStop(files: readonly OfflineIndexFile[], prefs: KeepPrefs): Set<string> {
+  if (Object.keys(prefs.opened).length === 0) return new Set();
+  const stopped: KeepPrefs = { ...prefs, pinned: {}, qualities: {}, accounts: {}, favorites: false };
+  return new Set(keepPlan(files, stopped, () => false).wanted.flatMap(({ file, reason }) => (reason === "opened" ? [file.id] : [])));
+}
+
 /** `prefs` with the file noted as opened, when opened files of its kind are kept; the same object otherwise. */
 export function noteOpened(prefs: KeepPrefs, file: Pick<OfflineIndexFile, "id" | "kind">, now: number): KeepPrefs {
   if (prefs.autoOpened === "off" || !wantsKind(prefs.autoOpened, file.kind) || file.id in prefs.pinned) return prefs;

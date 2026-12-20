@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, parseKeep, pinFiles, renamedFileId, renamedKeep } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
@@ -22,6 +22,21 @@ const file = (account: string, n: number, over: Partial<OfflineIndexFile> = {}):
 
 const prefs = (change: Partial<KeepPrefs>): KeepPrefs => ({ ...DEFAULT_KEEP, ...change });
 const ids = (plan: ReturnType<typeof keepPlan>) => plan.wanted.map(({ file: item, reason }) => `${item.id}:${reason}`);
+
+describe("openedAfterStop", () => {
+  const files = [file("a", 1), file("a", 2), file("a", 3), file("b", 4)];
+
+  it("spares only the opened files that fit their limit once favorites, accounts and pins are gone", () => {
+    // a/1 is pinned and opened; b/4 a favorite and opened, opened longest ago, past the 2 MB limit.
+    const opened = { "a/1_1.jpg": 3, "a/2_1.jpg": 2, "b/4_1.jpg": 1 };
+    const kept = openedAfterStop(files, prefs({ opened, openedLimitMB: 2, pinned: { "a/1_1.jpg": 5 }, favorites: true }));
+    expect([...kept].sort()).toEqual(["a/1_1.jpg", "a/2_1.jpg"]);
+  });
+
+  it("spares nothing when nothing was opened", () => {
+    expect(openedAfterStop(files, prefs({ pinned: { "a/1_1.jpg": 5 } })).size).toBe(0);
+  });
+});
 
 describe("keepPlan", () => {
   const files = [file("a", 1), file("a", 2), file("a", 3, { kind: "video" }), file("b", 4), file("b", 5)];
