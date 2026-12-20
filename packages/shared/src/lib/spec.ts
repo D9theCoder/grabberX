@@ -103,6 +103,12 @@ export interface Run {
   progress?: RunProgress;
   /** Highest stored post id in archive.sqlite3 when this run finished done (cutoff-capable sites). */
   newestPostId?: string;
+  /**
+   * When another account's folder was renamed to this run's folder name, after the folder this run belonged to
+   * was deleted. The run stays in History but no longer speaks for the folder: Update must not build the old
+   * account's spec for the new one.
+   */
+  folderRetired?: string;
 }
 
 /** What the parser and the runner emit while a run is live. */

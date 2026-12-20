@@ -695,7 +695,17 @@ export function clearFinishedRuns(): Promise<number> {
  */
 export async function renameFolderInRuns(from: string, to: string): Promise<number> {
   const compare = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
-  const moved = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => compare(folderNameFor(run.spec)) === compare(from));
+  const runs = await listRuns(Number.MAX_SAFE_INTEGER);
+  // Runs already filed under the new name belong to an account whose folder was deleted. Mixed in with the
+  // moved folder's runs, the newest of them could make Update download that account into this folder.
+  if (compare(from) !== compare(to)) {
+    const retiredAt = new Date().toISOString();
+    for (const run of runs.filter((entry) => !entry.folderRetired && compare(folderNameFor(entry.spec)) === compare(to))) {
+      await saveRun({ ...run, folderRetired: retiredAt });
+      runCache.delete(runFile(run.id));
+    }
+  }
+  const moved = runs.filter((run) => !run.folderRetired && compare(folderNameFor(run.spec)) === compare(from));
   for (const run of moved) {
     await saveRun({ ...run, spec: { ...run.spec, folder: to } });
     runCache.delete(runFile(run.id));

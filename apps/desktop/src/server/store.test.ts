@@ -1,7 +1,9 @@
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeSandbox } from "@/test/kit";
+import { jobSpec, makeSandbox, runOf } from "@/test/kit";
+import { failedRunTargets, prepareRunAgain } from "@/server/run-commands";
+import { runsForFolder } from "@/lib/update-spec";
 import type { Sandbox } from "@/test/kit";
 import {
   claimQueueLock,
@@ -9,7 +11,10 @@ import {
   holdLock,
   isConfigured,
   queueLockAddress,
+  listRuns,
   readJsonFile,
+  renameFolderInRuns,
+  saveRun,
   saveSettings,
   setAccountPaused,
   updatePausedAccounts,
@@ -148,5 +153,38 @@ describe("queue lock", () => {
     expect((await readFile(join(box.home, "queue.lock"), "utf8")).trim()).toBe(String(process.pid));
     // The same process asking again keeps it.
     expect(await claimQueueLock()).toBe(true);
+  });
+});
+
+describe("renameFolderInRuns", () => {
+  it("moves the folder's runs and retires those of a deleted account that had the new name", async () => {
+    // alice's folder A was deleted; her runs stay in History and are newer than bob's.
+    await saveRun(runOf("2026-12-10T09-00-00_A", jobSpec({ account: "alice", folder: "A" }), { status: "failed" }));
+    await saveRun(runOf("2026-12-01T09-00-00_B", jobSpec({ account: "bob", folder: "B" })));
+
+    expect(await renameFolderInRuns("B", "A")).toBe(1);
+
+    const runs = await listRuns(Number.MAX_SAFE_INTEGER);
+    expect(runsForFolder("A", runs).map((run) => run.spec.account)).toEqual(["bob"]);
+    expect(runsForFolder("B", runs)).toEqual([]);
+    const alice = runs.find((run) => run.spec.account === "alice")!;
+    expect(alice.folderRetired).toEqual(expect.any(String));
+    // Neither Retry failed nor Run again brings alice back into bob's folder.
+    expect(failedRunTargets(runs)).toEqual([]);
+    expect(await prepareRunAgain(alice.id)).toMatchObject({ ok: false });
+  });
+
+  it("retires nothing on a rename that only changes the case of the name", async () => {
+    await saveRun(runOf("2026-12-01T09-00-00_Bob", jobSpec({ account: "bob", folder: "Bob" })));
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      expect(await renameFolderInRuns("Bob", "bob")).toBe(1);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+    const [run] = await listRuns(Number.MAX_SAFE_INTEGER);
+    expect(run).toMatchObject({ spec: { folder: "bob" } });
+    expect(run!.folderRetired).toBeUndefined();
   });
 });

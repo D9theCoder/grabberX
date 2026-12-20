@@ -42,7 +42,7 @@ export function folderKey(folder: string): string {
 /** The folder's runs, newest first. Queued runs have no startedAt, so the id decides the order. */
 export function runsForFolder(folder: string, runs: readonly Run[]): Run[] {
   return runs
-    .filter((run) => folderKey(folderNameFor(run.spec)) === folderKey(folder))
+    .filter((run) => !run.folderRetired && folderKey(folderNameFor(run.spec)) === folderKey(folder))
     .sort((a, b) => compareRunIds(a.id, b.id));
 }
 
@@ -50,6 +50,8 @@ export function runsForFolder(folder: string, runs: readonly Run[]): Run[] {
 export function groupRunsByFolder(runs: readonly Run[]): Map<string, Run[]> {
   const groups = new Map<string, Run[]>();
   for (const run of runs) {
+    // A deleted account's runs under a name another folder has taken since (`Run.folderRetired`).
+    if (run.folderRetired) continue;
     const key = folderKey(folderNameFor(run.spec));
     const group = groups.get(key);
     if (group) group.push(run);

@@ -20,6 +20,8 @@ export async function prepareRunAgain(
   if (typeof id !== "string" || !isValidRunId(id)) return { ok: false, error: "That run doesn't exist." };
   const previous = await getRun(id);
   if (!previous) return { ok: false, error: "That run isn't in history any more." };
+  // Its folder name belongs to another account now: running it again would download this one into that folder.
+  if (previous.folderRetired) return { ok: false, error: `The folder ${folderNameFor(previous.spec)} belongs to another account now, so this run can't be run again.` };
 
   let spec = previous.spec;
   // Re-running an incremental update replays a cutoff from weeks ago unless it is read again from the archive.
@@ -45,7 +47,7 @@ export function failedRunTargets(runs: readonly Run[], runIds?: readonly string[
   const idSet = runIds && runIds.length > 0 ? new Set(runIds) : null;
   const seenFolders = new Set<string>();
   return runs.filter((run) => {
-    if (run.status !== "failed") return false;
+    if (run.status !== "failed" || run.folderRetired) return false;
     if (idSet && !idSet.has(run.id)) return false;
     const key = folderNameFor(run.spec).toLowerCase();
     if (seenFolders.has(key)) return false;
