@@ -380,4 +380,155 @@ class CopyCacheTest {
     assertEquals("http://other/m/api/smooth/file?key=k", sessions.session(name)!!.origin.url)
     assertTrue(name != sessions.register(CopyOrigin(origin.url, origin.headers, "k2")))
   }
+
+  private fun other(key: String, pc: FakePc, store: CopyStore) =
+    CopySession(CopyOrigin("http://pc/$key", emptyMap(), key), store, pc, { 0 }, threads = 2, pieceBytes = piece, graceMs = 200)
+
+  @Test
+  fun aPlayedCopyIsFetchedWholeFromWhatPlayingBroughtAndPlaysWithoutThePc() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store)
+    playing.warm(3)
+    assertEquals(3, pc.asked.size)
+    assertTrue(playing.keepPlayed({ true }, 1L shl 30))
+    // Only the pieces that playing hadn't brought.
+    assertEquals(8, pc.asked.size)
+    assertEquals(listOf("k"), store.playedKeys())
+    assertEquals(emptyList<String>(), store.pinnedKeys())
+    assertEquals(8 * piece, store.playedSize())
+    // Apart from the copies under the limit.
+    assertEquals(0L, store.bytes())
+
+    pc.away = true
+    val away = session(pc, store)
+    away.open()
+    assertArrayEquals(pc.file, readAll(away))
+  }
+
+  @Test
+  fun playedCopiesHaveTheirOwnLimitAndTheOnePlayedLongestAgoGoesFirst() {
+    val pc = FakePc(video(4 * 1024))
+    val store = CopyStore(dir) { 2 * piece }
+    val most = 8 * piece
+    assertTrue(other("a", pc, store).keepPlayed({ true }, most))
+    File(store.folderOf("a"), "played").setLastModified(1_000)
+    assertTrue(other("b", pc, store).keepPlayed({ true }, most))
+    File(store.folderOf("b"), "played").setLastModified(2_000)
+    // The streaming limit (2 pieces) doesn't reach them.
+    for (index in 0L until 4L) store.put("loose", loose, index, ByteArray(piece.toInt()), store.dropsOf("loose")) { false }
+    store.prune()
+    assertEquals(listOf("a", "b"), store.playedKeys().sorted())
+    assertTrue(store.bytesOf("loose") <= 2 * piece)
+
+    // Playing "a" again makes "b" the one played longest ago.
+    val again = other("a", pc, store)
+    again.open()
+    again.release()
+    assertTrue(other("c", pc, store).keepPlayed({ true }, most))
+    assertEquals(listOf("a", "c"), store.playedKeys().sorted())
+    assertEquals(0L, store.bytesOf("b"))
+  }
+
+  @Test
+  fun aCopyCachedOnPurposeIsNeverOneOfThePlayedOnes() {
+    val pc = FakePc(video(4 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    assertTrue(session(pc, store).keepPlayed({ true }, 1L shl 30))
+    // Caching it on purpose takes it out of the played ones, with nothing fetched again.
+    pc.asked.clear()
+    session(pc, store).cache({ true }) { _, _ -> }
+    assertEquals(emptyList<LongRange>(), pc.asked.toList())
+    assertEquals(listOf("k"), store.pinnedKeys())
+    assertEquals(emptyList<String>(), store.playedKeys())
+    store.prunePlayed(0)
+    store.dropPlayed()
+    assertTrue(store.complete("k", store.identityOf("k")!!, piece))
+    // Played again, it stays a pinned copy.
+    assertTrue(!session(pc, store).keepPlayed({ true }, 1L shl 30))
+    assertEquals(emptyList<String>(), store.playedKeys())
+  }
+
+  @Test
+  fun aCopyTooBigForThePlayedLimitOrStoppedIsNotKeptAsPlayed() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    assertTrue(!session(pc, store).keepPlayed({ true }, 4 * piece))
+    assertEquals(emptyList<String>(), store.playedKeys())
+    var pieces = 0
+    val stopped = CopySession(origin, store, pc, { 0 }, threads = 1, pieceBytes = piece, graceMs = 200)
+    assertTrue(!stopped.keepPlayed({ pieces++ < 3 }, 1L shl 30))
+    // What came goes back among the others.
+    assertEquals(emptyList<String>(), store.playedKeys())
+    assertTrue(store.bytes() > 0)
+  }
+
+  @Test
+  fun clearingTheOtherCopiesLeavesThePlayedOnesAndTheirOwnClearLeavesTheRest() {
+    val pc = FakePc(video(4 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    assertTrue(other("a", pc, store).keepPlayed({ true }, 1L shl 30))
+    other("b", pc, store).cache({ true }) { _, _ -> }
+    store.put("loose", loose, 0, ByteArray(piece.toInt()), store.dropsOf("loose")) { false }
+    store.clear(keepPlayed = true)
+    assertEquals(listOf("a"), store.playedKeys())
+    assertEquals(emptyList<String>(), store.pinnedKeys())
+
+    other("b", pc, store).cache({ true }) { _, _ -> }
+    store.dropPlayed()
+    assertEquals(emptyList<String>(), store.playedKeys())
+    assertEquals(listOf("b"), store.pinnedKeys())
+    store.clear()
+    assertEquals(0L, store.bytes())
+  }
+
+  @Test
+  fun aPlayedCopyLeftHalfFetchedWhenTheAppWasKilledGoesBackAmongTheOthers() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    session(pc, store).warm(2)
+    store.markPlayed("k")
+    store.tidy(piece)
+    assertEquals(emptyList<String>(), store.playedKeys())
+    assertEquals(2 * piece, store.bytesOf("k"))
+  }
+
+  @Test
+  fun clearingTheOtherCopiesLetsAPlayedCopyBeingFetchedGoOn() {
+    val store = CopyStore(dir) { 1L shl 30 }
+    store.claim("p", loose)
+    store.markPlayed("p")
+    val playedDrops = store.dropsOf("p")
+    store.claim("o", loose)
+    val otherDrops = store.dropsOf("o")
+    store.clear(keepPlayed = true)
+    store.put("p", loose, 0, ByteArray(piece.toInt()), playedDrops) { false }
+    store.put("o", loose, 0, ByteArray(piece.toInt()), otherDrops) { false }
+    assertEquals(piece, store.bytesOf("p"))
+    assertEquals(0L, store.bytesOf("o"))
+    // Clearing everything still refuses it.
+    store.clear()
+    store.put("p", loose, 1, ByteArray(piece.toInt()), playedDrops) { false }
+    assertEquals(0L, store.bytesOf("p"))
+  }
+
+  @Test
+  fun aPlayedCopyBeingFetchedWholeSurvivesTheOthersBeingCleared() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    var cleared = false
+    val playing = CopySession(origin, store, pc, { 0 }, threads = 1, pieceBytes = piece, graceMs = 200)
+    assertTrue(
+      playing.keepPlayed({
+        if (!cleared && store.bytesOf("k") >= 3 * piece) {
+          cleared = true
+          store.clear(keepPlayed = true)
+        }
+        true
+      }, 1L shl 30),
+    )
+    assertTrue(cleared)
+    assertEquals(listOf("k"), store.playedKeys())
+    assertTrue(store.complete("k", store.identityOf("k")!!, piece))
+  }
 }

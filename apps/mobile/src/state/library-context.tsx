@@ -28,7 +28,7 @@ import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, See
 import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, noteOpened, pinFiles, renamedKeep, renamedFileId } from "../core/keep";
+import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId } from "../core/keep";
 import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
@@ -902,14 +902,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const keepAccountNow = useCallback((folder: string, rule: KeepAccount | null) => setKeep((current) => keepAccount(current, folder, rule)), [setKeep]);
   const keepOpened = useCallback((file: OfflineIndexFile) => setKeep((current) => noteOpened(current, file, Date.now())), [setKeep]);
-  const openedIds = prefs.keep.opened;
   const clearKept = useCallback(
     (stop = false) => {
+      // A favorite or account file that was opened too is kept on as an opened file, so it isn't deleted and fetched
+      // again: only one the opened files' limit still has room for, as the plan after this change will pick them.
+      const listed = shownRef.current;
+      // As the plan sees the list: a file this phone downloaded itself is here already.
+      const opened = stop && listed ? openedAfterStop(listed.files.filter((file) => !phoneCopyOf(file.id)), prefs.keep) : new Set<string>();
       if (stop) setKeep((current) => ({ ...current, pinned: {}, qualities: {}, accounts: {}, favorites: false }));
-      // A favorite or account file that was opened too is kept on as an opened file, so it isn't deleted and fetched again.
-      keepRef.current?.clear(stop, "opened", (file) => file.id in openedIds);
+      keepRef.current?.clear(stop, "opened", (file) => opened.has(file.id));
     },
-    [setKeep, openedIds],
+    [setKeep, prefs.keep],
   );
   const clearOpened = useCallback(() => {
     setKeep((current) => (Object.keys(current.opened).length === 0 ? current : { ...current, opened: {} }));

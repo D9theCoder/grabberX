@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 import { readDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoom } from "../../modules/drive-viewer";
 import { phoneEngineBytes } from "../../modules/phone-downloads";
-import { copyBytes, copyLimit, pinnedCopyBytes } from "../../modules/smooth-motion";
+import { copyBytes, copyLimit, pinnedCopyBytes, playedCopyBytes, playedCopyLimit } from "../../modules/smooth-motion";
 import { folderBytes } from "../../modules/system";
 import { listingBytes, storedFolders } from "./storage";
 
@@ -18,6 +18,9 @@ export interface PhoneSizes {
   /** The part of `smooth` cached whole by hand, which no limit removes. */
   smoothByHand: number;
   smoothLimit: number | null;
+  /** The PC's smoothed videos kept whole because they were played, apart from `smooth`; null in a build that can't. */
+  smoothPlayed: number | null;
+  smoothPlayedLimit: number | null;
   /** Null in a build that can't say. */
   drive: DriveRoom | null;
   /** The phone's own gallery-dl; null in a build that can't say or remove it. */
@@ -31,10 +34,11 @@ const orZero = (count: Promise<number | null>) => count.then((bytes) => bytes ??
 
 async function readSizes(): Promise<PhoneSizes> {
   const { offline, pictures, played } = storedFolders();
-  const [folders, smooth, smoothByHand, drive, engine] = await Promise.all([
+  const [folders, smooth, smoothByHand, smoothPlayed, drive, engine] = await Promise.all([
     folderBytes([offline, pictures, played]),
     orZero(copyBytes()),
     orZero(pinnedCopyBytes()),
+    playedCopyBytes().catch(() => 0),
     readDriveRoom().catch(() => null),
     phoneEngineBytes().catch(() => null),
   ]);
@@ -46,6 +50,8 @@ async function readSizes(): Promise<PhoneSizes> {
     smooth,
     smoothByHand,
     smoothLimit: copyLimit(),
+    smoothPlayed,
+    smoothPlayedLimit: playedCopyLimit(),
     drive,
     engine,
     listing: listingBytes(),

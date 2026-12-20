@@ -18,7 +18,7 @@ import { STAGE_TOUCH, StageRound } from "../gallery/stage-button";
 import { useFullscreen } from "../gallery/use-fullscreen";
 import { Buffering, SkipFlash, VIDEO_CONTROLS_HEIGHT, VideoControls, VideoSurface } from "../gallery/video";
 import { bufferFor, savedCopyClip } from "../state/media-ready";
-import { useCopyState } from "../state/smooth-copies";
+import { useCopyState, useKeepPlayed } from "../state/smooth-copies";
 import { useCoversApp } from "../state/viewing";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "../ui/anchor";
 import type { Message } from "../ui/bars";
@@ -66,6 +66,7 @@ export function SmoothedPlayer({
   const { glass, material, solid } = useLook();
   const { field } = useShape();
   const cacheState = useCopyState(item.id);
+  useKeepPlayed(session, item);
   const [full, setFull] = useState(false);
   const [bars, setBars] = useState(true);
   // Goes up with every touch of the controls, which keeps them up a while longer.

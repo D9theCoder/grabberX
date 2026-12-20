@@ -3,6 +3,7 @@ package expo.modules.grabberxsmooth
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.net.ConnectivityManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
@@ -22,12 +23,21 @@ import java.util.concurrent.ConcurrentHashMap
 /** The PC's smooth copies this phone keeps, and the copies being played. One for the app. */
 class Copies private constructor(context: Context) {
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  private val connectivity = context.getSystemService(ConnectivityManager::class.java)
   val store = CopyStore(File(context.cacheDir, "smooth-copies"), ::limit).apply { tidy(CopySession.PIECE_BYTES) }
   /** As far ahead as half of what isn't taken by copies kept by choice, so what is fetched ahead never pushes out what is about to play. */
   val sessions = CopySessions(store, PcCopyNetwork) { store.room() / 2 }
   val authority = "${context.packageName}.smoothcopy"
 
   fun limit(): Long = prefs.getLong(LIMIT_KEY, DEFAULT_LIMIT)
+
+  /** The most the copies kept because they were played may take together, apart from `limit`. */
+  fun playedLimit(): Long = prefs.getLong(PLAYED_LIMIT_KEY, DEFAULT_PLAYED_LIMIT)
+
+  fun setPlayedLimit(bytes: Long) {
+    prefs.edit().putLong(PLAYED_LIMIT_KEY, bytes.coerceAtLeast(MIN_LIMIT)).apply()
+    store.prunePlayed(playedLimit())
+  }
 
   fun setLimit(bytes: Long) {
     prefs.edit().putLong(LIMIT_KEY, bytes.coerceAtLeast(MIN_LIMIT)).apply()
@@ -49,6 +59,8 @@ class Copies private constructor(context: Context) {
   fun cache(origin: CopyOrigin, progress: (Long, Long) -> Unit): Boolean {
     val session = sessions.session(sessions.register(origin)) ?: return false
     if (!caching.add(origin.key)) return false
+    // Kept on purpose beats kept because it was played: that one stops, and what it fetched is used.
+    keepingPlayed.remove(origin.key)
     try {
       session.cache({ origin.key in caching }, progress)
       return origin.key in caching
@@ -61,6 +73,42 @@ class Copies private constructor(context: Context) {
     caching.remove(key)
   }
 
+  /** Keys being kept whole because they were played; one taken out stops. */
+  private val keepingPlayed = ConcurrentHashMap.newKeySet<String>()
+
+  /**
+   * Fetches the rest of `origin`'s copy, which was played, and keeps it under the played copies' own limit. True once it
+   * is kept so; false when it is cached on purpose, being cached on purpose or kept already, too big for that limit, or
+   * stopped. One cached on purpose is left as it is. With `unmeteredOnly` it stops as soon as the phone is on a metered
+   * network, such as mobile data.
+   */
+  fun keepPlayed(origin: CopyOrigin, unmeteredOnly: Boolean): Boolean {
+    val session = sessions.session(sessions.register(origin)) ?: return false
+    if (origin.key in caching || !keepingPlayed.add(origin.key)) return false
+    try {
+      val networkOk = { !unmeteredOnly || connectivity?.isActiveNetworkMetered == false }
+      if (!networkOk()) return false
+      return session.keepPlayed({ origin.key in keepingPlayed && origin.key !in caching && networkOk() }, playedLimit())
+    } finally {
+      keepingPlayed.remove(origin.key)
+    }
+  }
+
+  /** Stops every copy being kept as played, for when the person turns that off. What came goes back among the others. */
+  fun stopKeepingPlayed() {
+    keepingPlayed.clear()
+  }
+
+  /** The keys of the copies kept whole because they were played. */
+  fun playedKeys(): List<String> =
+    store.playedKeys().filter { key -> store.identityOf(key)?.let { store.complete(key, it, CopySession.PIECE_BYTES) } == true }
+
+  /** For the played copies' own Clear: the others stay. */
+  fun emptyPlayed() {
+    keepingPlayed.clear()
+    store.dropPlayed()
+  }
+
   /** The version of `key`'s copy when it is here whole by choice, and so needs no PC. */
   fun cachedIdentity(key: String): CopyIdentity? =
     store.identityOf(key)?.takeIf { store.pinned(key) && store.complete(key, it, CopySession.PIECE_BYTES) }
@@ -69,25 +117,30 @@ class Copies private constructor(context: Context) {
 
   fun drop(key: String) {
     caching.remove(key)
+    keepingPlayed.remove(key)
     store.drop(key)
   }
 
-  /** Writes a cached copy as one video file. False when it isn't here whole. */
+  /** Writes a copy held whole, cached on purpose or kept as played, as one video file. False when it isn't here whole. */
   fun export(key: String, target: File): Boolean {
-    val identity = cachedIdentity(key) ?: return false
+    val identity = cachedIdentity(key) ?: store.identityOf(key)?.takeIf { store.played(key) && store.complete(key, it, CopySession.PIECE_BYTES) } ?: return false
     store.export(key, identity, CopySession.PIECE_BYTES, target)
     return true
   }
 
-  /** For Clear, also while a copy plays: its session stays, and gets the pieces it needs again. */
+  /**
+   * For Clear, also while a copy plays: its session stays, and gets the pieces it needs again. The copies kept because
+   * they were played have a Clear of their own and stay.
+   */
   fun empty() {
     caching.clear()
-    store.clear()
+    store.clear(keepPlayed = true)
   }
 
   /** For unpairing: nothing of the PC may stay. */
   fun clear() {
     caching.clear()
+    keepingPlayed.clear()
     sessions.clear()
     store.clear()
   }
@@ -96,6 +149,8 @@ class Copies private constructor(context: Context) {
     private const val PREFS = "grabberx-smooth-copies"
     private const val LIMIT_KEY = "limit"
     const val DEFAULT_LIMIT = 1024L * 1024 * 1024
+    private const val PLAYED_LIMIT_KEY = "playedLimit"
+    const val DEFAULT_PLAYED_LIMIT = 2048L * 1024 * 1024
     private const val MIN_LIMIT = 256L * 1024 * 1024
     /** 8 MB: a couple of seconds of even a heavy copy, enough for the player's start. */
     private const val WARM_PIECES = 2

@@ -20,11 +20,14 @@ import {
 import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import { keepsPlayedCopies } from "../../modules/smooth-motion";
+import { isUnmetered } from "../../modules/system";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
-import type { Smooth } from "../state/storage";
+import { stopKeepingPlayedSmoothed } from "../state/smooth-copies";
+import type { KeepPlayedOn, Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
 import { confirm } from "../ui/overlays";
@@ -38,6 +41,11 @@ const EXTRA_FIELDS = [
   { key: "smooth", label: "Rendering" },
 ] as const;
 
+const KEEP_PLAYED_ON: { value: KeepPlayedOn; label: string; hint: string }[] = [
+  { value: "any", label: "Wi-Fi and mobile data", hint: "As soon as it plays, on any network." },
+  { value: "wifi", label: "Wi-Fi only", hint: "Only on a network that isn't metered. A video played on mobile data is kept the next time it plays on Wi-Fi." },
+];
+
 function choiceText(field: OptionField, value: OptionValue): string {
   if (field.kind === "toggle") return value ? "On" : "Off";
   return field.choices?.find((choice) => choice.value === value)?.label ?? String(value);
@@ -45,7 +53,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, pc, pcMethod, speedLimit, settings } = useSmooth();
+  const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn } = useSmooth();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -258,6 +266,33 @@ export function SmoothSettings() {
           />
         ) : null}
       </Group>
+
+      {keepsPlayedCopies ? (
+        <Group title="On this phone" footer="The limit, and a way to clear them, are in Settings, Storage. Videos you cache yourself stay until you remove them.">
+          <SwitchRow
+            label="Cache played videos"
+            hint="Each video your PC smoothed is kept whole on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
+            value={keepPlayed}
+            onChange={(next) => {
+              setSmooth({ keepPlayed: next });
+              // Off means off now, including the one on its way.
+              if (!next) stopKeepingPlayedSmoothed();
+            }}
+          />
+          {keepPlayed ? (
+            <SelectRow
+              label="Download over"
+              hint="Which networks the rest of a played video is fetched over."
+              value={keepPlayedOn}
+              options={KEEP_PLAYED_ON}
+              onChange={(next) => {
+                setSmooth({ keepPlayedOn: next });
+                if (next === "wifi" && isUnmetered() === false) stopKeepingPlayedSmoothed();
+              }}
+            />
+          ) : null}
+        </Group>
+      ) : null}
 
       {settled && searching ? (
         <>

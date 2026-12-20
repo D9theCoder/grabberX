@@ -3,6 +3,7 @@
  * details, down to close. A tap hides the bars on a photo and plays or pauses a video. It opens out of its tile
  * and flies back into it.
  */
+import { File } from "expo-file-system";
 import { Image } from "expo-image";
 import type { ImageLoadEventData, ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -38,7 +39,7 @@ import { useCoversApp } from "../state/viewing";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
-import { useCachedCopies, useCopyState } from "../state/smooth-copies";
+import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
 import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
 import type { Resume } from "../state/use-pc-smooth";
@@ -86,6 +87,16 @@ const REST_MS = 100;
 const KEEP_AFTER_MS = 1500;
 /** A speed change settles before remaking the smoothed player for it. */
 const SPEED_SETTLE_MS = 400;
+
+/** Whether a copy held on this phone was deleted, such as a kept file saved again in another quality. Only files can be asked. */
+function fileGone(uri: string): boolean {
+  if (!uri.startsWith("file://")) return false;
+  try {
+    return !new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
 
 export interface HeroSpot {
   /** Where the tile is, in the window. */
@@ -257,7 +268,7 @@ export function Viewer({
   // A video plays on from the copy it came on screen with: one kept or saved here meanwhile would start it over.
   const onScreen = `${data.id} ${data.v} ${away}`;
   const heldCopy = useRef<OnScreenCopy | null>(null);
-  heldCopy.current = onScreenCopy(heldCopy.current, onScreen, copy);
+  heldCopy.current = onScreenCopy(heldCopy.current, onScreen, copy, fileGone);
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
   const shownCopy = isVideo ? heldCopy.current.copy : copy;
@@ -274,7 +285,7 @@ export function Viewer({
   const cachedEntry = isVideo ? copyOfFile(cachedCopies, data) : null;
   // The same for a smoothed copy cached while the video plays.
   const heldSmoothed = useRef<OnScreenCopy | null>(null);
-  heldSmoothed.current = onScreenCopy(heldSmoothed.current, onScreen, cachedEntry?.id ?? null);
+  heldSmoothed.current = onScreenCopy(heldSmoothed.current, onScreen, cachedEntry?.id ?? null, (id) => !cachedCopies.some((entry) => entry.id === id));
   const shownSmoothed = heldSmoothed.current.copy;
   const cachedId = shownSmoothed !== null && shownSmoothed !== badSmoothed ? shownSmoothed : null;
   const phoneOverride = cachedId !== null && phoneSmoothIds.has(data.id);
@@ -308,6 +319,16 @@ export function Viewer({
   });
   const videoSource = pc ? pc.clip : original;
   const cacheState = useCopyState(pc?.saved ?? cachedId);
+  // The PC's saved copy playing now, kept whole on this phone when Settings → Motion says to cache played videos.
+  const playedId = isVideo ? (pc?.saved ?? null) : null;
+  const played = useMemo(
+    () =>
+      playedId === null
+        ? null
+        : { id: playedId, account: data.account, path: offlineRelPath(data.folder, data.filename), version: data.v, madeWith: pcChoice?.label ?? "Smooth motion", bytes: null, addedAt: Date.now() },
+    [playedId, data.account, data.folder, data.filename, data.v],
+  );
+  useKeepPlayed(session, played);
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && videoSource && clip.id === data.id ? clip.player : null;
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
