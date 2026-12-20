@@ -15,7 +15,7 @@ import { restoreFolderFromRecycleBin, sendFolderToRecycleBin } from "@/server/re
 import type { FolderRefusal } from "@/server/recycle";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
-import { getSettings, saveSettings } from "@/server/store";
+import { getSettings, updatePausedAccounts } from "@/server/store";
 import { forgetInCheckHistory } from "@/server/update-priority";
 
 /**
@@ -120,7 +120,7 @@ async function remove(account: string, onlyWhenEmpty: boolean): Promise<ActionRe
     removed().set(key, kept);
     await forgetAccountDir(folder, dir);
     if (paused) {
-      await saveSettings({ pausedAccounts: settings.pausedAccounts.filter((name) => folderKey(name) !== key) }).catch(warn("update paused accounts"));
+      await updatePausedAccounts((current) => current.filter((name) => folderKey(name) !== key)).catch(warn("update paused accounts"));
     }
     await takeAccountState(folder).then((marks) => void (kept.marks = marks), warn("drop favorites"));
     await forgetInCheckHistory(folder);
@@ -163,8 +163,7 @@ export async function restoreAccountFolder(account: string): Promise<ActionResul
     removed().delete(folderKey(folder));
     await forgetAccountDir(folder, dir);
     if (kept.paused) {
-      const { pausedAccounts } = await getSettings();
-      await saveSettings({ pausedAccounts: [...pausedAccounts, folder] }).catch(warn("update paused accounts"));
+      await updatePausedAccounts((current) => [...current, folder]).catch(warn("update paused accounts"));
     }
     await returnAccountState(folder, kept.marks).catch(warn("bring back favorites"));
     if (kept.hiddenOnDrive.length > 0) await unhideDriveFiles(folder, kept.hiddenOnDrive).catch(warn("update the Google Drive catalog"));

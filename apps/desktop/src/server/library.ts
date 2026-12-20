@@ -21,7 +21,7 @@ import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths
 import { mapLimit, remember } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
-import { getSettings, listRuns, renameFolderInRuns, saveSettings } from "@/server/store";
+import { getSettings, listRuns, renameFolderInRuns, updatePausedAccounts } from "@/server/store";
 import { folderChanges } from "@/server/warm-signal";
 
 const STATS_CACHE_MAX = 64;
@@ -189,8 +189,7 @@ async function moveAccountRecords(source: string, target: string, pausedAccounts
   // accounts keep their site, handle, and Up-to-date status.
   const key = source.toLowerCase();
   if (pausedAccounts.some((name) => name.toLowerCase() === key)) {
-    const updated = pausedAccounts.map((name) => (name.toLowerCase() === key ? target : name));
-    await saveSettings({ pausedAccounts: updated }).catch(warn("update paused accounts"));
+    await updatePausedAccounts((current) => current.map((name) => (name.toLowerCase() === key ? target : name))).catch(warn("update paused accounts"));
   }
   await renameFolderInRuns(source, target).catch(warn("update run history"));
   await renameAccountState(source, target).catch(warn("move favorites"));

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -586,10 +587,20 @@ describe("RunQueue", () => {
     await put(media, "username/Image/x.jpg.part");
     const running = leftover("username", "running");
     await store.saveRun(running);
-    await writeFile(join(process.env.GATHER_HOME!, "queue.lock"), `${process.ppid}\n`, "utf8");
-    await makeQueue(instant()).whenReady();
-    expect((await stored(running))?.status).toBe("running");
-    expect(await readdir(join(media, "username", "Image"))).toEqual(["x.jpg.part"]);
+    // Another process holds the queue lock for this state folder, as a second server would.
+    const address = store.queueLockAddress(process.env.GATHER_HOME!);
+    const other = spawn(process.execPath, ["-e", `require("node:net").createServer().listen(${JSON.stringify(address)}, () => console.log("ready"))`]);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        other.stdout.once("data", () => resolve());
+        other.once("exit", (code) => reject(new Error(`the lock holder exited with ${code}`)));
+      });
+      await makeQueue(instant()).whenReady();
+      expect((await stored(running))?.status).toBe("running");
+      expect(await readdir(join(media, "username", "Image"))).toEqual(["x.jpg.part"]);
+    } finally {
+      other.kill();
+    }
   });
 
   it("prunes history after a run finishes", async () => {
