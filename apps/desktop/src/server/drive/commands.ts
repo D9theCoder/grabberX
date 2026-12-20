@@ -10,7 +10,8 @@ import { listAccounts } from "@/server/library";
 /** A change to the Drive settings, from the desktop or a paired phone. */
 export async function applyDriveSettings(patch: DriveSettingsPatch): Promise<DriveSettings> {
   const settings = await saveDriveSettings(patch);
-  if (patch.cacheLimitMB !== undefined) await pruneDriveCache(settings.cacheLimitMB * 1024 * 1024);
+  // An account no longer kept counts toward the limit from now on.
+  if (patch.cacheLimitMB !== undefined || patch.keepOnPc !== undefined) await pruneDriveCache(settings.cacheLimitMB * 1024 * 1024);
   await getDriveEngine().reload();
   if (patch.keepOnPc !== undefined || patch.enabled !== undefined) void keepDriveAccountsNow();
   return settings;

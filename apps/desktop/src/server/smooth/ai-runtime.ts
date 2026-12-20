@@ -23,7 +23,7 @@ interface Manifest {
   files: Array<{ path: string; url: string; size: number; sha256: string }>;
 }
 
-const aiDir = () => envSmoothAi() ?? join(/*turbopackIgnore: true*/ gatherHome(), "ai");
+export const aiDir = () => envSmoothAi() ?? join(/*turbopackIgnore: true*/ gatherHome(), "ai");
 
 /** The worker and its lists, shipped with the app. */
 function scriptsDir(): string | null {
@@ -81,14 +81,14 @@ interface Setup {
   error: string | null;
   bytes: number;
   measuredAt: number;
-  measuring: boolean;
+  measuring: Promise<void> | null;
 }
 
 const SETUP_KEY = Symbol.for("gather.smooth.ai");
 
 function setup(): Setup {
   const holder = globalThis as unknown as Record<symbol, Setup | undefined>;
-  return (holder[SETUP_KEY] ??= { installing: null, error: null, bytes: 0, measuredAt: 0, measuring: false });
+  return (holder[SETUP_KEY] ??= { installing: null, error: null, bytes: 0, measuredAt: 0, measuring: null });
 }
 
 /** `seen`: uv links its cache into the installed packages, and a linked file takes its space once. */
@@ -112,19 +112,29 @@ const MEASURE_EVERY_MS = 10_000;
 
 /** Walking tens of thousands of files takes a moment, so the answer given is the last one measured. */
 function measuredBytes(): number {
+  void measure();
+  return setup().bytes;
+}
+
+/** The engine's size on disk, waiting for a measure under way. */
+export async function aiEngineBytes(): Promise<number> {
+  await measure();
+  return setup().bytes;
+}
+
+function measure(): Promise<void> {
   const state = setup();
   if (!state.measuring && Date.now() - state.measuredAt > MEASURE_EVERY_MS) {
-    state.measuring = true;
-    void sizeOf(aiDir())
+    state.measuring = sizeOf(aiDir())
       .then((bytes) => {
         state.bytes = bytes;
         state.measuredAt = Date.now();
       })
       .finally(() => {
-        state.measuring = false;
+        state.measuring = null;
       });
   }
-  return state.bytes;
+  return state.measuring ?? Promise.resolve();
 }
 
 export async function aiStatus(): Promise<AiStatus> {

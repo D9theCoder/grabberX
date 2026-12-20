@@ -171,7 +171,7 @@ test.describe("shadcn", () => {
       await page.addInitScript((value) => localStorage.setItem("gather-theme", value), theme);
       for (const width of [1280, 720]) {
         await page.setViewportSize({ width, height: 800 });
-        for (const path of ["/", "/library", `/library/${account}`, "/library?view=favorites", "/library?view=storage", "/history", "/settings", "/settings?tab=downloads"]) {
+        for (const path of ["/", "/library", `/library/${account}`, "/library?view=favorites", "/library?view=storage", "/history", "/settings", "/settings?tab=downloads", "/settings?tab=storage"]) {
           await visit(page, path);
           await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
           await expect(page.getByText("This page couldn't load")).toHaveCount(0);

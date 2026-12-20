@@ -8,7 +8,6 @@ import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { attempt, refuse, succeed } from "@/app/attempt";
 import { cancelDriveSignIn, saveDriveCredentials, signOutDrive, startDriveSignIn } from "@/server/drive/auth";
-import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, requestDriveSync } from "@/server/drive/commands";
 import { parseRecoveryCode } from "@/server/drive/crypto";
 import { getDriveEngine } from "@/server/drive/engine";
@@ -155,13 +154,6 @@ export async function markDriveKeySavedAction(): Promise<ActionResult<DriveStatu
 export async function syncDriveNowAction(): Promise<ActionResult<DriveStatus>> {
   return drive("Sync couldn't be started.", async () => {
     await requestDriveSync();
-    return succeed(await driveStatus());
-  });
-}
-
-export async function clearDriveCacheAction(): Promise<ActionResult<DriveStatus>> {
-  return drive("The Drive cache couldn't be cleared.", async () => {
-    await clearDriveCache();
     return succeed(await driveStatus());
   });
 }

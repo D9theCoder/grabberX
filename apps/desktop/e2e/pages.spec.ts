@@ -56,12 +56,15 @@ test("the automatic updates group saves its switch without a client error", asyn
   await flipTwice(toggle);
 });
 
-test("the Offline on phone section in Settings saves without a client error", async ({ page }) => {
+test("the offline copies in Settings save without a client error", async ({ page }) => {
+  // The address up to 1.2.0, which a bookmark may still hold.
   await page.goto("/settings?tab=offline");
-  await expect(heading(page, "Offline on phone")).toBeVisible();
+  await expect(heading(page, "Offline copies on phones")).toBeVisible();
   await flipTwice(page.getByRole("switch", { name: "Make offline copies for phones" }));
 
   const radio = (group: string, name: string) => page.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
+  await page.getByRole("button", { name: "Show what phones save" }).click();
+  await page.getByRole("button", { name: "Show more options" }).click();
   await radio("Accounts to include", "Selected").click();
   await radio("Accounts to include", "All accounts").click();
   // Exercise the selection, quality and media-kind controls and restore the defaults.
@@ -599,7 +602,7 @@ test("every segmented control fits one row from 640 px", async ({ page }) => {
           return { name: group.getAttribute("aria-label"), rows: new Set(boxes.map((box) => Math.round(box.top))).size };
         }),
     );
-  for (const path of ["/", "/settings", "/settings?tab=downloads", "/settings?tab=offline"]) {
+  for (const path of ["/", "/settings", "/settings?tab=downloads", "/settings?tab=storage"]) {
     for (const width of [640, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
@@ -916,7 +919,8 @@ test("storage lists an account's photos without a client error", async ({ page }
     await visit(page, "/library?view=storage");
     await expect(page.getByRole("link", { name: account })).toBeVisible();
     await expect(page.getByText(/1 photo, /).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await page.getByRole("link", { name: "Open Settings, Storage" }).click();
+    await expect(heading(page, "Storage")).toBeVisible();
     await expectNoCrash(page);
   } finally {
     await removeAccount(account);

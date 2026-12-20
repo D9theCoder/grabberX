@@ -5,7 +5,7 @@ import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/li
 import type { LsfgStatus, SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { aiEngineReady, installAiEngine, removeAiEngine, stopAiInstall } from "@/server/smooth/ai-runtime";
-import { clearCopies, removeCopy, saveCacheSettings } from "@/server/smooth/cache";
+import { removeCopy, saveCacheSettings } from "@/server/smooth/cache";
 import { cancelAiJobs, cancelJob, enqueue } from "@/server/smooth/jobs";
 import { findLosslessDll, LSFG_MISSING, lsfgStatus } from "@/server/smooth/lsfg";
 import { toolsDirFor } from "@/server/smooth/stream";
@@ -88,13 +88,6 @@ export async function deleteSmoothCopyAction(id: string): Promise<ActionResult<n
     await removeCopy(String(id));
     return null;
   }, "That video couldn't be deleted.");
-}
-
-export async function clearSmoothCopiesAction(): Promise<ActionResult<null>> {
-  return answer(async () => {
-    await clearCopies();
-    return null;
-  }, "The saved videos couldn't be deleted.");
 }
 
 export async function setUpAiAction(): Promise<ActionResult<null>> {

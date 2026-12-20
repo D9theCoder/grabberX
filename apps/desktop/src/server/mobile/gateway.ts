@@ -22,6 +22,8 @@ const READ_HOOKS = {
   "/m/api/access": ["access", "onAccess"],
   "/m/api/history": ["history", "onHistory"],
   "/m/api/settings": ["settings", "onSettings"],
+  // What the PC stores besides the library: sizes and limits only, no path.
+  "/m/api/storage": ["storage", "onStorage"],
   "/m/api/account": ["account", "onAccount"],
   // A file's caption, date and post link from the metadata gallery-dl saved beside it.
   "/m/api/post": ["post-info", "onPostInfo"],

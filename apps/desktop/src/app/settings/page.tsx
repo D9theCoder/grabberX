@@ -1,7 +1,7 @@
 import { DriveSettingsForm } from "@/components/drive-settings-form";
 import { MobileAccessForm } from "@/components/mobile-access-form";
-import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsForm } from "@/components/settings-form";
+import { StorageSettings } from "@/components/storage-settings";
 import { SmoothSettingsForm } from "@/components/smooth-settings-form";
 import type { DriveStatus } from "@grabberx/shared/lib/drive";
 import { settingsTabOf } from "@/lib/settings-tabs";
@@ -94,11 +94,15 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             aiInstalled={aiEngineReady()}
           />
         }
-        offlineSlot={
-          <OfflineSettingsForm
-            initial={offline}
-            statusPromise={offlineStatus}
-            availableAccounts={accountNames}
+        storageSlot={
+          <StorageSettings
+            limits={{
+              phoneCopies: offline.pcCacheMB,
+              driveCache: drive.cacheLimitMB,
+              thumbs: settings.thumbCacheMB,
+              smooth: Math.round(smoothCache.limitGB * 1024),
+            }}
+            offline={{ initial: offline, statusPromise: offlineStatus, availableAccounts: accountNames }}
           />
         }
         driveSlot={

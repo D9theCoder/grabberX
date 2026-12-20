@@ -88,6 +88,7 @@ import { describeSmooth } from "@/server/smooth/request";
 import { screenRateOf, speedOf } from "@/server/smooth/screen";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { toolsDirFor } from "@/server/smooth/stream";
+import { clearStorage, pcStorage, setStorageLimit } from "@/server/storage";
 import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
@@ -339,6 +340,16 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     case "smooth.clear":
       await clearCopies();
       return ok();
+    case "storage.clear":
+      return displayable(async () => {
+        await clearStorage(action.id);
+        return { ok: true };
+      });
+    case "storage.limit":
+      return displayable(async () => {
+        await setStorageLimit(action.id, action.limitMB);
+        return { ok: true };
+      });
     case "duplicates.scan":
       startDuplicateScan();
       return ok();
@@ -464,6 +475,8 @@ const onSettings = read(async () => {
     drive,
   });
 });
+
+const onStorage = read(async () => ok({ storage: await pcStorage() }));
 
 /** What the PC's List view says about each account, which the files themselves don't. */
 async function accountStates() {
@@ -976,6 +989,7 @@ export function createMobileHooks(): GatewayHooks {
     onHistory: guard("History couldn't be read.", onHistory),
     onRun: guard("That run couldn't be read.", onRun),
     onSettings: guard("The PC's settings couldn't be read.", onSettings),
+    onStorage: guard("The PC's storage couldn't be read.", onStorage),
     onAccount: guard("That account couldn't be read.", onAccount),
     onPostInfo: guard("That post couldn't be read.", onPostInfo),
     onAct: guard("That didn't work on the PC. Try again.", write(PHONE_ACT_BODY_BYTES, onAct)),

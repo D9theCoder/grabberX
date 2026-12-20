@@ -11,16 +11,17 @@ import {
 import type { OfflineSettingsSaveResult } from "@/app/settings/mobile-actions";
 import { OfflineAccountRules } from "@/components/offline-account-rules";
 import { DraftRow, SwitchRow, toggleName, useAction, useLiveStatus, useSavedFlash } from "@/components/setting-fields";
-import { Button } from "@/components/ui/button";
+import { SizeLimit } from "@/components/size-limit";
+import { Button, SwapLabel } from "@/components/ui/button";
 import { CheckList } from "@/components/ui/check-list";
 import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
-import { SavedMark } from "@/components/ui/saved-mark";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { StackedText } from "@/components/ui/stacked-text";
-import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { formatCount } from "@grabberx/shared/lib/format";
 import { OFFLINE_PRESETS, OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS, offlineProfileText } from "@grabberx/shared/lib/offline";
+import { FILE_SIZE_LIMIT, PHONE_COPIES_LIMIT } from "@grabberx/shared/lib/storage";
 import { describeOfflineStatus } from "@grabberx/shared/lib/offline-status";
 import type {
   OfflineEngineStatus,
@@ -53,22 +54,27 @@ const WORKER_OPTIONS = [
 /** What a row of up next says about a file. */
 const KIND_WORD = { image: "Picture", video: "Video" } as const;
 
-/** The "Offline on phone" tab of Settings. */
+/** Settings → Storage, the part about the copies phones keep: the common choices, and the rest behind Show. */
 export function OfflineSettingsForm({
   initial,
   statusPromise,
   availableAccounts,
+  storageChanged,
 }: {
   initial: OfflineSettings;
   /** Not awaited by the page: counting the library and testing the encoder take seconds. */
   statusPromise: Promise<OfflineEngineStatus | null>;
   availableAccounts: string[];
+  /** The copies moved to another disk. */
+  storageChanged: () => void;
 }) {
   const [settings, setSettings] = useState(initial);
   const [status, setStatus] = useLiveStatus(statusPromise, offlineStatusAction, () => settings.enabled, STATUS_POLL_MS);
   const [saved, setSaved] = useSavedFlash();
   const [note, setNote] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+  const [choosing, setChoosing] = useState(false);
+  const [more, setMore] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   function apply(data: OfflineSettingsSaveResult) {
@@ -81,6 +87,12 @@ export function OfflineSettingsForm({
     setNote(null);
     run(() => saveOfflineSettingsAction(patch), apply);
   };
+
+  async function saveSize(patch: OfflineSettingsPatch) {
+    const result = await saveOfflineSettingsAction(patch);
+    if (result.ok) apply(result.data);
+    return result;
+  }
 
   const accountMode = settings.accounts === "all" ? "all" : "selected";
   const selected = settings.accounts === "all" ? availableAccounts : settings.accounts;
@@ -101,7 +113,7 @@ export function OfflineSettingsForm({
     save({ selection: "newest", newestCount: Number.isFinite(count) && count > 0 ? count : 200 });
   }
 
-  type NumberKey = "newestCount" | "newestDays" | "phoneBudgetMB" | "pcCacheMB" | "maxFileMB" | "maxVideoMinutes";
+  type NumberKey = "newestCount" | "newestDays" | "maxVideoMinutes";
   /** A number field saved when it holds a whole number that differs. */
   const numberRow = (key: NumberKey, props: { label: string; hint: string; min: number; max: number }) => (
     <DraftRow
@@ -165,22 +177,15 @@ export function OfflineSettingsForm({
   const upNext = status?.upNext ?? [];
 
   return (
-    <section className="flex flex-col gap-5" aria-labelledby="offline-title">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="offline-title" className="m-0 px-3.5 text-title glass:px-4.5">
-          Offline on phone
-        </h2>
-        <SavedMark on={saved === true} />
-      </div>
-
-      <Group>
+    <div className="flex flex-col gap-5">
+      <Group title="Offline copies on phones" info="Saved files are visible to anyone who can unlock the phone.">
         <SwitchRow
           label="Make offline copies for phones"
-          info="Saved files are visible to anyone who can unlock the phone."
           checked={settings.enabled}
           disabled={busy}
+          saved={saved === true}
           onChange={(enabled) => save({ enabled })}
-          hint="This PC prepares copies, and a paired phone collects them by itself. Off only stops the copies: phones still browse the library, and the Google Drive and smooth-motion caches work either way."
+          hint="This PC makes copies, and phones collect them by themselves. Off, phones still browse the library."
         />
         {settings.enabled ? (
           <>
@@ -205,116 +210,17 @@ export function OfflineSettingsForm({
                 </span>
               ) : null}
             </div>
-            <Row label="Up next" info="The files the PC makes copies of next, in order.">
-              <span className="max-w-80 truncate text-small text-ink-2 tabular-nums">
-                {upNext.length === 0
-                  ? "Nothing waiting"
-                  : `${upNext
-                      .slice(0, 3)
-                      .map((item) => `${KIND_WORD[item.kind]} from ${item.account}`)
-                      .join(", ")}${upNext.length > 3 ? `, ${formatCount(upNext.length - 3)} more` : ""}`}
-              </span>
-            </Row>
-            <Row label="Copies that couldn't be made" hint={failed > 0 ? `${formatCount(failed)}. The PC gave up after a few tries.` : "None."}>
-              <Button size="sm" disabled={busy || failed === 0} onClick={() => run(retryOfflineCopiesAction, apply)}>
-                Try again
-              </Button>
-            </Row>
-            {toggle("pauseImages", "Pause picture preparing", "Stops making picture copies until you turn this off. Copies already made still sync.")}
-            {toggle("pauseVideos", "Pause video converting", "Stops the video converter until you turn this off. Copies already made still sync.")}
           </>
         ) : null}
-      </Group>
-
-      {converterMissing ? (
-        <Notice tone="warning" title="Videos can't be prepared">
-          The video converter that ships with grabberX was not found. Reinstall grabberX to restore it. Pictures still sync.
-        </Notice>
-      ) : null}
-
-      <Group title="Presets" info="A preset sets several of the choices below at once. Accounts' own choices and the storage limits stay as they are.">
-        <Row label="Start from a preset">
-          <Select
-            label="Start from a preset"
-            value="none"
-            disabled={busy}
-            options={[{ value: "none", label: "Choose…" }, ...OFFLINE_PRESETS.map((item) => ({ value: item.id, label: item.label }))]}
-            onChange={(id) => {
-              const chosen = OFFLINE_PRESETS.find((item) => item.id === id);
-              if (chosen) save(chosen.patch);
-            }}
+        <Row label="Limit on each phone" hint="Every phone uses this limit. The PC makes no more copies than its own limit above, either.">
+          <SizeLimit
+            title="Limit on each phone"
+            value={settings.phoneBudgetMB}
+            range={PHONE_COPIES_LIMIT}
+            first="Every phone uses this limit. A phone over it removes the copies that come last in the order under What phones save."
+            onSave={(mb) => saveSize({ phoneBudgetMB: mb! })}
           />
         </Row>
-        <Row label="Profile" hint="Keep these choices in a file, or use one from another PC.">
-          <Button size="sm" onClick={exportProfile}>
-            Export
-          </Button>
-          <Button size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
-            Import
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json,.json"
-            aria-label="Offline profile file"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void importProfile(file);
-            }}
-          />
-        </Row>
-      </Group>
-
-      <Group title="What phones list">
-        <Row label="Accounts to include">
-          <Segmented
-            label="Accounts to include"
-            size="sm"
-            value={accountMode}
-            onChange={(mode) => save({ accounts: mode === "all" ? "all" : selected })}
-            options={[
-              { value: "all", label: "All accounts" },
-              { value: "selected", label: "Selected" },
-            ]}
-          />
-        </Row>
-        {accountMode === "selected" ? (
-          <CheckList
-            items={availableAccounts}
-            checked={(folder) => selectedSet.has(folder.toLowerCase())}
-            onToggle={(folder, on) => save({ accounts: toggleName(selected, folder, on) })}
-            disabled={busy}
-            empty="No accounts in the library yet."
-          />
-        ) : null}
-        <Row label="Files per account" hint="The newest posts of each account, or those of the last few days.">
-          <Segmented
-            label="Files per account"
-            size="sm"
-            value={preset}
-            onChange={changeSelectionPreset}
-            options={[
-              { value: "all", label: "All" },
-              { value: "50", label: "50" },
-              { value: "200", label: "200" },
-              { value: "500", label: "500" },
-              { value: "days", label: "Days" },
-            ]}
-          />
-        </Row>
-        {settings.selection === "newest"
-          ? numberRow("newestCount", { label: "Newest files per account", hint: "Any count from 1 to 100,000.", min: 1, max: 100000 })
-          : null}
-        {settings.selection === "days"
-          ? numberRow("newestDays", { label: "Posted in the last (days)", hint: "1 to 3,650, by when the post was made.", min: 1, max: 3650 })
-          : null}
-        {toggle("includeImages", "Include images")}
-        {toggle("includeVideos", "Include videos")}
-      </Group>
-
-      <Group title="Copies">
         <Row
           label="Quality"
           hint={
@@ -337,76 +243,201 @@ export function OfflineSettingsForm({
             options={OFFLINE_QUALITIES.map((quality) => ({ value: quality, label: OFFLINE_QUALITY_SPECS[quality].label }))}
           />
         </Row>
-        <Row label="Favorites" hint={<StackedText current={settings.favorites} options={FAVORITES_OPTIONS} />}>
-          <Segmented
-            label="Favorites"
-            size="sm"
-            value={settings.favorites}
-            onChange={(value) => save({ favorites: value as OfflineFavorites })}
-            options={FAVORITES_OPTIONS}
-          />
+        <Row label="What phones save" hint="Accounts, how many files, and what is kept first.">
+          <Button size="sm" aria-label={`${choosing ? "Hide" : "Show"} what phones save`} aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>
+            <SwapLabel others={["Show", "Hide"]}>{choosing ? "Hide" : "Show"}</SwapLabel>
+          </Button>
         </Row>
-        <Row label="Keep first" hint={<StackedText current={settings.order} options={ORDER_OPTIONS} />}>
-          <Segmented label="Keep first" size="sm" value={settings.order} onChange={(value) => save({ order: value as OfflineOrder })} options={ORDER_OPTIONS} />
+        <Row label="More options" hint="Presets, each account, skipped files, speed and the folder.">
+          <Button size="sm" aria-label={`${more ? "Hide" : "Show"} more options`} aria-expanded={more} onClick={() => setMore((open) => !open)}>
+            <SwapLabel others={["Show", "Hide"]}>{more ? "Hide" : "Show"}</SwapLabel>
+          </Button>
         </Row>
-        {numberRow("maxFileMB", { label: "Skip files over (MB)", hint: "0 for no limit. Measured on the original file.", min: 0, max: 100000 })}
-        {numberRow("maxVideoMinutes", { label: "Skip videos over (minutes)", hint: "0 for no limit.", min: 0, max: 10000 })}
       </Group>
 
-      <OfflineAccountRules settings={settings} accounts={availableAccounts} busy={busy} save={save} />
+      {converterMissing ? (
+        <Notice tone="warning" title="Videos can't be prepared">
+          The video converter that ships with grabberX was not found. Reinstall grabberX to restore it. Pictures still sync.
+        </Notice>
+      ) : null}
 
-      <Group title="Limits">
-        {numberRow("phoneBudgetMB", {
-          label: "Phone storage limit (MB)",
-          hint: "500 to 1,000,000. The phone keeps what fits, in the order above.",
-          min: 500,
-          max: 1000000,
-        })}
-        {numberRow("pcCacheMB", {
-          label: "PC cache limit (MB)",
-          hint: status ? `Prepared copies take ${formatBytes(status.cacheBytes)} now.` : "Files kept as they are take nothing.",
-          min: 256,
-          max: 1000000,
-        })}
-        <DraftRow
-          wide
-          label="Cache folder"
-          value={settings.cacheDir}
-          placeholder="Default"
-          disabled={busy}
-          hint="Changing it moves the copies already made."
-          onCommit={(dir) => {
-            if (dir.trim() !== settings.cacheDir) run(() => saveOfflineCacheDirAction(dir), apply);
-          }}
-        />
-      </Group>
+      {choosing ? (
+        <Group title="What phones save">
+          <Row label="Accounts to include">
+            <Segmented
+              label="Accounts to include"
+              size="sm"
+              value={accountMode}
+              onChange={(mode) => save({ accounts: mode === "all" ? "all" : selected })}
+              options={[
+                { value: "all", label: "All accounts" },
+                { value: "selected", label: "Selected" },
+              ]}
+            />
+          </Row>
+          {accountMode === "selected" ? (
+            <CheckList
+              items={availableAccounts}
+              checked={(folder) => selectedSet.has(folder.toLowerCase())}
+              onToggle={(folder, on) => save({ accounts: toggleName(selected, folder, on) })}
+              disabled={busy}
+              empty="No accounts in the library yet."
+            />
+          ) : null}
+          <Row label="Files per account" hint="The newest posts of each account, or those of the last few days.">
+            <Segmented
+              label="Files per account"
+              size="sm"
+              value={preset}
+              onChange={changeSelectionPreset}
+              options={[
+                { value: "all", label: "All" },
+                { value: "50", label: "50" },
+                { value: "200", label: "200" },
+                { value: "500", label: "500" },
+                { value: "days", label: "Days" },
+              ]}
+            />
+          </Row>
+          {settings.selection === "newest"
+            ? numberRow("newestCount", { label: "Newest files per account", hint: "Any count from 1 to 100,000.", min: 1, max: 100000 })
+            : null}
+          {settings.selection === "days"
+            ? numberRow("newestDays", { label: "Posted in the last (days)", hint: "1 to 3,650, by when the post was made.", min: 1, max: 3650 })
+            : null}
+          {toggle("includeImages", "Include images")}
+          {toggle("includeVideos", "Include videos")}
+          <Row label="Favorites" hint={<StackedText current={settings.favorites} options={FAVORITES_OPTIONS} />}>
+            <Segmented
+              label="Favorites"
+              size="sm"
+              value={settings.favorites}
+              onChange={(value) => save({ favorites: value as OfflineFavorites })}
+              options={FAVORITES_OPTIONS}
+            />
+          </Row>
+          <Row label="Keep first" hint={<StackedText current={settings.order} options={ORDER_OPTIONS} />}>
+            <Segmented label="Keep first" size="sm" value={settings.order} onChange={(value) => save({ order: value as OfflineOrder })} options={ORDER_OPTIONS} />
+          </Row>
+        </Group>
+      ) : null}
 
-      <Group title="Preparing on this PC">
-        <Row label="Pictures at once" hint="Automatic uses 1 on a processor with 4 cores or fewer, 2 otherwise.">
-          <Select
-            label="Pictures at once"
-            value={String(settings.imageWorkers)}
-            disabled={busy}
-            options={WORKER_OPTIONS}
-            onChange={(value) => save({ imageWorkers: Number(value) })}
-          />
-        </Row>
-        <Row label="Videos at once" hint="More is faster on a strong PC, and slows other work on it.">
-          <Segmented
-            label="Videos at once"
-            size="sm"
-            value={String(settings.videoWorkers)}
-            onChange={(value) => save({ videoWorkers: Number(value) })}
-            options={["1", "2", "3", "4"]}
-          />
-        </Row>
-        {toggle("waitForDownloads", "Wait for downloads", "Videos are converted once a download has finished, so the two don't compete for the PC.")}
-        {toggle("onlyWhenPluggedIn", "Only prepare while plugged in", "Pauses on battery. Desktop PCs always count as plugged in.")}
-        {toggle("gpuAllVideos", "Use the graphics card for all videos", "Off, only videos over 4 minutes use it. On is easier on the processor, but copies may be larger.")}
-      </Group>
+      {more ? (
+        <>
+          <Group title="Presets" info="A preset sets several of the choices below at once. Accounts' own choices and the storage limits stay as they are.">
+            <Row label="Start from a preset">
+              <Select
+                label="Start from a preset"
+                value="none"
+                disabled={busy}
+                options={[{ value: "none", label: "Choose…" }, ...OFFLINE_PRESETS.map((item) => ({ value: item.id, label: item.label }))]}
+                onChange={(id) => {
+                  const chosen = OFFLINE_PRESETS.find((item) => item.id === id);
+                  if (chosen) save(chosen.patch);
+                }}
+              />
+            </Row>
+            <Row label="Profile" hint="Keep these choices in a file, or use one from another PC.">
+              <Button size="sm" onClick={exportProfile}>
+                Export
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+                Import
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Offline profile file"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importProfile(file);
+                }}
+              />
+            </Row>
+          </Group>
+
+          <Group title="Skipped files">
+            <Row label="Skip large files" hint="Measured on the original file.">
+              <SizeLimit
+                title="Skip files larger than"
+                value={settings.maxFileMB === 0 ? null : settings.maxFileMB}
+                none="No limit"
+                range={FILE_SIZE_LIMIT}
+                first="Phones remove the copies they hold of larger files."
+                onSave={(mb) => saveSize({ maxFileMB: mb ?? 0 })}
+              />
+            </Row>
+            {numberRow("maxVideoMinutes", { label: "Skip videos over (minutes)", hint: "0 for no limit.", min: 0, max: 10000 })}
+          </Group>
+
+          <OfflineAccountRules settings={settings} accounts={availableAccounts} busy={busy} save={save} saveSize={saveSize} />
+
+          <Group title="Making the copies">
+            {settings.enabled ? (
+              <>
+                <Row label="Up next" info="The files the PC makes copies of next, in order.">
+                  <span className="max-w-80 truncate text-small text-ink-2 tabular-nums">
+                    {upNext.length === 0
+                      ? "Nothing waiting"
+                      : `${upNext
+                          .slice(0, 3)
+                          .map((item) => `${KIND_WORD[item.kind]} from ${item.account}`)
+                          .join(", ")}${upNext.length > 3 ? `, ${formatCount(upNext.length - 3)} more` : ""}`}
+                  </span>
+                </Row>
+                <Row label="Copies that couldn't be made" hint={failed > 0 ? `${formatCount(failed)}. The PC gave up after a few tries.` : "None."}>
+                  <Button size="sm" disabled={busy || failed === 0} onClick={() => run(retryOfflineCopiesAction, apply)}>
+                    Try again
+                  </Button>
+                </Row>
+                {toggle("pauseImages", "Pause picture preparing", "Stops making picture copies until you turn this off. Copies already made still sync.")}
+                {toggle("pauseVideos", "Pause video converting", "Stops the video converter until you turn this off. Copies already made still sync.")}
+              </>
+            ) : null}
+            <Row label="Pictures at once" hint="Automatic uses 1 on a processor with 4 cores or fewer, 2 otherwise.">
+              <Select
+                label="Pictures at once"
+                value={String(settings.imageWorkers)}
+                disabled={busy}
+                options={WORKER_OPTIONS}
+                onChange={(value) => save({ imageWorkers: Number(value) })}
+              />
+            </Row>
+            <Row label="Videos at once" hint="More is faster on a strong PC, and slows other work on it.">
+              <Segmented
+                label="Videos at once"
+                size="sm"
+                value={String(settings.videoWorkers)}
+                onChange={(value) => save({ videoWorkers: Number(value) })}
+                options={["1", "2", "3", "4"]}
+              />
+            </Row>
+            {toggle("waitForDownloads", "Wait for downloads", "Videos are converted once a download has finished, so the two don't compete for the PC.")}
+            {toggle("onlyWhenPluggedIn", "Only prepare while plugged in", "Pauses on battery. Desktop PCs always count as plugged in.")}
+            {toggle("gpuAllVideos", "Use the graphics card for all videos", "Off, only videos over 4 minutes use it. On is easier on the processor, but copies may be larger.")}
+            <DraftRow
+              wide
+              label="Folder for the copies"
+              value={settings.cacheDir}
+              placeholder="Default"
+              disabled={busy}
+              hint="Changing it moves the copies already made."
+              onCommit={(dir) => {
+                if (dir.trim() !== settings.cacheDir) run(() => saveOfflineCacheDirAction(dir), (data) => {
+                    apply(data);
+                    storageChanged();
+                  });
+              }}
+            />
+          </Group>
+        </>
+      ) : null}
 
       {note ? <Notice>{note}</Notice> : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}
-    </section>
+    </div>
   );
 }
