@@ -81,6 +81,21 @@ export async function captureVideoPoster(binary: string, fullPath: string, file:
   return stored === null ? null : { bytes: stored, seconds: frame.seconds };
 }
 
+/** Reads only a video's duration through ffmpeg without decoding any frames (fallback for containers without header duration). */
+export async function probeVideoDuration(binary: string, fullPath: string): Promise<number | null> {
+  const log: Buffer[] = [];
+  let logSize = 0;
+  await collect(binary, ["-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", "-i", fullPath], {
+    timeoutMs: 10_000,
+    onErr: (chunk) => {
+      if (logSize >= MAX_LOG_BYTES) return;
+      logSize += chunk.length;
+      log.push(chunk);
+    },
+  });
+  return durationFromLog(Buffer.concat(log).toString("utf8"));
+}
+
 async function readFrame(binary: string, fullPath: string, seekSeconds: string) {
   const chunks: Buffer[] = [];
   const log: Buffer[] = [];

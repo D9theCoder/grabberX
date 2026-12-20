@@ -240,4 +240,32 @@ describe("applyDriveChanges", () => {
   it("is the same list when nothing changed", () => {
     expect(applyDriveChanges(items, [])).toBe(items);
   });
+
+  it("backfills missing video duration from Drive onto an existing PC listing entry", () => {
+    const base: Listing = {
+      version: "1",
+      fetchedAt: 1,
+      accounts: [{ folder: "alice", layout: "byType", imageCount: 0, videoCount: 1, totalBytes: 500 }],
+      files: [{ id: "alice/Video/1.mp4", account: "alice", folder: "Video", filename: "1.mp4", kind: "video", size: 500, mtime: 1000, v: "1f4-3e8" }],
+    };
+    const drive = driveFilesOf(
+      [
+        folder("alice", "alice", "root"),
+        folder("vid", "Video", "alice"),
+        {
+          id: "f1",
+          name: "1.mp4",
+          mimeType: "video/mp4",
+          size: "500",
+          modifiedTime: "2026-01-01T00:00:00.000Z",
+          parents: ["vid"],
+          videoMediaMetadata: { width: 1280, height: 720, durationMillis: "14500" },
+        },
+      ],
+      "root",
+      [],
+    );
+    const merged = mergeDriveFiles(base, drive, "auth", true)!;
+    expect(merged.files[0]?.duration).toBe(14.5);
+  });
 });

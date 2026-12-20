@@ -62,10 +62,15 @@ class MediaInfo(val width: Int?, val height: Int?, val seconds: Double?) {
         val width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
         val height = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
         val sideways = (number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: 0) % 180 != 0
-        val seconds = (number(MediaMetadataRetriever.METADATA_KEY_DURATION) ?: 0) / 1000.0
-        // The frame comes turned the right way already.
-        val frame = reader.getFrameAtTime(0) ?: return MediaInfo(null, null, seconds)
-        save(frame, 0f, thumb)
+        val rawMs = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        val seconds = rawMs?.takeIf { it > 0L }?.let { it / 1000.0 }
+        // The frame comes turned the right way already; keep dimensions and duration even if frame capture fails.
+        runCatching {
+          val frame = reader.getFrameAtTime(0)
+          if (frame != null) save(frame, 0f, thumb)
+        }.onFailure {
+          if (thumb.exists() && thumb.length() == 0L) thumb.delete()
+        }
         return if (sideways) MediaInfo(height, width, seconds) else MediaInfo(width, height, seconds)
       } finally {
         reader.release()

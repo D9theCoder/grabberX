@@ -2,14 +2,14 @@ import "server-only";
 import { join } from "node:path";
 import { compareNames } from "@grabberx/shared/lib/post-info";
 import { listAccounts } from "@/server/library";
-import { completeMeta, recordDuration } from "@/server/media-index";
+import { completeMeta, knownMeta, recordDuration } from "@/server/media-index";
 import { readTree } from "@/server/media-tree";
 import type { TreeFile, TreeFolder } from "@/server/media-tree";
 import { resolveAccountDir } from "@/server/paths";
 import { mapLimit } from "@/server/pool";
 import { getSettings } from "@/server/store";
 import { getThumbnail, hasThumbnail, roomToWarm, thumbnailsAvailable, thumbnailsBusy } from "@/server/thumbs";
-import { captureVideoPoster, findFfmpeg } from "@/server/video-poster";
+import { captureVideoPoster, findFfmpeg, probeVideoDuration } from "@/server/video-poster";
 import { folderChanges } from "@/server/warm-signal";
 
 /**
@@ -32,6 +32,7 @@ const JUST_ADDED_MS = 24 * 60 * 60 * 1000;
 const queue: string[] = [];
 const videoQueue: { dir: string; files: TreeFile[] }[] = [];
 const failedPosters = new Set<string>();
+const failedDurations = new Set<string>();
 let running = false;
 let started = false;
 let warmedBytes = 0;
@@ -112,23 +113,36 @@ async function warmFolder({ dir, files }: TreeFolder) {
 }
 
 async function warmVideos({ dir, files }: { dir: string; files: TreeFile[] }) {
-  if (!(await thumbnailsAvailable())) return;
   const ffmpeg = await findFfmpeg();
   if (ffmpeg === null) return;
+  const canThumb = await thumbnailsAvailable();
+  const meta = await knownMeta(dir, files);
   await warmEach(files, VIDEO_CONCURRENCY, async (file) => {
     const full = join(dir, file.name);
-    if (await hasThumbnail(full, 480, file)) return;
     const key = `${full}|${file.size}|${Math.floor(file.mtimeMs)}`;
-    // A corrupt or unreadable video is tried once per session, not after every run.
-    if (failedPosters.has(key) || !(await worthWarming(file))) return;
-    await stepAside();
-    const poster = await captureVideoPoster(ffmpeg, full, file);
-    if (poster === null) {
-      failedPosters.add(key);
-      return;
+    const needsDuration = meta.durations[file.name] === undefined && !failedDurations.has(key);
+    const hasThumb = canThumb && (await hasThumbnail(full, 480, file));
+    const wantThumb = canThumb && !hasThumb && !failedPosters.has(key) && (await worthWarming(file));
+    if (wantThumb) {
+      await stepAside();
+      const poster = await captureVideoPoster(ffmpeg, full, file);
+      if (poster === null) {
+        failedPosters.add(key);
+      } else {
+        warmedBytes += poster.bytes;
+        if (poster.seconds !== null) {
+          await recordDuration(dir, file, poster.seconds);
+          return;
+        }
+      }
     }
-    warmedBytes += poster.bytes;
-    if (poster.seconds !== null) await recordDuration(dir, file, poster.seconds);
+    // Even if a poster already exists or the thumb cache is full, fill any duration the fast header reader missed.
+    if (needsDuration) {
+      await stepAside();
+      const seconds = await probeVideoDuration(ffmpeg, full);
+      if (seconds !== null) await recordDuration(dir, file, seconds);
+      else failedDurations.add(key);
+    }
   });
 }
 

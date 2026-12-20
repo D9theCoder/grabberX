@@ -59,6 +59,19 @@ export function withFavorites(listing: Listing, folder: string, keys: readonly s
   return { ...listing, accounts };
 }
 
+/** Records a learned video duration onto a listing entry. Returns the same listing when already known or not listed. */
+export function withDuration(listing: Listing, id: string, v: string, seconds: number): Listing {
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60 * 60 * 24) return listing;
+  const rounded = Math.max(0.1, Math.round(seconds * 10) / 10);
+  const index = listing.files.findIndex((file) => file.id === id && file.v === v);
+  if (index < 0) return listing;
+  const existing = listing.files[index]!;
+  if (existing.duration === rounded) return listing;
+  const files = listing.files.slice();
+  files[index] = { ...existing, duration: rounded };
+  return { ...listing, files };
+}
+
 type CompactFile = [
   account: number,
   folder: number,

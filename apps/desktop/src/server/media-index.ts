@@ -8,6 +8,7 @@ import { mapLimit, remember, serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJson, writeAtomic } from "@/server/store";
 import { readDimensions } from "@/server/thumbs";
+import { readVideoDuration } from "@/server/video-duration";
 
 /**
  * What the gallery needs before it can lay out a folder: each image's size and each video's length.
@@ -19,8 +20,10 @@ interface Entry {
   m: number;
   w?: number;
   h?: number;
-  /** Video length in seconds, reported by the browser or extracted by the ffmpeg warmer. */
+  /** Video length in seconds, read from the container header, reported by the browser, or extracted by ffmpeg. */
   d?: number;
+  /** Set once the fast container header reader has inspected a video, so unreadable containers are not re-opened. */
+  vp?: 1;
 }
 
 interface FolderIndex {
@@ -47,7 +50,14 @@ const indexState = () =>
     memory: new Map<string, FolderIndex>(),
     pendingSaves: new Map<string, { timer: ReturnType<typeof setTimeout>; folder: string; index: FolderIndex }>(),
     write: serial(),
+    /** Increments whenever a dimension or duration is added or updated, so cached snapshots notice new metadata. */
+    version: 0,
   }));
+
+/** Monotonic counter bumped whenever media metadata (dimensions or durations) changes in memory. */
+export function mediaIndexVersion(): number {
+  return indexState().version;
+}
 
 const folderCacheKey = (folder: string) => (process.platform === "win32" ? folder.toLowerCase() : folder);
 const indexFile = (folder: string) => join(gatherHome(), "index", `${createHash("sha1").update(folder.toLowerCase()).digest("hex")}.json`);
@@ -140,30 +150,78 @@ export async function knownMeta(folder: string, files: readonly MediaFile[]): Pr
   return collect(await load(folder), files);
 }
 
-/** Fills in every image size the index is missing, then returns the whole folder's metadata. */
+/** Fills in every missing image size and video duration from fast header reads, then returns the folder's metadata. */
 export async function completeMeta(folder: string, files: readonly MediaFile[]): Promise<FolderMeta> {
   const index = await load(folder);
-  const todo = files.filter((file) => file.kind === "image" && !fresh(index.entries[file.name], file));
-  await mapLimit(todo, CONCURRENCY, async (file) => {
+  const todoImages = files.filter((file) => file.kind === "image" && !fresh(index.entries[file.name], file));
+  const todoVideos = files.filter((file) => {
+    if (file.kind !== "video") return false;
+    const entry = index.entries[file.name];
+    return !fresh(entry, file) || (entry.d === undefined && !entry.vp);
+  });
+  let metadataChanged = false;
+  await mapLimit(todoImages, CONCURRENCY, async (file) => {
     const full = join(folder, file.name);
     const size = (await readImageSize(full)) ?? (await readDimensions(full));
     const previous = index.entries[file.name];
     index.entries[file.name] = { ...stampOf(file), ...(size ? { w: size[0], h: size[1] } : {}), ...(previous?.d ? { d: previous.d } : {}) };
+    if (size) metadataChanged = true;
+  });
+  await mapLimit(todoVideos, CONCURRENCY, async (file) => {
+    const full = join(folder, file.name);
+    const seconds = await readVideoDuration(full);
+    const previous = index.entries[file.name];
+    const kept = fresh(previous, file) ? previous : stampOf(file);
+    index.entries[file.name] = { ...kept, vp: 1, ...(seconds !== null ? { d: seconds } : {}) };
+    if (seconds !== null && kept.d !== seconds) metadataChanged = true;
   });
   // Files that are gone take their entries with them, so an index never outgrows its folder.
   const names = new Set(files.map((file) => file.name));
   const gone = Object.keys(index.entries).filter((name) => !names.has(name));
   for (const name of gone) delete index.entries[name];
-  if (todo.length > 0 || gone.length > 0) scheduleSave(folder, index);
+  if (todoImages.length > 0 || todoVideos.length > 0 || gone.length > 0) scheduleSave(folder, index);
+  if (metadataChanged) indexState().version += 1;
+  return collect(index, files);
+}
+
+/**
+ * Fills in missing video durations using only the fast container header reader (never spawns ffmpeg, never opens
+ * images). Already-probed videos do zero disk I/O. Safe to call with whole folders or subsets.
+ */
+export async function completeVideoDurations(folder: string, files: readonly MediaFile[]): Promise<FolderMeta> {
+  const index = await load(folder);
+  const todo = files.filter((file) => {
+    if (file.kind !== "video") return false;
+    const entry = index.entries[file.name];
+    return !fresh(entry, file) || (entry.d === undefined && !entry.vp);
+  });
+  if (todo.length === 0) return collect(index, files);
+  let metadataChanged = false;
+  await mapLimit(todo, CONCURRENCY, async (file) => {
+    const full = join(folder, file.name);
+    const seconds = await readVideoDuration(full);
+    const previous = index.entries[file.name];
+    const kept = fresh(previous, file) ? previous : stampOf(file);
+    index.entries[file.name] = { ...kept, vp: 1, ...(seconds !== null ? { d: seconds } : {}) };
+    if (seconds !== null && kept.d !== seconds) metadataChanged = true;
+  });
+  scheduleSave(folder, index);
+  if (metadataChanged) indexState().version += 1;
   return collect(index, files);
 }
 
 export async function recordDuration(folder: string, file: MediaFile, seconds: number): Promise<void> {
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60 * 60 * 24) return;
+  const rounded = Math.max(0.1, Math.round(seconds * 10) / 10);
   const index = await load(folder);
   const entry = index.entries[file.name];
-  index.entries[file.name] = { ...(fresh(entry, file) ? entry : stampOf(file)), d: Math.round(seconds * 10) / 10 };
-  scheduleSave(folder, index);
+  const wasFresh = fresh(entry, file);
+  const changed = !wasFresh || entry.d !== rounded;
+  index.entries[file.name] = { ...(wasFresh ? entry : stampOf(file)), vp: 1, d: rounded };
+  if (changed) {
+    indexState().version += 1;
+    scheduleSave(folder, index);
+  }
 }
 
 /** For tests: forget everything held in memory. */

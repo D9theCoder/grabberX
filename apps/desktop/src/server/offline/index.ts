@@ -14,7 +14,7 @@ import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-s
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
-import { knownMeta } from "@/server/media-index";
+import { completeVideoDurations, mediaIndexVersion } from "@/server/media-index";
 import { getOfflineSettings } from "@/server/offline/settings";
 import { forgetSizes } from "@/server/media-tree";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
@@ -113,8 +113,8 @@ async function accountFiles(account: string, dir: string, dirSig: string): Promi
   }
   const files: OfflineIndexFile[] = [];
   for (const { relFolder, dir: folder, files: media } of cached.folders) {
-    // Reuse the existing `.gather/index/` metadata cache without opening any media file.
-    const meta = await knownMeta(folder, media);
+    // Reuse `.gather/index/` and fill any missing video durations via fast header reads (no ffmpeg, no image opens).
+    const meta = await completeVideoDurations(folder, media);
     for (const file of media) {
       const mtime = Math.floor(file.mtimeMs);
       const dims = meta.dimensions[file.name];
@@ -186,6 +186,7 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   const found = signed.filter((item) => item !== null);
   const signature = [
     state.generation,
+    mediaIndexVersion(),
     mediaRoot,
     selectionKey(offlineSettings),
     await mtimeMsOrZero(mediaRoot),

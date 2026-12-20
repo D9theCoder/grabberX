@@ -53,13 +53,28 @@ export function mergePhoneFiles(listing: Listing | null, files: readonly PhoneFi
   held = new Map(files.map((file) => [idOf(file), file]));
   for (const id of entries.keys()) if (!held.has(id)) entries.delete(id);
   const base = listing ?? EMPTY;
-  const listed = files.length > 0 ? new Set(base.files.map((file) => file.id)) : new Set<string>();
-  const extra = files.flatMap((file) => {
-    const entry = listed.has(idOf(file)) ? null : entryOf(file);
-    return entry ? [{ entry, site: file.site }] : [];
-  });
+  const listed = files.length > 0 ? new Map(base.files.map((file, index) => [file.id, index])) : new Map<string, number>();
+  let patchedBase: OfflineIndexFile[] | null = null;
+  const extra: Array<{ entry: OfflineIndexFile; site: string }> = [];
+  for (const file of files) {
+    const id = idOf(file);
+    const knownIndex = listed.get(id);
+    if (knownIndex !== undefined) {
+      const known = (patchedBase ?? base.files)[knownIndex]!;
+      if (known.kind === "video" && known.duration === undefined && file.seconds && file.seconds > 0) {
+        patchedBase ??= base.files.slice();
+        patchedBase[knownIndex] = { ...known, duration: file.seconds };
+      }
+      continue;
+    }
+    const entry = entryOf(file);
+    if (entry) extra.push({ entry, site: file.site });
+  }
   phoneOnly = new Set(extra.map(({ entry }) => entry.id));
-  if (extra.length === 0) return listing;
+  if (extra.length === 0 && !patchedBase) return listing;
+
+  const baseFiles = patchedBase ?? base.files;
+  if (extra.length === 0) return { ...base, files: baseFiles };
 
   const accounts = new Map<string, OfflineIndexAccount>(base.accounts.map((account) => [account.folder, account]));
   for (const { entry, site } of extra) {
@@ -78,7 +93,7 @@ export function mergePhoneFiles(listing: Listing | null, files: readonly PhoneFi
       totalBytes: account.totalBytes + entry.size,
     });
   }
-  return { ...base, accounts: [...accounts.values()], files: [...base.files, ...extra.map(({ entry }) => entry)] };
+  return { ...base, accounts: [...accounts.values()], files: [...baseFiles, ...extra.map(({ entry }) => entry)] };
 }
 
 /** Where a delete of these files reaches, and what is said first. Files on the PC need it there. */

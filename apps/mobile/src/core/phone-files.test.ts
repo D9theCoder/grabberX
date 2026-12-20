@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PhoneFile } from "../../modules/phone-downloads";
 import { originalSource, thumbSources } from "./api";
 import { filesByAccount } from "./library";
+import { withDuration } from "./listing";
 import type { Listing } from "./listing";
 import { deletePlan, deleteWords, isPhoneOnly, mergePhoneFiles, phoneCopyOf } from "./phone-files";
 
@@ -64,6 +65,23 @@ describe("mergePhoneFiles", () => {
     const first = mergePhoneFiles(null, [own])!;
     expect(mergePhoneFiles(null, [{ ...own, sent: 1 }])!.files[0]).toBe(first.files[0]);
     expect(mergePhoneFiles(null, [{ ...own, size: 7 }])!.files[0]).not.toBe(first.files[0]);
+  });
+
+  it("backfills video duration from phone files and playback via withDuration", () => {
+    const videoListing: Listing = {
+      version: "1",
+      fetchedAt: 1,
+      accounts: [{ folder: "alice", site: "x", layout: "byType", imageCount: 0, videoCount: 1, totalBytes: 500 }],
+      files: [
+        { id: "alice/Video/3_1.mp4", account: "alice", folder: "Video", filename: "3_1.mp4", kind: "video", size: 500, mtime: 1000, v: "1f4-3e8" },
+      ],
+    };
+    const merged = mergePhoneFiles(videoListing, [file("Video/3_1.mp4", { seconds: 11.4 })])!;
+    expect(merged.files[0]?.duration).toBe(11.4);
+
+    const learned = withDuration(videoListing, "alice/Video/3_1.mp4", "1f4-3e8", 9.26);
+    expect(learned.files[0]?.duration).toBe(9.3);
+    expect(withDuration(learned, "alice/Video/3_1.mp4", "1f4-3e8", 9.3)).toBe(learned);
   });
 });
 

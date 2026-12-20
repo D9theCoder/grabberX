@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { OFFLINE_THUMB_SIZE } from "@grabberx/shared/lib/offline";
+import { recordDuration } from "@/server/media-index";
 import { evictOldest, listCacheFiles, writeBytesAtomic } from "@/server/offline/cache";
 import { runFfmpeg } from "@/server/offline/ffmpeg";
 import { loadSharp } from "@/server/offline/images";
@@ -10,7 +11,7 @@ import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome } from "@/server/store";
 import { cachedThumbnail } from "@/server/thumbs";
-import { findFfmpeg } from "@/server/video-poster";
+import { durationFromLog, findFfmpeg } from "@/server/video-poster";
 
 export const OFFLINE_THUMBS_MB = 512;
 const CACHE_LIMIT_BYTES = OFFLINE_THUMBS_MB * 1024 * 1024;
@@ -87,7 +88,7 @@ async function ffmpegThumb(exe: string, fullPath: string, seekSeconds: string | 
   let size = 0;
   const overflow = new AbortController();
   const args = [
-    ...["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin", ...(seekSeconds ? ["-ss", seekSeconds] : [])],
+    ...["-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", ...(seekSeconds ? ["-ss", seekSeconds] : [])],
     ...["-threads", "1", "-i", fullPath, "-frames:v", "1", "-an"],
     ...["-vf", `scale=w='min(${OFFLINE_THUMB_SIZE},iw)':h='min(${OFFLINE_THUMB_SIZE},ih)':force_original_aspect_ratio=decrease`],
     ...["-vcodec", "libwebp", "-quality", "70", "-f", "webp", "pipe:1"],
@@ -102,7 +103,8 @@ async function ffmpegThumb(exe: string, fullPath: string, seekSeconds: string | 
     },
   });
   const output = run.ok ? Buffer.concat(chunks) : null;
-  return { bytes: output && looksLikeWebp(output) ? output : null, spawnFailed: run.spawnFailed };
+  const seconds = seekSeconds !== null ? durationFromLog(run.stderr) : null;
+  return { bytes: output && looksLikeWebp(output) ? output : null, seconds, spawnFailed: run.spawnFailed };
 }
 
 async function makeThumbnail(fullPath: string, kind: "image" | "video", file: FileInfo): Promise<Buffer | null> {
@@ -125,8 +127,12 @@ async function makeThumbnail(fullPath: string, kind: "image" | "video", file: Fi
   if (kind === "image") return (await ffmpegThumb(ffmpeg, fullPath, null)).bytes;
   // A clip shorter than the seek has no frame there, so fall back to the first one.
   const first = await ffmpegThumb(ffmpeg, fullPath, "0.1");
-  if (first.bytes || first.spawnFailed) return first.bytes;
-  return (await ffmpegThumb(ffmpeg, fullPath, "0")).bytes;
+  const picked = first.bytes || first.spawnFailed ? first : await ffmpegThumb(ffmpeg, fullPath, "0");
+  const seconds = picked.seconds ?? first.seconds;
+  if (seconds !== null) {
+    void recordDuration(dirname(fullPath), { name: basename(fullPath), size: file.size, mtimeMs: file.mtimeMs, kind: "video" }, seconds).catch(() => {});
+  }
+  return picked.bytes;
 }
 
 /** A stat, not a read: the engine asks this for every file in the library. */

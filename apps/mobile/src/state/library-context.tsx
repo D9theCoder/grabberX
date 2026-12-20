@@ -32,7 +32,7 @@ import { keepAccount, keepPlan, noteOpened, pinFiles, renamedKeep, renamedFileId
 import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
-import { withFavorites, withoutFiles } from "../core/listing";
+import { withDuration, withFavorites, withoutFiles } from "../core/listing";
 import { fileKey } from "../core/offline-plan";
 import type { Listing } from "../core/listing";
 import { dropFavorites, groupFavorites, NO_PENDING, queueFavorites, sendFavorites, withoutEntries, withPendingFavorites } from "../core/pending-favorites";
@@ -151,6 +151,8 @@ interface Library {
   setAlbumTransition: (transition: AlbumTransition) => void;
   setHistoryFilter: (filter: HistoryFilter) => void;
   setVideoPrefs: (change: Partial<Pick<Prefs, "videoAutoplay" | "videoMuted">>) => void;
+  /** Records a video's duration learned during playback when the listing did not carry one. */
+  noteVideoDuration: (file: Pick<OfflineIndexFile, "id" | "v" | "duration">, seconds: number) => void;
   /** Reads the list again after something was changed on the PC. */
   changed: () => Promise<void>;
 }
@@ -195,6 +197,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
   const [sync, setSync] = useState<SyncEngine | null>(null);
   const [keep, setKeepState] = useState<KeepEngine | null>(null);
+  /** Durations learned from playback for files whose PC/Drive listing did not carry one yet. */
+  const [learnedDurations, setLearnedDurations] = useState<Record<string, number>>({});
   const { mayFavorite } = prefs;
   const lastAccess = useMemo(() => (mayFavorite === null ? null : { canFavorite: mayFavorite }), [mayFavorite]);
   const phone = usePhone();
@@ -209,10 +213,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   /** What Google Drive adds, which is only looked at then. */
   const driveFiles = away && drive.held ? drive.files : null;
   /** The PC's list with what this phone downloaded itself, and what only Drive has. */
-  const merged = useMemo(
-    () => mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive),
-    [listing, phone.files, driveFiles, onDrive],
-  );
+  const merged = useMemo(() => {
+    const base = mergeDriveFiles(mergePhoneFiles(listing, phone.files), driveFiles, driveAuthority, onDrive);
+    if (!base || Object.keys(learnedDurations).length === 0) return base;
+    let patched: OfflineIndexFile[] | null = null;
+    for (let i = 0; i < base.files.length; i++) {
+      const file = base.files[i]!;
+      if (file.duration !== undefined) continue;
+      const learned = learnedDurations[`${file.id}|${file.v}`];
+      if (learned === undefined) continue;
+      patched ??= base.files.slice();
+      patched[i] = { ...file, duration: learned };
+    }
+    return patched ? { ...base, files: patched } : base;
+  }, [listing, phone.files, driveFiles, onDrive, learnedDurations]);
   /** The same with the favorites still to be sent: what every screen shows. */
   const shown = useMemo(() => withPendingFavorites(merged, pendingFavorites), [merged, pendingFavorites]);
   const driveReady = driveFiles !== null && onDrive;
@@ -341,6 +355,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       letGo.current = {};
       setSession(null);
       setListing(null);
+      setLearnedDurations({});
       setProblem(null);
       if (wipe) {
         setPrefs(DEFAULT_PREFS);
@@ -1064,6 +1079,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changeListing, refreshAfterChange],
   );
 
+  const noteVideoDuration = useCallback(
+    (file: Pick<OfflineIndexFile, "id" | "v" | "duration">, seconds: number) => {
+      if (file.duration !== undefined || !Number.isFinite(seconds) || seconds <= 0 || seconds > 60 * 60 * 24) return;
+      const rounded = Math.max(0.1, Math.round(seconds * 10) / 10);
+      const key = `${file.id}|${file.v}`;
+      setLearnedDurations((current) => (current[key] === rounded ? current : { ...current, [key]: rounded }));
+      changeListing((current) => withDuration(current, file.id, file.v, rounded));
+    },
+    [changeListing],
+  );
+
   const waitingFavorites = pendingFavorites.length;
   const value = useMemo(
     () => ({
@@ -1113,6 +1139,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
+      noteVideoDuration,
       changed: refreshAfterChange,
     }),
     [
@@ -1162,6 +1189,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setAlbumTransition,
       setHistoryFilter,
       setVideoPrefs,
+      noteVideoDuration,
       refreshAfterChange,
     ],
   );

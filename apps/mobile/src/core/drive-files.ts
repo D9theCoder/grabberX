@@ -208,33 +208,39 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
     return listing;
   }
   const base = listing ?? EMPTY;
-  const exact = new Map<string, OfflineIndexFile>();
+  const exact = new Map<string, number>();
   for (let i = 0; i < base.files.length; i++) {
-    const file = base.files[i]!;
-    exact.set(file.id, file);
+    exact.set(base.files[i]!.id, i);
   }
   // Built only if a file misses an exact-case lookup, which spares tens of thousands of lowercase allocations on startup.
-  let listedLower: Map<string, OfflineIndexFile> | null = null;
+  let listedLower: Map<string, number> | null = null;
   let accounts: Map<string, OfflineIndexAccount> | null = null;
+  let patchedBase: OfflineIndexFile[] | null = null;
   const copies = new Map<string, DriveFile>();
   const extra: OfflineIndexFile[] = [];
   for (let i = 0; i < files.length; i++) {
     const file = files[i]!;
     const rawId = `${file.account}/${file.path}`;
-    let known = exact.get(rawId);
-    if (!known) {
+    let knownIndex = exact.get(rawId);
+    if (knownIndex === undefined) {
       if (!listedLower) {
         listedLower = new Map();
         for (let j = 0; j < base.files.length; j++) {
-          const entry = base.files[j]!;
-          listedLower.set(entry.id.toLowerCase(), entry);
+          listedLower.set(base.files[j]!.id.toLowerCase(), j);
         }
       }
-      known = listedLower.get(rawId.toLowerCase());
+      knownIndex = listedLower.get(rawId.toLowerCase());
     }
-    if (known) {
+    if (knownIndex !== undefined) {
+      const known = (patchedBase ?? base.files)[knownIndex]!;
       // Another size is another file under the same name.
-      if (known.size === file.size) copies.set(known.id, file);
+      if (known.size === file.size) {
+        copies.set(known.id, file);
+        if (known.kind === "video" && known.duration === undefined && file.duration !== undefined) {
+          patchedBase ??= base.files.slice();
+          patchedBase[knownIndex] = { ...known, duration: file.duration };
+        }
+      }
       continue;
     }
     // Windows takes "Alice" and "alice" for one folder, so Drive's spelling gives way to the library's.
@@ -263,6 +269,11 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
     });
   }
   setOnDrive(readable ? copies : new Map(), authority);
-  if (extra.length === 0) return listing;
-  return { ...base, accounts: [...accounts!.values()], files: [...base.files, ...extra] };
+  if (extra.length === 0 && !patchedBase) return listing;
+  const baseFiles = patchedBase ?? base.files;
+  return {
+    ...base,
+    accounts: accounts ? [...accounts.values()] : base.accounts,
+    files: extra.length > 0 ? [...baseFiles, ...extra] : baseFiles,
+  };
 }

@@ -122,7 +122,7 @@ export function Viewer({
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
 }) {
-  const { session, problem, offline, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles } = useLibrary();
+  const { session, problem, offline, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles, noteVideoDuration } = useLibrary();
   // A file that has just been kept whole is shown from this phone from then on.
   useKept();
   useCoversApp();
@@ -480,6 +480,31 @@ export function Viewer({
     setSharp(false);
     setFlash(null);
   }, [index]);
+
+  // If a video's duration was missing from an older PC or Drive listing, record it as soon as the player or PC stream knows it.
+  useEffect(() => {
+    if (data.kind !== "video" || data.duration !== undefined) return;
+    const timelineLength = pc?.timeline?.length;
+    if (timelineLength && timelineLength > 0) {
+      noteVideoDuration(data, timelineLength);
+      return;
+    }
+    if (!player) return;
+    const capture = () => {
+      if (player.duration > 0) noteVideoDuration(data, player.duration);
+    };
+    capture();
+    const watching = player.addListener("statusChange", ({ status }) => {
+      if (status === "readyToPlay") capture();
+    });
+    const loading = player.addListener("sourceLoad", ({ duration }) => {
+      if (duration > 0) noteVideoDuration(data, duration);
+    });
+    return () => {
+      watching.remove();
+      loading.remove();
+    };
+  }, [data, player, pc?.timeline?.length, noteVideoDuration]);
   // Worklets take these out of `motion`: the whole object holds the gesture, which can't go to the UI thread.
   const { dragX, dragY, pulled } = motion;
 

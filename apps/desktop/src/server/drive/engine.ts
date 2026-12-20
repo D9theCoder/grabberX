@@ -48,7 +48,7 @@ import { driveKeepProgress, keepDriveAccountsNow } from "@/server/drive/keep";
 import { getDriveSettings, saveDriveRootFolderId } from "@/server/drive/settings";
 import { findUploadSession, forgetUploadSession, saveUploadSession } from "@/server/drive/upload-sessions";
 import { mimeTypeOf, parseRelativePath } from "@/server/media";
-import { knownMeta } from "@/server/media-index";
+import { completeVideoDurations } from "@/server/media-index";
 import { isGalleryDlRunActive } from "@/server/offline/thumbs";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
@@ -607,8 +607,8 @@ export class DriveSyncEngine {
       });
       return found;
     };
-    // The local media index already knows dimensions and durations, so uploads carry them without opening files.
-    const metas = new Map<string, ReturnType<typeof knownMeta>>();
+    // The local media index already knows dimensions and durations; fill any missing video durations from headers before upload.
+    const metas = new Map<string, ReturnType<typeof completeVideoDurations>>();
 
     // Files that failed last time go last, so a bad one can't hold up the rest.
     const failedBefore = (file: LocalMediaFile) => Number(this.failedUploads.has(uploadId(account, file)));
@@ -643,7 +643,7 @@ export class DriveSyncEngine {
       try {
         const { dir } = file.folder;
         let meta = metas.get(dir);
-        if (!meta) metas.set(dir, (meta = knownMeta(dir, file.folder.files)));
+        if (!meta) metas.set(dir, (meta = completeVideoDurations(dir, file.folder.files)));
         const { dimensions, durations } = await meta;
         const upload: Upload = {
           account,
