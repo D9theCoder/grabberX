@@ -14,11 +14,12 @@ import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, See
 import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, noteOpened, pinFiles } from "../core/keep";
+import { keepAccount, keepPlan, noteOpened, pinFiles, renamedKeep, renamedFileId } from "../core/keep";
 import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withFavorites, withoutFiles } from "../core/listing";
+import { fileKey } from "../core/offline-plan";
 import type { Listing } from "../core/listing";
 import { dropFavorites, groupFavorites, NO_PENDING, queueFavorites, sendFavorites, withoutEntries, withPendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
@@ -33,7 +34,7 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { phoneNow, startPhone, usePhone, wakePhone } from "./phone";
-import { keepStore, phoneStore, wipeKeptFiles, wipeOfflineFiles } from "./storage";
+import { keepStore, phoneStore, prefsUnreadable, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
 import { setKeepEngine } from "./keep";
 import {
   DEFAULT_PREFS,
@@ -50,6 +51,7 @@ import {
 import type { Prefs } from "./storage";
 
 const RETRY_MS = 15_000;
+const TURNED_AWAY = "Your PC no longer knows this phone. Pair it again. What this phone keeps stays, unless you pair it with another PC.";
 const NO_FAVORITES: ReadonlyMap<string, OfflineIndexFile> = new Map();
 /** The sync notices changes on the PC while the app sits open; the list is read again at most this often for it. */
 const PLAN_REFRESH_MS = 30_000;
@@ -73,6 +75,8 @@ interface Library {
   prefs: Prefs;
   /** What the PC lets this phone do. All off while it can't be reached. */
   access: PhoneAccess;
+  /** What the PC let this phone do the last time it answered since the app started, or null when it hasn't. */
+  lastAccess: PhoneAccess | null;
   /** Keeps the offline copies; null until the phone is paired. */
   sync: SyncEngine | null;
   setSyncPaused: (paused: boolean) => void;
@@ -161,6 +165,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [unpairedReason, setUnpairedReason] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
+  const [lastAccess, setLastAccess] = useState<PhoneAccess | null>(null);
   const [sync, setSync] = useState<SyncEngine | null>(null);
   const [keep, setKeepState] = useState<KeepEngine | null>(null);
   const phone = usePhone();
@@ -238,6 +243,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const refreshedAt = useRef(0);
   /** Unpairing still deleting what was saved, which a new pairing must not start under. */
   const forgetting = useRef(Promise.resolve());
+  /**
+   * The pairing the PC turned away (a 401), whose files are still on the phone. Pairing again at the same address keeps
+   * them: the PC may only have lost its list of phones for a while. Another address is another PC, and they go.
+   */
+  const parked = useRef<Session | null>(null);
+  /** What the keep effect last went by, to tell a file let go of on purpose from one missing from a list. */
+  const lastKeepPlan = useRef<{ keep: KeepPrefs; favorites: ReadonlyMap<string, OfflineIndexFile> } | null>(null);
   /** The newest list still to be written, and the idle callback that will write it. */
   const unsaved = useRef<{ listing: Listing; idle: number | null } | null>(null);
 
@@ -271,50 +283,53 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     savePendingFavorites(next);
   }, []);
 
-  const forget = useCallback((reason: string | null): Promise<void> => {
-    // A write still waiting would put the list back after it was deleted.
-    const waiting = unsaved.current;
-    unsaved.current = null;
-    if (waiting?.idle != null) cancelIdleCallback(waiting.idle);
-    const engine = syncRef.current;
-    const kept = keepRef.current;
-    syncRef.current = null;
-    keepRef.current = null;
-    setKeepEngine(null);
-    setSync(null);
-    setKeepState(null);
-    setAccess(NO_PHONE_ACCESS);
-    sessionRef.current = null;
-    listingRef.current = null;
-    pendingRef.current = NO_PENDING;
-    setPendingFavorites(NO_PENDING);
-    fetchedListing.current = null;
-    letGo.current = {};
-    setSession(null);
-    setListing(null);
-    setProblem(null);
-    setPrefs(DEFAULT_PREFS);
-    batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
-    leftOut.current = new Set();
-    setUnpairedReason(reason);
-    forgetting.current = forgetting.current.then(async () => {
-      // Stopped first, so nothing is written after it has been deleted.
-      await Promise.all([engine?.stop(), kept?.stop()]);
-      await Promise.allSettled([
-        forgetEverything(),
-        Image.clearDiskCache(),
-        Image.clearMemoryCache(),
-        forgetPreparedMedia(),
-        forgetDrive(),
-        (async () => {
-          wipeOfflineFiles();
-          wipeKeptFiles();
-          clearExports();
-        })(),
-      ]);
-    });
-    return forgetting.current;
-  }, []);
+  /** Stops the engines and shows the pairing screen. `wipe` also deletes everything saved, as unpairing does. */
+  const leave = useCallback(
+    (reason: string | null, wipe: boolean): Promise<void> => {
+      const waiting = unsaved.current;
+      unsaved.current = null;
+      if (waiting?.idle != null) cancelIdleCallback(waiting.idle);
+      // Kept for the next pairing, a write still waiting is done now; for unpairing it would put the list back.
+      if (waiting && !wipe) void saveListing(waiting.listing).catch((error) => console.warn("Couldn't keep the listing.", error));
+      const engine = syncRef.current;
+      const kept = keepRef.current;
+      syncRef.current = null;
+      keepRef.current = null;
+      lastKeepPlan.current = null;
+      setKeepEngine(null);
+      setSync(null);
+      setKeepState(null);
+      setAccess(NO_PHONE_ACCESS);
+      setLastAccess(null);
+      parked.current = wipe ? null : sessionRef.current;
+      sessionRef.current = null;
+      listingRef.current = null;
+      pendingRef.current = NO_PENDING;
+      setPendingFavorites(NO_PENDING);
+      fetchedListing.current = null;
+      letGo.current = {};
+      setSession(null);
+      setListing(null);
+      setProblem(null);
+      if (wipe) {
+        setPrefs(DEFAULT_PREFS);
+        batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
+        leftOut.current = new Set();
+      }
+      setUnpairedReason(reason);
+      forgetting.current = forgetting.current.then(async () => {
+        // Stopped first, so nothing is written after it has been deleted.
+        await Promise.all([engine?.stop(), kept?.stop()]);
+        if (wipe) await wipeEverything();
+      });
+      return forgetting.current;
+    },
+    [],
+  );
+
+  const forget = useCallback((reason: string | null) => leave(reason, true), [leave]);
+  /** The PC turned this phone away. Nothing is deleted: a PC that lost its list of phones would otherwise cost every kept file. */
+  const turnedAway = useCallback(() => leave(TURNED_AWAY, false), [leave]);
 
   const changeListing = useCallback((change: (current: Listing) => Listing) => {
     if (!listingRef.current) return;
@@ -330,7 +345,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (sendingFavorites.current || pendingRef.current.length === 0) return false;
       let took = false;
       const job = (async () => {
-        const { saved, refused } = await sendFavorites(pendingRef.current, (account, keys, on) => saveFavorites(current, account, keys, on));
+        const { saved, refused } = await sendFavorites(pendingRef.current, (account, keys, on, onSaved) =>
+          saveFavorites(current, account, keys, on, undefined, onSaved),
+        );
         if (sessionRef.current !== current) return;
         // Into the list in the same moment they stop waiting, so no star blinks. One changed again since still waits.
         const still = new Set(pendingRef.current);
@@ -338,7 +355,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           changeListing((listing) => withFavorites(listing, account, entries.map(({ key }) => key), on));
         }
         changePending(withoutEntries(pendingRef.current, [...saved, ...refused]));
-        took = saved.length > 0;
+        // A refused star stops showing; the list read after it shows what the PC has.
+        took = saved.length > 0 || refused.length > 0;
       })();
       sendingFavorites.current = job;
       try {
@@ -372,6 +390,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const allowed = await accessJob;
         if (sessionRef.current !== current) return;
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
+        setLastAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
         void syncDriveAccess(current, allowed.canUseDrive);
         const result = await listingJob;
         if (sessionRef.current !== current) return;
@@ -397,7 +416,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (sessionRef.current !== current) return;
         if (error instanceof ApiError && error.kind === "unauthorized") {
-          await forget("This phone was unpaired on the PC. Pair it again.");
+          await turnedAway();
         } else if (error instanceof ApiError && error.kind === "unreachable") {
           wasUnreachable.current = true;
           setAccess(NO_PHONE_ACCESS);
@@ -414,7 +433,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [forget, keepListing, sendPending]);
+  }, [turnedAway, keepListing, sendPending]);
 
   const startSync = useCallback(
     (current: Session, paused: boolean) => {
@@ -425,7 +444,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         onPlanChanged: () => {
           if (Date.now() - refreshedAt.current > PLAN_REFRESH_MS) void refresh();
         },
-        onRevoked: () => void forget("This phone was unpaired on the PC. Pair it again."),
+        onRevoked: () => void turnedAway(),
         blockedBy: conditionBlocking,
         // A file this phone keeps by choice, whole or smaller, needs no copy of the sync's too.
         heldInFull: (file) => keepRef.current?.has(file) ?? false,
@@ -484,7 +503,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setKeepState(kept);
       }
     },
-    [refresh, forget],
+    [refresh, turnedAway],
   );
 
   useEffect(() => {
@@ -498,24 +517,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         pendingRef.current = loadPendingFavorites();
         setPendingFavorites(pendingRef.current);
       }
-      setPrefs(savedPrefs);
-      batteryPause.current = savedPrefs.pauseOnBatterySaver;
-      leftOut.current = new Set(savedPrefs.offlineLeftOut);
+      // Prefs left by an unpairing that was cut short belong to the PC before, not to the next one.
+      const prefsNow = savedSession || sessionUnreadable() ? savedPrefs : DEFAULT_PREFS;
+      setPrefs(prefsNow);
+      batteryPause.current = prefsNow.pauseOnBatterySaver;
+      leftOut.current = new Set(prefsNow.offlineLeftOut);
       conditions.current = {
-        charging: savedPrefs.onlyWhenCharging,
-        unmetered: savedPrefs.onlyUnmetered,
-        workers: savedPrefs.syncWorkers,
-        keepWorkers: savedPrefs.keep.workers,
+        charging: prefsNow.onlyWhenCharging,
+        unmetered: prefsNow.onlyUnmetered,
+        workers: prefsNow.syncWorkers,
+        keepWorkers: prefsNow.keep.workers,
       };
-      holdState.current.saving = savedPrefs.pauseOnBatterySaver && isPowerSaving();
-      if (savedSession) startSync(savedSession, savedPrefs.syncPaused);
-      // Left over if the app was closed while unpairing.
-      else {
-        wipeOfflineFiles();
-        savePendingFavorites(NO_PENDING);
-        void forgetPreparedMedia();
-        void forgetDrive();
-      }
+      holdState.current.saving = prefsNow.pauseOnBatterySaver && isPowerSaving();
+      if (savedSession) startSync(savedSession, prefsNow.syncPaused);
+      // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
+      // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
+      else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(wipeEverything);
       setBooting(false);
       void refresh();
     })();
@@ -602,6 +619,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (link: string) => {
       const next = await pair(link, undefined, Constants.expoConfig?.name);
       await forgetting.current;
+      const before = parked.current;
+      parked.current = null;
+      if (before && before.baseUrl === next.baseUrl) {
+        // The same PC again: what was kept, and the list, carry on.
+        listingRef.current = await loadListing();
+        setListing(listingRef.current);
+        pendingRef.current = loadPendingFavorites();
+        setPendingFavorites(pendingRef.current);
+      } else if (before) {
+        await wipeEverything();
+        setPrefs(DEFAULT_PREFS);
+        batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
+        leftOut.current = new Set();
+      }
       await saveSession(next);
       sessionRef.current = next;
       setUnpairedReason(null);
@@ -648,14 +679,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // A list read while the rename was out may have let the old name go already.
       const aside = letGo.current[from];
       delete letGo.current[from];
+      // What is kept of the album's files moves to their new names now, before the list with them arrives.
+      const moved = (shownRef.current?.files ?? []).flatMap((file) => {
+        const id = renamedFileId(file.id, from, to);
+        return id === file.id ? [] : [[fileKey(file), fileKey({ id, v: file.v })] as const];
+      });
+      keepRef.current?.rekey(moved);
       changePrefs((current) => {
         const before = current.seen && (from in current.seen || !aside ? current.seen : { ...current.seen, [from]: aside });
         const openedAt = renamedEntry(current.openedAt, from, to);
         const views = renamedEntry(current.views, from, to);
         const seen = before && renamedEntry(before, from, to);
-        return openedAt === current.openedAt && views === current.views && seen === current.seen
+        const keep = renamedKeep(current.keep, from, to);
+        const offlineLeftOut = current.offlineLeftOut.includes(from) ? current.offlineLeftOut.map((name) => (name === from ? to : name)) : current.offlineLeftOut;
+        if (offlineLeftOut !== current.offlineLeftOut) {
+          leftOut.current = new Set(offlineLeftOut);
+          syncRef.current?.setLeftOut(leftOut.current);
+        }
+        return openedAt === current.openedAt && views === current.views && seen === current.seen && keep === current.keep && offlineLeftOut === current.offlineLeftOut
           ? current
-          : { ...current, openedAt: { ...openedAt }, views: { ...views }, seen: seen && { ...seen } };
+          : { ...current, openedAt: { ...openedAt }, views: { ...views }, seen: seen && { ...seen }, keep, offlineLeftOut };
       });
     },
     [changePrefs],
@@ -769,11 +812,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const keepsFavorites = keepChoices.favorites;
   const favorites = useMemo(() => (shown && keepsFavorites ? favoritesOf(shown).source : NO_FAVORITES), [shown, keepsFavorites]);
   useEffect(() => {
-    if (!keep || !shown || shown.files.length === 0) return;
+    // Prefs that couldn't be read say nothing of what was chosen, and defaults would let everything kept go.
+    if (!keep || !shown || shown.files.length === 0 || prefsUnreadable()) return;
     // A file this phone downloaded itself is here already.
     const files = shown.files.filter((file) => !phoneCopyOf(file.id));
     const { wanted, letGo } = keepPlan(files, keepChoices, (file) => favorites.has(file.id));
-    keep.setWanted(wanted);
+    // What the person let go of goes at once: what the choices before wanted of this same list and now don't. A file
+    // that only went missing from the list is not let go of; the engine keeps it a while first.
+    const released = new Set<string>();
+    const last = lastKeepPlan.current;
+    if (last && (last.keep !== keepChoices || last.favorites !== favorites)) {
+      const now = new Set(wanted.map(({ file }) => fileKey(file)));
+      for (const { file } of keepPlan(files, last.keep, (file) => last.favorites.has(file.id)).wanted) {
+        const key = fileKey(file);
+        if (!now.has(key)) released.add(key);
+      }
+    }
+    if (letGo.length > 0) {
+      const gone = new Set(letGo);
+      for (const file of files) if (gone.has(file.id)) released.add(fileKey(file));
+    }
+    lastKeepPlan.current = { keep: keepChoices, favorites };
+    keep.setWanted(wanted, released);
     if (letGo.length > 0) {
       setKeep((current) => {
         const opened = { ...current.opened };
@@ -845,6 +905,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const removeFiles = useCallback(
     (files: readonly OfflineIndexFile[]) => {
       syncRef.current?.forget(files);
+      keepRef.current?.release(files);
       changeListing((listing) => withoutFiles(listing, new Set(files.map((file) => file.id))));
       void refreshAfterChange();
     },
@@ -854,6 +915,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       access,
+      lastAccess,
       sync,
       setSyncPaused,
       setPauseOnBatterySaver,
@@ -906,6 +968,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       unpairedReason,
       prefs,
       access,
+      lastAccess,
       sync,
       setSyncPaused,
       setPauseOnBatterySaver,
@@ -955,4 +1018,20 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
   const before = prefs.seen[folder];
   if (!now || (before && before.files === now.files && before.newestAt === now.newestAt && before.newestKey === now.newestKey)) return prefs;
   return { ...prefs, seen: { ...prefs.seen, [folder]: now } };
+}
+
+/** Everything a pairing saved on this phone, for unpairing or pairing with another PC. */
+async function wipeEverything(): Promise<void> {
+  await Promise.allSettled([
+    forgetEverything(),
+    Image.clearDiskCache(),
+    Image.clearMemoryCache(),
+    forgetPreparedMedia(),
+    forgetDrive(),
+    (async () => {
+      wipeOfflineFiles();
+      wipeKeptFiles();
+      clearExports();
+    })(),
+  ]);
 }

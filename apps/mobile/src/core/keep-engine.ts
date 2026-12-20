@@ -14,10 +14,14 @@ import type { SyncCondition } from "./sync-engine";
  */
 export type KeepSource = { kind: "url" | "copy"; uri: string; headers: Record<string, string> } | { kind: "content"; uri: string } | null;
 
-/** What the PC says of a smaller copy. `state` is null from a PC too old to make one. */
+/**
+ * What the PC says of a smaller copy. `state` is null when the answer doesn't say, which a PC too old to make one gives
+ * with a 404, and anything in the way (a 500, a 401, a moved file) gives too.
+ */
 export interface CopyProbe {
   state: KeptCopyState | null;
   bytes: number;
+  status: number;
 }
 
 export interface KeepStore {
@@ -27,6 +31,10 @@ export interface KeepStore {
   transfer(name: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<number>;
   /** Copies a file this app can read (Drive's provider) into `name`, and resolves with its size. */
   copyFrom(uri: string, name: string): Promise<number>;
+  /** What the engine noted for itself last time (when each file went missing from the list), or null. */
+  readNotes?(): string | null;
+  /** Null forgets them. */
+  writeNotes?(text: string | null): void;
   rename(name: string, to: string): void;
   remove(name: string): void;
   uri(name: string): string;
@@ -61,9 +69,24 @@ const MINUTE = 60_000;
 const RETRY_MS = [MINUTE / 2, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE];
 const CONDITION_POLL_MS = 15_000;
 const EMIT_MS = 300;
-/** How soon the PC is asked again for a copy it is making. */
+/** How soon the PC is asked again for a copy it is making, doubling each time it still is, up to the most. */
 const PREPARING_MS = 4000;
+const PREPARING_MAX_MS = MINUTE;
+/**
+ * A copy the PC is making holds one of the few places asked for at once for this long. After that (the PC may be
+ * waiting to try a video again) it is still asked about now and then, but the next files get their turn.
+ */
+const PREPARING_SLOT_MS = 2 * MINUTE;
 const OUTDATED_MS = 10 * MINUTE;
+/** A quality the PC couldn't make (no ffmpeg, say) is asked for again after this, in case it can now. */
+const REFUSED_MS = 30 * MINUTE;
+/** This many files in a row that the copy route answers with a bare 404 means the PC has no such route. */
+const OLD_PC_MISSES = 3;
+/**
+ * A kept file the list no longer has, though nobody let it go, stays this long first: its account may be on a drive the
+ * PC hasn't mounted, or one list may have come short. Letting a file go, or deleting it here, takes it at once.
+ */
+export const MISSING_GRACE_MS = 7 * 24 * 60 * MINUTE;
 
 /** `<key>.<bytes>`, with the quality after it unless it is the original: the name says what is held. */
 const named = (key: string, quality: OfflineQuality) => (quality === "original" ? key : `${key}.${quality}`);
@@ -85,11 +108,32 @@ interface Todo {
 
 class StorageFull extends Error {}
 
+/** The job's result, or -1 as soon as `signal` aborts; the job itself goes on, and its result is then ignored. */
+function untilAborted(job: Promise<number>, signal: AbortSignal): Promise<number> {
+  if (signal.aborted) {
+    job.catch(() => {});
+    return Promise.resolve(-1);
+  }
+  return new Promise((resolve, reject) => {
+    const give = () => resolve(-1);
+    signal.addEventListener("abort", give, { once: true });
+    job.then(resolve, reject).finally(() => signal.removeEventListener("abort", give));
+  });
+}
+
 export class KeepEngine {
   private readonly held = new Map<string, Held>();
-  /** Smaller copies the PC can't make, so the original is kept instead. */
-  private readonly refused = new Set<string>();
+  /** A second file of one key, left when the app was closed while its quality changed; settled once it is known which is wanted. */
+  private readonly spare = new Map<string, Held>();
+  /** Smaller copies the PC can't make, so the original is kept instead, with when to ask again. */
+  private readonly refused = new Map<string, number>();
   private outdatedUntil = 0;
+  /** Files whose copy the route answered with a bare 404, in a row. */
+  private readonly plainMisses = new Set<string>();
+  /** When each held file stopped being wanted without being let go of, by key. Kept on the disk with the files. */
+  private readonly missingSince = new Map<string, number>();
+  /** Files let go of on purpose since the last round, by key: these go at once. */
+  private readonly released = new Set<string>();
   private wanted: KeepWanted[] = [];
   /** Nothing is dropped before the library has said what is wanted; starting before then would wipe what was kept. */
   private wantedReady = false;
@@ -101,7 +145,7 @@ export class KeepEngine {
   private readonly sleepers = new Set<() => void>();
   /** Something asked for a look while the loop was busy, so its next wait is skipped. */
   private poked = false;
-  private readonly cooling = new Map<string, { until: number; tries: number; preparing?: boolean }>();
+  private readonly cooling = new Map<string, { until: number; tries: number; preparing?: { since: number } }>();
   private readonly fetching = new Set<string>();
   /** Half-saved files no longer wanted are looked for after the wanted list changes, not every round. */
   private tidyParts = true;
@@ -119,14 +163,22 @@ export class KeepEngine {
   /** Reads what is already on the phone. Half-saved files stay, to be continued. */
   load(): void {
     this.held.clear();
+    this.spare.clear();
     for (const name of this.options.store.list()) {
       const match = HELD.exec(name);
       if (!match) continue;
-      // Two of one file are left when the app was closed in the middle of changing its quality.
-      const other = this.held.get(match[1]!);
-      if (other) this.options.store.remove(other.name);
-      this.held.set(match[1]!, { name, bytes: Number(match[2]), quality: (match[3] as OfflineQuality | undefined) ?? "original" });
+      const key = match[1]!;
+      const entry: Held = { name, bytes: Number(match[2]), quality: (match[3] as OfflineQuality | undefined) ?? "original" };
+      // Two of one file are left when the app was closed in the middle of changing its quality. Which one is wanted
+      // is known only once the library says, so both stay until then.
+      if (!this.held.has(key)) this.held.set(key, entry);
+      else {
+        const before = this.spare.get(key);
+        if (before) this.options.store.remove(before.name);
+        this.spare.set(key, entry);
+      }
     }
+    this.readNotes();
     this.emit();
   }
 
@@ -159,11 +211,55 @@ export class KeepEngine {
     this.workers = Math.max(1, Math.min(8, Math.round(count)));
   }
 
-  setWanted(wanted: KeepWanted[]): void {
+  /**
+   * `released` names, by key, files that were let go of on purpose (a pin taken off, an account no longer kept): those go
+   * at once. Anything else that stops being wanted waits first; see MISSING_GRACE_MS.
+   */
+  setWanted(wanted: KeepWanted[], released: Iterable<string> = []): void {
+    for (const key of released) this.released.add(key);
     this.wanted = wanted;
     this.wantedReady = true;
     this.tidyParts = true;
     this.wake();
+    this.emit();
+  }
+
+  /** These files were deleted here, so what is kept of them goes at once. */
+  release(files: readonly Pick<OfflineIndexFile, "id" | "v">[]): void {
+    if (files.length === 0) return;
+    for (const file of files) this.released.add(fileKey(file));
+    this.wake();
+  }
+
+  /**
+   * An album was renamed: what is kept of its files moves to their new keys, so nothing is fetched again and nothing
+   * waits as missing under the old name.
+   */
+  rekey(pairs: readonly (readonly [from: string, to: string])[]): void {
+    const { store } = this.options;
+    let moved = false;
+    for (const [from, to] of pairs) {
+      const held = this.held.get(from);
+      if (!held || from === to || this.held.has(to)) continue;
+      const name = `${to}${held.name.slice(from.length)}`;
+      try {
+        store.rename(held.name, name);
+      } catch (error) {
+        console.warn("Couldn't move a kept file to its album's new name.", error);
+        continue;
+      }
+      this.held.delete(from);
+      this.held.set(to, { ...held, name });
+      this.missingSince.delete(from);
+      const spare = this.spare.get(from);
+      if (spare) {
+        this.spare.delete(from);
+        store.remove(spare.name);
+      }
+      moved = true;
+    }
+    if (!moved) return;
+    this.saveNotes();
     this.emit();
   }
 
@@ -197,9 +293,12 @@ export class KeepEngine {
 
   /** Removes everything this keeps, for "Clear". What is still wanted comes again unless it is let go of first. */
   clear(): void {
-    for (const held of this.held.values()) this.options.store.remove(held.name);
+    for (const held of [...this.held.values(), ...this.spare.values()]) this.options.store.remove(held.name);
     for (const name of this.options.store.list()) if (name.endsWith(PART_SUFFIX)) this.options.store.remove(name);
     this.held.clear();
+    this.spare.clear();
+    this.missingSince.clear();
+    this.saveNotes();
     this.emit();
   }
 
@@ -263,21 +362,88 @@ export class KeepEngine {
     }
   }
 
+  private isRefused(name: string, now: number): boolean {
+    const until = this.refused.get(name);
+    if (until === undefined) return false;
+    if (until > now) return true;
+    this.refused.delete(name);
+    return false;
+  }
+
+  private readNotes(): void {
+    this.missingSince.clear();
+    try {
+      const text = this.options.store.readNotes?.();
+      if (!text) return;
+      const { missingSince } = JSON.parse(text) as { missingSince?: unknown };
+      if (typeof missingSince !== "object" || missingSince === null) return;
+      for (const [key, at] of Object.entries(missingSince)) {
+        if (this.held.has(key) && typeof at === "number" && Number.isFinite(at)) this.missingSince.set(key, at);
+      }
+    } catch (error) {
+      console.warn("Couldn't read what the kept files noted.", error);
+    }
+  }
+
+  private saveNotes(): void {
+    try {
+      this.options.store.writeNotes?.(this.missingSince.size > 0 ? JSON.stringify({ missingSince: Object.fromEntries(this.missingSince) }) : null);
+    } catch (error) {
+      console.warn("Couldn't note which kept files are missing from the list.", error);
+    }
+  }
+
   /** Drops what isn't wanted, then saves the next few that are. Resolves with how long to wait, null for until asked. */
   private async round(signal: AbortSignal): Promise<number | null> {
     this.poked = false;
+    const now = this.now();
     const keys = new Map(
       this.wanted.map(({ file, quality = "original" }) => {
         const key = fileKey(file);
-        return [key, { file, quality: this.refused.has(named(key, quality)) ? ("original" as const) : quality }];
+        return [key, { file, quality: this.isRefused(named(key, quality), now) ? ("original" as const) : quality }];
       }),
     );
     const { store } = this.options;
+    // The one of two copies that is in the quality wanted stays; for a file no longer wanted, the first one does.
+    for (const [key, spare] of [...this.spare]) {
+      const held = this.held.get(key);
+      const want = keys.get(key)?.quality;
+      const swap = !held || (want !== undefined && spare.quality === want && held.quality !== want);
+      if (held) store.remove(swap ? held.name : spare.name);
+      if (swap) this.held.set(key, spare);
+      this.spare.delete(key);
+    }
+    let soonest: number | null = null;
+    let notesChanged = false;
     for (const [key, held] of [...this.held]) {
-      if (keys.has(key)) continue;
+      if (keys.has(key)) {
+        if (this.missingSince.delete(key)) notesChanged = true;
+        continue;
+      }
+      if (!this.released.has(key)) {
+        let since = this.missingSince.get(key);
+        if (since === undefined || since > now) {
+          since = now;
+          this.missingSince.set(key, since);
+          notesChanged = true;
+        }
+        const left = since + MISSING_GRACE_MS - now;
+        if (left > 0) {
+          soonest = Math.min(soonest ?? Infinity, left);
+          continue;
+        }
+      }
       store.remove(held.name);
       this.held.delete(key);
+      if (this.missingSince.delete(key)) notesChanged = true;
     }
+    this.released.clear();
+    for (const key of [...this.missingSince.keys()]) {
+      if (this.held.has(key)) continue;
+      this.missingSince.delete(key);
+      notesChanged = true;
+    }
+    if (notesChanged) this.saveNotes();
     if (this.tidyParts) {
       this.tidyParts = false;
       const parts = new Set([...keys].map(([key, { quality }]) => named(key, quality)));
@@ -286,13 +452,13 @@ export class KeepEngine {
       }
     }
 
-    const now = this.now();
     const todo: Todo[] = [];
     let unavailable = 0;
-    let soonest: number | null = null;
     // The PC is asked for a few copies at a time, or an album of thousands would all be made before any is fetched.
     let room = this.workers * 4;
-    for (const [key, cool] of this.cooling) if (cool.preparing && cool.until > now && keys.has(key)) room -= 1;
+    for (const [key, cool] of this.cooling) {
+      if (cool.preparing && cool.until > now && keys.has(key) && now - cool.preparing.since < PREPARING_SLOT_MS) room -= 1;
+    }
     for (const [key, { file, quality }] of keys) {
       const held = this.held.get(key);
       if (held?.quality === quality) continue;
@@ -337,14 +503,25 @@ export class KeepEngine {
   private async sizeOfCopy({ key, quality }: Todo, uri: string, signal: AbortSignal): Promise<number | null> {
     const probe = await this.options.probe?.(uri).catch(() => undefined);
     if (signal.aborted) return null;
-    if (probe?.state === "ready" && probe.bytes > 0) {
+    const now = this.now();
+    if (probe?.state) {
+      this.plainMisses.clear();
       this.outdatedUntil = 0;
-      return probe.bytes;
     }
-    if (probe?.state === "preparing") this.cooling.set(key, { tries: 0, until: this.now() + PREPARING_MS, preparing: true });
-    else if (probe?.state === "refused") this.refused.add(named(key, quality));
-    else if (probe?.state === null) this.outdatedUntil = this.now() + OUTDATED_MS;
-    else this.cool(key);
+    if (probe?.state === "ready" && probe.bytes > 0) return probe.bytes;
+    if (probe?.state === "preparing") {
+      // Asked less and less often while the PC is still at it.
+      const before = this.cooling.get(key)?.preparing ? this.cooling.get(key)! : null;
+      const tries = before ? before.tries + 1 : 0;
+      const since = before?.preparing?.since ?? now;
+      this.cooling.set(key, { tries, until: now + Math.min(PREPARING_MS * 2 ** tries, PREPARING_MAX_MS), preparing: { since } });
+    } else if (probe?.state === "refused") this.refused.set(named(key, quality), now + REFUSED_MS);
+    // Only the copy route missing altogether means an old PC. A moved file, an error or a refused session is one file's trouble.
+    else if (probe?.state === null && probe.status === 404 && this.plainMisses.add(key).size >= OLD_PC_MISSES) {
+      this.outdatedUntil = now + OUTDATED_MS;
+      // The ones before were the same old PC: they wait for it to be updated too, not as files that failed.
+      for (const missed of this.plainMisses) if (!this.cooling.get(missed)?.preparing) this.cooling.delete(missed);
+    } else this.cool(key);
     this.emit();
     return null;
   }
@@ -366,7 +543,8 @@ export class KeepEngine {
           : await (async () => {
               // A copy from the provider can't be continued, so it starts over.
               store.remove(part);
-              return store.copyFrom(source.uri, part);
+              // It can't be stopped either: unpairing doesn't wait for a large video, and what arrives late is dropped.
+              return untilAborted(store.copyFrom(source.uri, part), signal);
             })();
     } catch (error) {
       if (signal.aborted) return;
@@ -374,6 +552,7 @@ export class KeepEngine {
     } finally {
       this.fetching.delete(part);
     }
+    if (signal.aborted) return;
     if (size !== expected) {
       // A shorter download is the start of the file and stays for next time; anything else is not worth keeping.
       if (size > expected || source.kind === "content") store.remove(part);

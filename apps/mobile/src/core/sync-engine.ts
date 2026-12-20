@@ -21,8 +21,8 @@ export interface SyncStore {
 
 export interface SyncPc {
   plan(session: Session, since: { epoch: string; seq: number } | null): Promise<OfflinePlanResponse>;
-  /** Asks what the PC would answer for a copy, without downloading it. */
-  probe(session: Session, url: string): Promise<{ status: number; bytes: number }>;
+  /** Asks what the PC would answer for a copy, without downloading it. `etag` names the version and quality it would send. */
+  probe(session: Session, url: string): Promise<{ status: number; bytes: number; etag?: string | null }>;
 }
 
 /** Why saving waits for something outside the app: a charger, or a network that isn't metered. */
@@ -143,6 +143,8 @@ export class SyncEngine {
   private working = 0;
   private trouble: { kind: "pc" | "storage" | "error"; detail: string | null } | null = null;
   private lastSyncedAt: number | null = null;
+  /** Goes up each time the PC answers after not answering, which thumbnails wait for. */
+  private pcBack = 0;
   /** Copies left alone for a while, by key. */
   private readonly cooling = new Map<string, { until: number; tries: number }>();
   /** Copies the PC says it can't make, by key. */
@@ -397,11 +399,12 @@ export class SyncEngine {
       }
       const { signal } = this.abort;
       const files = this.files;
+      const back = this.pcBack;
       try {
         const wait = await round();
         failures = 0;
         // A file list that arrived during the round has nobody waiting for it yet.
-        if (wait > 0 && !(thumbs && this.files !== files)) await this.sleep(wait, thumbs);
+        if (wait > 0 && !(thumbs && (this.files !== files || this.pcBack !== back))) await this.sleep(wait, thumbs);
       } catch (error) {
         if (this.stopped) break;
         const kind = error instanceof ApiError ? error.kind : null;
@@ -449,8 +452,14 @@ export class SyncEngine {
     const since = this.plan ? { epoch: this.plan.epoch, seq: this.plan.seq } : null;
     const response = await unlessAborted(this.options.pc.plan(this.options.session, since), signal);
     if (!response || signal.aborted) return 0;
+    // Thumbnails wait while the PC can't be told from whatever else answers at its address; now it can.
+    const wasOut = this.trouble?.kind === "pc" || this.lastSyncedAt === null;
     this.trouble = null;
     this.lastSyncedAt = this.now();
+    if (wasOut) {
+      this.pcBack += 1;
+      this.thumbSleeper?.();
+    }
     this.disabled = !response.enabled;
     if (!response.enabled) {
       this.emit();
@@ -528,7 +537,10 @@ export class SyncEngine {
       const status = copyStatus(answer.status);
       if (status === "revoked") throw new Revoked();
       const arrived = size ?? store.size("copies", part);
-      if (status !== "ready" || arrived !== answer.bytes) {
+      // The PC tags a copy with its file's version. A page from something else at the PC's address has no such tag, and
+      // its length matching what arrived must not make it a finished copy.
+      const theCopy = status !== "ready" || !answer.etag || answer.etag.includes(entry.v);
+      if (status !== "ready" || arrived !== answer.bytes || !theCopy) {
         // A shorter file is the start of the right one; anything else is not worth keeping.
         if (status !== "ready" || arrived > answer.bytes) {
           store.remove("copies", part);
@@ -559,6 +571,8 @@ export class SyncEngine {
     const { store } = this.options;
     const files = this.files;
     if (this.disabled || files.length === 0) return WAIT.idle;
+    // Until the PC has answered, or while it doesn't, whatever answers at its address would be kept as thumbnails.
+    if (this.trouble?.kind === "pc" || (this.lastSyncedAt === null && this.trouble === null)) return WAIT.idle;
     if (this.rested?.files === files && this.now() < this.rested.until) return WAIT.idle;
 
     const keys = new Map(files.map((file) => [fileKey(file), file]));

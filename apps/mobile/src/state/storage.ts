@@ -106,11 +106,19 @@ export const DEFAULT_PREFS: Prefs = {
   keep: DEFAULT_KEEP,
 };
 
+/** The saved session couldn't be read (a keystore error), which says nothing of whether the phone is paired. */
+let sessionFailed = false;
+
+export const sessionUnreadable = () => sessionFailed;
+
 export async function loadSession(): Promise<Session | null> {
   try {
     const value = JSON.parse((await SecureStore.getItemAsync(SESSION_KEY)) ?? "null") as Partial<Session> | null;
+    sessionFailed = false;
     return value?.baseUrl && value.token ? { baseUrl: value.baseUrl, token: value.token } : null;
-  } catch {
+  } catch (error) {
+    sessionFailed = true;
+    console.warn("Couldn't read the saved pairing.", error);
     return null;
   }
 }
@@ -127,61 +135,147 @@ async function read(file: File): Promise<string | null> {
   }
 }
 
+/** Beside a kept file: the next version while it is written, and the one before it. */
+const NEXT = ".next";
+const BEFORE = ".before";
+
+const besides = (file: File): [file: File, next: File, before: File] => [
+  file,
+  new File(file.parentDirectory, `${file.name}${NEXT}`),
+  new File(file.parentDirectory, `${file.name}${BEFORE}`),
+];
+
+/**
+ * Swaps a fully written `.next` in for the file, keeping the old one as `.before`. Android's write empties the file
+ * before it writes, so writing over the file itself leaves it empty or cut short when the app is killed or the disk is
+ * full partway. At every moment one of the three holds a whole version, and `readKept` finds it.
+ */
+function swapIn(file: File): void {
+  const [, next, before] = besides(file);
+  if (file.exists) {
+    if (before.exists) before.delete();
+    new File(file.uri).rename(before.name);
+  }
+  next.rename(file.name);
+}
+
 async function write(file: File, text: string): Promise<void> {
-  if (!file.exists) file.create();
-  await file.write(text);
+  const [, next] = besides(file);
+  if (!next.exists) next.create();
+  await next.write(text);
+  swapIn(file);
+}
+
+/** Written at once, the same way as `write`. */
+function writeSyncKept(file: File, text: string): void {
+  const [, next] = besides(file);
+  if (!next.exists) next.create();
+  next.writeSync(text);
+  swapIn(file);
+}
+
+/**
+ * What `parse` makes of the newest whole version of a kept file: the file, else a `.next` written whole but not yet
+ * swapped in, else the one before. `missing` when none is there, `damaged` when some are but none can be read.
+ */
+export async function readKept<T>(file: File, parse: (text: string) => T): Promise<{ kind: "data"; value: T } | { kind: "missing" } | { kind: "damaged" }> {
+  let found = false;
+  for (const candidate of besides(file)) {
+    const text = await read(candidate);
+    if (text === null) continue;
+    found = true;
+    try {
+      return { kind: "data", value: parse(text) };
+    } catch {
+      // The next one may be whole.
+    }
+  }
+  return found ? { kind: "damaged" } : { kind: "missing" };
+}
+
+function readKeptSync<T>(file: File, parse: (text: string) => T): { kind: "data"; value: T } | { kind: "missing" } | { kind: "damaged" } {
+  let found = false;
+  for (const candidate of besides(file)) {
+    let text: string;
+    try {
+      if (!candidate.exists) continue;
+      text = candidate.textSync();
+    } catch {
+      continue;
+    }
+    found = true;
+    try {
+      return { kind: "data", value: parse(text) };
+    } catch {
+      // The next one may be whole.
+    }
+  }
+  return found ? { kind: "damaged" } : { kind: "missing" };
+}
+
+function deleteKept(file: File): void {
+  for (const candidate of besides(file)) if (candidate.exists) candidate.delete();
 }
 
 export async function loadListing(): Promise<Listing | null> {
-  const text = await read(listingFile());
-  return text === null ? null : parseListing(text);
+  const found = await readKept(listingFile(), (text) => {
+    const listing = parseListing(text);
+    if (!listing) throw new Error("Not a listing.");
+    return listing;
+  });
+  return found.kind === "data" ? found.value : null;
 }
 
 export function saveListing(listing: Listing): Promise<void> {
   return write(listingFile(), serializeListing(listing));
 }
 
-/** False when `prefs.json` existed on disk but failed to read/parse, so we never overwrite it with defaults. */
+/**
+ * True when `prefs.json` is on the phone but no version of it can be read. The phone then never writes defaults over it,
+ * and nothing kept by choice is let go of, since what was chosen isn't known.
+ */
 let prefsProtected = false;
 
+export const prefsUnreadable = () => prefsProtected;
+
+/** Prefs as saved, with anything missing or not understood at its default. Throws on text that isn't JSON. */
+export function parsePrefs(text: string): Prefs {
+  const value = (JSON.parse(text) ?? {}) as Partial<Prefs>;
+  if (typeof value !== "object") throw new Error("Not prefs.");
+  return {
+    view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
+    sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
+    openedAt: value.openedAt ?? {},
+    views: parseViews(value.views),
+    seen: parseSeenAlbums(value.seen),
+    syncPaused: value.syncPaused === true,
+    columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
+    homeColumns: parseHomeColumns(value.homeColumns),
+    pinchMode: parsePinchMode(value.pinchMode),
+    albumTransition: parseAlbumTransition(value.albumTransition),
+    historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
+    videoAutoplay: value.videoAutoplay === true,
+    videoMuted: value.videoMuted === true,
+    groupPosts: value.groupPosts !== false,
+    pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
+    offlineLeftOut: Array.isArray(value.offlineLeftOut) ? value.offlineLeftOut.filter((name) => typeof name === "string") : [],
+    phoneBadge: value.phoneBadge !== false,
+    syncWorkers:
+      typeof value.syncWorkers === "number" && Number.isInteger(value.syncWorkers) && value.syncWorkers >= 1 && value.syncWorkers <= 8
+        ? value.syncWorkers
+        : DEFAULT_PREFS.syncWorkers,
+    onlyWhenCharging: value.onlyWhenCharging === true,
+    onlyUnmetered: value.onlyUnmetered === true,
+    keep: parseKeep(value.keep),
+  };
+}
+
 export async function loadPrefs(): Promise<Prefs> {
-  try {
-    const raw = await read(prefsFile());
-    const value = JSON.parse(raw ?? "{}") as Partial<Prefs>;
-    prefsProtected = false;
-    return {
-      view: value.view === "list" ? "list" : DEFAULT_PREFS.view,
-      sort: LIST_SORTS.some((sort) => sort.value === value.sort) ? value.sort! : DEFAULT_PREFS.sort,
-      openedAt: value.openedAt ?? {},
-      views: parseViews(value.views),
-      seen: parseSeenAlbums(value.seen),
-      syncPaused: value.syncPaused === true,
-      columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
-      homeColumns: parseHomeColumns(value.homeColumns),
-      pinchMode: parsePinchMode(value.pinchMode),
-      albumTransition: parseAlbumTransition(value.albumTransition),
-      historyFilter: HISTORY_FILTERS.find((item) => item.value === value.historyFilter)?.value ?? DEFAULT_PREFS.historyFilter,
-      videoAutoplay: value.videoAutoplay === true,
-      videoMuted: value.videoMuted === true,
-      groupPosts: value.groupPosts !== false,
-      pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
-      offlineLeftOut: Array.isArray(value.offlineLeftOut) ? value.offlineLeftOut.filter((name) => typeof name === "string") : [],
-      phoneBadge: value.phoneBadge !== false,
-      syncWorkers:
-        typeof value.syncWorkers === "number" && Number.isInteger(value.syncWorkers) && value.syncWorkers >= 1 && value.syncWorkers <= 8
-          ? value.syncWorkers
-          : DEFAULT_PREFS.syncWorkers,
-      onlyWhenCharging: value.onlyWhenCharging === true,
-      onlyUnmetered: value.onlyUnmetered === true,
-      keep: parseKeep(value.keep),
-    };
-  } catch (error) {
-    if (prefsFile().exists) {
-      prefsProtected = true;
-      console.warn("Couldn't read preferences; keeping existing prefs.json untouched.", error);
-    }
-    return DEFAULT_PREFS;
-  }
+  const found = await readKept(prefsFile(), parsePrefs);
+  prefsProtected = found.kind === "damaged";
+  if (found.kind === "data") return found.value;
+  if (prefsProtected) console.warn("Couldn't read preferences; keeping prefs.json untouched.");
+  return DEFAULT_PREFS;
 }
 
 export function savePrefs(prefs: Prefs): Promise<void> {
@@ -192,9 +286,13 @@ export function savePrefs(prefs: Prefs): Promise<void> {
 export async function forgetEverything(): Promise<void> {
   prefsProtected = false;
   await SecureStore.deleteItemAsync(SESSION_KEY);
-  for (const file of [listingFile(), prefsFile(), pendingFavoritesFile()]) {
-    if (file.exists) file.delete();
-  }
+  forgetSavedFiles();
+}
+
+/** The list, prefs and waiting favorites of a pairing, for unpairing and for one that was cut short. */
+export function forgetSavedFiles(): void {
+  prefsProtected = false;
+  for (const file of [listingFile(), prefsFile(), pendingFavoritesFile()]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.
@@ -203,17 +301,13 @@ const glassFile = () => new File(Paths.document, "glass.json");
 
 /** What `parse` makes of the file's text, or of nothing when it is missing or can't be read. */
 function readNow<T>(file: File, parse: (text: string | null) => T): T {
-  try {
-    return parse(file.exists ? file.textSync() : null);
-  } catch {
-    return parse(null);
-  }
+  const found = readKeptSync(file, parse);
+  return found.kind === "data" ? found.value : parse(null);
 }
 
 function writeNow(file: File, text: string): void {
   try {
-    if (!file.exists) file.create();
-    file.writeSync(text);
+    writeSyncKept(file, text);
   } catch (error) {
     console.warn(`Couldn't keep ${file.name}.`, error);
   }
@@ -225,8 +319,7 @@ export const loadPendingFavorites = (): PendingFavorites => readNow(pendingFavor
 export function savePendingFavorites(pending: PendingFavorites): void {
   if (pending.length > 0) return writeNow(pendingFavoritesFile(), JSON.stringify(pending));
   try {
-    const file = pendingFavoritesFile();
-    if (file.exists) file.delete();
+    deleteKept(pendingFavoritesFile());
   } catch (error) {
     console.warn("Couldn't clear the waiting favorites.", error);
     writeNow(pendingFavoritesFile(), JSON.stringify(NO_PENDING));
@@ -282,6 +375,8 @@ const bases = new Map<StoreFolder, string>();
 // Apart from the PC's copies, so clearing those leaves what was kept here by choice.
 const keptRoot = () => new Directory(Paths.document, "kept");
 const directoryOf = (folder: StoreFolder) => (folder === "kept" ? keptRoot() : new Directory(root(), folder));
+/** Beside the kept files, so unpairing and Clear take it with them. */
+const keptNotesFile = () => new File(folderOf("kept"), "notes.json");
 
 function folderOf(folder: StoreFolder): Directory {
   let directory = made.get(folder);
@@ -366,6 +461,11 @@ export const keepStore: KeepStore = {
   remove: (name) => removeFrom("kept", name),
   uri: (name) => uriOf("kept", name),
   freeBytes: () => Paths.availableDiskSpace,
+  readNotes: () => readNow(keptNotesFile(), (text) => text),
+  writeNotes(text) {
+    if (text === null) deleteKept(keptNotesFile());
+    else writeSyncKept(keptNotesFile(), text);
+  },
 };
 
 export function wipeOfflineFiles(): void {

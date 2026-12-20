@@ -28,6 +28,8 @@ interface Native {
   setWidgetData(json: string): Promise<void>;
   widgetCount(): number;
   addWidget(): boolean;
+  /** Milliseconds since the phone started, sleep included; setting the clock doesn't change it. */
+  elapsedRealtime?(): number;
 }
 
 // Absent anywhere but in the Android build, and in an app built before this module.
@@ -113,4 +115,17 @@ export function widgetCount(): number {
 /** Asks the launcher to place the widget; false when the person has to add it from the home screen. */
 export function addWidget(): boolean {
   return native?.addWidget() ?? false;
+}
+
+/**
+ * A clock for how long the app was away: Android's time since the phone started, which counts sleep and which setting
+ * the clock doesn't change. Null in a build without it.
+ */
+export function elapsedRealtime(): number | null {
+  try {
+    const value = native?.elapsedRealtime?.();
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
 }

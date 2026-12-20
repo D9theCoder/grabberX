@@ -102,11 +102,15 @@ object Downloads {
       var reason: String? = null
       log = store.logOf(job.id).bufferedWriterAppending()
       var beat: Thread? = null
+      val archive = ArchiveLocks.of(job.folder)
+      var locked = false
       try {
         waitForTurn()
+        // The PC's archive may be being copied in for this account: gallery-dl opens it only once that is done.
+        while (cut == null && !locked) locked = archive.tryLock(1, TimeUnit.SECONDS)
         val startedAt = job.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis()
         // Not when it was stopped, or another start took it, since it was read.
-        taken = cut == null && store.moveJob(job.id, "queued", "status" to "running", "startedAt" to startedAt)
+        taken = locked && cut == null && store.moveJob(job.id, "queued", "status" to "running", "startedAt" to startedAt)
         if (taken) {
           beat = thread(isDaemon = true, name = "grabberx.beat") { beats() }
           Engine.install(context)
@@ -127,6 +131,8 @@ object Downloads {
         Log.w(TAG, "A download on the phone failed.", error)
         status = "failed"
         onLine("stderr", "[grabberX][error] ${error.message ?: error.javaClass.simpleName}")
+      } finally {
+        if (locked) archive.unlock()
       }
       recorder.shutdown()
       recorder.awaitTermination(2, TimeUnit.MINUTES)
@@ -241,7 +247,8 @@ object Downloads {
         val info = MediaInfo.read(file, store.thumbOf(record))
         store.addFile(record, info.width, info.height, info.seconds)
         if (open) MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
-      } catch (error: Exception) {
+      } catch (error: Throwable) {
+        // Throwable: an error on this thread would end the whole app, and the file would be read again on resume.
         Log.w(TAG, "A saved file couldn't be noted down.", error)
       }
     }

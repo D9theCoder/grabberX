@@ -144,8 +144,11 @@ export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "gr
 export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): Promise<PhoneAccess> {
   return request(fetchImpl, `${session.baseUrl}/m/api/access`, { headers: authHeaders(session) }, REACH_TIMEOUT_MS, async (response) => {
     if (!response.ok) throw await errorFrom(response);
-    const body = (await response.json().catch(() => null)) as { access?: Partial<PhoneAccess> } | null;
-    return { ...NO_PHONE_ACCESS, ...body?.access };
+    const body = (await response.json().catch(() => null)) as { access?: unknown } | null;
+    // Something else answering at the PC's address (a hotel's sign-in page, say) is no PC: it must not take away what
+    // the PC allowed, Google Drive above all, so it counts as the PC being out of reach.
+    if (typeof body?.access !== "object" || body.access === null) throw new ApiError("unreachable", UNREACHABLE);
+    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>) };
   });
 }
 
@@ -158,11 +161,12 @@ export function fetchPlan(session: Session, since: { epoch: string; seq: number 
   return get(session, `/m/api/offline/plan${query}`, LONG_TIMEOUT_MS, fetchImpl);
 }
 
-/** The status and size the PC would answer with for a media URL, without downloading it. */
-export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number; bytes: number }> {
+/** The status, size and tag the PC would answer with for a media URL, without downloading it. */
+export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number; bytes: number; etag: string | null }> {
   return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
     status: response.status,
     bytes: Number(response.headers.get("content-length") ?? 0),
+    etag: response.headers.get("etag"),
   }));
 }
 
@@ -171,12 +175,23 @@ export function probeKeptCopy(session: Session, url: string, fetchImpl: Fetch = 
   return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
     state: KEPT_COPY_STATES.find((state) => state === response.headers.get(KEPT_COPY_HEADER)) ?? null,
     bytes: Number(response.headers.get("content-length") ?? 0),
+    status: response.status,
   }));
 }
 
-export async function saveFavorites(session: Session, account: string, keys: readonly string[], on: boolean, fetchImpl: Fetch = fetch): Promise<void> {
+/** `onSaved` hears of each batch the PC took, so a later one that fails doesn't undo those. */
+export async function saveFavorites(
+  session: Session,
+  account: string,
+  keys: readonly string[],
+  on: boolean,
+  fetchImpl: Fetch = fetch,
+  onSaved?: (keys: readonly string[]) => void,
+): Promise<void> {
   for (let at = 0; at < keys.length; at += FAVORITE_BATCH) {
-    await post(session, "/m/api/favorites", { account, keys: keys.slice(at, at + FAVORITE_BATCH), on }, SHORT_TIMEOUT_MS, fetchImpl);
+    const batch = keys.slice(at, at + FAVORITE_BATCH);
+    await post(session, "/m/api/favorites", { account, keys: batch, on }, SHORT_TIMEOUT_MS, fetchImpl);
+    onSaved?.(batch);
   }
 }
 
@@ -201,9 +216,12 @@ export function deleteBatches(account: string, paths: readonly string[]): string
   return batches;
 }
 
-/** Moves files to the PC's Recycle Bin. Reports what went even when a later request fails; `error` says why it stopped. */
+/**
+ * Moves files to the PC's Recycle Bin. Reports what went even when a later request fails; `error` says why it stopped.
+ * `unsure` are the paths of a request the PC didn't answer in time: it may have moved them all the same.
+ */
 export async function deleteFiles(session: Session, account: string, paths: readonly string[], fetchImpl: Fetch = fetch) {
-  const result = { deleted: [] as string[], failed: 0, error: null as string | null, folderRemoved: false };
+  const result = { deleted: [] as string[], failed: 0, unsure: [] as string[], error: null as string | null, folderRemoved: false };
   let sent = 0;
   for (const batch of deleteBatches(account, paths)) {
     try {
@@ -215,6 +233,10 @@ export async function deleteFiles(session: Session, account: string, paths: read
       result.failed += answer.failed?.length ?? 0;
       sent += batch.length;
     } catch (error) {
+      if (error instanceof ApiError && error.kind === "unreachable") {
+        result.unsure.push(...batch);
+        sent += batch.length;
+      }
       result.failed += paths.length - sent;
       result.error = error instanceof Error ? error.message : "That didn't work on the PC. Try again.";
       break;
