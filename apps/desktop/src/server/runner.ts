@@ -160,9 +160,14 @@ export const startProcess: StartProcess = (options) => {
   return { pid: child.pid, done, stop };
 };
 
-export const PART_FILE = /\.part(-.*)?$/i;
+/**
+ * gallery-dl's own unfinished files: `x.jpg.part`, and the fragments its video downloader writes,
+ * `x.mp4.part-Frag3` and `x.mp4.part-Frag3.part`. Only these exact shapes: a finished file whose title
+ * holds ".part-" (a Reddit post called "Set.part-2", say) must never match, or the sweep deletes it.
+ */
+export const PART_FILE = /\.part(-Frag\d+(\.part)?)?$/i;
 
-/** Deletes gallery-dl's leftover `*.part` / `*.part-*` files recursively. Returns the count. */
+/** Deletes gallery-dl's leftover `*.part` / `*.part-Frag*` files recursively. Returns the count. */
 export async function sweepPartFiles(dir: string): Promise<number> {
   if (!isAbsolute(dir)) return 0;
   let removed = 0;
