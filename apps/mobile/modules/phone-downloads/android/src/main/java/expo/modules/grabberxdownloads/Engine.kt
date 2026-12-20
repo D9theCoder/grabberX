@@ -65,6 +65,8 @@ object Engine {
     val version = index.getJSONObject("info").getString("version")
     if (!Regex("[0-9][0-9a-z.]*").matches(version)) throw IOException("PyPI named an odd version.")
     if (version == have) return version
+    // A run going now may be using that very folder, left from before a newer one replaced it: next time.
+    if (have != null && running > 0 && File(Store.of(context).engines, version).exists()) return have
     val urls = index.getJSONArray("urls")
     val wheel = (0 until urls.length()).map(urls::getJSONObject).firstOrNull { it.optString("packagetype") == "bdist_wheel" }
       ?: throw IOException("PyPI has no package of gallery-dl $version.")

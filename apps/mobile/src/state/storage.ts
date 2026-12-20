@@ -80,6 +80,8 @@ export interface Prefs {
   onlyUnmetered: boolean;
   /** What this phone keeps whole by itself (Settings → Offline → Keep on this phone). */
   keep: KeepPrefs;
+  /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
+  mayFavorite: boolean | null;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -104,6 +106,7 @@ export const DEFAULT_PREFS: Prefs = {
   onlyWhenCharging: false,
   onlyUnmetered: false,
   keep: DEFAULT_KEEP,
+  mayFavorite: null,
 };
 
 /** The saved session couldn't be read (a keystore error), which says nothing of whether the phone is paired. */
@@ -159,11 +162,25 @@ function swapIn(file: File): void {
   next.rename(file.name);
 }
 
-async function write(file: File, text: string): Promise<void> {
-  const [, next] = besides(file);
-  if (!next.exists) next.create();
-  await next.write(text);
-  swapIn(file);
+/** The last write of each file, by uri: two at once would share one `.next`. */
+const writing = new Map<string, Promise<void>>();
+/** Raised when the saved files are forgotten, so a write from before can't bring one back. */
+let generation = 0;
+
+function write(file: File, text: string): Promise<void> {
+  const started = generation;
+  const job = (writing.get(file.uri) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      if (started !== generation) return;
+      const [, next] = besides(file);
+      if (!next.exists) next.create();
+      await next.write(text);
+      if (started === generation) swapIn(file);
+      else if (next.exists) next.delete();
+    });
+  writing.set(file.uri, job);
+  return job;
 }
 
 /** Written at once, the same way as `write`. */
@@ -267,6 +284,7 @@ export function parsePrefs(text: string): Prefs {
     onlyWhenCharging: value.onlyWhenCharging === true,
     onlyUnmetered: value.onlyUnmetered === true,
     keep: parseKeep(value.keep),
+    mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
   };
 }
 
@@ -292,6 +310,7 @@ export async function forgetEverything(): Promise<void> {
 /** The list, prefs and waiting favorites of a pairing, for unpairing and for one that was cut short. */
 export function forgetSavedFiles(): void {
   prefsProtected = false;
+  generation += 1;
   for (const file of [listingFile(), prefsFile(), pendingFavoritesFile()]) deleteKept(file);
 }
 

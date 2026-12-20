@@ -537,9 +537,9 @@ export class SyncEngine {
       const status = copyStatus(answer.status);
       if (status === "revoked") throw new Revoked();
       const arrived = size ?? store.size("copies", part);
-      // The PC tags a copy with its file's version. A page from something else at the PC's address has no such tag, and
+      // The PC tags a copy with its file's version. An answer without it is something else at the PC's address, and
       // its length matching what arrived must not make it a finished copy.
-      const theCopy = status !== "ready" || !answer.etag || answer.etag.includes(entry.v);
+      const theCopy = status !== "ready" || (answer.etag?.includes(entry.v) ?? false);
       if (status !== "ready" || arrived !== answer.bytes || !theCopy) {
         // A shorter file is the start of the right one; anything else is not worth keeping.
         if (status !== "ready" || arrived > answer.bytes) {

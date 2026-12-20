@@ -20,7 +20,7 @@ interface Situation {
   /** The phone goes by itself: then favorites wait on the phone until the PC answers. */
   away: boolean;
   access: Pick<PhoneAccess, "canFavorite" | "canManageFiles">;
-  /** What the PC allowed the last time it answered, for while it is away; null when it hasn't answered since the app started. */
+  /** What the PC allowed the last time it answered, for while it is away; null when it never has. */
   lastAccess?: Pick<PhoneAccess, "canFavorite"> | null;
   /** Whether the file itself is on this phone. */
   isWholeHere: (file: OfflineIndexFile) => boolean;

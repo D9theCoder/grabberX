@@ -16,12 +16,14 @@ export type KeepSource = { kind: "url" | "copy"; uri: string; headers: Record<st
 
 /**
  * What the PC says of a smaller copy. `state` is null when the answer doesn't say, which a PC too old to make one gives
- * with a 404, and anything in the way (a 500, a 401, a moved file) gives too.
+ * with a 404, and anything in the way (a 500, a 401, a moved file) gives too. `retryAfterMs` is how long the PC said to
+ * wait before asking again.
  */
 export interface CopyProbe {
   state: KeptCopyState | null;
   bytes: number;
   status: number;
+  retryAfterMs?: number;
 }
 
 export interface KeepStore {
@@ -77,6 +79,9 @@ const PREPARING_MAX_MS = MINUTE;
  * waiting to try a video again) it is still asked about now and then, but the next files get their turn.
  */
 const PREPARING_SLOT_MS = 2 * MINUTE;
+/** A PC that asks to be left alone for longer than this isn't working on the copy, so it holds no place at all. */
+const PREPARING_LONG_MS = 15_000;
+const RETRY_AFTER_MAX_MS = 60 * MINUTE;
 const OUTDATED_MS = 10 * MINUTE;
 /** A quality the PC couldn't make (no ffmpeg, say) is asked for again after this, in case it can now. */
 const REFUSED_MS = 30 * MINUTE;
@@ -132,7 +137,7 @@ export class KeepEngine {
   private readonly plainMisses = new Set<string>();
   /** When each held file stopped being wanted without being let go of, by key. Kept on the disk with the files. */
   private readonly missingSince = new Map<string, number>();
-  /** Files let go of on purpose since the last round, by key: these go at once. */
+  /** Files let go of on purpose, by key: these go as soon as they aren't wanted, and are forgotten once gone. */
   private readonly released = new Set<string>();
   private wanted: KeepWanted[] = [];
   /** Nothing is dropped before the library has said what is wanted; starting before then would wipe what was kept. */
@@ -145,7 +150,7 @@ export class KeepEngine {
   private readonly sleepers = new Set<() => void>();
   /** Something asked for a look while the loop was busy, so its next wait is skipped. */
   private poked = false;
-  private readonly cooling = new Map<string, { until: number; tries: number; preparing?: { since: number } }>();
+  private readonly cooling = new Map<string, { until: number; tries: number; preparing?: { since: number; waits: boolean } }>();
   private readonly fetching = new Set<string>();
   /** Half-saved files no longer wanted are looked for after the wanted list changes, not every round. */
   private tidyParts = true;
@@ -216,6 +221,7 @@ export class KeepEngine {
    * at once. Anything else that stops being wanted waits first; see MISSING_GRACE_MS.
    */
   setWanted(wanted: KeepWanted[], released: Iterable<string> = []): void {
+    for (const { file } of wanted) this.released.delete(fileKey(file));
     for (const key of released) this.released.add(key);
     this.wanted = wanted;
     this.wantedReady = true;
@@ -435,9 +441,9 @@ export class KeepEngine {
       }
       store.remove(held.name);
       this.held.delete(key);
+      this.released.delete(key);
       if (this.missingSince.delete(key)) notesChanged = true;
     }
-    this.released.clear();
     for (const key of [...this.missingSince.keys()]) {
       if (this.held.has(key)) continue;
       this.missingSince.delete(key);
@@ -457,7 +463,7 @@ export class KeepEngine {
     // The PC is asked for a few copies at a time, or an album of thousands would all be made before any is fetched.
     let room = this.workers * 4;
     for (const [key, cool] of this.cooling) {
-      if (cool.preparing && cool.until > now && keys.has(key) && now - cool.preparing.since < PREPARING_SLOT_MS) room -= 1;
+      if (cool.preparing && !cool.preparing.waits && cool.until > now && keys.has(key) && now - cool.preparing.since < PREPARING_SLOT_MS) room -= 1;
     }
     for (const [key, { file, quality }] of keys) {
       const held = this.held.get(key);
@@ -514,7 +520,9 @@ export class KeepEngine {
       const before = this.cooling.get(key)?.preparing ? this.cooling.get(key)! : null;
       const tries = before ? before.tries + 1 : 0;
       const since = before?.preparing?.since ?? now;
-      this.cooling.set(key, { tries, until: now + Math.min(PREPARING_MS * 2 ** tries, PREPARING_MAX_MS), preparing: { since } });
+      const asked = Math.min(probe.retryAfterMs ?? 0, RETRY_AFTER_MAX_MS);
+      const wait = Math.max(Math.min(PREPARING_MS * 2 ** tries, PREPARING_MAX_MS), asked);
+      this.cooling.set(key, { tries, until: now + wait, preparing: { since, waits: asked > PREPARING_LONG_MS } });
     } else if (probe?.state === "refused") this.refused.set(named(key, quality), now + REFUSED_MS);
     // Only the copy route missing altogether means an old PC. A moved file, an error or a refused session is one file's trouble.
     else if (probe?.state === null && probe.status === 404 && this.plainMisses.add(key).size >= OLD_PC_MISSES) {

@@ -546,7 +546,7 @@ export function offlineFileUrl(account: string, folder: string, filename: string
 
 /** What `keptCopyUrl` answers with besides its status. A PC from before that address sends none. */
 export const KEPT_COPY_HEADER = "x-grabberx-copy";
-export const KEPT_COPY_STATES = ["ready", "preparing", "refused", "changed"] as const;
+export const KEPT_COPY_STATES = ["ready", "preparing", "refused", "changed", "missing"] as const;
 export type KeptCopyState = (typeof KEPT_COPY_STATES)[number];
 
 /** One file in a quality the phone's owner picked for it, whatever the offline copies' own settings say. */

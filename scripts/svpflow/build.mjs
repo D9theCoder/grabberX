@@ -81,7 +81,7 @@ function buildDesktop() {
   const libsTarget = join(work, "target-libs");
   const smoothTarget = join(work, "target-smooth");
   run("cargo", ["build", "--release", "--locked", ...PACKAGES], { cwd: source, env: { ...process.env, CARGO_TARGET_DIR: libsTarget } });
-  run("cargo", ["build", "--release", "--manifest-path", join(here, "smooth", "Cargo.toml"), "--bin", "grabberx-smooth"], {
+  run("cargo", ["build", "--release", "--locked", "--manifest-path", join(here, "smooth", "Cargo.toml"), "--bin", "grabberx-smooth"], {
     env: { ...process.env, CARGO_TARGET_DIR: smoothTarget },
   });
   const bin = join(work, "bin");
@@ -101,7 +101,7 @@ function buildAndroid() {
   run("rustup", ["target", "add", ANDROID_TARGET], { cwd: source });
   run("rustup", ["target", "add", ANDROID_TARGET], { cwd: here });
   run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, ...PACKAGES], { cwd: source, env: { ...env, CARGO_TARGET_DIR: libsTarget } });
-  run("cargo", ["build", "--release", "--target", ANDROID_TARGET, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
+  run("cargo", ["build", "--release", "--locked", "--target", ANDROID_TARGET, "--manifest-path", join(here, "smooth", "Cargo.toml"), "--lib"], {
     env: { ...env, CARGO_TARGET_DIR: smoothTarget },
   });
   const made = installJniLibs([

@@ -42,6 +42,36 @@ class CopyChangedException : IOException("The PC's copy changed while it was rea
  */
 class CopyStore(private val dir: File, private val limit: () -> Long) {
   private val written = AtomicInteger()
+  /** How often each key was dropped, and all of them cleared, so a piece asked for before that isn't kept after it. */
+  private val drops = ConcurrentHashMap<String, Int>()
+  private val clears = AtomicInteger()
+  /** What the pinned copies take, until the next one is pinned or let go. */
+  @Volatile private var pinnedBytes: Long? = null
+
+  /** Changes whenever `key`'s pieces are thrown away by choice. Taken before a fetch and given to `put`. */
+  fun dropsOf(key: String): Int = clears.get() + (drops[key] ?: 0)
+
+  /** What is left for copies that aren't pinned, which is never less than `STREAM_SHARE` of the limit. */
+  fun room(): Long {
+    val pinned = pinnedBytes ?: pinnedKeys().sumOf { identityOf(it)?.size ?: 0L }.also { pinnedBytes = it }
+    return (limit() - pinned).coerceAtLeast(limit() / STREAM_SHARE)
+  }
+
+  /**
+   * Once, before anything is read: takes away what the app left half done when it was killed. A copy pinned but not whole
+   * would hold its room for good, and pieces without a version belong to nothing.
+   */
+  @Synchronized
+  fun tidy(pieceBytes: Long) {
+    for (folder in dir.listFiles().orEmpty()) {
+      if (!File(folder, ID_FILE).exists()) {
+        folder.deleteRecursively()
+        continue
+      }
+      folder.listFiles()?.filter { it.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
+    }
+    for (key in pinnedKeys()) if (identityOf(key)?.let { complete(key, it, pieceBytes) } != true) unpin(key)
+  }
 
   /** Makes the folder of `key` hold `identity`'s pieces: an older version's are thrown away. */
   @Synchronized
@@ -71,18 +101,23 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
 
   fun pinned(key: String): Boolean = File(folderOf(key), PIN_FILE).exists()
 
-  /** Holds on to `key`'s copy of `bytes`, unless what is pinned already leaves no room for it under the limit. */
+  /**
+   * Holds on to `key`'s copy of `bytes`, unless what is pinned already leaves no room for it under the limit. A part of
+   * the limit is never pinned, or the copies played without being kept would have nowhere to go.
+   */
   @Synchronized
   fun pin(key: String, bytes: Long) {
     if (pinned(key)) return
     val others = pinnedKeys().sumOf { identityOf(it)?.size ?: 0L }
-    if (others + bytes > limit()) throw CopyTooBigException()
+    if (others + bytes > limit() - limit() / STREAM_SHARE) throw CopyTooBigException()
     File(folderOf(key), PIN_FILE).writeText(key)
+    pinnedBytes = null
   }
 
   @Synchronized
   fun unpin(key: String) {
     File(folderOf(key), PIN_FILE).delete()
+    pinnedBytes = null
   }
 
   /** The keys of the pinned copies, whether or not all of each is here yet. */
@@ -94,7 +129,9 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
 
   @Synchronized
   fun drop(key: String) {
+    drops.merge(key, 1, Int::plus)
     folderOf(key).deleteRecursively()
+    pinnedBytes = null
   }
 
   /** Joins the pieces of a complete copy into `target`. */
@@ -139,13 +176,25 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     pieceOf(key, index).setLastModified(System.currentTimeMillis())
   }
 
-  fun put(key: String, index: Long, bytes: ByteArray, keep: (File) -> Boolean) {
-    val folder = folderOf(key)
+  /**
+   * Keeps piece `index` of `key`'s copy `known`, unless the copy was dropped since `drops` (`dropsOf`) was read or its
+   * folder holds another version by now: a fetch that ends late must not bring either back.
+   */
+  fun put(key: String, known: CopyIdentity, index: Long, bytes: ByteArray, drops: Int, keep: (File) -> Boolean) {
     try {
-      folder.mkdirs()
-      val temp = File.createTempFile("piece", ".part", folder)
-      temp.writeBytes(bytes)
-      if (!temp.renameTo(pieceOf(key, index))) temp.delete()
+      val temp = synchronized(this) {
+        if (dropsOf(key) != drops) return
+        // Pruning may have taken the folder of a copy none of whose pieces were left.
+        val held = identityOf(key)
+        if (held == null) claim(key, known) else if (held.toString() != known.toString()) return
+        File.createTempFile("piece", PART_SUFFIX, folderOf(key))
+      }
+      // The long part goes without the lock: several pieces arrive at once.
+      val wrote = runCatching { temp.writeBytes(bytes) }.isSuccess
+      synchronized(this) {
+        val current = wrote && dropsOf(key) == drops && identityOf(key)?.toString() == known.toString()
+        if (!current || !temp.renameTo(pieceOf(key, index))) temp.delete()
+      }
     } catch (_: IOException) {
       // Only a copy: the piece is fetched again next time.
       return
@@ -176,7 +225,9 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
 
   @Synchronized
   fun clear() {
+    clears.incrementAndGet()
     dir.deleteRecursively()
+    pinnedBytes = null
   }
 
   fun pieceOf(key: String, index: Long) = File(folderOf(key), index.toString())
@@ -186,6 +237,9 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   companion object {
     private const val ID_FILE = "id"
     private const val PIN_FILE = "pin"
+    private const val PART_SUFFIX = ".part"
+    /** One part in this many of the limit is never pinned. */
+    private const val STREAM_SHARE = 4
     private const val PRUNE_EVERY = 4
     private const val EXPORT_BUFFER = 1024 * 1024
   }
@@ -282,6 +336,8 @@ class CopySession(
   @Volatile private var identity: CopyIdentity? = null
   @Volatile private var identifiedAt = 0L
   @Volatile private var broken: IOException? = null
+  /** Set when the phone is unpaired, after which nothing is fetched or kept. */
+  @Volatile private var closed = false
   /** The piece read last. Fetching ahead starts here. */
   @Volatile private var cursor = 0L
   private var opened = 0
@@ -336,10 +392,16 @@ class CopySession(
       identify()
       identity!!
     }
+    val drops = store.dropsOf(origin.key)
     for (index in 0L until pieces) {
       if (index * pieceBytes >= known.size) break
-      ensure(index, known, urgent = false)
+      ensure(index, known, drops, urgent = false)
     }
+  }
+
+  fun close() {
+    closed = true
+    synchronized(lock) { lock.notifyAll() }
   }
 
   /**
@@ -351,6 +413,7 @@ class CopySession(
       identify()
       identity!!
     }
+    val drops = store.dropsOf(origin.key)
     // Its folder may have been deleted since this session learned the version.
     store.claim(origin.key, known)
     store.pin(origin.key, known.size)
@@ -364,7 +427,7 @@ class CopySession(
           val index = next.getAndIncrement()
           if (index >= pieces) break
           try {
-            ensure(index, known, urgent = true)
+            ensure(index, known, drops, urgent = true)
             progress(here.addAndGet(pieceLength(index, known)), known.size)
           } catch (error: IOException) {
             failure.compareAndSet(null, error)
@@ -410,7 +473,8 @@ class CopySession(
       val count = minOf(pieceLength(index, known) - from, end - at).toInt()
       var got = -1
       for (attempt in 0 until 2) {
-        ensure(index, known, urgent = true)
+        // Played on after its copy was dropped, it is kept again like any other copy that plays.
+        ensure(index, known, store.dropsOf(origin.key), urgent = true)
         got = store.read(origin.key, index, from, count, target, (at - offset).toInt())
         // Pruned between the two, which only a very small limit allows: fetched again.
         if (got == count) break
@@ -424,14 +488,15 @@ class CopySession(
   private fun pieceLength(index: Long, known: CopyIdentity) = minOf(pieceBytes, known.size - index * pieceBytes)
 
   /** Makes sure the piece is on the phone, fetching it once however many ask for it at the same time. */
-  private fun ensure(index: Long, known: CopyIdentity, urgent: Boolean) {
+  private fun ensure(index: Long, known: CopyIdentity, drops: Int, urgent: Boolean) {
+    if (closed) throw IOException("This phone isn't paired any more.")
     val length = pieceLength(index, known)
     if (store.has(origin.key, index, length)) return
     val mine = FutureTask {
       if (!store.has(origin.key, index, length)) {
         val start = index * pieceBytes
         val bytes = fetchWithRetries(start..start + length - 1, known, if (urgent) TRIES else 1)
-        store.put(origin.key, index, bytes, keep)
+        store.put(origin.key, known, index, bytes, drops, keep)
       }
     }
     val task = fetching.putIfAbsent(index, mine) ?: mine
@@ -477,7 +542,7 @@ class CopySession(
     while (true) {
       val next = synchronized(lock) {
         val known = identity
-        if (known == null) {
+        if (known == null || closed) {
           workers -= 1
           return
         }
@@ -494,10 +559,10 @@ class CopySession(
         idleSince = 0L
         val found = nextMissing(known)
         if (found == null) lock.wait(IDLE_WAIT_MS)
-        found?.let { it to known }
+        found?.let { Triple(it, known, store.dropsOf(origin.key)) }
       } ?: continue
       try {
-        ensure(next.first, next.second, urgent = false)
+        ensure(next.first, next.second, next.third, urgent = false)
       } catch (_: CopyChangedException) {
         // The reader sees it on its next read.
         synchronized(lock) { lock.wait(IDLE_WAIT_MS) }
@@ -553,7 +618,10 @@ class CopySessions(private val store: CopyStore, private val network: CopyNetwor
   /** Whether any session is about to need `piece`. */
   fun holds(piece: File) = byName.values.any { it.holds(piece) }
 
-  fun clear() = byName.clear()
+  fun clear() {
+    byName.values.forEach { it.close() }
+    byName.clear()
+  }
 
   private fun name(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 }

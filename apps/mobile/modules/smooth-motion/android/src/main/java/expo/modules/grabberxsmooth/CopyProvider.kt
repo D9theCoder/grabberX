@@ -22,9 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
 /** The PC's smooth copies this phone keeps, and the copies being played. One for the app. */
 class Copies private constructor(context: Context) {
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-  val store = CopyStore(File(context.cacheDir, "smooth-copies"), ::limit)
-  /** As far ahead as half of what may be kept, so what is fetched ahead never pushes out what is about to play. */
-  val sessions = CopySessions(store, PcCopyNetwork) { limit() / 2 }
+  val store = CopyStore(File(context.cacheDir, "smooth-copies"), ::limit).apply { tidy(CopySession.PIECE_BYTES) }
+  /** As far ahead as half of what isn't taken by copies kept by choice, so what is fetched ahead never pushes out what is about to play. */
+  val sessions = CopySessions(store, PcCopyNetwork) { store.room() / 2 }
   val authority = "${context.packageName}.smoothcopy"
 
   fun limit(): Long = prefs.getLong(LIMIT_KEY, DEFAULT_LIMIT)

@@ -172,11 +172,17 @@ export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fet
 
 /** Whether the PC has a smaller copy of a file ready, and its size. Asking makes the PC start on it. */
 export function probeKeptCopy(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<CopyProbe> {
-  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
-    state: KEPT_COPY_STATES.find((state) => state === response.headers.get(KEPT_COPY_HEADER)) ?? null,
-    bytes: Number(response.headers.get("content-length") ?? 0),
-    status: response.status,
-  }));
+  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => {
+    const said = response.headers.get(KEPT_COPY_HEADER);
+    const seconds = Number(response.headers.get("retry-after") ?? 0);
+    return {
+      // A word this app doesn't know still comes from a PC that has the route.
+      state: KEPT_COPY_STATES.find((state) => state === said) ?? (said ? "missing" : null),
+      bytes: Number(response.headers.get("content-length") ?? 0),
+      status: response.status,
+      retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
+    };
+  });
 }
 
 /** `onSaved` hears of each batch the PC took, so a later one that fails doesn't undo those. */

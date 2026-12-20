@@ -37,7 +37,7 @@ const planOf = (entries: OfflinePlanEntry[], over: Partial<OfflinePlanResponse> 
 });
 
 /** A PC and a disk in memory. `answers` says what the copy route does for a file path. */
-function world(entries: OfflinePlanEntry[], answers: Record<string, { status: number; arrives?: number }> = {}) {
+function world(entries: OfflinePlanEntry[], answers: Record<string, { status: number; arrives?: number; etag?: null }> = {}) {
   const disk: Record<Folder, Map<string, number>> = { copies: new Map(), thumbs: new Map() };
   const transfers: { url: string; from: number }[] = [];
   let plan = planOf(entries);
@@ -77,7 +77,8 @@ function world(entries: OfflinePlanEntry[], answers: Record<string, { status: nu
     },
     async probe(_session, url) {
       needPc();
-      return { status: answerFor(url).status, bytes: BYTES };
+      const { status, etag } = answerFor(url) as { status: number; etag?: null };
+      return { status, bytes: BYTES, etag: etag === null ? null : `"${new URL(url).searchParams.get("v")}-img"` };
     },
   };
   const onRevoked = vi.fn();

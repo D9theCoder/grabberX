@@ -397,6 +397,75 @@ describe("KeepEngine", () => {
     await until(() => keep.bytesOf(a) === 1000);
   });
 
+  it("lets a file go at once when that was said while the engine was busy elsewhere or held", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    // Deleted here, but a round passes before the list without it arrives.
+    keep.release([a]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.has(a)).toBe(true);
+    keep.setWanted([]);
+    await until(() => !keep.has(a));
+  });
+
+  it("doesn't let a file go at once for a release from before it was wanted again", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([], [fileKey(a)]);
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    // Only missing from this list, so it has its time.
+    keep.setWanted([]);
+    await until(() => notes.text !== null);
+    expect(keep.has(a)).toBe(true);
+  });
+
+  it("waits as long as the PC asks, and lets the other files go on meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = Array.from({ length: 4 }, (_, n) => file("a", n + 1));
+      const last = file("a", 9);
+      const source = (item: OfflineIndexFile): KeepSource => ({ kind: "copy", uri: item === last ? "http://pc/small" : "http://pc/stuck", headers: {} });
+      let asked = 0;
+      const probe = async (uri: string): Promise<CopyProbe> => {
+        if (uri.endsWith("small")) return { state: "ready", bytes: 1000, status: 200 };
+        asked += 1;
+        return { state: "preparing", bytes: 0, status: 202, retryAfterMs: 30 * 60_000 };
+      };
+      const { engine: keep } = world(source, probe, 1000);
+      // One worker gives four places, all of which the stuck ones take first.
+      keep.setWorkers(1);
+      keep.start();
+      keep.setWanted([...stuck, last].map((item) => ({ file: item, reason: "pinned" as const, quality: "compact" as const })));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(keep.bytesOf(last)).toBe(1000);
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+      expect(asked).toBe(stuck.length);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(asked).toBe(2 * stuck.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never takes files the PC says it doesn't have for an old PC", async () => {
+    const files = Array.from({ length: 5 }, (_, n) => file("a", n + 1));
+    let probes = 0;
+    const { engine: keep } = world(copies, async () => {
+      probes += 1;
+      return { state: "missing", bytes: 0, status: 404 };
+    });
+    keep.start();
+    keep.setWanted(files.map((item) => ({ file: item, reason: "pinned", quality: "compact" })));
+    await until(() => probes === files.length);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.snapshot().outdated).toBe(false);
+  });
+
   it("drops a copy from Drive that ends after the engine stopped", async () => {
     const a = file("a", 1);
     let finish: (size: number) => void = () => {};

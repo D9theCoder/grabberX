@@ -24,6 +24,7 @@ import type { Listing } from "../core/listing";
 import { dropFavorites, groupFavorites, NO_PENDING, queueFavorites, sendFavorites, withoutEntries, withPendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import type { HistoryFilter } from "../core/runs";
+import { isOtherPc } from "../core/same-pc";
 import { SyncEngine } from "../core/sync-engine";
 import type { SyncCondition } from "../core/sync-engine";
 import { driveAuthority } from "../../modules/drive-viewer";
@@ -75,8 +76,8 @@ interface Library {
   prefs: Prefs;
   /** What the PC lets this phone do. All off while it can't be reached. */
   access: PhoneAccess;
-  /** What the PC let this phone do the last time it answered since the app started, or null when it hasn't. */
-  lastAccess: PhoneAccess | null;
+  /** What the PC let this phone do the last time it answered, for while it is away; null when it never has. */
+  lastAccess: Pick<PhoneAccess, "canFavorite"> | null;
   /** Keeps the offline copies; null until the phone is paired. */
   sync: SyncEngine | null;
   setSyncPaused: (paused: boolean) => void;
@@ -165,9 +166,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [unpairedReason, setUnpairedReason] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
-  const [lastAccess, setLastAccess] = useState<PhoneAccess | null>(null);
   const [sync, setSync] = useState<SyncEngine | null>(null);
   const [keep, setKeepState] = useState<KeepEngine | null>(null);
+  const { mayFavorite } = prefs;
+  const lastAccess = useMemo(() => (mayFavorite === null ? null : { canFavorite: mayFavorite }), [mayFavorite]);
   const phone = usePhone();
   const drive = useDrive();
   const online = useOnline();
@@ -244,8 +246,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   /** Unpairing still deleting what was saved, which a new pairing must not start under. */
   const forgetting = useRef(Promise.resolve());
   /**
-   * The pairing the PC turned away (a 401), whose files are still on the phone. Pairing again at the same address keeps
-   * them: the PC may only have lost its list of phones for a while. Another address is another PC, and they go.
+   * The pairing the PC turned away (a 401), whose files are still on the phone. Pairing again keeps
+   * them: the PC may only have lost its list of phones for a while, or have a new address. With a PC known to be another
+   * one (`isOtherPc`), they go.
    */
   const parked = useRef<Session | null>(null);
   /** What the keep effect last went by, to tell a file let go of on purpose from one missing from a list. */
@@ -300,7 +303,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSync(null);
       setKeepState(null);
       setAccess(NO_PHONE_ACCESS);
-      setLastAccess(null);
       parked.current = wipe ? null : sessionRef.current;
       sessionRef.current = null;
       listingRef.current = null;
@@ -369,6 +371,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changeListing, changePending],
   );
 
+  const changePrefs = useCallback((change: (current: Prefs) => Prefs) => {
+    setPrefs((current) => {
+      const next = change(current);
+      if (next === current) return current;
+      void savePrefs(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
   const refresh = useCallback((): Promise<void> => {
     const current = sessionRef.current;
     if (!current) return Promise.resolve();
@@ -390,7 +401,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const allowed = await accessJob;
         if (sessionRef.current !== current) return;
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
-        setLastAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
+        const mayFavorite = allowed.canFavorite;
+        changePrefs((saved) => (saved.mayFavorite === mayFavorite ? saved : { ...saved, mayFavorite }));
         void syncDriveAccess(current, allowed.canUseDrive);
         const result = await listingJob;
         if (sessionRef.current !== current) return;
@@ -433,7 +445,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [turnedAway, keepListing, sendPending]);
+  }, [turnedAway, keepListing, sendPending, changePrefs]);
 
   const startSync = useCallback(
     (current: Session, paused: boolean) => {
@@ -621,8 +633,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       await forgetting.current;
       const before = parked.current;
       parked.current = null;
-      if (before && before.baseUrl === next.baseUrl) {
-        // The same PC again: what was kept, and the list, carry on.
+      if (before && !isOtherPc(before, next)) {
+        // What was kept, and the list, carry on.
         listingRef.current = await loadListing();
         setListing(listingRef.current);
         pendingRef.current = loadPendingFavorites();
@@ -650,14 +662,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     await forget(null);
   }, [forget]);
 
-  const changePrefs = useCallback((change: (current: Prefs) => Prefs) => {
-    setPrefs((current) => {
-      const next = change(current);
-      if (next === current) return current;
-      void savePrefs(next).catch(() => {});
-      return next;
-    });
-  }, []);
   const setSort = useCallback((sort: LibrarySort) => changePrefs((current) => ({ ...current, sort })), [changePrefs]);
   const setView = useCallback((view: Prefs["view"]) => changePrefs((current) => ({ ...current, view })), [changePrefs]);
   const markOpened = useCallback(
