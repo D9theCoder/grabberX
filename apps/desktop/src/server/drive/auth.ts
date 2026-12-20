@@ -156,8 +156,18 @@ async function fetchUserIdentity(accessToken: string): Promise<{ email?: string;
   }
 }
 
-function replyPage(res: ServerResponse, status: number, title: string, detail: string): void {
-  res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+
+/** The page the browser lands on after Google. `detail` can carry Google's own error text, so both are escaped. */
+function replyPage(res: ServerResponse, status: number, rawTitle: string, rawDetail: string): void {
+  const title = escapeHtml(rawTitle);
+  const detail = escapeHtml(rawDetail);
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    "x-content-type-options": "nosniff",
+  });
   res.end(`<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>${title}</title>
