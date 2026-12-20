@@ -10,6 +10,10 @@ export interface DriveGrantState {
   expired: boolean;
 }
 
+/** Opened photos and videos, and the small pictures of what is on Drive. */
+export type DriveRoomKind = "files" | "thumbs";
+export type DriveRoom = Record<DriveRoomKind, { bytes: number; limit: number }>;
+
 interface Native {
   supported(): boolean;
   authority(): string;
@@ -23,6 +27,10 @@ interface Native {
   changes?(pageToken: string): Promise<string>;
   /** Absent in a build from before it. */
   prefetch?(uris: string[]): Promise<void>;
+  /** Absent in a build from before them. */
+  room?(): Promise<string>;
+  setRoom?(kind: DriveRoomKind, bytes: number): Promise<void>;
+  emptyRoom?(kind: DriveRoomKind): Promise<void>;
 }
 
 // Absent anywhere but in the Android build, and in an app built before this module.
@@ -50,6 +58,12 @@ export const driveChangesPage = async (pageToken: string) => JSON.parse(await na
 export const prefetchDriveThumbs = async (uris: string[]) => {
   if (driveViewerAvailable && native?.prefetch) await native.prefetch(uris).catch(() => {});
 };
+
+/** What Drive takes in this phone's cache; null in a build that can't say. */
+export const readDriveRoom = async (): Promise<DriveRoom | null> =>
+  driveViewerAvailable && native?.room ? (JSON.parse(await native.room()) as DriveRoom) : null;
+export const setDriveRoom = async (kind: DriveRoomKind, bytes: number) => void (await native?.setRoom?.(kind, bytes));
+export const emptyDriveRoom = async (kind: DriveRoomKind) => void (await native?.emptyRoom?.(kind));
 
 /** `everything` also drops this phone's own key pair, which the PC knows it by: for unpairing. */
 export const forgetDriveGrant = async (everything: boolean) => void (await native?.forget(everything));

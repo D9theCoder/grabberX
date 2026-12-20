@@ -172,6 +172,50 @@ describe("KeepEngine", () => {
     expect([...disk.keys()]).toEqual([`${fileKey(a)}.${MB}`]);
   });
 
+  it("clears everything kept, a file on its way included, and saves what is still wanted again", async () => {
+    const a = file("a", 1);
+    const b = file("a", 2);
+    const { disk, engine: keep, store } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    const transfer = store.transfer;
+    let finish = () => {};
+    store.transfer = (name, url, headers, signal) =>
+      name.startsWith(fileKey(b))
+        ? new Promise((resolve, reject) => {
+            disk.set(name, 10);
+            // A real download ends on its signal too, but its last bytes can land first.
+            finish = () => resolve(transfer(name, url, headers, signal));
+            signal.addEventListener("abort", () => reject(new Error("aborted")));
+          })
+        : transfer(name, url, headers, signal);
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }, { file: b, reason: "pinned" }]);
+    await until(() => keep.has(a) && disk.has(`${fileKey(b)}.part`));
+
+    store.transfer = transfer;
+    keep.clear();
+    expect([...disk.keys()]).toEqual([]);
+    finish();
+    await until(() => keep.has(a) && keep.has(b));
+    expect([...disk.keys()].sort()).toEqual([`${fileKey(a)}.${MB}`, `${fileKey(b)}.${MB}`].sort());
+  });
+
+  it("clears and stops keeping, so nothing is fetched again", async () => {
+    const a = file("a", 1);
+    const { disk, asked, engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    keep.clear(true);
+    keep.nudge();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect([...disk.keys()]).toEqual([]);
+    expect(asked).toHaveLength(1);
+
+    // Chosen again later, it is saved as any other.
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+  });
+
   const copies = (item: OfflineIndexFile, quality: string): KeepSource =>
     quality === "original" ? { kind: "url", uri: `http://pc/whole/${item.filename}`, headers: {} } : { kind: "copy", uri: "http://pc/small", headers: {} };
 

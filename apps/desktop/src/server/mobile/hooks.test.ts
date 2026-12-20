@@ -13,6 +13,8 @@ import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
 import { jobSpec, listen, put, fileSandbox } from "@/test/kit";
 import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
+import { pcItem, pcStorageSchema } from "@grabberx/shared/lib/storage";
+import type { PcStorage } from "@grabberx/shared/lib/storage";
 
 const runner = vi.hoisted(() => ({ mode: "lines" as "lines" | "tree", calls: [] as string[][] }));
 const fixture = fileURLToPath(new URL("../__fixtures__/fake-gallery-dl.mjs", import.meta.url));
@@ -571,6 +573,30 @@ describe("phone actions on files, accounts and settings", () => {
     expect((await act(cookie, { action: "smooth.delete", id: key })).status).toBe(200);
     expect(await listed()).toEqual([]);
     expect(await readdir(dir)).toEqual([]);
+    expect(upstreamHits).toBe(0);
+  });
+
+  it('says what the PC stores, and clears or limits it only with "Can change settings"', async () => {
+    expect((await get("/m/api/storage")).status).toBe(401);
+    const cookie = await pairPhone();
+    const thumbs = join(process.env.GATHER_HOME!, "thumbs");
+    await put(thumbs, "aa.webp", "0123456789");
+    const read = async () => (await getJson<{ storage: PcStorage }>("/m/api/storage", cookie)).storage;
+    const held = async () => pcItem(await read(), "thumbs");
+    expect(pcStorageSchema.safeParse(await read()).success).toBe(true);
+    expect((await held())?.bytes).toBeGreaterThanOrEqual(10);
+
+    const clear = { action: "storage.clear", id: "thumbs" };
+    const limit = { action: "storage.limit", id: "thumbs", limitMB: 2048 };
+    for (const body of [clear, limit]) expect((await act(cookie, body)).status, body.action).toBe(403);
+    await grant("canChangeSettings");
+    expect((await act(cookie, limit)).status).toBe(200);
+    expect((await held())?.limitMB).toBe(2048);
+    expect((await act(cookie, clear)).status).toBe(200);
+    expect((await held())?.bytes).toBe(0);
+    // Nothing outside the list can be named.
+    for (const id of ["appData", "driveKept", "../thumbs"]) expect((await act(cookie, { action: "storage.clear", id })).status, id).toBe(400);
+    expect((await act(cookie, { ...limit, limitMB: 1 })).status).toBeGreaterThanOrEqual(400);
     expect(upstreamHits).toBe(0);
   });
 

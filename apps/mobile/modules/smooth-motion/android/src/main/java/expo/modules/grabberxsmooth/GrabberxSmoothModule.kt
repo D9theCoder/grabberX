@@ -78,7 +78,11 @@ class GrabberxSmoothModule : Module() {
 
     AsyncFunction("copyBytes") Coroutine { -> onDisk { Copies.of(context).store.bytes().toDouble() } }
 
+    AsyncFunction("pinnedCopyBytes") Coroutine { -> onDisk { Copies.of(context).store.pinnedSize().toDouble() } }
+
     AsyncFunction("clearCopies") Coroutine { -> onDisk { Copies.of(context).clear() } }
+
+    AsyncFunction("emptyCopies") Coroutine { -> onDisk { Copies.of(context).empty() } }
 
     /** The start of a copy that may be opened next, fetched now. Failing is fine: it is fetched when it is opened. */
     AsyncFunction("warmCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->

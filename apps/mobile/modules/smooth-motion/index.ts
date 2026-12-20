@@ -32,6 +32,9 @@ interface Native {
   setCopyLimit?(bytes: number): Promise<void>;
   copyBytes?(): Promise<number>;
   clearCopies?(): Promise<void>;
+  /** Absent in a build from before them. */
+  pinnedCopyBytes?(): Promise<number>;
+  emptyCopies?(): Promise<void>;
   warmCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
   /** Absent in a build from before copies could be cached whole. */
   cacheCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
@@ -96,8 +99,20 @@ export async function copyBytes(): Promise<number | null> {
   return native?.copyBytes ? native.copyBytes() : null;
 }
 
+/** The part of it kept by choice, which a lower limit leaves alone. */
+export async function pinnedCopyBytes(): Promise<number> {
+  return native?.pinnedCopyBytes ? native.pinnedCopyBytes() : 0;
+}
+
+/** For unpairing: a copy that plays stops too. */
 export async function clearCopies(): Promise<void> {
   await native?.clearCopies?.();
+}
+
+/** For Clear, also while one plays. A build from before it stops the copy that plays. */
+export async function emptyCopies(): Promise<void> {
+  if (native?.emptyCopies) await native.emptyCopies();
+  else await clearCopies();
 }
 
 /** Whether this build can cache a copy whole, to play without the PC. */

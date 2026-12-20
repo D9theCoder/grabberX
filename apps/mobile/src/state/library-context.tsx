@@ -49,7 +49,7 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { phoneNow, startPhone, usePhone, wakePhone } from "./phone";
-import { keepStore, phoneStore, prefsUnreadable, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
+import { keepStore, phoneStore, prefsUnreadable, resetPrefs, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
 import { setKeepEngine } from "./keep";
 import {
   DEFAULT_PREFS,
@@ -113,8 +113,16 @@ interface Library {
   keepAccount: (folder: string, rule: KeepAccount | null) => void;
   /** A file was opened in the viewer, which may keep it. */
   keepOpened: (file: OfflineIndexFile) => void;
-  /** Deletes every whole file kept here. What is still chosen comes back. */
-  clearKept: () => void;
+  /** Deletes every whole file kept here. What is still chosen is saved again, unless `stop` also takes those choices back. */
+  clearKept: (stop?: boolean) => void;
+  /** Reads the saved list from the PC again, whole. Rejects when the PC can't give it, and then nothing changed. */
+  renewListing: () => Promise<void>;
+  /** The app's own settings back at their defaults; see `resetPrefs`. */
+  resetSettings: () => void;
+  /** Deletes this phone's access to Google Drive, or asks the PC for it again. */
+  setDriveOff: (off: boolean) => Promise<void>;
+  /** Favorites changed here that the PC hasn't been told of. */
+  waitingFavorites: number;
   /** How many offline copies are fetched at once, and what saving waits for. */
   setSyncOptions: (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => void;
   /** Rejects with the PC's reason when it refused the change. While the PC is out of reach the change waits on this phone. */
@@ -228,6 +236,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const syncRef = useRef<SyncEngine | null>(null);
   /** The phone's own choice, read where the sync engine is started and when Battery Saver changes. */
   const batteryPause = useRef(DEFAULT_PREFS.pauseOnBatterySaver);
+  const driveOff = useRef(DEFAULT_PREFS.driveOff);
   /** Accounts whose offline copies stay off this phone, read where the sync engine is started. */
   const leftOut = useRef<ReadonlySet<string>>(new Set());
   const keepRef = useRef<KeepEngine | null>(null);
@@ -337,6 +346,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setPrefs(DEFAULT_PREFS);
         batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
         leftOut.current = new Set();
+        driveOff.current = false;
       }
       setUnpairedReason(reason);
       forgetting.current = forgetting.current.then(async () => {
@@ -423,7 +433,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setAccess((previous) => (JSON.stringify(previous) === JSON.stringify(allowed) ? previous : allowed));
         const mayFavorite = allowed.canFavorite;
         changePrefs((saved) => (saved.mayFavorite === mayFavorite ? saved : { ...saved, mayFavorite }));
-        void syncDriveAccess(current, allowed.canUseDrive);
+        void syncDriveAccess(current, allowed.canUseDrive && !driveOff.current);
         const result = await listingJob;
         if (sessionRef.current !== current) return;
         // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
@@ -556,6 +566,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPrefs(prefsNow);
       batteryPause.current = prefsNow.pauseOnBatterySaver;
       leftOut.current = new Set(prefsNow.offlineLeftOut);
+      driveOff.current = prefsNow.driveOff;
       conditions.current = {
         charging: prefsNow.onlyWhenCharging,
         unmetered: prefsNow.onlyUnmetered,
@@ -687,6 +698,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setPrefs(DEFAULT_PREFS);
         batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
         leftOut.current = new Set();
+        driveOff.current = false;
       }
       await saveSession(next);
       sessionRef.current = next;
@@ -859,7 +871,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const keepAccountNow = useCallback((folder: string, rule: KeepAccount | null) => setKeep((current) => keepAccount(current, folder, rule)), [setKeep]);
   const keepOpened = useCallback((file: OfflineIndexFile) => setKeep((current) => noteOpened(current, file, Date.now())), [setKeep]);
-  const clearKept = useCallback(() => keepRef.current?.clear(), []);
+  const clearKept = useCallback(
+    (stop = false) => {
+      if (stop) setKeep((current) => ({ ...current, pinned: {}, qualities: {}, accounts: {}, opened: {}, autoOpened: "off", favorites: false }));
+      keepRef.current?.clear(stop);
+    },
+    [setKeep],
+  );
   const setSyncOptions = useCallback(
     (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => {
       changePrefs((current) => {
@@ -935,6 +953,46 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  const renewListing = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current) return;
+    await inFlight.current?.job;
+    const base = listingRef.current;
+    const result = await fetchListing(current, null);
+    if (sessionRef.current !== current) return;
+    if (result.kind !== "listing") throw new Error("The PC didn't send its library list. Try again.");
+    // Changed on this phone meanwhile: the answer may be from before that, so it is asked for again as after any change.
+    if (listingRef.current !== base) return refreshAfterChange();
+    fetchedListing.current = result.listing;
+    listingRef.current = result.listing;
+    setListing(result.listing);
+    keepListing(result.listing);
+    flushListing();
+  }, [refreshAfterChange, keepListing, flushListing]);
+
+  const resetSettings = useCallback(() => {
+    const keepWorkers = DEFAULT_PREFS.keep.workers;
+    conditions.current = { charging: DEFAULT_PREFS.onlyWhenCharging, unmetered: DEFAULT_PREFS.onlyUnmetered, workers: DEFAULT_PREFS.syncWorkers, keepWorkers };
+    syncRef.current?.setWorkers(DEFAULT_PREFS.syncWorkers);
+    keepRef.current?.setWorkers(keepWorkers);
+    changePrefs(resetPrefs);
+    setPauseOnBatterySaver(DEFAULT_PREFS.pauseOnBatterySaver);
+    syncRef.current?.nudge();
+    keepRef.current?.nudge();
+  }, [changePrefs, setPauseOnBatterySaver]);
+
+  const setDriveOff = useCallback(
+    async (off: boolean) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      driveOff.current = off;
+      changePrefs((saved) => ({ ...saved, driveOff: off }));
+      if (off) await syncDriveAccess(current, false);
+      else await refreshAfterChange();
+    },
+    [changePrefs, refreshAfterChange],
+  );
+
   const setFavorite = useCallback(
     async (account: string, keys: readonly string[], on: boolean) => {
       const current = sessionRef.current;
@@ -981,6 +1039,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changeListing, refreshAfterChange],
   );
 
+  const waitingFavorites = pendingFavorites.length;
   const value = useMemo(
     () => ({
       access,
@@ -998,6 +1057,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepAccount: keepAccountNow,
       keepOpened,
       clearKept,
+      renewListing,
+      resetSettings,
+      setDriveOff,
+      waitingFavorites,
       setSyncOptions,
       setFavorite,
       removeFiles,
@@ -1052,6 +1115,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepAccountNow,
       keepOpened,
       clearKept,
+      renewListing,
+      resetSettings,
+      setDriveOff,
+      waitingFavorites,
       setSyncOptions,
       setFavorite,
       removeFiles,

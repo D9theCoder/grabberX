@@ -1,0 +1,385 @@
+import { Image } from "expo-image";
+import { router } from "expo-router";
+import { useState, useSyncExternalStore } from "react";
+import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { MB, PHONE_COPIES_LIMIT, sizeLabel } from "@grabberx/shared/lib/storage";
+import type { SizeRange } from "@grabberx/shared/lib/storage";
+import { emptyDriveRoom, setDriveRoom } from "../../modules/drive-viewer";
+import type { DriveRoomKind } from "../../modules/drive-viewer";
+import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
+import { emptyCopies, keepsCopies, setCopyLimit } from "../../modules/smooth-motion";
+import { STANDARD_GLASS } from "../core/glass-settings";
+import { favoritesOf } from "../core/favorites";
+import { keepPlan } from "../core/keep";
+import { copiesSummary, keepSummary, openedBytes, toMB, whenSummary } from "../core/storage";
+import { useDrive } from "../state/drive";
+import { useKeepSnapshot } from "../state/keep";
+import { useLibrary } from "../state/library-context";
+import { clearPlayedVideos, setVideoRoom, videoPlayers } from "../state/media-ready";
+import { usePhoneSizes } from "../state/phone-sizes";
+import type { PhoneSizes } from "../state/phone-sizes";
+import { setSmooth } from "../state/smooth";
+import { checkCopies } from "../state/smooth-copies";
+import { defaultSmooth, loadVideoRoom, VIDEO_ROOM } from "../state/storage";
+import { TextButton } from "../ui/controls";
+import { Group, Row } from "../ui/group";
+import { useLook } from "../ui/look";
+import { EraseIcon } from "../ui/menu-icons";
+import { confirm, Menu, SheetHeading, SheetRow } from "../ui/overlays";
+import { SizeSheet } from "../ui/size-limit";
+import type { SizeLimit } from "../ui/size-limit";
+import type { StorageProps } from "./storage";
+import { StorageOverview } from "./storage-overview";
+
+const NO_SYNC = () => () => {};
+const NOTHING = () => null;
+
+/** Glide's own limit for the pictures it has loaded, which can't be set. */
+const PICTURES_MB = 250;
+const SMOOTH_ROOM: SizeRange = { minMB: 256, maxMB: 102_400 };
+const DRIVE_ROOM: SizeRange = { minMB: 128, maxMB: 102_400 };
+const OPENED_ROOM: SizeRange = { minMB: 100, maxMB: 1_000_000 };
+
+const UNUSED_FIRST = "Those not used for longest go first.";
+
+export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
+  const library = useLibrary();
+  const { listing, prefs, sync, keep, setKeep, clearOffline, clearKept, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access } = library;
+  const { setLook, setGlassSettings } = useLook();
+  const drive = useDrive();
+  const kept = useKeepSnapshot(keep);
+  const copies = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NOTHING)?.copies ?? null;
+  const { sizes, reload } = usePhoneSizes(shown);
+  const [limit, setLimit] = useState<SizeLimit | null>(null);
+  const [askKept, setAskKept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Kept in step with its file, which is read only as the app starts.
+  const [videoRoom, setRoom] = useState(loadVideoRoom);
+  const { away } = form;
+  const offline = form.shown?.offline;
+  const free = sizes?.free ?? null;
+
+  /** One at a time: two of these could otherwise work on the same files. */
+  async function act(job: () => Promise<unknown>, done: string | null) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await job();
+      if (done) say(done);
+    } catch (error) {
+      say(error instanceof Error ? error.message : "That didn't work. Try again.", true);
+    }
+    await reload().catch(() => {});
+    setBusy(false);
+  }
+
+  const ask = (title: string, body: string, job: () => Promise<unknown>, done: string | null, action = "Clear") =>
+    confirm({ title, body, action, onConfirm: () => void act(job, done) });
+
+  const used = (bytes: number | undefined, limitMB?: number | null) =>
+    bytes === undefined ? "Reading…" : limitMB ? `${formatBytes(bytes)} of ${sizeLabel(limitMB)}` : formatBytes(bytes);
+
+  /** Only when it is asked for: it goes through the whole library. */
+  const openedHere = () => (listing && keep ? openedBytes(keepPlan(listing.files, prefs.keep, (file) => favoritesOf(listing).source.has(file.id)).wanted, (file) => keep.bytesOf(file)) : null);
+
+  const clearButton = (name: string, off: boolean, onPress: () => void, label = "Clear") => (
+    <TextButton label={label} accessibilityLabel={`${label} ${name}`} disabled={busy || off} onPress={onPress} />
+  );
+
+  const driveRow = (kind: DriveRoomKind, label: string, title: string) => {
+    const room = sizes?.drive?.[kind];
+    return (
+      <Row
+        key={kind}
+        label={label}
+        hint={used(room?.bytes, room && toMB(room.limit))}
+        onPress={
+          room &&
+          (() =>
+            setLimit({
+              title,
+              value: toMB(room.limit),
+              range: DRIVE_ROOM,
+              usedBytes: room.bytes,
+              freeBytes: free,
+              first: `${UNUSED_FIRST} Google Drive keeps everything.`,
+              onSave: (mb) => void act(() => setDriveRoom(kind, mb! * MB), "Limit saved"),
+            }))
+        }
+      >
+        {clearButton(label, !room?.bytes, () =>
+          ask(`Clear ${label}?`, `This frees ${formatBytes(room?.bytes ?? 0)} on this phone. They are fetched again when you look at them. Nothing on Google Drive is touched.`, () => emptyDriveRoom(kind), `${label} cleared`),
+        )}
+      </Row>
+    );
+  };
+
+  const smoothLimitMB = sizes?.smoothLimit ? toMB(sizes.smoothLimit) : null;
+  const driveHint = prefs.driveOff
+    ? "Removed from this phone."
+    : drive.held
+      ? "The sign-in and the keys that open your Drive files without the PC."
+      : "Not on this phone. The PC decides, in Settings → Phones.";
+
+  return (
+    <>
+      <StorageOverview
+        items={overviewItems(sizes, kept.bytes)}
+        read={sizes !== null}
+        where="this phone"
+        free={free}
+        footer="Files this phone downloaded itself aren't counted here, and nothing here deletes them."
+      />
+
+      <Group title="What to save">
+        <Row label="Kept files" hint={keepSummary(prefs.keep)} onPress={() => router.push("/storage-kept")} />
+        <Row label="Copies made by the PC" hint={offline ? copiesSummary(offline) : "Set on the PC"} onPress={() => router.push("/storage-copies")} />
+        <Row label="When to save" hint={whenSummary(prefs)} onPress={() => router.push("/storage-when")} />
+      </Group>
+
+      <Group title="Saved here">
+        <Row
+          label="Offline copies"
+          hint={`${used(sizes?.offline, offline?.phoneBudgetMB)}${prefs.syncPaused ? ". Paused" : ""}`}
+          onPress={
+            offline && !form.locked
+              ? () =>
+                  setLimit({
+                    title: "Limit for offline copies",
+                    value: offline.phoneBudgetMB,
+                    range: PHONE_COPIES_LIMIT,
+                    usedBytes: copies?.bytes ?? null,
+                    freeBytes: free,
+                    first: "The last in the PC's order go first; the PC keeps them all. This limit is for each of your phones.",
+                    onSave: (mb) => form.save("offline", { offline: { phoneBudgetMB: mb! } }),
+                  })
+              : undefined
+          }
+        >
+          {clearButton("offline copies", !sync || !sizes?.offline, () =>
+            confirm({
+              title: "Clear offline copies?",
+              body: "The saved copies and thumbnails are removed from this phone, and saving them pauses until you resume it. The PC keeps everything.",
+              action: "Clear",
+              onConfirm: () =>
+                void act(async () => {
+                  await clearOffline();
+                  say("Offline copies cleared. Saving them is paused.", false, { label: "Resume", onPress: () => setSyncPaused(false) });
+                }, null),
+            }),
+          )}
+        </Row>
+        <Row
+          label="Kept files"
+          hint={`${formatBytes(kept.bytes)}${prefs.keep.autoOpened === "off" ? "" : `, opened files up to ${sizeLabel(prefs.keep.openedLimitMB)}`}`}
+          onPress={
+            prefs.keep.autoOpened === "off"
+              ? undefined
+              : () =>
+                  setLimit({
+                    title: "Limit for opened files",
+                    value: prefs.keep.openedLimitMB,
+                    range: OPENED_ROOM,
+                    usedBytes: openedHere(),
+                    freeBytes: free,
+                    first: "Files opened longest ago go first. Files kept in other ways don't count.",
+                    onSave: (mb) => setKeep((current) => ({ ...current, openedLimitMB: mb! })),
+                  })
+          }
+        >
+          {clearButton("kept files", kept.held === 0, () => setAskKept(true))}
+        </Row>
+      </Group>
+
+      <Group title="Cached" footer="Kept so things open faster. Each is fetched again when it is needed.">
+        {keepsCopies ? (
+          <Row
+            label="Smooth videos"
+            hint={used(sizes?.smooth, smoothLimitMB)}
+            onPress={
+              sizes && smoothLimitMB !== null
+                ? () =>
+                    setLimit({
+                      title: "Limit for smooth videos",
+                      value: smoothLimitMB,
+                      range: SMOOTH_ROOM,
+                      usedBytes: sizes.smooth,
+                      freeBytes: free,
+                      room: { fixedBytes: sizes.smoothByHand },
+                      first: `${UNUSED_FIRST} Videos you cached yourself stay.`,
+                      onSave: (mb) => void act(() => setCopyLimit(mb! * MB), "Limit saved"),
+                    })
+                : undefined
+            }
+          >
+            {clearButton("smooth videos", !sizes?.smooth, () =>
+              ask(
+                "Clear smooth videos?",
+                `This frees ${formatBytes(sizes?.smooth ?? 0)}. The ones you cached to play without the PC go too. Your PC keeps its own, and each is fetched again when you play it at home.`,
+                async () => {
+                  await emptyCopies();
+                  await checkCopies();
+                },
+                "Smooth videos cleared",
+              ),
+            )}
+          </Row>
+        ) : null}
+        <Row
+          label="Played videos"
+          hint={used(sizes?.played, videoRoom)}
+          onPress={() =>
+            setLimit({
+              title: "Limit for played videos",
+              value: videoRoom,
+              range: VIDEO_ROOM,
+              usedBytes: sizes?.played ?? null,
+              freeBytes: free,
+              first: UNUSED_FIRST,
+              onSave: (mb) =>
+                void act(async () => {
+                  setRoom(mb!);
+                  say((await setVideoRoom(mb!)) ? "Limit saved" : "Limit saved. It counts from the next time grabberX starts.");
+                }, null),
+            })
+          }
+        >
+          {clearButton("played videos", !sizes?.played, () =>
+            ask(
+              "Clear played videos?",
+              `This frees ${formatBytes(sizes?.played ?? 0)}. A video loads from the PC again the next time you play it.`,
+              async () => {
+                if (!(await clearPlayedVideos())) throw new Error("Close any video that is open, then try again.");
+              },
+              "Played videos cleared",
+            ),
+          )}
+        </Row>
+        {drive.held ? driveRow("files", "Opened Drive files", "Limit for opened Drive files") : null}
+        {drive.held ? driveRow("thumbs", "Drive thumbnails", "Limit for Drive thumbnails") : null}
+        <Row label="Pictures looked at" hint={sizes ? `${formatBytes(sizes.pictures)}, up to ${sizeLabel(PICTURES_MB)}` : "Reading…"}>
+          {clearButton("pictures looked at", !sizes?.pictures, () =>
+            ask("Clear pictures looked at?", `This frees ${formatBytes(sizes?.pictures ?? 0)}. Pictures load again as you look at them.`, () => Image.clearDiskCache(), "Pictures cleared"),
+          )}
+        </Row>
+      </Group>
+
+      <Group title="App data">
+        <Row label="Library list" hint={`${used(sizes?.listing)}\n${away ? "It comes from the PC, so it can't be cleared while the PC is out of reach." : "What your albums hold, so they open without the PC."}`}>
+          {clearButton("library list", away || !sizes?.listing, () =>
+            ask("Clear the library list?", "It is read from the PC again at once. Your files, favorites and what is saved on this phone stay.", renewListing, "The library list was read again"),
+          )}
+        </Row>
+        <Row label="App settings" hint="Look, sorting, playback and when to save.">
+          {clearButton(
+            "app settings",
+            false,
+            () =>
+              ask(
+                "Reset app settings?",
+                "The look, sorting, playback, smooth motion and when to save go back to how they started. What you keep on this phone, its limits and the PC's settings stay. This can't be undone.",
+                async () => {
+                  resetSettings();
+                  setGlassSettings(STANDARD_GLASS);
+                  setSmooth(defaultSmooth());
+                  videoPlayers.drain();
+                  setLook("classic");
+                },
+                "App settings reset",
+                "Reset",
+              ),
+            "Reset",
+          )}
+        </Row>
+        <Row label="Google Drive access" hint={driveHint}>
+          {prefs.driveOff
+            ? clearButton("Google Drive access", away, () => void act(() => setDriveOff(false), access.canUseDrive ? "This phone can open Google Drive again" : "Turn on Google Drive for this phone on the PC too"), "Get again")
+            : clearButton(
+                "Google Drive access",
+                !drive.held,
+                () =>
+                  ask(
+                    "Remove Google Drive from this phone?",
+                    "The sign-in, the keys and the Drive files cached here are deleted, so this phone can't open your files without the PC. Nothing on Google Drive changes. You can get access again here while the PC is in reach.",
+                    () => setDriveOff(true),
+                    "Google Drive removed from this phone",
+                    "Remove",
+                  ),
+                "Remove",
+              )}
+        </Row>
+        {phoneDownloadsAvailable ? (
+          <Row label="gallery-dl on this phone" hint={!sizes ? "Reading…" : sizes.engine ? `${formatBytes(sizes.engine)}. Downloads without the PC.` : "Not here. It is fetched with your next download."}>
+            {clearButton(
+              "gallery-dl",
+              !sizes?.engine,
+              () =>
+                ask(
+                  "Remove gallery-dl?",
+                  "It is fetched again with your next download on this phone, about 1 MB. Files it downloaded, sign-ins and the list of what you have stay.",
+                  async () => {
+                    if (!(await removePhoneEngine())) throw new Error("A download is using gallery-dl. Try again when it is done.");
+                  },
+                  "gallery-dl removed",
+                  "Remove",
+                ),
+              "Remove",
+            )}
+          </Row>
+        ) : null}
+        <Row label="Pairing" hint="Signs this phone out of the PC and removes what it saved.">
+          {clearButton("this phone", false, () => confirmUnpair(waitingFavorites, unpair), "Unpair")}
+        </Row>
+      </Group>
+
+      <SizeSheet limit={limit} onClose={() => setLimit(null)} />
+      <Menu open={askKept} onClose={() => setAskKept(false)}>
+        <SheetHeading>{`Clear ${formatBytes(kept.bytes)} of kept files?`}</SheetHeading>
+        <SheetRow
+          label="Clear, then save again"
+          hint="Files you still keep come back, from the PC or Google Drive."
+          icon={EraseIcon}
+          onPress={() => {
+            setAskKept(false);
+            void act(async () => clearKept(), "Kept files cleared. Those you still keep are saved again.");
+          }}
+        />
+        <SheetRow
+          danger
+          label="Clear and stop keeping"
+          hint="Also forgets what you chose to keep: favorites, accounts, opened files and those kept by hand. Stars stay."
+          icon={EraseIcon}
+          onPress={() => {
+            setAskKept(false);
+            void act(async () => clearKept(true), "Kept files cleared. Nothing is kept until you choose it again.");
+          }}
+        />
+        <SheetRow label="Cancel" onPress={() => setAskKept(false)} />
+      </Menu>
+    </>
+  );
+}
+
+/** In this order always, so each keeps its color. The app's own data comes last. */
+function overviewItems(sizes: PhoneSizes | null, kept: number) {
+  return [
+    { label: "Offline copies", bytes: sizes?.offline ?? 0 },
+    { label: "Kept files", bytes: kept },
+    { label: "Smooth videos", bytes: sizes?.smooth ?? 0 },
+    { label: "Played videos", bytes: sizes?.played ?? 0 },
+    { label: "Opened Drive files", bytes: sizes?.drive?.files.bytes ?? 0 },
+    { label: "Drive thumbnails", bytes: sizes?.drive?.thumbs.bytes ?? 0 },
+    { label: "Pictures looked at", bytes: sizes?.pictures ?? 0 },
+    { label: "App data", bytes: (sizes?.listing ?? 0) + (sizes?.engine ?? 0) },
+  ];
+}
+
+function confirmUnpair(waiting: number, unpair: () => Promise<void>) {
+  const lost = waiting === 0 ? "" : ` ${formatCount(waiting)} ${waiting === 1 ? "favorite change hasn't" : "favorite changes haven't"} reached the PC yet and will be lost: connect to the PC first to keep ${waiting === 1 ? "it" : "them"}.`;
+  confirm({
+    title: "Unpair this phone?",
+    body: `The saved library list, thumbnails, offline copies, kept files and Google Drive access are removed from the phone.${lost} Nothing changes on the PC's files. What this phone downloaded itself stays on it, and shows again once it is paired.`,
+    action: "Unpair",
+    onConfirm: () => void unpair(),
+  });
+}

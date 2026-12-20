@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DRIVE_CACHE_MAX_MB, DRIVE_CACHE_MIN_MB, DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN } from "@grabberx/shared/lib/drive";
+import { DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN } from "@grabberx/shared/lib/drive";
 import type { DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { TextButton } from "./controls";
@@ -13,19 +13,18 @@ export function DriveGroup({
   locked,
   status,
   onSave,
-  onCacheLimit,
   onUploads,
   onSync,
-  onClearCache,
+  onStorage,
 }: {
   drive: PhoneDrive;
   locked: boolean;
   status: { text: string; danger?: boolean } | null;
   onSave: (patch: DriveSettingsPatch) => void;
-  onCacheLimit: (raw: string) => void;
   onUploads: (raw: string) => void;
   onSync: () => void;
-  onClearCache: () => void;
+  /** Opens Storage, where what is cached has its limit and Clear. */
+  onStorage: () => void;
 }) {
   const chosen = drive.accounts.filter((account) => account.selected).length;
   const [picking, setPicking] = useState(false);
@@ -63,24 +62,7 @@ export function DriveGroup({
           />
         ) : null}
         {drive.enabled ? (
-          <CommitRow
-            label="Cache limit (MB)"
-            hint={`${DRIVE_CACHE_MIN_MB}–${DRIVE_CACHE_MAX_MB.toLocaleString()} MB on the PC, for Drive-only files.`}
-            keyboard="number-pad"
-            value={String(drive.cacheLimitMB)}
-            disabled={locked}
-            onCommit={onCacheLimit}
-          />
-        ) : null}
-        {drive.enabled ? (
-          <Row label="Cached Drive files" hint={`Using ${formatBytes(drive.cacheBytes)} on the PC.`}>
-            <TextButton
-              label="Clear"
-              accessibilityLabel="Clear the Drive cache on the PC"
-              disabled={locked || drive.cacheBytes === 0}
-              onPress={onClearCache}
-            />
-          </Row>
+          <Row label="Opened Drive files" hint={`${formatBytes(drive.cacheBytes)} on the PC. Their limit and Clear are in Storage.`} onPress={onStorage} />
         ) : null}
       </Group>
       <DriveAccountPicker open={picking} accounts={drive.accounts} disabled={locked} onSave={(accounts) => onSave({ accounts })} onClose={() => setPicking(false)} />

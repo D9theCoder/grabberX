@@ -94,6 +94,9 @@ interface Native {
   resume(pcThere: boolean): Promise<boolean>;
   dropMissing(): Promise<void>;
   updateEngine(): Promise<string>;
+  /** Absent in a build from before them. */
+  engineBytes?(): Promise<number>;
+  removeEngine?(): Promise<boolean>;
   signIn(site: string): Promise<boolean>;
   signOut(site: string): Promise<void>;
   deleteFiles(files: [string, string][]): Promise<number>;
@@ -125,6 +128,10 @@ export const forgetPhoneJob = (id: string) => need().forget(id);
 export const resumePhoneWork = (pcThere: boolean) => need().resume(pcThere);
 export const dropMissingPhoneFiles = () => need().dropMissing();
 export const updatePhoneEngine = () => need().updateEngine();
+/** What gallery-dl takes on this phone; null in a build that can't say or remove it. */
+export const phoneEngineBytes = async () => (await native?.engineBytes?.()) ?? null;
+/** False while a download uses it. */
+export const removePhoneEngine = async () => (await native?.removeEngine?.()) ?? false;
 /** Opens the site's own sign-in page. True once the phone has a session. */
 export const signInOnPhone = (site: string) => need().signIn(site);
 export const signOutOnPhone = (site: string) => need().signOut(site);

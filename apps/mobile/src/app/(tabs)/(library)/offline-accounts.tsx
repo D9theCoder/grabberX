@@ -7,6 +7,7 @@ import { formatCount } from "@grabberx/shared/lib/format";
 import { accountRuleOf, describeAccountRule, OFFLINE_ACCOUNT_MODE_LABELS, OFFLINE_ACCOUNT_MODES, OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import type { OfflineAccountRule, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
 import { compareNames } from "@grabberx/shared/lib/post-info";
+import { ACCOUNT_LIMIT, sizeLabel } from "@grabberx/shared/lib/storage";
 import { act, fetchSettings } from "../../../core/api";
 import { keptAccountOf, ORIGINALS } from "../../../core/keep";
 import type { KeepAccount, KeepMedia } from "../../../core/keep";
@@ -15,11 +16,13 @@ import { usePc } from "../../../state/use-pc";
 import { rememberAnchor } from "../../../ui/anchor";
 import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
 import { TextButton } from "../../../ui/controls";
-import { CommitRow, Group, Segmented, SelectRow, StackedRow } from "../../../ui/group";
+import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon } from "../../../ui/icons";
 import { Sheet } from "../../../ui/overlays";
 import { Screen, useTopSpace } from "../../../ui/screen";
+import { SizeSheet } from "../../../ui/size-limit";
+import type { SizeLimit } from "../../../ui/size-limit";
 import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
 import { Text } from "../../../ui/text";
 import { space, type, useColors, useShape } from "../../../ui/theme";
@@ -54,7 +57,7 @@ function phoneLine(rule: KeepAccount | null): string | null {
   return rule.newest === null ? `Every ${what.slice(0, -1)} kept here` : `Newest ${formatCount(rule.newest)} ${what} kept here`;
 }
 
-/** Settings → Offline → Each account: what every account does on the phones, and what this phone keeps of it. */
+/** Settings → Storage → Kept files → By account, and Copies made by the PC → Each account: what every account does on the phones, and what this phone keeps of it. */
 export default function OfflineAccountsScreen() {
   const { listing, prefs, keepAccount, session, access, problem } = useLibrary();
   const colors = useColors();
@@ -65,6 +68,7 @@ export default function OfflineAccountsScreen() {
   const { message, say } = useMessage(false);
   const pc = usePc("settings", fetchSettings, () => null);
   const [open, setOpen] = useState<string | null>(null);
+  const [limit, setLimit] = useState<SizeLimit | null>(null);
   const [pending, setPending] = useState<PhoneOfflineSettings["accountRules"] | null>(null);
   const queue = useRef(Promise.resolve());
 
@@ -229,13 +233,22 @@ export default function OfflineAccountsScreen() {
                     onCommit={(raw) => changePc(open, { newestDays: wholeOrUndefined(raw) })}
                   />
                 ) : null}
-                <CommitRow
-                  label="Its own limit (MB)"
-                  hint="The most room its copies take on a phone. Empty for none."
-                  keyboard="number-pad"
-                  value={rule?.budgetMB ? String(rule.budgetMB) : ""}
-                  disabled={locked}
-                  onCommit={(raw) => changePc(open, { budgetMB: wholeOrUndefined(raw) })}
+                <Row
+                  label="Its own limit"
+                  hint={rule?.budgetMB ? `Its copies take ${sizeLabel(rule.budgetMB)} at most on each phone.` : "None. It shares the room with the rest."}
+                  onPress={
+                    locked
+                      ? undefined
+                      : () =>
+                          setLimit({
+                            title: "Limit for this account on each phone",
+                            value: rule?.budgetMB ?? null,
+                            range: ACCOUNT_LIMIT,
+                            none: "No limit",
+                            first: "Copies of this account past it are removed from each phone. The PC keeps every file.",
+                            onSave: (mb) => changePc(open, { budgetMB: mb ?? undefined }),
+                          })
+                  }
                 />
                 <StackedRow label="Priority" hint="High gets room before other accounts when not everything fits.">
                   <Segmented
@@ -259,6 +272,7 @@ export default function OfflineAccountsScreen() {
           </View>
         ) : null}
       </Sheet>
+      <SizeSheet limit={limit} onClose={() => setLimit(null)} />
     </Screen>
   );
 }

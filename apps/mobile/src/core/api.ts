@@ -14,6 +14,8 @@ import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
+import { pcStorageSchema } from "@grabberx/shared/lib/storage";
+import type { PcStorage } from "@grabberx/shared/lib/storage";
 import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
 import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
@@ -475,6 +477,13 @@ export interface PcSettings {
 
 export async function fetchSettings(session: Session, fetchImpl: Fetch = fetch): Promise<PcSettings> {
   return readable(settingsSchema, (await readRecords(session, "/m/api/settings", fetchImpl)).body);
+}
+
+/** What the PC stores besides the library. Null from a PC too old to say. */
+export async function fetchStorage(session: Session, fetchImpl: Fetch = fetch): Promise<PcStorage | null> {
+  const { status, body } = await readRecords(session, "/m/api/storage", fetchImpl);
+  if (status === 404) return null;
+  return readable(pcStorageSchema, body?.storage);
 }
 
 /** Whether scheduled updates skip this account; null when the PC didn't say. */

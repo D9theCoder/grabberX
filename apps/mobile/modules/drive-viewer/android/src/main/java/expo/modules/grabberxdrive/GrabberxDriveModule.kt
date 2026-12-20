@@ -65,6 +65,18 @@ class GrabberxDriveModule : Module() {
     /** Previews to fetch ahead, in order, in place of the last list. */
     AsyncFunction("prefetch") Coroutine { uris: List<String> -> onDisk { Drive.of(context).prefetch(uris) } }
 
+    /** What opened files ("files") and previews ("thumbs") take in the cache, and the most each may. */
+    AsyncFunction("room") Coroutine { ->
+      onDisk {
+        val drive = Drive.of(context)
+        JSONObject().apply {
+          for (kind in Drive.Room.entries) put(kind.key, JSONObject().put("bytes", drive.bytesOf(kind)).put("limit", drive.limitOf(kind)))
+        }.toString()
+      }
+    }
+    AsyncFunction("setRoom") Coroutine { kind: String, bytes: Double -> onDisk { Drive.of(context).setLimit(roomOf(kind), bytes.toLong()) } }
+    AsyncFunction("emptyRoom") Coroutine { kind: String -> onDisk { Drive.of(context).empty(roomOf(kind)) } }
+
     AsyncFunction("forget") Coroutine { everything: Boolean -> onDisk { Drive.of(context).forget(everything) } }
 
     /** A page of what is on Drive, or `{ error }`: "expired", "limited", "offline" or "failed". */
@@ -80,6 +92,8 @@ class GrabberxDriveModule : Module() {
       }
     }
   }
+
+  private fun roomOf(kind: String) = Drive.Room.entries.first { it.key == kind }
 
   /** What went wrong, in the words JavaScript knows: "expired", "limited", "failed" or "offline". */
   private fun problemOf(error: IOException): String = when {

@@ -16,7 +16,8 @@ class Drive private constructor(private val context: Context) {
   private val pieces = Pieces(48, budget = 64L * 1024 * 1024)
   /** Pieces of files being copied to keep on the phone, apart so a copy doesn't push a playing video's pieces out. */
   private val copyPieces = Pieces(24)
-  private val store = PieceStore(File(context.cacheDir, "drive-pieces"), PIECES_LIMIT)
+  private val room = context.getSharedPreferences("grabberx.drive-room", Context.MODE_PRIVATE)
+  private val store = PieceStore(File(context.cacheDir, "drive-pieces")) { limitOf(Room.FILES) }
   private val thumbs get() = File(context.cacheDir, "drive-thumbs")
   private val making = Once<File>()
   private val ahead = AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) }
@@ -128,13 +129,31 @@ class Drive private constructor(private val context: Context) {
   /** Keeps the small pictures and the kept pieces of files under their limits, the longest unused first out. */
   fun prune() {
     store.prune()
-    val files = thumbs.listFiles()?.sortedBy { it.lastModified() } ?: return
-    var total = files.sumOf { it.length() }
-    for (file in files) {
-      if (total <= THUMBS_LIMIT) break
-      total -= file.length()
-      file.delete()
-    }
+    pruneFolder(thumbs, limitOf(Room.THUMBS))
+  }
+
+  /** The two things kept in the app's cache, each with a limit and a Clear of its own. */
+  enum class Room(val key: String, val limit: Long) {
+    /** Pieces of opened photos and videos, still encrypted. */
+    FILES("files", 600L * 1024 * 1024),
+    /** Room for a whole album's previews fetched ahead (`use-drive-ahead.ts` asks for up to 15,000, about 400 MB). */
+    THUMBS("thumbs", 512L * 1024 * 1024),
+  }
+
+  fun limitOf(kind: Room): Long = room.getLong(kind.key, kind.limit)
+
+  fun setLimit(kind: Room, bytes: Long) {
+    room.edit().putLong(kind.key, bytes.coerceAtLeast(MIN_LIMIT)).apply()
+    prune()
+  }
+
+  fun bytesOf(kind: Room): Long = if (kind == Room.FILES) store.bytes() else bytesIn(thumbs)
+
+  /** Deletes what was only fetched to be quick. The access to Drive, and Drive itself, aren't touched. */
+  fun empty(kind: Room) {
+    if (kind == Room.THUMBS) return emptyFolder(thumbs)
+    pieces.clear()
+    store.empty()
   }
 
   /** `everything` on unpairing: this phone's key pair goes too. */
@@ -151,11 +170,8 @@ class Drive private constructor(private val context: Context) {
 
   companion object {
     private const val FOLDER = "application/vnd.google-apps.folder"
-    /** Room for a whole album's previews fetched ahead (`use-drive-ahead.ts` asks for up to 15,000, about 400 MB). */
-    private const val THUMBS_LIMIT = 512L * 1024 * 1024
+    private const val MIN_LIMIT = 128L * 1024 * 1024
     private const val PRUNE_EVERY = 64
-    /** Pieces of opened photos and videos kept on disk, still encrypted. */
-    private const val PIECES_LIMIT = 600L * 1024 * 1024
     /** Read whole by the image viewer, so fetched in one request. */
     private val PHOTOS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
     /** Previews fetched ahead at once; the lanes keep them from crowding what is on screen. */

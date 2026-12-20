@@ -58,8 +58,6 @@ export const DEFAULT_KEEP: KeepPrefs = {
   workers: 3,
 };
 
-export const KEEP_OPENED_LIMITS = [500, 1000, 2000, 5000, 10000, 20000, 50000] as const;
-
 const MB = 1024 * 1024;
 
 function times(value: unknown): Record<string, number> {

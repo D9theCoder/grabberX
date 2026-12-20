@@ -13,10 +13,13 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
@@ -31,6 +34,13 @@ class GrabberxSystemModule : Module() {
     // The names in a folder and nothing else. expo-file-system builds a URI and asks the disk about every entry, which
     // held up each start for a phone with thousands saved.
     Function("fileNames") { uri: String -> File(Uri.parse(uri).path!!).list()?.toList() ?: emptyList<String>() }
+
+    // What folders hold, each counted whole. Off the thread the other modules share: a cache can hold thousands of files.
+    AsyncFunction("folderBytes") Coroutine { uris: List<String> ->
+      withContext(Dispatchers.IO) {
+        uris.map { uri -> File(Uri.parse(uri).path!!).walkTopDown().filter { it.isFile }.sumOf { it.length() }.toDouble() }
+      }
+    }
 
     Function("takeSharedText") { takeSharedText(appContext.currentActivity?.intent) }
 

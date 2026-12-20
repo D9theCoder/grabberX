@@ -127,6 +127,9 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   /** The bytes of `key`'s pieces that are here. */
   fun bytesOf(key: String): Long = folderOf(key).listFiles()?.filter { it.name.toLongOrNull() != null }?.sumOf { it.length() } ?: 0L
 
+  /** What the copies kept by choice take, which no limit removes. */
+  fun pinnedSize(): Long = pinnedKeys().sumOf(::bytesOf)
+
   @Synchronized
   fun drop(key: String) {
     drops.merge(key, 1, Int::plus)

@@ -3,6 +3,7 @@ import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/li
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import type { SizeRange } from "@grabberx/shared/lib/storage";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import { Asset, requestPermissionsAsync } from "expo-media-library";
@@ -69,7 +70,7 @@ export interface Prefs {
   groupPosts: boolean;
   /** Offline saving waits while Android's Battery Saver is on. */
   pauseOnBatterySaver: boolean;
-  /** Accounts whose offline copies this phone doesn't keep (Settings → Phone → On this phone). */
+  /** Accounts whose offline copies this phone doesn't keep (Settings → Phone → By account). */
   offlineLeftOut: string[];
   /** A small phone mark on tiles whose file is kept on this phone. */
   phoneBadge: boolean;
@@ -79,10 +80,12 @@ export interface Prefs {
   onlyWhenCharging: boolean;
   /** Saving offline waits for a network that isn't metered. */
   onlyUnmetered: boolean;
-  /** What this phone keeps whole by itself (Settings → Offline → Keep on this phone). */
+  /** What this phone keeps whole by itself (Settings → Storage → Kept files). */
   keep: KeepPrefs;
   /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
   mayFavorite: boolean | null;
+  /** The person removed Google Drive from this phone (Settings → Storage), so it isn't fetched again though the PC allows it. */
+  driveOff: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -108,7 +111,24 @@ export const DEFAULT_PREFS: Prefs = {
   onlyUnmetered: false,
   keep: DEFAULT_KEEP,
   mayFavorite: null,
+  driveOff: false,
 };
+
+/**
+ * The app's settings back at their defaults. What the person chose to have on this phone isn't a setting of the app and
+ * stays, or a reset would delete files; so does what they have seen and opened.
+ */
+export const resetPrefs = (prefs: Prefs): Prefs => ({
+  ...DEFAULT_PREFS,
+  openedAt: prefs.openedAt,
+  views: prefs.views,
+  seen: prefs.seen,
+  syncPaused: prefs.syncPaused,
+  offlineLeftOut: prefs.offlineLeftOut,
+  keep: { ...prefs.keep, workers: DEFAULT_KEEP.workers },
+  mayFavorite: prefs.mayFavorite,
+  driveOff: prefs.driveOff,
+});
 
 /** The saved session couldn't be read (a keystore error), which says nothing of whether the phone is paired. */
 let sessionFailed = false;
@@ -287,6 +307,7 @@ export function parsePrefs(text: string): Prefs {
     onlyUnmetered: value.onlyUnmetered === true,
     keep: parseKeep(value.keep),
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
+    driveOff: value.driveOff === true,
   };
 }
 
@@ -355,6 +376,19 @@ export const loadGlass = (): GlassSettings => readNow(glassFile(), parseGlassSet
 
 export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON.stringify(settings));
 
+/** The room played videos may take, in MB. Its own file: the player's cache is set before anything else is read. */
+export const DEFAULT_VIDEO_ROOM_MB = 512;
+export const VIDEO_ROOM: SizeRange = { minMB: 128, maxMB: 51_200 };
+const videoRoomFile = () => new File(Paths.document, "video-room.txt");
+
+export const loadVideoRoom = (): number =>
+  readNow(videoRoomFile(), (text) => {
+    const saved = Number(text ?? "");
+    return Number.isInteger(saved) && saved >= VIDEO_ROOM.minMB && saved <= VIDEO_ROOM.maxMB ? saved : DEFAULT_VIDEO_ROOM_MB;
+  });
+
+export const saveVideoRoom = (mb: number) => writeNow(videoRoomFile(), String(mb));
+
 const smoothFile = () => new File(Paths.document, "smooth.json");
 
 export interface Smooth {
@@ -380,6 +414,8 @@ function parseSmooth(text: string | null): Smooth {
 }
 
 export const loadSmooth = (): Smooth => readNow(smoothFile(), parseSmooth);
+
+export const defaultSmooth = (): Smooth => parseSmooth(null);
 
 export const saveSmooth = (smooth: Smooth) => writeNow(smoothFile(), JSON.stringify(smooth));
 
@@ -488,6 +524,15 @@ export const keepStore: KeepStore = {
     else writeSyncKept(keptNotesFile(), text);
   },
 };
+
+/** Where each kind of stored data is, for its size. Deleting goes through what owns it. */
+export const storedFolders = () => ({
+  offline: root().uri,
+  pictures: new Directory(Paths.cache, "image_manager_disk_cache").uri,
+  played: new Directory(Paths.cache, "ExpoVideoCache").uri,
+});
+
+export const listingBytes = (): number => besides(listingFile()).reduce((sum, file) => sum + (file.exists ? file.size : 0), 0);
 
 export function wipeOfflineFiles(): void {
   const directory = root();

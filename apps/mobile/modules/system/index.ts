@@ -3,6 +3,8 @@ import { requireOptionalNativeModule } from "expo";
 interface Native {
   fileNames(uri: string): string[];
   takeSharedText(): string | null;
+  /** Absent in a build from before it. */
+  folderBytes?(uris: string[]): Promise<number[]>;
   isPowerSaving(): boolean;
   /** Absent in a build from before them. */
   isCharging?(): boolean | null;
@@ -22,6 +24,11 @@ const native = requireOptionalNativeModule<Native>("GrabberxSystem");
 /** The names in a folder, read natively and fast; null where the app's native code isn't there to do it. */
 export function fileNames(uri: string): string[] | null {
   return native?.fileNames(uri) ?? null;
+}
+
+/** What each folder holds, 0 for one that isn't there; null in a build that can't count them off the app's thread. */
+export async function folderBytes(uris: string[]): Promise<number[] | null> {
+  return (await native?.folderBytes?.(uris).catch(() => null)) ?? null;
 }
 
 /** The text another app shared to start this one, once. */
