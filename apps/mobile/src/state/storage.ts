@@ -11,6 +11,7 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { exportCopy } from "../../modules/smooth-motion";
 import { fileNames } from "../../modules/system";
+import { localFileName } from "../core/file-name";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
@@ -109,7 +110,8 @@ export const DEFAULT_PREFS: Prefs = {
 export async function loadSession(): Promise<Session | null> {
   try {
     const value = JSON.parse((await SecureStore.getItemAsync(SESSION_KEY)) ?? "null") as Partial<Session> | null;
-    return value?.baseUrl && value.token ? { baseUrl: value.baseUrl, token: value.token } : null;
+    if (!value?.baseUrl || !value.token) return null;
+    return { baseUrl: value.baseUrl, token: value.token, ...(typeof value.pin === "string" ? { pin: value.pin } : {}) };
   } catch {
     return null;
   }
@@ -395,14 +397,16 @@ async function fetchOriginal(session: Session, file: OfflineIndexFile, slot: num
   const directory = new Directory(exportRoot(), String(slot));
   directory.create({ intermediates: true, idempotent: true });
   const { uri, headers } = wholeSource(session, file);
+  // The name comes from the PC's listing, so it is kept inside the export folder whatever it says.
+  const name = localFileName(file.filename);
   if (uri.startsWith("file:")) {
-    const copy = new File(directory, file.filename);
+    const copy = new File(directory, name);
     if (copy.exists) copy.delete();
     await new File(uri).copy(copy);
     return copy;
   }
-  if (!isWholeHere(file) && driveCopyOf(file.id)) return copyFromDrive(uri, file, new File(directory, file.filename));
-  return File.downloadFileAsync(uri, new File(directory, file.filename), { headers, idempotent: true });
+  if (!isWholeHere(file) && driveCopyOf(file.id)) return copyFromDrive(uri, file, new File(directory, name));
+  return File.downloadFileAsync(uri, new File(directory, name), { headers, idempotent: true });
 }
 
 /** Google Drive's files come through this app's own provider, which can't be downloaded from, only read. */

@@ -97,18 +97,15 @@ function recordFailure(current: PairingState, ip: string, now: number): void {
   current.global.count += 1;
 }
 
-/** Spends the token if it is valid. A valid token is refused while the caller or the whole app is rate limited. */
+/**
+ * Spends the token if it is valid. A valid token always works: with 130 random bits, five minutes and one use, guessing
+ * is hopeless anyway, and checking the limits first would let anyone on the network keep pairing shut with junk codes
+ * (behind Tailscale Serve every peer is 127.0.0.1, so one blocked address would be everyone). The limits only slow down
+ * wrong codes.
+ */
 export function consumePairingToken(token: unknown, ip: string, now: number = Date.now()): ConsumeResult {
   const current = state();
   prune(current, now);
-
-  const window = current.byIp.get(ip);
-  if (window && window.blockedUntil > now) {
-    return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((window.blockedUntil - now) / 1000) };
-  }
-  if (now - current.global.windowStart <= WINDOW_MS && current.global.count >= GLOBAL_FAILURES_PER_MINUTE) {
-    return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((current.global.windowStart + WINDOW_MS - now) / 1000) };
-  }
 
   if (typeof token === "string" && TOKEN_FORMAT.test(token)) {
     const key = hash(token);
@@ -117,6 +114,14 @@ export function consumePairingToken(token: unknown, ip: string, now: number = Da
       current.pending.delete(key);
       return { ok: true };
     }
+  }
+
+  const window = current.byIp.get(ip);
+  if (window && window.blockedUntil > now) {
+    return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((window.blockedUntil - now) / 1000) };
+  }
+  if (now - current.global.windowStart <= WINDOW_MS && current.global.count >= GLOBAL_FAILURES_PER_MINUTE) {
+    return { ok: false, reason: "limited", retryAfterSeconds: Math.ceil((current.global.windowStart + WINDOW_MS - now) / 1000) };
   }
   recordFailure(current, ip, now);
   return { ok: false, reason: "invalid" };

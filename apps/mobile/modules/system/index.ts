@@ -9,6 +9,8 @@ interface Native {
   isUnmetered?(): boolean | null;
   isOnline?(): boolean | null;
   dynamicColors(): Record<string, string> | null;
+  /** Absent in a build from before it. */
+  setTrustedPcs?(pins: string[]): boolean;
   addListener(event: "onShare", listener: (event: { text: string }) => void): { remove(): void };
   addListener(event: "onOnline", listener: (event: { online: boolean }) => void): { remove(): void };
   addListener(event: "onPowerSaving", listener: (event: { saving: boolean }) => void): { remove(): void };
@@ -84,5 +86,17 @@ export function dynamicColors(): Record<string, string> | null {
   } catch {
     // An app built before the function was added.
     return null;
+  }
+}
+
+/**
+ * The pins of the PCs this phone may talk HTTPS to (ADR-18): an empty list trusts none. False where the app's native
+ * code can't do it (Expo Go, or a build from before it), where the PC can't be reached over HTTPS.
+ */
+export function setTrustedPcs(pins: string[]): boolean {
+  try {
+    return native?.setTrustedPcs?.(pins) === true;
+  } catch {
+    return false;
   }
 }

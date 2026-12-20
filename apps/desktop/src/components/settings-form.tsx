@@ -169,7 +169,18 @@ export function SettingsForm({
   function onCheck() {
     setCheck(null);
     startCheck(async () => {
-      const result = await checkGalleryDl(pathDraft);
+      // Only the saved path is ever run, so a path typed and not yet saved is saved first.
+      const typed = pathDraft.trim();
+      if (typed !== "" && typed !== settings.galleryDlPath) {
+        const saved = await saveSettingsAction({ galleryDlPath: typed });
+        if (!saved.ok) {
+          setCheck({ tone: "danger", text: saved.error });
+          return;
+        }
+        setSettings(saved.data);
+        setSaved("galleryDlPath");
+      }
+      const result = await checkGalleryDl();
       if (!result.ok) {
         setCheck({ tone: "danger", text: result.error });
         return;

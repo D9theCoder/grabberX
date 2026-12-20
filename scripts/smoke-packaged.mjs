@@ -4,6 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -20,8 +21,9 @@ await writeFile(join(media, "sample", "archive.sqlite3"), "");
 await writeFile(join(media, "sample", "Image", "1800000000000000001_1.png"), picture(1200, 900));
 await writeFile(join(home, "settings.json"), JSON.stringify({ mediaRoot: media }));
 
+const key = randomBytes(32).toString("base64url");
 const app = spawn(exe, [], {
-  env: { ...process.env, GATHER_HOME: home, GATHER_MEDIA_ROOT: media, GATHER_NO_UPDATE: "1", GATHER_SMOKE: "1" },
+  env: { ...process.env, GATHER_HOME: home, GATHER_MEDIA_ROOT: media, GATHER_NO_UPDATE: "1", GATHER_SMOKE: "1", GATHER_LOCAL_KEY: key },
   stdio: "ignore",
 });
 
@@ -29,11 +31,13 @@ let failed = false;
 try {
   const port = await readyPort();
   const get = async (path) => {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`);
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { "x-gather-local": key } });
     if (!response.ok) throw new Error(`${path} answered ${response.status}.`);
     return response;
   };
   await get("/api/health");
+  const stranger = await fetch(`http://127.0.0.1:${port}/library`);
+  if (stranger.status !== 403) throw new Error(`Without the window's key /library answered ${stranger.status}, not 403.`);
   for (const page of ["/", "/library", "/library/sample", "/history", "/settings"]) {
     const html = await (await get(page)).text();
     if (html.includes('id="__next_error__"')) throw new Error(`${page} rendered the error page.`);

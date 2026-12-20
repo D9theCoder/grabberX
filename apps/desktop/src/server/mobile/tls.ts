@@ -1,8 +1,10 @@
 import "server-only";
 import { createHash, createPrivateKey, createPublicKey, createSign, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import type { KeyObject } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gatherHome, readJson, writeAtomic } from "@/server/store";
+import { retryTransient } from "@/server/fs-retry";
+import { gatherHome, writeAtomic } from "@/server/store";
 
 // ASN.1 DER primitives for X.509 v3 certificate generation (RFC 5280) signed with ECDSA P-256 + SHA-256.
 
@@ -125,6 +127,34 @@ function certificate(spki: Buffer, request: CertRequest): Buffer {
   return seq(tbs, ALG_ECDSA_SHA256, bits(createSign("SHA256").update(tbs).end().sign(request.issuerKey)));
 }
 
+/**
+ * What the root may sign for (RFC 5280 4.2.1.10): the private, Tailscale and link-local addresses a phone reaches the
+ * PC on, and "localhost". Should someone install the root on a phone, it still can't vouch for any public site.
+ */
+const PERMITTED_IP_RANGES: [number[], number[]][] = [
+  [[10, 0, 0, 0], [255, 0, 0, 0]],
+  [[172, 16, 0, 0], [255, 240, 0, 0]],
+  [[192, 168, 0, 0], [255, 255, 0, 0]],
+  [[100, 64, 0, 0], [255, 192, 0, 0]],
+  [[169, 254, 0, 0], [255, 255, 0, 0]],
+  [[127, 0, 0, 0], [255, 0, 0, 0]],
+  // fc00::/7 (Tailscale's fd7a:… included), fe80::/10, ::1/128.
+  [[0xfc, ...new Array<number>(15).fill(0)], [0xfe, ...new Array<number>(15).fill(0)]],
+  [[0xfe, 0x80, ...new Array<number>(14).fill(0)], [0xff, 0xc0, ...new Array<number>(14).fill(0)]],
+  [[...new Array<number>(15).fill(0), 1], new Array<number>(16).fill(0xff)],
+];
+
+function nameConstraints(): Buffer {
+  const subtrees = [
+    ...PERMITTED_IP_RANGES.map(([address, mask]) => seq(tlv(0x87, address, mask))),
+    seq(tlv(0x82, Buffer.from("localhost", "ascii"))),
+  ];
+  return seq(tlv(0xa0, ...subtrees));
+}
+
+/** Marks a saved root made with the name constraints above; one without them is replaced. */
+const CA_VERSION = 2;
+
 const newKeyPair = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const pkcs8 = (key: KeyObject) => key.export({ type: "pkcs8", format: "pem" }).toString();
 const CA_NAME = "grabberX Local Root CA";
@@ -141,6 +171,7 @@ export function generateRootCa(now = new Date()): { keyPem: string; certPem: str
       extension("2.5.29.19", true, seq(bool(true), int(0))),
       // KeyUsage: keyCertSign (bit 5) | cRLSign (bit 6) -> 0x06 with 1 unused bit
       extension("2.5.29.15", true, bits([0x06], 1)),
+      extension("2.5.29.30", true, nameConstraints()),
       extension("2.5.29.14", false, octets(keyId)),
       extension("2.5.29.35", false, seq(tlv(0x80, keyId))),
     ],
@@ -220,20 +251,41 @@ export function generateLeafCert(ca: { keyPem: string; certPem: string }, hosts:
   return { keyPem: pkcs8(privateKey), certPem: toPem(certDer) };
 }
 
+/**
+ * What the phone pins (ADR-18): SHA-256 of the root's SubjectPublicKeyInfo, base64url. It goes in the pairing code, so
+ * a phone trusts only the PC whose code it scanned, and nothing on the network can stand in for it.
+ */
+export function spkiPin(certPem: string): string {
+  const spki = new X509Certificate(certPem).publicKey.export({ type: "spki", format: "der" });
+  return createHash("sha256").update(spki).digest("base64url");
+}
+
 interface StoredCa {
   keyPem: string;
   certPem: string;
   createdAt: string;
+  version?: number;
 }
 
-/** The saved CA while it is a CA, matches its key and has more than a month left. */
+/** The saved CA while it is a CA of this version, matches its key and has more than a month left. */
 async function savedCa(file: string): Promise<StoredCa | null> {
-  const raw = (await readJson(file)) as Partial<StoredCa> | undefined;
-  if (typeof raw?.keyPem !== "string" || typeof raw.certPem !== "string") return null;
+  // A file that is there but can't be opened throws: a new root would turn away every paired phone.
+  const text = await retryTransient(() => readFile(file, "utf8")).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (text === null) return null;
+  let raw: Partial<StoredCa> | null;
+  try {
+    raw = JSON.parse(text) as Partial<StoredCa> | null;
+  } catch {
+    return null;
+  }
+  if (typeof raw?.keyPem !== "string" || typeof raw.certPem !== "string" || raw.version !== CA_VERSION) return null;
   try {
     const parsed = new X509Certificate(raw.certPem);
     const usable = parsed.ca && parsed.checkPrivateKey(createPrivateKey(raw.keyPem)) && parsed.validToDate.getTime() > Date.now() + 30 * 24 * 3600_000;
-    return usable ? { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString() } : null;
+    return usable ? { keyPem: raw.keyPem, certPem: raw.certPem, createdAt: raw.createdAt ?? new Date().toISOString(), version: CA_VERSION } : null;
   } catch {
     return null;
   }
@@ -244,14 +296,14 @@ export async function ensureMobileTls(hosts: string[]) {
   let ca = await savedCa(file);
   if (!ca) {
     const fresh = generateRootCa();
-    ca = { keyPem: fresh.keyPem, certPem: fresh.certPem, createdAt: new Date().toISOString() };
+    ca = { keyPem: fresh.keyPem, certPem: fresh.certPem, createdAt: new Date().toISOString(), version: CA_VERSION };
     await writeAtomic(file, JSON.stringify(ca, null, 2));
   }
   const leaf = generateLeafCert(ca, hosts);
   return {
     caKeyPem: ca.keyPem,
     caCertPem: ca.certPem,
-    caCertDer: new X509Certificate(ca.certPem).raw,
+    caPin: spkiPin(ca.certPem),
     leafKeyPem: leaf.keyPem,
     leafCertPem: leaf.certPem,
   };

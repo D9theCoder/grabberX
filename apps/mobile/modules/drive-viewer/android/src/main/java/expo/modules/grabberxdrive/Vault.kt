@@ -112,7 +112,7 @@ class Vault(context: Context) {
       cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BYTES * 8, sealed, 0, NONCE_BYTES))
       JSONObject(String(cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES), Charsets.UTF_8))
     } catch (_: Exception) {
-      // The keystore lost its key. The PC hands everything over again once its switch is turned off and on.
+      // The keystore lost its key. A new key pair is made, so the phone pairs again for the PC to hand everything over.
       Log.w(TAG, "The Drive access on this phone couldn't be opened.")
       null
     }

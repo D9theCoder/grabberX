@@ -1,7 +1,7 @@
 import "server-only";
 import { join } from "node:path";
 import QRCode from "qrcode";
-import { appPort, mobilePort } from "@/server/env";
+import { appPort, localKey, mobilePort } from "@/server/env";
 import { listDevices, revokeAllDevices } from "@/server/mobile/devices";
 import type { DeviceInfo } from "@/server/mobile/devices";
 import { startGateway } from "@/server/mobile/gateway";
@@ -28,6 +28,8 @@ interface Running {
   timer: NodeJS.Timeout | null;
   autoOffAt: number | null;
   ca: { keyPem: string; certPem: string } | null;
+  /** What the phone pins: SHA-256 of the root's public key, base64url. */
+  pin: string | null;
   /** The addresses the leaf certificate names. */
   certHosts: Set<string>;
 }
@@ -68,13 +70,23 @@ export function stopMobileGateway(): Promise<void> {
 
 const certHostsFor = (...extra: string[]) => new Set(["127.0.0.1", "localhost", ...lanAddresses().map((entry) => entry.address), ...extra]);
 
+/** Settings still opens while the list of phones can't be read. */
+function pairedDevices(): DeviceInfo[] {
+  try {
+    return listDevices();
+  } catch (error) {
+    console.warn("grabberX: the paired phones couldn't be listed.", error);
+    return [];
+  }
+}
+
 /** A new leaf certificate that also names `host`, or null when there is no CA to sign it. */
 function leafFor(current: Pick<Running, "ca" | "certHosts">, host: string): { key: string; cert: string } | null {
   if (!current.ca) return null;
   const hosts = certHostsFor(host);
   const leaf = generateLeafCert(current.ca, [...hosts]);
   current.certHosts = hosts;
-  return { key: leaf.keyPem, cert: leaf.certPem };
+  return { key: leaf.keyPem, cert: leaf.certPem + current.ca.certPem };
 }
 
 async function startListener(autoOffAt: number | null): Promise<void> {
@@ -84,15 +96,16 @@ async function startListener(autoOffAt: number | null): Promise<void> {
     console.error("grabberX: could not generate a local TLS certificate for the mobile gallery.", error);
     return null;
   });
-  const certs = { ca: tls ? { keyPem: tls.caKeyPem, certPem: tls.caCertPem } : null, certHosts };
+  const certs = { ca: tls ? { keyPem: tls.caKeyPem, certPem: tls.caCertPem } : null, pin: tls?.caPin ?? null, certHosts };
   const ensureHost = (localAddress: string) =>
     !localAddress || certs.certHosts.has(localAddress) || !isPrivatePeer(localAddress) ? null : leafFor(certs, localAddress);
   const handle = await startGateway({
     port: mobilePort(),
     upstreamPort: appPort(),
+    upstreamKey: localKey(),
     ...createMobileHooks(),
     onMedia: serveMobileMedia,
-    ...(tls ? { tls: { key: tls.leafKeyPem, cert: tls.leafCertPem, caCertDer: tls.caCertDer, ensureHost } } : {}),
+    ...(tls ? { tls: { key: tls.leafKeyPem, cert: tls.leafCertPem + tls.caCertPem, ensureHost } } : {}),
   });
   let timer: NodeJS.Timeout | null = null;
   if (autoOffAt !== null) {
@@ -149,7 +162,7 @@ export async function getMobileStatus(): Promise<MobileStatus> {
     port: running()?.handle.port ?? mobilePort(),
     addresses: lanAddresses(),
     autoOffAt: saved.autoOffAt,
-    devices: listDevices(),
+    devices: pairedDevices(),
   };
 }
 
@@ -160,10 +173,14 @@ export interface PairingOffer {
   addressKind: LanAddress["kind"];
 }
 
-/** The pairing secret goes after the "#", which a browser never sends in a request. */
+/**
+ * The pairing secret goes after the "#", which a browser never sends in a request, with the pin of the PC's root after
+ * a ".": `https://<ip>:<port>/m/pair#<token>.<pin>`. The phone talks to this PC over HTTPS from then on and trusts no
+ * certificate but one its root signed (ADR-18). Without a root there is no safe way to pair, so no code is made.
+ */
 export async function createPairingOffer(address?: string): Promise<PairingOffer | null> {
   let current = running();
-  if (!current) return null;
+  if (!current?.pin) return null;
   const options = lanAddresses();
   // Only an address this PC really has may be put into a QR code; the caller picks among them.
   const chosen = options.find((entry) => entry.address === address) ?? options[0];
@@ -182,11 +199,11 @@ export async function createPairingOffer(address?: string): Promise<PairingOffer
         await startListener(autoOffAt);
       });
       current = running();
-      if (!current) return null;
+      if (!current?.pin) return null;
     }
   }
   const { token, expiresAt } = createPairingToken();
-  const url = `http://${chosen.address}:${current.handle.port}/m/pair#${token}`;
+  const url = `https://${chosen.address}:${current.handle.port}/m/pair#${token}.${current.pin}`;
   const svg = await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   return { url, svg, expiresAt, addressKind: chosen.kind };
 }

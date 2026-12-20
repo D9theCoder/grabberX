@@ -392,7 +392,10 @@ The grid never waits on decoding or on a header scan it has done before:
 | Another device on the LAN uses the app | `next start -H 127.0.0.1 -p 3210` in the `start` script. Never `0.0.0.0`. |
 | A malicious website in the same browser fires requests at `localhost:3210` (CSRF / DNS rebinding) | Server Actions check `Origin` against `Host` out of the box. `proxy.ts` also rejects any request whose `Host` is not `127.0.0.1:3210` / `localhost:3210`, which blocks DNS rebinding for Route Handlers too. |
 | Shell injection through form fields | `spawn` with an argv array and `shell: false`. zod validation. Templates only allow `{key}` / `{key:%fmt}` tokens from an allowlist. |
-| A phone, or someone on the Wi-Fi, gets the Google sign-in or the Drive keys | Off per phone by default. Sent only while that phone's switch is on, encrypted to the first key that phone showed (ADR-37). |
+| A phone, or someone on the Wi-Fi, gets the Google sign-in or the Drive keys | Off per phone by default. Sent only while that phone's switch is on, encrypted to the key that phone sent with its one-time pairing code (ADR-37). |
+| Another program or Windows user on this PC drives the app over loopback | The shell makes a key at each launch (`GATHER_LOCAL_KEY`) and adds it to its window's requests; `proxy.ts` refuses the rest, `/api/health` aside. The gateway adds it to what it passes on. `npm run dev` sets no key. |
+| A web page asks which files the user has, with an `<img>` at loopback | `proxy.ts` refuses a request whose `Sec-Fetch-Site` is another site. |
+| A phone makes the PC fetch from its own network | A phone's **Other URL** run must resolve to public addresses (`public-url.ts`). Redirects are not checked. |
 | Leaking cookies | The app never reads or stores cookies; gallery-dl reads Firefox directly. Logs are written as-is, but the run-detail page masks values that look like `auth_token=` / `ct0=`. |
 | Writing outside the media root | Path resolution check (§6.2). |
 
@@ -728,10 +731,18 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Why:** The gallery should scroll and zoom like the phone's own. In a browser, thousands of thumbnails, pinch zoom
   and swipe gestures compete with the page; natively the list recycles its cells, images come from a disk cache, and
   gestures run on the UI thread.
-- **Transport:** plain HTTP, even from an `https` pairing link, because Android apps do not trust the PC's own
-  certificate authority. The session token is the web version's cookie, read from `Set-Cookie`, kept in the phone's
-  secure storage and sent as a header on every request, images and video included. This is what the web version does
-  over `http://`; on an untrusted network, use Tailscale, which encrypts underneath.
+- **Transport:** HTTPS, with the PC's certificate pinned. The pairing code is `https://<ip>:<port>/m/pair#<token>.<pin>`;
+  the pin is SHA-256 of the public key of the PC's own root (`tls.ts`, `spkiPin`). Android trusts no such root, so
+  `PcTrust` (`modules/system`) puts a security provider in front of Android's trust manager factory: a chain Android
+  refuses is accepted only when its leaf was signed by a pinned root. The host name is still checked against the leaf.
+  The session token is a cookie, read from `Set-Cookie`, kept in the phone's secure storage and sent as a header on every
+  request, images and video included.
+- **Phones paired before that** used plain HTTP and keep working over it, without Google Drive access, until **Pair
+  again** (phone: Settings → Connection) moves them over with everything they saved. A phone paired over HTTPS is refused
+  over plain HTTP. A session unused for 90 days ends.
+- **The root** is in `mobile-ca.json` and is what every paired phone trusts: a new one means pairing every phone again,
+  so it is replaced only when it is missing, damaged, about to expire or of an older version (`CA_VERSION`). It may only
+  sign for private, Tailscale and link-local addresses and `localhost`.
 - **Listing:** the offline index (so offline sync must be on), kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
 - **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
@@ -743,8 +754,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   both apps depend on as an npm workspace. It must stay free of DOM and Node APIs.
 - **Consequences:** "Last opened" and "Most viewed" are remembered on the phone, since the index does
   not carry the PC's. Anything new the app needs from the PC has to work with installed versions or wait for a release.
-- **Since:** the app ships as an APK (ADR-22), which allows cleartext traffic (`app.json`).
-- **Revisit if:** the APK should use a certificate it pins instead.
+- **Since:** the app ships as an APK (ADR-22). `app.json` still allows cleartext traffic, for phones that have not been
+  paired again yet.
+- **Revisit if:** no phone paired over plain HTTP is left, so that path and cleartext traffic can go.
 
 ### ADR-19: Two looks in the phone app, with our own glass
 
@@ -1334,14 +1346,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   2. With it on, the phone holds the same power over grabberX's Drive files as the PC: Google has no read-only form of
      `drive.file` that an existing sign-in could be narrowed to. That the phone only reads is a property of its code
      (`DriveApi.kt` has one request to Drive, a `GET`), not of the token.
-- **The hand-off:** on Wi-Fi a phone and the PC talk plain HTTP, so the answer is encrypted on its own. The phone makes a
+- **The hand-off:** the answer is encrypted on its own, under the connection's own encryption (ADR-18). The phone makes a
   P-256 key pair and sends the public half. The PC answers with ECDH against a key made for this one answer, HKDF-SHA256
   and AES-256-GCM (`phone-access.ts`, `GrantBox.kt`). The payload is the OAuth client, the refresh token, the root folder,
   the keyring and the paths deleted on the PC. The phone names the version it has, and an unchanged one is answered
   without any secret.
-- **One key per phone:** the PC remembers the first key a phone sends while the switch is on and refuses another (409), so
-  a session cookie overheard on the Wi-Fi can't be used to have the secrets sealed to someone else. Turning the switch off
-  and on starts over, for a phone that lost its key.
+- **One key per phone:** the phone sends its public key with the one-time pairing code, and the PC refuses any other (409),
+  so a copied session cookie can't be used to have the secrets sealed to someone else. The key is never taken on first
+  use. A phone that paired without one, or lost it, pairs again.
 - **On the phone** (`modules/drive-viewer`, Kotlin): everything secret stays on the native side and never reaches
   JavaScript. It is in one file outside Android's backups, encrypted with a key in Android's keystore. Nothing logs it.
 - **Taking it back:** the phone asks the PC whenever it reaches it. With the switch off, sync off, or the PC signed out, it
@@ -1393,7 +1405,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   PC's list and never written into it, so an old list can't undo it, and it is sent when the PC answers. One the PC refuses
   (**Can change favorites** off) is dropped. Nothing is written to Drive, and deleting needs the PC.
 - **Not done:** playing through Drive while the PC is there.
-- **Revisit if:** Google offers a sign-in that can be narrowed to reading, or the gateway gets TLS.
+- **Revisit if:** Google offers a sign-in that can be narrowed to reading.
 
 ### ADR-38: Offline saving by rules, on both sides
 

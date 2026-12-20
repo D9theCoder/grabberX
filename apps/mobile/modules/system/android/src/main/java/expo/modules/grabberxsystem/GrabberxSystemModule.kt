@@ -50,8 +50,17 @@ class GrabberxSystemModule : Module() {
     // Android 12's dynamic color: the palettes the phone made from its wallpaper, for the Material 3 look.
     Function("dynamicColors") { dynamicColors() }
 
+    // The pins of the PCs this phone is paired with, which HTTPS to them is checked against (PcTrust, ADR-18).
+    Function("setTrustedPcs") { pins: List<String> ->
+      val context = appContext.reactContext ?: return@Function false
+      PcTrust.setPins(context, pins)
+      true
+    }
+
     OnCreate {
       val context = appContext.reactContext ?: return@OnCreate
+      // Already done as the process started (GrabberxSystemPackage); this is for a build where that didn't run.
+      PcTrust.install(context)
       val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
           sendEvent("onPowerSaving", bundleOf("saving" to isPowerSaving()))

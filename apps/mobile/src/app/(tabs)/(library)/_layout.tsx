@@ -27,6 +27,7 @@ export default function LibraryStack() {
       <Stack.Screen name="updates" />
       <Stack.Screen name="update-limits" />
       <Stack.Screen name="duplicates" />
+      <Stack.Screen name="pair-again" />
     </Stack>
   );
 }

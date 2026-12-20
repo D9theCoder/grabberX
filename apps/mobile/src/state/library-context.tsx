@@ -7,7 +7,21 @@ import { NO_PHONE_ACCESS } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import { viewed } from "@grabberx/shared/lib/view-score";
-import { ApiError, fetchAccess, fetchListing, fetchPlan, keptCopySource, logout, originalSource, pair, probeKeptCopy, probeMedia, reportOpened, saveFavorites } from "../core/api";
+import {
+  ApiError,
+  fetchAccess,
+  fetchListing,
+  fetchPlan,
+  keptCopySource,
+  logout,
+  originalSource,
+  pair,
+  parsePairingLink,
+  probeKeptCopy,
+  probeMedia,
+  reportOpened,
+  saveFavorites,
+} from "../core/api";
 import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
@@ -25,8 +39,8 @@ import type { PendingFavorites } from "../core/pending-favorites";
 import type { HistoryFilter } from "../core/runs";
 import { SyncEngine } from "../core/sync-engine";
 import type { SyncCondition } from "../core/sync-engine";
-import { driveAuthority } from "../../modules/drive-viewer";
-import { isCharging, isPowerSaving, isUnmetered, onPowerSaving } from "../../modules/system";
+import { driveAuthority, drivePublicKey, driveViewerAvailable } from "../../modules/drive-viewer";
+import { isCharging, isPowerSaving, isUnmetered, onPowerSaving, setTrustedPcs } from "../../modules/system";
 import { forgetDrive, listDrive, noteAway, startDrive, syncDriveAccess, useDrive } from "./drive";
 import { forgetPreparedMedia } from "./media-ready";
 import { onlineNow, useOnline } from "./network";
@@ -103,6 +117,11 @@ interface Library {
   /** Takes files that were deleted on the PC off the phone. */
   removeFiles: (files: readonly OfflineIndexFile[]) => void;
   pairWith: (link: string) => Promise<void>;
+  /**
+   * Pairs a phone from before HTTPS again with the same PC (ADR-18), keeping everything it has saved, and signs the old
+   * session out on the PC.
+   */
+  pairAgain: (link: string) => Promise<void>;
   unpair: () => Promise<void>;
   refresh: () => Promise<void>;
   setSort: (sort: LibrarySort) => void;
@@ -285,6 +304,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setKeepState(null);
     setAccess(NO_PHONE_ACCESS);
     sessionRef.current = null;
+    setTrustedPcs([]);
     listingRef.current = null;
     pendingRef.current = NO_PENDING;
     setPendingFavorites(NO_PENDING);
@@ -490,6 +510,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void (async () => {
       const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs(), startPhone(), startDrive()]);
+      // Saved natively too, for background jobs; said again here in case the session and that copy ever differ.
+      setTrustedPcs(savedSession?.pin ? [savedSession.pin] : []);
       sessionRef.current = savedSession;
       listingRef.current = savedSession ? savedListing : null;
       setSession(savedSession);
@@ -598,10 +620,31 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (driveReady) setConnection((value) => value + 1);
   }, [driveReady]);
 
+  /**
+   * Trusts the PC's pin from the code, then pairs, sending this phone's Drive key. If pairing fails, the trust goes back
+   * to what the current session had.
+   */
+  const pairSecurely = useCallback(async (link: string): Promise<Session> => {
+    const parsed = parsePairingLink(link);
+    if (!parsed.ok) throw new ApiError("refused", parsed.error);
+    const trustCurrent = () => setTrustedPcs(sessionRef.current?.pin ? [sessionRef.current.pin] : []);
+    if (parsed.pin && !setTrustedPcs([parsed.pin])) {
+      throw new ApiError("refused", "This build of grabberX can't make a secure connection to the PC. Install the latest grabberX on this phone.");
+    }
+    try {
+      const driveKey = driveViewerAvailable ? await drivePublicKey().catch(() => null) : null;
+      return await pair(link, undefined, Constants.expoConfig?.name, driveKey);
+    } catch (error) {
+      trustCurrent();
+      throw error;
+    }
+  }, []);
+
   const pairWith = useCallback(
     async (link: string) => {
-      const next = await pair(link, undefined, Constants.expoConfig?.name);
+      // An unpair still deleting would otherwise remove the Drive key this phone is about to pair with.
       await forgetting.current;
+      const next = await pairSecurely(link);
       await saveSession(next);
       sessionRef.current = next;
       setUnpairedReason(null);
@@ -609,7 +652,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       startSync(next, false);
       void refresh();
     },
-    [refresh, startSync],
+    [refresh, startSync, pairSecurely],
+  );
+
+  const pairAgain = useCallback(
+    async (link: string) => {
+      const old = sessionRef.current;
+      const next = await pairSecurely(link);
+      await saveSession(next);
+      // The engines hold the old session; they stop and start again with the new one, keeping what is saved.
+      const engine = syncRef.current;
+      const kept = keepRef.current;
+      syncRef.current = null;
+      keepRef.current = null;
+      await Promise.all([engine?.stop(), kept?.stop()]);
+      sessionRef.current = next;
+      setUnpairedReason(null);
+      setSession(next);
+      startSync(next, prefs.syncPaused);
+      void refresh();
+      // The old session goes from the PC's list of phones; a PC that doesn't answer still has it to remove by hand.
+      if (old && old.token !== next.token) void logout(old).catch(() => {});
+    },
+    [refresh, startSync, pairSecurely, prefs.syncPaused],
   );
 
   const unpair = useCallback(async () => {
@@ -880,6 +945,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       unpairedReason,
       prefs,
       pairWith,
+      pairAgain,
       unpair,
       refresh,
       setSort,
@@ -923,6 +989,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setFavorite,
       removeFiles,
       pairWith,
+      pairAgain,
       unpair,
       refresh,
       setSort,

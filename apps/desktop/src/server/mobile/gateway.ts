@@ -6,7 +6,7 @@ import type { Http2SecureServer, ServerHttp2Session } from "node:http2";
 import { createServer as createNetServer } from "node:net";
 import type { Server, Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
-import { isPrivatePeer, normalizeAddress } from "@/server/mobile/network";
+import { classifyPeer, isPrivatePeer, normalizeAddress } from "@/server/mobile/network";
 
 export const SESSION_COOKIE = "gather_m";
 export const NOT_PAIRED = "Pair this phone from grabberX on the PC first.";
@@ -62,32 +62,35 @@ const WRITE_HOOKS = {
 } as const;
 
 type HookRoute = (typeof READ_HOOKS)[keyof typeof READ_HOOKS] | (typeof WRITE_HOOKS)[keyof typeof WRITE_HOOKS];
-export type RouteClass = HookRoute[0] | "run" | "pair-page" | "ca" | "session" | "blocked";
+export type RouteClass = HookRoute[0] | "run" | "pair-page" | "session" | "blocked";
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
 export interface GatewayTlsOptions {
   key: string;
+  /** The leaf certificate followed by the root, so a phone sees the root whose key it pinned at pairing. */
   cert: string;
-  caCertDer?: Buffer;
   ensureHost?: (localAddress: string) => { key: string; cert: string } | null;
 }
 
 /** One optional handler for each hook route; a route without one answers 404. */
 export interface GatewayHooks extends Partial<Record<HookRoute[1] | "onRun", Handler>> {
-  /** True when the cookie value names a live paired phone. */
-  authorize(sessionToken: string | null, peerIp: string): boolean;
+  /**
+   * True when the cookie value names a live paired phone. `secure` says the request came over TLS (or through Tailscale
+   * Serve's HTTPS): a phone paired over TLS is never served over plain HTTP, where its token could be read.
+   */
+  authorize(sessionToken: string | null, peerIp: string, secure: boolean): boolean;
   /** True when the paired phone is opted into starting and stopping remote downloads on the PC. */
   canDownload?(sessionToken: string | null): boolean;
   /** True when the paired phone is opted into changing favorites. */
   canFavorite?(sessionToken: string | null): boolean;
   /** Handles `GET`/`HEAD /api/media` without going through the app. Absent, the request is passed on to it. */
   onMedia?: Handler;
-  /** Optional DER-encoded local Root CA certificate served at `GET /m/ca.crt` so Android can trust LAN HTTPS. */
-  caCertDer?: Buffer;
 }
 
 export interface GatewayOptions extends GatewayHooks {
   upstreamPort: number;
+  /** The app's per-launch key (`GATHER_LOCAL_KEY`), sent with what the gateway passes on so the app lets it in. */
+  upstreamKey?: string;
   tls?: GatewayTlsOptions;
 }
 
@@ -119,7 +122,6 @@ function resolveRoute(method: string | undefined, rawUrl: string | undefined): {
   // The one read-only POST is the zip: the file names to put in it. It writes nothing on the PC.
   if (verb === "POST") return { route: path === "/api/media/zip" ? "session" : "blocked" };
   if (path === "/m/pair") return { route: "pair-page" };
-  if (path === "/m/ca.crt") return { route: "ca" };
   if (path === "/api/media") return { route: "session" };
   return /^\/m\/api\/history\/[^/]+$/.test(path) ? { route: "run", hook: "onRun" } : { route: "blocked" };
 }
@@ -154,6 +156,15 @@ export function readSessionCookie(header: string | string[] | undefined): string
 
 export function peerOf(req: IncomingMessage): string {
   return normalizeAddress(req.socket?.remoteAddress ?? "");
+}
+
+/**
+ * Whether the request reached the gateway encrypted: over its own TLS (HTTP/2 here is TLS only), or from Tailscale
+ * Serve on this PC, which ends HTTPS and says so. Only a loopback peer is believed about the latter.
+ */
+export function isSecureRequest(req: IncomingMessage): boolean {
+  if (req.httpVersionMajor === 2 || (req.socket as TLSSocket | undefined)?.encrypted === true) return true;
+  return classifyPeer(peerOf(req)) === "loopback" && req.headers["x-forwarded-proto"] === "https";
 }
 
 export function securityHeaders(): Record<string, string> {
@@ -199,7 +210,9 @@ const MAX_POST_BYTES = 1024 * 1024;
 // request never lands on a socket that is being closed.
 const upstreamAgent = new Agent({ keepAlive: true, maxSockets: 64, timeout: 4000 });
 
-function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number): void {
+export const LOCAL_KEY_HEADER = "x-gather-local";
+
+function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number, upstreamKey?: string): void {
   const tooLarge = () => reply(res, 413, "That request was too large.\n");
   if (req.method === "POST" && Number(req.headers["content-length"] ?? 0) > MAX_POST_BYTES) return tooLarge();
   const forwarded = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !HOP_BY_HOP.has(name) && !NOT_FORWARDED.test(name)));
@@ -209,7 +222,8 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number):
       port: upstreamPort,
       method: req.method,
       path: req.url,
-      headers: { ...forwarded, host: `127.0.0.1:${upstreamPort}` },
+      // The phone's own `x-gather-*` headers were dropped above; this one is the gateway's.
+      headers: { ...forwarded, host: `127.0.0.1:${upstreamPort}`, ...(upstreamKey ? { [LOCAL_KEY_HEADER]: upstreamKey } : {}) },
       agent: upstreamAgent,
     },
     (upstreamRes) => {
@@ -239,20 +253,12 @@ function proxy(req: IncomingMessage, res: ServerResponse, upstreamPort: number):
 }
 
 export function createGatewayHandler(options: GatewayOptions) {
-  const caCertDer = options.caCertDer ?? options.tls?.caCertDer;
-  const authorized = (req: IncomingMessage) => options.authorize(readSessionCookie(req.headers.cookie), peerOf(req));
+  const authorized = (req: IncomingMessage) => options.authorize(readSessionCookie(req.headers.cookie), peerOf(req), isSecureRequest(req));
 
-  return (req: IncomingMessage, res: ServerResponse): void => {
+  const answer = (req: IncomingMessage, res: ServerResponse): void => {
     const { route, hook } = resolveRoute(req.method, req.url);
     const notFound = () => reply(res, 404, "Not found.\n");
     if (route === "blocked") return notFound();
-    if (route === "ca") {
-      if (!caCertDer) return notFound();
-      return send(res, 200, "application/x-x509-ca-cert", caCertDer, {
-        "content-disposition": 'attachment; filename="grabberX-root-ca.crt"',
-        "content-length": String(caCertDer.length),
-      }, req.method?.toUpperCase() === "HEAD");
-    }
     // Only reached by a phone whose camera opened the pairing code in a browser; the app reads the link itself.
     if (route === "pair-page") return reply(res, 200, "Open the grabberX app on this phone and scan the code from there.\n");
     if (route === "session") {
@@ -260,7 +266,7 @@ export function createGatewayHandler(options: GatewayOptions) {
       if (!authorized(req)) return reply(res, 401, `${NOT_PAIRED}\n`);
       // The one POST here is the zip, which the app builds; every read is a media file.
       if (req.method !== "POST" && options.onMedia) return options.onMedia(req, res);
-      return proxy(req, res, options.upstreamPort);
+      return proxy(req, res, options.upstreamPort, options.upstreamKey);
     }
     const handler = options[hook!];
     if (!handler) return notFound();
@@ -272,6 +278,16 @@ export function createGatewayHandler(options: GatewayOptions) {
     if (route === "favorites-set" && !options.canFavorite?.(token)) return refuse(res, 403, FAVORITES_FORBIDDEN);
     if ((route === "downloads-start" || route === "downloads-stop") && !options.canDownload?.(token)) return refuse(res, 403, DOWNLOAD_FORBIDDEN);
     return handler(req, res);
+  };
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    try {
+      answer(req, res);
+    } catch (error) {
+      // Which phones are paired can't be read right now. A 401 would have the phone ask to be paired again.
+      console.error("grabberX: a request from a phone couldn't be checked.", error);
+      if (res.headersSent) res.destroy();
+      else refuse(res, 503, "The PC couldn't answer just now. Try again in a moment.");
+    }
   };
 }
 

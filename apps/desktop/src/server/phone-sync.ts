@@ -80,7 +80,8 @@ export async function archiveLines(folder: string): Promise<string | null> {
 }
 
 const leaseSchema = z.strictObject({
-  site: z.string().min(1).max(253),
+  // A site id or a host name, as `siteKey` makes them; nothing else gets a request count on the PC.
+  site: z.string().min(1).max(253).regex(/^[a-z0-9.-]+$/),
   state: z.enum(["going", "end"]),
   /** Requests made since the phone last said, and what the site says is left of its limit. */
   requests: z.number().int().min(0).max(100_000).default(0),

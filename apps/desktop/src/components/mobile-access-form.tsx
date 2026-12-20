@@ -17,9 +17,18 @@ import { Group, Row } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
-import type { DevicePermission } from "@/server/mobile/devices";
+import type { DeviceInfo, DevicePermission } from "@/server/mobile/devices";
 import type { MobileStatus, PairingOffer } from "@/server/mobile/service";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
+
+/** Why a phone has to pair again, or null when it doesn't (ADR-18). */
+function needsPairing(device: DeviceInfo): string | null {
+  if (device.expired) return "This phone wasn't used for 90 days, so it was signed out. Remove it, then pair it again.";
+  if (!device.secure) {
+    return "This phone was paired before grabberX used a secure connection, and it gets no Google Drive access. Update grabberX on the phone and choose Pair again there. What it has saved stays.";
+  }
+  return null;
+}
 
 const AUTO_OFF_OPTIONS = [
   { value: "0", label: "Never" },
@@ -126,6 +135,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
             </Row>
           ))}
         </Group>
+        {needsPairing(device) ? <Notice tone="warning">{needsPairing(device)}</Notice> : null}
         <Group
           title="This phone may"
           info="With everything off it can only browse and save files. Turning off Google Drive takes the sign-in and keys off the phone the next time it connects. If the phone is lost, also remove grabberX's access in your Google Account."
@@ -212,7 +222,7 @@ export function MobileAccessForm({ initial }: { initial: MobileStatus }) {
                 <span className="block truncate">{entry.label}</span>
                 {/* One line: the date is filled in after mount and must not wrap into a second. */}
                 <span className="block truncate text-small text-ink-2">
-                  Last seen <LocalTime iso={entry.lastSeenAt} />
+                  {needsPairing(entry) ? "Pair this phone again" : <>Last seen <LocalTime iso={entry.lastSeenAt} /></>}
                 </span>
               </span>
               <span className="flex flex-none items-center gap-1.5 text-ink-2">

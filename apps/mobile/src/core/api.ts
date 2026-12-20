@@ -42,7 +42,16 @@ const UNREADABLE = "This version of grabberX on the PC sent something this app c
 export interface Session {
   baseUrl: string;
   token: string;
+  /**
+   * SHA-256 of the PC's root public key, from the pairing code (ADR-18): HTTPS to the PC is trusted only with it.
+   * Absent for a session from before the app paired over HTTPS, which asks to pair again, or for a Tailscale Serve
+   * address, whose certificate the phone trusts anyway.
+   */
+  pin?: string;
 }
+
+/** A session from before the app paired over HTTPS: it talks plain HTTP and gets no Google Drive access (ADR-18). */
+export const needsSecurePairing = (session: Session | null): boolean => session !== null && !session.baseUrl.startsWith("https://");
 
 export class ApiError extends Error {
   constructor(
@@ -109,34 +118,49 @@ function post<T>(session: Session, path: string, body: unknown, timeoutMs: numbe
 
 const PAIRING_LINK = /^(https?):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d{1,5})?\/m\/pair\/?#([^\s#]+)$/i;
 const PAIRING_TOKEN = /^[a-z2-7]{26}$/;
+const PAIRING_PIN = /^[A-Za-z0-9_-]{43}$/;
 const NOT_A_LINK = "That isn't a grabberX pairing link. In grabberX on the PC, open Settings, then Phones, then Pair a phone.";
+const OLD_PC = "That code is from an older grabberX on the PC. Update grabberX on the PC, then make a new code.";
 
-export function parsePairingLink(text: string): { ok: true; baseUrl: string; token: string } | { ok: false; error: string } {
+/** Whether the text is shaped like a pairing link at all, so the camera can tell a grabberX code from any other. */
+export const looksLikePairingLink = (text: string): boolean => PAIRING_LINK.test(text.trim());
+
+/**
+ * `https://<ip>:<port>/m/pair#<token>.<pin>`: the one-time code, then the pin of the PC's root (ADR-18), which makes the
+ * phone trust that PC's certificates and no one else's. A Tailscale Serve address (`https://<name>.ts.net`) has a
+ * certificate Android trusts already, so it needs no pin. A plain `http://` code comes from a PC from before.
+ */
+export function parsePairingLink(text: string): { ok: true; baseUrl: string; token: string; pin: string | null } | { ok: false; error: string } {
   const match = PAIRING_LINK.exec(text.trim());
-  const token = match?.[4]?.toLowerCase() ?? "";
-  if (!match || !PAIRING_TOKEN.test(token)) return { ok: false, error: NOT_A_LINK };
+  if (!match) return { ok: false, error: NOT_A_LINK };
+  const [code = "", pin = null, ...rest] = match[4]!.split(".");
+  const token = code.toLowerCase();
+  if (!PAIRING_TOKEN.test(token) || rest.length > 0 || (pin !== null && !PAIRING_PIN.test(pin))) return { ok: false, error: NOT_A_LINK };
   const scheme = match[1]!.toLowerCase();
   const host = match[2]!.toLowerCase();
   const port = match[3] ?? "";
-  // Android apps don't trust the PC's self-made certificate, and the gateway answers both on one port.
-  // A Tailscale Serve address has a real certificate and no plain HTTP, so it stays as it is.
-  const keepHttps = scheme === "https" && host.endsWith(".ts.net") && port === "";
-  return { ok: true, baseUrl: `${keepHttps ? "https" : "http"}://${host}${port}`, token };
+  const tailscaleServe = host.endsWith(".ts.net") && port === "";
+  if (scheme !== "https" || (pin === null && !tailscaleServe)) return { ok: false, error: OLD_PC };
+  return { ok: true, baseUrl: `https://${host}${port}`, token, pin };
 }
 
-/** `appName` is what this app calls itself, so a PC with grabberX and grabberX Beta paired can tell them apart. */
-export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "grabberX"): Promise<Session> {
+/**
+ * `appName` is what this app calls itself, so a PC with grabberX and grabberX Beta paired can tell them apart.
+ * `driveKey` is this phone's Drive public key: the PC seals Google Drive access to it and to no other key.
+ * The caller has the pin trusted before this runs (setTrustedPcs).
+ */
+export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "grabberX", driveKey: string | null = null): Promise<Session> {
   const parsed = parsePairingLink(link);
   if (!parsed.ok) throw new ApiError("refused", parsed.error);
   // The PC names the paired phone from the user agent.
   const headers = { "content-type": "application/json", "user-agent": `${appName} (Android)` };
-  const init = { method: "POST", headers, body: JSON.stringify({ token: parsed.token }) };
+  const init = { method: "POST", headers, body: JSON.stringify({ token: parsed.token, ...(driveKey ? { driveKey } : {}) }) };
   return request(fetchImpl, `${parsed.baseUrl}/m/api/pair`, init, SHORT_TIMEOUT_MS, async (response) => {
     // A 401 here means the code was wrong or used, not that a session ended.
     if (!response.ok) throw new ApiError("refused", (await errorFrom(response)).message);
     const token = new RegExp(`(?:^|[,;]\\s*)${COOKIE_NAME}=([^;,\\s]+)`).exec(response.headers.get("set-cookie") ?? "")?.[1];
     if (!token) throw new ApiError("refused", "The PC didn't send a session. Make a new code and try again.");
-    return { baseUrl: parsed.baseUrl, token };
+    return { baseUrl: parsed.baseUrl, token, ...(parsed.pin ? { pin: parsed.pin } : {}) };
   });
 }
 

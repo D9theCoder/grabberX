@@ -1,13 +1,14 @@
+import { X509Certificate } from "node:crypto";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import * as http2 from "node:http2";
 import { get as httpsGet } from "node:https";
 import { connect as netConnect } from "node:net";
 import type { Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { classifyRoute, readSessionCookie, safePathname, startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
-import { generateLeafCert, generateRootCa } from "@/server/mobile/tls";
+import { generateLeafCert, generateRootCa, spkiPin } from "@/server/mobile/tls";
 import { listen } from "@/test/kit";
 
 describe("safePathname", () => {
@@ -61,13 +62,12 @@ const ROUTES: Record<string, string[]> = {
   "media-copy": ["GET /m/api/media/copy?account=a&path=1.jpg&v=1&quality=compact", "HEAD /m/api/media/copy?account=a&path=1.jpg&v=1&quality=compact"],
   "offline-file": ["GET /m/api/offline/file?account=a&path=Image%2F1.jpg&v=1", "HEAD /m/api/offline/file?account=a&path=Image%2F1.jpg&v=1"],
   "pair-page": ["GET /m/pair"],
-  ca: ["GET /m/ca.crt"],
   pair: ["POST /m/api/pair"],
   logout: ["POST /m/api/logout"],
   blocked: [
     // No pages, and nothing of the desktop app's.
     "GET /api/media/poster?account=a&path=b.mp4", "GET /api/media/other", "GET /api/media/zip", "POST /api/media/dims", "PUT /api/media/zip",
-    "GET /m", "GET /m/acct", "GET /m/history", "GET /m/settings", "GET /m/offline", "GET /m/sw.js", "GET /manifest.webmanifest",
+    "GET /m/ca.crt", "GET /m", "GET /m/acct", "GET /m/history", "GET /m/settings", "GET /m/offline", "GET /m/sw.js", "GET /manifest.webmanifest",
     "GET /_next/static/chunks/app.js", "GET /_next/image?url=%2Fx", "GET /_next/data/x.json", "GET /mobile", "GET /welcome",
     "GET /", "GET /library", "GET /library/someone", "GET /history", "GET /settings", "GET /settings?tab=drive",
     "POST /settings?tab=drive", "GET /m/api/drive", "POST /m/api/drive", "GET /m/api/drive/access", "GET /api/runs", "GET /api/runs/abc/events",
@@ -113,7 +113,8 @@ const COOKIE = { cookie: "gather_m=good" };
 const VIDEO = Buffer.from("0123456789".repeat(10));
 const PAIR_REQUEST = "GET /m/pair HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
 
-type Options = Omit<Parameters<typeof startGateway>[0], "port" | "host" | "upstreamPort" | "authorize">;
+type GatewayOptions = Parameters<typeof startGateway>[0];
+type Options = Omit<GatewayOptions, "port" | "host" | "upstreamPort" | "authorize"> & Partial<Pick<GatewayOptions, "authorize">>;
 
 function answerJson(res: ServerResponse) {
   res.writeHead(200, { "content-type": "application/json" });
@@ -209,6 +210,25 @@ describe("the running gateway", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]!.method).toBe("POST");
     expect([seen[0]!.headers.origin, seen[0]!.headers.cookie]).toEqual([undefined, undefined]);
+  });
+
+  it("answers 503, never 401, while it can't tell which phones are paired", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const unsure = await open({
+      authorize: () => {
+        throw new Error("devices.json is locked");
+      },
+    });
+    expect((await fetch(urlOf(unsure, "/api/media?account=a&path=b.mp4"), { headers: COOKIE })).status).toBe(503);
+    vi.restoreAllMocks();
+  });
+
+  it("adds the app's own key to what it passes on, and never one a phone sent", async () => {
+    const keyed = await open({ upstreamKey: "the-key" });
+    const headers = { ...COOKIE, "x-gather-local": "from-the-phone" };
+    await (await fetch(urlOf(keyed, "/api/media?account=a&path=b.mp4"), { headers })).arrayBuffer();
+    await (await get("/api/media?account=a&path=b.mp4", { headers })).arrayBuffer();
+    expect(seen.map((entry) => entry.headers["x-gather-local"])).toEqual(["the-key", undefined]);
   });
 
   it("refuses an oversized zip request", async () => {
@@ -316,7 +336,7 @@ describe("the running gateway", () => {
     const ca = generateRootCa();
     const tlsOf = (hosts: string[]) => {
       const leaf = generateLeafCert(ca, hosts);
-      return { key: leaf.keyPem, cert: leaf.certPem };
+      return { key: leaf.keyPem, cert: leaf.certPem + ca.certPem };
     };
     const connect = (port: number, onConnect?: () => void) =>
       tlsConnect({ host: "127.0.0.1", port, ca: ca.certPem, rejectUnauthorized: true }, onConnect);
@@ -331,12 +351,15 @@ describe("the running gateway", () => {
       return { text, san, authorized: sock.authorized };
     }
 
-    it("serves both HTTP and HTTPS on the same port and downloads the Root CA at /m/ca.crt", async () => {
-      const { port } = await open({ tls: { ...tlsOf(["127.0.0.1"]), caCertDer: ca.certDer } });
-      const caRes = await fetch(`http://127.0.0.1:${port}/m/ca.crt`);
-      expect(caRes.status).toBe(200);
-      expect(caRes.headers.get("content-type")).toBe("application/x-x509-ca-cert");
-      expect(Buffer.from(await caRes.arrayBuffer()).equals(ca.certDer)).toBe(true);
+    it("serves both HTTP and HTTPS on the same port, and tells the session check which one a request came over", async () => {
+      const asked: boolean[] = [];
+      const { port } = await open({
+        tls: tlsOf(["127.0.0.1"]),
+        authorize: (token, _ip, secure) => {
+          asked.push(secure);
+          return token === "good";
+        },
+      });
 
       const https = await new Promise<{ status: number; text: string }>((resolve, reject) => {
         const options = { host: "127.0.0.1", port, path: "/api/media?account=a&path=b.mp4", headers: COOKIE, ca: ca.certPem };
@@ -349,6 +372,20 @@ describe("the running gateway", () => {
       expect([secure.authorized, secure.text.split("\r\n", 1)[0]]).toEqual([true, "HTTP/1.1 200 OK"]);
       const plain = await fetch(`http://127.0.0.1:${port}/m/pair`);
       expect([plain.status, (await plain.text()).includes(PAIR_PAGE)]).toEqual([200, true]);
+      await (await fetch(`http://127.0.0.1:${port}/api/media?account=a&path=b.mp4`, { headers: COOKIE })).arrayBuffer();
+      expect(asked).toEqual([true, false]);
+    });
+
+    it("sends the root after the leaf, with the key the pairing code pins", async () => {
+      const { port } = await open({ tls: tlsOf(["127.0.0.1"]) });
+      const root = await new Promise<Buffer>((resolve, reject) => {
+        const sock = connect(port, () => {
+          resolve(sock.getPeerCertificate(true).issuerCertificate.raw);
+          sock.destroy();
+        });
+        sock.on("error", reject);
+      });
+      expect(spkiPin(new X509Certificate(root).toString())).toBe(spkiPin(ca.certPem));
     });
 
     it("handles fragmented first bytes, refreshes leaf SANs via ensureHost, and releases peer slots after TLS errors", async () => {
@@ -356,7 +393,6 @@ describe("the running gateway", () => {
       const tlsGateway = await open({
         tls: {
           ...tlsOf([]),
-          caCertDer: ca.certDer,
           ensureHost: (localIp) => (hosts.has(localIp) ? null : tlsOf([...hosts.add(localIp)])),
         },
       });
@@ -400,7 +436,7 @@ describe("the running gateway", () => {
       const { port } = await open({
         canFavorite: () => true,
         onFavoritesSet: (_req, res) => answerJson(res as ServerResponse),
-        tls: { ...tlsOf(["127.0.0.1"]), caCertDer: ca.certDer },
+        tls: tlsOf(["127.0.0.1"]),
       });
       const client = http2.connect(`https://127.0.0.1:${port}`, { ca: ca.certPem, rejectUnauthorized: true });
       try {

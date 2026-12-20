@@ -25,9 +25,9 @@ let gateway: GatewayHandle;
 let session = "";
 
 const url = (path: string) => `http://127.0.0.1:${gateway.port}${path}`;
-const get = (path: string, cookie = session) => fetch(url(path), { headers: { cookie } });
+const get = (path: string, cookie = session) => fetch(url(path), { headers: { "x-forwarded-proto": "https", cookie } });
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(url(path), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  fetch(url(path), { method: "POST", headers: { "x-forwarded-proto": "https", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 const make = (body: unknown, headers: Record<string, string> = { cookie: session }) => post("/m/api/smooth/make", body, headers);
 
 beforeAll(async () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { isPublicUrl } from "@/server/public-url";
 import { countOpen } from "@/server/update-priority";
 import { updateChecker } from "@/server/update-check";
 import { createHash } from "node:crypto";
@@ -47,13 +48,14 @@ import {
   createDevice,
   deviceAccess,
   DeviceLimitError,
-  pinDriveKey,
+  driveKeyMatch,
   revokeSession,
 } from "@/server/mobile/devices";
 import {
   DOWNLOAD_FORBIDDEN,
   FAVORITES_FORBIDDEN,
   isSameOriginPost,
+  isSecureRequest,
   NOT_PAIRED,
   peerOf,
   readSessionCookie,
@@ -63,7 +65,6 @@ import {
   WRONG_ORIGIN,
 } from "@/server/mobile/gateway";
 import type { GatewayHooks } from "@/server/mobile/gateway";
-import { classifyPeer } from "@/server/mobile/network";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import type { CachedCopy } from "@/server/offline/cache";
 import { getOfflineEngine, notifyOfflineSettingsChanged } from "@/server/offline/engine";
@@ -106,7 +107,9 @@ const INVALID = "That request wasn't valid.";
 const TOO_LARGE = "That request was too large.";
 const NO_SUCH_RUN = "That run doesn't exist.";
 const NO_SUCH_ACCOUNT = "That account doesn't exist.";
-const OTHER_DRIVE_KEY = "Google Drive access was given to this phone with another key. On the PC, turn its Google Drive switch off and on again.";
+const OTHER_DRIVE_KEY = "This phone's Google Drive key changed since it paired. Pair it again from grabberX on the PC.";
+const UNBOUND_DRIVE_KEY = "Pair this phone again from grabberX on the PC to use Google Drive away from the PC.";
+const PAIR_OVER_HTTPS = "Update grabberX on this phone, then scan a new code from the PC.";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
 type Extra = Record<string, string | string[]>;
@@ -133,7 +136,7 @@ function guard(failure: string, handle: Handler) {
 function paired(handle: (req: IncomingMessage, res: ServerResponse, token: string) => unknown): Handler {
   return async (req, res) => {
     const token = readSessionCookie(req.headers.cookie);
-    if (!authorizeSession(token, peerOf(req)) || !token) return fail(res, 401, NOT_PAIRED, {}, isHead(req));
+    if (!authorizeSession(token, peerOf(req), isSecureRequest(req)) || !token) return fail(res, 401, NOT_PAIRED, {}, isHead(req));
     await handle(req, res, token);
   };
 }
@@ -207,10 +210,9 @@ function write(
   };
 }
 
-// Only set Secure when behind a loopback HTTPS proxy (Tailscale Serve). On the LAN gateway port, both
-// http:// and https:// are served on the same port, so omitting Secure lets a paired phone switch between them.
+// Secure whenever the request came encrypted: a phone paired over TLS is never served over plain HTTP again.
 function sessionCookie(req: IncomingMessage, token: string, maxAge: number): string {
-  const secure = classifyPeer(peerOf(req)) === "loopback" && req.headers["x-forwarded-proto"] === "https";
+  const secure = isSecureRequest(req);
   return `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure && maxAge > 0 ? "; Secure" : ""}`;
 }
 
@@ -372,12 +374,20 @@ async function onAct(res: ServerResponse, body: unknown, token: string) {
   }
 }
 
+/**
+ * Pairing only over TLS, so the session token is never sent in clear (ADR-18). The phone sends its Drive public key
+ * with the one-time code; that key is the only one its Drive access is ever sealed to.
+ */
 const onPair: Handler = async (req, res) => {
   if (!isSameSiteJsonPost(req.headers)) return fail(res, 400, INVALID);
+  if (!isSecureRequest(req)) return fail(res, 426, PAIR_OVER_HTTPS);
   const body = await jsonBody(req, res, MAX_BODY_BYTES);
   if (!body) return;
   const ip = peerOf(req);
-  const result = consumePairingToken((body.value as { token?: unknown } | null)?.token, ip);
+  const { token: code, driveKey } = (body.value ?? {}) as { token?: unknown; driveKey?: unknown };
+  const phoneKey = driveKey === undefined || driveKey === null ? null : parsePhoneKey(driveKey);
+  if ((driveKey ?? null) !== null && !phoneKey) return fail(res, 400, INVALID);
+  const result = consumePairingToken(code, ip);
   if (!result.ok) {
     if (result.reason === "limited") {
       return fail(res, 429, "Too many tries. Wait a few minutes, then make a new code on the PC.", { "retry-after": String(result.retryAfterSeconds) });
@@ -386,7 +396,12 @@ const onPair: Handler = async (req, res) => {
     return fail(res, 401, "That code didn't work. Make a new one on the PC.");
   }
   try {
-    const { token } = await createDevice({ userAgent: String(req.headers["user-agent"] ?? ""), ip });
+    const { token } = await createDevice({
+      userAgent: String(req.headers["user-agent"] ?? ""),
+      ip,
+      secure: true,
+      ...(phoneKey ? { driveKey: phoneKeyText(phoneKey) } : {}),
+    });
     sendJson(res, 200, { ok: true }, { "set-cookie": sessionCookie(req, token, COOKIE_MAX_AGE_SECONDS) });
   } catch (error) {
     if (error instanceof DeviceLimitError) return fail(res, 409, error.message);
@@ -524,6 +539,9 @@ async function onDownloadStart(res: ServerResponse, body: unknown) {
   if (input === null) return fail(res, 400, "Paste a valid X post link like https://x.com/username/status/123456.");
   const validated = await prepareNewRunSpec(input);
   if (!validated.ok) return fail(res, 400, validated.error);
+  if (validated.spec.site === "url" && !(await isPublicUrl(validated.spec.account))) {
+    return fail(res, 400, "A phone can only download from a public website, not from this PC or its network.");
+  }
   let run: Run;
   try {
     run = await runQueue.enqueue(validated.spec, { remote: true });
@@ -656,8 +674,9 @@ async function onDriveAccess(res: ServerResponse, body: unknown, token: string) 
   const { publicKey, held } = (body ?? {}) as { publicKey?: unknown; held?: unknown };
   const key = parsePhoneKey(publicKey);
   if (!key) return fail(res, 400, INVALID);
-  const pin = await pinDriveKey(token, phoneKeyText(key));
+  const pin = driveKeyMatch(token, phoneKeyText(key));
   if (pin === "forbidden") return fail(res, 403, phoneForbiddenMessage("canUseDrive"));
+  if (pin === "unbound") return fail(res, 409, UNBOUND_DRIVE_KEY);
   if (pin === "other") return fail(res, 409, OTHER_DRIVE_KEY);
   const grant = await driveGrantFor(key, typeof held === "string" ? held : null).catch((error: unknown) => {
     if (error instanceof DriveKeysDamagedError) return null;
@@ -947,7 +966,7 @@ export const serveMobileMedia = guard("That file couldn't be read.", sendMedia);
 
 export function createMobileHooks(): GatewayHooks {
   return {
-    authorize: (token, ip) => authorizeSession(token, ip),
+    authorize: (token, ip, secure) => authorizeSession(token, ip, secure),
     canDownload: (token) => canDeviceDownload(token),
     canFavorite: (token) => canDeviceFavorite(token),
     onFavoritesAccess: guard("Favorites couldn't be read.", read(async (_url, token) => ok({ canFavorite: canDeviceFavorite(token) }))),
