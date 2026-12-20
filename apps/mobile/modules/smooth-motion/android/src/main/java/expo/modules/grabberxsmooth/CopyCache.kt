@@ -49,11 +49,16 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   /** How often each key was dropped, and all of them cleared, so a piece asked for before that isn't kept after it. */
   private val drops = ConcurrentHashMap<String, Int>()
   private val clears = AtomicInteger()
+  /** Clears of everything but the played copies, which a copy kept as played doesn't see (`clear(keepPlayed)`). */
+  private val otherClears = AtomicInteger()
   /** What the pinned copies take, until the next one is pinned or let go. */
   @Volatile private var pinnedBytes: Long? = null
 
-  /** Changes whenever `key`'s pieces are thrown away by choice. Taken before a fetch and given to `put`. */
-  fun dropsOf(key: String): Int = clears.get() + (drops[key] ?: 0)
+  /**
+   * Changes whenever `key`'s pieces are thrown away by choice. Taken before a fetch and given to `put`, after the copy is
+   * pinned or marked as played, as a clear that leaves the played copies counts only for the others.
+   */
+  fun dropsOf(key: String): Int = clears.get() + (drops[key] ?: 0) + (if (played(key)) 0 else otherClears.get())
 
   /** What is left for copies that are neither pinned nor kept as played, which is never less than `STREAM_SHARE` of the limit. */
   fun room(): Long {
@@ -297,12 +302,19 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
 
   /**
    * Everything, or with `keepPlayed` everything but the copies kept as played, which have a Clear of their own. A copy
-   * being fetched whole when this runs stops keeping what it fetches, and is fetched again the next time.
+   * being cached on purpose when this runs stops keeping what it fetches, and is fetched again the next time; one being
+   * kept as played goes on.
    */
   @Synchronized
   fun clear(keepPlayed: Boolean = false) {
-    clears.incrementAndGet()
-    if (keepPlayed) dir.listFiles()?.filter { !isPlayed(it) }?.forEach { it.deleteRecursively() } else dir.deleteRecursively()
+    if (keepPlayed) {
+      // A played copy being fetched whole goes on: only the others' pieces in flight are refused.
+      otherClears.incrementAndGet()
+      dir.listFiles()?.filter { !isPlayed(it) }?.forEach { it.deleteRecursively() }
+    } else {
+      clears.incrementAndGet()
+      dir.deleteRecursively()
+    }
     pinnedBytes = null
   }
 
@@ -492,10 +504,10 @@ class CopySession(
       identify()
       identity!!
     }
-    val drops = store.dropsOf(origin.key)
     // Its folder may have been deleted since this session learned the version.
     store.claim(origin.key, known)
     store.pin(origin.key, known.size)
+    val drops = store.dropsOf(origin.key)
     val failure = fetchAll(known, drops, wanted, progress)
     if (store.complete(origin.key, known, pieceBytes)) return
     store.unpin(origin.key)
@@ -514,9 +526,9 @@ class CopySession(
       identity!!
     }
     if (store.pinned(origin.key) || known.size > most) return false
-    val drops = store.dropsOf(origin.key)
     store.claim(origin.key, known)
     if (!store.markPlayed(origin.key)) return false
+    val drops = store.dropsOf(origin.key)
     // Made room for first, so the pieces fetched next don't push out the copies that are already whole.
     store.prunePlayed((most - (known.size - store.bytesOf(origin.key))).coerceAtLeast(0), spare = origin.key)
     val still = { wanted() && !store.pinned(origin.key) }

@@ -92,6 +92,25 @@ export function stillHeld(copies: readonly CachedCopy[], pinned: readonly string
   });
 }
 
+/** How many videos removed by hand are remembered, so they aren't kept again because they were played. */
+export const REMOVED_REMEMBERED = 500;
+
+/** What was written down of the videos removed by hand, newest last, without anything that can't be read. */
+export function parseRemoved(text: string | null): string[] {
+  try {
+    const value: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string").slice(-REMOVED_REMEMBERED) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** `removed` with `id` in it once, as the newest, or without it; the oldest go past `REMOVED_REMEMBERED`. */
+export function withRemoved(removed: readonly string[], id: string, on: boolean): string[] {
+  const rest = removed.filter((entry) => entry !== id);
+  return on ? [...rest, id].slice(-REMOVED_REMEMBERED) : rest;
+}
+
 /** As the PC would list it, for the same row and player. */
 export const itemOf = (copy: CachedCopy): SmoothItem => ({ ...onPurpose(copy), state: "saved", progress: 1, left: null, note: null });
 

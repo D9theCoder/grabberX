@@ -44,7 +44,8 @@ interface Native {
   dropCopy?(key: string): Promise<void>;
   exportCopy?(key: string, uri: string): Promise<boolean>;
   /** Absent in a build from before played copies were kept whole. */
-  keepPlayedCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
+  keepPlayedCopy?(url: string, headers: Record<string, string>, key: string, unmeteredOnly: boolean): Promise<boolean>;
+  stopKeepingPlayed?(): void;
   playedCopyKeys?(): Promise<string[]>;
   playedCopyLimit?(): number;
   setPlayedCopyLimit?(bytes: number): Promise<void>;
@@ -174,12 +175,17 @@ export async function warmCopy(url: string, headers: Record<string, string>, key
 export const keepsPlayedCopies = typeof native?.keepPlayedCopy === "function";
 
 /**
- * Fetches the rest of a copy that was played and keeps it whole, apart from the other copies and under the played ones'
+ * Fetches the rest of a copy that was played and keeps it whole, stopping on a metered network with `unmeteredOnly`, apart from the other copies and under the played ones'
  * own limit, where the one played longest ago goes first. True once it is kept so. False when it is cached on purpose
  * (which it then stays), too big for that limit, stopped, or this build can't; rejects when it couldn't be fetched.
  */
-export async function keepPlayedCopy(url: string, headers: Record<string, string>, key: string): Promise<boolean> {
-  return native?.keepPlayedCopy ? native.keepPlayedCopy(url, headers, key) : false;
+export async function keepPlayedCopy(url: string, headers: Record<string, string>, key: string, unmeteredOnly: boolean): Promise<boolean> {
+  return native?.keepPlayedCopy ? native.keepPlayedCopy(url, headers, key, unmeteredOnly) : false;
+}
+
+/** Stops every copy being kept because it was played; what came of each goes back among the other copies. */
+export function stopKeepingPlayed(): void {
+  native?.stopKeepingPlayed?.();
 }
 
 /** The copies kept whole because they were played, by key. Never one cached on purpose. */

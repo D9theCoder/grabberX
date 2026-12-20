@@ -3,6 +3,7 @@ package expo.modules.grabberxsmooth
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.net.ConnectivityManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** The PC's smooth copies this phone keeps, and the copies being played. One for the app. */
 class Copies private constructor(context: Context) {
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  private val connectivity = context.getSystemService(ConnectivityManager::class.java)
   val store = CopyStore(File(context.cacheDir, "smooth-copies"), ::limit).apply { tidy(CopySession.PIECE_BYTES) }
   /** As far ahead as half of what isn't taken by copies kept by choice, so what is fetched ahead never pushes out what is about to play. */
   val sessions = CopySessions(store, PcCopyNetwork) { store.room() / 2 }
@@ -77,16 +79,24 @@ class Copies private constructor(context: Context) {
   /**
    * Fetches the rest of `origin`'s copy, which was played, and keeps it under the played copies' own limit. True once it
    * is kept so; false when it is cached on purpose, being cached on purpose or kept already, too big for that limit, or
-   * stopped. One cached on purpose is left as it is.
+   * stopped. One cached on purpose is left as it is. With `unmeteredOnly` it stops as soon as the phone is on a metered
+   * network, such as mobile data.
    */
-  fun keepPlayed(origin: CopyOrigin): Boolean {
+  fun keepPlayed(origin: CopyOrigin, unmeteredOnly: Boolean): Boolean {
     val session = sessions.session(sessions.register(origin)) ?: return false
     if (origin.key in caching || !keepingPlayed.add(origin.key)) return false
     try {
-      return session.keepPlayed({ origin.key in keepingPlayed && origin.key !in caching }, playedLimit())
+      val networkOk = { !unmeteredOnly || connectivity?.isActiveNetworkMetered == false }
+      if (!networkOk()) return false
+      return session.keepPlayed({ origin.key in keepingPlayed && origin.key !in caching && networkOk() }, playedLimit())
     } finally {
       keepingPlayed.remove(origin.key)
     }
+  }
+
+  /** Stops every copy being kept as played, for when the person turns that off. What came goes back among the others. */
+  fun stopKeepingPlayed() {
+    keepingPlayed.clear()
   }
 
   /** The keys of the copies kept whole because they were played. */

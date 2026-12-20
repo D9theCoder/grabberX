@@ -7,14 +7,62 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { cacheCopy, cachedCopyKeys, cancelCacheCopy, copyStatus, dropCopy, emptyPlayedCopies, keepPlayedCopy, keepsPlayedCopies, playedCopyKeys } from "../../modules/smooth-motion";
+import { isUnmetered } from "../../modules/system";
+import {
+  cacheCopy,
+  cachedCopyKeys,
+  cancelCacheCopy,
+  copyStatus,
+  dropCopy,
+  emptyPlayedCopies,
+  keepPlayedCopy,
+  keepsPlayedCopies,
+  playedCopyKeys,
+  stopKeepingPlayed,
+} from "../../modules/smooth-motion";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
-import { NOT_CACHED, parseCopies, stillHeld, withCopy, withPlayed } from "../core/smooth-copies";
+import { NOT_CACHED, parseCopies, parseRemoved, stillHeld, withCopy, withPlayed, withRemoved } from "../core/smooth-copies";
 import type { CachedCopy, CopyState } from "../core/smooth-copies";
-import { useSmooth } from "./smooth";
+import { currentSmooth, useSmooth } from "./smooth";
 
 const file = () => new File(Paths.document, "smooth-copies.json");
+const removedFile = () => new File(Paths.document, "smooth-removed.json");
+
+/**
+ * The videos whose cached copy was removed by hand. Playing one again doesn't keep it again by itself: the person said
+ * they don't want it here, until they cache it on purpose again.
+ */
+let removed: string[] | null = null;
+
+function readRemoved(): string[] {
+  if (removed) return removed;
+  try {
+    const at = removedFile();
+    removed = parseRemoved(at.exists ? at.textSync() : null);
+  } catch (error) {
+    console.warn("Couldn't read which cached videos were removed.", error);
+    removed = [];
+  }
+  return removed;
+}
+
+function noteRemoved(id: string, on: boolean) {
+  const known = readRemoved();
+  if (known.includes(id) === on) return;
+  removed = withRemoved(known, id, on);
+  try {
+    const at = removedFile();
+    if (removed.length === 0) {
+      if (at.exists) at.delete();
+      return;
+    }
+    if (!at.exists) at.create();
+    at.write(JSON.stringify(removed));
+  } catch (error) {
+    console.warn("Couldn't note which cached videos were removed.", error);
+  }
+}
 
 interface Copies {
   cached: readonly CachedCopy[];
@@ -126,7 +174,11 @@ export async function cacheSmoothed(session: Session, copy: CachedCopy): Promise
       // Several pieces arrive at once, so their reports can come out of order.
       if (share > (read().caching.get(copy.id) ?? 1)) setShare(copy.id, share);
     });
-    if (done) write(withCopy(read().cached, { ...copy, bytes: copy.bytes ?? (await copyStatus(copy.id))?.size ?? null }));
+    if (done) {
+      write(withCopy(read().cached, { ...copy, bytes: copy.bytes ?? (await copyStatus(copy.id))?.size ?? null }));
+      // Cached on purpose again: it may be kept as played again later too.
+      noteRemoved(copy.id, false);
+    }
     return done;
   } finally {
     setShare(copy.id, null);
@@ -136,6 +188,8 @@ export async function cacheSmoothed(session: Session, copy: CachedCopy): Promise
 export const cancelSmoothed = (id: string) => cancelCacheCopy(id);
 
 export async function dropSmoothed(id: string): Promise<void> {
+  noteRemoved(id, true);
+  toKeep.delete(id);
   await dropCopy(id);
   write(read().cached.filter((copy) => copy.id !== id));
 }
@@ -150,7 +204,7 @@ let keeping: string | null = null;
  * Quiet: a video that couldn't be kept is fetched as it plays, as before, and tried again the next time it is played.
  */
 export function keepPlayedSmoothed(session: Session, copy: CachedCopy): void {
-  if (!keepsPlayedCopies || read().caching.has(copy.id)) return;
+  if (!keepsPlayedCopies || !currentSmooth().keepPlayed || read().caching.has(copy.id) || readRemoved().includes(copy.id)) return;
   const known = read().cached.find(({ id }) => id === copy.id);
   if (known && !known.played) return;
   if (keeping === copy.id || toKeep.has(copy.id)) return;
@@ -164,10 +218,14 @@ async function keepNext(): Promise<void> {
   if (next.done) return;
   const [id, { session, copy }] = next.value;
   toKeep.delete(id);
+  const { keepPlayed, keepPlayedOn } = currentSmooth();
+  // Turned off since, or Wi-Fi only now and on mobile data: tried again the next time it plays.
+  const wifiOnly = keepPlayedOn === "wifi";
+  if (!keepPlayed || (wifiOnly && isUnmetered() === false)) return void keepNext();
   keeping = id;
   try {
     const { uri, headers } = smoothFileSource(session, id);
-    const kept = await keepPlayedCopy(uri, headers, id);
+    const kept = await keepPlayedCopy(uri, headers, id, wifiOnly);
     // Cached on purpose meanwhile: that one is written down already.
     if (kept && !read().caching.has(id)) {
       const { account, path, version, madeWith, addedAt } = copy;
@@ -205,6 +263,15 @@ export function useKeepPlayed(session: Session | null, copy: CachedCopy | null):
   }, [id, session]);
 }
 
+/**
+ * Stops keeping played videos, the one being fetched and those waiting, for when Settings → Motion turns it off or
+ * limits it to Wi-Fi while on mobile data. What came of the one being fetched goes back among the other smooth videos.
+ */
+export function stopKeepingPlayedSmoothed(): void {
+  toKeep.clear();
+  stopKeepingPlayed();
+}
+
 /** For the played ones' own Clear: those cached on purpose stay. */
 export async function clearPlayedSmoothed(): Promise<void> {
   toKeep.clear();
@@ -215,5 +282,12 @@ export async function clearPlayedSmoothed(): Promise<void> {
 /** For unpairing, along with the videos themselves. */
 export function forgetSmoothed(): void {
   toKeep.clear();
+  removed = null;
+  try {
+    const at = removedFile();
+    if (at.exists) at.delete();
+  } catch (error) {
+    console.warn("Couldn't forget which cached videos were removed.", error);
+  }
   write([]);
 }

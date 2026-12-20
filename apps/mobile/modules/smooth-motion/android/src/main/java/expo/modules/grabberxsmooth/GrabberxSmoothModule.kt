@@ -122,9 +122,11 @@ class GrabberxSmoothModule : Module() {
     AsyncFunction("playedCopyBytes") Coroutine { -> onDisk { Copies.of(context).store.playedSize().toDouble() } }
 
     /** Fetches the rest of a copy that was played and keeps it whole under the played copies' limit. Quiet: no progress. */
-    AsyncFunction("keepPlayedCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
-      onDisk { Copies.of(context).keepPlayed(CopyOrigin(url, headers, key)) }
+    AsyncFunction("keepPlayedCopy") Coroutine { url: String, headers: Map<String, String>, key: String, unmeteredOnly: Boolean ->
+      onDisk { Copies.of(context).keepPlayed(CopyOrigin(url, headers, key), unmeteredOnly) }
     }
+
+    Function("stopKeepingPlayed") { -> Copies.of(context).stopKeepingPlayed() }
 
     AsyncFunction("playedCopyKeys") Coroutine { -> onDisk { Copies.of(context).playedKeys() } }
 

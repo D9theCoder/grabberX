@@ -974,7 +974,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   played for a few seconds, from the pieces already fetched to play it, under a limit of its own (2 GB unless changed),
   where the one played longest ago goes first. Such a copy plays without the PC like a cached one, and its menu row still
   reads **Cache locally**: caching it on purpose moves it out of that limit for good. One cached on purpose always plays
-  over a played one of the same video, and is never removed by the played ones' limit or their Clear.
+  over a played one of the same video, and is never removed by the played ones' limit or their Clear. **Download over**
+  chooses **Wi-Fi and mobile data** (the default) or **Wi-Fi only**. Turning the switch off, or choosing Wi-Fi only while
+  on mobile data, stops the one on its way. A video whose cached copy was removed by hand isn't kept again because it
+  played, until it is cached on purpose again.
 - **Battery Saver.** Settings → Storage → When to save → **Pause in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 

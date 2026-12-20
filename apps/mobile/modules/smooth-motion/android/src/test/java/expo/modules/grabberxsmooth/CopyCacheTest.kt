@@ -492,4 +492,43 @@ class CopyCacheTest {
     assertEquals(emptyList<String>(), store.playedKeys())
     assertEquals(2 * piece, store.bytesOf("k"))
   }
+
+  @Test
+  fun clearingTheOtherCopiesLetsAPlayedCopyBeingFetchedGoOn() {
+    val store = CopyStore(dir) { 1L shl 30 }
+    store.claim("p", loose)
+    store.markPlayed("p")
+    val playedDrops = store.dropsOf("p")
+    store.claim("o", loose)
+    val otherDrops = store.dropsOf("o")
+    store.clear(keepPlayed = true)
+    store.put("p", loose, 0, ByteArray(piece.toInt()), playedDrops) { false }
+    store.put("o", loose, 0, ByteArray(piece.toInt()), otherDrops) { false }
+    assertEquals(piece, store.bytesOf("p"))
+    assertEquals(0L, store.bytesOf("o"))
+    // Clearing everything still refuses it.
+    store.clear()
+    store.put("p", loose, 1, ByteArray(piece.toInt()), playedDrops) { false }
+    assertEquals(0L, store.bytesOf("p"))
+  }
+
+  @Test
+  fun aPlayedCopyBeingFetchedWholeSurvivesTheOthersBeingCleared() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    var cleared = false
+    val playing = CopySession(origin, store, pc, { 0 }, threads = 1, pieceBytes = piece, graceMs = 200)
+    assertTrue(
+      playing.keepPlayed({
+        if (!cleared && store.bytesOf("k") >= 3 * piece) {
+          cleared = true
+          store.clear(keepPlayed = true)
+        }
+        true
+      }, 1L shl 30),
+    )
+    assertTrue(cleared)
+    assertEquals(listOf("k"), store.playedKeys())
+    assertTrue(store.complete("k", store.identityOf("k")!!, piece))
+  }
 }

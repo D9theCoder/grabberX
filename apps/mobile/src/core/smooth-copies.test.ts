@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
-import { cacheHint, cacheLabel, copyOfFile, itemOf, listedItems, parseCopies, stillHeld, withCopy, withPlayed } from "./smooth-copies";
+import { cacheHint, cacheLabel, copyOfFile, itemOf, listedItems, parseCopies, parseRemoved, REMOVED_REMEMBERED, stillHeld, withCopy, withPlayed, withRemoved } from "./smooth-copies";
 import type { CachedCopy } from "./smooth-copies";
 
 const copy = (id: string, change: Partial<CachedCopy> = {}): CachedCopy => ({
@@ -81,5 +81,17 @@ describe("the cached smoothed videos", () => {
   it("says a played one can still be kept on purpose", () => {
     expect(cacheLabel({ kind: "played" })).toBe("Cache locally");
     expect(cacheHint({ kind: "played" })).toContain("Tap to keep it");
+  });
+
+  it("remembers the videos removed by hand, each once, newest last, up to a limit", () => {
+    expect(withRemoved(["a", "b"], "a", true)).toEqual(["b", "a"]);
+    expect(withRemoved(["a", "b"], "a", false)).toEqual(["b"]);
+    const many = Array.from({ length: REMOVED_REMEMBERED }, (_, index) => `v${index}`);
+    const more = withRemoved(many, "new", true);
+    expect(more).toHaveLength(REMOVED_REMEMBERED);
+    expect(more[0]).toBe("v1");
+    expect(more.at(-1)).toBe("new");
+    expect(parseRemoved(JSON.stringify(["a", 3, "b"]))).toEqual(["a", "b"]);
+    for (const text of [null, "", "{", "{}"]) expect(parseRemoved(text)).toEqual([]);
   });
 });

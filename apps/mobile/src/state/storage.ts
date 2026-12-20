@@ -394,6 +394,8 @@ export const loadVideoRoom = (): number =>
 
 export const saveVideoRoom = (mb: number) => writeNow(videoRoomFile(), String(mb));
 
+export type KeepPlayedOn = "any" | "wifi";
+
 export interface Smooth {
   on: boolean;
   settings: InterpolationSettings;
@@ -405,6 +407,8 @@ export interface Smooth {
   speedLimit: PhoneSpeedLimit;
   /** Each of the PC's smoothed videos that is played is kept whole on this phone, under its own limit. */
   keepPlayed: boolean;
+  /** Which networks those are fetched over: any, or only one that isn't metered (Wi-Fi, mostly). */
+  keepPlayedOn: KeepPlayedOn;
 }
 
 
