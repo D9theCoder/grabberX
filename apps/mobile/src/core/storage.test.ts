@@ -3,7 +3,7 @@ import { phoneActionSchema } from "@grabberx/shared/lib/mobile-actions";
 import type { PcStorage } from "@grabberx/shared/lib/storage";
 import type { PcSettings } from "./api";
 import { DEFAULT_KEEP } from "./keep";
-import { clearPcAction, copiesSummary, keepSummary, limitPcAction, openedBytes, pcStorageRows, whenSummary } from "./storage";
+import { clearPcAction, copiesSummary, keepSummary, keptOnPurpose, limitPcAction, openedSummary, pcStorageRows, whenSummary } from "./storage";
 
 const settings = { offline: { enabled: true, quality: "high", pcCacheMB: 2000 }, drive: { cacheBytes: 10, cacheLimitMB: 2048 } } as unknown as PcSettings;
 
@@ -65,13 +65,11 @@ describe("what is saved, in words", () => {
     expect(copiesSummary({ ...settings.offline, enabled: false })).toBe("Off");
   });
 
-  it("counts only what its own limit would let go of", () => {
-    const file = (id: string) => ({ id }) as Parameters<Parameters<typeof openedBytes>[1]>[0];
-    const wanted = [
-      { file: file("a"), reason: "opened" as const },
-      { file: file("b"), reason: "pinned" as const },
-      { file: file("c"), reason: "opened" as const },
-    ];
-    expect(openedBytes(wanted, ({ id }) => (id === "c" ? null : 10))).toBe(10);
+  it("keeps opened files out of what is kept on purpose, and says how much of their room they use", () => {
+    expect(keptOnPurpose({ held: 5, bytes: 500, openedHeld: 2, openedBytes: 200 })).toEqual({ held: 3, bytes: 300 });
+    expect(keptOnPurpose({ held: 1, bytes: 10, openedHeld: 2, openedBytes: 20 })).toEqual({ held: 0, bytes: 0 });
+    expect(openedSummary({ autoOpened: "both", openedLimitMB: 2000 }, 0)).toMatch(/ of /);
+    expect(openedSummary({ autoOpened: "off", openedLimitMB: 2000 }, 0)).toBe("Off");
+    expect(openedSummary({ autoOpened: "off", openedLimitMB: 2000 }, 5 * 1024 * 1024)).toMatch(/\. Off$/);
   });
 });

@@ -1111,10 +1111,13 @@ on phones** (§8).
   account, what is opened, by hand), **Copies made by the PC** (its choices, and the sheet with progress and **Pause**) and
   **When to save** (Wi-Fi, charging, Battery Saver).
 - **Saved here:** **Offline copies** (the limit is shared by every phone, so it needs "Can change settings"; **Clear** also
-  pauses saving, with **Resume** in its message) and **Kept files** (the limit is for opened files). Clearing kept files
-  offers **Clear, then save again** and **Clear and stop keeping**.
-- **Cached:** Smooth videos, Played videos, Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked
-  at, whose 250 MB can't be changed.
+  pauses saving, with **Resume** in its message) and **Kept files**: those kept on purpose (by hand, favorites, accounts),
+  not opened files. Clearing kept files offers **Clear, then save again** and **Clear and stop keeping**; neither touches
+  opened files.
+- **Cached:** Smooth videos, Played videos, **Opened files** (files kept because they were opened, with their limit; they
+  stay in the app's own folder, so Android doesn't wipe them, and **Clear** takes only them, never a file also kept on
+  purpose), Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked at, whose 250 MB can't be
+  changed.
 - **App data:** five rows, never one button. **Library list** is read again from the PC at once, so it can't be cleared while
   the PC is out of reach. **App settings** (**Reset**) covers the look, sorting, playback, smooth motion and when to save, not
   what is kept or any limit. **Google Drive access** (**Remove**, then **Get again**), **gallery-dl on this phone**

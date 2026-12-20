@@ -113,8 +113,13 @@ interface Library {
   keepAccount: (folder: string, rule: KeepAccount | null) => void;
   /** A file was opened in the viewer, which may keep it. */
   keepOpened: (file: OfflineIndexFile) => void;
-  /** Deletes every whole file kept here. What is still chosen is saved again, unless `stop` also takes those choices back. */
+  /**
+   * Deletes every file kept here on purpose (by hand, favorites, accounts). What is still chosen is saved again, unless
+   * `stop` also takes those choices back. Files kept because they were opened are a cache of their own and stay.
+   */
   clearKept: (stop?: boolean) => void;
+  /** Deletes the files kept only because they were opened, and forgets that they were. Every other kept file stays. */
+  clearOpened: () => void;
   /** Reads the saved list from the PC again, whole. Rejects when the PC can't give it, and then nothing changed. */
   renewListing: () => Promise<void>;
   /** The app's own settings back at their defaults; see `resetPrefs`. */
@@ -899,11 +904,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const keepOpened = useCallback((file: OfflineIndexFile) => setKeep((current) => noteOpened(current, file, Date.now())), [setKeep]);
   const clearKept = useCallback(
     (stop = false) => {
-      if (stop) setKeep((current) => ({ ...current, pinned: {}, qualities: {}, accounts: {}, opened: {}, autoOpened: "off", favorites: false }));
-      keepRef.current?.clear(stop);
+      if (stop) setKeep((current) => ({ ...current, pinned: {}, qualities: {}, accounts: {}, favorites: false }));
+      keepRef.current?.clear(stop, "opened");
     },
     [setKeep],
   );
+  const clearOpened = useCallback(() => {
+    setKeep((current) => (Object.keys(current.opened).length === 0 ? current : { ...current, opened: {} }));
+    keepRef.current?.forget("opened");
+  }, [setKeep]);
   const setSyncOptions = useCallback(
     (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => {
       changePrefs((current) => {
@@ -1108,6 +1117,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepAccount: keepAccountNow,
       keepOpened,
       clearKept,
+      clearOpened,
       renewListing,
       resetSettings,
       setDriveOff,
@@ -1167,6 +1177,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       keepAccountNow,
       keepOpened,
       clearKept,
+      clearOpened,
       renewListing,
       resetSettings,
       setDriveOff,

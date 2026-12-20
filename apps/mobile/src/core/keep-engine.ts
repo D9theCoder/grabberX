@@ -4,7 +4,7 @@
  * by the PC, so it waits for the PC. What is held is read from the disk, so an interruption carries on where it stopped.
  */
 import type { KeptCopyState, OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
-import type { KeepWanted } from "./keep";
+import type { KeepReason, KeepWanted } from "./keep";
 import { fileKey, PART_SUFFIX } from "./offline-plan";
 import type { SyncCondition } from "./sync-engine";
 
@@ -55,6 +55,9 @@ export interface KeepSnapshot {
   /** Files held, and their size. */
   held: number;
   bytes: number;
+  /** Of those, the files held only because they were opened, and their size: a cache, cleared apart from the rest. */
+  openedHeld: number;
+  openedBytes: number;
   /** Files wanted, and how many of them aren't here yet. */
   wanted: number;
   missing: number;
@@ -157,7 +160,7 @@ export class KeepEngine {
   private waiting: KeepSnapshot["waiting"] = null;
   private unavailable = 0;
   private readonly listeners = new Set<() => void>();
-  private snapshotValue: KeepSnapshot = { held: 0, bytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
+  private snapshotValue: KeepSnapshot = { held: 0, bytes: 0, openedHeld: 0, openedBytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly now: () => number;
 
@@ -299,22 +302,51 @@ export class KeepEngine {
 
   /**
    * Removes everything this keeps, for "Clear". What is still wanted is saved again, unless `stop` says it isn't wanted
-   * any more: the choices that wanted it are changed too, but that reaches this a moment later.
+   * any more: the choices that wanted it are changed too, but that reaches this a moment later. Files wanted for the
+   * reason `except` names stay, whole or on their way, and stay wanted.
    */
-  clear(stop = false): void {
+  clear(stop = false, except?: KeepReason): void {
     // A file being saved now would otherwise be put back once it is whole.
     this.abort.abort();
     this.abort = new AbortController();
+    const stays = new Set<string>();
+    if (except) for (const { file, reason } of this.wanted) if (reason === except) stays.add(fileKey(file));
     if (stop) {
-      for (const { file } of this.wanted) this.released.add(fileKey(file));
-      this.wanted = [];
+      for (const { file } of this.wanted) {
+        const key = fileKey(file);
+        if (!stays.has(key)) this.released.add(key);
+      }
+      this.wanted = this.wanted.filter(({ file }) => stays.has(fileKey(file)));
     }
-    for (const held of [...this.held.values(), ...this.spare.values()]) this.options.store.remove(held.name);
-    for (const name of this.options.store.list()) if (name.endsWith(PART_SUFFIX)) this.options.store.remove(name);
-    this.held.clear();
-    this.spare.clear();
-    this.missingSince.clear();
+    const { store } = this.options;
+    for (const [key, held] of [...this.held]) {
+      if (stays.has(key)) continue;
+      store.remove(held.name);
+      this.held.delete(key);
+      this.missingSince.delete(key);
+    }
+    for (const [key, spare] of [...this.spare]) {
+      if (stays.has(key)) continue;
+      store.remove(spare.name);
+      this.spare.delete(key);
+    }
+    for (const name of store.list()) if (name.endsWith(PART_SUFFIX) && !stays.has(name.slice(0, KEY_LENGTH))) store.remove(name);
     this.saveNotes();
+    this.tidyParts = true;
+    this.wake();
+    this.emit();
+  }
+
+  /**
+   * Lets go at once of every file wanted only for `reason`, for clearing one kind (opened files) apart from the rest.
+   * The choices that wanted them are changed too, but that reaches this a moment later. A file wanted for another reason
+   * as well is wanted for that one, so it stays.
+   */
+  forget(reason: KeepReason): void {
+    const left = this.wanted.filter((item) => item.reason !== reason);
+    if (left.length === this.wanted.length) return;
+    for (const { file, reason: why } of this.wanted) if (why === reason) this.released.add(fileKey(file));
+    this.wanted = left;
     this.tidyParts = true;
     this.wake();
     this.emit();
@@ -598,11 +630,22 @@ export class KeepEngine {
     let bytes = 0;
     for (const held of this.held.values()) bytes += held.bytes;
     let missing = 0;
-    for (const { file } of this.wanted) if (!this.held.has(fileKey(file))) missing += 1;
+    let openedHeld = 0;
+    let openedBytes = 0;
+    for (const { file, reason } of this.wanted) {
+      const held = this.held.get(fileKey(file));
+      if (!held) missing += 1;
+      else if (reason === "opened") {
+        openedHeld += 1;
+        openedBytes += held.bytes;
+      }
+    }
     const current = this.fetching.values().next().value;
     return {
       held: this.held.size,
       bytes,
+      openedHeld,
+      openedBytes,
       wanted: this.wanted.length,
       missing,
       unavailable: this.unavailable,

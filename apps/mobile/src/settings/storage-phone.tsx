@@ -9,7 +9,7 @@ import type { DriveRoomKind } from "../../modules/drive-viewer";
 import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
 import { emptyCopies, keepsCopies, setCopyLimit } from "../../modules/smooth-motion";
 import { STANDARD_GLASS } from "../core/glass-settings";
-import { copiesSummary, keepSummary, openedHereBytes, toMB, whenSummary } from "../core/storage";
+import { copiesSummary, keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
 import { useDrive } from "../state/drive";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
@@ -42,10 +42,13 @@ const UNUSED_FIRST = "Those not used for longest go first.";
 
 export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const library = useLibrary();
-  const { listing, prefs, sync, keep, setKeep, clearOffline, clearKept, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access } = library;
+  const { prefs, sync, keep, setKeep, clearOffline, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access } = library;
   const { setLook, setGlassSettings } = useLook();
   const drive = useDrive();
-  const kept = useKeepSnapshot(keep);
+  const keepState = useKeepSnapshot(keep);
+  // Opened files are a cache of their own; Kept files are those kept on purpose.
+  const kept = keptOnPurpose(keepState);
+  const opened = { held: keepState.openedHeld, bytes: keepState.openedBytes };
   const copies = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NOTHING)?.copies ?? null;
   const { sizes, reload } = usePhoneSizes(shown);
   const [limit, setLimit] = useState<SizeLimit | null>(null);
@@ -76,9 +79,6 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 
   const used = (bytes: number | undefined, limitMB?: number | null) =>
     bytes === undefined ? "Reading…" : limitMB ? `${formatBytes(bytes)} of ${sizeLabel(limitMB)}` : formatBytes(bytes);
-
-  /** Only when it is asked for: it goes through the whole library. */
-  const openedHere = () => (listing && keep ? openedHereBytes(listing, prefs.keep, (file) => keep.bytesOf(file)) : null);
 
   const clearButton = (name: string, off: boolean, onPress: () => void, label = "Clear") => (
     <TextButton label={label} accessibilityLabel={`${label} ${name}`} disabled={busy || off} onPress={onPress} />
@@ -122,7 +122,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   return (
     <>
       <StorageOverview
-        items={overviewItems(sizes, kept.bytes)}
+        items={overviewItems(sizes, kept.bytes, opened.bytes)}
         read={sizes !== null}
         where="this phone"
         free={free}
@@ -167,24 +167,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             }),
           )}
         </Row>
-        <Row
-          label="Kept files"
-          hint={`${formatBytes(kept.bytes)}${prefs.keep.autoOpened === "off" ? "" : `, opened files up to ${sizeLabel(prefs.keep.openedLimitMB)}`}`}
-          onPress={
-            prefs.keep.autoOpened === "off"
-              ? undefined
-              : () =>
-                  setLimit({
-                    title: "Limit for opened files",
-                    value: prefs.keep.openedLimitMB,
-                    range: OPENED_ROOM,
-                    usedBytes: openedHere(),
-                    freeBytes: free,
-                    first: "Files opened longest ago go first. Files kept in other ways don't count.",
-                    onSave: (mb) => setKeep((current) => ({ ...current, openedLimitMB: mb! })),
-                  })
-          }
-        >
+        <Row label="Kept files" hint={formatBytes(kept.bytes)}>
           {clearButton("kept files", kept.held === 0, () => setAskKept(true))}
         </Row>
       </Group>
@@ -250,6 +233,33 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
                 if (!(await clearPlayedVideos())) throw new Error("Close any video that is open, then try again.");
               },
               "Played videos cleared",
+            ),
+          )}
+        </Row>
+        <Row
+          label="Opened files"
+          hint={openedSummary(prefs.keep, opened.bytes)}
+          onPress={
+            prefs.keep.autoOpened === "off"
+              ? undefined
+              : () =>
+                  setLimit({
+                    title: "Limit for opened files",
+                    value: prefs.keep.openedLimitMB,
+                    range: OPENED_ROOM,
+                    usedBytes: opened.bytes,
+                    freeBytes: free,
+                    first: "Files opened longest ago go first. Files you keep by hand, favorites and kept accounts don't count.",
+                    onSave: (mb) => setKeep((current) => ({ ...current, openedLimitMB: mb! })),
+                  })
+          }
+        >
+          {clearButton("opened files", opened.held === 0, () =>
+            ask(
+              "Clear opened files?",
+              `This frees ${formatBytes(opened.bytes)}. Files you keep by hand, favorites, kept accounts and offline copies stay.${prefs.keep.autoOpened === "off" ? "" : " A file is kept again the next time you open it."}`,
+              async () => clearOpened(),
+              "Opened files cleared",
             ),
           )}
         </Row>
@@ -345,7 +355,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         <SheetRow
           danger
           label="Clear and stop keeping"
-          hint="Also forgets what you chose to keep: favorites, accounts, opened files and those kept by hand. Stars stay."
+          hint="Also forgets what you chose to keep: favorites, accounts and those kept by hand. Stars and opened files stay."
           icon={EraseIcon}
           onPress={() => {
             setAskKept(false);
@@ -359,12 +369,13 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 }
 
 /** In this order always, so each keeps its color. The app's own data comes last. */
-function overviewItems(sizes: PhoneSizes | null, kept: number) {
+function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
   return [
     { label: "Offline copies", bytes: sizes?.offline ?? 0 },
     { label: "Kept files", bytes: kept },
     { label: "Smooth videos", bytes: sizes?.smooth ?? 0 },
     { label: "Played videos", bytes: sizes?.played ?? 0 },
+    { label: "Opened files", bytes: opened },
     { label: "Opened Drive files", bytes: sizes?.drive?.files.bytes ?? 0 },
     { label: "Drive thumbnails", bytes: sizes?.drive?.thumbs.bytes ?? 0 },
     { label: "Pictures looked at", bytes: sizes?.pictures ?? 0 },

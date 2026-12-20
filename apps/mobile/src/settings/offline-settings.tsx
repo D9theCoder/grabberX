@@ -14,6 +14,7 @@ import type { OfflineFavorites, OfflineOrder, OfflineSettingsPatch, PhoneOffline
 import { FILE_SIZE_LIMIT, sizeLabel } from "@grabberx/shared/lib/storage";
 import type { KeepMedia, KeepPrefs } from "../core/keep";
 import type { KeepSnapshot } from "../core/keep-engine";
+import { keptOnPurpose } from "../core/storage";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { TextButton } from "../ui/controls";
@@ -44,7 +45,9 @@ const ORDERS: { value: OfflineOrder; label: string; hint: string }[] = [
 ];
 
 function keptLine(state: KeepSnapshot): string {
-  const here = `${formatCount(state.held)} ${state.held === 1 ? "file" : "files"}, ${formatBytes(state.bytes)}`;
+  // Opened files are counted under Opened files in Storage, with the caches.
+  const { held, bytes } = keptOnPurpose(state);
+  const here = `${formatCount(held)} ${held === 1 ? "file" : "files"}, ${formatBytes(bytes)}`;
   if (state.waiting === "storage") return `${here}. This phone is out of storage.`;
   if (state.waiting === "charging") return `${here}. Waiting for a charger.`;
   if (state.waiting === "unmetered") return `${here}. Waiting for Wi-Fi.`;
@@ -80,7 +83,7 @@ export function KeptSettings() {
       />
       <StackedRow
         label="Keep what I open"
-        hint={`A file looked at in the viewer is saved here too. Past ${sizeLabel(choices.openedLimitMB)}, the oldest go first. Change that limit under Kept files in Storage.`}
+        hint={`A file looked at in the viewer is saved here too. Past ${sizeLabel(choices.openedLimitMB)}, the oldest go first. Change that limit, or clear them, under Opened files in Storage.`}
       >
         <Segmented label="Keep what I open" value={choices.autoOpened} options={OPENED} onChange={(autoOpened) => change({ autoOpened })} stretch />
       </StackedRow>
