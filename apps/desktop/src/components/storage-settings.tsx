@@ -15,8 +15,6 @@ import { formatBytes } from "@grabberx/shared/lib/format";
 import { isPcClearable, isPcLimited, PC_LIMITS, PC_STORAGE_IDS, PC_STORAGE_TEXT, pcItem, storageParts, THUMBS_TRIM_TO, totalBytes } from "@grabberx/shared/lib/storage";
 import type { PcClearable, PcLimited, PcStorage, PcStorageId } from "@grabberx/shared/lib/storage";
 
-const CAN_T_READ = "The sizes couldn't be read. Open this page again to try once more.";
-
 /** Where what can't be cleared here is looked after. */
 const ELSEWHERE: Partial<Record<PcStorageId, ReactNode>> = {
   driveKept: <SettingsTabLink tab="drive">Choose accounts</SettingsTabLink>,
@@ -31,6 +29,8 @@ export function StorageSettings({ limits, offline }: { limits: Record<PcLimited,
   const [asking, setAsking] = useState<PcClearable>("thumbs");
   const [open, setOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
+  /** The last look at the sizes failed. Said where they go, so it goes by itself with the next look that works. */
+  const [unread, setUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -38,7 +38,7 @@ export function StorageSettings({ limits, offline }: { limits: Record<PcLimited,
       .then((response) => (response.ok ? response.json() : null))
       .catch(() => null)) as PcStorage | null;
     if (next) setStorage(next);
-    setError((current) => (next ? (current === CAN_T_READ ? null : current) : CAN_T_READ));
+    setUnread(next === null);
   }, []);
 
   // Every tab stays mounted, and looking at every file takes a moment: only once this one shows, and each time it does.
@@ -74,8 +74,12 @@ export function StorageSettings({ limits, offline }: { limits: Record<PcLimited,
       <h2 id="storage-title" className="m-0 px-3.5 text-title glass:px-4.5">
         Storage
       </h2>
-      <StorageOverview storage={storage} />
-      {error ? <Notice tone="danger">{error}</Notice> : null}
+      <StorageOverview storage={storage} unread={unread} onRetry={() => void load()} />
+      {error ? (
+        <Notice tone="danger" onClose={() => setError(null)}>
+          {error}
+        </Notice>
+      ) : null}
 
       <Group title="On this PC">
         {PC_STORAGE_IDS.map((id) => {
@@ -131,16 +135,22 @@ export function StorageSettings({ limits, offline }: { limits: Record<PcLimited,
   );
 }
 
-function StorageOverview({ storage }: { storage: PcStorage | null }) {
+function StorageOverview({ storage, unread, onRetry }: { storage: PcStorage | null; unread: boolean; onRetry: () => void }) {
   const items = PC_STORAGE_IDS.map((id) => ({ label: PC_STORAGE_TEXT[id].label, bytes: pcItem(storage, id)?.bytes ?? 0 }));
   const parts = storageParts(items);
   return (
     <Group>
       <div data-group-text className="flex flex-col gap-3 px-3.5 py-3.5 glass:px-4.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-          <span className="text-stat tabular-nums">{storage ? formatBytes(totalBytes(storage.items)) : "Reading sizes…"}</span>
+          <span className="text-stat tabular-nums">{storage ? formatBytes(totalBytes(storage.items)) : unread ? "Sizes couldn't be read" : "Reading sizes…"}</span>
           <span className="text-small text-ink-2 tabular-nums">
-            {storage ? (storage.freeBytes === null ? "Used on this PC" : `Used on this PC · ${formatBytes(storage.freeBytes)} free`) : ""}
+            {unread ? (
+              <button type="button" onClick={onRetry} className="text-link hover:underline">
+                Try again
+              </button>
+            ) : storage ? (
+              storage.freeBytes === null ? "Used on this PC" : `Used on this PC · ${formatBytes(storage.freeBytes)} free`
+            ) : null}
           </span>
         </div>
         <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-fill">

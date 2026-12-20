@@ -183,7 +183,7 @@ function AccountDetails({
       ) : null}
       <Row label="Its own limit" hint="The most room its copies take on a phone.">
         <SizeLimit
-          title={`Limit for ${folder} on each phone`}
+          title="Limit for this account on each phone"
           value={rule?.budgetMB ?? null}
           none="No limit"
           range={ACCOUNT_LIMIT}

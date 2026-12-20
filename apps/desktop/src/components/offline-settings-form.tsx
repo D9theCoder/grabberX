@@ -72,7 +72,7 @@ export function OfflineSettingsForm({
   const [status, setStatus] = useLiveStatus(statusPromise, offlineStatusAction, () => settings.enabled, STATUS_POLL_MS);
   const [saved, setSaved] = useSavedFlash();
   const [note, setNote] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
   const [choosing, setChoosing] = useState(false);
   const [more, setMore] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -436,8 +436,12 @@ export function OfflineSettingsForm({
         </>
       ) : null}
 
-      {note ? <Notice>{note}</Notice> : null}
-      {error ? <Notice tone="danger">{error}</Notice> : null}
+      {note ? <Notice onClose={() => setNote(null)}>{note}</Notice> : null}
+      {error ? (
+        <Notice tone="danger" onClose={() => setError(null)}>
+          {error}
+        </Notice>
+      ) : null}
     </div>
   );
 }

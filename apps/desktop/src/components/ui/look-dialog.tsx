@@ -3,11 +3,41 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
+import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
+import { DialogFooter } from "@/components/shadcn/dialog";
+import { Button, Spinner } from "@/components/ui/button";
 import { GlassPane } from "@/components/ui/glass";
 import { ShadcnDialog } from "@/components/ui/shadcn";
 import { cn } from "@/lib/cn";
+
+/** Cancel and the one action of a form in a `LookDialog`, placed as the look places them. */
+export function DialogActions({ confirm, busy, disabled = false, onCancel }: { confirm: string; busy: boolean; disabled?: boolean; onCancel: () => void }) {
+  const glass = useGlass();
+  const shadcn = useShadcn();
+  if (glass) {
+    return (
+      <GlassDialogFooter>
+        <GlassDialogClose disabled={busy}>Cancel</GlassDialogClose>
+        <GlassDialogClose variant="solid" type="submit" disabled={busy || disabled} aria-busy={busy || undefined} className="tabular-nums">
+          {busy ? <Spinner /> : null}
+          {confirm}
+        </GlassDialogClose>
+      </GlassDialogFooter>
+    );
+  }
+  const buttons = (
+    <>
+      <Button disabled={busy} onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" variant="primary" loading={busy} disabled={disabled} className="tabular-nums">
+        {confirm}
+      </Button>
+    </>
+  );
+  return shadcn ? <DialogFooter>{buttons}</DialogFooter> : <div className="flex justify-end gap-2">{buttons}</div>;
+}
 
 /**
  * A small dialog in the current look: shadcn's, the glass kit's, or the Classic sheet the Rename dialog uses.

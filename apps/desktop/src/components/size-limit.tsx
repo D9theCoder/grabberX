@@ -2,10 +2,12 @@
 
 import { useState, useTransition } from "react";
 import type { FormEvent } from "react";
+import { useGlass } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
-import { LookDialog } from "@/components/ui/look-dialog";
+import { DialogActions, LookDialog } from "@/components/ui/look-dialog";
 import { Slider } from "@/components/ui/slider";
 import { TextField } from "@/components/ui/text-field";
+import { titleCase } from "@/lib/title-case";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { limitNote, parseSizeGB, sizeChoices, sizeIndex, sizeInGB, sizeLabel, usedAndFree } from "@grabberx/shared/lib/storage";
 import type { SizeRange } from "@grabberx/shared/lib/storage";
@@ -30,6 +32,7 @@ export interface SizeLimitProps {
 
 /** A limit on storage: a button that shows it, and a dialog with ready-made sizes that says what a lower one removes. */
 export function SizeLimit({ title, value, none, disabled, ...rest }: SizeLimitProps) {
+  const glass = useGlass();
   const [open, setOpen] = useState(false);
   // A new form each time, so an abandoned choice is forgotten. The old one stays while the dialog fades out.
   const [opened, setOpened] = useState(0);
@@ -49,7 +52,7 @@ export function SizeLimit({ title, value, none, disabled, ...rest }: SizeLimitPr
       >
         {value === null ? shown : `Limit ${shown}`}
       </Button>
-      <LookDialog open={open} title={title} onClose={() => setOpen(false)}>
+      <LookDialog open={open} title={glass ? titleCase(title) : title} onClose={() => setOpen(false)}>
         <SizeForm key={opened} {...rest} value={value} none={none} onClose={() => setOpen(false)} />
       </LookDialog>
     </>
@@ -125,14 +128,7 @@ function SizeForm({
       <p role="status" className={`m-0 min-h-12 text-small tabular-nums ${error ? "text-danger" : "text-ink-2"}`}>
         {error ?? note}
       </p>
-      <div className="flex justify-end gap-2">
-        <Button disabled={saving} onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" loading={saving} disabled={error !== null} className="tabular-nums">
-          {size === null ? "Remove limit" : `Set to ${label}`}
-        </Button>
-      </div>
+      <DialogActions confirm={size === null ? "Remove limit" : `Set to ${label}`} busy={saving} disabled={error !== null} onCancel={onClose} />
     </form>
   );
 }

@@ -94,6 +94,25 @@ test("the sizes that arrive late move nothing", async ({ page }) => {
   expect(await places()).toEqual(before);
 });
 
+test("a failure can be tried again or closed", async ({ page }) => {
+  await fill();
+  await page.route("**/api/storage", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.goto("/settings?tab=storage");
+  await expect(page.getByText("Sizes couldn't be read")).toBeVisible();
+  await page.unroute("**/api/storage");
+  await page.getByRole("button", { name: "Try again" }).first().click();
+  await expect(row(page, "driveCache")).toHaveText("3 MB");
+
+  // The Clear itself fails: said in a notice that stays away once it is closed.
+  await page.route("**/settings?tab=storage", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await page.getByRole("button", { name: "Clear Opened Drive files" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear" }).click();
+  const notice = page.getByRole("alert").filter({ hasText: "couldn't be cleared" });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Close" }).click();
+  await expect(notice).toBeHidden();
+});
+
 test("the sizes are read only once Storage is opened", async ({ page }) => {
   let asked = 0;
   page.on("request", (request) => {
