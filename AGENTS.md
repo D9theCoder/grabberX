@@ -306,7 +306,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - Offline copies, the phone's Google Drive cache, files kept on the phone and smooth-motion copies are separate, with
   separate settings and no shared on/off or pause. "Make offline copies for phones" stops only the copies: the library
   is still listed on phones (`/m/api/offline/index` lists it either way, with `enabled` saying whether copies are made),
-  and the offline sync's Pause on the phone holds only the copies.
+  and the offline sync's Pause on the phone holds only the copies. On the phone the PC's saved smooth copies are kept three
+  ways inside `CopyStore` (`apps/mobile/modules/smooth-motion`): pieces under the smooth-motion limit, copies cached on
+  purpose (`pin`), and copies kept because they were played (`markPlayed`, own limit and Clear). Pinning always wins: a
+  played copy that is pinned stops being one, and nothing that trims or clears played copies touches a pinned one.
 
 - A gateway (`apps/desktop/src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding

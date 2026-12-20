@@ -18,6 +18,8 @@ function parseSmooth(text: string | null): Smooth {
     pc: value.pc === true,
     pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
     speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
+    // On unless turned off, also for those who set smooth motion up before there was a choice.
+    keepPlayed: value.keepPlayed !== false,
   };
 }
 

@@ -43,6 +43,13 @@ interface Native {
   cachedCopyKeys?(): Promise<string[]>;
   dropCopy?(key: string): Promise<void>;
   exportCopy?(key: string, uri: string): Promise<boolean>;
+  /** Absent in a build from before played copies were kept whole. */
+  keepPlayedCopy?(url: string, headers: Record<string, string>, key: string): Promise<boolean>;
+  playedCopyKeys?(): Promise<string[]>;
+  playedCopyLimit?(): number;
+  setPlayedCopyLimit?(bytes: number): Promise<void>;
+  playedCopyBytes?(): Promise<number>;
+  emptyPlayedCopies?(): Promise<void>;
   addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
 }
 
@@ -161,4 +168,39 @@ export async function exportCopy(key: string, uri: string): Promise<boolean> {
 /** Fetches the start of a copy that may be opened next, so it starts as soon as it is. */
 export async function warmCopy(url: string, headers: Record<string, string>, key: string): Promise<void> {
   await native?.warmCopy?.(url, headers, key).catch(() => false);
+}
+
+/** Whether this build can keep a played copy whole, under a limit of its own. */
+export const keepsPlayedCopies = typeof native?.keepPlayedCopy === "function";
+
+/**
+ * Fetches the rest of a copy that was played and keeps it whole, apart from the other copies and under the played ones'
+ * own limit, where the one played longest ago goes first. True once it is kept so. False when it is cached on purpose
+ * (which it then stays), too big for that limit, stopped, or this build can't; rejects when it couldn't be fetched.
+ */
+export async function keepPlayedCopy(url: string, headers: Record<string, string>, key: string): Promise<boolean> {
+  return native?.keepPlayedCopy ? native.keepPlayedCopy(url, headers, key) : false;
+}
+
+/** The copies kept whole because they were played, by key. Never one cached on purpose. */
+export async function playedCopyKeys(): Promise<string[]> {
+  return native?.playedCopyKeys ? native.playedCopyKeys() : [];
+}
+
+/** The most the played copies may take together, in bytes; null in a build that can't keep them. */
+export function playedCopyLimit(): number | null {
+  return native?.playedCopyLimit ? native.playedCopyLimit() : null;
+}
+
+export async function setPlayedCopyLimit(bytes: number): Promise<void> {
+  await native?.setPlayedCopyLimit?.(bytes);
+}
+
+export async function playedCopyBytes(): Promise<number | null> {
+  return native?.playedCopyBytes ? native.playedCopyBytes() : null;
+}
+
+/** Their own Clear: copies cached on purpose and the other smooth videos stay. */
+export async function emptyPlayedCopies(): Promise<void> {
+  await native?.emptyPlayedCopies?.();
 }

@@ -6,10 +6,14 @@ import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { SmoothItem } from "@grabberx/shared/lib/smooth-cache";
 
-/** What is written down of a cached video. */
-export type CachedCopy = Pick<SmoothItem, "id" | "account" | "path" | "version" | "madeWith" | "bytes" | "addedAt">;
+/**
+ * What is written down of a cached video. `played` marks one kept by itself because it was played (Settings → Motion),
+ * under a limit of its own, as opposed to one the person cached on purpose, which stays until they remove it.
+ */
+export type CachedCopy = Pick<SmoothItem, "id" | "account" | "path" | "version" | "madeWith" | "bytes" | "addedAt"> & { played?: true };
 
-export type CopyState = { kind: "none" } | { kind: "caching"; share: number } | { kind: "cached" };
+/** `played`: kept for now because it was played, and can still be cached on purpose. */
+export type CopyState = { kind: "none" } | { kind: "caching"; share: number } | { kind: "cached" } | { kind: "played" };
 
 export const NOT_CACHED: CopyState = { kind: "none" };
 
@@ -19,7 +23,13 @@ export const cacheLabel = (state: CopyState): string =>
 
 /** What pressing it does, where there is room to say so. */
 export const cacheHint = (state: CopyState): string =>
-  state.kind === "cached" ? "Plays without your PC. Tap to remove it from this phone." : state.kind === "caching" ? "Tap to stop." : "Plays without your PC afterwards.";
+  state.kind === "cached"
+    ? "Plays without your PC. Tap to remove it from this phone."
+    : state.kind === "caching"
+      ? "Tap to stop."
+      : state.kind === "played"
+        ? "Kept for now with your played smooth videos. Tap to keep it until you remove it."
+        : "Plays without your PC afterwards.";
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
@@ -43,26 +53,62 @@ export function parseCopies(text: string | null): CachedCopy[] {
             madeWith: entry.madeWith,
             bytes: typeof entry.bytes === "number" ? entry.bytes : null,
             addedAt: typeof entry.addedAt === "number" ? entry.addedAt : 0,
+            ...(entry.played === true ? { played: true as const } : {}),
           },
         ]
       : [],
   );
 }
 
-/** `copies` with `copy` in it once, the newest first. */
-export const withCopy = (copies: readonly CachedCopy[], copy: CachedCopy): CachedCopy[] => [copy, ...copies.filter(({ id }) => id !== copy.id)];
+/** `copy` as one cached on purpose, which is what `withCopy` writes down. */
+export function onPurpose(copy: CachedCopy): CachedCopy {
+  const { played: _played, ...rest } = copy;
+  return rest;
+}
 
-/** Only those the phone still has: clearing the cache, or Android short of space, takes videos without telling. */
-export const stillHeld = (copies: readonly CachedCopy[], keys: readonly string[]): CachedCopy[] => copies.filter(({ id }) => keys.includes(id));
+/** `copies` with `copy` in it once, cached on purpose, the newest first. Kept on purpose outranks having been played. */
+export const withCopy = (copies: readonly CachedCopy[], copy: CachedCopy): CachedCopy[] => [onPurpose(copy), ...copies.filter(({ id }) => id !== copy.id)];
+
+/**
+ * `copies` with `copy` in it as one kept because it was played, the newest first. One already written down stays as it
+ * is: one cached on purpose never becomes a played one.
+ */
+export function withPlayed(copies: readonly CachedCopy[], copy: CachedCopy): readonly CachedCopy[] {
+  if (copies.some(({ id }) => id === copy.id)) return copies;
+  return [{ ...onPurpose(copy), played: true }, ...copies];
+}
+
+/**
+ * Only those the phone still has: clearing a cache, the played ones' limit, or Android short of space, takes videos
+ * without telling. `pinned` are the keys held on purpose, `played` those kept because they were played; one written down
+ * as played that the phone now holds on purpose is written down so.
+ */
+export function stillHeld(copies: readonly CachedCopy[], pinned: readonly string[], played: readonly string[] = []): CachedCopy[] {
+  const onHand = new Set(pinned);
+  const kept = new Set(played);
+  return copies.flatMap((copy) => {
+    if (onHand.has(copy.id)) return [copy.played ? onPurpose(copy) : copy];
+    return copy.played && kept.has(copy.id) ? [copy] : [];
+  });
+}
 
 /** As the PC would list it, for the same row and player. */
-export const itemOf = (copy: CachedCopy): SmoothItem => ({ ...copy, state: "saved", progress: 1, left: null, note: null });
+export const itemOf = (copy: CachedCopy): SmoothItem => ({ ...onPurpose(copy), state: "saved", progress: 1, left: null, note: null });
 
-/** The newest cached smoothed version of a video, as it is now in the library. */
+/**
+ * The cached smoothed version of a video, as it is now in the library: the newest one cached on purpose, or else the
+ * newest one kept because it was played, so what the person chose always plays over what was kept by itself.
+ */
 export function copyOfFile(copies: readonly CachedCopy[], file: Pick<OfflineIndexFile, "account" | "folder" | "filename" | "v">): CachedCopy | null {
   const path = offlineRelPath(file.folder, file.filename);
   const account = file.account.toLowerCase();
-  return copies.find((copy) => copy.account.toLowerCase() === account && copy.path === path && copy.version === file.v) ?? null;
+  let played: CachedCopy | null = null;
+  for (const copy of copies) {
+    if (copy.account.toLowerCase() !== account || copy.path !== path || copy.version !== file.v) continue;
+    if (!copy.played) return copy;
+    played ??= copy;
+  }
+  return played;
 }
 
 /** What the PC lists, then what is cached here that the PC has deleted since. With the PC away, only what is cached here. */

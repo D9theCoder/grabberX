@@ -20,6 +20,7 @@ import {
 import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
+import { keepsPlayedCopies } from "../../modules/smooth-motion";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
@@ -45,7 +46,7 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, pc, pcMethod, speedLimit, settings } = useSmooth();
+  const { on, pc, pcMethod, speedLimit, settings, keepPlayed } = useSmooth();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -258,6 +259,17 @@ export function SmoothSettings() {
           />
         ) : null}
       </Group>
+
+      {keepsPlayedCopies ? (
+        <Group title="On this phone" footer="The limit, and a way to clear them, are in Settings, Storage. Videos you cache yourself stay until you remove them.">
+          <SwitchRow
+            label="Cache played videos"
+            hint="Each video your PC smoothed is kept whole on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
+            value={keepPlayed}
+            onChange={(next) => setSmooth({ keepPlayed: next })}
+          />
+        </Group>
+      ) : null}
 
       {settled && searching ? (
         <>

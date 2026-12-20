@@ -7,7 +7,7 @@ import type { SizeRange } from "@grabberx/shared/lib/storage";
 import { emptyDriveRoom, setDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoomKind } from "../../modules/drive-viewer";
 import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
-import { emptyCopies, keepsCopies, setCopyLimit } from "../../modules/smooth-motion";
+import { emptyCopies, keepsCopies, keepsPlayedCopies, setCopyLimit, setPlayedCopyLimit } from "../../modules/smooth-motion";
 import { STANDARD_GLASS } from "../core/glass-settings";
 import { copiesSummary, keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
 import { useDrive } from "../state/drive";
@@ -16,8 +16,8 @@ import { useLibrary } from "../state/library-context";
 import { clearPlayedVideos, setVideoRoom, videoPlayers } from "../state/media-ready";
 import { usePhoneSizes } from "../state/phone-sizes";
 import type { PhoneSizes } from "../state/phone-sizes";
-import { defaultSmooth, setSmooth } from "../state/smooth";
-import { checkCopies } from "../state/smooth-copies";
+import { defaultSmooth, setSmooth, useSmooth } from "../state/smooth";
+import { checkCopies, clearPlayedSmoothed } from "../state/smooth-copies";
 import { loadVideoRoom, VIDEO_ROOM } from "../state/storage";
 import { TextButton } from "../ui/controls";
 import { Group, Row } from "../ui/group";
@@ -51,6 +51,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const opened = { held: keepState.openedHeld, bytes: keepState.openedBytes };
   const copies = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NOTHING)?.copies ?? null;
   const { sizes, reload } = usePhoneSizes(shown);
+  const { keepPlayed } = useSmooth();
   const [limit, setLimit] = useState<SizeLimit | null>(null);
   const [askKept, setAskKept] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,6 +114,8 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   };
 
   const smoothLimitMB = sizes?.smoothLimit ? toMB(sizes.smoothLimit) : null;
+  const playedLimitMB = sizes?.smoothPlayedLimit ? toMB(sizes.smoothPlayedLimit) : null;
+  const playedBytes = sizes?.smoothPlayed ?? undefined;
   const driveHint = prefs.driveOff
     ? "Removed from this phone."
     : drive.held
@@ -196,12 +199,41 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
             {clearButton("smooth videos", !sizes?.smooth, () =>
               ask(
                 "Clear smooth videos?",
-                `This frees ${formatBytes(sizes?.smooth ?? 0)}. The ones you cached to play without the PC go too. Your PC keeps its own, and each is fetched again when you play it at home.`,
+                `This frees ${formatBytes(sizes?.smooth ?? 0)}. The ones you cached to play without the PC go too, while played smooth videos stay. Your PC keeps its own, and each is fetched again when you play it at home.`,
                 async () => {
                   await emptyCopies();
                   await checkCopies();
                 },
                 "Smooth videos cleared",
+              ),
+            )}
+          </Row>
+        ) : null}
+        {keepsPlayedCopies ? (
+          <Row
+            label="Played smooth videos"
+            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
+            onPress={
+              sizes && playedLimitMB !== null
+                ? () =>
+                    setLimit({
+                      title: "Limit for played smooth videos",
+                      value: playedLimitMB,
+                      range: SMOOTH_ROOM,
+                      usedBytes: sizes.smoothPlayed,
+                      freeBytes: free,
+                      first: "Those played longest ago go first. Videos you cache yourself don't count.",
+                      onSave: (mb) => void act(() => setPlayedCopyLimit(mb! * MB).then(checkCopies), "Limit saved"),
+                    })
+                : undefined
+            }
+          >
+            {clearButton("played smooth videos", !sizes?.smoothPlayed, () =>
+              ask(
+                "Clear played smooth videos?",
+                `This frees ${formatBytes(sizes?.smoothPlayed ?? 0)}. Videos you cached yourself stay. Your PC keeps its own, and each is kept again the next time you play it.`,
+                clearPlayedSmoothed,
+                "Played smooth videos cleared",
               ),
             )}
           </Row>
@@ -374,6 +406,7 @@ function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
     { label: "Offline copies", bytes: sizes?.offline ?? 0 },
     { label: "Kept files", bytes: kept },
     { label: "Smooth videos", bytes: sizes?.smooth ?? 0 },
+    { label: "Played smooth videos", bytes: sizes?.smoothPlayed ?? 0 },
     { label: "Played videos", bytes: sizes?.played ?? 0 },
     { label: "Opened files", bytes: opened },
     { label: "Opened Drive files", bytes: sizes?.drive?.files.bytes ?? 0 },

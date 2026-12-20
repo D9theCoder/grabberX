@@ -39,6 +39,10 @@ class CopyChangedException : IOException("The PC's copy changed while it was rea
  *
  * A copy the person asked to have here is pinned: it never goes by itself, and its key is written down, as the folder's
  * name doesn't give it back.
+ *
+ * A copy kept whole because it was played (`markPlayed`) is apart from both: it counts toward neither the limit nor the
+ * room above, only toward its own limit (`prunePlayed`), where the one played longest ago goes first. Pinning it makes it
+ * a pinned copy, so a copy kept on purpose never goes with the played ones.
  */
 class CopyStore(private val dir: File, private val limit: () -> Long) {
   private val written = AtomicInteger()
@@ -51,7 +55,7 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   /** Changes whenever `key`'s pieces are thrown away by choice. Taken before a fetch and given to `put`. */
   fun dropsOf(key: String): Int = clears.get() + (drops[key] ?: 0)
 
-  /** What is left for copies that aren't pinned, which is never less than `STREAM_SHARE` of the limit. */
+  /** What is left for copies that are neither pinned nor kept as played, which is never less than `STREAM_SHARE` of the limit. */
   fun room(): Long {
     val pinned = pinnedBytes ?: pinnedKeys().sumOf { identityOf(it)?.size ?: 0L }.also { pinnedBytes = it }
     return (limit() - pinned).coerceAtLeast(limit() / STREAM_SHARE)
@@ -71,6 +75,8 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
       folder.listFiles()?.filter { it.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
     }
     for (key in pinnedKeys()) if (identityOf(key)?.let { complete(key, it, pieceBytes) } != true) unpin(key)
+    // A played copy left half fetched goes back among the others, which the limit trims as usual.
+    for (key in playedKeys()) if (identityOf(key)?.let { complete(key, it, pieceBytes) } != true) unmarkPlayed(key)
   }
 
   /** Makes the folder of `key` hold `identity`'s pieces: an older version's are thrown away. */
@@ -111,6 +117,8 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     val others = pinnedKeys().sumOf { identityOf(it)?.size ?: 0L }
     if (others + bytes > limit() - limit() / STREAM_SHARE) throw CopyTooBigException()
     File(folderOf(key), PIN_FILE).writeText(key)
+    // Kept on purpose now, which outranks having been played: the played ones' limit no longer reaches it.
+    File(folderOf(key), PLAYED_FILE).delete()
     pinnedBytes = null
   }
 
@@ -118,6 +126,64 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   fun unpin(key: String) {
     File(folderOf(key), PIN_FILE).delete()
     pinnedBytes = null
+  }
+
+  /** Whether `key`'s copy is kept because it was played, and not pinned. */
+  fun played(key: String): Boolean = File(folderOf(key), PLAYED_FILE).exists() && !pinned(key)
+
+  /**
+   * Keeps `key`'s copy apart from the others because it was played, unless it is pinned, which already keeps it. Its
+   * folder must hold its version already (`claim`). False when it is pinned.
+   */
+  @Synchronized
+  fun markPlayed(key: String): Boolean {
+    if (pinned(key)) return false
+    val marker = File(folderOf(key), PLAYED_FILE)
+    if (!marker.exists()) marker.writeText(key)
+    marker.setLastModified(System.currentTimeMillis())
+    return true
+  }
+
+  @Synchronized
+  fun unmarkPlayed(key: String) {
+    File(folderOf(key), PLAYED_FILE).delete()
+  }
+
+  /** Marks a played copy as just played, so it is among the last of them to go. */
+  fun touchPlayed(key: String) {
+    File(folderOf(key), PLAYED_FILE).takeIf { it.exists() }?.setLastModified(System.currentTimeMillis())
+  }
+
+  /** The keys of the copies kept as played, whether or not all of each is here yet. Never a pinned one. */
+  fun playedKeys(): List<String> =
+    dir.listFiles()?.filter { !File(it, PIN_FILE).exists() }?.mapNotNull { folder -> runCatching { File(folder, PLAYED_FILE).readText() }.getOrNull() }.orEmpty()
+
+  /** What the copies kept as played take. */
+  fun playedSize(): Long = playedKeys().sumOf(::bytesOf)
+
+  /**
+   * Down to `most` bytes of played copies, the one played longest ago first, never `spare` (the one being kept now).
+   * Pinned copies aren't played ones, so they never go here. Answers the keys that went.
+   */
+  @Synchronized
+  fun prunePlayed(most: Long, spare: String? = null): List<String> {
+    val held = playedKeys().map { key -> Triple(key, bytesOf(key), File(folderOf(key), PLAYED_FILE).lastModified()) }
+    var total = held.sumOf { it.second }
+    val gone = mutableListOf<String>()
+    for ((key, bytes) in held.sortedBy { it.third }) {
+      if (total <= most) break
+      if (key == spare) continue
+      drop(key)
+      total -= bytes
+      gone += key
+    }
+    return gone
+  }
+
+  /** Every played copy, for their own Clear. Pinned copies and the others stay. */
+  @Synchronized
+  fun dropPlayed() {
+    playedKeys().forEach(::drop)
   }
 
   /** The keys of the pinned copies, whether or not all of each is here yet. */
@@ -205,13 +271,16 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     if (written.incrementAndGet() % PRUNE_EVERY == 0) prune(keep)
   }
 
-  /** The bytes held, pieces and markers alike. */
-  fun bytes(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+  /** Whether `folder` holds a copy kept as played, which the limit and the room leave out. */
+  private fun isPlayed(folder: File) = File(folder, PLAYED_FILE).exists() && !File(folder, PIN_FILE).exists()
 
-  /** Down to the limit, the longest unused pieces first, except pinned copies' and those `keep` holds on to. */
+  /** The bytes held under the limit, pieces and markers alike: all but the copies kept as played, which have their own. */
+  fun bytes(): Long = dir.listFiles().orEmpty().filter { !isPlayed(it) }.sumOf { folder -> folder.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+
+  /** Down to the limit, the longest unused pieces first, except pinned copies', played ones' and those `keep` holds on to. */
   @Synchronized
   fun prune(keep: (File) -> Boolean = { false }) {
-    val (held, loose) = dir.listFiles().orEmpty().partition { File(it, PIN_FILE).exists() }
+    val (held, loose) = dir.listFiles().orEmpty().filter { !isPlayed(it) }.partition { File(it, PIN_FILE).exists() }
     val pieces = loose.flatMap { folder -> folder.listFiles()?.filter { it.name != ID_FILE }.orEmpty() }
     var total = pieces.sumOf { it.length() } + held.sumOf { folder -> folder.listFiles()?.sumOf { it.length() } ?: 0L }
     val most = limit()
@@ -226,10 +295,14 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     dir.listFiles()?.forEach { folder -> if (folder.listFiles()?.all { it.name == ID_FILE } == true) folder.deleteRecursively() }
   }
 
+  /**
+   * Everything, or with `keepPlayed` everything but the copies kept as played, which have a Clear of their own. A copy
+   * being fetched whole when this runs stops keeping what it fetches, and is fetched again the next time.
+   */
   @Synchronized
-  fun clear() {
+  fun clear(keepPlayed: Boolean = false) {
     clears.incrementAndGet()
-    dir.deleteRecursively()
+    if (keepPlayed) dir.listFiles()?.filter { !isPlayed(it) }?.forEach { it.deleteRecursively() } else dir.deleteRecursively()
     pinnedBytes = null
   }
 
@@ -240,6 +313,7 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   companion object {
     private const val ID_FILE = "id"
     private const val PIN_FILE = "pin"
+    private const val PLAYED_FILE = "played"
     private const val PART_SUFFIX = ".part"
     /** One part in this many of the limit is never pinned. */
     private const val STREAM_SHARE = 4
@@ -355,6 +429,8 @@ class CopySession(
   fun open() {
     synchronized(lock) {
       identify()
+      // Played again: the played copies' limit lets it go among the last.
+      if (opened == 0) store.touchPlayed(origin.key)
       opened += 1
       broken = null
       if (workers == 0) repeat(threads) { startWorker() }
@@ -370,7 +446,7 @@ class CopySession(
     val afresh = opened == 0 && workers == 0 && System.currentTimeMillis() - identifiedAt > freshMs
     if (identity != null && !afresh) return
     val held = store.identityOf(origin.key)
-    if (held != null && store.pinned(origin.key) && store.complete(origin.key, held, pieceBytes)) {
+    if (held != null && (store.pinned(origin.key) || store.played(origin.key)) && store.complete(origin.key, held, pieceBytes)) {
       identity = held
       return
     }
@@ -420,6 +496,44 @@ class CopySession(
     // Its folder may have been deleted since this session learned the version.
     store.claim(origin.key, known)
     store.pin(origin.key, known.size)
+    val failure = fetchAll(known, drops, wanted, progress)
+    if (store.complete(origin.key, known, pieceBytes)) return
+    store.unpin(origin.key)
+    if (wanted()) throw failure ?: IOException("This phone couldn't store the video. Check its free space.")
+  }
+
+  /**
+   * Fetches the rest of a copy that was played and keeps it whole apart from the others, under `most` bytes for all the
+   * played copies together: those played longest ago go to make room. True once it is kept so. False when it is pinned
+   * (kept on purpose already), bigger than `most` on its own, or `wanted` said no before it was whole. Left unfinished,
+   * what came goes back among the other copies, which the limit trims as usual, and the next play goes on from it.
+   */
+  fun keepPlayed(wanted: () -> Boolean, most: Long): Boolean {
+    val known = synchronized(lock) {
+      identify()
+      identity!!
+    }
+    if (store.pinned(origin.key) || known.size > most) return false
+    val drops = store.dropsOf(origin.key)
+    store.claim(origin.key, known)
+    if (!store.markPlayed(origin.key)) return false
+    // Made room for first, so the pieces fetched next don't push out the copies that are already whole.
+    store.prunePlayed((most - (known.size - store.bytesOf(origin.key))).coerceAtLeast(0), spare = origin.key)
+    val still = { wanted() && !store.pinned(origin.key) }
+    val failure = fetchAll(known, drops, still) { _, _ -> }
+    if (store.pinned(origin.key)) return false
+    if (store.complete(origin.key, known, pieceBytes) && store.played(origin.key)) {
+      // Another played copy may have been kept meanwhile.
+      store.prunePlayed(most, spare = origin.key)
+      return true
+    }
+    store.unmarkPlayed(origin.key)
+    if (still()) throw failure ?: IOException("This phone couldn't store the video. Check its free space.")
+    return false
+  }
+
+  /** Every piece of `known` that isn't here, several at once, until `wanted` says no. Answers the first failure. */
+  private fun fetchAll(known: CopyIdentity, drops: Int, wanted: () -> Boolean, progress: (Long, Long) -> Unit): IOException? {
     val pieces = (known.size + pieceBytes - 1) / pieceBytes
     val next = AtomicLong()
     val here = AtomicLong()
@@ -439,9 +553,7 @@ class CopySession(
       }
     }
     fetchers.forEach { it.join() }
-    if (store.complete(origin.key, known, pieceBytes)) return
-    store.unpin(origin.key)
-    if (wanted()) throw failure.get() ?: IOException("This phone couldn't store the video. Check its free space.")
+    return failure.get()
   }
 
   fun release() {

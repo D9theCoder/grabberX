@@ -403,6 +403,8 @@ export interface Smooth {
   pcMethod: AlgorithmChoice;
   /** The most frames a second of video that slow motion is given, on this phone or from the PC. */
   speedLimit: PhoneSpeedLimit;
+  /** Each of the PC's smoothed videos that is played is kept whole on this phone, under its own limit. */
+  keepPlayed: boolean;
 }
 
 

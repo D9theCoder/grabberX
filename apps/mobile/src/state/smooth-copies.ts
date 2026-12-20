@@ -1,13 +1,18 @@
-/** The PC's smoothed videos cached on this phone: which there are, how far one being cached is, and what changes them. */
+/**
+ * The PC's smoothed videos cached on this phone: which there are, how far one being cached is, and what changes them.
+ * Those cached on purpose stay until the person removes them; those kept because they were played (`played`) have a
+ * limit and a Clear of their own, and caching one on purpose makes it one of the first kind.
+ */
 import { File, Paths } from "expo-file-system";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { offlineRelPath } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { cacheCopy, cachedCopyKeys, cancelCacheCopy, copyStatus, dropCopy } from "../../modules/smooth-motion";
+import { cacheCopy, cachedCopyKeys, cancelCacheCopy, copyStatus, dropCopy, emptyPlayedCopies, keepPlayedCopy, keepsPlayedCopies, playedCopyKeys } from "../../modules/smooth-motion";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
-import { NOT_CACHED, parseCopies, stillHeld, withCopy } from "../core/smooth-copies";
+import { NOT_CACHED, parseCopies, stillHeld, withCopy, withPlayed } from "../core/smooth-copies";
 import type { CachedCopy, CopyState } from "../core/smooth-copies";
+import { useSmooth } from "./smooth";
 
 const file = () => new File(Paths.document, "smooth-copies.json");
 
@@ -57,10 +62,10 @@ function read(): Copies {
 /** Forgets those the phone no longer has, after the cache was cleared or Android took space back. */
 export async function checkCopies(): Promise<void> {
   try {
-    const keys = await cachedCopyKeys();
+    const [keys, played] = await Promise.all([cachedCopyKeys(), playedCopyKeys()]);
     const { cached } = read();
-    const held = stillHeld(cached, keys);
-    if (held.length !== cached.length) write(held);
+    const held = stillHeld(cached, keys, played);
+    if (held.length !== cached.length || held.some((copy, index) => copy !== cached[index])) write(held);
   } catch (error) {
     console.warn("Couldn't check the cached videos.", error);
   }
@@ -83,6 +88,7 @@ export const useCachedCopies = (): readonly CachedCopy[] => useSyncExternalStore
 
 const state = new Map<number, CopyState>();
 const CACHED: CopyState = { kind: "cached" };
+const PLAYED: CopyState = { kind: "played" };
 
 /** The same object for the same percentage, so progress redraws a row at most a hundred times. */
 function cachingState(share: number): CopyState {
@@ -96,7 +102,8 @@ export function copyStateOf(id: string): CopyState {
   const { cached, caching } = read();
   const share = caching.get(id);
   if (share !== undefined) return cachingState(share);
-  return cached.some((copy) => copy.id === id) ? CACHED : NOT_CACHED;
+  const copy = cached.find((entry) => entry.id === id);
+  return copy ? (copy.played ? PLAYED : CACHED) : NOT_CACHED;
 }
 
 export const useCopyState = (id: string | null): CopyState => useSyncExternalStore(subscribeCachedCopies, () => (id === null ? NOT_CACHED : copyStateOf(id)));
@@ -133,7 +140,80 @@ export async function dropSmoothed(id: string): Promise<void> {
   write(read().cached.filter((copy) => copy.id !== id));
 }
 
+/** Videos waiting to be kept because they were played, one at a time so each comes in as fast as it can. */
+const toKeep = new Map<string, { session: Session; copy: CachedCopy }>();
+let keeping: string | null = null;
+
+/**
+ * Keeps one of the PC's smoothed videos on this phone because it was played, under the played ones' own limit (Settings
+ * → Storage), when this build can. One cached on purpose is left as it is, and so is one being cached on purpose now.
+ * Quiet: a video that couldn't be kept is fetched as it plays, as before, and tried again the next time it is played.
+ */
+export function keepPlayedSmoothed(session: Session, copy: CachedCopy): void {
+  if (!keepsPlayedCopies || read().caching.has(copy.id)) return;
+  const known = read().cached.find(({ id }) => id === copy.id);
+  if (known && !known.played) return;
+  if (keeping === copy.id || toKeep.has(copy.id)) return;
+  toKeep.set(copy.id, { session, copy });
+  void keepNext();
+}
+
+async function keepNext(): Promise<void> {
+  if (keeping !== null) return;
+  const next = toKeep.entries().next();
+  if (next.done) return;
+  const [id, { session, copy }] = next.value;
+  toKeep.delete(id);
+  keeping = id;
+  try {
+    const { uri, headers } = smoothFileSource(session, id);
+    const kept = await keepPlayedCopy(uri, headers, id);
+    // Cached on purpose meanwhile: that one is written down already.
+    if (kept && !read().caching.has(id)) {
+      const { account, path, version, madeWith, addedAt } = copy;
+      const bytes = copy.bytes ?? (await copyStatus(id))?.size ?? null;
+      // Read after the wait, so a change meanwhile isn't written over.
+      const known = read().cached;
+      const added = withPlayed(known, { id, account, path, version, madeWith, bytes, addedAt });
+      if (added !== known) write(added);
+    }
+  } catch (error) {
+    console.warn("Couldn't keep the played smooth video.", error);
+  } finally {
+    keeping = null;
+  }
+  // Keeping one can have let the one played longest ago go.
+  await checkCopies();
+  void keepNext();
+}
+
+/** How long a smoothed video plays before it is kept, so one only swiped past isn't fetched whole. */
+const KEEP_AFTER_MS = 3000;
+
+/**
+ * Keeps `copy`, one of the PC's smoothed videos, once it has been on screen a moment, when Settings → Motion says to
+ * cache played videos. Null while nothing of the PC's plays.
+ */
+export function useKeepPlayed(session: Session | null, copy: CachedCopy | null): void {
+  const { keepPlayed } = useSmooth();
+  const id = keepPlayed && session ? (copy?.id ?? null) : null;
+  useEffect(() => {
+    if (id === null || !session || !copy) return;
+    const timer = setTimeout(() => keepPlayedSmoothed(session, copy), KEEP_AFTER_MS);
+    return () => clearTimeout(timer);
+    // The copy's other fields are only what is written down of it.
+  }, [id, session]);
+}
+
+/** For the played ones' own Clear: those cached on purpose stay. */
+export async function clearPlayedSmoothed(): Promise<void> {
+  toKeep.clear();
+  await emptyPlayedCopies();
+  write(read().cached.filter((copy) => !copy.played));
+}
+
 /** For unpairing, along with the videos themselves. */
 export function forgetSmoothed(): void {
+  toKeep.clear();
   write([]);
 }

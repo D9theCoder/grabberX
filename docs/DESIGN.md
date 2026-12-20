@@ -970,7 +970,11 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   in the app's own player, with the viewer's controls, skips and full screen. With the PC away the list shows the cached
   ones, and the viewer plays a cached one where smooth motion on the PC is on, or where the phone has nothing else of the
   video. What is being made as it plays, on the PC or on the phone, has no file yet, so it has nothing to keep, as on the
-  PC.
+  PC. Settings → Motion → **Cache played videos** (on by default) keeps each of the PC's saved copies whole once it has
+  played for a few seconds, from the pieces already fetched to play it, under a limit of its own (2 GB unless changed),
+  where the one played longest ago goes first. Such a copy plays without the PC like a cached one, and its menu row still
+  reads **Cache locally**: caching it on purpose moves it out of that limit for good. One cached on purpose always plays
+  over a played one of the same video, and is never removed by the played ones' limit or their Clear.
 - **Battery Saver.** Settings → Storage → When to save → **Pause in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
@@ -1114,7 +1118,9 @@ on phones** (§8).
   pauses saving, with **Resume** in its message) and **Kept files**: those kept on purpose (by hand, favorites, accounts),
   not opened files. Clearing kept files offers **Clear, then save again** and **Clear and stop keeping**; neither touches
   opened files.
-- **Cached:** Smooth videos, Played videos, **Opened files** (files kept because they were opened, with their limit; they
+- **Cached:** Smooth videos, **Played smooth videos** (the PC's saved copies kept whole because they were played, with their
+  own limit and **Clear**; clearing Smooth videos leaves them, and theirs leaves videos cached on purpose), Played videos,
+  **Opened files** (files kept because they were opened, with their limit; they
   stay in the app's own folder, so Android doesn't wipe them, and **Clear** takes only them, never a file also kept on
   purpose), Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked at, whose 250 MB can't be
   changed.
