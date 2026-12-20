@@ -544,7 +544,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (savedSession) startSync(savedSession, prefsNow.syncPaused);
       // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
       // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
-      else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(wipeEverything);
+      else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(() => wipeEverything());
       setBooting(false);
       void refresh();
     })();
@@ -640,7 +640,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         pendingRef.current = loadPendingFavorites();
         setPendingFavorites(pendingRef.current);
       } else if (before) {
-        await wipeEverything();
+        await wipeEverything(true);
         setPrefs(DEFAULT_PREFS);
         batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
         leftOut.current = new Set();
@@ -1025,13 +1025,13 @@ function withSeen(prefs: Prefs, listing: Listing | null, folder: string): Prefs 
 }
 
 /** Everything a pairing saved on this phone, for unpairing or pairing with another PC. */
-async function wipeEverything(): Promise<void> {
+async function wipeEverything(keepDrivePair = false): Promise<void> {
   await Promise.allSettled([
     forgetEverything(),
     Image.clearDiskCache(),
     Image.clearMemoryCache(),
     forgetPreparedMedia(),
-    forgetDrive(),
+    forgetDrive(keepDrivePair),
     (async () => {
       wipeOfflineFiles();
       wipeKeptFiles();

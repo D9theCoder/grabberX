@@ -321,7 +321,10 @@ async function readChanges(
   }
 }
 
-/** For unpairing: the access, this phone's key pair and the list all go. */
-export async function forgetDrive(): Promise<void> {
-  if (driveViewerAvailable) await drop(true);
+/**
+ * For unpairing: the access, this phone's key pair and the list all go. `keepPair` when another PC was just paired with,
+ * which may know this phone by that pair already.
+ */
+export async function forgetDrive(keepPair = false): Promise<void> {
+  if (driveViewerAvailable) await drop(!keepPair);
 }
