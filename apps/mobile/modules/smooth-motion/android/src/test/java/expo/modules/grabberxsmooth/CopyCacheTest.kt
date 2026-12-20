@@ -35,6 +35,7 @@ class CopyCacheTest {
   private val dir: File = Files.createTempDirectory("copies").toFile()
   private val origin = CopyOrigin("http://pc/m/api/smooth/file?key=k", mapOf("cookie" to "gather_m=t"), "k")
   private val piece = 1024L
+  private val loose = CopyIdentity(8 * piece, "v1")
 
   @After
   fun clean() {
@@ -177,7 +178,7 @@ class CopyCacheTest {
     val store = CopyStore(dir) { 3 * piece }
     val keep = { file: File -> file.name == "0" }
     for (index in 0L until 8L) {
-      store.put("a", index, ByteArray(piece.toInt()), keep)
+      store.put("a", loose, index, ByteArray(piece.toInt()), 0, keep)
       File(store.folderOf("a"), index.toString()).setLastModified(1_000_000L + index * 1000)
     }
     store.prune(keep)
@@ -255,7 +256,7 @@ class CopyCacheTest {
     val pc = FakePc(video(3 * 1024))
     val store = CopyStore(dir) { 4 * piece }
     session(pc, store).cache({ true }) { _, _ -> }
-    for (index in 0L until 6L) store.put("a", index, ByteArray(piece.toInt())) { false }
+    for (index in 0L until 6L) store.put("a", loose, index, ByteArray(piece.toInt()), 0) { false }
     store.prune()
     assertTrue(store.complete("k", store.identityOf("k")!!, piece))
     assertTrue(store.bytesOf("a") <= piece)
@@ -266,6 +267,92 @@ class CopyCacheTest {
     assertEquals(0L, store.bytesOf("k"))
     other.cache({ true }) { _, _ -> }
     assertEquals(listOf("other"), store.pinnedKeys())
+  }
+
+  @Test
+  fun aPieceThatArrivesAfterItsCopyWasDroppedIsNotKept() {
+    val store = CopyStore(dir) { 1L shl 30 }
+    store.claim("k", loose)
+    val before = store.dropsOf("k")
+    store.put("k", loose, 0, ByteArray(piece.toInt()), before) { false }
+    assertEquals(piece, store.bytesOf("k"))
+    store.drop("k")
+    store.put("k", loose, 1, ByteArray(piece.toInt()), before) { false }
+    assertEquals(0L, store.bytes())
+
+    // Nor one that outlived unpairing, nor one of a version that was replaced meanwhile.
+    val later = store.dropsOf("k")
+    store.clear()
+    store.put("k", loose, 1, ByteArray(piece.toInt()), later) { false }
+    assertEquals(0L, store.bytes())
+    store.claim("k", CopyIdentity(8 * piece, "v2"))
+    store.put("k", loose, 1, ByteArray(piece.toInt()), store.dropsOf("k")) { false }
+    assertEquals(0L, store.bytesOf("k"))
+  }
+
+  @Test
+  fun droppingACopyWhileItIsCachedLeavesNothingAndItPlaysAgainAfterwards() {
+    val pc = FakePc(video(8 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val playing = session(pc, store)
+    var wanted = true
+    playing.cache({ wanted }) { _, _ ->
+      if (wanted) {
+        wanted = false
+        store.drop("k")
+      }
+    }
+    assertEquals(0L, store.bytes())
+    playing.open()
+    assertArrayEquals(pc.file, readAll(playing))
+    playing.release()
+    assertTrue(store.identityOf("k") != null)
+  }
+
+  @Test
+  fun copiesKeptByChoiceLeaveRoomForOthersToPlay() {
+    val store = CopyStore(dir) { 8 * piece }
+    val pc = FakePc(video(7 * 1024))
+    assertThrows(CopyTooBigException::class.java) { session(pc, store).cache({ true }) { _, _ -> } }
+    pc.file = video(6 * 1024)
+    pc.tag = "v2"
+    session(pc, store).cache({ true }) { _, _ -> }
+    assertEquals(2 * piece, store.room())
+    store.drop("k")
+    assertEquals(8 * piece, store.room())
+  }
+
+  @Test
+  fun aStartAfterTheAppWasKilledTakesAwayWhatWasHalfDone() {
+    val pc = FakePc(video(3 * 1024))
+    val store = CopyStore(dir) { 1L shl 30 }
+    session(pc, store).cache({ true }) { _, _ -> }
+    store.claim("half", loose)
+    store.pin("half", loose.size)
+    store.put("half", loose, 0, ByteArray(piece.toInt()), 0) { false }
+    File(store.folderOf("half"), "piece1.part").writeBytes(ByteArray(10))
+    File(dir, "stray").mkdirs()
+    File(dir, "stray/4").writeBytes(ByteArray(10))
+
+    val again = CopyStore(dir) { 1L shl 30 }
+    again.tidy(piece)
+    assertEquals(listOf("k"), again.pinnedKeys())
+    assertEquals(piece, again.bytesOf("half"))
+    assertTrue(!File(dir, "stray").exists())
+    assertEquals(emptyList<String>(), dir.walkTopDown().map { it.name }.filter { it.endsWith(".part") }.toList())
+  }
+
+  @Test
+  fun nothingIsFetchedOnceThePhoneIsUnpaired() {
+    val pc = FakePc(video(3000))
+    val store = CopyStore(dir) { 1L shl 30 }
+    val sessions = CopySessions(store, pc) { 0 }
+    val playing = sessions.session(sessions.register(origin))!!
+    playing.open()
+    sessions.clear()
+    store.clear()
+    assertThrows(IOException::class.java) { playing.read(0, 10, ByteArray(10)) }
+    assertEquals(0L, store.bytes())
   }
 
   @Test

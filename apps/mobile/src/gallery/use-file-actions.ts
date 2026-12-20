@@ -18,13 +18,13 @@ const count = (n: number) => counted(n, "file");
 
 /** Save, share, favorite and delete, for the grid's selection and the viewer, with one place that says how it went. */
 export function useFileActions() {
-  const { session, access, problem, setFavorite, removeFiles, changed } = useLibrary();
+  const { session, access, lastAccess, problem, setFavorite, removeFiles, changed } = useLibrary();
   const [busy, setBusy] = useState(false);
   const { message, say, clear } = useMessage(busy);
 
   const away = problem?.kind === "unreachable";
   const { away: byItself } = useMedia();
-  const blockedFor = (files: readonly OfflineIndexFile[]) => blockedActions(files, { unreachable: away, away: byItself, access, isWholeHere });
+  const blockedFor = (files: readonly OfflineIndexFile[]) => blockedActions(files, { unreachable: away, away: byItself, access, lastAccess, isWholeHere });
 
   const save = useCallback(
     async (files: readonly OfflineIndexFile[]) => {
@@ -146,6 +146,34 @@ export function useFileActions() {
   );
 
   /**
+   * Undo after a delete the PC didn't answer in time: whatever of `unsure` it did move comes back, and what it didn't
+   * is still there, which is no failure.
+   */
+  const undoUnsure = useCallback(
+    async (sure: readonly [string, string[]][], unsure: readonly [string, string[]][]) => {
+      if (!session) return;
+      setBusy(true);
+      say("Bringing them back…");
+      let restored = 0;
+      let failed = 0;
+      let error: string | null = null;
+      for (const [account, paths] of [...sure, ...unsure]) {
+        const result = await restoreFiles(session, account, paths);
+        restored += result.restored.length;
+        if (sure.some(([name, list]) => name === account && list === paths)) {
+          failed += result.failed;
+          error ??= result.error;
+        }
+      }
+      setBusy(false);
+      await changed().catch(() => {});
+      if (failed > 0) say(error ?? `${count(failed)} couldn't be brought back. Restore them from the Recycle Bin on the PC.`, true);
+      else say(restored > 0 ? `Brought back ${count(restored)}.` : "Nothing was deleted.");
+    },
+    [session, say, changed],
+  );
+
+  /**
    * Asks first. `onDeleted` gets the ids of the files that went. The files may be in several accounts, as the
    * spares of a duplicate are; each account's go to the PC in their own requests.
    */
@@ -175,6 +203,8 @@ export function useFileActions() {
         for (const file of plan.onPc) byAccount.set(file.account, [...(byAccount.get(file.account) ?? []), pathOf(file)]);
         const gone = new Set<string>();
         const undone: [string, string[]][] = [];
+        /** Asked of a PC that didn't answer in time: it may have moved them all the same. */
+        const unsure: [string, string[]][] = [];
         let failed = 0;
         let error: string | null = null;
         let folderRemoved = false;
@@ -182,6 +212,7 @@ export function useFileActions() {
           const result = await deleteFiles(session, account, paths);
           for (const path of result.deleted) gone.add(`${account}/${path}`);
           if (result.deleted.length > 0) undone.push([account, result.deleted]);
+          if (result.unsure.length > 0) unsure.push([account, result.unsure]);
           failed += result.failed;
           error ??= result.error;
           folderRemoved ||= result.folderRemoved;
@@ -195,7 +226,16 @@ export function useFileActions() {
           onDeleted(gone);
         }
         const deleted = undone.reduce((sum, [, paths]) => sum + paths.length, 0);
-        if (failed > 0) {
+        const unsureCount = unsure.reduce((sum, [, paths]) => sum + paths.length, 0);
+        if (unsureCount > 0) {
+          // The next list says which went. Undo asks the PC to bring back whatever did; what didn't is simply still there.
+          void changed().catch(() => {});
+          say(
+            `The PC stopped answering, so ${count(unsureCount)} may or may not have been deleted.${failed > 0 ? ` ${count(failed)} weren't.` : ""}`,
+            true,
+            { label: "Undo", onPress: () => void undoUnsure(undone, unsure) },
+          );
+        } else if (failed > 0) {
           say(error ?? `${count(failed)} couldn't be deleted. Close anything using them on the PC and try again.`, true);
         } else {
           say(`Moved ${count(deleted)}${folderRemoved ? " and the empty folder" : ""} to the Recycle Bin on the PC.`, false, {
@@ -214,7 +254,7 @@ export function useFileActions() {
         onConfirm: () => void (plan.onPc.length > 0 ? run() : runHere()),
       });
     },
-    [session, away, say, removeFiles, undo],
+    [session, away, say, removeFiles, undo, undoUnsure, changed],
   );
 
   /** The files of one account, as the grid and the viewer delete them. */

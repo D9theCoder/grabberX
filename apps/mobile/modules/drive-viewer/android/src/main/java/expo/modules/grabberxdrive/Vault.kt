@@ -2,15 +2,19 @@ package expo.modules.grabberxdrive
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONException
 import org.json.JSONObject
 
 const val TAG = "GrabberxDrive"
@@ -45,6 +49,7 @@ class Vault(context: Context) {
   @Volatile
   private var read: Read? = null
 
+  /** Throws while the keystore can't answer, which must not pass for a phone that was never set up. */
   @Synchronized
   private fun content(): JSONObject = content ?: (read() ?: JSONObject()).also { content = it }
 
@@ -56,7 +61,7 @@ class Vault(context: Context) {
     val sealed = cipher.iv + cipher.doFinal(next.toString().toByteArray())
     val temp = File(file.path + ".tmp")
     temp.writeBytes(sealed)
-    if (!temp.renameTo(file)) throw java.io.IOException("Couldn't keep the Drive access.")
+    if (!temp.renameTo(file)) throw IOException("Couldn't keep the Drive access.")
     content = next
     read = null
   }
@@ -82,17 +87,29 @@ class Vault(context: Context) {
     change { put("grant", grant) }
   }
 
+  /** Null without a grant, and while it can't be read; only the first is remembered. */
   fun grant(): Grant? {
     read?.let { return it.grant }
     return synchronized(this) {
-      (read ?: Read(content().optJSONObject("grant")?.let { runCatching { Grant(it) }.getOrNull() }).also { read = it }).grant
+      read?.let { return it.grant }
+      val held = try {
+        content()
+      } catch (_: IOException) {
+        return null
+      }
+      Read(held.optJSONObject("grant")?.let { runCatching { Grant(it) }.getOrNull() }).also { read = it }.grant
     }
   }
 
   /** Forgets the sign-in and the keys, and keeps the pair: the PC knows this phone by it. */
   @Synchronized
   fun dropGrant() {
-    if (content().has("grant")) change { remove("grant") }
+    try {
+      if (content().has("grant")) change { remove("grant") }
+    } catch (_: Exception) {
+      // What must go can't be told from the pair now, so both go.
+      wipe()
+    }
   }
 
   @Synchronized
@@ -106,21 +123,36 @@ class Vault(context: Context) {
 
   private fun read(): JSONObject? {
     if (!file.exists()) return null
-    return try {
+    try {
       val sealed = file.readBytes()
+      val key = savedKey()
+      if (key == null || sealed.size < NONCE_BYTES + TAG_BYTES) return lost()
       val cipher = Cipher.getInstance(CIPHER)
-      cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BYTES * 8, sealed, 0, NONCE_BYTES))
-      JSONObject(String(cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES), Charsets.UTF_8))
-    } catch (_: Exception) {
-      // The keystore lost its key. A new key pair is made, so the phone pairs again for the PC to hand everything over.
-      Log.w(TAG, "The Drive access on this phone couldn't be opened.")
-      null
+      cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, sealed, 0, NONCE_BYTES))
+      return JSONObject(String(cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES), Charsets.UTF_8))
+    } catch (_: KeyPermanentlyInvalidatedException) {
+      return lost()
+    } catch (_: AEADBadTagException) {
+      return lost()
+    } catch (_: JSONException) {
+      return lost()
+    } catch (error: Exception) {
+      // The keystore may answer again in a moment, so the file and the pair in it stay.
+      Log.w(TAG, "The Drive access on this phone can't be opened right now: ${error.javaClass.simpleName}")
+      throw IOException("This phone's Drive access can't be opened right now.")
     }
   }
 
+  /** The keystore lost its key, or the file is damaged. A new pair is made, so the phone pairs again for the PC to hand everything over. */
+  private fun lost(): JSONObject? {
+    Log.w(TAG, "The Drive access on this phone is lost.")
+    return null
+  }
+
+  private fun savedKey(): SecretKey? = KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+
   private fun key(): SecretKey {
-    val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-    (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+    savedKey()?.let { return it }
     val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
     generator.init(
       KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

@@ -224,3 +224,35 @@ export function keptAccountOf(prefs: KeepPrefs, folder: string): KeepAccount | n
   const key = folder.toLowerCase();
   return Object.entries(prefs.accounts).find(([name]) => name.toLowerCase() === key)?.[1] ?? null;
 }
+
+/** A file's id once its album is renamed from `from` to `to`: the same id when it isn't in that album. */
+export function renamedFileId(id: string, from: string, to: string): string {
+  return from !== to && id.startsWith(`${from}/`) ? `${to}${id.slice(from.length)}` : id;
+}
+
+function renamedIds<T>(record: Record<string, T>, from: string, to: string): Record<string, T> {
+  let changed = false;
+  const next: Record<string, T> = {};
+  for (const [id, value] of Object.entries(record)) {
+    const moved = renamedFileId(id, from, to);
+    if (moved !== id) changed = true;
+    next[moved] = value;
+  }
+  return changed ? next : record;
+}
+
+/**
+ * `prefs` once an album is renamed from `from` to `to`: its files kept by hand or opened, their qualities, and the rule
+ * that keeps the account, all move to the new name. The same object when nothing was kept of it.
+ */
+export function renamedKeep(prefs: KeepPrefs, from: string, to: string): KeepPrefs {
+  if (from === to) return prefs;
+  const pinned = renamedIds(prefs.pinned, from, to);
+  const qualities = renamedIds(prefs.qualities, from, to);
+  const opened = renamedIds(prefs.opened, from, to);
+  const rule = keptAccountOf(prefs, from);
+  const accounts = rule ? keepAccount(prefs, from, null).accounts : prefs.accounts;
+  if (pinned === prefs.pinned && qualities === prefs.qualities && opened === prefs.opened && !rule) return prefs;
+  const moved = { ...prefs, pinned, qualities, opened, accounts };
+  return rule ? keepAccount(moved, to, rule) : moved;
+}

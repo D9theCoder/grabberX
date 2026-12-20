@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, parseKeep, pinFiles } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, parseKeep, pinFiles, renamedFileId, renamedKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
-import { KeepEngine } from "./keep-engine";
+import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
 import { fileKey } from "./offline-plan";
 
@@ -81,6 +81,29 @@ describe("keepPlan", () => {
   });
 });
 
+describe("renamedKeep", () => {
+  it("moves pins, their qualities, opened files and the account's rule to the new name", () => {
+    const before: KeepPrefs = {
+      ...DEFAULT_KEEP,
+      pinned: { "Old/1.jpg": 1, "Other/2.jpg": 2, "Older/3.jpg": 3 },
+      qualities: { "Old/1.jpg": "compact" },
+      opened: { "Old/Video/4.mp4": 4 },
+      accounts: { old: { media: "both", newest: 10 } },
+    };
+    const after = renamedKeep(before, "Old", "New");
+    expect(after.pinned).toEqual({ "New/1.jpg": 1, "Other/2.jpg": 2, "Older/3.jpg": 3 });
+    expect(after.qualities).toEqual({ "New/1.jpg": "compact" });
+    expect(after.opened).toEqual({ "New/Video/4.mp4": 4 });
+    expect(after.accounts).toEqual({ New: { media: "both", newest: 10 } });
+  });
+
+  it("is the same object when nothing of the album is kept", () => {
+    const prefs = { ...DEFAULT_KEEP, pinned: { "Other/1.jpg": 1 } };
+    expect(renamedKeep(prefs, "Old", "New")).toBe(prefs);
+    expect(renamedFileId("Older/1.jpg", "Old", "New")).toBe("Older/1.jpg");
+  });
+});
+
 describe("KeepEngine", () => {
   let engine: KeepEngine | null = null;
   afterEach(async () => {
@@ -112,10 +135,18 @@ describe("KeepEngine", () => {
       remove: (name) => void disk.delete(name),
       uri: (name) => `file:///kept/${name}`,
       freeBytes: () => 10 * 1024 * MB,
+      readNotes: () => notes.text,
+      writeNotes: (text) => void (notes.text = text),
     };
-    engine = new KeepEngine({ store, sourceOf: source, probe });
-    return { disk, asked, engine };
+    engine = new KeepEngine({ store, sourceOf: source, probe, now: () => Date.now() + clock.offset });
+    return { disk, asked, engine, notes, store };
   }
+  const notes: { text: string | null } = { text: null };
+  const clock = { offset: 0 };
+  beforeEach(() => {
+    notes.text = null;
+    clock.offset = 0;
+  });
 
   const until = async (check: () => boolean) => {
     for (let tries = 0; tries < 200 && !check(); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -135,7 +166,8 @@ describe("KeepEngine", () => {
     expect(asked.sort()).toEqual(["content://drive/b", "http://pc/a"]);
     expect(keep.uriOf(a)).toBe(`file:///kept/${fileKey(a)}.${MB}`);
 
-    keep.setWanted([{ file: a, reason: "pinned" }]);
+    // Let go of on purpose, so it goes at once.
+    keep.setWanted([{ file: a, reason: "pinned" }], [fileKey(b)]);
     await until(() => !keep.has(b));
     expect([...disk.keys()]).toEqual([`${fileKey(a)}.${MB}`]);
   });
@@ -146,7 +178,7 @@ describe("KeepEngine", () => {
   it("swaps an original for a smaller copy once the PC has it, and doesn't call that copy the file itself", async () => {
     const a = file("a", 1);
     let state: CopyProbe["state"] = "preparing";
-    const { disk, engine: keep } = world(copies, async () => ({ state, bytes: 1000 }), 1000);
+    const { disk, engine: keep } = world(copies, async () => ({ state, bytes: 1000, status: 202 }), 1000);
     keep.start();
     keep.setWanted([{ file: a, reason: "pinned" }]);
     await until(() => keep.wholeUriOf(a) !== null);
@@ -164,10 +196,11 @@ describe("KeepEngine", () => {
     expect(keep.bytesOf(a)).toBe(1000);
   });
 
-  it("keeps the original when the PC can't make it smaller, and asks an old PC only once", async () => {
+  it("keeps the original when the PC can't make it smaller, and asks an old PC only a few times", async () => {
     const a = file("a", 1);
     const b = file("a", 2);
-    const first = world(copies, async () => ({ state: "refused", bytes: 0 }));
+    const c = file("a", 3);
+    const first = world(copies, async () => ({ state: "refused", bytes: 0, status: 422 }));
     first.engine.start();
     first.engine.setWanted([{ file: a, reason: "pinned", quality: "high" }]);
     await until(() => first.engine.wholeUriOf(a) !== null);
@@ -176,13 +209,13 @@ describe("KeepEngine", () => {
     let probes = 0;
     const { engine: keep } = world(copies, async () => {
       probes += 1;
-      return { state: null, bytes: 0 };
+      return { state: null, bytes: 0, status: 404 };
     });
     keep.setWorkers(1);
     keep.start();
-    keep.setWanted([a, b].map((item) => ({ file: item, reason: "pinned", quality: "high" })));
-    await until(() => keep.snapshot().outdated && keep.snapshot().unavailable === 2);
-    expect(probes).toBeLessThanOrEqual(2);
+    keep.setWanted([a, b, c].map((item) => ({ file: item, reason: "pinned", quality: "high" })));
+    await until(() => keep.snapshot().outdated && keep.snapshot().unavailable === 3);
+    expect(probes).toBeLessThanOrEqual(3);
   });
 
   it("asks an old PC again by itself, and saves the copy once the PC has been updated", async () => {
@@ -190,9 +223,12 @@ describe("KeepEngine", () => {
     try {
       const a = file("a", 1);
       let state: CopyProbe["state"] = null;
-      const { engine: keep } = world(copies, async () => ({ state, bytes: 1000 }), 1000);
+      const b = file("a", 2);
+      const c = file("a", 3);
+      const { engine: keep } = world(copies, async () => ({ state, bytes: 1000, status: state ? 200 : 404 }), 1000);
+      keep.setWorkers(1);
       keep.start();
-      keep.setWanted([{ file: a, reason: "pinned", quality: "compact" }]);
+      keep.setWanted([a, b, c].map((item) => ({ file: item, reason: "pinned" as const, quality: "compact" as const })));
       await vi.advanceTimersByTimeAsync(1000);
       expect(keep.snapshot().outdated).toBe(true);
       state = "ready";
@@ -230,5 +266,225 @@ describe("KeepEngine", () => {
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(disk.has(name)).toBe(true);
     expect(asked).toEqual([]);
+  });
+
+  it("keeps a file missing from the list for a while, even across restarts, then lets it go", async () => {
+    const a = file("a", 1);
+    const b = file("a", 2);
+    const pc = (item: OfflineIndexFile): KeepSource => ({ kind: "url", uri: `http://pc/${item.filename}`, headers: {} });
+    const { disk, engine: keep, store } = world(pc);
+    keep.start();
+    keep.setWanted([a, b].map((item) => ({ file: item, reason: "pinned" as const })));
+    await until(() => keep.has(a) && keep.has(b));
+
+    // A list without b: its account's drive isn't mounted on the PC, say.
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.has(b)).toBe(true);
+    expect(notes.text).toContain(fileKey(b));
+    await keep.stop();
+
+    clock.offset += MISSING_GRACE_MS - 60_000;
+    const again = new KeepEngine({ store, sourceOf: pc, now: () => Date.now() + clock.offset });
+    again.load();
+    again.start();
+    again.setWanted([{ file: a, reason: "pinned" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(again.has(b)).toBe(true);
+
+    clock.offset += 2 * 60_000;
+    again.nudge();
+    await until(() => !again.has(b));
+    expect([...disk.keys()]).toEqual([`${fileKey(a)}.${MB}`]);
+    expect(notes.text).toBeNull();
+    await again.stop();
+  });
+
+  it("forgets that a file went missing once it is back in the list", async () => {
+    const a = file("a", 1);
+    const pc = (item: OfflineIndexFile): KeepSource => ({ kind: "url", uri: `http://pc/${item.filename}`, headers: {} });
+    const { engine: keep } = world(pc);
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    keep.setWanted([]);
+    await until(() => notes.text !== null);
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => notes.text === null);
+    expect(keep.has(a)).toBe(true);
+  });
+
+  it("deletes at once what was deleted here", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    keep.release([a]);
+    keep.setWanted([]);
+    await until(() => !keep.has(a));
+  });
+
+  it("moves kept files to their album's new name without fetching them again", async () => {
+    const a = file("a", 1);
+    const moved = { ...a, id: "b/1.jpg", account: "b" };
+    const { disk, asked, engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    keep.rekey([[fileKey(a), fileKey(moved)]]);
+    expect(keep.has(moved)).toBe(true);
+    expect([...disk.keys()]).toEqual([`${fileKey(moved)}.${MB}`]);
+    keep.setWanted([{ file: moved, reason: "pinned" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(asked).toEqual(["http://pc/a"]);
+  });
+
+  it("of two copies left by a quality change, keeps the one in the quality wanted", async () => {
+    const a = file("a", 1);
+    const original = `${fileKey(a)}.${MB}`;
+    const small = `${fileKey(a)}.1000.compact`;
+    const { disk, asked, engine: keep } = world(copies, async () => ({ state: "ready", bytes: 1000, status: 200 }), 1000);
+    // Listed in this order, the original would come first.
+    disk.set(original, MB);
+    disk.set(small, 1000);
+    keep.load();
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned", quality: "compact" }]);
+    await until(() => !disk.has(original));
+    expect([...disk.keys()]).toEqual([small]);
+    expect(asked).toEqual([]);
+  });
+
+  it("asks less and less often about a copy the PC is still making", async () => {
+    vi.useFakeTimers();
+    try {
+      const a = file("a", 1);
+      let probes = 0;
+      const { engine: keep } = world(copies, async () => {
+        probes += 1;
+        return { state: "preparing", bytes: 0, status: 202 };
+      });
+      keep.start();
+      keep.setWanted([{ file: a, reason: "pinned", quality: "compact" }]);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      // Every 4 s for ten minutes would be 150.
+      expect(probes).toBeLessThan(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't take a moved file or an error for an old PC", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(copies, async () => ({ state: null, bytes: 0, status: 500 }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned", quality: "compact" }]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.snapshot().outdated).toBe(false);
+  });
+
+  it("asks again for a quality the PC refused once a while has passed", async () => {
+    const a = file("a", 1);
+    let state: CopyProbe["state"] = "refused";
+    const { engine: keep } = world(copies, async () => ({ state, bytes: 1000, status: state === "ready" ? 200 : 422 }), 1000);
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned", quality: "compact" }]);
+    await until(() => keep.wholeUriOf(a) !== null);
+    state = "ready";
+    clock.offset += 31 * 60_000;
+    keep.nudge();
+    await until(() => keep.bytesOf(a) === 1000);
+  });
+
+  it("lets a file go at once when that was said while the engine was busy elsewhere or held", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    // Deleted here, but a round passes before the list without it arrives.
+    keep.release([a]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.has(a)).toBe(true);
+    keep.setWanted([]);
+    await until(() => !keep.has(a));
+  });
+
+  it("doesn't let a file go at once for a release from before it was wanted again", async () => {
+    const a = file("a", 1);
+    const { engine: keep } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    keep.start();
+    keep.setWanted([], [fileKey(a)]);
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.has(a));
+    // Only missing from this list, so it has its time.
+    keep.setWanted([]);
+    await until(() => notes.text !== null);
+    expect(keep.has(a)).toBe(true);
+  });
+
+  it("waits as long as the PC asks, and lets the other files go on meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = Array.from({ length: 4 }, (_, n) => file("a", n + 1));
+      const last = file("a", 9);
+      const source = (item: OfflineIndexFile): KeepSource => ({ kind: "copy", uri: item === last ? "http://pc/small" : "http://pc/stuck", headers: {} });
+      let asked = 0;
+      const probe = async (uri: string): Promise<CopyProbe> => {
+        if (uri.endsWith("small")) return { state: "ready", bytes: 1000, status: 200 };
+        asked += 1;
+        return { state: "preparing", bytes: 0, status: 202, retryAfterMs: 30 * 60_000 };
+      };
+      const { engine: keep } = world(source, probe, 1000);
+      // One worker gives four places, all of which the stuck ones take first.
+      keep.setWorkers(1);
+      keep.start();
+      keep.setWanted([...stuck, last].map((item) => ({ file: item, reason: "pinned" as const, quality: "compact" as const })));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(keep.bytesOf(last)).toBe(1000);
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+      expect(asked).toBe(stuck.length);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(asked).toBe(2 * stuck.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never takes files the PC says it doesn't have for an old PC", async () => {
+    const files = Array.from({ length: 5 }, (_, n) => file("a", n + 1));
+    let probes = 0;
+    const { engine: keep } = world(copies, async () => {
+      probes += 1;
+      return { state: "missing", bytes: 0, status: 404 };
+    });
+    keep.start();
+    keep.setWanted(files.map((item) => ({ file: item, reason: "pinned", quality: "compact" })));
+    await until(() => probes === files.length);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(keep.snapshot().outdated).toBe(false);
+  });
+
+  it("drops a copy from Drive that ends after the engine stopped", async () => {
+    const a = file("a", 1);
+    let finish: (size: number) => void = () => {};
+    const { disk, engine: keep, store } = world(() => ({ kind: "content", uri: "content://drive/a" }));
+    store.copyFrom = (_uri, name) =>
+      new Promise((resolve) => {
+        finish = (size) => {
+          disk.set(name, size);
+          resolve(size);
+        };
+      });
+    keep.start();
+    keep.setWanted([{ file: a, reason: "pinned" }]);
+    await until(() => keep.snapshot().current !== null);
+    const stopping = keep.stop();
+    await stopping;
+    finish(MB);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(keep.has(a)).toBe(false);
+    expect([...disk.keys()].some((name) => !name.endsWith(".part"))).toBe(false);
   });
 });

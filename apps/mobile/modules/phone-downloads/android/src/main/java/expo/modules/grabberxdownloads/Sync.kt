@@ -25,13 +25,32 @@ object Sync {
     private set
   @Volatile var syncedAt = 0L
     private set
+  /** Files are moving between the app's own storage and the gallery, which a sync must not start under. */
+  @Volatile private var moving = false
 
   private class Halt(val why: String) : Exception(why)
+
+  /**
+   * Runs `block` while no sync runs, and none starts until it is done. False, without running it, when one is running:
+   * a sync reads where each file is, and a file moved under it would look deleted.
+   */
+  fun whileIdle(block: () -> Unit): Boolean {
+    synchronized(this) {
+      if (running || moving) return false
+      moving = true
+    }
+    try {
+      block()
+    } finally {
+      moving = false
+    }
+    return true
+  }
 
   /** True when the phone and the PC have each other's files. Only one at a time; a second call returns at once. */
   fun run(context: Context, stopped: () -> Boolean): Boolean {
     synchronized(this) {
-      if (running) return false
+      if (running || moving) return false
       running = true
     }
     Changes.tell("sync")
@@ -76,9 +95,16 @@ object Sync {
     store.setAccounts(check(link.get("/m/api/phone/accounts", 60_000)).body.getJSONArray("accounts"))
     for ((folder, stamp) in store.unseeded()) {
       if (stopped()) return
-      // gallery-dl has the archive of a running download open.
-      if (store.jobs().any { it.folder.equals(folder, true) && it.status in setOf("running", "stopping") }) continue
-      if (link.lines("/m/api/phone/archive${PcLink.query("account" to folder)}") { store.seedArchive(folder, it) }) store.setSeeded(folder, stamp)
+      // gallery-dl has the archive of a running download open. One that is about to start waits for this lock, and one
+      // that holds it is left alone until the next sync.
+      val lock = ArchiveLocks.of(folder)
+      if (!lock.tryLock()) continue
+      try {
+        if (store.jobs().any { it.folder.equals(folder, true) && it.status in setOf("running", "stopping") }) continue
+        if (link.lines("/m/api/phone/archive${PcLink.query("account" to folder)}") { store.seedArchive(folder, it) }) store.setSeeded(folder, stamp)
+      } finally {
+        lock.unlock()
+      }
     }
   }
 
@@ -144,6 +170,8 @@ object Sync {
   private fun sendFile(store: Store, link: PcLink, file: SavedFile): String? {
     val source = store.fileOf(file)
     if (!source.exists()) {
+      // Moved to or from the gallery since this row was read: it is sent next time, from where it is now.
+      if (store.fileOf(file.copy(open = !file.open)).exists()) return null
       store.deleteFile(file)
       return null
     }
@@ -201,4 +229,12 @@ object Sync {
     }
     return digest.digest().joinToString("") { "%02x".format(it) }
   }
+}
+
+/** One per account folder, so seeding its archive from the PC and gallery-dl writing it never happen at once. */
+object ArchiveLocks {
+  private val locks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+  fun of(folder: String): java.util.concurrent.locks.ReentrantLock =
+    locks.computeIfAbsent(folder.lowercase()) { java.util.concurrent.locks.ReentrantLock() }
 }

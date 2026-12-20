@@ -5,6 +5,7 @@
 //! the player's to skip.
 
 use std::collections::{HashMap, VecDeque};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::path::Path;
 
 use ash::vk;
@@ -172,13 +173,21 @@ impl Engine {
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .usage(vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
                 .push_next(&mut external);
-            let image = self.gpu.device.create_image(&info, None).map_err(fail("shared image"))?;
+            let device = &self.gpu.device;
+            let kind = self.gpu.memory_type(types, vk::MemoryPropertyFlags::empty())?;
+            let image = device.create_image(&info, None).map_err(fail("shared image"))?;
             let mut import = vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(shared.0.cast());
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
-            let kind = self.gpu.memory_type(types, vk::MemoryPropertyFlags::empty())?;
             let allocate = vk::MemoryAllocateInfo::default().allocation_size(size).memory_type_index(kind).push_next(&mut import).push_next(&mut dedicated);
-            let memory = self.gpu.device.allocate_memory(&allocate, None).map_err(fail("shared memory"))?;
-            self.gpu.device.bind_image_memory(image, memory, 0).map_err(fail("bind shared image"))?;
+            let memory = device.allocate_memory(&allocate, None).map_err(|error| {
+                device.destroy_image(image, None);
+                fail("shared memory")(error)
+            })?;
+            device.bind_image_memory(image, memory, 0).map_err(|error| {
+                device.destroy_image(image, None);
+                device.free_memory(memory, None);
+                fail("bind shared image")(error)
+            })?;
             Ok(Picture { shared, image, memory, texture: None })
         }
     }
@@ -317,7 +326,9 @@ impl Engine {
     /// before it, which the network also looks at. Returns the frame's number.
     pub fn push(&mut self, slot: usize, prime: bool) -> Result<u64> {
         let egl = self.egl.ok_or("not attached")?;
-        let mut descriptor = egl.fence();
+        // Closed by itself on every way out until Vulkan takes it.
+        // SAFETY: the descriptor is new and nobody else's.
+        let mut descriptor = egl.fence().map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
         for _ in 0..if prime { 3 } else { 1 } {
             let number = self.pushes;
             let at = (number % RING as u64) as usize;
@@ -332,9 +343,10 @@ impl Engine {
                             .semaphore(semaphore)
                             .flags(vk::SemaphoreImportFlags::TEMPORARY)
                             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
-                            .fd(fd);
-                        // Vulkan owns the descriptor from here.
+                            .fd(fd.as_raw_fd());
                         self.semaphore_fd.import_semaphore_fd(&import).map_err(fail("cannot wait for OpenGL"))?;
+                        // Vulkan owns the descriptor from here.
+                        let _ = fd.into_raw_fd();
                         true
                     }
                     None => false,

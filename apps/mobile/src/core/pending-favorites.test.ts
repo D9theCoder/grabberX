@@ -52,12 +52,22 @@ describe("sendFavorites", () => {
   it("sends one request per account and direction", async () => {
     const save = vi.fn(async (_account: string, _keys: readonly string[], _on: boolean) => {});
     const { saved, refused } = await sendFavorites(pending, save);
-    expect(save.mock.calls).toEqual([
+    expect(save.mock.calls.map(([account, keys, on]) => [account, keys, on])).toEqual([
       ["alice", ["1", "2"], true],
       ["alice", ["3"], false],
       ["bob", ["4"], true],
     ]);
     expect(withoutEntries(pending, [...saved, ...refused])).toEqual([]);
+  });
+
+  it("counts what the PC took before a later batch was refused as saved", async () => {
+    const { saved, refused } = await sendFavorites(pending, async (account, keys, _on, onSaved) => {
+      if (account !== "alice" || keys.length < 2) return;
+      onSaved([keys[0]!]);
+      throw new ApiError("refused", "Not valid.", 400);
+    });
+    expect(saved.map(({ key }) => key).sort()).toEqual(["1", "3", "4"]);
+    expect(refused.map(({ key }) => key)).toEqual(["2"]);
   });
 
   it("gives up on what the PC refuses", async () => {

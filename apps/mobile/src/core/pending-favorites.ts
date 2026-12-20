@@ -66,19 +66,29 @@ export function withPendingFavorites<T extends Listing | null>(listing: T, pendi
 const isRefused = (error: unknown) =>
   error instanceof ApiError && error.kind === "refused" && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 
-/** Tells the PC of every change. What is neither `saved` nor `refused` waits for the next time. */
+/**
+ * Tells the PC of every change. What is neither `saved` nor `refused` waits for the next time. `save` may say which
+ * keys the PC took before it failed, which then count as saved.
+ */
 export async function sendFavorites(
   pending: PendingFavorites,
-  save: (account: string, keys: readonly string[], on: boolean) => Promise<void>,
+  save: (account: string, keys: readonly string[], on: boolean, onSaved: (keys: readonly string[]) => void) => Promise<void>,
 ): Promise<{ saved: PendingFavorite[]; refused: PendingFavorite[] }> {
   const saved: PendingFavorite[] = [];
   const refused: PendingFavorite[] = [];
   for (const { account, on, entries } of groupFavorites(pending)) {
+    const took = new Set<string>();
     try {
-      await save(account, entries.map(({ key }) => key), on);
+      await save(account, entries.map(({ key }) => key), on, (keys) => {
+        for (const key of keys) took.add(key);
+      });
       saved.push(...entries);
     } catch (error) {
-      if (isRefused(error)) refused.push(...entries);
+      // Batches the PC took before one failed are on the PC: they show as favorites, not as waiting or refused.
+      const done = entries.filter(({ key }) => took.has(key));
+      const rest = entries.filter(({ key }) => !took.has(key));
+      saved.push(...done);
+      if (isRefused(error)) refused.push(...rest);
       // Gone again, or unpaired: the other accounts would only wait for the same answer.
       else if (error instanceof ApiError && error.kind !== "refused") break;
     }

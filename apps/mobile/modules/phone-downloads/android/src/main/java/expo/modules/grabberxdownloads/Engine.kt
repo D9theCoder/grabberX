@@ -27,6 +27,10 @@ object Engine {
   private const val CHECK_EVERY_MS = 3 * 24 * 60 * 60 * 1000L
   const val STOPPED = -2
   private val installing = Any()
+  /** Runs going now, which import gallery-dl's modules from its folder as they need them. Guarded by `installing`. */
+  private var running = 0
+  /** An update came while a run was going: the folders it replaced go once no run is left. Guarded by `installing`. */
+  private var oldToDrop = false
 
   private fun module(context: Context): PyObject {
     synchronized(this) { if (!Python.isStarted()) Python.start(AndroidPlatform(context.applicationContext)) }
@@ -61,6 +65,8 @@ object Engine {
     val version = index.getJSONObject("info").getString("version")
     if (!Regex("[0-9][0-9a-z.]*").matches(version)) throw IOException("PyPI named an odd version.")
     if (version == have) return version
+    // A run going now may be using that very folder, left from before a newer one replaced it: next time.
+    if (have != null && running > 0 && File(Store.of(context).engines, version).exists()) return have
     val urls = index.getJSONArray("urls")
     val wheel = (0 until urls.length()).map(urls::getJSONObject).firstOrNull { it.optString("packagetype") == "bdist_wheel" }
       ?: throw IOException("PyPI has no package of gallery-dl $version.")
@@ -74,9 +80,14 @@ object Engine {
     val target = File(engines, version).apply { deleteRecursively() }
     if (!fresh.renameTo(target)) throw IOException("gallery-dl couldn't be put in place.")
     target.setLastModified(System.currentTimeMillis())
-    engines.listFiles()?.filter { it != target }?.forEach { it.deleteRecursively() }
+    // A run going now still loads modules from its folder; deleting it would fail that run partway.
+    if (running > 0) oldToDrop = true else dropOld(engines, target)
     Changes.tell("jobs")
     return version
+  }
+
+  private fun dropOld(engines: File, keep: File) {
+    engines.listFiles()?.filter { it != keep && !it.name.startsWith(".") }?.forEach { it.deleteRecursively() }
   }
 
   private fun unpack(data: ByteArray, into: File) {
@@ -102,7 +113,18 @@ object Engine {
       connection.readTimeout = 30_000
       if (connection.responseCode != 200) throw IOException("PyPI answered ${connection.responseCode}.")
       if (connection.contentLengthLong > MAX_BYTES) throw IOException("The package is too large.")
-      return connection.inputStream.use { it.readBytes() }
+      // An answer sent in chunks gives no length first, so the limit holds as it is read too.
+      return connection.inputStream.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+          val count = input.read(buffer)
+          if (count < 0) break
+          if (out.size() + count > MAX_BYTES) throw IOException("The package is too large.")
+          out.write(buffer, 0, count)
+        }
+        out.toByteArray()
+      }
     } finally {
       connection.disconnect()
     }
@@ -110,9 +132,21 @@ object Engine {
 
   /** Runs gallery-dl and returns its exit code, or `STOPPED`. Blocks; one run at a time. */
   fun run(context: Context, argv: List<String>, cookies: JSONObject, sink: LineSink): Int {
-    val site = current(context) ?: throw IOException("gallery-dl isn't installed.")
-    val cache = File(Store.of(context).home, "cache.sqlite3")
-    return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink).toInt()
+    val site = synchronized(installing) {
+      (current(context) ?: throw IOException("gallery-dl isn't installed.")).also { running++ }
+    }
+    try {
+      val cache = File(Store.of(context).home, "cache.sqlite3")
+      return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink).toInt()
+    } finally {
+      synchronized(installing) {
+        running--
+        if (running == 0 && oldToDrop) {
+          oldToDrop = false
+          current(context)?.let { dropOld(Store.of(context).engines, it) }
+        }
+      }
+    }
   }
 
   fun stop(context: Context): Boolean = Python.isStarted() && module(context).callAttr("stop").toBoolean()

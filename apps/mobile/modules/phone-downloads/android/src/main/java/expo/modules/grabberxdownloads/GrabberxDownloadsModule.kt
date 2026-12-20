@@ -142,6 +142,12 @@ class GrabberxDownloadsModule : Module() {
     if (store.jobs().any { it.status in setOf("queued", "running", "stopping") }) {
       throw IOException("Wait until this phone's downloads are done.")
     }
+    val moved = Sync.whileIdle { moveFiles(store, open) }
+    if (!moved) throw IOException("Wait until this phone has sent its files to the PC.")
+    Changes.tell("files")
+  }
+
+  private fun moveFiles(store: Store, open: Boolean) {
     store.open = open
     for (file in store.allFiles().filter { it.open != open }) {
       val from = store.fileOf(file)
@@ -158,6 +164,5 @@ class GrabberxDownloadsModule : Module() {
       store.setFile(file, "open" to open)
       MediaScannerConnection.scanFile(context, arrayOf(from.path, to.path), null, null)
     }
-    Changes.tell("files")
   }
 }

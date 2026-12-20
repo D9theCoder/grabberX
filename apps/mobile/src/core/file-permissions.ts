@@ -20,18 +20,21 @@ interface Situation {
   /** The phone goes by itself: then favorites wait on the phone until the PC answers. */
   away: boolean;
   access: Pick<PhoneAccess, "canFavorite" | "canManageFiles">;
+  /** What the PC allowed the last time it answered, for while it is away; null when it never has. */
+  lastAccess?: Pick<PhoneAccess, "canFavorite"> | null;
   /** Whether the file itself is on this phone. */
   isWholeHere: (file: OfflineIndexFile) => boolean;
 }
 
 /** Why each action can't be done with these files now; null when it can. What this phone has itself needs no PC. */
-export function blockedActions(files: readonly OfflineIndexFile[], { unreachable, away, access, isWholeHere }: Situation): Blocked {
+export function blockedActions(files: readonly OfflineIndexFile[], { unreachable, away, access, lastAccess = null, isWholeHere }: Situation): Blocked {
   const every = (test: (file: OfflineIndexFile) => boolean) => files.length > 0 && files.every(test);
   const onlyHere = every((file) => isPhoneOnly(file.id));
   const readable = () => every((file) => isWholeHere(file) || driveCopyOf(file.id) !== null);
   const favorite = () => {
-    if (away) return null;
+    // Checked away too: a star the PC will refuse would only vanish once it answers.
     if (onlyHere) return "Favorites are kept on the PC. It can be one once the file is there.";
+    if (away) return lastAccess && !lastAccess.canFavorite ? phoneForbiddenMessage("canFavorite") : null;
     return access.canFavorite ? null : phoneForbiddenMessage("canFavorite");
   };
   const remove = () => {

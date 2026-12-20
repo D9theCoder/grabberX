@@ -12,6 +12,10 @@ class MediaInfo(val width: Int?, val height: Int?, val seconds: Double?) {
   companion object {
     /** The PC's own grid thumbnails are 480 px; phones show two across. */
     private const val THUMB_PX = 640
+    /** A very long strip keeps a thumbnail no longer than this, and JPEG can't go past 65535 at all. */
+    private const val THUMB_LONGEST_PX = 2560
+    /** About 64 MB as ARGB: a picture is decoded no bigger, however tall or wide it is. */
+    private const val DECODE_PIXELS = 16L * 1024 * 1024
     /** As `mediaKindOf` on the PC, which takes no other file. */
     private val VIDEO = setOf("mp4", "webm", "mov", "m4v")
     private val IMAGE = setOf("jpg", "jpeg", "png", "webp", "gif")
@@ -19,9 +23,12 @@ class MediaInfo(val width: Int?, val height: Int?, val seconds: Double?) {
     private fun isVideo(file: File) = file.extension.lowercase() in VIDEO
     fun isMedia(file: File) = isVideo(file) || file.extension.lowercase() in IMAGE
 
+    // Throwable, not Exception: running out of memory on a huge picture would otherwise end the whole app, and the
+    // same file would be read again when the download goes on.
     fun read(file: File, thumb: File): MediaInfo = try {
       if (isVideo(file)) video(file, thumb) else image(file, thumb)
-    } catch (error: Exception) {
+    } catch (error: Throwable) {
+      if (thumb.exists() && thumb.length() == 0L) thumb.delete()
       MediaInfo(null, null, null)
     }
 
@@ -33,6 +40,8 @@ class MediaInfo(val width: Int?, val height: Int?, val seconds: Double?) {
       options.inJustDecodeBounds = false
       options.inSampleSize = 1
       while (minOf(width, height) / (options.inSampleSize * 2) >= THUMB_PX) options.inSampleSize *= 2
+      // A long strip has a short side that asks for no shrinking at all, so its whole size counts too.
+      while (width.toLong() / options.inSampleSize * (height.toLong() / options.inSampleSize) > DECODE_PIXELS) options.inSampleSize *= 2
       val picture = BitmapFactory.decodeFile(file.path, options) ?: return MediaInfo(null, null, null)
       val turned = runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
       val degrees = when (turned) {
@@ -63,15 +72,21 @@ class MediaInfo(val width: Int?, val height: Int?, val seconds: Double?) {
       }
     }
 
-    /** The shorter side is what a square tile shows, so that is the one kept sharp. */
+    /** The shorter side is what a square tile shows, so that is the one kept sharp, within a longest side. */
     private fun save(picture: Bitmap, degrees: Float, thumb: File) {
-      val scale = minOf(1f, THUMB_PX.toFloat() / minOf(picture.width, picture.height))
+      val scale = minOf(
+        1f,
+        THUMB_PX.toFloat() / minOf(picture.width, picture.height),
+        THUMB_LONGEST_PX.toFloat() / maxOf(picture.width, picture.height),
+      )
       val change = Matrix().apply {
         postScale(scale, scale)
         postRotate(degrees)
       }
       val small = Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, change, true)
-      thumb.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+      val written = thumb.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+      // An empty file would be listed as a thumbnail.
+      if (!written) thumb.delete()
     }
   }
 }

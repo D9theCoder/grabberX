@@ -1,5 +1,5 @@
 import { AppState } from "react-native";
-import { authenticate, hideInRecents, lockStatus, readChoices, setChoice } from "../../modules/phone-services";
+import { authenticate, elapsedRealtime, hideInRecents, lockStatus, readChoices, setChoice } from "../../modules/phone-services";
 import type { AuthResult } from "../../modules/phone-services";
 
 /**
@@ -15,7 +15,7 @@ const start = readChoices();
 let enabled = start.lock === "on";
 let afterMs = seconds(start.lockAfter);
 let locked = enabled;
-let leftAt: number | null = null;
+let leftAt: { at: number; steady: boolean } | null = null;
 let asking = 0;
 let shown = false;
 const listeners = new Set<() => void>();
@@ -45,9 +45,23 @@ export function markShown(): void {
 }
 export const lockEnabled = () => enabled;
 
-/** Whether being away `awayMs` locks the app, given the choice. */
+/**
+ * Whether being away `awayMs` locks the app, given the choice. Time that ran backwards means the clock was set back
+ * while away, which must not open the app.
+ */
 export function locksAfter(awayMs: number, choiceMs: number): boolean {
-  return awayMs >= Math.max(choiceMs, RIGHT_AWAY_GRACE_MS);
+  return awayMs < 0 || awayMs >= Math.max(choiceMs, RIGHT_AWAY_GRACE_MS);
+}
+
+/** Now, by a clock that setting the time doesn't move where the build has one, else the wall clock. */
+export function awayClock(): { at: number; steady: boolean } {
+  const steady = elapsedRealtime();
+  return steady === null ? { at: Date.now(), steady: false } : { at: steady, steady: true };
+}
+
+/** How long the app was away between two readings of `awayClock`; negative when they can't be compared or time ran back. */
+export function awayBetween(left: { at: number; steady: boolean }, back: { at: number; steady: boolean }): number {
+  return left.steady === back.steady ? back.at - left.at : -1;
 }
 
 /** Asks for the fingerprint, face or screen lock. Leaving the app for Android's own prompt doesn't count as away. */
@@ -94,11 +108,11 @@ export function setLockAfter(value: string): void {
 AppState.addEventListener("change", (state) => {
   if (!enabled) return;
   if (state === "background") {
-    if (asking === 0 && !locked) leftAt = Date.now();
+    if (asking === 0 && !locked) leftAt = awayClock();
     return;
   }
   if (state === "active" && leftAt !== null) {
-    const away = Date.now() - leftAt;
+    const away = awayBetween(leftAt, awayClock());
     leftAt = null;
     if (locksAfter(away, afterMs)) {
       locked = true;

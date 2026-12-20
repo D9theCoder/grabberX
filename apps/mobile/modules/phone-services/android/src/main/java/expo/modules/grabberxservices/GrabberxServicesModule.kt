@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -53,6 +54,9 @@ class GrabberxServicesModule : Module() {
 
     /** "ready" when the phone has a fingerprint, face or screen lock to ask for; "none" when it could but has none set. */
     Function("lockStatus") { lockStatus() }
+
+    // The app lock measures time away with this: it counts sleep, and setting the clock back doesn't shorten it.
+    Function("elapsedRealtime") { SystemClock.elapsedRealtime().toDouble() }
 
     AsyncFunction("authenticate") { title: String, promise: Promise ->
       val activity = appContext.currentActivity as? FragmentActivity
