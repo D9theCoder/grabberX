@@ -14,6 +14,7 @@ import { classifyError } from "@grabberx/shared/lib/parse-line";
 import { compareRunIds } from "@/lib/run-order";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
 import { freeGB as defaultFreeGB } from "@/server/disk-space";
+import { FolderBusyError, isFolderMoving } from "@/server/folder-claims";
 import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
 import { phoneIsUsing } from "@/server/phone-hold";
@@ -26,6 +27,7 @@ import { globalSingleton } from "@/server/singleton";
 import {
   appendLog,
   claimQueueLock,
+  discardRunRecord,
   getRun,
   getSettings as loadSettings,
   isValidRunId,
@@ -181,7 +183,13 @@ export class RunQueue {
     return this.ready;
   }
 
+  /**
+   * Throws `FolderBusyError` when the run's folder is being moved or deleted. Every caller comes through here (the
+   * scheduler, Retry failed, Run again, the phone, the new-download form), so the check is here and not in each.
+   */
   async enqueue(spec: JobSpec, options: { scheduled?: boolean; remote?: boolean } = {}): Promise<Run> {
+    const folder = folderNameFor(spec);
+    if (isFolderMoving(folder)) throw new FolderBusyError(folder);
     await this.ready;
     const settings = await this.deps.getSettings();
     const steps = buildCommand(spec, { mediaRoot: settings.mediaRoot, cookies: settings.cookies });
@@ -204,6 +212,12 @@ export class RunQueue {
     } finally {
       // Once the record is on disk, `runs` guards the id and the reservation is no longer needed.
       this.reserved.delete(id);
+    }
+    // Checked again with nothing awaited before the run is registered: a move or a delete claims its folder and
+    // then looks for runs, so a run is either seen by that look or sees the claim here.
+    if (isFolderMoving(folder)) {
+      await discardRunRecord(id).catch(() => {});
+      throw new FolderBusyError(folder);
     }
     this.runs.set(id, run);
     const feed = this.feedOf(id);

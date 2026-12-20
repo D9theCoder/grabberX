@@ -583,6 +583,36 @@ describe("RunQueue", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it("refuses a run in a folder that is being moved or deleted, from any caller", async () => {
+    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+    const queue = makeQueue(instant());
+    movingFolders().add("username");
+    try {
+      await expect(queue.enqueue(spec())).rejects.toBeInstanceOf(FolderBusyError);
+      expect(queue.list()).toEqual([]);
+    } finally {
+      movingFolders().delete("username");
+    }
+  });
+
+  it("drops a run whose folder was claimed for a move while its record was being saved", async () => {
+    const { FolderBusyError, movingFolders } = await import("@/server/folder-claims");
+    const queue = makeQueue(instant());
+    await queue.whenReady();
+    const saving = holdSaves((run) => run.status === "queued");
+    const enqueued = queue.enqueue(spec()).catch((error: unknown) => error);
+    await saving.started;
+    movingFolders().add("username");
+    try {
+      saving.release();
+      expect(await enqueued).toBeInstanceOf(FolderBusyError);
+      expect(queue.list()).toEqual([]);
+      expect(await store.getRun(saving.ids[0]!)).toBeUndefined();
+    } finally {
+      movingFolders().delete("username");
+    }
+  });
+
   it("leaves the runs of another live process alone", async () => {
     await put(media, "username/Image/x.jpg.part");
     const running = leftover("username", "running");

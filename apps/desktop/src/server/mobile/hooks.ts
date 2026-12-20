@@ -72,6 +72,7 @@ import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settin
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { archiveLines, phoneAccounts, phoneLease, receivePhoneFile, recordPhoneRun } from "@/server/phone-sync";
+import { FolderBusyError } from "@/server/folder-claims";
 import { runQueue } from "@/server/run-queue";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { saveAndApplySettings, setAccountPaused } from "@/server/settings-commands";
@@ -239,7 +240,12 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     case "run.again": {
       const prepared = await prepareRunAgain(action.runId);
       if (!prepared.ok) return refused(400, prepared.error);
-      return ok({ runId: (await runQueue.enqueue(prepared.spec, { remote: true })).id });
+      try {
+        return ok({ runId: (await runQueue.enqueue(prepared.spec, { remote: true })).id });
+      } catch (error) {
+        if (error instanceof FolderBusyError) return refused(409, error.message);
+        throw error;
+      }
     }
     case "run.delete":
       if (!isValidRunId(action.runId)) return refused(404, NO_SUCH_RUN);
@@ -518,7 +524,13 @@ async function onDownloadStart(res: ServerResponse, body: unknown) {
   if (input === null) return fail(res, 400, "Paste a valid X post link like https://x.com/username/status/123456.");
   const validated = await prepareNewRunSpec(input);
   if (!validated.ok) return fail(res, 400, validated.error);
-  const run = await runQueue.enqueue(validated.spec, { remote: true });
+  let run: Run;
+  try {
+    run = await runQueue.enqueue(validated.spec, { remote: true });
+  } catch (error) {
+    if (error instanceof FolderBusyError) return fail(res, 409, error.message);
+    throw error;
+  }
   const position = runQueue.queuePosition(run.id);
   sendJson(res, 200, { ok: true, runId: run.id, position, run: summarizeMobileRun(run, position) });
 }

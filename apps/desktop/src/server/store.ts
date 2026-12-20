@@ -640,6 +640,12 @@ export async function readLogTail(id: string, maxBytes: number = LOG_TAIL_BYTES)
   }
 }
 
+/** A record saved for a run that was then refused before it was queued. */
+export function discardRunRecord(id: string): Promise<void> {
+  assertRunId(id);
+  return removeRunFiles(id);
+}
+
 async function removeRunFiles(id: string): Promise<void> {
   await unlink(runFile(id)).catch(() => {});
   await unlink(logFile(id)).catch(() => {});
