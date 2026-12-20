@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
 import java.lang.reflect.InvocationTargetException
+import java.net.InetAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -15,6 +16,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.ManagerFactoryParameters
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.TrustManagerFactorySpi
@@ -36,25 +38,29 @@ object PcTrust {
   const val PROVIDER = "GrabberxPcTrust"
   private val PIN = Regex("^[A-Za-z0-9_-]{43}$")
 
-  @Volatile private var pins: Set<String> = emptySet()
+  @Volatile private var pins: Set<String>? = null
   private var prefs: SharedPreferences? = null
   private var installed = false
 
   @Synchronized
   fun install(context: Context) {
     if (installed) return
-    val store = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    prefs = store
-    pins = store.getStringSet(KEY, emptySet())?.filter { PIN.matches(it) }?.toSet() ?: emptySet()
+    // Opening SharedPreferences starts its background load without blocking Application.onCreate; the set is read lazily.
+    prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     try {
       if (Security.getProvider(PROVIDER) == null) Security.insertProviderAt(PcTrustProvider(), 1)
-      // HttpURLConnection keeps the factory it made first; one made before this would not know the pins.
-      val tls = SSLContext.getInstance("TLS")
-      tls.init(null, systemTrustManagers(), null)
-      HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+      // HttpURLConnection keeps the factory it made first; this wrapper defers loading Android's CA store until the first HTTPS call.
+      HttpsURLConnection.setDefaultSSLSocketFactory(LazyTrustSSLSocketFactory(::buildSocketFactory))
       installed = true
     } catch (_: Exception) {
       // Android's own trust stays as it was; the PC then can't be reached over HTTPS, and nothing else changes.
+    }
+  }
+
+  private fun currentPins(): Set<String> {
+    pins?.let { return it }
+    return synchronized(this) {
+      pins ?: (prefs?.getStringSet(KEY, emptySet())?.filter { PIN.matches(it) }?.toSet() ?: emptySet()).also { pins = it }
     }
   }
 
@@ -63,8 +69,15 @@ object PcTrust {
   fun setPins(context: Context, next: List<String>) {
     install(context)
     val clean = next.filter { PIN.matches(it) }.toSet()
+    if (clean == currentPins()) return
     pins = clean
     prefs?.edit()?.putStringSet(KEY, clean)?.commit()
+  }
+
+  private fun buildSocketFactory(): SSLSocketFactory {
+    val tls = SSLContext.getInstance("TLS")
+    tls.init(null, systemTrustManagers(), null)
+    return tls.socketFactory
   }
 
   private fun systemTrustManagers(): Array<TrustManager> {
@@ -79,7 +92,7 @@ object PcTrust {
 
   /** A leaf for a server, signed directly by a root whose public key is pinned, both in date. */
   fun accepts(chain: Array<out X509Certificate>?): Boolean {
-    val current = pins
+    val current = currentPins()
     if (chain == null || chain.size < 2 || current.isEmpty()) return false
     val leaf = chain[0]
     val root = chain[1]
@@ -110,6 +123,30 @@ class PcTrustProvider : Provider(PcTrust.PROVIDER, 1.0, "System trust, plus the 
   init {
     put("TrustManagerFactory.PKIX", PcTrustFactory::class.java.name)
   }
+}
+
+/** Defers building the TLS socket factory (and loading Android's system CA store) off Application.onCreate. */
+private class LazyTrustSSLSocketFactory(build: () -> SSLSocketFactory) : SSLSocketFactory() {
+  private val delegate: SSLSocketFactory by lazy(LazyThreadSafetyMode.SYNCHRONIZED, build)
+
+  override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+
+  override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+
+  override fun createSocket(): Socket = delegate.createSocket()
+
+  override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+    delegate.createSocket(s, host, port, autoClose)
+
+  override fun createSocket(host: String, port: Int): Socket = delegate.createSocket(host, port)
+
+  override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+    delegate.createSocket(host, port, localHost, localPort)
+
+  override fun createSocket(host: InetAddress, port: Int): Socket = delegate.createSocket(host, port)
+
+  override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+    delegate.createSocket(address, port, localAddress, localPort)
 }
 
 /** Android's own factory, with its system trust managers wrapped. One made with a key store of its own is left alone. */

@@ -168,18 +168,18 @@ export class SyncEngine {
   /**
    * Reads what is already on the phone, so it can be shown before the PC is asked anything. The only time the folders
    * are listed: from here on the engine knows what it has written and removed, and listing thousands of files blocks
-   * the app.
+   * the app. When `preloaded` is given, the folders were already listed off the main thread.
    */
-  load(): void {
+  load(preloaded?: { copies?: readonly string[]; thumbs?: readonly string[] }): void {
     const { store } = this.options;
     this.copies.clear();
     this.copiesBytes = 0;
     this.loose.clear();
-    const names = store.list("copies");
+    const names = preloaded?.copies ?? store.list("copies");
     for (const [key, copy] of readCopies(names)) this.holdCopy(key, copy);
     for (const name of names) if (this.copies.get(name.slice(0, 16))?.name !== name) this.loose.add(name);
     this.thumbs.clear();
-    for (const name of store.list("thumbs")) {
+    for (const name of preloaded?.thumbs ?? store.list("thumbs")) {
       // A thumbnail is never continued, so half of one is only in the way.
       if (name.endsWith(PART_SUFFIX)) store.remove("thumbs", name);
       else this.thumbs.add(name);

@@ -20,7 +20,7 @@ export type AuthResult = "ok" | "cancelled" | `error:${string}`;
 interface Native {
   choices(): Record<string, string>;
   setChoice(key: string, value: string): boolean;
-  setSession(baseUrl: string | null, token: string | null): void;
+  setSession(baseUrl: string | null, token: string | null): void | Promise<void>;
   checkSoon(seconds: number): void;
   lockStatus(): LockStatus;
   authenticate(title: string): Promise<AuthResult>;
@@ -68,7 +68,7 @@ export function setChoice<K extends keyof ServiceChoices>(key: K, value: Service
 
 /** Hands the PC session to the background check; null forgets it. Safe to call on every start. */
 export function setServiceSession(session: { baseUrl: string; token: string } | null): void {
-  native?.setSession(session?.baseUrl ?? null, session?.token ?? null);
+  void Promise.resolve(native?.setSession(session?.baseUrl ?? null, session?.token ?? null)).catch(() => undefined);
 }
 
 /** One extra look at the PC's downloads in about `seconds`. */

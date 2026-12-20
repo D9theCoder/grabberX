@@ -2,6 +2,8 @@ import { requireOptionalNativeModule } from "expo";
 
 interface Native {
   fileNames(uri: string): string[];
+  /** Absent in a build from before it. */
+  fileNamesAsync?(uri: string): Promise<string[]>;
   takeSharedText(): string | null;
   isPowerSaving(): boolean;
   /** Absent in a build from before them. */
@@ -21,6 +23,12 @@ const native = requireOptionalNativeModule<Native>("GrabberxSystem");
 
 /** The names in a folder, read natively and fast; null where the app's native code isn't there to do it. */
 export function fileNames(uri: string): string[] | null {
+  return native?.fileNames(uri) ?? null;
+}
+
+/** Same as `fileNames`, off the JS thread so startup can overlap folder listings with reading files. */
+export async function fileNamesAsync(uri: string): Promise<string[] | null> {
+  if (typeof native?.fileNamesAsync === "function") return native.fileNamesAsync(uri);
   return native?.fileNames(uri) ?? null;
 }
 

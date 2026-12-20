@@ -43,13 +43,13 @@ import { SyncEngine } from "../core/sync-engine";
 import type { SyncCondition } from "../core/sync-engine";
 import { driveAuthority, drivePublicKey, driveViewerAvailable } from "../../modules/drive-viewer";
 import { isCharging, isPowerSaving, isUnmetered, onPowerSaving, setTrustedPcs } from "../../modules/system";
-import { forgetDrive, listDrive, noteAway, startDrive, syncDriveAccess, useDrive } from "./drive";
-import { forgetPreparedMedia } from "./media-ready";
+import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriveAccess, useDrive } from "./drive";
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
-import { phoneNow, startPhone, usePhone, wakePhone } from "./phone";
-import { keepStore, phoneStore, prefsUnreadable, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
+import { phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
+import { keepStore, phoneStore, preloadStoreFolders, prefsUnreadable, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
+import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
 import {
   DEFAULT_PREFS,
@@ -468,7 +468,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [turnedAway, keepListing, sendPending, changePrefs]);
 
   const startSync = useCallback(
-    (current: Session, paused: boolean) => {
+    (current: Session, paused: boolean, preloaded?: PreloadedStores) => {
       const engine = new SyncEngine({
         session: current,
         store: phoneStore,
@@ -487,7 +487,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       engine.setLeftOut(leftOut.current);
       engine.setForeground(AppState.currentState !== "background");
       try {
-        engine.load();
+        engine.load(preloaded ? { copies: preloaded.copies, thumbs: preloaded.thumbs } : undefined);
       } catch (error) {
         console.warn("Couldn't read the saved copies.", error);
       }
@@ -514,7 +514,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           blockedBy: conditionBlocking,
         });
         try {
-          kept.load();
+          kept.load(preloaded ? { names: preloaded.kept, notes: preloaded.keptNotes } : undefined);
         } catch (error) {
           console.warn("Couldn't read the files kept on this phone.", error);
         }
@@ -540,7 +540,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const [savedSession, savedListing, savedPrefs] = await Promise.all([loadSession(), loadListing(), loadPrefs(), startPhone(), startDrive()]);
+      // Only what the first frame of Library needs blocks `setBooting(false)`; offline folder names run in parallel on IO.
+      const [savedSession, savedListing, savedPrefs, preloaded] = await Promise.all([
+        loadSession(),
+        loadListing(),
+        loadPrefs(),
+        preloadStoreFolders(),
+        startPhoneFiles(),
+        bootDrive(),
+      ]);
       // Saved natively too, for background jobs; said again here in case the session and that copy ever differ.
       setTrustedPcs(savedSession?.pin ? [savedSession.pin] : []);
       sessionRef.current = savedSession;
@@ -563,12 +571,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         keepWorkers: prefsNow.keep.workers,
       };
       holdState.current.saving = prefsNow.pauseOnBatterySaver && isPowerSaving();
-      if (savedSession) startSync(savedSession, prefsNow.syncPaused);
+      if (savedSession) startSync(savedSession, prefsNow.syncPaused, preloaded);
       // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
       // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
       else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(() => wipeEverything());
       setBooting(false);
       void refresh();
+      // Finish reading phone download state/accounts and the Drive grant off the startup critical path.
+      void startPhoneRest();
+      if (savedSession) void ensureDriveGrant();
     })();
   }, [refresh, startSync]);
 
@@ -875,14 +886,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   // What this phone keeps whole follows the library it shows, Drive's files included while it reads Drive. Nothing is
-  // chosen before there is a list: an empty one would let everything kept go.
+  // chosen before there is a list: an empty one would let everything kept go. Planning waits until after the first paint
+  // so scanning favorites and rules never delays hiding the launch screen; until then `wantedReady` stays false and
+  // nothing kept on this phone is touched.
+  const [keepReady, setKeepReady] = useState(false);
+  useEffect(() => {
+    if (booting || keepReady) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setKeepReady(true), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [booting, keepReady]);
   const keepChoices = prefs.keep;
-  // Finding favorites reads every file of the accounts that have one, so only when they are kept.
-  const keepsFavorites = keepChoices.favorites;
+  // Finding favorites reads every file of the accounts that have one, so only when they are kept and after first paint.
+  const keepsFavorites = keepReady && keepChoices.favorites;
   const favorites = useMemo(() => (shown && keepsFavorites ? favoritesOf(shown).source : NO_FAVORITES), [shown, keepsFavorites]);
   useEffect(() => {
     // Prefs that couldn't be read say nothing of what was chosen, and defaults would let everything kept go.
-    if (!keep || !shown || shown.files.length === 0 || prefsUnreadable()) return;
+    if (!keepReady || !keep || !shown || shown.files.length === 0 || prefsUnreadable()) return;
     // A file this phone downloaded itself is here already.
     const files = shown.files.filter((file) => !phoneCopyOf(file.id));
     const { wanted, letGo } = keepPlan(files, keepChoices, (file) => favorites.has(file.id));
@@ -910,7 +935,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return { ...current, opened };
       });
     }
-  }, [keep, shown, favorites, keepChoices, setKeep]);
+  }, [keepReady, keep, shown, favorites, keepChoices, setKeep]);
   // Drive's list arrived or went: a kept file may come from it now.
   useEffect(() => {
     keep?.nudge();
@@ -1097,7 +1122,7 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
     forgetEverything(),
     Image.clearDiskCache(),
     Image.clearMemoryCache(),
-    forgetPreparedMedia(),
+    import("./media-ready").then(({ forgetPreparedMedia }) => forgetPreparedMedia()),
     forgetDrive(keepDrivePair),
     (async () => {
       wipeOfflineFiles();

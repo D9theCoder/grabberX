@@ -166,10 +166,10 @@ export class KeepEngine {
   }
 
   /** Reads what is already on the phone. Half-saved files stay, to be continued. */
-  load(): void {
+  load(preloaded?: { names?: readonly string[]; notes?: string | null }): void {
     this.held.clear();
     this.spare.clear();
-    for (const name of this.options.store.list()) {
+    for (const name of preloaded?.names ?? this.options.store.list()) {
       const match = HELD.exec(name);
       if (!match) continue;
       const key = match[1]!;
@@ -183,7 +183,7 @@ export class KeepEngine {
         this.spare.set(key, entry);
       }
     }
-    this.readNotes();
+    this.readNotes(preloaded && "notes" in preloaded ? preloaded.notes : undefined);
     this.emit();
   }
 
@@ -376,10 +376,10 @@ export class KeepEngine {
     return false;
   }
 
-  private readNotes(): void {
+  private readNotes(preloaded?: string | null): void {
     this.missingSince.clear();
     try {
-      const text = this.options.store.readNotes?.();
+      const text = preloaded !== undefined ? preloaded : this.options.store.readNotes?.();
       if (!text) return;
       const { missingSince } = JSON.parse(text) as { missingSince?: unknown };
       if (typeof missingSince !== "object" || missingSince === null) return;

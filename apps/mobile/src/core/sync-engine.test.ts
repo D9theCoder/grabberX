@@ -257,6 +257,16 @@ describe("SyncEngine copies", () => {
     expect(transfers).toHaveLength(0);
   });
 
+  it("loads from preloaded folder lists without listing the disk synchronously", () => {
+    const made = world([entry(1)]);
+    const listSpy = vi.spyOn(made.store, "list");
+    const thumb = fileKey({ id: "a/1.jpg", v: "v1" });
+    made.engine.load({ copies: [saved(1)], thumbs: [thumb] });
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(made.engine.copyUri(entry(1))).not.toBeNull();
+    expect(made.engine.thumbUri({ id: "a/1.jpg", v: "v1" })).toBe(`file:///thumbs/${thumb}`);
+  });
+
   it("deletes nothing while offline sync is off on the PC", async () => {
     const { engine, disk, setPlan } = run([entry(1)]);
     await settle();

@@ -59,10 +59,10 @@ object RunWatch {
   private val ENDED = setOf("done", "failed", "stopped", "interrupted")
 
   /** Starts or stops the quarter-hourly check to match the person's choice and the pairing. */
-  fun schedule(context: Context) {
+  fun schedule(context: Context, hasSession: Boolean? = null) {
     val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
     val prefs = ServicePrefs(context)
-    if (prefs.choice(ServicePrefs.NOTIFY) == "off" || prefs.session() == null) {
+    if (prefs.choice(ServicePrefs.NOTIFY) == "off" || !(hasSession ?: (prefs.session() != null))) {
       scheduler.cancel(PERIODIC_JOB)
       scheduler.cancel(SOON_JOB)
       return

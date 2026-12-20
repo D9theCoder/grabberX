@@ -31,7 +31,9 @@ interface Phone {
 
 let phone: Phone = { state: null, files: [], accounts: [] };
 const listeners = new Set<() => void>();
-let started: Promise<void> | null = null;
+let filesStarted: Promise<void> | null = null;
+let restStarted: Promise<void> | null = null;
+let listening = false;
 
 function set(change: Partial<Phone>) {
   phone = { ...phone, ...change };
@@ -51,16 +53,51 @@ async function read(what: readonly string[]) {
   }
 }
 
+function listen() {
+  if (listening) return;
+  listening = true;
+  onPhoneChange((what) => void read(what));
+}
+
+/**
+ * Fast startup read: only the phone's downloaded files (needed to merge into the Library without a layout shift).
+ * Skips reading 100 jobs, decrypting site sessions from AndroidKeyStore, reading accounts, and scanning the gallery.
+ */
+export function startPhoneFiles(): Promise<void> {
+  if (!phoneDownloadsAvailable) return Promise.resolve();
+  filesStarted ??= (async () => {
+    listen();
+    try {
+      const files = await readPhoneFiles();
+      if (files.length > 0 || phone.files.length > 0) set({ files });
+    } catch (error) {
+      console.warn("Couldn't read the phone's downloaded files.", error);
+    }
+  })();
+  return filesStarted;
+}
+
+/** Finishes reading the phone's download state, accounts and pruning deleted gallery copies off the startup critical path. */
+export function startPhoneRest(): Promise<void> {
+  if (!phoneDownloadsAvailable) return Promise.resolve();
+  restStarted ??= (async () => {
+    listen();
+    try {
+      const [state, accounts] = await Promise.all([readPhoneState(), readPhoneAccounts()]);
+      set({ state, accounts });
+      // The phone's gallery can delete what it was shown; run in the background so startup never waits for external storage.
+      if (state.open) void dropMissingPhoneFiles().catch(() => {});
+    } catch (error) {
+      console.warn("Couldn't read the phone's downloads.", error);
+    }
+  })();
+  return restStarted;
+}
+
 /** Reads what the phone has, once, and follows it from then on. */
 export function startPhone(): Promise<void> {
   if (!phoneDownloadsAvailable) return Promise.resolve();
-  started ??= (async () => {
-    onPhoneChange((what) => void read(what));
-    await read(["files", "accounts"]);
-    // The phone's gallery can delete what it was shown.
-    if (phone.state?.open) await dropMissingPhoneFiles().catch(() => {});
-  })();
-  return started;
+  return Promise.all([startPhoneFiles(), startPhoneRest()]).then(() => {});
 }
 
 const subscribe = (listener: () => void) => {

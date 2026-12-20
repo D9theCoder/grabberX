@@ -53,8 +53,14 @@ class ServicePrefs(context: Context) {
     editor.apply()
   }
 
+  /** Whether any session is stored, without opening AndroidKeyStore. */
+  fun hasStoredSession(): Boolean = prefs.getString(BASE_URL, null) != null && prefs.getString(TOKEN, null) != null
+
   /** Whether the session is the one already kept, so the app can hand it over on every start without resetting it. */
-  fun hasSession(session: PcSession): Boolean = session() == session
+  fun hasSession(session: PcSession): Boolean {
+    if (prefs.getString(BASE_URL, null) != session.baseUrl) return false
+    return session() == session
+  }
 
   /** Run ids already looked at, oldest first. */
   fun seen(): LinkedHashSet<String> {

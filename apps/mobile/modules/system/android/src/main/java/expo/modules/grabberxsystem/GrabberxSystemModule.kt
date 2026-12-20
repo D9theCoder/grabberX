@@ -13,10 +13,12 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
-import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
@@ -31,6 +33,11 @@ class GrabberxSystemModule : Module() {
     // The names in a folder and nothing else. expo-file-system builds a URI and asks the disk about every entry, which
     // held up each start for a phone with thousands saved.
     Function("fileNames") { uri: String -> File(Uri.parse(uri).path!!).list()?.toList() ?: emptyList<String>() }
+
+    // Same as `fileNames`, off the JS thread so startup can list offline folders in parallel with reading the listing.
+    AsyncFunction("fileNamesAsync") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { File(Uri.parse(uri).path!!).list()?.toList() ?: emptyList<String>() }
+    }
 
     Function("takeSharedText") { takeSharedText(appContext.currentActivity?.intent) }
 
@@ -152,21 +159,11 @@ class GrabberxSystemModule : Module() {
   private fun dynamicColors(): Map<String, String>? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val context = appContext.reactContext ?: return null
-    val colors = mutableMapOf<String, String>()
-    fun read(resource: String, key: String) {
-      val id = context.resources.getIdentifier(resource, "color", "android")
-      if (id != 0) colors[key] = String.format(Locale.ROOT, "#%06x", ContextCompat.getColor(context, id) and 0xffffff)
-    }
-    for (palette in listOf("accent1", "accent2", "accent3", "neutral1", "neutral2")) {
-      for (shade in listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)) {
-        read("system_${palette}_$shade", "${palette}_$shade")
-      }
-    }
-    // Android 14 also names the colour roles themselves, among them the surface tones the palettes above don't hold.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      for (role in ROLES) {
-        for (theme in listOf("light", "dark")) read("system_${role}_$theme", "role_${role}_$theme")
-      }
+    val ids = dynamicColorIds(context)
+    val colors = LinkedHashMap<String, String>(ids.size * 2)
+    for ((key, id) in ids) {
+      val rgb = ContextCompat.getColor(context, id) and 0xffffff
+      colors[key] = "#" + rgb.toString(16).padStart(6, '0')
     }
     return colors
   }
@@ -182,6 +179,32 @@ class GrabberxSystemModule : Module() {
   }
 
   companion object {
+    @Volatile private var cachedColorIds: List<Pair<String, Int>>? = null
+
+    /** Resource ids of Android's system palettes never change within a process, so look them up once. */
+    private fun dynamicColorIds(context: Context): List<Pair<String, Int>> {
+      cachedColorIds?.let { return it }
+      val found = mutableListOf<Pair<String, Int>>()
+      val resources = context.resources
+      fun add(resource: String, key: String) {
+        val id = resources.getIdentifier(resource, "color", "android")
+        if (id != 0) found.add(key to id)
+      }
+      for (palette in listOf("accent1", "accent2", "accent3", "neutral1", "neutral2")) {
+        for (shade in listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)) {
+          add("system_${palette}_$shade", "${palette}_$shade")
+        }
+      }
+      // Android 14 also names the colour roles themselves, among them the surface tones the palettes above don't hold.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        for (role in ROLES) {
+          for (theme in listOf("light", "dark")) add("system_${role}_$theme", "role_${role}_$theme")
+        }
+      }
+      cachedColorIds = found
+      return found
+    }
+
     /** Android 14's colour roles (`android.R.color.system_<role>_light` and `_dark`) that the Material 3 look uses. */
     private val ROLES = listOf(
       "primary", "on_primary", "primary_container", "on_primary_container",

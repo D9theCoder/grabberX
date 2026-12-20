@@ -78,20 +78,34 @@ const SAVE_AFTER_MS = 300;
 export function LookProvider({ children }: { children: ReactNode }) {
   // Read before the first frame, so the app never shows one look and then the other.
   const [look, setState] = useState<Look>(loadLook);
-  const [glassSettings, setGlass] = useState(loadGlass);
+  // Only Liquid Glass draws with glass settings on the first frame; other looks load saved tuning after mount.
+  const [glassSettings, setGlass] = useState<GlassSettings>(() => (look === "glass" ? loadGlass() : STANDARD_GLASS));
   const [solid, setSolid] = useState(false);
   const [still, setStill] = useState(false);
   const material = look === "material";
   // Read only for the look that uses them; a new wallpaper shows when the app is next brought back.
   const [dynamic, setDynamic] = useState(() => (material ? readDynamic() : ""));
+  const dynamicInitial = useRef(material);
+  const glassLoaded = useRef(look === "glass");
   const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  useEffect(() => {
+    if (glassLoaded.current) return;
+    glassLoaded.current = true;
+    setGlass(loadGlass());
+  }, []);
+
   const setLook = useCallback((next: Look) => {
+    if (next === "glass" && !glassLoaded.current) {
+      glassLoaded.current = true;
+      setGlass(loadGlass());
+    }
     setState(next);
     saveLook(next);
   }, []);
 
   const setGlassSettings = useCallback((next: GlassSettings) => {
+    glassLoaded.current = true;
     setGlass(next);
     clearTimeout(saving.current);
     saving.current = setTimeout(() => saveGlass(next), SAVE_AFTER_MS);
@@ -111,7 +125,9 @@ export function LookProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!material) return;
-    setDynamic(readDynamic());
+    // Skip repeating the synchronous read that useState just did on mount.
+    if (dynamicInitial.current) dynamicInitial.current = false;
+    else setDynamic(readDynamic());
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") setDynamic(readDynamic());
     });

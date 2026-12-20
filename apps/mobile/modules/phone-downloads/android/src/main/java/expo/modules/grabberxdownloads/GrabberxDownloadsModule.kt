@@ -27,8 +27,8 @@ class GrabberxDownloadsModule : Module() {
 
     // JSON text, read once on the JS side: these lists are long, and one string crosses faster than a map of maps.
     AsyncFunction("state") { state().toString() }
-    AsyncFunction("files") { Store.of(context).filesJson() }
-    AsyncFunction("accounts") { Store.of(context).accountsJson() }
+    AsyncFunction("files") { if (Store.hasDatabase(context)) Store.of(context).filesJson() else "[]" }
+    AsyncFunction("accounts") { if (Store.hasDatabase(context)) Store.of(context).accountsJson() else "[]" }
     AsyncFunction("log") { id: String -> Sync.tail(Store.of(context).logOf(id)) }
 
     AsyncFunction("enqueue") { jobs: String ->

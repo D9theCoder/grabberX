@@ -1,16 +1,11 @@
-import { ALGORITHM_CHOICES, interpolationSettingsSchema } from "@grabberx/shared/lib/interpolation";
 import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
-import { Asset, requestPermissionsAsync } from "expo-media-library";
 import * as SecureStore from "expo-secure-store";
-import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
-import { exportCopy } from "../../modules/smooth-motion";
-import { fileNames } from "../../modules/system";
+import { fileNames, fileNamesAsync } from "../../modules/system";
 import { localFileName } from "../core/file-name";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
@@ -355,7 +350,15 @@ export const loadGlass = (): GlassSettings => readNow(glassFile(), parseGlassSet
 
 export const saveGlass = (settings: GlassSettings) => writeNow(glassFile(), JSON.stringify(settings));
 
-const smoothFile = () => new File(Paths.document, "smooth.json");
+/** Reads a protected document file synchronously with `.next`/`.before` fallback. */
+export function readDocNow<T>(name: string, parse: (text: string | null) => T): T {
+  return readNow(new File(Paths.document, name), parse);
+}
+
+/** Writes a protected document file synchronously through `.next`/`.before`. */
+export function writeDocNow(name: string, text: string): void {
+  writeNow(new File(Paths.document, name), text);
+}
 
 export interface Smooth {
   on: boolean;
@@ -367,21 +370,6 @@ export interface Smooth {
   /** The most frames a second of video that slow motion is given, on this phone or from the PC. */
   speedLimit: PhoneSpeedLimit;
 }
-
-function parseSmooth(text: string | null): Smooth {
-  const value = JSON.parse(text ?? "{}") as Partial<Smooth>;
-  return {
-    on: value.on === true,
-    settings: interpolationSettingsSchema.parse(value.settings ?? {}),
-    pc: value.pc === true,
-    pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
-    speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
-  };
-}
-
-export const loadSmooth = (): Smooth => readNow(smoothFile(), parseSmooth);
-
-export const saveSmooth = (smooth: Smooth) => writeNow(smoothFile(), JSON.stringify(smooth));
 
 // In the app's documents, not its cache, which Android may empty when the phone runs short of space.
 const root = () => new Directory(Paths.document, "offline");
@@ -397,7 +385,7 @@ const bases = new Map<StoreFolder, string>();
 const keptRoot = () => new Directory(Paths.document, "kept");
 const directoryOf = (folder: StoreFolder) => (folder === "kept" ? keptRoot() : new Directory(root(), folder));
 /** Beside the kept files, so unpairing and Clear take it with them. */
-const keptNotesFile = () => new File(folderOf("kept"), "notes.json");
+const keptNotesFile = () => new File(directoryOf("kept"), "notes.json");
 
 function folderOf(folder: StoreFolder): Directory {
   let directory = made.get(folder);
@@ -456,6 +444,34 @@ function removeFrom(folder: StoreFolder, name: string): void {
   if (file.exists) file.delete();
 }
 
+/** Directory listings and notes read off the JS thread during startup so engine loads don't block the launch screen. */
+export interface PreloadedStores {
+  copies?: string[];
+  thumbs?: string[];
+  kept?: string[];
+  keptNotes?: string | null;
+}
+
+async function listFolderAsync(folder: StoreFolder): Promise<string[] | undefined> {
+  const names = await fileNamesAsync(directoryOf(folder).uri);
+  return names ?? undefined;
+}
+
+export async function preloadStoreFolders(): Promise<PreloadedStores> {
+  const [copies, thumbs, kept, notesFound] = await Promise.all([
+    listFolderAsync("copies").catch(() => undefined),
+    listFolderAsync("thumbs").catch(() => undefined),
+    listFolderAsync("kept").catch(() => undefined),
+    readKept(keptNotesFile(), (text) => text).catch(() => ({ kind: "missing" as const })),
+  ]);
+  return {
+    ...(copies ? { copies } : {}),
+    ...(thumbs ? { thumbs } : {}),
+    ...(kept ? { kept } : {}),
+    keptNotes: notesFound.kind === "data" ? notesFound.value : null,
+  };
+}
+
 export const phoneStore: SyncStore = {
   list: listFolder,
   size: sizeOf,
@@ -485,7 +501,10 @@ export const keepStore: KeepStore = {
   readNotes: () => readNow(keptNotesFile(), (text) => text),
   writeNotes(text) {
     if (text === null) deleteKept(keptNotesFile());
-    else writeSyncKept(keptNotesFile(), text);
+    else {
+      folderOf("kept");
+      writeSyncKept(keptNotesFile(), text);
+    }
   },
 };
 
@@ -550,6 +569,7 @@ async function copyFromDrive(uri: string, file: OfflineIndexFile, target: File):
 /** Android 10 and later let an app add to the gallery without asking; older ones need the storage permission. */
 async function mayAddToGallery(): Promise<boolean> {
   if (Platform.OS !== "android" || Number(Platform.Version) >= 29) return true;
+  const { requestPermissionsAsync } = await import("expo-media-library");
   return (await requestPermissionsAsync(true)).granted;
 }
 
@@ -559,6 +579,7 @@ export async function saveToGallery(
   onProgress: (done: number) => void,
 ): Promise<{ saved: number; problem: string | null }> {
   if (!(await mayAddToGallery())) return { saved: 0, problem: "Saving needs the storage permission. Allow it in your phone's settings." };
+  const { Asset } = await import("expo-media-library");
   clearExports();
   let saved = 0;
   let failures = 0;
@@ -592,6 +613,7 @@ export async function saveToGallery(
  */
 export async function saveSmoothedToGallery(session: Session, name: string, id: string): Promise<string | null> {
   if (!(await mayAddToGallery())) return "Saving needs the storage permission. Allow it in your phone's settings.";
+  const [{ Asset }, { exportCopy }] = await Promise.all([import("expo-media-library"), import("../../modules/smooth-motion")]);
   clearExports();
   const directory = new Directory(exportRoot(), "0");
   directory.create({ intermediates: true, idempotent: true });
@@ -610,6 +632,7 @@ export async function saveSmoothedToGallery(session: Session, name: string, id: 
 }
 
 export async function shareFile(session: Session, file: OfflineIndexFile): Promise<void> {
+  const Sharing = await import("expo-sharing");
   clearExports();
   const local = await fetchOriginal(session, file, 0);
   // The file stays: the app it is shared to may read it after this returns.

@@ -12,19 +12,27 @@ import org.json.JSONObject
 /** Everything this app knows of the user's Google Drive, shared by the JavaScript side and the players. */
 class Drive private constructor(private val context: Context) {
   val vault = Vault(context)
-  val api = DriveApi(vault::grant)
+  @Volatile private var apiReady = false
+  /** Built lazily so checking whether a grant exists at startup doesn't initialize OkHttp. */
+  val api: DriveApi by lazy {
+    apiReady = true
+    DriveApi(vault::grant)
+  }
+  val isApiExpired: Boolean get() = apiReady && api.expired
   private val pieces = Pieces(48, budget = 64L * 1024 * 1024)
   /** Pieces of files being copied to keep on the phone, apart so a copy doesn't push a playing video's pieces out. */
   private val copyPieces = Pieces(24)
   private val store = PieceStore(File(context.cacheDir, "drive-pieces"), PIECES_LIMIT)
   private val thumbs get() = File(context.cacheDir, "drive-thumbs")
   private val making = Once<File>()
-  private val ahead = AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) }
+  private val ahead by lazy { AheadQueue<Uri>(AHEAD_THREADS) { thumbnail(it, Priority.AHEAD) } }
   private val written = java.util.concurrent.atomic.AtomicInteger()
   /** The listing, opened, the next pages of it fetched while JavaScript is still reading the last one. */
-  private val pages = PagesAhead<JSONObject>(PAGES_AHEAD, { page -> page.optString("nextPageToken").ifEmpty { null } }) { token ->
-    val grant = allowed()
-    api.list(token).also { page -> page.optJSONArray("files")?.let { openItems(it, grant) { files, at -> files.getJSONObject(at) } } }
+  private val pages by lazy {
+    PagesAhead<JSONObject>(PAGES_AHEAD, { page -> page.optString("nextPageToken").ifEmpty { null } }) { token ->
+      val grant = allowed()
+      api.list(token).also { page -> page.optJSONArray("files")?.let { openItems(it, grant) { files, at -> files.getJSONObject(at) } } }
+    }
   }
 
   private fun allowed(): Grant = vault.grant() ?: throw IOException("This phone may not read Google Drive.")
@@ -142,7 +150,7 @@ class Drive private constructor(private val context: Context) {
     if (everything) vault.wipe() else vault.dropGrant()
     ahead.clear()
     pages.clear()
-    api.forget()
+    if (apiReady) api.forget()
     pieces.clear()
     copyPieces.clear()
     store.clear()

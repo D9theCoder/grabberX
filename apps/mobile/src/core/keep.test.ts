@@ -487,4 +487,16 @@ describe("KeepEngine", () => {
     expect(keep.has(a)).toBe(false);
     expect([...disk.keys()].some((name) => !name.endsWith(".part"))).toBe(false);
   });
+
+  it("loads from preloaded folder names and notes without hitting the disk synchronously", () => {
+    const a = file("a", 1);
+    const { engine: keep, store } = world(() => null);
+    const listSpy = vi.spyOn(store, "list");
+    const notesSpy = vi.spyOn(store, "readNotes");
+    keep.load({ names: [`${fileKey(a)}.${MB}`], notes: JSON.stringify({ missingSince: { [fileKey(a)]: 123 } }) });
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(notesSpy).not.toHaveBeenCalled();
+    expect(keep.has(a)).toBe(true);
+    expect(keep.bytesOf(a)).toBe(MB);
+  });
 });

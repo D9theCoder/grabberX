@@ -208,18 +208,37 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
     return listing;
   }
   const base = listing ?? EMPTY;
-  const listed = new Map(base.files.map((file) => [file.id.toLowerCase(), file]));
-  // Windows takes "Alice" and "alice" for one folder, so Drive's spelling gives way to the library's.
-  const accounts = new Map<string, OfflineIndexAccount>(base.accounts.map((account) => [account.folder.toLowerCase(), account]));
+  const exact = new Map<string, OfflineIndexFile>();
+  for (let i = 0; i < base.files.length; i++) {
+    const file = base.files[i]!;
+    exact.set(file.id, file);
+  }
+  // Built only if a file misses an exact-case lookup, which spares tens of thousands of lowercase allocations on startup.
+  let listedLower: Map<string, OfflineIndexFile> | null = null;
+  let accounts: Map<string, OfflineIndexAccount> | null = null;
   const copies = new Map<string, DriveFile>();
   const extra: OfflineIndexFile[] = [];
-  for (const file of files) {
-    const known = listed.get(`${file.account}/${file.path}`.toLowerCase());
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]!;
+    const rawId = `${file.account}/${file.path}`;
+    let known = exact.get(rawId);
+    if (!known) {
+      if (!listedLower) {
+        listedLower = new Map();
+        for (let j = 0; j < base.files.length; j++) {
+          const entry = base.files[j]!;
+          listedLower.set(entry.id.toLowerCase(), entry);
+        }
+      }
+      known = listedLower.get(rawId.toLowerCase());
+    }
     if (known) {
       // Another size is another file under the same name.
       if (known.size === file.size) copies.set(known.id, file);
       continue;
     }
+    // Windows takes "Alice" and "alice" for one folder, so Drive's spelling gives way to the library's.
+    accounts ??= new Map<string, OfflineIndexAccount>(base.accounts.map((account) => [account.folder.toLowerCase(), account]));
     const key = file.account.toLowerCase();
     const account = accounts.get(key) ?? { folder: file.account, layout: "byType" as const, imageCount: 0, videoCount: 0, totalBytes: 0 };
     accounts.set(key, {
@@ -245,5 +264,5 @@ export function mergeDriveFiles(listing: Listing | null, files: readonly DriveFi
   }
   setOnDrive(readable ? copies : new Map(), authority);
   if (extra.length === 0) return listing;
-  return { ...base, accounts: [...accounts.values()], files: [...base.files, ...extra] };
+  return { ...base, accounts: [...accounts!.values()], files: [...base.files, ...extra] };
 }

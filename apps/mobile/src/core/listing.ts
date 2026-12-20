@@ -125,28 +125,48 @@ export function serializeListing(listing: Listing): string {
 }
 
 function expandFiles(value: CompactListing): OfflineIndexFile[] | null {
-  const files: OfflineIndexFile[] = [];
-  for (const row of value.files) {
+  const rows = value.files;
+  const len = rows.length;
+  const accounts = value.a;
+  const folders = value.d;
+  const folderCount = folders.length;
+  const prefixes = new Array<string | undefined>(accounts.length * folderCount);
+  const files = new Array<OfflineIndexFile>(len);
+  for (let i = 0; i < len; i++) {
+    const row = rows[i];
     if (!Array.isArray(row)) return null;
-    const [aIdx, dIdx, filename, kind, size, mtime, width, height, duration, customV, customId] = row;
-    const account = value.a[aIdx];
-    const folder = value.d[dIdx];
+    const aIdx = row[0];
+    const dIdx = row[1];
+    const filename = row[2];
+    const kind = row[3];
+    const size = row[4];
+    const mtime = row[5];
+    const account = accounts[aIdx];
+    const folder = folders[dIdx];
     if (typeof account !== "string" || typeof folder !== "string" || typeof filename !== "string") return null;
     if (typeof size !== "number" || typeof mtime !== "number") return null;
-    const file: OfflineIndexFile = {
-      id: customId ?? defaultId(account, folder, filename),
-      account,
-      folder,
-      filename,
-      kind: kind === 1 ? "video" : "image",
-      size,
-      mtime,
-      v: customV ?? defaultVersion(size, mtime),
-    };
-    if (width != null) file.width = width;
-    if (height != null) file.height = height;
-    if (duration != null) file.duration = duration;
-    files.push(file);
+    const prefixIdx = aIdx * folderCount + dIdx;
+    let prefix = prefixes[prefixIdx];
+    if (prefix === undefined) {
+      prefix = folder ? `${account}/${folder}/` : `${account}/`;
+      prefixes[prefixIdx] = prefix;
+    }
+    const id = row.length > 10 && row[10] != null ? row[10] : prefix + filename;
+    const v = row.length > 9 && row[9] != null ? row[9] : defaultVersion(size, mtime);
+    const mediaKind = kind === 1 ? "video" : "image";
+    if (row.length <= 6) {
+      files[i] = { id, account, folder, filename, kind: mediaKind, size, mtime, v };
+    } else {
+      const width = row[6];
+      const height = row[7];
+      const duration = row[8];
+      files[i] =
+        duration != null
+          ? { id, account, folder, filename, kind: mediaKind, size, mtime, v, ...(width != null ? { width } : {}), ...(height != null ? { height } : {}), duration }
+          : width != null && height != null
+            ? { id, account, folder, filename, kind: mediaKind, size, mtime, v, width, height }
+            : { id, account, folder, filename, kind: mediaKind, size, mtime, v, ...(width != null ? { width } : {}), ...(height != null ? { height } : {}) };
+    }
   }
   return files;
 }

@@ -98,7 +98,7 @@ class GrabberxDriveModule : Module() {
       .put("id", grant.id)
       .put("rootFolderId", grant.json.getString("rootFolderId"))
       .put("hidden", grant.json.getJSONArray("hidden"))
-      .put("expired", drive.api.expired)
+      .put("expired", drive.isApiExpired)
       .toString()
   }
 }

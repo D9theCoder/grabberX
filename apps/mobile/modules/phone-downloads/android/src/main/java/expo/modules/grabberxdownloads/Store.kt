@@ -145,6 +145,10 @@ class Store private constructor(private val context: Context) :
 
   /** A run the app was closed on goes on from where it was. Only before the first of this process starts. */
   fun requeueCutOff() {
+    val hasCutOff = readableDatabase
+      .rawQuery("SELECT 1 FROM jobs WHERE status IN ('running', 'stopping') LIMIT 1", null)
+      .use { it.moveToFirst() }
+    if (!hasCutOff) return
     writableDatabase.execSQL("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
     writableDatabase.execSQL("UPDATE jobs SET status = 'stopped', endedAt = ${System.currentTimeMillis()} WHERE status = 'stopping'")
   }
@@ -347,7 +351,11 @@ class Store private constructor(private val context: Context) :
   )
 
   companion object {
-    private fun home(context: Context) = File(context.applicationContext.noBackupFilesDir, "phone").apply { mkdirs() }
+    private fun homeDir(context: Context) = File(context.applicationContext.noBackupFilesDir, "phone")
+    private fun home(context: Context) = homeDir(context).apply { mkdirs() }
+
+    /** False before the phone has ever downloaded or synced anything, so startup needn't open or create SQLite. */
+    fun hasDatabase(context: Context): Boolean = instance != null || File(homeDir(context), "phone.db").exists()
 
     @Volatile private var instance: Store? = null
 

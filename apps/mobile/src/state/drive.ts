@@ -44,6 +44,10 @@ const LIST_AGAIN_MS = 60_000;
 
 let state = NOTHING;
 let grant: DriveGrantState | null = null;
+/** Deduplicates loading the grant from AndroidKeyStore once per generation. */
+let grantJob: Promise<DriveGrantState | null> | null = null;
+/** Deduplicates loading cached `drive-files.json` when the phone goes away. */
+let filesJob: Promise<void> | null = null;
 let askedAt = 0;
 let listedAt = 0;
 let listing: Promise<void> | null = null;
@@ -74,14 +78,17 @@ const listFile = () => new File(Paths.cache, "drive-files.json");
 /** There while the PC couldn't be reached the last time the phone asked, so the next start can show Drive at once. */
 const awayFile = () => new File(Paths.cache, "drive-away");
 
-async function savedFiles(): Promise<DriveFile[] | null> {
+async function readSavedFilesRaw(): Promise<{ root?: string; files?: DriveFile[] } | null> {
   try {
     const file = listFile();
-    const saved = file.exists ? (JSON.parse(await file.text()) as { root?: string; files?: DriveFile[] }) : null;
-    return saved?.root === grant?.rootFolderId && Array.isArray(saved?.files) ? saved.files : null;
+    return file.exists ? (JSON.parse(await file.text()) as { root?: string; files?: DriveFile[] }) : null;
   } catch {
     return null;
   }
+}
+
+function filesMatching(saved: { root?: string; files?: DriveFile[] } | null, rootFolderId: string): DriveFile[] | null {
+  return saved?.root === rootFolderId && Array.isArray(saved.files) ? saved.files : null;
 }
 
 async function saveFiles(root: string, files: readonly DriveFile[]) {
@@ -140,12 +147,62 @@ function deleteSaved() {
   }
 }
 
-/** Reads what the phone holds from before. */
+/** Reads the saved Drive grant once (off the critical path when starting at home). */
+export function ensureDriveGrant(): Promise<DriveGrantState | null> {
+  if (!driveViewerAvailable) return Promise.resolve(null);
+  if (grant) return Promise.resolve(grant);
+  const started = generation;
+  grantJob ??= readDriveGrant()
+    .then((found) => {
+      if (started !== generation) return null;
+      grant = found;
+      if (found && !state.held) set({ held: true, lastAway: awayFile().exists });
+      return found;
+    })
+    .catch((error) => {
+      console.warn("Couldn't read this phone's Drive access.", error);
+      if (started === generation) grantJob = null;
+      return null;
+    });
+  return grantJob;
+}
+
+/** Loads the cached Drive file list when needed (e.g. after switching away from the PC). */
+function loadSavedFilesIfNeeded(): void {
+  if (!driveViewerAvailable || state.files !== null || filesJob) return;
+  const started = listGeneration;
+  filesJob = (async () => {
+    const [foundGrant, raw] = await Promise.all([ensureDriveGrant(), readSavedFilesRaw()]);
+    if (started !== listGeneration || !foundGrant || state.files !== null) return;
+    const files = filesMatching(raw, foundGrant.rootFolderId);
+    if (files) set({ held: true, files });
+  })()
+    .catch(() => {})
+    .finally(() => {
+      filesJob = null;
+    });
+}
+
+/**
+ * Startup path for Drive: when the PC couldn't be reached last time (`drive-away`), reads the grant and cached Drive
+ * list in parallel so Drive shows on the first frame (ADR-37). When the PC was reachable, returns immediately so
+ * startup doesn't wake AndroidKeyStore or parse megabytes of `drive-files.json` that won't be shown.
+ */
+export async function bootDrive(): Promise<void> {
+  if (!driveViewerAvailable) return;
+  if (!awayFile().exists) return;
+  await startDrive();
+}
+
+/** Reads what the phone holds from before (grant and cached Drive file list in parallel). */
 export async function startDrive(): Promise<void> {
   if (!driveViewerAvailable) return;
+  const started = generation;
   try {
-    grant = await readDriveGrant();
-    if (grant) set({ held: true, files: await savedFiles(), lastAway: awayFile().exists });
+    const away = awayFile().exists;
+    const [foundGrant, raw] = await Promise.all([ensureDriveGrant(), readSavedFilesRaw()]);
+    if (started !== generation || !foundGrant) return;
+    set({ held: true, files: filesMatching(raw, foundGrant.rootFolderId), lastAway: away });
   } catch (error) {
     console.warn("Couldn't read this phone's Drive access.", error);
   }
@@ -153,7 +210,9 @@ export async function startDrive(): Promise<void> {
 
 /** Notes whether the PC answered, for the next start of the app. Writes only when that changed. */
 export function noteAway(away: boolean): void {
-  if (!driveViewerAvailable || state.lastAway === away) return;
+  if (!driveViewerAvailable) return;
+  if (away) loadSavedFilesIfNeeded();
+  if (state.lastAway === away) return;
   set({ lastAway: away });
   try {
     const file = awayFile();
@@ -168,6 +227,8 @@ async function drop(everything: boolean) {
   generation += 1;
   listGeneration += 1;
   grant = null;
+  grantJob = null;
+  filesJob = null;
   listing = null;
   listedAt = 0;
   askedAt = 0;
@@ -196,6 +257,8 @@ export function syncDriveAccess(session: Session, allowed: boolean): Promise<voi
       return;
     }
     clean = false;
+    await ensureDriveGrant();
+    if (started !== generation) return;
     if (Date.now() - askedAt < GRANT_EVERY_MS) return;
     askedAt = Date.now();
     const key = await drivePublicKey();
@@ -212,6 +275,7 @@ export function syncDriveAccess(session: Session, allowed: boolean): Promise<voi
       if (started !== generation) return forgetDriveGrant(true);
       const sameFolder = next !== null && next.rootFolderId === grant?.rootFolderId;
       grant = next;
+      grantJob = Promise.resolve(next);
       // A listing under way was asked for with the old access and would bring back what is hidden now.
       listGeneration += 1;
       listing = null;
@@ -230,9 +294,10 @@ export function syncDriveAccess(session: Session, allowed: boolean): Promise<voi
 }
 
 /** Reads Drive again if what is held is old: only what changed when the phone knows where it last looked. `force` for someone who asked. */
-export function listDrive(force = false): Promise<void> {
-  const current = grant;
-  if (!current || !driveViewerAvailable) return Promise.resolve();
+export async function listDrive(force = false): Promise<void> {
+  if (!driveViewerAvailable) return;
+  const current = grant ?? (await ensureDriveGrant());
+  if (!current) return;
   if (listing) return listing;
   const every = lastLook?.root === current.rootFolderId ? CHANGES_EVERY_MS : LIST_EVERY_MS;
   const wait = state.problem === null && state.files ? every : LIST_AGAIN_MS;

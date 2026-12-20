@@ -30,13 +30,14 @@ vi.mock("react", () => ({ useSyncExternalStore: () => null }));
 vi.mock("../core/api", () => ({ fetchDriveGrant: vi.fn() }));
 
 const native = {
+  readGrant: vi.fn(async () => ({ id: "g", rootFolderId: "root", hidden: [], expired: false })),
   list: vi.fn(),
   startToken: vi.fn(),
   changes: vi.fn(),
 };
 vi.mock("../../modules/drive-viewer", () => ({
   driveViewerAvailable: true,
-  readDriveGrant: async () => ({ id: "g", rootFolderId: "root", hidden: [], expired: false }),
+  readDriveGrant: () => native.readGrant(),
   acceptDriveGrant: vi.fn(),
   drivePublicKey: vi.fn(),
   forgetDriveGrant: vi.fn(),
@@ -59,6 +60,7 @@ async function fresh() {
 describe("listDrive", () => {
   beforeEach(() => {
     disk.clear();
+    native.readGrant.mockClear();
     native.list.mockReset();
     native.startToken.mockReset();
     native.changes.mockReset();
@@ -112,5 +114,38 @@ describe("listDrive", () => {
     await drive.listDrive(true);
     expect(native.list).toHaveBeenCalledTimes(1);
     expect(JSON.parse(disk.get("cache/drive-changes.json")!).token).toBe("t1");
+  });
+});
+
+describe("bootDrive", () => {
+  beforeEach(() => {
+    disk.clear();
+    native.readGrant.mockClear();
+    native.list.mockReset();
+    native.startToken.mockReset();
+    native.changes.mockReset();
+  });
+
+  it("skips AndroidKeyStore and drive-files.json at boot when the PC was reachable last time", async () => {
+    disk.set("cache/drive-files.json", JSON.stringify({ root: "root", files: [{ fileId: "a", account: "alice", path: "a.jpg", size: 10, mtime: 1, kind: "image" }] }));
+    vi.resetModules();
+    const drive = await import("./drive");
+    await drive.bootDrive();
+    expect(native.readGrant).not.toHaveBeenCalled();
+
+    // Still loads the grant when Drive is later asked to list.
+    native.startToken.mockResolvedValue({ token: "t1" });
+    native.list.mockResolvedValue({ files: [folder, photo("a")] });
+    await drive.listDrive(true);
+    expect(native.readGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads grant and cached files during boot when the PC was away last time", async () => {
+    disk.set("cache/drive-away", "");
+    disk.set("cache/drive-files.json", JSON.stringify({ root: "root", files: [{ fileId: "a", account: "alice", path: "a.jpg", size: 10, mtime: 1, kind: "image" }] }));
+    vi.resetModules();
+    const drive = await import("./drive");
+    await drive.bootDrive();
+    expect(native.readGrant).toHaveBeenCalledTimes(1);
   });
 });

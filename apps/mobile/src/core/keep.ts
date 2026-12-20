@@ -135,7 +135,9 @@ export function keepPlan(
   prefs: KeepPrefs,
   isFavorite: (file: OfflineIndexFile) => boolean,
 ): { wanted: KeepWanted[]; letGo: string[] } {
-  const byId = new Map(files.map((file) => [file.id, file]));
+  const pinnedEntries = Object.entries(prefs.pinned);
+  const openedEntries = Object.entries(prefs.opened);
+  const byId = pinnedEntries.length > 0 || openedEntries.length > 0 ? new Map(files.map((file) => [file.id, file])) : null;
   const taken = new Set<string>();
   const wanted: KeepWanted[] = [];
   const take = (file: OfflineIndexFile | undefined, reason: KeepReason, quality?: OfflineQuality) => {
@@ -144,38 +146,57 @@ export function keepPlan(
     wanted.push(quality && quality !== "original" ? { file, reason, quality } : { file, reason });
   };
 
-  const recent = (record: Record<string, number>) => Object.entries(record).sort(([, a], [, b]) => b - a);
-  for (const [id] of recent(prefs.pinned)) take(byId.get(id), "pinned", prefs.qualities[id]);
+  if (byId && pinnedEntries.length > 0) {
+    pinnedEntries.sort(([, a], [, b]) => b - a);
+    for (const [id] of pinnedEntries) take(byId.get(id), "pinned", prefs.qualities[id]);
+  }
 
   const accountRules = new Map(Object.entries(prefs.accounts).map(([folder, rule]) => [folder.toLowerCase(), rule]));
   if (prefs.favorites || accountRules.size > 0) {
-    const ordered = [...files].sort(newestFirst);
-    if (prefs.favorites) for (const file of ordered) if (isFavorite(file)) take(file, "favorite");
-    const counted = new Map<string, number>();
-    for (const file of ordered) {
-      const key = file.account.toLowerCase();
-      const rule = accountRules.get(key);
-      if (!rule || !wantsKind(rule.media, file.kind)) continue;
-      const count = counted.get(key) ?? 0;
-      if (rule.newest !== null && count >= rule.newest) continue;
-      counted.set(key, count + 1);
-      take(file, "account", rule.quality?.[file.kind]);
+    // Only files a rule or favorite can pick need ordering; sorting tens of thousands with a collator freezes start.
+    const candidates: OfflineIndexFile[] = [];
+    for (const file of files) {
+      if (prefs.favorites && isFavorite(file)) {
+        candidates.push(file);
+        continue;
+      }
+      if (accountRules.size > 0) {
+        const rule = accountRules.get(file.account.toLowerCase());
+        if (rule && wantsKind(rule.media, file.kind)) candidates.push(file);
+      }
+    }
+    candidates.sort(newestFirst);
+    if (prefs.favorites) for (const file of candidates) if (isFavorite(file)) take(file, "favorite");
+    if (accountRules.size > 0) {
+      const counted = new Map<string, number>();
+      for (const file of candidates) {
+        const key = file.account.toLowerCase();
+        const rule = accountRules.get(key);
+        if (!rule || !wantsKind(rule.media, file.kind)) continue;
+        const count = counted.get(key) ?? 0;
+        if (rule.newest !== null && count >= rule.newest) continue;
+        counted.set(key, count + 1);
+        take(file, "account", rule.quality?.[file.kind]);
+      }
     }
   }
 
   const letGo: string[] = [];
-  let room = prefs.openedLimitMB * MB;
-  for (const [id] of recent(prefs.opened)) {
-    const file = byId.get(id);
-    // A file not in the list right now may be back with the next one, so it is neither kept nor forgotten.
-    if (!file) continue;
-    if (taken.has(id)) continue;
-    if (file.size > room) {
-      letGo.push(id);
-      continue;
+  if (byId && openedEntries.length > 0) {
+    let room = prefs.openedLimitMB * MB;
+    openedEntries.sort(([, a], [, b]) => b - a);
+    for (const [id] of openedEntries) {
+      const file = byId.get(id);
+      // A file not in the list right now may be back with the next one, so it is neither kept nor forgotten.
+      if (!file) continue;
+      if (taken.has(id)) continue;
+      if (file.size > room) {
+        letGo.push(id);
+        continue;
+      }
+      room -= file.size;
+      take(file, "opened");
     }
-    room -= file.size;
-    take(file, "opened");
   }
   return { wanted, letGo };
 }

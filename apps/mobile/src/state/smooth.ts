@@ -1,13 +1,28 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { engineOptions, lsfgQuality } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, engineOptions, interpolationSettingsSchema, lsfgQuality } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
 import type { SmoothOptions } from "../../modules/smooth-motion";
 import { lsfgShaders } from "./lsfg";
-import { loadSmooth, saveSmooth } from "./storage";
+import { readDocNow, writeDocNow } from "./storage";
 import type { Smooth } from "./storage";
+
+function parseSmooth(text: string | null): Smooth {
+  const value = JSON.parse(text ?? "{}") as Partial<Smooth>;
+  return {
+    on: value.on === true,
+    settings: interpolationSettingsSchema.parse(value.settings ?? {}),
+    pc: value.pc === true,
+    pcMethod: ALGORITHM_CHOICES.find((entry) => entry.id === value.pcMethod)?.id ?? "search",
+    speedLimit: PHONE_SPEED_LIMITS.find((limit) => limit === value.speedLimit) ?? DEFAULT_PHONE_SPEED_LIMIT,
+  };
+}
+
+const loadSmooth = (): Smooth => readDocNow("smooth.json", parseSmooth);
+const saveSmooth = (smooth: Smooth) => writeDocNow("smooth.json", JSON.stringify(smooth));
 
 let current: Smooth | null = null;
 let playbackSpeed = 1;

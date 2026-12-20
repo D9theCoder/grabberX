@@ -13,10 +13,13 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The phone's background parts: download notifications, the app lock and the home screen widget. */
 class GrabberxServicesModule : Module() {
@@ -38,16 +41,19 @@ class GrabberxServicesModule : Module() {
     }
 
     // The app hands over its PC session on every start; only a different one resets what was seen.
-    Function("setSession") { baseUrl: String?, token: String? ->
-      val prefs = ServicePrefs(context)
-      val session = if (baseUrl.isNullOrEmpty() || token.isNullOrEmpty()) null else PcSession(baseUrl.trimEnd('/'), token)
-      if (session == null) {
-        if (prefs.session() != null) prefs.setSession(null)
-      } else if (!prefs.hasSession(session)) {
-        prefs.setSession(session)
+    // Runs on IO because opening AndroidKeyStore and Binder calls to JobScheduler/AppWidgetManager block the JS thread.
+    AsyncFunction("setSession") Coroutine { baseUrl: String?, token: String? ->
+      withContext(Dispatchers.IO) {
+        val prefs = ServicePrefs(context)
+        val session = if (baseUrl.isNullOrEmpty() || token.isNullOrEmpty()) null else PcSession(baseUrl.trimEnd('/'), token)
+        if (session == null) {
+          if (prefs.hasStoredSession()) prefs.setSession(null)
+        } else if (!prefs.hasSession(session)) {
+          prefs.setSession(session)
+        }
+        RunWatch.schedule(context, hasSession = session != null)
+        PhotoWidgetRenderer.refreshAll(context)
       }
-      RunWatch.schedule(context)
-      PhotoWidgetRenderer.refreshAll(context)
     }
 
     Function("checkSoon") { seconds: Int -> RunWatch.checkSoon(context, seconds) }
