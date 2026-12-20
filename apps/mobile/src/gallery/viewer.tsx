@@ -26,6 +26,8 @@ import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import { resolveVideoSmooth } from "../core/playback-smooth";
 import { copyOfFile } from "../core/smooth-copies";
+import { onScreenCopy } from "../core/on-screen-copy";
+import type { OnScreenCopy } from "../core/on-screen-copy";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
@@ -252,9 +254,14 @@ export function Viewer({
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
   const resume = useRef<Resume | null>(null);
   const copy = copyFor(sync, data);
+  // A video plays on from the copy it came on screen with: one kept or saved here meanwhile would start it over.
+  const onScreen = `${data.id} ${data.v} ${away}`;
+  const heldCopy = useRef<OnScreenCopy | null>(null);
+  heldCopy.current = onScreenCopy(heldCopy.current, onScreen, copy);
   // A saved copy that wouldn't play, so the PC's file is used instead.
   const [badCopy, setBadCopy] = useState<string | null>(null);
-  const videoCopy = copy === badCopy ? null : copy;
+  const shownCopy = isVideo ? heldCopy.current.copy : copy;
+  const videoCopy = shownCopy === badCopy ? null : shownCopy;
   const plain = useMemo(
     () => (session && data.kind === "video" ? videoClipOf(session, data, videoCopy, away) : null),
     // `connection` is here to retry a video that failed while the PC was away.
@@ -265,7 +272,11 @@ export function Viewer({
   const cachedCopies = useCachedCopies();
   const [badSmoothed, setBadSmoothed] = useState<string | null>(null);
   const cachedEntry = isVideo ? copyOfFile(cachedCopies, data) : null;
-  const cachedId = cachedEntry && cachedEntry.id !== badSmoothed ? cachedEntry.id : null;
+  // The same for a smoothed copy cached while the video plays.
+  const heldSmoothed = useRef<OnScreenCopy | null>(null);
+  heldSmoothed.current = onScreenCopy(heldSmoothed.current, onScreen, cachedEntry?.id ?? null);
+  const shownSmoothed = heldSmoothed.current.copy;
+  const cachedId = shownSmoothed !== null && shownSmoothed !== badSmoothed ? shownSmoothed : null;
   const phoneOverride = cachedId !== null && phoneSmoothIds.has(data.id);
   const smoothPlan = resolveVideoSmooth({
     canSmooth,
@@ -708,7 +719,7 @@ export function Viewer({
   let note: string | null = null;
   if (away && heldId === null && !isWholeHere(data)) {
     // Offline, what is saved here is all there is, and the screens under the viewer say so.
-    if (copy) note = offline ? null : "Can't reach your PC. Showing the saved offline copy.";
+    if (isVideo ? shownCopy : copy) note = offline ? null : "Can't reach your PC. Showing the saved offline copy.";
     // A video shows its own loading and says itself when it can't be played.
     else if (driveCopyOf(file.id)) {
       if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
