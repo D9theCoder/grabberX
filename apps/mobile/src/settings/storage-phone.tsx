@@ -9,9 +9,7 @@ import type { DriveRoomKind } from "../../modules/drive-viewer";
 import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
 import { emptyCopies, keepsCopies, setCopyLimit } from "../../modules/smooth-motion";
 import { STANDARD_GLASS } from "../core/glass-settings";
-import { favoritesOf } from "../core/favorites";
-import { keepPlan } from "../core/keep";
-import { copiesSummary, keepSummary, openedBytes, toMB, whenSummary } from "../core/storage";
+import { copiesSummary, keepSummary, openedHereBytes, toMB, whenSummary } from "../core/storage";
 import { useDrive } from "../state/drive";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
@@ -80,7 +78,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
     bytes === undefined ? "Reading…" : limitMB ? `${formatBytes(bytes)} of ${sizeLabel(limitMB)}` : formatBytes(bytes);
 
   /** Only when it is asked for: it goes through the whole library. */
-  const openedHere = () => (listing && keep ? openedBytes(keepPlan(listing.files, prefs.keep, (file) => favoritesOf(listing).source.has(file.id)).wanted, (file) => keep.bytesOf(file)) : null);
+  const openedHere = () => (listing && keep ? openedHereBytes(listing, prefs.keep, (file) => keep.bytesOf(file)) : null);
 
   const clearButton = (name: string, off: boolean, onPress: () => void, label = "Clear") => (
     <TextButton label={label} accessibilityLabel={`${label} ${name}`} disabled={busy || off} onPress={onPress} />
