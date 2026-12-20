@@ -5,7 +5,7 @@ import type { DriveFileEntry } from "@grabberx/shared/lib/drive";
 import { perHome } from "@/server/drive/settings";
 import { parseRelativePath } from "@/server/media";
 import { serial } from "@/server/pool";
-import { gatherHome, readJson, writeAtomic } from "@/server/store";
+import { gatherHome, readJsonFile, setAsideDamaged, writeAtomic } from "@/server/store";
 
 interface StoredCatalog {
   version: 1;
@@ -23,9 +23,19 @@ interface Catalog {
   pendingRenames: Map<string, { from: string; to: string }>;
   /** Cleared by every change. */
   versionTag: string | null;
+  /**
+   * The file is there but couldn't be opened. Reads see an empty catalog for now, the next call tries the file
+   * again, and nothing is written: saving the empty one would lose the hidden files and pending renames.
+   */
+  unreadable?: true;
 }
 
 const catalogFile = () => join(gatherHome(), "drive-index.json");
+/**
+ * Written when the hidden files or pending renames change, the parts a Drive sync can't rebuild, so a damaged
+ * catalog doesn't bring deleted files back or leave a renamed account twice on Drive.
+ */
+const backupFile = () => join(gatherHome(), "drive-index.json.bak");
 
 function normalizePath(relPath: string): string {
   try {
@@ -35,10 +45,11 @@ function normalizePath(relPath: string): string {
   }
 }
 
-/** A missing or unreadable index starts empty and is rebuilt by the next Drive sync. */
-async function loadCatalog(): Promise<Catalog> {
-  const catalog: Catalog = { byAccount: new Map(), hidden: new Map(), pendingRenames: new Map(), versionTag: null };
-  const saved = (await readJson(catalogFile())) as Partial<StoredCatalog> | undefined;
+const emptyCatalog = (): Catalog => ({ byAccount: new Map(), hidden: new Map(), pendingRenames: new Map(), versionTag: null });
+
+function parseCatalog(json: unknown): Catalog {
+  const catalog = emptyCatalog();
+  const saved = json as Partial<StoredCatalog> | undefined;
   if (saved?.version !== 1 || !saved.accounts) return catalog;
   for (const [account, entries] of Object.entries(saved.accounts)) {
     if (!Array.isArray(entries)) continue;
@@ -58,11 +69,51 @@ async function loadCatalog(): Promise<Catalog> {
   return catalog;
 }
 
-const memory = () => perHome("drive.catalog", () => ({ loading: null as Promise<Catalog> | null, saving: null as Promise<void> | null, writes: serial() }));
+/**
+ * A missing index starts empty and is rebuilt by the next Drive sync. A damaged one is kept aside and replaced by
+ * the backup, whose account lists the next sync brings up to date.
+ */
+async function loadCatalog(): Promise<Catalog> {
+  const read = await readJsonFile(catalogFile());
+  if (read.kind === "ok") return parseCatalog(read.value);
+  if (read.kind === "missing") return emptyCatalog();
+  if (read.kind === "busy") {
+    console.warn("grabberX: the Google Drive catalog couldn't be opened; trying again later.", read.error);
+    return { ...emptyCatalog(), unreadable: true };
+  }
+  const aside = await setAsideDamaged(catalogFile());
+  const backup = await readJsonFile(backupFile());
+  console.warn(`grabberX: the Google Drive catalog was damaged${aside ? ` and kept as ${aside}` : ""}; ${backup.kind === "ok" ? "the saved copy" : "an empty one"} is used.`);
+  return backup.kind === "ok" ? parseCatalog(backup.value) : emptyCatalog();
+}
+
+const memory = () =>
+  perHome("drive.catalog", () => ({
+    loading: null as Promise<Catalog> | null,
+    saving: null as Promise<void> | null,
+    writes: serial(),
+    /** The hidden files and renames the backup was last written with. */
+    backedUp: null as string | null,
+  }));
 
 /** Every caller waits for the one load: reading half of it, or saving over it, would lose what the file holds. */
 function ensureLoaded(): Promise<Catalog> {
-  return (memory().loading ??= loadCatalog());
+  const held = memory();
+  if (held.loading) return held.loading;
+  const loading = loadCatalog().then((catalog) => {
+    // Not kept, so the next caller reads the file again.
+    if (catalog.unreadable && held.loading === loading) held.loading = null;
+    return catalog;
+  });
+  held.loading = loading;
+  return loading;
+}
+
+/** What the backup must hold: what a Drive sync can't rebuild. */
+function unrebuildable(catalog: Catalog): string {
+  const hidden = [...catalog.hidden.values()].map((group) => [group.account.toLowerCase(), [...group.paths].sort()]).sort();
+  const renames = [...catalog.pendingRenames.values()].map((item) => [item.from.toLowerCase(), item.to]).sort();
+  return JSON.stringify([hidden, renames]);
 }
 
 function stored(catalog: Catalog): StoredCatalog {
@@ -79,14 +130,21 @@ function stored(catalog: Catalog): StoredCatalog {
 /** Applies a change and saves it, unless it says nothing changed. */
 async function mutate(change: (catalog: Catalog) => boolean): Promise<void> {
   const catalog = await ensureLoaded();
+  if (catalog.unreadable) throw new Error("The Google Drive catalog couldn't be opened just now.");
   if (!change(catalog)) return;
   catalog.versionTag = null;
   const held = memory();
   // Changes made while a write is under way share the next one: the whole index is written each time, and several
   // uploads finish at once.
-  held.saving ??= held.writes(() => {
+  held.saving ??= held.writes(async () => {
     held.saving = null;
-    return writeAtomic(catalogFile(), `${JSON.stringify(stored(catalog))}\n`);
+    const data = `${JSON.stringify(stored(catalog))}\n`;
+    await writeAtomic(catalogFile(), data, { durable: true });
+    const kept = unrebuildable(catalog);
+    if (held.backedUp !== kept) {
+      await writeAtomic(backupFile(), data, { durable: true });
+      held.backedUp = kept;
+    }
   });
   await held.saving;
 }

@@ -57,7 +57,7 @@ async function readAuth(): Promise<StoredDriveAuth> {
 function updateAuth(change: (current: StoredDriveAuth) => Partial<StoredDriveAuth> | null): Promise<void> {
   return runtime().writes(async () => {
     const next = change(await readAuth());
-    if (next) await writeJson(authFile(), { version: 1, ...next });
+    if (next) await writeJson(authFile(), { version: 1, ...next }, { durable: true });
   });
 }
 
