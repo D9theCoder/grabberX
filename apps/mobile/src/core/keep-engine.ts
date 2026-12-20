@@ -142,6 +142,11 @@ export class KeepEngine {
   private readonly missingSince = new Map<string, number>();
   /** Files let go of on purpose, by key: these go as soon as they aren't wanted, and are forgotten once gone. */
   private readonly released = new Set<string>();
+  /**
+   * Why each file is (or was last) wanted, by key. A held file no longer in the list keeps its reason while it waits, so
+   * an opened file still counts, and is cleared, with the opened files. Kept on the disk for those that wait.
+   */
+  private readonly reasons = new Map<string, KeepReason>();
   private wanted: KeepWanted[] = [];
   /** Nothing is dropped before the library has said what is wanted; starting before then would wipe what was kept. */
   private wantedReady = false;
@@ -172,6 +177,7 @@ export class KeepEngine {
   load(preloaded?: { names?: readonly string[]; notes?: string | null }): void {
     this.held.clear();
     this.spare.clear();
+    this.reasons.clear();
     for (const name of preloaded?.names ?? this.options.store.list()) {
       const match = HELD.exec(name);
       if (!match) continue;
@@ -224,7 +230,14 @@ export class KeepEngine {
    * at once. Anything else that stops being wanted waits first; see MISSING_GRACE_MS.
    */
   setWanted(wanted: KeepWanted[], released: Iterable<string> = []): void {
-    for (const { file } of wanted) this.released.delete(fileKey(file));
+    const keys = new Set<string>();
+    for (const { file, reason } of wanted) {
+      const key = fileKey(file);
+      keys.add(key);
+      this.released.delete(key);
+      this.reasons.set(key, reason);
+    }
+    for (const key of [...this.reasons.keys()]) if (!keys.has(key) && !this.held.has(key)) this.reasons.delete(key);
     for (const key of released) this.released.add(key);
     this.wanted = wanted;
     this.wantedReady = true;
@@ -260,6 +273,9 @@ export class KeepEngine {
       this.held.delete(from);
       this.held.set(to, { ...held, name });
       this.missingSince.delete(from);
+      const reason = this.reasons.get(from);
+      this.reasons.delete(from);
+      if (reason) this.reasons.set(to, reason);
       const spare = this.spare.get(from);
       if (spare) {
         this.spare.delete(from);
@@ -302,16 +318,18 @@ export class KeepEngine {
 
   /**
    * Removes everything this keeps, for "Clear". What is still wanted is saved again, unless `stop` says it isn't wanted
-   * any more: the choices that wanted it are changed too, but that reaches this a moment later. Files wanted for the
-   * reason `except` names stay, whole or on their way, and stay wanted.
+   * any more: the choices that wanted it are changed too, but that reaches this a moment later. Files kept for the reason
+   * `except` names stay, whole or on their way, and stay wanted, and so, with `stop`, do the wanted files `alsoKeep`
+   * names: ones the changed choices will still want, which would otherwise be deleted only to be fetched again.
    */
-  clear(stop = false, except?: KeepReason): void {
+  clear(stop = false, except?: KeepReason, alsoKeep?: (file: OfflineIndexFile) => boolean): void {
     // A file being saved now would otherwise be put back once it is whole.
     this.abort.abort();
     this.abort = new AbortController();
     const stays = new Set<string>();
-    if (except) for (const { file, reason } of this.wanted) if (reason === except) stays.add(fileKey(file));
+    if (except) for (const [key, reason] of this.reasons) if (reason === except) stays.add(key);
     if (stop) {
+      if (alsoKeep) for (const { file } of this.wanted) if (alsoKeep(file)) stays.add(fileKey(file));
       for (const { file } of this.wanted) {
         const key = fileKey(file);
         if (!stays.has(key)) this.released.add(key);
@@ -319,11 +337,13 @@ export class KeepEngine {
       this.wanted = this.wanted.filter(({ file }) => stays.has(fileKey(file)));
     }
     const { store } = this.options;
+    const wanted = new Set(this.wanted.map(({ file }) => fileKey(file)));
     for (const [key, held] of [...this.held]) {
       if (stays.has(key)) continue;
       store.remove(held.name);
       this.held.delete(key);
       this.missingSince.delete(key);
+      if (!wanted.has(key)) this.reasons.delete(key);
     }
     for (const [key, spare] of [...this.spare]) {
       if (stays.has(key)) continue;
@@ -338,15 +358,20 @@ export class KeepEngine {
   }
 
   /**
-   * Lets go at once of every file wanted only for `reason`, for clearing one kind (opened files) apart from the rest.
-   * The choices that wanted them are changed too, but that reaches this a moment later. A file wanted for another reason
-   * as well is wanted for that one, so it stays.
+   * Lets go at once of every file kept only for `reason`, for clearing one kind (opened files) apart from the rest, those
+   * waiting after they left the list included. The choices that wanted them are changed too, but that reaches this a
+   * moment later. A file wanted for another reason as well is wanted for that one, so it stays.
    */
   forget(reason: KeepReason): void {
-    const left = this.wanted.filter((item) => item.reason !== reason);
-    if (left.length === this.wanted.length) return;
-    for (const { file, reason: why } of this.wanted) if (why === reason) this.released.add(fileKey(file));
-    this.wanted = left;
+    const wanted = new Set(this.wanted.map(({ file }) => fileKey(file)));
+    let changed = false;
+    for (const [key, why] of this.reasons) {
+      if (why !== reason || (!wanted.has(key) && !this.held.has(key))) continue;
+      this.released.add(key);
+      changed = true;
+    }
+    if (!changed) return;
+    this.wanted = this.wanted.filter((item) => item.reason !== reason);
     this.tidyParts = true;
     this.wake();
     this.emit();
@@ -425,11 +450,12 @@ export class KeepEngine {
     try {
       const text = preloaded !== undefined ? preloaded : this.options.store.readNotes?.();
       if (!text) return;
-      const { missingSince } = JSON.parse(text) as { missingSince?: unknown };
+      const { missingSince, opened } = JSON.parse(text) as { missingSince?: unknown; opened?: unknown };
       if (typeof missingSince !== "object" || missingSince === null) return;
       for (const [key, at] of Object.entries(missingSince)) {
         if (this.held.has(key) && typeof at === "number" && Number.isFinite(at)) this.missingSince.set(key, at);
       }
+      if (Array.isArray(opened)) for (const key of opened) if (typeof key === "string" && this.missingSince.has(key)) this.reasons.set(key, "opened");
     } catch (error) {
       console.warn("Couldn't read what the kept files noted.", error);
     }
@@ -437,7 +463,10 @@ export class KeepEngine {
 
   private saveNotes(): void {
     try {
-      this.options.store.writeNotes?.(this.missingSince.size > 0 ? JSON.stringify({ missingSince: Object.fromEntries(this.missingSince) }) : null);
+      // Those waiting that were kept because they were opened, so they still count as opened after a restart.
+      const opened = [...this.missingSince.keys()].filter((key) => this.reasons.get(key) === "opened");
+      const notes = { missingSince: Object.fromEntries(this.missingSince), ...(opened.length > 0 ? { opened } : {}) };
+      this.options.store.writeNotes?.(this.missingSince.size > 0 ? JSON.stringify(notes) : null);
     } catch (error) {
       console.warn("Couldn't note which kept files are missing from the list.", error);
     }
@@ -486,6 +515,7 @@ export class KeepEngine {
       store.remove(held.name);
       this.held.delete(key);
       this.released.delete(key);
+      this.reasons.delete(key);
       if (this.missingSince.delete(key)) notesChanged = true;
     }
     for (const key of [...this.missingSince.keys()]) {
@@ -630,15 +660,14 @@ export class KeepEngine {
     let bytes = 0;
     for (const held of this.held.values()) bytes += held.bytes;
     let missing = 0;
+    for (const { file } of this.wanted) if (!this.held.has(fileKey(file))) missing += 1;
+    // Opened files waiting after they left the list count with the opened files too.
     let openedHeld = 0;
     let openedBytes = 0;
-    for (const { file, reason } of this.wanted) {
-      const held = this.held.get(fileKey(file));
-      if (!held) missing += 1;
-      else if (reason === "opened") {
-        openedHeld += 1;
-        openedBytes += held.bytes;
-      }
+    for (const [key, held] of this.held) {
+      if (this.reasons.get(key) !== "opened") continue;
+      openedHeld += 1;
+      openedBytes += held.bytes;
     }
     const current = this.fetching.values().next().value;
     return {

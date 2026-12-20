@@ -7,6 +7,8 @@
  * copy that was there when the video came on screen is kept instead; the new one is used the next time it is opened.
  *
  * `key` names what the choice was made for: another file, another version of it, or the PC coming or going asks again.
+ * A copy that is gone (cleared while the video plays, say) is let go of at once, so the video plays on from the PC or
+ * Drive rather than from a file that is no longer there.
  */
 export interface OnScreenCopy {
   key: string;
@@ -14,5 +16,7 @@ export interface OnScreenCopy {
 }
 
 export function onScreenCopy(held: OnScreenCopy | null, key: string, copy: string | null): OnScreenCopy {
-  return held !== null && held.key === key ? held : { key, copy };
+  if (held === null || held.key !== key) return { key, copy };
+  if (held.copy !== null && copy === null) return { key, copy: null };
+  return held;
 }
