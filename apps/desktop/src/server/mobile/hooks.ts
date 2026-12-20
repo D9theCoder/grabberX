@@ -869,6 +869,10 @@ const COPY_WAIT_MS = 2000;
  * One file in a quality its owner picked on the phone ("Keep on this phone"). Not the offline copies: it works with those
  * turned off, for any file of the library, and the phone may read every original anyway.
  */
+/** How soon a phone asks again for a copy being made, and the longest it is told to wait for one that failed. */
+const COPY_RETRY_S = 5;
+const MAX_COPY_RETRY_S = 3600;
+
 const onMediaCopy = paired(async (req, res) => {
   const query = urlOf(req).searchParams;
   const account = query.get("account") ?? "";
@@ -884,26 +888,28 @@ const onMediaCopy = paired(async (req, res) => {
 
   const slash = path.lastIndexOf("/");
   const engine = getOfflineEngine();
-  const copy = await engine.request(
-    {
-      id: `${account}/${path}`,
-      account,
-      folder: path.slice(0, Math.max(0, slash)),
-      filename: path.slice(slash + 1),
-      kind,
-      size: file.info.size,
-      mtime: Math.floor(file.info.mtimeMs),
-      v: version,
-    },
-    quality,
-    COPY_WAIT_MS,
-  );
+  const wanted = {
+    id: `${account}/${path}`,
+    account,
+    folder: path.slice(0, Math.max(0, slash)),
+    filename: path.slice(slash + 1),
+    kind,
+    size: file.info.size,
+    mtime: Math.floor(file.info.mtimeMs),
+    v: version,
+  };
+  const copy = await engine.request(wanted, quality, COPY_WAIT_MS);
   if (copy === "refused") {
     const noFfmpeg = kind === "video" && engine.ffmpegMissing;
     return fail(res, noFfmpeg ? 501 : 422, "The PC can't make a smaller copy of this file.", state("refused"), isHead(req));
   }
   // A download must not take this answer for the start of the file, so only a HEAD gets a 2xx.
-  if (copy === "preparing") return sendJson(res, isHead(req) ? 202 : 503, { ok: false, preparing: true }, { ...state("preparing"), "retry-after": "5" }, isHead(req));
+  if (copy === "preparing") {
+    // A copy that failed waits minutes before the PC tries it again; asking every few seconds meanwhile only holds
+    // one of the phone's download slots.
+    const retryAfter = Math.min(MAX_COPY_RETRY_S, Math.max(COPY_RETRY_S, Math.ceil(engine.retryDelay(wanted, quality) / 1000)));
+    return sendJson(res, isHead(req) ? 202 : 503, { ok: false, preparing: true, retryAfter }, { ...state("preparing"), "retry-after": String(retryAfter) }, isHead(req));
+  }
   const headers = { ...offlineCacheHeaders(`"${version}-${offlinePresetId(kind, quality)}"`, true, file.info.mtime), ...state("ready") };
   if (notModified(req, res, headers)) return;
   serveFileRange(req, res, servedCopy(copy, file), headers);

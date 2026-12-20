@@ -78,6 +78,28 @@ interface CopyRef {
 const NO_FILES: OfflineIndexFile[] = [];
 
 const isHeld = (kind: MediaKind, settings: OfflineSettings) => (kind === "image" ? settings.pauseImages : settings.pauseVideos);
+/**
+ * The copies a phone asked for lately that stay in the cache beside the plan's: newest first, and only in the room
+ * the plan's copies leave under the limit, so a large album opened on a phone can't push the cache past it.
+ */
+export function askedToKeep(
+  askedAt: ReadonlyMap<string, number>,
+  planned: ReadonlySet<string>,
+  bytesOf: (key: string) => number,
+  limitBytes: number,
+): string[] {
+  let room = limitBytes - [...planned].reduce((total, key) => total + bytesOf(key), 0);
+  const kept: string[] = [];
+  for (const [key] of [...askedAt].sort((a, b) => b[1] - a[1])) {
+    if (planned.has(key)) continue;
+    const bytes = bytesOf(key);
+    if (bytes > room) continue;
+    room -= bytes;
+    kept.push(key);
+  }
+  return kept;
+}
+
 const budgetBytes = (settings: OfflineSettings) => Math.min(settings.phoneBudgetMB, settings.pcCacheMB) * 1024 * 1024;
 const keyOf = (ref: CopyRef, quality: OfflineQuality) =>
   offlineCopyKey(ref.account, ref.path, ref.v, offlinePresetId(ref.kind, quality));
@@ -350,10 +372,13 @@ export class OfflineEngine {
         const planned = this.planFileById.get(entry.id)!;
         return listedKey(planned.file, planned.quality);
       }));
-      for (const [key, at] of this.askedAt) {
-        if (Date.now() - at < ASKED_KEPT_MS) keep.add(key);
-        else this.askedAt.delete(key);
-      }
+      const onDisk = (key: string) => {
+        const copy = this.cache.get(key);
+        return copy?.kind === "file" ? copy.size : 0;
+      };
+      const now = Date.now();
+      for (const [key, at] of this.askedAt) if (now - at >= ASKED_KEPT_MS) this.askedAt.delete(key);
+      for (const key of askedToKeep(this.askedAt, keep, onDisk, limit)) keep.add(key);
       await this.cache.prune(limit, keep);
     }
   }
@@ -498,6 +523,16 @@ export class OfflineEngine {
     await Promise.race([asked.settled, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
     clearTimeout(timer);
     return answer() ?? "preparing";
+  }
+
+  /**
+   * How long until the PC tries this copy again after it failed, in milliseconds; 0 when it is being made or only
+   * waits for its turn. A phone told "preparing" can wait this long instead of asking every few seconds.
+   */
+  retryDelay(file: Pick<OfflineIndexFile, "id" | "account" | "folder" | "filename" | "kind" | "v">, quality: OfflineQuality): number {
+    const ref = { account: file.account, path: pathInAccount(file), v: file.v, kind: file.kind };
+    const now = Date.now();
+    return Math.max(0, (this.skipUntil.get(file.id) ?? 0) - now, offlineRetryAt(keyOf(ref, quality)) - now);
   }
 
   /** The next asked copy that nothing is making yet. A plan lane may have made one meanwhile. */

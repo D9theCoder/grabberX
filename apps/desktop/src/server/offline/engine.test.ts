@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { getOfflineEngine, stopOfflineEngine } from "@/server/offline/engine";
+import { askedToKeep, getOfflineEngine, stopOfflineEngine } from "@/server/offline/engine";
 import { prepareImage } from "@/server/offline/images";
 import { saveOfflineSettings } from "@/server/offline/settings";
 import { saveSettings } from "@/server/store";
@@ -32,5 +32,30 @@ describe("OfflineEngine", () => {
     await until(() => vi.mocked(prepareImage).mock.calls.length);
     await sleep(500);
     expect(prepareImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a phone how long the PC waits before trying a failed copy again", async () => {
+    const file = { id: "acct/Image/100_1.jpg", account: "acct", folder: "Image", filename: "100_1.jpg", kind: "image" as const, v: "1" };
+    expect(getOfflineEngine().retryDelay(file, "balanced")).toBeGreaterThan(60_000);
+    expect(getOfflineEngine().retryDelay({ ...file, id: "acct/Image/other.jpg", filename: "other.jpg" }, "balanced")).toBe(0);
+  });
+});
+
+describe("askedToKeep", () => {
+  const MB = 1024 * 1024;
+  const sizes: Record<string, number> = { plan1: 40 * MB, plan2: 30 * MB, new1: 20 * MB, new2: 20 * MB, old1: 5 * MB };
+  const bytesOf = (key: string) => sizes[key] ?? 0;
+
+  it("keeps the newest asked copies only in the room the plan leaves", () => {
+    const asked = new Map([
+      ["old1", 1],
+      ["new1", 3],
+      ["new2", 2],
+    ]);
+    expect(askedToKeep(asked, new Set(["plan1", "plan2"]), bytesOf, 100 * MB)).toEqual(["new1", "old1"]);
+  });
+
+  it("keeps none once the plan alone fills the cache", () => {
+    expect(askedToKeep(new Map([["new1", 1]]), new Set(["plan1", "plan2"]), bytesOf, 60 * MB)).toEqual([]);
   });
 });
