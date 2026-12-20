@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { BackHandler, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../core/api";
-import { parsePairingLink } from "../core/api";
+import { looksLikePairingLink } from "../core/api";
 import { useLibrary } from "../state/library-context";
 import { InGroup, PrimaryButton, TextButton } from "../ui/controls";
 import { useLook } from "../ui/look";
@@ -12,6 +12,18 @@ import { Text, TextInput } from "../ui/text";
 
 export default function PairScreen() {
   const { pairWith, unpairedReason } = useLibrary();
+  return (
+    <PairForm
+      title="Pair with your PC"
+      intro="In grabberX on the PC, open Settings, then Phones, and choose Pair a phone. Then scan the code it shows."
+      note={unpairedReason}
+      onPair={pairWith}
+    />
+  );
+}
+
+/** Scanning or pasting a pairing code; `onPair` rejects with what to tell the user. */
+export function PairForm({ title, intro, note, onPair }: { title: string; intro: string; note?: string | null; onPair: (link: string) => Promise<void> }) {
   const colors = useColors();
   const shape = useShape();
   const { glass } = useLook();
@@ -36,7 +48,7 @@ export default function PairScreen() {
     setBusy(true);
     setError(null);
     try {
-      await pairWith(value);
+      await onPair(value);
     } catch (cause) {
       if (cause instanceof ApiError && cause.kind === "unreachable") {
         setError("Can't reach your PC. Check that the phone is on the same network as the PC, or on Tailscale.");
@@ -66,7 +78,7 @@ export default function PairScreen() {
           barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
           onBarcodeScanned={({ data }) => {
             // Any other QR code in view is ignored.
-            if (scanned.current || !parsePairingLink(data).ok) return;
+            if (scanned.current || !looksLikePairingLink(data)) return;
             scanned.current = true;
             setScanning(false);
             void submit(data);
@@ -87,12 +99,10 @@ export default function PairScreen() {
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={[type.display, { color: colors.ink }]}>
-            Pair with your PC
+            {title}
           </Text>
-          <Text style={[type.body, { color: colors.ink2 }]}>
-            In grabberX on the PC, open Settings, then Phones, and choose Pair a phone. Then scan the code it shows.
-          </Text>
-          {unpairedReason ? <Text style={[type.body, { color: colors.ink }]}>{unpairedReason}</Text> : null}
+          <Text style={[type.body, { color: colors.ink2 }]}>{intro}</Text>
+          {note ? <Text style={[type.body, { color: colors.ink }]}>{note}</Text> : null}
           <PrimaryButton label="Scan QR code" busy={busy} onPress={() => void startScanning()} />
           {permission && !permission.granted && !permission.canAskAgain ? (
             <TextButton label="Open phone settings" onPress={() => void Linking.openSettings()} />
@@ -103,7 +113,7 @@ export default function PairScreen() {
               accessibilityLabel="Pairing link"
               value={link}
               onChangeText={setLink}
-              placeholder="http://192.168.1.10:3211/m/pair#…"
+              placeholder="https://192.168.1.10:3211/m/pair#…"
               placeholderTextColor={colors.ink3}
               autoCapitalize="none"
               autoCorrect={false}

@@ -109,7 +109,8 @@ export const DEFAULT_PREFS: Prefs = {
 export async function loadSession(): Promise<Session | null> {
   try {
     const value = JSON.parse((await SecureStore.getItemAsync(SESSION_KEY)) ?? "null") as Partial<Session> | null;
-    return value?.baseUrl && value.token ? { baseUrl: value.baseUrl, token: value.token } : null;
+    if (!value?.baseUrl || !value.token) return null;
+    return { baseUrl: value.baseUrl, token: value.token, ...(typeof value.pin === "string" ? { pin: value.pin } : {}) };
   } catch {
     return null;
   }

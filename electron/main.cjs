@@ -1,6 +1,7 @@
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
 const lib = require("./lib.cjs");
 
 const repoRoot = path.join(__dirname, "..");
@@ -33,6 +34,29 @@ const START_HIDDEN_MS = 10 * 60 * 1000;
 const INSTALL_STUCK_MS = 30 * 1000;
 const SCREEN_SETTLE_MS = 400;
 const bootedAt = Date.now();
+/**
+ * Sent on every request from the window (`x-gather-local`), and to the server as GATHER_LOCAL_KEY: the server answers
+ * nothing without it, so another program or Windows user on this PC can't drive it over loopback. New each launch.
+ */
+const localKey = randomBytes(32).toString("base64url");
+/** The only web permissions the app's pages use: copying a command, and a video's full screen. */
+const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
+// Next puts inline scripts and styles on its pages, so those stay; scripts from anywhere else, plugins, framing, a
+// changed <base> and forms posting away are refused, which takes most of the sting out of any script injected later.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join("; ");
 
 let log;
 let win = null;
@@ -231,6 +255,24 @@ function createWindow() {
   watchScreenRate();
 }
 
+/** The key on the window's requests to the server, the permissions its pages get, and their content security policy. */
+function guardSession() {
+  const own = (url) => Boolean(origin) && lib.isOwnOrigin(url, origin);
+  const web = session.defaultSession;
+  web.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (own(details.url)) details.requestHeaders["x-gather-local"] = localKey;
+    callback({ requestHeaders: details.requestHeaders });
+  });
+  web.webRequest.onHeadersReceived((details, callback) => {
+    if (!own(details.url) || (details.resourceType !== "mainFrame" && details.resourceType !== "subFrame")) return callback({});
+    callback({ responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [CONTENT_SECURITY_POLICY] } });
+  });
+  web.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(ALLOWED_PERMISSIONS.has(permission) && own(details?.requestingUrl ?? ""));
+  });
+  web.setPermissionCheckHandler((_contents, permission, requestingOrigin) => ALLOWED_PERMISSIONS.has(permission) && own(requestingOrigin));
+}
+
 function guardNavigation() {
   const contents = win.webContents;
   contents.setWindowOpenHandler(({ url }) => {
@@ -252,6 +294,7 @@ function startServerProcess(port) {
     HOSTNAME: "127.0.0.1",
     GATHER_PACKAGED: "1",
     GATHER_PORT: String(port),
+    GATHER_LOCAL_KEY: localKey,
     GATHER_HOME: home,
     GATHER_MEDIA_ROOT: process.env.GATHER_MEDIA_ROOT || path.join(app.getPath("pictures"), "grabberX"),
     GATHER_GALLERY_DL: galleryDlPath,
@@ -635,6 +678,7 @@ async function boot() {
   }
 
   registerIpc();
+  guardSession();
   createWindow();
   void showPage("Starting grabberX…", SPLASH_BAR);
 

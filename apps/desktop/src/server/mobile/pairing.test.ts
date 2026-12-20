@@ -47,26 +47,30 @@ describe("consumePairingToken", () => {
     inputs.forEach((bad, index) => expect(consumePairingToken(bad, `10.0.1.${index}`, T0)).toEqual(invalid));
   });
 
-  it("blocks an address after five failures, even for a valid token", () => {
+  it("blocks an address's wrong codes after five failures, and still takes a valid token from it", () => {
     const { token } = createPairingToken(T0);
     fail("10.0.0.5", 5);
-    const blocked = consumePairingToken(token, "10.0.0.5", T0 + 10);
+    const blocked = consumePairingToken(WRONG, "10.0.0.5", T0 + 10);
     expect(blocked).toMatchObject({ ok: false, reason: "limited" });
     expect((blocked as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(500);
-    // Another phone is not affected and the token was not spent.
-    expect(consumePairingToken(token, "10.0.0.6", T0 + 20)).toEqual({ ok: true });
+    // Behind Tailscale Serve every phone is 127.0.0.1, so a blocked address must not shut out the real one.
+    expect(consumePairingToken(token, "10.0.0.5", T0 + 20)).toEqual({ ok: true });
   });
 
   it("lets the address try again after the block ends", () => {
     fail("10.0.0.7", 5);
     const later = T0 + 11 * 60_000;
-    expect(consumePairingToken(createPairingToken(later).token, "10.0.0.7", later)).toEqual({ ok: true });
+    expect(consumePairingToken(WRONG, "10.0.0.7", later)).toEqual(invalid);
   });
 
-  it("pauses everyone after thirty failures in a minute", () => {
+  it("slows everyone's wrong codes after thirty failures in a minute, but never a valid token", () => {
     for (let i = 0; i < 30; i += 1) consumePairingToken(WRONG, `10.1.0.${i}`, T0 + i);
+    expect(consumePairingToken(WRONG, "10.2.0.1", T0 + 100)).toMatchObject({ ok: false, reason: "limited" });
     const { token } = createPairingToken(T0 + 100);
-    expect(consumePairingToken(token, "10.2.0.1", T0 + 200)).toMatchObject({ ok: false, reason: "limited" });
-    expect(consumePairingToken(token, "10.2.0.1", T0 + 61_000)).toEqual({ ok: true });
+    expect(consumePairingToken(token, "10.2.0.1", T0 + 200)).toEqual({ ok: true });
+    // The global count is kept going by junk, and the real phone still pairs.
+    for (let i = 0; i < 30; i += 1) consumePairingToken(WRONG, `10.3.0.${i}`, T0 + 300 + i);
+    expect(consumePairingToken(createPairingToken(T0 + 400).token, "10.2.0.2", T0 + 400)).toEqual({ ok: true });
+    expect(consumePairingToken(WRONG, "10.2.0.3", T0 + 61_000)).toEqual(invalid);
   });
 });

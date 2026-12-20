@@ -122,9 +122,13 @@ export async function saveSettingsAction(patch: unknown): Promise<ActionResult<S
   );
 }
 
-export async function checkGalleryDl(path?: string): Promise<ActionResult<{ version: string }>> {
+/**
+ * Runs the saved gallery-dl with `--version`. It takes no path: a server action anyone could call with any path would
+ * run any program on this PC.
+ */
+export async function checkGalleryDl(): Promise<ActionResult<{ version: string }>> {
   const settings = await getSettings().catch(() => undefined);
-  const exe = path?.trim() || settings?.galleryDlPath || "";
+  const exe = settings?.galleryDlPath ?? "";
   if (exe === "") return refuse("Enter the path to gallery-dl.");
 
   // spawn can throw at once for some paths, which the runner leaves to its caller.

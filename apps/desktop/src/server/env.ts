@@ -23,6 +23,16 @@ export function appPort(): number {
   return port;
 }
 
+/**
+ * The per-launch key the Electron shell makes and sends on every request from its window (`x-gather-local`). With it
+ * set, proxy.ts answers nothing else, so another program or Windows user on this PC can't drive the app over loopback.
+ * Unset (`npm run dev`, the tests), nothing is checked.
+ */
+export function localKey(): string | undefined {
+  const value = process.env.GATHER_LOCAL_KEY?.trim();
+  return value ? value : undefined;
+}
+
 export function mobilePort(): number {
   const raw = process.env.GATHER_MOBILE_PORT?.trim();
   if (!raw) return DEFAULT_MOBILE_PORT;

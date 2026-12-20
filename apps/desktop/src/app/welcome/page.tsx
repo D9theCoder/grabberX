@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function WelcomePage() {
   if (await isConfigured()) redirect("/");
   const settings = await getSettings();
-  const check = await checkGalleryDl(settings.galleryDlPath);
+  const check = await checkGalleryDl();
 
   return (
     <main className="flex min-h-screen items-center justify-center px-5 py-12">

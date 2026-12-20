@@ -7,7 +7,7 @@ import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
 import { canSmooth } from "../../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
-import { act, fetchSettings } from "../../../core/api";
+import { act, fetchSettings, needsSecurePairing } from "../../../core/api";
 import type { PcSettings, Session } from "../../../core/api";
 import { IDLE_POLL_MS } from "../../../core/runs";
 import { applyChange, changeAction, cookiesPatch, frequencyOfKind, wholeNumber } from "../../../core/settings";
@@ -346,7 +346,19 @@ export default function SettingsScreen() {
             </Row>
           ))}
         </Group>
-        <Group title="Connection" footer={`Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`}>
+        <Group
+          title="Connection"
+          footer={
+            needsSecurePairing(session)
+              ? "This phone was paired before grabberX used a secure connection, so others on the network could see its traffic, and it can't use Google Drive away from the PC. Pair it again with the same PC; what it has saved stays."
+              : `Paired with ${session?.baseUrl.replace(/^https?:\/\//, "") ?? ""}`
+          }
+        >
+          {needsSecurePairing(session) ? (
+            <Row label="Secure connection">
+              <TextButton label="Pair again" accessibilityLabel="Pair this phone again" onPress={() => router.push("/pair-again")} />
+            </Row>
+          ) : null}
           <Row label="Unpair this phone">
             <TextButton label="Unpair" accessibilityLabel="Unpair this phone" onPress={confirmUnpair} />
           </Row>

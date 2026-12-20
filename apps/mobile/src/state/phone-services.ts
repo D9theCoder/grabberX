@@ -38,7 +38,7 @@ export function usePhoneServices(): void {
   // While booting the session isn't read yet; handing over null then would forget which runs were already seen.
   useEffect(() => {
     if (!servicesAvailable || booting) return;
-    setServiceSession(session);
+    setServiceSession(session ? { baseUrl: session.baseUrl, token: session.token } : null);
   }, [booting, session]);
 
   useEffect(() => {
