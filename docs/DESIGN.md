@@ -507,18 +507,15 @@ ring, three squares across, with the account and "1200 × 800 · 2.1 MB" under e
 asks and deletes as the gallery does, with Undo, and a file the phone keeps a copy of loses that too. It needs
 "Can delete and rename" and the PC; away from it the row says so. Thirty groups show at once, then **Show more groups**.
 
-### 6.3.3 Storage (`/library?view=storage`, and the phone's Settings)
+### 6.3.3 Size by account (`/library?view=storage`, and the phone's By account)
 
-Reached from **Storage** under the Library's title. A line says what the library and grabberX's own copies take.
-**grabberX's copies**: Thumbnails (made again as you scroll, trimmed past 1 GB), **Copies for phones** with **Clear**
-(with offline on: "Cleared, they are made again for them"; off: "Left from when phones kept the library offline"),
-and Processed videos with **Manage** (Settings, Processed videos). The result of Clear ("Freed 2.3 GB.") has its
-line under the group from the start. **Accounts**: every account, largest first, with photos and videos counted
-and sized, a bar against the largest, and its total; files only on Drive are counted apart and take nothing.
+Reached from **Storage** under the Library's title, and from **Size by account** in Settings → Storage. A line says what
+the library takes, and one link, to Settings → Storage, is where grabberX's own copies have their limits and **Clear** (§8.4).
+**Accounts**: every account, largest first, with photos and videos counted and sized, a bar against the largest, and its
+total; files only on Drive are counted apart and take nothing.
 
-The phone's Settings → Phone has **Storage on this phone**: Offline copies (count and size, **Clear** asks as the
-offline sheet does) and Played videos (expo-video's cache, **Clear**; refused while a video is open, which the
-row's hint then says). The foot gives the phone's free space. **By account** (**Manage**) opens **On this phone**: a
+On the phone, Settings → Phone → **By account** opens **On this phone**. It stays apart from Storage (§8.4) because it can
+delete what the phone downloaded itself, which nothing in Storage may do: a
 switch **Mark photos kept on this phone** (`phoneBadge`, on by default) and every account with something saved here,
 largest first, with what it keeps (downloaded here, only here, offline copies) and its size. Tapping one opens a menu:
 **Open album**, **Free up** (this phone's own downloads the PC also has), **Remove offline copies** (also keeps new ones
@@ -671,9 +668,9 @@ Content is one narrow column of groups.
 |---|---|
 | General | Appearance (Theme: System, Light, Dark), Library folder, Group a post's files and Remove empty accounts · **Sign-in** (Cookies from, Browser profile, `Check cookies`) · **Window**, desktop app only · **About**, with updates and logs |
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
-| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, space limit, days) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
+| Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
-| Offline | Offline copies (below) |
+| Storage | What grabberX stores besides the library, its limits and **Clear**, and offline copies on phones (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
 | Drive | **Google Drive (Experimental)** (below) |
 
 **First run (`/welcome`).** One group, the library folder and the browser to sign in with, then **Continue**.
@@ -740,14 +737,14 @@ and offline cache at home and away.
 **Google Drive (Experimental).** Off by default (`Sync selected accounts to Google Drive`); while off, no Drive code
 runs and no network calls happen. Turning it on shows the sync status (below), **Google account** (OAuth Client ID,
 optional Client secret, **Sign in with Google** via browser loopback, **Sign out**, and a collapsible
-setup guide), **Encryption** (below), **Accounts to sync** (below) and **Local cache**
-(cache limit in MB, current usage, **Clear cache**). Only photos and videos are uploaded; `archive.sqlite3` is never
+setup guide), **Encryption** (below), **Accounts to sync** (below) and a link to Storage, which has the limit and **Clear**
+of opened Drive files. Only photos and videos are uploaded; `archive.sqlite3` is never
 uploaded, and neither local nor Drive files are deleted automatically. Drive-only files appear directly in the Library
 and account gallery with a quiet cloud icon on their tile, stream thumbnails and seekable video through the local cache
 on demand, and show a loading pill (`Loading from Google Drive…`) or plain error fallback in the viewer when offline or
 signed out.
 The phone's Settings has the same **Google Drive** group (switch, sync status, **Accounts to sync**,
-uploads at once, cache limit, **Clear cache**), changed only with "Can change settings". Signing in and out and everything about the
+uploads at once, and a way to Storage for the cache), changed only with "Can change settings". Signing in and out and everything about the
 encryption key stay on the PC. Under it, **On this phone** says whether this phone can open Drive without the PC, or why
 not and which switch on the PC turns it on; it shows while away too.
 
@@ -778,7 +775,7 @@ a mistyped one is refused under the field. When Drive holds files under a key th
 so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
 already on Drive stay as they are.`
 
-**Offline on phone.** Controls whether paired phones keep an offline copy of the library (`Make offline copies for phones`,
+**Offline copies on phones** (a group of Settings → Storage). Controls whether paired phones keep an offline copy of the library (`Make offline copies for phones`,
 off by default). It stops only the copies: phones list and browse the library either way, and the phone's Google Drive
 cache, files kept on the phone and smooth-motion copies have their own settings and keep working when it is off. The PC prepares the copies by itself, and a phone collects them whenever it is
 online, so nothing here needs to be pressed again. While it is on, a status box says in one sentence what the PC is doing
@@ -786,18 +783,20 @@ online, so nothing here needs to be pressed again. While it is on, a status box 
 download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`), what is left out and why
 (`Left out: 12 too large, 300 past the storage limit.`) and shows the video converter. Under it, **Up next** names the next
 few files, and **Copies that couldn't be made** has **Try again**. The converter ships with grabberX, so the only warning,
-**Videos can't be prepared**, means a damaged install and tells the user to reinstall. Grouped into (ADR-38):
+**Videos can't be prepared**, means a damaged install and tells the user to reinstall. The group has the switch, **Limit on each
+phone** (one limit for every phone), **Quality**, and two rows that **Show** the rest under them: **What phones save** (the
+accounts, files per account, media, favorites and what is kept first) and **More options** (everything else). The choices (ADR-38):
 - **Presets:** `Start from a preset` (Everything as is, Standard, Favorites first, Last 30 days, Light, Favorites only)
   and **Profile** with **Export** and **Import** (a JSON file).
 - **What phones list:** `All accounts` or `Selected`, `Files per account` (`All`, `50`, `200`, `500`, `Days`, with the count
   or days below), `Include images` and `Include videos`.
 - **Copies:** `Offline copy quality` (`Original`, `Very high` (default), `Balanced`, `Compact`, with one line saying what
-  it means), `Favorites` (`Like any file`, `First`, `Only`), `Keep first` (`Newest`, `Oldest`, `Smallest`), `Skip files
-  over (MB)` and `Skip videos over (minutes)` (0 for no limit).
+  it means), `Favorites` (`Like any file`, `First`, `Only`), `Keep first` (`Newest`, `Oldest`, `Smallest`), `Skip large
+  files` (the size control, §8.4) and `Skip videos over (minutes)` (0 for no limit).
 - **Each account:** one row per account (those with a rule first; a search above eight; 30 then **Show all**) with a
   picker (`Follow the settings`, `Copies`, `Thumbnails only`, `Not on phones`) and **More**, which opens its own
-  quality, media, files, limit (MB) and priority. Each choice can be left as `Same as above`.
-- **Limits:** `Phone storage limit (MB)`, `PC cache limit (MB)` (shows what the prepared copies take now) and `Cache folder`.
+  quality, media, files, limit (the size control) and priority. Each choice can be left as `Same as above`.
+- **Folder for the copies**. The PC's own limit for them is their row under **On this PC**.
 - **Preparing on this PC:** `Pictures at once` (`Automatic` or 1 to 8), `Videos at once` (1 to 4), `Wait for downloads`,
   `Only prepare while plugged in` and `Use the graphics card for all videos`. `Pause picture preparing` and `Pause video
   converting` sit under the status.
@@ -908,19 +907,15 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   (its sliders folded under **Fine-tune**, its switches under **Touch and motion**). **Downloads**: default media, runs
   at the same time, history retention, automatic updates. **Motion**: smooth motion on this phone, then **Processed
   videos**: the copies the PC keeps (three at most, then **View all N videos**, a screen of its own). A saved one plays
-  full screen; **Stop**, **Remove**, **Delete** and **Delete all** need **Can change settings**. The group is left out
+  full screen; **Stop**, **Remove** and **Delete** need **Can change settings**. The group is left out
   when the PC has none to tell of or runs an older version. **Phone**: the sites
-  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), what this
-  phone may do, and **Unpair this phone**. **Offline** (ADR-38): **On this phone** (the sheet, `Saved at once`, **Pause
-  offline saving in Battery Saver**, `Only while charging`, `Only on Wi-Fi`, **Try again** for copies the PC couldn't
-  send); **Keep on this phone** (what is kept here and **Clear**, `Keep what I open` with its room, `Keep favorites`,
-  **By account**, **Kept by hand** with **Let go**); and **Copies made by the PC** with the PC's choices, its presets,
-  **Each account** and **More choices**. **Each account** is a screen of its own: tapping an account opens a sheet with
+  this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **By account** (§6.3.3), what this
+  phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-38). **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`) and, from a
   PC with account rules, its rule there, with a quality for photos
   and for videos of what is kept. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
   **Keep here** in the bar under a selection (**Let go** when all of it is kept by hand). **Keep album on this phone…** is in an
-  album's menu, the menu of a held cover and the phone's storage screen; a kept album has **Change kept quality…** and
+  album's menu, the menu of a held cover and **By account**; a kept album has **Change kept quality…** and
   **Stop keeping album** there. Each opens one sheet: `Photo quality` and `Video quality`, only for the kinds there are
   (Original, Very high, Balanced, Compact), each with its size, the room free on the phone, and **Keep**. It starts
   from what was picked last. **Drive**: Google Drive, and whether this phone can open it without the PC. The PC's settings are saved as they change, except the accounts to sync, which wait for **Save**; without
@@ -933,7 +928,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **Offline copies** (a bottom sheet). One sentence about the sync (`Saving offline copies, 412 of 840.`, `Waiting for
   the PC to prepare 30 more copies.`, `Waiting for Battery Saver to be off.`, `Sync is paused.`, `Can't reach your
   PC.`), a second line for the reason or time left, a progress bar and storage used, **Check now**, **Pause sync**
-  (**Resume sync**) and **Clear offline data**. The phone syncs by itself while the app is open.
+  (**Resume sync**). Their limit and **Clear** are in Storage. The phone syncs by itself while the app is open.
 - **When the PC stops answering (detached mode).** The phone gives it 3 s, then runs detached: a quiet **Detached**
   label stands in each screen's header (tap it to try again; **Retrying…** shows only for such a tap). It takes no room
   of its own, so nothing moves when it comes or goes. A notice says `Running in
@@ -976,7 +971,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   ones, and the viewer plays a cached one where smooth motion on the PC is on, or where the phone has nothing else of the
   video. What is being made as it plays, on the PC or on the phone, has no file yet, so it has nothing to keep, as on the
   PC.
-- **Battery Saver.** Settings → Offline → **Pause offline saving in Battery Saver**, on by default. While Battery Saver
+- **Battery Saver.** Settings → Storage → When to save → **Pause in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
 ### 8.2 The Android app's looks
@@ -1078,7 +1073,7 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
 - **Controls.** Material's switch (with a check on the handle when on), segmented buttons (the chosen one tinted
   with a check), checkbox, filled, tonal and text buttons, and outlined text fields.
 - **Video player.** From the dark scheme: Play is the one filled button (primary), a toggle that is on is tinted primary,
-  and the scrubber is Material's slider, with a gap either side of an upright handle, what is loaded in the rest of the
+  and the scrubber is Material's slider, as the size control's is, with a gap either side of an upright handle, what is loaded in the rest of the
   track, and a dot at the end. The viewer's header has the arrow back and its title at the start.
 - **Menus** are Material's menu: a plain panel below the control that opened it (above, where only that side has room),
   growing from the corner by the control and fading in, with icons at the start, a check at the end for the chosen value and a line between groups.
@@ -1087,6 +1082,47 @@ branches in the shared ones (`useLook().material`), `src/core/material-color.ts`
   Messages and connection problems are a snackbar.
 - **Motion.** Material's emphasized curves: things arrive over 300 ms and leave over 150 ms; a control's change of
   state takes 250 ms. Remove animations stops all of it.
+
+### 8.4 Storage (both apps)
+
+One place for what grabberX stores, what it may take, and clearing it. Other tabs link here and keep no second limit or
+**Clear**. Code: `packages/shared/src/lib/storage.ts` holds the sizes, the words and the sums for both apps.
+
+- **Overview.** The total, the free space, one bar, and the names of its parts, each with a colour of its own whatever its
+  size. The library is never counted, and on the phone neither are files it downloaded itself: a line says so. Sizes are
+  read in the background once the tab is in front, into places that are there from the start, so nothing jumps.
+- **Rows.** Each kind of data by itself: its name, `1.2 GB of 5 GB`, its limit where it has one, and **Clear**. There is no
+  button that clears several.
+- **The size control**, the same on both and in every look. The row opens a dialog (the PC) or a sheet (the phone): the size
+  in large figures, `1.2 GB used · 80 GB free`, a slider that stops at ready-made sizes, the same sizes to press, and a field
+  for a size in GB. A lower limit says first `About 600 MB will be removed.` and what goes first; the line has its room from
+  the start. Nothing is saved until **Set to 5 GB**. The saved size is always among the choices as it is. Where no limit is
+  possible there is **No limit**.
+- **Clear** always asks. The question says how much it frees and whether the data comes back.
+
+**On the PC** (Settings → Storage): **On this PC** lists Copies for phones, Opened Drive files, Drive accounts kept on this
+PC, Thumbnails, Processed videos, Thumbnails for phones, AI engine, and Search, history and app data. Accounts kept from
+Drive and the AI engine link to the tab that looks after them, and the app's own data has no button. Then **Offline copies
+on phones** (§8).
+
+**On the phone**, a switch at the top chooses **This phone** or **PC**:
+
+- **What to save:** three pages, the common choices first and the rest under **More options**. **Kept files** (favorites, by
+  account, what is opened, by hand), **Copies made by the PC** (its choices, and the sheet with progress and **Pause**) and
+  **When to save** (Wi-Fi, charging, Battery Saver).
+- **Saved here:** **Offline copies** (the limit is shared by every phone, so it needs "Can change settings"; **Clear** also
+  pauses saving, with **Resume** in its message) and **Kept files** (the limit is for opened files). Clearing kept files
+  offers **Clear, then save again** and **Clear and stop keeping**.
+- **Cached:** Smooth videos, Played videos, Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked
+  at, whose 250 MB can't be changed.
+- **App data:** five rows, never one button. **Library list** is read again from the PC at once, so it can't be cleared while
+  the PC is out of reach. **App settings** (**Reset**) covers the look, sorting, playback, smooth motion and when to save, not
+  what is kept or any limit. **Google Drive access** (**Remove**, then **Get again**), **gallery-dl on this phone**
+  (**Remove**), and **Pairing** (**Unpair**), which warns when favorites still wait to be sent.
+- **PC:** the PC's rows, changed only with "Can change settings". A PC from before this shows what it can, and a line asks to
+  update it.
+
+How an action went is a message that leaves by itself. A size that can't be read says so where it would be, with **Try again**.
 
 ---
 

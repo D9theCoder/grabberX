@@ -1441,8 +1441,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   hand (**Keep on this phone**), every file or the newest N of chosen accounts, favorites, and what was
   opened (after 1.5 s in the viewer) within a room of its own, the oldest opened going first. A kept file comes from the
   PC while it answers, and from Google Drive's provider while away (ADR-37), so detached mode can save too. Nothing is
-  chosen before there is a list, since an empty one would let everything go. Unpairing deletes them; **Clear offline data**
-  does not.
+  chosen before there is a list, since an empty one would let everything go. Unpairing deletes them; clearing the offline
+  copies does not (ADR-39).
 - **Decision, Drive on the PC:** `drive.json` `keepOnPc` names Drive-only accounts kept whole on the PC. Their files are
   downloaded into the Drive cache after each catalog pass (`server/drive/keep.ts`), are never pruned and don't count
   toward `cacheLimitMB`.
@@ -1459,3 +1459,28 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   file of the original's size counts as the file itself for Save, Share and zooming (`wholeUriOf`). While away a smaller
   size waits for the PC; originals still come from Google Drive. A changed quality replaces the file once the new one is in.
 
+### ADR-39: One Storage page, and each kind of data cleared by what owns it
+
+- **Context:** limits were typed in MB in four tabs on two apps, and some data could be neither seen nor cleared.
+- **Decision:** Settings → Storage on both apps (`docs/DESIGN.md` §8.4). Every size, range, label and sentence, and what a lower
+  limit removes, is in `packages/shared/src/lib/storage.ts`, so the two apps can't disagree. Stored settings are as before:
+  whole MB, and GB for processed videos.
+- **On the PC** `server/storage.ts` reads the sizes (`pcStorage`) and hands each Clear and limit to the code that owns the data.
+  Only `PC_CLEARABLE` can be cleared: the library, archives, Drive keys and sign-in, favorites and run records have no id
+  there. Clearing the Drive cache leaves the accounts kept on the PC, and refuses while the catalog can't say which they are.
+- **For a phone:** `GET /m/api/storage` (session only) and the actions `storage.clear` and `storage.limit` (`canChangeSettings`).
+  An older phone never asks. A PC from before answers `404`, and the phone then builds its rows from the settings it
+  already gets and uses the older actions (`apps/mobile/src/core/storage.ts`).
+- **On the phone** the sizes are read off the app's thread (`folderBytes` in `modules/system`, and each native module for its
+  own data) and only while the tab is in front, never at startup. Clearing goes through the owner, so it is safe while
+  something plays or is being fetched: `KeepEngine.clear` ends the downloads under way first, or a file would be put back as it
+  finished; smooth copies and Drive pieces in use are closed by their own caches; played videos are refused while one is
+  open. A kept file that is still wanted is saved again, unless the choices go too (`clearKept(true)`).
+- **Limits that are new on the phone:** opened Drive files and Drive thumbnails (`grabberx.drive-room`, 600 and 512 MB unless
+  changed) and played videos (`video-room.txt`, 512 MB). expo-video takes a limit only while no player exists, so a change
+  made while one is open counts from the next start, and the message says so. Glide's 250 MB can't be changed.
+- **Google Drive access removed on the phone** is remembered (`driveOff` in the phone's prefs), or the next refresh would fetch
+  it again from a PC that still allows it. Pairing again starts without it.
+- **The library list** is replaced, not emptied: the whole list is fetched first and swapped in, so nothing on screen goes blank
+  and an empty list never reaches the engines, which would let go of everything they keep.
+- **Not done:** files the phone downloaded itself are not counted and can't be deleted here; they stay under **By account**.

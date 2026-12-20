@@ -335,7 +335,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   `GET /m/api/smooth` (session only) and play from `/m/api/smooth/file`. Smoothing made for a phone is
   `GET /m/api/smooth/info` and `/m/api/smooth/stream`, and `POST /m/api/smooth/make` for RIFE and EMA-VFI: session only,
   no switch, because they add copies to the PC's cache and change nothing in the library.
-- Offline phone gallery (opt-in via Settings → **Offline on phone**, `.gather/offline.json`, `enabled: false` by default).
+- **Storage** (ADR-39, `docs/DESIGN.md` §8.4) is the one home for sizes, limits and Clear on both apps; other tabs link to it.
+  Anything new that is stored gets a row there with words from `packages/shared/src/lib/storage.ts`, and is cleared by the code
+  that owns it. Never make the library, `archive.sqlite3`, Drive keys, run records or a phone's own downloads clearable there.
+- Offline phone gallery (opt-in via Settings → **Storage**, `.gather/offline.json`, `enabled: false` by default).
   Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
   - `apps/desktop/src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
     builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
