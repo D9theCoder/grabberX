@@ -205,6 +205,15 @@ internal data class GlassLens(
   val nearCount: Int,
   val melt: Float,
 ) {
+  /** Its own colour covers all that is behind it, so there is nothing to look at: a lens at rest, above all. */
+  val opaque: Boolean
+    get() = cover >= 1f
+
+  /** A panel's frost, colour and hairline, with every optic of the shader at zero. */
+  val plain: Boolean
+    get() = mode == BEND_RIM && refract == 0f && magnify == 0f && dispersion == 0f && topReflection == 0f && topBase == 0f &&
+      inner == 0f && rim == 0f && fresnel == 0f && caustic == 0f && bezelShine == 0f
+
   /** The glass's box in a `width`×`height` view, px. */
   fun box(width: Int, height: Int, into: RectF) {
     val x = width / 2f + bodyX * unit

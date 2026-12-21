@@ -779,7 +779,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   window) finds the screen's backdrop in the module's registry. `Screen` wraps its content in a backdrop in both looks,
   so switching keeps screens mounted and scrolled where they were. Glass redraws only when what is behind it changes,
   it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor. A control inside the page
-  passes the color under it as `ground` (`usePageGlass`): it then looks at no backdrop, and scrolling costs nothing.
+  passes the color under it as `ground` (`usePageGlass`): it then looks at no backdrop.
+- **What keeps it cheap:** (1) `LensLayers` clips to a layer's own size before drawing it. Android keeps a finished layer only
+  while the clip seen from it stays the same, so without that clip glass that scrolls is shaded again every frame. (2) Glass
+  covered by its own color (`GlassLens.opaque`, a tab's lens at rest) looks at nothing. (3) A `Backdrop` that scrolls with the
+  page, such as a switch's track, is `local`: otherwise all glass searches for its backdrop again on every frame. (4) Panels take
+  the shader's short way (`GlassLens.plain`). A change to the shader for speed must draw the same pixels: compare the two.
 - **Consequences:** the app has native code, so the glass is real only in a built app. The bend needs Android 13;
   Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself
   (`DesktopGlassShader.kt`, `GlassLens.kt`). Each new screen uses `Screen` and pads its list by `useTopSpace()`.

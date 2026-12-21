@@ -81,6 +81,9 @@ internal class LensLayers {
     if (!lensNode.hasDisplayList()) return
     canvas.save()
     canvas.translate(-drawnPadX.toFloat(), -drawnPadTop.toFloat())
+    // Android keeps the finished picture of a layer only while the clip around it, seen from the layer, stays the same.
+    // The window's own clip moves past glass that scrolls, so without this one every frame of a scroll shaded it again.
+    canvas.clipRect(0, 0, lensNode.width, lensNode.height)
     canvas.drawRenderNode(lensNode)
     canvas.restore()
     if (shader == null) painter.material(canvas, lens, recordedWidth, recordedHeight, lens.cover)
@@ -98,7 +101,7 @@ internal class LensLayers {
     layerHeight: Int,
   ) {
     val sigma = if (shader != null) lens.blurSigma else max(lens.blurSigma, lens.fallbackSigma)
-    val frosted = sigma >= 0.5f
+    val frosted = sigma >= 0.5f && !(shader != null && lens.opaque)
     val scale = if (sigma >= DOWNSAMPLE) DOWNSAMPLE else 1
 
     if (frosted) {

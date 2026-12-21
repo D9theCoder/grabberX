@@ -121,10 +121,14 @@ private class EdgeLayers(private val width: Int, private val height: Int, sigma:
     small.concat(toBackdrop)
     small.drawRenderNode(picture)
     page.endRecording()
+    canvas.save()
+    canvas.clipRect(0, 0, width, height)
+    canvas.scale(SCALE.toFloat(), SCALE.toFloat())
     for (level in levels) level.draw(canvas, smallWidth, smallHeight)
+    canvas.restore()
   }
 
-  /** Whole down to `from` and gone at `to`, both a share of the height. */
+  /** Whole down to `from` and gone at `to`, both a share of the height. Faded while small, as the fade is as soft as the blur. */
   private inner class Level(sigma: Float, from: Float, to: Float) {
     private val soft = RenderNode("GlassEdgeBlur")
     private val faded = RenderNode("GlassEdgeFade").apply { setUseCompositingLayer(true, null) }
@@ -132,7 +136,7 @@ private class EdgeLayers(private val width: Int, private val height: Int, sigma:
       blendMode = BlendMode.DST_IN
       val steps = 6
       val alphas = IntArray(steps + 1) { Color.argb(1f - smoothstep(0f, 1f, it / steps.toFloat()), 0f, 0f, 0f) }
-      shader = LinearGradient(0f, from * height, 0f, to * height, alphas, null, Shader.TileMode.CLAMP)
+      shader = LinearGradient(0f, from * height / SCALE, 0f, to * height / SCALE, alphas, null, Shader.TileMode.CLAMP)
     }
 
     init {
@@ -146,13 +150,10 @@ private class EdgeLayers(private val width: Int, private val height: Int, sigma:
       soft.beginRecording(smallWidth, smallHeight).drawRenderNode(page)
       soft.endRecording()
 
-      faded.setPosition(0, 0, width, height)
-      val into = faded.beginRecording(width, height)
-      into.save()
-      into.scale(SCALE.toFloat(), SCALE.toFloat())
+      faded.setPosition(0, 0, smallWidth, smallHeight)
+      val into = faded.beginRecording(smallWidth, smallHeight)
       into.drawRenderNode(soft)
-      into.restore()
-      into.drawRect(0f, 0f, width.toFloat(), height.toFloat(), mask)
+      into.drawRect(0f, 0f, smallWidth.toFloat(), smallHeight.toFloat(), mask)
       faded.endRecording()
       canvas.drawRenderNode(faded)
     }

@@ -139,7 +139,7 @@ export function GlassSwitch({
         style={[styles.track, disabled && styles.off]}
         hitSlop={8}
       >
-        <Backdrop active style={[StyleSheet.absoluteFill, styles.rounded, { backgroundColor: rail.off }]}>
+        <Backdrop active local style={[StyleSheet.absoluteFill, styles.rounded, { backgroundColor: rail.off }]}>
           <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: rail.on }, fill]} />
         </Backdrop>
         <Animated.View style={[styles.knob, knob]} pointerEvents="none">

@@ -6,6 +6,8 @@ import type { NativeSyntheticEvent, ViewProps } from "react-native";
 export type GlassBackdropProps = ViewProps & {
   /** Off, it is a plain view that records nothing. */
   active?: boolean;
+  /** Seen only by the glass beside it in the same control, as a switch's track is by its knob. Set it on any backdrop that scrolls. */
+  local?: boolean;
   /** The labels a lens track paints into its lens: recorded and never drawn on screen. */
   ghost?: "back" | "front";
 };

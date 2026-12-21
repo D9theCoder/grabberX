@@ -44,6 +44,14 @@ class GlassBackdropView(context: Context, appContext: AppContext) : PlacedView(c
       invalidate()
     }
 
+  /** Only for the glass beside it, such as a switch's track for its knob. It then costs no other glass a search as it scrolls. */
+  var local = false
+    set(value) {
+      if (field == value) return
+      field = value
+      register()
+    }
+
   /**
    * "back" or "front" for the labels a lens track paints into its lens: recorded but never drawn on screen, and no
    * backdrop for glass to find. Null for an ordinary backdrop.

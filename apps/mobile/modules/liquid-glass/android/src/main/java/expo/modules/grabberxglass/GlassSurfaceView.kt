@@ -219,6 +219,8 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   // Reanimated and scrolling move views without redrawing them, so each frame asks where the glass is now.
   private val follow = ViewTreeObserver.OnPreDrawListener {
+    // On a page there is nothing to follow: it looks at no backdrop, and melts into nothing.
+    if (onPage && backdrop == null && group == null) return@OnPreDrawListener true
     // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
     if (width == 0 || height == 0 || alpha == 0f || !isShown || outOfSight()) {
       if (neighbors.isNotEmpty()) {
@@ -582,14 +584,18 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     val current = lens ?: resolve().also { lens = it }
     val extra = content
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
-      val behind = backdrop
+      val shaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+      // A tab's lens at rest is a pill of one colour. What scrolls behind it can't be seen, so it isn't drawn for it.
+      val covered = shaded && current.opaque
+      val behind = if (covered) null else backdrop
       val picture = behind?.picture()
       // The layers start from the ground's colour, so on a page the shader draws the same glass as over a backdrop: a menu
       // that shrinks back into its button hands over to glass that looks like its own.
-      val grounded = onPage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-      if (picture != null || extra != null || grounded) {
+      val grounded = onPage && shaded
+      if (picture != null || extra != null || grounded || (covered && backdrop?.picture() != null)) {
         val into = layers ?: LensLayers().also { layers = it }
-        into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, revision + (extra?.revision ?: 0L)) { recording ->
+        into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, if (covered) 0L else revision + (extra?.revision ?: 0L)) { recording ->
+          if (covered) return@draw
           if (picture != null) {
             recording.save()
             recording.concat(toBackdrop)

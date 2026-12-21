@@ -189,7 +189,7 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
         style={[styles.slider, { height }]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
-        <Backdrop active={!solid} style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
+        <Backdrop active={!solid} local style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
           <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : rail.off }]}>
             <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : rail.on }, filled]} />
           </View>

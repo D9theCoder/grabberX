@@ -10,6 +10,9 @@ import java.util.WeakHashMap
  * The active backdrops on screen. Glass floating over the whole app (tab bar, menus, sheets) is no sibling of the
  * screen it covers, so it finds the screen's backdrop here. UI thread only.
  */
+/** How far up from a piece of glass its own local backdrop can be: a few views of the same control. */
+private const val LOCAL_LEVELS = 6
+
 internal object GlassRegistry {
   private val backdrops: MutableSet<GlassBackdropView> = Collections.newSetFromMap(WeakHashMap())
   private val chain = ArrayList<View>(48)
@@ -45,7 +48,7 @@ internal object GlassRegistry {
   }
 
   fun add(backdrop: GlassBackdropView) {
-    backdrops.add(backdrop)
+    if (backdrop.local) backdrops.remove(backdrop) else backdrops.add(backdrop)
     version++
   }
 
@@ -59,6 +62,7 @@ internal object GlassRegistry {
    * can't end up drawing itself. The closest relative wins; between equals, the one on top.
    */
   fun behind(surface: View): GlassBackdropView? {
+    beside(surface)?.let { return it }
     if (backdrops.isEmpty()) return null
     chain.clear()
     chain.addAll(surface.upward())
@@ -97,6 +101,20 @@ internal object GlassRegistry {
       }
     }
     return best
+  }
+
+  /** The local backdrop of the control this glass is part of. */
+  private fun beside(surface: View): GlassBackdropView? {
+    var branch = surface
+    repeat(LOCAL_LEVELS) {
+      val parent = branch.parent as? ViewGroup ?: return null
+      for (i in 0 until parent.childCount) {
+        val child = parent.getChildAt(i)
+        if (child !== branch && child is GlassBackdropView && child.local && child.active && child.isShown) return child
+      }
+      branch = parent
+    }
+    return null
   }
 
   /** A screen part way in counts once it is under the middle of the glass. */
