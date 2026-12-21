@@ -1,6 +1,6 @@
 import type { ImageSource } from "expo-image";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { FADE_MOTION } from "../ui/apple-stack";
 import type { StackNavigation } from "../ui/apple-stack";
 import type { AccountView } from "../core/library";
@@ -208,11 +208,12 @@ export function useAlbumFlight(
   overLibrary: boolean,
   scope: AlbumScope = "library",
 ): void {
-  // Read as it opens: by the time it closes, its own route may be gone from the stack.
-  const [flies] = useState(() => {
-    const { routes, index } = navigation.getState();
-    return overLibrary && routes[index - 1]?.name === "index";
-  });
+  /**
+   * Whether the covers are right under this album. A cover that flew here says so; otherwise the stack is asked once the
+   * way in is over. Never while rendering: the stack doesn't hold a screen yet as it is first drawn. By the time the
+   * album closes, its own route may be gone from it again.
+   */
+  const flies = useRef(false);
   const from = useRef<Handoff | null | undefined>(undefined);
   const { still } = useLook();
   const latest = useRef({ folder, grid, topInset, still, scope });
@@ -223,22 +224,26 @@ export function useAlbumFlight(
   useLayoutEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing || !flies) return;
+        if (event.data.closing) return;
         const { folder, grid, scope } = latest.current;
         settleMotion(folder);
+        const { routes, index } = navigation.getState();
+        flies.current ||= overLibrary && routes[index - 1]?.name === "index";
+        if (!flies.current) return;
         navigation.setOptions(FADE_MOTION);
         // Finds out where the grid is in the window, which the way back has no time to ask.
         const cover = homes.get(scope)?.cover(folder);
         if (cover) void grid.hero.find(cover.fileId, false);
       }),
-    [navigation, flies],
+    [navigation, overLibrary],
   );
 
   useLayoutEffect(() => {
     // Read once: the note is gone after the first look.
-    if (from.current === undefined) from.current = flies ? takeOpen(folder) : null;
+    if (from.current === undefined) from.current = overLibrary ? takeOpen(folder) : null;
     const start = from.current;
     if (!start) return;
+    flies.current = true;
     const file = view?.source.get(start.fileId);
     if (!file) {
       abandon(start);
@@ -294,13 +299,13 @@ export function useAlbumFlight(
         const { folder, grid, topInset, still, scope } = latest.current;
         const gone = grounded === folder;
         grounded = null;
-        if (still || gone || !flies) return;
+        if (still || gone || !flies.current) return;
         const cover = homes.get(scope)?.cover(folder);
         const tile = cover ? grid.hero.findSync(cover.fileId) : null;
         // One mostly under the header would jump out from behind it.
         const middle = tile ? tile.rect.top + tile.rect.height / 2 : 0;
         flyHome(folder, tile && middle > topInset && middle < grid.scroll.current.height ? tile : null, scope);
       }),
-    [navigation, flies],
+    [navigation],
   );
 }
