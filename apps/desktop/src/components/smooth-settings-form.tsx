@@ -225,7 +225,8 @@ export function SmoothSettingsForm({
     enqueue(key, latest, setSettings, { ...latest.current, ...change }, saveSmoothSettingsAction);
 
   const saveCache = (key: keyof SmoothCacheSettings, value: number | boolean) =>
-    enqueue(key, latestCache, setCache, { ...latestCache.current, [key]: value }, saveSmoothCacheAction, reload);
+    // Only what changed: the size limit is set in Storage, and this form's copy of it can be old.
+    enqueue(key, latestCache, setCache, { ...latestCache.current, [key]: value }, () => saveSmoothCacheAction({ [key]: value }), reload);
 
   function setDll(lsfgDll: string) {
     patch("lsfgDll", { lsfgDll });

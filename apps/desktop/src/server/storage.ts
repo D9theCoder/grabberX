@@ -88,7 +88,7 @@ const SET_LIMIT: Record<PcLimited, (limitMB: number) => Promise<unknown>> = {
     await saveAndApplySettings({ thumbCacheMB });
     await pruneThumbCache();
   },
-  smooth: async (limitMB) => saveCacheSettings({ ...(await getCacheSettings()), limitGB: limitMB / 1024 }),
+  smooth: async (limitMB) => saveCacheSettings({ limitGB: limitMB / 1024 }),
 };
 
 export async function setStorageLimit(id: PcLimited, limitMB: number): Promise<void> {

@@ -15,8 +15,9 @@ export async function getCacheSettings(): Promise<SmoothCacheSettings> {
   return saved.success ? saved.data : smoothCacheSchema.parse({});
 }
 
-export async function saveCacheSettings(input: unknown): Promise<SmoothCacheSettings> {
-  const parsed = smoothCacheSchema.parse(input);
+/** Saves a change on top of what is saved: Motion and Storage each set a part of it. */
+export async function saveCacheSettings(change: Partial<SmoothCacheSettings>): Promise<SmoothCacheSettings> {
+  const parsed = smoothCacheSchema.parse({ ...(await getCacheSettings()), ...change });
   await writeJson(settingsFile(), parsed);
   await sweepCopies();
   return parsed;
