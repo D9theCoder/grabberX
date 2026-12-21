@@ -160,7 +160,9 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
 
   const box = real ? LENS : REST;
   const height = stage ? STAGE_HEIGHT : HEIGHT;
-  const filled = useAnimatedStyle(() => ({ width: at.value * span.value }));
+  // Moved, not resized: a width goes through a layout that waits for React, and React works on every step of a drag, so
+  // the line lagged behind the lens that shows it.
+  const filled = useAnimatedStyle(() => ({ transform: [{ translateX: at.value * span.value }] }));
   const thumb = useAnimatedStyle(() => {
     const s = stretch.value;
     return {
@@ -216,6 +218,7 @@ const styles = StyleSheet.create({
   slider: { justifyContent: "center" },
   track: { justifyContent: "center" },
   rail: { height: 6, borderRadius: 3, overflow: "hidden" },
-  filled: { height: 6 },
+  // As long as the rail and just before its start; the rail cuts off what is outside it.
+  filled: { height: 6, width: "100%", left: "-100%" },
   thumb: { position: "absolute", left: 0 },
 });
