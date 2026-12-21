@@ -2,6 +2,7 @@
 # Ignore them all by default; only tooling dirs below are re-included.
 /*/
 !/.claude/
+!/.agents/
 !/docs/
 !/scripts/
 !/electron/

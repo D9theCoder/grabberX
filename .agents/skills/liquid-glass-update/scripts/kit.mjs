@@ -1,0 +1,178 @@
+// Compares the desktop's Liquid Glass kit with upstream and, with `apply`, takes upstream's files and puts our changes
+// back. Run it from anywhere in the repo: `node .agents/skills/liquid-glass-update/scripts/kit.mjs [check|apply]`.
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SITE = "https://liquidglass.onemorethink.dev";
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const KIT = "apps/desktop/src/components/liquid-glass";
+const kitPath = (file) => join(ROOT, KIT, file);
+
+const frameCap = (next) => `    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
+      raf = requestAnimationFrame(${next})
+      return
+    }
+`;
+
+/**
+ * Everything in the kit's files that is ours: `find` is upstream's text, which must be there exactly once, and `add`
+ * goes right after it (or `replace` in its place). A new change to a kit file has to be added here too.
+ */
+const CUSTOM = [
+  {
+    name: "60 fps cap (FRAME_CAP)",
+    file: "engine.ts",
+    edits: [
+      {
+        find: "/** Every spring the kit uses.",
+        replace: `/** Default ~60 Hz frame cap for glass animations; set \`minMs = 0\` to match high-refresh displays. */
+export const DEFAULT_GLASS_FRAME_MIN = 15.5
+export const FRAME_CAP = { minMs: DEFAULT_GLASS_FRAME_MIN }
+
+/** Every spring the kit uses.`,
+      },
+      { find: "  const frame = (now: number) => {\n    raf = 0\n    if (dead) return\n", add: frameCap("frame") },
+    ],
+  },
+  {
+    name: "60 fps cap (FRAME_CAP)",
+    file: "controls/glass/runtime.ts",
+    edits: [
+      { find: "import { HANDED_ON, LIGHT, stepSpring", replace: "import { FRAME_CAP, HANDED_ON, LIGHT, stepSpring" },
+      { find: "  function tick(now: number) {\n    raf = 0\n", add: frameCap("tick") },
+    ],
+  },
+  {
+    name: "glass={false} on GlassButtonGroup",
+    file: "glass-button-group.tsx",
+    edits: [
+      {
+        find: "  className?: string\n} & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>\n\nexport type GlassButtonGroupItemProps",
+        replace:
+          "  className?: string\n  /** `false`: no glass is drawn and the group keeps its CSS look. */\n  glass?: boolean\n} & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>\n\nexport type GlassButtonGroupItemProps",
+      },
+      {
+        find: "  tempo,\n  className = '',\n  ...rest\n}: GlassButtonGroupProps)",
+        replace: "  tempo,\n  className = '',\n  glass = true,\n  ...rest\n}: GlassButtonGroupProps)",
+      },
+      { find: "optics={vertical ? STACKED : undefined} />}", replace: "optics={vertical ? STACKED : undefined} disabled={!glass} />}" },
+    ],
+  },
+  {
+    name: "small stand-in pictures (data-glass-src, ADR-33)",
+    file: "dom-snapshot.ts",
+    edits: [
+      {
+        find: "      if (!src) return\n      // The element itself when the canvas stays readable",
+        replace: `      if (!src) return
+      // A stand-in the page names: decoding a full-size photo for every glass over it would stop the page each time.
+      if (element.dataset.glassSrc) {
+        const small = imageCopy(element.dataset.glassSrc)
+        const loaded = isLoaded(small, onStale)
+        if (loaded && isClean(small)) return void drawFitted(ctx, small, small.naturalWidth, small.naturalHeight, box, rounded(), style)
+        if (!small.complete) return
+      }
+      // The element itself when the canvas stays readable`,
+      },
+    ],
+  },
+];
+
+async function get(path) {
+  const answer = await fetch(SITE + path);
+  if (!answer.ok) throw new Error(`${SITE}${path} answered ${answer.status}`);
+  return answer.text();
+}
+
+const lf = (text) => text.replaceAll("\r\n", "\n");
+const parts = (version) => version.split(".").map(Number);
+const isNewer = (a, b) => {
+  const [x, y] = [parts(a), parts(b)];
+  const i = x.findIndex((n, at) => n !== y[at]);
+  return i >= 0 && x[i] > y[i];
+};
+const shaderOf = (engine) => /const FRAGMENT\b[^`]*`([^`]*)`/.exec(engine)?.[1];
+
+function customize(file, text, problems) {
+  for (const change of CUSTOM.filter((c) => c.file === file)) {
+    for (const { find, add, replace } of change.edits) {
+      const found = text.split(find).length - 1;
+      if (found !== 1) {
+        problems.push(`${file}: "${change.name}" has no place to go. Its anchor is there ${found} times: ${JSON.stringify(find.slice(0, 90))}`);
+        continue;
+      }
+      text = text.replace(find, () => replace ?? find + add);
+    }
+  }
+  return text;
+}
+
+const mode = process.argv[2] ?? "check";
+if (!["check", "apply"].includes(mode)) throw new Error("Use check or apply.");
+
+const [registry, changelog] = await Promise.all([get("/r/liquid-glass.json").then(JSON.parse), get("/changelog.md")]);
+const upstream = new Map(
+  registry.files.map((f) => [f.path.replace(/^.*components\/liquid-glass\//, ""), lf(f.content)]),
+);
+const ours = readdirSync(kitPath(""), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => join(entry.parentPath, entry.name).slice(kitPath("").length).replaceAll("\\", "/").replace(/^\//, ""))
+  .sort();
+
+const problems = [];
+const changed = [];
+for (const file of ours) {
+  if (!upstream.has(file)) {
+    problems.push(`${file}: upstream has no such file any more.`);
+    continue;
+  }
+  const next = customize(file, upstream.get(file), problems);
+  const now = readFileSync(kitPath(file), "utf8");
+  if (lf(now) !== next) changed.push({ file, next: now.includes("\r\n") ? next.replaceAll("\n", "\r\n") : next });
+  for (const [, from] of next.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) {
+    const target = posix.join(posix.dirname(file), from);
+    if (!["", ".ts", ".tsx", "/index.ts"].some((end) => ours.includes(target + end)))
+      problems.push(`${file} now imports ${from}, which is not in our folder. Add that file from upstream.`);
+  }
+}
+for (const { name, file } of CUSTOM) if (!ours.includes(file)) problems.push(`${file} is gone, and with it "${name}".`);
+
+const releases = [...changelog.matchAll(/^### v(\d+\.\d+\.\d+)[^\n]*\n([\s\S]*?)(?=^##|(?![\s\S]))/gm)];
+const latest = releases[0]?.[1];
+const recorded = /liquid-glass` \(upstream's files, version (\d+\.\d+\.\d+)/.exec(readFileSync(join(ROOT, "AGENTS.md"), "utf8"))?.[1];
+if (!latest) problems.push("The changelog has no version in the form this script reads.");
+if (!recorded) problems.push("AGENTS.md no longer names the kit's version in the form this script reads.");
+
+console.log(`Ours: ${recorded ?? "unknown"}. Upstream: ${latest ?? "unknown"}.`);
+if (latest && recorded)
+  for (const [entry, version] of releases) if (isNewer(version, recorded)) console.log(`\n${entry.trim()}`);
+console.log(changed.length ? `\nFiles that differ from upstream plus our changes:\n${changed.map((c) => `  ${c.file}`).join("\n")}` : "\nEvery file is upstream's plus our changes.");
+
+const engine = changed.find((c) => c.file === "engine.ts");
+if (engine && shaderOf(lf(engine.next)) !== shaderOf(lf(readFileSync(kitPath("engine.ts"), "utf8"))))
+  console.log("\nThe shader (FRAGMENT in engine.ts) changed. The phone has its own port of it: see step 5 of the skill.");
+
+const installed = (name) => {
+  const file = join(ROOT, "node_modules", name, "package.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).version : "not installed";
+};
+console.log(`\nPackages upstream asks for:\n${(registry.dependencies ?? []).map((d) => `  ${d} (here: ${installed(d.replace(/(?!^)@.*$/, ""))})`).join("\n")}`);
+const unused = [...upstream.keys()].filter((file) => !ours.includes(file));
+console.log(`\nUpstream files we leave out because nothing uses them: ${unused.join(", ")}`);
+
+if (problems.length) {
+  console.error(`\nNeeds a person or an agent to look:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  process.exitCode = 1;
+}
+if (mode === "apply" && changed.length) {
+  if (problems.length) console.error("\nNothing was written.");
+  else if (execFileSync("git", ["status", "--porcelain", "--", KIT], { cwd: ROOT, encoding: "utf8" }).trim()) {
+    console.error(`\nNothing was written: ${KIT} has uncommitted changes.`);
+    process.exitCode = 1;
+  } else {
+    for (const { file, next } of changed) writeFileSync(kitPath(file), next);
+    console.log(`\nWrote ${changed.length} files. Go on with step 3 of the skill.`);
+  }
+}
