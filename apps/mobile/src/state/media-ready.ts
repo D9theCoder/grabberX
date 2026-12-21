@@ -12,6 +12,7 @@ import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import { smoothSourceKind } from "../core/pc-smooth";
 import { resolveVideoSmooth } from "../core/playback-smooth";
+import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
 import { createPlayerPool } from "../core/player-pool";
 import type { PlayerPool } from "../core/player-pool";
 import { createPreloader } from "../core/preloader";
@@ -19,7 +20,8 @@ import { canSmooth, clearCopies, copyUri } from "../../modules/smooth-motion";
 import { isWholeHere, wholeSource } from "./keep";
 import { forgetLsfg } from "./lsfg";
 import { forgetCopies, warmSavedCopy } from "./pc-copies";
-import { forgetSmoothed, hasCachedCopyFor } from "./smooth-copies";
+import { forgetPhoneCopies } from "./phone-copies";
+import { cachedCopiesNow, forgetSmoothed } from "./smooth-copies";
 import { loadVideoRoom, saveVideoRoom } from "./storage";
 import { attachPhoneSmooth, currentSmooth, smoothPlaybackSpeed, smoothsOnPc } from "./smooth";
 
@@ -160,14 +162,17 @@ function wantPicture(session: Session, file: OfflineIndexFile) {
 /** Gets a file ready to be opened: its photo decoded, or its video loading in a waiting player. */
 export function prepare(session: Session, file: OfflineIndexFile, copy: string | null, away: boolean) {
   if (file.kind === "video") {
-    const cached = hasCachedCopyFor(file);
     const smooth = currentSmooth();
+    const clip = videoClipOf(session, file, copy, away);
+    // As the viewer decides: a copy kept by itself of the side that loses steps aside while the winning side can smooth.
+    const entry = copyOfFile(cachedCopiesNow(), file, smooth.copyWinner);
+    const can = whoCanSmooth({ canSmooth, smoothOn: smooth.on, madeOnPc: smooth.pc, away, hasPlain: clip !== null });
+    const cached = entry !== null && !stepsAside(entry, smooth.copyWinner, can);
     // The PC is asked for another address once the video is on screen, unless a cached copy is already here.
     if (smoothsOnPc() && !away && !cached) {
       void warmSavedCopy(session, file, smooth, smoothPlaybackSpeed());
       return;
     }
-    const clip = videoClipOf(session, file, copy, away);
     const plan = resolveVideoSmooth({
       canSmooth,
       smoothOn: smooth.on,
@@ -238,6 +243,7 @@ export async function forgetPreparedMedia() {
   forgetLsfg();
   forgetCopies();
   forgetSmoothed();
+  forgetPhoneCopies();
   await clearCopies().catch(() => {});
   // Refused while a player is still in use.
   await clearVideoCacheAsync().catch(() => {});

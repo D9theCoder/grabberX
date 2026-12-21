@@ -45,7 +45,7 @@ const wholeCopyOf = (file: Pick<OfflineIndexFile, "id" | "v" | "size">) => curre
 export const isWholeHere = (file: Pick<OfflineIndexFile, "id" | "v" | "size">): boolean => phoneCopyOf(file.id) !== null || wholeCopyOf(file) !== null;
 
 /** The file itself from the nearest place: this phone, then wherever `originalSource` finds it. */
-export function wholeSource(session: Session, file: OfflineIndexFile): MediaSource {
+export function wholeSource(session: Session, file: Pick<OfflineIndexFile, "id" | "v" | "size" | "account" | "folder" | "filename">): MediaSource {
   const kept = phoneCopyOf(file.id) ? null : wholeCopyOf(file);
   return kept ? { uri: kept, headers: {}, cacheKey: `kept:${file.id}:${file.v}` } : originalSource(session, file);
 }

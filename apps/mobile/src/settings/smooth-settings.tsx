@@ -20,14 +20,16 @@ import {
 import type { InterpolationSettings, OptionField, OptionValue } from "@grabberx/shared/lib/interpolation";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
-import { keepsPlayedCopies } from "../../modules/smooth-motion";
-import { isUnmetered } from "../../modules/system";
+import { keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
+import { isCharging, isUnmetered } from "../../modules/system";
+import type { CopyWinner } from "../core/smooth-copies";
 import { useLibrary } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
+import { retryPhoneCopies, stopPhoneCopies, usePhoneCopiesLine } from "../state/phone-copies";
 import { stopKeepingPlayedSmoothed } from "../state/smooth-copies";
-import type { KeepPlayedOn, Smooth } from "../state/storage";
+import type { KeepPhoneSmoothed, KeepPlayedOn, Smooth } from "../state/storage";
 import { useSettled } from "../ui/apple-stack";
 import { TextButton } from "../ui/controls";
 import { confirm } from "../ui/overlays";
@@ -41,6 +43,18 @@ const EXTRA_FIELDS = [
   { key: "smooth", label: "Rendering" },
 ] as const;
 
+const KEEP_PHONE: { value: KeepPhoneSmoothed; label: string; hint: string }[] = [
+  { value: "off", label: "Off", hint: "Videos are smoothed each time they play." },
+  { value: "charging", label: "Only while charging", hint: "Saved while this phone is plugged in, so it costs no battery." },
+  { value: "always", label: "Always", hint: "Saved on battery too. It warms the phone and uses battery while it runs." },
+];
+
+const COPY_WINNERS: { value: CopyWinner; label: string; hint: string }[] = [
+  { value: "pc", label: "Prefer PC copy", hint: "Your PC's copy replaces this phone's, and the phone doesn't make one of a video your PC smoothed." },
+  { value: "phone", label: "Prefer phone copy", hint: "This phone's copy replaces your PC's, and a played video your PC smoothed isn't kept when the phone has its own." },
+  { value: "newest", label: "Newest", hint: "Whichever was made last replaces the other." },
+];
+
 const KEEP_PLAYED_ON: { value: KeepPlayedOn; label: string; hint: string }[] = [
   { value: "any", label: "Wi-Fi and mobile data", hint: "As soon as it plays, on any network." },
   { value: "wifi", label: "Wi-Fi only", hint: "Only on a network that isn't metered. A video played on mobile data is kept the next time it plays on Wi-Fi." },
@@ -53,7 +67,8 @@ function choiceText(field: OptionField, value: OptionValue): string {
 
 /** Smooth motion on this phone: the Motion tab of Settings, as the groups of its list. */
 export function SmoothSettings() {
-  const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn } = useSmooth();
+  const { on, pc, pcMethod, speedLimit, settings, keepPlayed, keepPlayedOn, keepPhone, copyWinner } = useSmooth();
+  const phoneCopiesLine = usePhoneCopiesLine();
   // The long list is built once the slide is over.
   const settled = useSettled();
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -268,7 +283,10 @@ export function SmoothSettings() {
       </Group>
 
       {keepsPlayedCopies ? (
-        <Group title="On this phone" footer="The limit, and a way to clear them, are in Settings, Storage. Videos you cache yourself stay until you remove them.">
+        <Group
+          title="On this phone"
+          footer="Played and saved videos share the limit in Settings, Storage, where they can be cleared. Videos you cache yourself stay until you remove them."
+        >
           <SwitchRow
             label="Cache played videos"
             hint="Each video your PC smoothed is kept whole on this phone once you play it, so it plays again without the PC. Those played longest ago go first."
@@ -288,6 +306,37 @@ export function SmoothSettings() {
               onChange={(next) => {
                 setSmooth({ keepPlayedOn: next });
                 if (next === "wifi" && isUnmetered() === false) stopKeepingPlayedSmoothed();
+              }}
+            />
+          ) : null}
+          {savesPhoneCopies ? (
+            <SelectRow
+              label="Save videos smoothed here"
+              hint="A video this phone smooths is saved smoothed once you play it, in the background while no smoothed video plays, so it plays without smoothing again."
+              value={keepPhone}
+              options={KEEP_PHONE}
+              onChange={(next) => {
+                setSmooth({ keepPhone: next });
+                // Off means off now, including the one being made. Only while charging stops one made on battery.
+                if (next === "off") stopPhoneCopies();
+                else if (next === "charging" && isCharging() !== true) stopPhoneCopies({ keep: true });
+                else retryPhoneCopies();
+              }}
+            />
+          ) : null}
+          {savesPhoneCopies && keepPhone !== "off" ? (
+            // Always there while saving is on, so a change of what it says moves nothing.
+            <Row label="Waiting to be saved" hint={phoneCopiesLine ?? "Nothing right now."} />
+          ) : null}
+          {savesPhoneCopies ? (
+            <SelectRow
+              label="Which copy wins"
+              hint="When your PC and this phone each have a smoothed copy of a video, one is kept. Videos you cache yourself always stay."
+              value={copyWinner}
+              options={COPY_WINNERS}
+              onChange={(next) => {
+                setSmooth({ copyWinner: next });
+                retryPhoneCopies();
               }}
             />
           ) : null}

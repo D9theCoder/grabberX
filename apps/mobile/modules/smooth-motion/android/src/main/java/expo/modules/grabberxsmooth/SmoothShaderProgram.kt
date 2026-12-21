@@ -138,7 +138,9 @@ internal class SmoothShaderProgram(
   screenFps: Float,
   hdr: Boolean,
   gate: SmoothGate,
-) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate) {
+  offline: Boolean = false,
+  knownRate: Rate? = null,
+) : SmoothingProgram<FrameTick, Engine>(options, screenFps, hdr, gate, offline, knownRate) {
   override val tag = "GrabberxSmooth"
   // Four bytes a texel in `pack`, and two chroma rows side by side: widths in eights, heights in fours.
   override val alignWidth = 8
@@ -214,6 +216,7 @@ internal class SmoothShaderProgram(
 
   /** The engine for this video, or null while frames go through as they are. */
   private fun readyEngine(): Engine? {
+    if (offline && hdr && !broken) abort("HDR videos aren't smoothed on this phone")
     if (broken || hdr) return null
     if (!gate.active) {
       stop()
@@ -224,6 +227,7 @@ internal class SmoothShaderProgram(
       if (options.target == 0) 2.0 / speed > 1.0 + 1e-3 && rate.fps * 2 <= screenFps + 1
       else rate.fps < wantedFps(rate) - 0.5
     if (!worthIt) {
+      if (offline && !broken) abort("This video doesn't need smoothing at these settings")
       stop()
       return null
     }
@@ -245,7 +249,8 @@ internal class SmoothShaderProgram(
     }
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
-    if (!pending.future.isDone) return null
+    // Making a file waits for the engine, so no frame goes out unsmoothed.
+    if (!pending.future.isDone && !offline) return null
     opening = null
     return try {
       pending.future.get().also { opened ->
@@ -296,7 +301,8 @@ internal class SmoothShaderProgram(
   private fun warmNs(): Long = if (warmed) WARMED_NS else WARM_NS
 
   private fun initialTier(rate: Rate): Int {
-    if (!tierCaps.containsKey(settingsKey)) return 0
+    // A file is made at the settings asked for, however slow they were for playing.
+    if (offline || !tierCaps.containsKey(settingsKey)) return 0
     val outFps = wantedFps(rate)
     val load = videoLoad(rate.fps, outFps)
     val maxTier = if ((rate.fps / outFps) * 2 <= 0.5 + 1e-6) 2 else MAX_ENGINE_TIER
@@ -455,7 +461,7 @@ internal class SmoothShaderProgram(
         continue
       }
       // Never build an unbounded backlog when workers are saturated: skip the between-frame so native FPS stays smooth.
-      if (between && queued >= maxQueued) {
+      if (between && queued >= maxQueued && !offline) {
         miss()
         continue
       }
@@ -503,6 +509,7 @@ internal class SmoothShaderProgram(
       return
     }
     val graceNs = when {
+      offline -> OFFLINE_WAIT_NS
       ending -> 0L
       outstanding >= 3 -> 4_000_000L
       outstanding >= 1 -> 2_000_000L
@@ -516,6 +523,10 @@ internal class SmoothShaderProgram(
       return
     }
     if (pixels == null) {
+      if (offline) {
+        abort("open-svpflow took too long to draw a frame")
+        return
+      }
       miss()
       if (!tick.between && source != null) emitCopy(source, tick.timeUs)
       return
@@ -523,7 +534,7 @@ internal class SmoothShaderProgram(
     hit()
     warmed = true
     if (tick.timeUs > lastEmittedUs) {
-      val output = output(engine.width, engine.height)
+      val output = outputFor(engine.width, engine.height)
       upload(engine, pixels)
       drawPlanes(output)
       send(output, tick.timeUs)

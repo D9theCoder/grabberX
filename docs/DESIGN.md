@@ -969,8 +969,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   have the same two under each video, and there the file keeps the PC's own name (`<name>_<what made it>.mp4`). They play
   in the app's own player, with the viewer's controls, skips and full screen. With the PC away the list shows the cached
   ones, and the viewer plays a cached one where smooth motion on the PC is on, or where the phone has nothing else of the
-  video. What is being made as it plays, on the PC or on the phone, has no file yet, so it has nothing to keep, as on the
-  PC. Settings → Motion → **Cache played videos** (on by default) keeps each of the PC's saved copies whole once it has
+  video. What the PC is making as it plays has no file yet, so it has nothing to keep, as on the PC. Settings → Motion → **Cache played videos** (on by default) keeps each of the PC's saved copies whole once it has
   played for a few seconds, from the pieces already fetched to play it, under a limit of its own (2 GB unless changed),
   where the one played longest ago goes first. Such a copy plays without the PC like a cached one, and its menu row still
   reads **Cache locally**: caching it on purpose moves it out of that limit for good. One cached on purpose always plays
@@ -978,6 +977,22 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   chooses **Wi-Fi and mobile data** (the default) or **Wi-Fi only**. Turning the switch off, or choosing Wi-Fi only while
   on mobile data, stops the one on its way. A video whose cached copy was removed by hand isn't kept again because it
   played, until it is cached on purpose again.
+- **Videos smoothed on the phone.** Settings → Motion → **Save videos smoothed here**: **Off**, **Only while charging**
+  (the default) or **Always**. A video the phone smooths itself from its original for a few seconds is smoothed again
+  into a file (Media3 Transformer, at 1×, every frame waited for, nothing stepped down) and kept with the played smooth
+  videos, under their limit and Clear; its row reads `<method>, on this phone`. One is made at a time, from the nearest
+  whole copy of the original, only while no video is smoothed for the screen (one that starts stops it, and it is tried
+  again), and stops when the phone is unplugged (Only while charging) or runs severely hot. HDR videos and videos the
+  settings add no frames to aren't saved. **Waiting to be saved** says quietly how many wait and for what. It works
+  while grabberX runs, so a video waiting for the charger is saved once the phone is plugged in with the app open or in
+  the background. One whose copy was removed by hand isn't saved again by itself.
+- **One smoothed copy per video.** Settings → Motion → **Which copy wins**: **Prefer PC copy** (the default), **Prefer
+  phone copy** or **Newest**. Of copies kept by themselves (played or saved here), the winner stays and the other is
+  removed or not made: with Prefer PC the phone makes none of a video whose PC copy is here, and a PC copy kept later
+  replaces the phone's; Prefer phone is the reverse; Newest keeps whichever was made last. While the winning side can
+  smooth a video now (the PC can be reached and Made on is the PC, or Made on is the phone), the losing side's copy is
+  passed over so the winner's comes to replace it. A copy cached on purpose always wins over one kept by itself, is
+  never removed by these rules, and stops the other side's from being made.
 - **Battery Saver.** Settings → Storage → When to save → **Pause in Battery Saver**, on by default. While Battery Saver
   is on, the phone collects no copies or thumbnails.
 
@@ -1121,8 +1136,8 @@ on phones** (§8).
   pauses saving, with **Resume** in its message) and **Kept files**: those kept on purpose (by hand, favorites, accounts),
   not opened files. Clearing kept files offers **Clear, then save again** and **Clear and stop keeping**; neither touches
   opened files.
-- **Cached:** Smooth videos, **Played smooth videos** (the PC's saved copies kept whole because they were played, with their
-  own limit and **Clear**; clearing Smooth videos leaves them, and theirs leaves videos cached on purpose), Played videos,
+- **Cached:** Smooth videos, **Played smooth videos** (the PC's saved copies kept whole because they were played, and the
+  videos smoothed on the phone and saved, with their own limit and **Clear**; clearing Smooth videos leaves them, and theirs leaves videos cached on purpose), Played videos,
   **Opened files** (files kept because they were opened, with their limit; they
   stay in the app's own folder, so Android doesn't wipe them, and **Clear** takes only them, never a file also kept on
   purpose), Opened Drive files and Drive thumbnails, each with a limit, and Pictures looked at, whose 250 MB can't be

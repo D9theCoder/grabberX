@@ -21,7 +21,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** The PC's smooth copies this phone keeps, and the copies being played. One for the app. */
-class Copies private constructor(context: Context) {
+class Copies private constructor(private val context: Context) {
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   private val connectivity = context.getSystemService(ConnectivityManager::class.java)
   val store = CopyStore(File(context.cacheDir, "smooth-copies"), ::limit).apply { tidy(CopySession.PIECE_BYTES) }
@@ -106,7 +106,25 @@ class Copies private constructor(context: Context) {
   /** For the played copies' own Clear: the others stay. */
   fun emptyPlayed() {
     keepingPlayed.clear()
+    exports.cancel()
     store.dropPlayed()
+  }
+
+  /** The version of `key`'s copy when it is kept whole because it was played. */
+  fun playedIdentity(key: String): CopyIdentity? =
+    store.identityOf(key)?.takeIf { store.played(key) && store.complete(key, it, CopySession.PIECE_BYTES) }
+
+  /** Smooth copies this phone makes of the videos it smooths itself. */
+  val exports: PhoneExports by lazy { PhoneExports(context, this) }
+
+  /**
+   * Takes in a smooth copy this phone made, as `key`'s copy among the played ones, which are then trimmed to their limit.
+   * False when `key` is cached on purpose, which stays as it is, or the played ones were cleared meanwhile.
+   */
+  fun adoptPhone(key: String, file: File): Boolean {
+    if (!store.adopt(key, file, "$PHONE_TAG${System.currentTimeMillis()}", CopySession.PIECE_BYTES)) return false
+    store.prunePlayed(playedLimit(), spare = key)
+    return true
   }
 
   /** The version of `key`'s copy when it is here whole by choice, and so needs no PC. */
@@ -123,7 +141,7 @@ class Copies private constructor(context: Context) {
 
   /** Writes a copy held whole, cached on purpose or kept as played, as one video file. False when it isn't here whole. */
   fun export(key: String, target: File): Boolean {
-    val identity = cachedIdentity(key) ?: store.identityOf(key)?.takeIf { store.played(key) && store.complete(key, it, CopySession.PIECE_BYTES) } ?: return false
+    val identity = cachedIdentity(key) ?: playedIdentity(key) ?: return false
     store.export(key, identity, CopySession.PIECE_BYTES, target)
     return true
   }
@@ -141,6 +159,7 @@ class Copies private constructor(context: Context) {
   fun clear() {
     caching.clear()
     keepingPlayed.clear()
+    exports.cancel()
     sessions.clear()
     store.clear()
   }
@@ -154,6 +173,8 @@ class Copies private constructor(context: Context) {
     private const val MIN_LIMIT = 256L * 1024 * 1024
     /** 8 MB: a couple of seconds of even a heavy copy, enough for the player's start. */
     private const val WARM_PIECES = 2
+    /** How a copy this phone made names its version, so it is never taken for one of the PC's. */
+    private const val PHONE_TAG = "phone-"
 
     @Volatile
     private var one: Copies? = null

@@ -51,6 +51,8 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   private val clears = AtomicInteger()
   /** Clears of everything but the played copies, which a copy kept as played doesn't see (`clear(keepPlayed)`). */
   private val otherClears = AtomicInteger()
+  /** The played copies' own Clears, which a copy being taken in (`adopt`) heeds. */
+  private val playedClears = AtomicInteger()
   /** What the pinned copies take, until the next one is pinned or let go. */
   @Volatile private var pinnedBytes: Long? = null
 
@@ -72,6 +74,7 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
    */
   @Synchronized
   fun tidy(pieceBytes: Long) {
+    staging().deleteRecursively()
     for (folder in dir.listFiles().orEmpty()) {
       if (!File(folder, ID_FILE).exists()) {
         folder.deleteRecursively()
@@ -188,6 +191,7 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   /** Every played copy, for their own Clear. Pinned copies and the others stay. */
   @Synchronized
   fun dropPlayed() {
+    playedClears.incrementAndGet()
     playedKeys().forEach(::drop)
   }
 
@@ -206,6 +210,56 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
     drops.merge(key, 1, Int::plus)
     folderOf(key).deleteRecursively()
     pinnedBytes = null
+  }
+
+  /**
+   * Takes in `file`, a smooth copy this phone made itself, as `key`'s copy kept because it was played: split into pieces
+   * like the PC's, so it plays, counts, trims and clears the same way. Whatever `key` held is replaced, unless it is
+   * pinned, which is kept as it is: false then. `file` is used up either way.
+   */
+  fun adopt(key: String, file: File, tag: String, pieceBytes: Long): Boolean {
+    // A Clear meanwhile, of everything or of the played copies, takes this one too.
+    val cleared = { clears.get() + playedClears.get() }
+    val before = cleared()
+    val identity = CopyIdentity(file.length(), tag)
+    // Written beside the folders, so a copy half taken in when the app is killed is no copy at all.
+    val staging = staging()
+    try {
+      synchronized(this) { if (pinned(key)) return false }
+      staging.deleteRecursively()
+      staging.mkdirs()
+      file.inputStream().use { input ->
+        val buffer = ByteArray(EXPORT_BUFFER)
+        var index = 0L
+        var left = identity.size
+        while (left > 0) {
+          File(staging, index.toString()).outputStream().use { out ->
+            var piece = minOf(pieceBytes, left)
+            left -= piece
+            while (piece > 0) {
+              val got = input.read(buffer, 0, minOf(buffer.size.toLong(), piece).toInt())
+              if (got < 0) throw IOException("The smooth copy ended early.")
+              out.write(buffer, 0, got)
+              piece -= got
+            }
+          }
+          index += 1
+        }
+      }
+      File(staging, ID_FILE).writeText(identity.toString())
+      File(staging, PLAYED_FILE).writeText(key)
+      synchronized(this) {
+        if (pinned(key) || cleared() != before) return false
+        val folder = folderOf(key)
+        drop(key)
+        dir.mkdirs()
+        if (!staging.renameTo(folder)) throw IOException("The smooth copy couldn't be kept.")
+      }
+      return true
+    } finally {
+      staging.deleteRecursively()
+      file.delete()
+    }
   }
 
   /** Joins the pieces of a complete copy into `target`. */
@@ -319,6 +373,8 @@ class CopyStore(private val dir: File, private val limit: () -> Long) {
   }
 
   fun pieceOf(key: String, index: Long) = File(folderOf(key), index.toString())
+
+  private fun staging() = File(dir.absoluteFile.parentFile, "${dir.name}-adopting")
 
   fun folderOf(key: String) = File(dir, MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
 

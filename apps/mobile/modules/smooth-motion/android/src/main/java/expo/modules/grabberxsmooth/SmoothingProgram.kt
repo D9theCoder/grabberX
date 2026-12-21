@@ -27,21 +27,40 @@ internal class SmoothEffect(
   private val options: SmoothOptions,
   private val screenFps: Float,
   private val gate: SmoothGate,
+  /** Making a file instead of playing: every frame is waited for, nothing is stepped down, and a failure fails it. */
+  private val offline: Boolean = false,
+  /** The video's frame rate when it is known beforehand, as it is when a file is made. */
+  private val knownRate: Rate? = null,
 ) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
-      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path)
+      LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate)
     } else {
-      SmoothShaderProgram(options, screenFps, useHdr, gate)
+      SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate)
     }
+}
+
+/** When a player last had a frame smoothed on this phone, so making a smooth copy waits while one plays. */
+internal object LiveSmoothing {
+  @Volatile private var lastFrameNs = 0L
+
+  fun mark() {
+    lastFrameNs = System.nanoTime()
+  }
+
+  /** Whether a video was smoothed for the screen a moment ago. */
+  fun recent(now: Long = System.nanoTime()): Boolean = lastFrameNs != 0L && now - lastFrameNs < QUIET_NS
+
+  /** How long after the last smoothed frame playing counts as over. */
+  private const val QUIET_NS = 3_000_000_000L
 }
 
 internal data class Rate(val num: Long, val den: Long) {
   val fps: Double get() = num.toDouble() / den
 }
 
-/** The source's frame rate, from the gaps between its frames. */
-internal class RateMeter {
+/** The source's frame rate, from the gaps between its frames, or `known` when it was given. */
+internal class RateMeter(private val known: Rate? = null) {
   private val gaps = ArrayDeque<Long>()
   private var last = C.TIME_UNSET
 
@@ -64,14 +83,19 @@ internal class RateMeter {
   }
 
   fun rate(): Rate? {
+    if (known != null) return known
     if (gaps.size < 6) return null
-    val fps = 1_000_000.0 / gaps.sorted()[gaps.size / 2]
-    val common = COMMON.minBy { abs(it.fps - fps) }
-    return if (abs(common.fps - fps) / fps < 0.004) common else Rate((fps * 1000).roundToLong(), 1000)
+    return of(1_000_000.0 / gaps.sorted()[gaps.size / 2])
   }
 
-  private companion object {
-    val COMMON = listOf(
+  companion object {
+    /** The common rate nearest `fps`, or `fps` itself to a thousandth when none is near. */
+    fun of(fps: Double): Rate {
+      val common = COMMON.minBy { abs(it.fps - fps) }
+      return if (abs(common.fps - fps) / fps < 0.004) common else Rate((fps * 1000).roundToLong(), 1000)
+    }
+
+    private val COMMON = listOf(
       Rate(24000, 1001), Rate(24, 1), Rate(25, 1), Rate(30000, 1001), Rate(30, 1),
       Rate(48, 1), Rate(50, 1), Rate(60000, 1001), Rate(60, 1),
     )
@@ -121,6 +145,9 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   protected val screenFps: Float,
   protected val hdr: Boolean,
   protected val gate: SmoothGate,
+  /** Making a file: frames are waited for, never left out, and a failure stops the file instead of passing frames through. */
+  protected val offline: Boolean = false,
+  knownRate: Rate? = null,
 ) : GlShaderProgram {
   private var inputListener: GlShaderProgram.InputListener = object : GlShaderProgram.InputListener {}
   private var outputListener: GlShaderProgram.OutputListener = object : GlShaderProgram.OutputListener {}
@@ -128,7 +155,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   private var errorExecutor = Executor { it.run() }
 
   private var pool: ExecutorService? = null
-  protected val meter = RateMeter()
+  protected val meter = RateMeter(knownRate)
   protected var opening: Opening<O>? = null
   protected var replacing: Opening<O>? = null
   protected var broken = false
@@ -216,6 +243,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   override fun queueInputFrame(glObjectsProvider: GlObjectsProvider, inputTexture: GlTextureInfo, presentationTimeUs: Long) {
+    if (!offline && gate.active) LiveSmoothing.mark()
     guard(presentationTimeUs) {
       configure(inputTexture.width, inputTexture.height)
       meter.add(presentationTimeUs)
@@ -366,7 +394,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
 
   protected fun emitCopy(source: GlTextureInfo, timeUs: Long) {
     if (timeUs <= lastEmittedUs) return
-    val output = output(source.width, source.height)
+    val output = outputFor(source.width, source.height)
     draw(source, output)
     send(output, timeUs)
   }
@@ -376,6 +404,13 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     lastEmittedUs = timeUs
     outputListener.onOutputFrameAvailable(texture, timeUs)
   }
+
+  /**
+   * Where a frame of `width` by `height` goes out. A file keeps one size throughout, the working size, which a player
+   * doesn't need: a frame let through before smoothing starts would otherwise change the picture's size mid-file.
+   */
+  protected fun outputFor(width: Int, height: Int): GlTextureInfo =
+    if (offline && workWidth > 0 && workHeight > 0) output(workWidth, workHeight) else output(width, height)
 
   protected fun output(width: Int, height: Int): GlTextureInfo {
     while (free.isNotEmpty()) {
@@ -462,10 +497,21 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
   }
 
   protected fun fail(what: String, cause: Exception) {
-    Log.w(tag, "$what; playing the video as it is", cause)
     broken = true
     drop()
     close()
+    if (offline) {
+      abort(what, cause)
+      return
+    }
+    Log.w(tag, "$what; playing the video as it is", cause)
+  }
+
+  /** Making a file, which can't go on: it fails, rather than holding frames that aren't smoothed. */
+  protected fun abort(what: String, cause: Exception? = null) {
+    broken = true
+    val error = if (cause == null) VideoFrameProcessingException(what) else VideoFrameProcessingException(what, cause)
+    errorExecutor.execute { errorListener.onError(error) }
   }
 
   /** Whether half as many frames would still be at least twice the video's. `step`: source frames per smoothed one. */
@@ -491,6 +537,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
    * otherwise whether it fell behind badly enough to be remembered. An engine still warming up isn't judged.
    */
   protected fun judge(stalled: Boolean): Boolean? {
+    // Making a file waits for every frame, so nothing is ever too slow.
+    if (offline) return null
     if (System.nanoTime() < warmUntil) {
       watched = 0
       hits = 0
@@ -515,6 +563,8 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     const val STALLED_MISSES = 12
     /** How long a tier found too slow is remembered: a hot phone or a busy moment is forgotten after a while. */
     const val CAP_NS = 5 * 60 * 1_000_000_000L
+    /** The longest one frame is waited for while a file is made, far beyond what any frame takes. */
+    const val OFFLINE_WAIT_NS = 120_000_000_000L
 
     private const val VERTEX_SHADER = """
 attribute vec4 aFramePosition;

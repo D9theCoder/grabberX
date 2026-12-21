@@ -29,6 +29,8 @@ dependencies {
   implementation "androidx.media3:media3-exoplayer:$media3"
   // ExoPlayer looks this one up by name when a video has effects.
   implementation "androidx.media3:media3-effect:$media3"
+  // Makes the smooth copies of the videos this phone smooths itself.
+  implementation "androidx.media3:media3-transformer:$media3"
 
   testImplementation 'junit:junit:4.13.2'
 }

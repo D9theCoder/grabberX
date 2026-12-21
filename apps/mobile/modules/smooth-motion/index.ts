@@ -51,8 +51,20 @@ interface Native {
   setPlayedCopyLimit?(bytes: number): Promise<void>;
   playedCopyBytes?(): Promise<number>;
   emptyPlayedCopies?(): Promise<void>;
+  /** Absent in a build from before the phone kept the videos it smooths itself. */
+  exportSmoothed?(uri: string, headers: Record<string, string>, key: string, options: SmoothOptions, chargingOnly: boolean): Promise<ExportOutcome>;
+  cancelExport?(): void;
   addListener(event: "onCopyProgress", listener: (event: { key: string; done: number; size: number }) => void): { remove(): void };
+  addListener(event: "onExportProgress", listener: (event: { key: string; share: number }) => void): { remove(): void };
 }
+
+/**
+ * What became of a try at keeping a video this phone smooths itself: `kept`; `busy` while a video is smoothed for the
+ * screen; `charger` when only while plugged in and it isn't; `hot` when the phone is too hot; `stopped` by a change of
+ * setting or a Clear; `tooBig` for the played videos' whole limit; `notNeeded` when smoothing adds no frames;
+ * `unsupported` for HDR; `pinned` when it is cached on purpose already.
+ */
+export type ExportOutcome = "kept" | "busy" | "charger" | "hot" | "stopped" | "tooBig" | "notNeeded" | "unsupported" | "pinned";
 
 export interface CopyStatus {
   /** What is here of it, and its whole size; 0 while that isn't known. */
@@ -209,4 +221,36 @@ export async function playedCopyBytes(): Promise<number | null> {
 /** Their own Clear: copies cached on purpose and the other smooth videos stay. */
 export async function emptyPlayedCopies(): Promise<void> {
   await native?.emptyPlayedCopies?.();
+}
+
+/** Whether this build can keep the videos this phone smooths itself, as smooth copies of their own. */
+export const savesPhoneCopies = typeof native?.exportSmoothed === "function";
+
+/**
+ * Smooths the video at `uri` on this phone into a file, in the background, and keeps it among the played smooth videos
+ * as `key`. Waits while a video is smoothed for the screen, and with `chargingOnly` while the phone isn't plugged in.
+ * Rejects when it failed. `onProgress` hears how far it is, 0 to 1.
+ */
+export async function exportSmoothed(
+  uri: string,
+  headers: Record<string, string>,
+  key: string,
+  options: SmoothOptions,
+  chargingOnly: boolean,
+  onProgress: (share: number) => void,
+): Promise<ExportOutcome> {
+  if (!native?.exportSmoothed) return "unsupported";
+  const watching = native.addListener("onExportProgress", (event) => {
+    if (event.key === key) onProgress(event.share);
+  });
+  try {
+    return await native.exportSmoothed(uri, headers, key, options, chargingOnly);
+  } finally {
+    watching.remove();
+  }
+}
+
+/** Stops the video being smoothed into a copy now; what was made of it is thrown away. */
+export function cancelExport(): void {
+  native?.cancelExport?.();
 }

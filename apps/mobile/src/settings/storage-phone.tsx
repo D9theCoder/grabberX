@@ -17,6 +17,7 @@ import { clearPlayedVideos, setVideoRoom, videoPlayers } from "../state/media-re
 import { usePhoneSizes } from "../state/phone-sizes";
 import type { PhoneSizes } from "../state/phone-sizes";
 import { defaultSmooth, setSmooth, useSmooth } from "../state/smooth";
+import { stopPhoneCopies } from "../state/phone-copies";
 import { checkCopies, clearPlayedSmoothed } from "../state/smooth-copies";
 import { loadVideoRoom, VIDEO_ROOM } from "../state/storage";
 import { TextButton } from "../ui/controls";
@@ -51,7 +52,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const opened = { held: keepState.openedHeld, bytes: keepState.openedBytes };
   const copies = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NOTHING)?.copies ?? null;
   const { sizes, reload } = usePhoneSizes(shown);
-  const { keepPlayed } = useSmooth();
+  const { keepPlayed, keepPhone } = useSmooth();
   const [limit, setLimit] = useState<SizeLimit | null>(null);
   const [askKept, setAskKept] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -212,7 +213,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         {keepsPlayedCopies ? (
           <Row
             label="Played smooth videos"
-            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
+            hint={`${used(playedBytes, playedLimitMB)}${keepPlayed || keepPhone !== "off" ? "" : ". Not kept now: turn it on in Settings, Motion"}`}
             onPress={
               sizes && playedLimitMB !== null
                 ? () =>
@@ -232,7 +233,11 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
               ask(
                 "Clear played smooth videos?",
                 `This frees ${formatBytes(sizes?.smoothPlayed ?? 0)}. Videos you cached yourself stay. Your PC keeps its own, and each is kept again the next time you play it.`,
-                clearPlayedSmoothed,
+                () => {
+                  // The ones waiting to be saved from this phone's own smoothing go too.
+                  stopPhoneCopies();
+                  return clearPlayedSmoothed();
+                },
                 "Played smooth videos cleared",
               ),
             )}
