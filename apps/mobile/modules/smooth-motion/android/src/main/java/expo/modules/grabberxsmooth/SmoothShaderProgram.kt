@@ -247,6 +247,8 @@ internal class SmoothShaderProgram(
       }
       stop()
     }
+    // A smooth copy being made has the card: it is asked to stop, and the video plays as it is until it has.
+    if (!offline && opening == null && ExportGate.holdsScreen()) return null
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
     // Making a file waits for the engine, so no frame goes out unsmoothed.

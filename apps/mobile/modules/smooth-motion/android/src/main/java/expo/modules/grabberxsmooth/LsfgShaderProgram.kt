@@ -171,6 +171,9 @@ internal class LsfgShaderProgram(
       }
       return engine
     }
+    // A smooth copy being made has the card and the pipeline file: it is asked to stop, and the video plays as it is
+    // until it has.
+    if (!offline && opening == null && ExportGate.holdsScreen()) return null
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
     // Making a file waits for the engine, so no frame goes out unsmoothed.

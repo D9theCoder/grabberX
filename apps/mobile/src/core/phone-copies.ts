@@ -88,7 +88,7 @@ export function failed(queue: PhoneQueue, id: string, settings: string): PhoneQu
 }
 
 /** The phone's answer for one video. */
-export type PhoneOutcome = "kept" | "busy" | "charger" | "hot" | "stopped" | "tooBig" | "notNeeded" | "unsupported" | "pinned";
+export type PhoneOutcome = "kept" | "busy" | "charger" | "wifi" | "hot" | "stopped" | "tooBig" | "notNeeded" | "unsupported" | "pinned";
 
 /**
  * What an answer means: `done` (kept, or cached on purpose already) leaves the queue; `giveUp` leaves it and isn't tried
@@ -121,6 +121,8 @@ export function waitingLine(waiting: number, making: number | null, blocked: Pho
       return `${videos} until this phone is plugged in.`;
     case "busy":
       return `${videos} while a smoothed video plays.`;
+    case "wifi":
+      return `${videos} for Wi-Fi, as Download over says.`;
     case "hot":
       return `${videos} until this phone cools down.`;
     default:

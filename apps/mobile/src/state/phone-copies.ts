@@ -8,10 +8,13 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { cancelExport, copyStatus, exportSmoothed, savesPhoneCopies } from "../../modules/smooth-motion";
+import { isUnmetered } from "../../modules/system";
 import type { Session } from "../core/api";
 import { afterOutcome, EMPTY_QUEUE, failed, gaveUpOn, givenUp, parseQueue, waitingLine, withJob, withoutJob } from "../core/phone-copies";
 import type { PhoneJob, PhoneJobFile, PhoneOutcome, PhoneQueue } from "../core/phone-copies";
 import { copyFileOf, phoneCopyId, phoneCopyWanted } from "../core/smooth-copies";
+import { driveCopyOf } from "../core/drive-files";
+import { phoneCopyOf } from "../core/phone-files";
 import { wholeSource } from "./keep";
 import { currentSmooth, exportOptions, phoneMadeWith } from "./smooth";
 import { cachedCopiesNow, notePlayedCopy, removedByHand } from "./smooth-copies";
@@ -156,16 +159,38 @@ function schedule(ms: number) {
   }, ms);
 }
 
-/** Where a video is read from: the nearest whole copy of it. Null while it can only come from a PC out of reach. */
-function sourceOf(session: Session, file: PhoneJobFile) {
-  const source = wholeSource(session, file);
-  return context.away && source.uri.startsWith(session.baseUrl) ? null : source;
+/** Where a video is read from, and whether that is over the network. */
+interface Source {
+  uri: string;
+  headers: Record<string, string>;
+  remote: boolean;
 }
+
+/**
+ * Where a video is read from: the nearest whole copy of it, in the order the viewer plays one (this phone's own
+ * download, a file kept whole, Google Drive while the PC is away, then the PC). Null while it can only come from a PC
+ * out of reach.
+ */
+function sourceOf(session: Session, file: PhoneJobFile): Source | null {
+  const own = phoneCopyOf(file.id);
+  if (own) return { uri: own.uri, headers: {}, remote: false };
+  const whole = wholeSource(session, file);
+  if (!whole.uri.startsWith(session.baseUrl)) return { uri: whole.uri, headers: whole.headers, remote: !whole.uri.startsWith("file:") };
+  if (context.away) {
+    const drive = driveCopyOf(file.id);
+    return drive ? { uri: drive.uri, headers: {}, remote: true } : null;
+  }
+  return { uri: whole.uri, headers: whole.headers, remote: true };
+}
+
+/** Set when none of the waiting videos can be read now, which a timer can't change. */
+let idle = false;
 
 /** Tries the waiting videos, one at a time, until one has to wait. */
 async function tryWaiting(): Promise<void> {
   if (trying || !savesPhoneCopies) return;
   trying = true;
+  idle = false;
   try {
     while (true) {
       const next = await tryOne();
@@ -174,7 +199,7 @@ async function tryWaiting(): Promise<void> {
   } finally {
     trying = false;
   }
-  if (readQueue().jobs.length > 0) schedule(RETRY_MS);
+  if (readQueue().jobs.length > 0 && !idle) schedule(RETRY_MS);
 }
 
 async function tryOne(): Promise<"next" | "stop"> {
@@ -200,16 +225,32 @@ async function tryOne(): Promise<"next" | "stop"> {
     }
   }
   const job = waiting.find((entry) => sourceOf(session, entry.file) !== null);
-  if (!job || !options) return "stop";
-  return make(session, job, options, keepPhone === "charging", settings);
+  if (!job || !options) {
+    // None can be read now (the PC is away and only it has them): tried again when the PC's reach changes or a video
+    // is noted, not on a timer.
+    idle = true;
+    return "stop";
+  }
+  return make(job, sourceOf(session, job.file)!, options, keepPhone === "charging", settings);
 }
 
-async function make(session: Session, job: PhoneJob, options: NonNullable<ReturnType<typeof exportOptions>>, chargingOnly: boolean, settings: string): Promise<"next" | "stop"> {
-  const source = sourceOf(session, job.file)!;
+async function make(
+  job: PhoneJob,
+  source: Source,
+  options: NonNullable<ReturnType<typeof exportOptions>>,
+  chargingOnly: boolean,
+  settings: string,
+): Promise<"next" | "stop"> {
+  // The original is fetched as it is smoothed, so a source over the network follows "Download over", as played videos do.
+  const unmeteredOnly = source.remote && currentSmooth().keepPlayedOn === "wifi";
+  if (unmeteredOnly && isUnmetered() === false) {
+    notify({ making: null, blocked: "wifi" });
+    return "stop";
+  }
   making = job.id;
   notify({ making: 0, blocked: null });
   try {
-    const outcome = await exportSmoothed(source.uri, source.headers, job.id, options, chargingOnly, (share) => {
+    const outcome = await exportSmoothed(source.uri, source.headers, job.id, options, chargingOnly, unmeteredOnly, (share) => {
       if (status.making === null || share > status.making) notify({ making: share });
     });
     const after = afterOutcome(outcome);

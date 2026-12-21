@@ -114,6 +114,34 @@ class PhoneCopyTest {
   }
 
   @Test
+  fun clearingTheOtherSmoothVideosWhileACopyIsTakenInLeavesIt() {
+    val store = CopyStore(dir) { 64 * piece }
+    val bytes = video(2 * piece.toInt())
+    val file = object : File(made(bytes).path) {
+      override fun length(): Long {
+        store.clear(keepPlayed = true)
+        return super.length()
+      }
+    }
+    assertTrue(store.adopt(key, file, "phone-1", piece))
+    assertTrue(store.played(key))
+    assertEquals(bytes.size.toLong(), store.bytesOf(key))
+  }
+
+  @Test
+  fun unpairingWhileACopyIsTakenInTakesItToo() {
+    val store = CopyStore(dir) { 64 * piece }
+    val file = object : File(made(video(2 * piece.toInt())).path) {
+      override fun length(): Long {
+        store.clear()
+        return super.length()
+      }
+    }
+    assertFalse(store.adopt(key, file, "phone-1", piece))
+    assertNull(store.identityOf(key))
+  }
+
+  @Test
   fun aCopyLeftHalfTakenInWhenTheAppWasKilledIsTidiedAway() {
     val staging = File(root, "smooth-copies-adopting").apply { mkdirs() }
     File(staging, "0").writeBytes(video(10))
@@ -122,7 +150,7 @@ class PhoneCopyTest {
   }
 
   @Test
-  fun aCopyWaitsForTheScreenThenTheChargerThenTheHeat() {
+  fun aCopyWaitsForTheScreenThenTheChargerThenTheNetworkThenTheHeat() {
     assertEquals(ExportOutcome.BUSY, exportBlocker(chargingOnly = true, pluggedIn = false, smoothingForScreen = true, hot = true))
     assertEquals(ExportOutcome.CHARGER, exportBlocker(chargingOnly = true, pluggedIn = false, smoothingForScreen = false, hot = true))
     assertEquals(ExportOutcome.CHARGER, exportBlocker(chargingOnly = true, pluggedIn = null, smoothingForScreen = false, hot = false))
@@ -130,6 +158,11 @@ class PhoneCopyTest {
     assertNull(exportBlocker(chargingOnly = true, pluggedIn = true, smoothingForScreen = false, hot = false))
     // "Always" doesn't ask about the charger.
     assertNull(exportBlocker(chargingOnly = false, pluggedIn = false, smoothingForScreen = false, hot = false))
+    // "Download over" Wi-Fi only, for an original read over the network.
+    assertEquals(ExportOutcome.WIFI, exportBlocker(chargingOnly = false, pluggedIn = true, smoothingForScreen = false, hot = false, unmeteredOnly = true, metered = true))
+    assertEquals(ExportOutcome.WIFI, exportBlocker(chargingOnly = false, pluggedIn = true, smoothingForScreen = false, hot = false, unmeteredOnly = true, metered = null))
+    assertNull(exportBlocker(chargingOnly = false, pluggedIn = true, smoothingForScreen = false, hot = false, unmeteredOnly = true, metered = false))
+    assertNull(exportBlocker(chargingOnly = false, pluggedIn = true, smoothingForScreen = false, hot = false, unmeteredOnly = false, metered = true))
   }
 
   private fun options(target: Int, engine: String = "svpflow") = SmoothOptions().apply {
@@ -175,6 +208,9 @@ class PhoneCopyTest {
     assertEquals(Rate(30000, 1001), RateMeter.of(29.97))
     assertEquals(Rate(24, 1), RateMeter.of(24.0))
     assertEquals(Rate(28500, 1000), RateMeter.of(28.5))
+    // A file's word is taken only for a common rate.
+    assertEquals(Rate(30000, 1001), RateMeter.commonOrNull(29.97))
+    assertNull(RateMeter.commonOrNull(28.5))
     assertEquals(Rate(60, 1), RateMeter(Rate(60, 1)).rate())
   }
 }

@@ -981,8 +981,10 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   (the default) or **Always**. A video the phone smooths itself from its original for a few seconds is smoothed again
   into a file (Media3 Transformer, at 1×, every frame waited for, nothing stepped down) and kept with the played smooth
   videos, under their limit and Clear; its row reads `<method>, on this phone`. One is made at a time, from the nearest
-  whole copy of the original, only while no video is smoothed for the screen (one that starts stops it, and it is tried
-  again), and stops when the phone is unplugged (Only while charging) or runs severely hot. HDR videos and videos the
+  whole copy of the original (the phone's own download, a file kept whole, Drive while the PC is away, then the PC),
+  only while no video is open to be smoothed for the screen, playing or paused (a player about to smooth stops it and
+  plays the video as it is until it has, and it is tried again), and stops when the phone is unplugged (Only while
+  charging) or runs severely hot. An original read over the network follows **Download over**. HDR videos and videos the
   settings add no frames to aren't saved. **Waiting to be saved** says quietly how many wait and for what. It works
   while grabberX runs, so a video waiting for the charger is saved once the phone is plugged in with the app open or in
   the background. One whose copy was removed by hand isn't saved again by itself.

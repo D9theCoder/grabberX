@@ -140,9 +140,9 @@ class GrabberxSmoothModule : Module() {
      * Smooths a video on this phone into a file and keeps it among the played smooth copies as `key`. Answers what became
      * of it (`ExportOutcome.word`); rejects when it failed. One at a time: another asked meanwhile answers "busy".
      */
-    AsyncFunction("exportSmoothed") Coroutine { uri: String, headers: Map<String, String>, key: String, options: SmoothOptions, chargingOnly: Boolean ->
+    AsyncFunction("exportSmoothed") Coroutine { uri: String, headers: Map<String, String>, key: String, options: SmoothOptions, chargingOnly: Boolean, unmeteredOnly: Boolean ->
       onDisk {
-        Copies.of(context).exports.export(uri, headers, key, options, chargingOnly) { share ->
+        Copies.of(context).exports.export(uri, headers, key, options, chargingOnly, unmeteredOnly) { share ->
           sendEvent("onExportProgress", mapOf("key" to key, "share" to share))
         }.word
       }

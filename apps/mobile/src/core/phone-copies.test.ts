@@ -45,7 +45,7 @@ describe("the videos waiting for this phone to save its smoothing", () => {
     expect(afterOutcome("kept")).toBe("done");
     expect(afterOutcome("pinned")).toBe("done");
     for (const outcome of ["tooBig", "notNeeded", "unsupported"] as const) expect(afterOutcome(outcome)).toBe("giveUp");
-    for (const outcome of ["busy", "charger", "hot", "stopped"] as const) expect(afterOutcome(outcome)).toBe("wait");
+    for (const outcome of ["busy", "charger", "wifi", "hot", "stopped"] as const) expect(afterOutcome(outcome)).toBe("wait");
   });
 
   it("says plainly what the videos wait for", () => {
@@ -55,6 +55,7 @@ describe("the videos waiting for this phone to save its smoothing", () => {
     expect(waitingLine(1, null, "charger")).toBe("1 video waits until this phone is plugged in.");
     expect(waitingLine(2, null, "busy")).toBe("2 videos wait while a smoothed video plays.");
     expect(waitingLine(2, null, "hot")).toBe("2 videos wait until this phone cools down.");
+    expect(waitingLine(1, null, "wifi")).toBe("1 video waits for Wi-Fi, as Download over says.");
     expect(waitingLine(2, null, null)).toBe("2 videos wait to be saved.");
   });
 });

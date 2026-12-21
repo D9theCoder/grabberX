@@ -13,6 +13,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import java.io.File
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -32,12 +34,46 @@ internal class SmoothEffect(
   /** The video's frame rate when it is known beforehand, as it is when a file is made. */
   private val knownRate: Rate? = null,
 ) : GlEffect {
+  init {
+    if (!offline) ScreenGates.add(gate)
+  }
+
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     if (options.engine == "lsfg" && options.lsfgShaders.isNotEmpty()) {
       LsfgShaderProgram(options, screenFps, useHdr, gate, File(context.cacheDir, "lsfg-pipelines.bin").path, offline, knownRate)
     } else {
       SmoothShaderProgram(options, screenFps, useHdr, gate, offline, knownRate)
     }
+}
+
+/**
+ * The gates of the players that smooth for the screen. One that is active may hold an engine, playing or paused, so a
+ * smooth copy is never made while any is: the two would share the graphics card, and LSFG's pipeline file.
+ */
+internal object ScreenGates {
+  private val gates = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<SmoothGate, Boolean>()))
+
+  fun add(gate: SmoothGate) {
+    gates.add(gate)
+  }
+
+  fun anyActive(): Boolean = synchronized(gates) { gates.any { it.active } }
+}
+
+/**
+ * Whether a smooth copy is being made, which a player about to open an engine for the screen waits for: it asks the copy
+ * to stop and lets frames through as they are until it has.
+ */
+internal object ExportGate {
+  @Volatile var running = false
+  @Volatile var screenWaiting = false
+
+  /** For a player about to open an engine: true while a copy is being made, which is then asked to stop. */
+  fun holdsScreen(): Boolean {
+    if (!running) return false
+    screenWaiting = true
+    return true
+  }
 }
 
 /** When a player last had a frame smoothed on this phone, so making a smooth copy waits while one plays. */
@@ -89,6 +125,9 @@ internal class RateMeter(private val known: Rate? = null) {
   }
 
   companion object {
+    /** The common rate `fps` is, within a fraction of a percent, or null when it is none of them. */
+    fun commonOrNull(fps: Double): Rate? = COMMON.minBy { abs(it.fps - fps) }.takeIf { abs(it.fps - fps) / fps < 0.004 }
+
     /** The common rate nearest `fps`, or `fps` itself to a thousandth when none is near. */
     fun of(fps: Double): Rate {
       val common = COMMON.minBy { abs(it.fps - fps) }

@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -49,6 +50,8 @@ enum class ExportOutcome(val word: String) {
   BUSY("busy"),
   /** Only while plugged in, and the phone isn't. */
   CHARGER("charger"),
+  /** Only on a network that isn't metered, and the phone is on mobile data or the like. */
+  WIFI("wifi"),
   /** The phone is too hot to take on more work now. */
   HOT("hot"),
   /** Stopped by a change of setting. */
@@ -64,10 +67,18 @@ enum class ExportOutcome(val word: String) {
 }
 
 /** What keeps a smooth copy from being made now, if anything. Apart from Android so it can be tested. */
-internal fun exportBlocker(chargingOnly: Boolean, pluggedIn: Boolean?, smoothingForScreen: Boolean, hot: Boolean): ExportOutcome? = when {
+internal fun exportBlocker(
+  chargingOnly: Boolean,
+  pluggedIn: Boolean?,
+  smoothingForScreen: Boolean,
+  hot: Boolean,
+  unmeteredOnly: Boolean = false,
+  metered: Boolean? = null,
+): ExportOutcome? = when {
   // First, so a copy never takes the graphics card from a video being watched.
   smoothingForScreen -> ExportOutcome.BUSY
   chargingOnly && pluggedIn != true -> ExportOutcome.CHARGER
+  unmeteredOnly && metered != false -> ExportOutcome.WIFI
   hot -> ExportOutcome.HOT
   else -> null
 }
@@ -131,24 +142,42 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
    * Smooths the video at `uri` with `options` into a file and keeps it as `key`'s copy. Blocks until it is done or
    * stops, telling `progress` how far it is, 0 to 1. Throws when it fails.
    */
-  fun export(uri: String, headers: Map<String, String>, key: String, options: SmoothOptions, chargingOnly: Boolean, progress: (Double) -> Unit): ExportOutcome {
+  fun export(
+    uri: String,
+    headers: Map<String, String>,
+    key: String,
+    options: SmoothOptions,
+    chargingOnly: Boolean,
+    unmeteredOnly: Boolean,
+    progress: (Double) -> Unit,
+  ): ExportOutcome {
     if (!running.compareAndSet(false, true)) return ExportOutcome.BUSY
     val asked = cancels.get()
     try {
-      return make(uri, headers, key, options, chargingOnly, { cancels.get() != asked }, progress)
+      return make(uri, headers, key, options, Conditions(chargingOnly, unmeteredOnly), { cancels.get() != asked }, progress)
     } finally {
       running.set(false)
     }
   }
 
-  private fun blocker(chargingOnly: Boolean): ExportOutcome? = exportBlocker(chargingOnly, pluggedIn(), LiveSmoothing.recent(), hot())
+  /** What a copy waits for besides the screen. */
+  private class Conditions(val chargingOnly: Boolean, val unmeteredOnly: Boolean)
+
+  private fun blocker(conditions: Conditions): ExportOutcome? = exportBlocker(
+    conditions.chargingOnly,
+    pluggedIn(),
+    ScreenGates.anyActive() || LiveSmoothing.recent() || ExportGate.screenWaiting,
+    hot(),
+    conditions.unmeteredOnly,
+    metered(),
+  )
 
   private fun make(
     uri: String,
     headers: Map<String, String>,
     key: String,
     options: SmoothOptions,
-    chargingOnly: Boolean,
+    conditions: Conditions,
     cancelled: () -> Boolean,
     progress: (Double) -> Unit,
   ): ExportOutcome {
@@ -156,7 +185,29 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
     if (store.pinned(key)) return ExportOutcome.PINNED
     if (copies.playedIdentity(key) != null) return ExportOutcome.KEPT
     if (cancelled()) return ExportOutcome.STOPPED
-    blocker(chargingOnly)?.let { return it }
+    // A player that waited for the last copy has had its turn once none is being made.
+    if (!ScreenGates.anyActive()) ExportGate.screenWaiting = false
+    // Said before the screen is looked at, and a player says it is active before it looks here, so of a copy starting
+    // and a player opening an engine at the same moment, at least one sees the other (both flags are volatile).
+    ExportGate.running = true
+    try {
+      blocker(conditions)?.let { return it }
+      return smooth(uri, headers, key, options, conditions, cancelled, progress)
+    } finally {
+      ExportGate.running = false
+    }
+  }
+
+  private fun smooth(
+    uri: String,
+    headers: Map<String, String>,
+    key: String,
+    options: SmoothOptions,
+    conditions: Conditions,
+    cancelled: () -> Boolean,
+    progress: (Double) -> Unit,
+  ): ExportOutcome {
+    val store = copies.store
     val screenFps = screenFps()
     val probe = runCatching { probe(uri, headers) }.onFailure { Log.w(TAG, "A video couldn't be looked at before smoothing: ${it.javaClass.simpleName}") }.getOrNull()
     if (probe?.hdr == true) return ExportOutcome.UNSUPPORTED
@@ -185,7 +236,7 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
         }
       }
       while (!finished.await(POLL_MS, TimeUnit.MILLISECONDS)) {
-        val stop = if (cancelled()) ExportOutcome.STOPPED else blocker(chargingOnly)
+        val stop = if (cancelled()) ExportOutcome.STOPPED else blocker(conditions)
         if (stop != null) {
           val stopped = CountDownLatch(1)
           handler.post {
@@ -210,6 +261,8 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
       return if (store.pinned(key)) ExportOutcome.PINNED else ExportOutcome.STOPPED
     } finally {
       thread.quitSafely()
+      // Quit only once the transformer is let go: a stop waits for that above, and the end of a copy is its end.
+      thread.join(STOP_WAIT_MS)
       folder.deleteRecursively()
     }
   }
@@ -265,7 +318,9 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
         return Probe(
           width = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0,
           height = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0,
-          rate = fps?.takeIf { it > 1 && it < 1000 }?.let(RateMeter::of),
+          // Only a common rate is taken on the file's word: a recording whose rate varies may say anything, and is then
+          // measured from its frames as when it plays.
+          rate = fps?.takeIf { it > 1 && it < 1000 }?.let(RateMeter::commonOrNull),
           hdr = transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG,
         )
       }
@@ -293,6 +348,8 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
     return battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
   }
 
+  private fun metered(): Boolean? = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered
+
   private fun hot(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
     val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -301,7 +358,8 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
 
   private companion object {
     const val TAG = "GrabberxExport"
-    const val POLL_MS = 500L
+    /** Often enough that a player waiting to open an engine waits a moment at most. */
+    const val POLL_MS = 200L
     const val STOP_WAIT_MS = 10_000L
     const val MAX_SAMPLE_DELAY_MS = 60_000L
   }

@@ -305,7 +305,11 @@ export function SmoothSettings() {
               options={KEEP_PLAYED_ON}
               onChange={(next) => {
                 setSmooth({ keepPlayedOn: next });
-                if (next === "wifi" && isUnmetered() === false) stopKeepingPlayedSmoothed();
+                if (next === "wifi" && isUnmetered() === false) {
+                  stopKeepingPlayedSmoothed();
+                  // A video being saved smoothed from the PC's original waits for Wi-Fi too.
+                  stopPhoneCopies({ keep: true });
+                }
               }}
             />
           ) : null}
