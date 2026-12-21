@@ -319,7 +319,7 @@ export default function SettingsScreen() {
         ) : (
           <Notice text="Update grabberX on the PC to set up Google Drive from here." />
         )}
-        <PhoneDriveGroup allowed={access.canUseDrive} away={away} />
+        <PhoneDriveGroup session={session} allowed={access.canUseDrive} away={away} />
       </>
     ),
   };

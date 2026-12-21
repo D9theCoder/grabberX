@@ -746,7 +746,8 @@ signed out.
 The phone's Settings has the same **Google Drive** group (switch, sync status, **Accounts to sync**,
 uploads at once, and a way to Storage for the cache), changed only with "Can change settings". Signing in and out and everything about the
 encryption key stay on the PC. Under it, **On this phone** says whether this phone can open Drive without the PC, or why
-not and which switch on the PC turns it on; it shows while away too.
+not and which switch on the PC turns it on; it shows while away too. A phone paired before HTTPS gets no
+access whatever that switch says (ADR-18), so there it says so and has **Pair again** beside it (`core/drive-access.ts`).
 
 **Sync status.** Laid out as the Download page shows a run (`driveSyncView` writes the words for the PC and the phone):
 

@@ -158,6 +158,17 @@ describe("devices", () => {
     }
   });
 
+  it("refuses Drive to a phone whose key was saved before HTTPS, until it pairs again and is allowed", async () => {
+    const stored = { id: "old", tokenHash: hashToken("old-token"), label: "Phone", lastSeenAt: new Date().toISOString(), canUseDrive: true, driveKey: "key-1" };
+    await writeFile(join(home, "devices.json"), JSON.stringify({ devices: [stored] }));
+    forget();
+    expect(driveKeyMatch("old-token", "key-1")).toBe("unbound");
+    const again = await phone();
+    expect(driveKeyMatch(again.token, "key-1")).toBe("forbidden");
+    await setDevicePermission(again.device.id, "canUseDrive", true);
+    expect(driveKeyMatch(again.token, "key-1")).toBe("pinned");
+  });
+
   it("never serves a phone paired over TLS over plain HTTP, and keeps an old phone working until it pairs again", async () => {
     const { token, device } = await phone();
     expect(authorizeSession(token, "192.168.1.20", false)).toBe(false);

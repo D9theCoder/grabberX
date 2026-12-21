@@ -8,6 +8,7 @@ import { emptyDriveRoom, setDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoomKind } from "../../modules/drive-viewer";
 import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-downloads";
 import { emptyCopies, keepsCopies, keepsPlayedCopies, setCopyLimit, setPlayedCopyLimit } from "../../modules/smooth-motion";
+import { needsSecurePairing } from "../core/api";
 import { STANDARD_GLASS } from "../core/glass-settings";
 import { copiesSummary, keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
 import { useDrive } from "../state/drive";
@@ -43,7 +44,7 @@ const UNUSED_FIRST = "Those not used for longest go first.";
 
 export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const library = useLibrary();
-  const { prefs, sync, keep, setKeep, clearOffline, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access } = library;
+  const { prefs, sync, keep, setKeep, clearOffline, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access, session } = library;
   const { setLook, setGlassSettings } = useLook();
   const drive = useDrive();
   const keepState = useKeepSnapshot(keep);
@@ -121,7 +122,9 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
     ? "Removed from this phone."
     : drive.held
       ? "The sign-in and the keys that open your Drive files without the PC."
-      : "Not on this phone. The PC decides, in Settings → Phones.";
+      : needsSecurePairing(session)
+        ? "Not on this phone. It has to be paired again first, in Settings → Drive."
+        : "Not on this phone. The PC decides, in Settings → Phones.";
 
   return (
     <>
