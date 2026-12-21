@@ -222,6 +222,7 @@ internal class SmoothShaderProgram(
       stop()
       return null
     }
+    if (yieldsToExport()) return null
     val rate = meter.rate() ?: return engine
     val worthIt =
       if (options.target == 0) 2.0 / speed > 1.0 + 1e-3 && rate.fps * 2 <= screenFps + 1
@@ -247,8 +248,6 @@ internal class SmoothShaderProgram(
       }
       stop()
     }
-    // A smooth copy being made has the card: it is asked to stop, and the video plays as it is until it has.
-    if (!offline && opening == null && ExportGate.holdsScreen()) return null
     // Opening compiles the graphics card's programs, so it happens beside the video, which keeps playing.
     val pending = opening ?: startOpening(rate, initialTier(rate)).also { opening = it }
     // Making a file waits for the engine, so no frame goes out unsmoothed.

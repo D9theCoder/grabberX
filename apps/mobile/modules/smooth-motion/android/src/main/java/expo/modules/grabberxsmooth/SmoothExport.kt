@@ -166,7 +166,7 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
   private fun blocker(conditions: Conditions): ExportOutcome? = exportBlocker(
     conditions.chargingOnly,
     pluggedIn(),
-    ScreenGates.anyActive() || LiveSmoothing.recent() || ExportGate.screenWaiting,
+    ScreenGates.anyActive() || ScreenEngines.any() || LiveSmoothing.recent() || ExportGate.screenWaiting,
     hot(),
     conditions.unmeteredOnly,
     metered(),
@@ -186,7 +186,7 @@ class PhoneExports(private val context: Context, private val copies: Copies) {
     if (copies.playedIdentity(key) != null) return ExportOutcome.KEPT
     if (cancelled()) return ExportOutcome.STOPPED
     // A player that waited for the last copy has had its turn once none is being made.
-    if (!ScreenGates.anyActive()) ExportGate.screenWaiting = false
+    if (!ScreenGates.anyActive() && !ScreenEngines.any()) ExportGate.screenWaiting = false
     // Said before the screen is looked at, and a player says it is active before it looks here, so of a copy starting
     // and a player opening an engine at the same moment, at least one sees the other (both flags are volatile).
     ExportGate.running = true

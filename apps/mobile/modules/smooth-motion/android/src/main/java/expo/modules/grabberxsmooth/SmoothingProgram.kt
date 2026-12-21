@@ -76,6 +76,24 @@ internal object ExportGate {
   }
 }
 
+/**
+ * How many players for the screen hold an engine, or are opening one, whether on screen or waiting in the pool. A smooth
+ * copy isn't made while any does: a paused player gets no frames, so it can hold an idle engine for a long while.
+ */
+internal object ScreenEngines {
+  private val held = java.util.concurrent.atomic.AtomicInteger()
+
+  fun any(): Boolean = held.get() > 0
+
+  fun opened() {
+    held.incrementAndGet()
+  }
+
+  fun closed() {
+    held.updateAndGet { maxOf(0, it - 1) }
+  }
+}
+
 /** When a player last had a frame smoothed on this phone, so making a smooth copy waits while one plays. */
 internal object LiveSmoothing {
   @Volatile private var lastFrameNs = 0L
@@ -294,6 +312,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     inputListener.onInputFrameProcessed(inputTexture)
     wanting = true
     guard(presentationTimeUs) { pump() }
+    countEngine()
   }
 
   override fun releaseOutputFrame(outputTexture: GlTextureInfo) {
@@ -301,6 +320,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     if (index < 0) return
     free.addLast(used.removeAt(index))
     guard(C.TIME_UNSET) { pump() }
+    countEngine()
   }
 
   override fun signalEndOfCurrentInputStream() {
@@ -309,6 +329,17 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       ending = true
       pump()
     }
+    countEngine()
+  }
+
+  /** Whether this player is counted among those holding an engine (`ScreenEngines`). */
+  private var counted = false
+
+  /** Brings `ScreenEngines` up to date with this player, after anything that can open or close its engine. */
+  private fun countEngine(holding: Boolean = !offline && (hasEngine() || opening != null || replacing != null)) {
+    if (holding == counted) return
+    counted = holding
+    if (holding) ScreenEngines.opened() else ScreenEngines.closed()
   }
 
   override fun flush() {
@@ -321,6 +352,7 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
     ending = false
     inputListener.onFlush()
     inputListener.onReadyToAcceptInputFrame()
+    countEngine()
   }
 
   override fun release() {
@@ -334,7 +366,20 @@ internal abstract class SmoothingProgram<T : Tick, O : Any>(
       releaseGl()
     } catch (e: GlUtil.GlException) {
       throw VideoFrameProcessingException(e)
+    } finally {
+      countEngine(holding = false)
     }
+  }
+
+  /**
+   * For a player for the screen, before it smooths: while a smooth copy is being made it asks the copy to stop and lets
+   * go of any engine it holds, so frames go through as they are until the copy has stopped. True then. A player taken
+   * back from the pool with its engine still open comes here too, as it checks before every frame.
+   */
+  protected fun yieldsToExport(): Boolean {
+    if (offline || !ExportGate.holdsScreen()) return false
+    stop()
+    return true
   }
 
   private inline fun guard(timeUs: Long, block: () -> Unit) {

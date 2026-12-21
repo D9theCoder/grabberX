@@ -165,6 +165,21 @@ class PhoneCopyTest {
     assertNull(exportBlocker(chargingOnly = false, pluggedIn = true, smoothingForScreen = false, hot = false, unmeteredOnly = false, metered = true))
   }
 
+  @Test
+  fun anEngineHeldForTheScreenIsCountedUntilItIsLetGo() {
+    assertFalse(ScreenEngines.any())
+    ScreenEngines.opened()
+    ScreenEngines.opened()
+    ScreenEngines.closed()
+    assertTrue(ScreenEngines.any())
+    ScreenEngines.closed()
+    ScreenEngines.closed()
+    assertFalse("Never below none", ScreenEngines.any())
+    ScreenEngines.opened()
+    assertTrue(ScreenEngines.any())
+    ScreenEngines.closed()
+  }
+
   private fun options(target: Int, engine: String = "svpflow") = SmoothOptions().apply {
     this.target = target
     this.engine = engine

@@ -315,8 +315,10 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   limit and Clear. "Which copy wins" is decided only in `apps/mobile/src/core/smooth-copies.ts` (`copyOfFile`,
   `stepsAside`, `phoneCopyWanted`, `pcKeepWanted`, `losersTo`): keep the viewer, `prepare` and both keepers on those.
 - The smooth programs' `offline` mode (making a file) waits for every frame, never steps down and fails rather than
-  passing frames through; keep it that way when changing their pacing. Live playback marks `LiveSmoothing`, which makes
-  an export wait or stop.
+  passing frames through; keep it that way when changing their pacing. An export never runs beside a screen engine: it
+  waits while a player for the screen is active (`ScreenGates`), holds or opens an engine (`ScreenEngines`, pooled
+  players included) or smoothed a frame lately (`LiveSmoothing`), and a screen player that finds one running
+  (`ExportGate`) lets go of its engine and asks it to stop before it smooths again.
 
 - A gateway (`apps/desktop/src/server/mobile/gateway.ts`) is the only thing that listens on the network (`GATHER_MOBILE_PORT`,
   default 3211). The app itself listens only on `127.0.0.1:3210`. Do not add a route a phone should reach without adding
