@@ -12,7 +12,6 @@ import { startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { createPairingToken, resetPairingState } from "@/server/mobile/pairing";
 import { jobSpec, listen, put, fileSandbox } from "@/test/kit";
-import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
 import { pcItem, pcStorageSchema } from "@grabberx/shared/lib/storage";
 import type { PcStorage } from "@grabberx/shared/lib/storage";
 
@@ -371,16 +370,32 @@ describe("remote downloads via mobile hooks", () => {
     expect(await hint("site=nope&account=alice")).toEqual({ kind: "empty" });
   });
 
-  it("lists the library for a paired phone while offline copies are off, and says copies are off", async () => {
+  it("lists the whole library for a paired phone, and says there are no automatic offline copies", async () => {
     const cookie = await pairPhone();
     const index = await getJson<{ enabled: boolean; version: string; files: unknown[] }>("/m/api/offline/index", cookie);
     expect(index.enabled).toBe(false);
     // A PC before 1.1.41 sent "disabled" and no files; phones read that as "nothing listed".
     expect(index.version).not.toBe("disabled");
     expect(Array.isArray(index.files)).toBe(true);
+    // What a phone app from before the copies were removed asks next.
+    expect(await getJson("/m/api/offline/plan?since=4&epoch=abc", cookie)).toMatchObject({ enabled: false, full: true, entries: [], removed: [] });
+    expect((await get("/m/api/offline/file?account=alice&path=Image%2F1_1.png", cookie)).status).toBe(403);
   });
 
-  it("makes a copy of one file in the quality a phone asks for, with offline copies off", async () => {
+  it("makes a thumbnail of any file a phone asks for", async () => {
+    const path = "/m/api/offline/thumb?account=thumb_acct&path=Image%2F1_1.png";
+    expect((await get(path)).status).toBe(401);
+    const cookie = await pairPhone();
+    await store.saveSettings({ mediaRoot: box.media });
+    const sharp = (await import("sharp")).default;
+    await put(box.media, "thumb_acct/Image/1_1.png", await sharp({ create: { width: 900, height: 600, channels: 3, background: "#4080c0" } }).png().toBuffer());
+    const thumb = await get(path, cookie);
+    expect([thumb.status, thumb.headers.get("content-type")]).toEqual([200, "image/webp"]);
+    expect((await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).width).toBe(320);
+    expect((await get("/m/api/offline/thumb?account=..&path=1_1.png", cookie)).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("makes a copy of one file in the quality a phone asks for", async () => {
     const path = "/m/api/media/copy?account=alice&path=Image%2F1_1.png";
     expect((await get(path)).status).toBe(401);
     const cookie = await pairPhone();
@@ -394,23 +409,21 @@ describe("remote downloads via mobile hooks", () => {
 
     expect((await get(`${path}&v=${v}&quality=tiny`, cookie)).status).toBe(400);
     expect(state(await get(`${path}&v=1-1&quality=compact`, cookie))).toBe("409 changed");
-    // Nothing makes copies before the engine starts, and a download must never save that answer as the file.
-    expect(state(await get(`${path}&v=${v}&quality=compact`, cookie))).toBe("503 preparing");
 
-    const { getOfflineEngine, stopOfflineEngine } = await import("@/server/offline/engine");
-    getOfflineEngine().start();
-    try {
-      const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { ...TLS, cookie } });
-      let head = await ask();
-      while (head.status === 202) head = await ask();
-      expect(state(head)).toBe("200 ready");
-      const copy = Buffer.from(await (await get(`${path}&v=${v}&quality=compact`, cookie)).arrayBuffer());
-      expect(copy.length).toBe(Number(head.headers.get("content-length")));
-      expect(copy.length).toBeLessThan(bytes);
-      expect((await sharp(copy).metadata()).width).toBeLessThanOrEqual(1920);
-    } finally {
-      await stopOfflineEngine();
-    }
+    const { getCopyMaker } = await import("@/server/offline/copy-maker");
+    const waiting = vi.spyOn(getCopyMaker(), "request").mockResolvedValueOnce("preparing");
+    // A download must never save that answer as the file.
+    expect(state(await get(`${path}&v=${v}&quality=compact`, cookie))).toBe("503 preparing");
+    waiting.mockRestore();
+
+    const ask = () => fetch(url(`${path}&v=${v}&quality=compact`), { method: "HEAD", headers: { ...TLS, cookie } });
+    let head = await ask();
+    while (head.status === 202) head = await ask();
+    expect(state(head)).toBe("200 ready");
+    const copy = Buffer.from(await (await get(`${path}&v=${v}&quality=compact`, cookie)).arrayBuffer());
+    expect(copy.length).toBe(Number(head.headers.get("content-length")));
+    expect(copy.length).toBeLessThan(bytes);
+    expect((await sharp(copy).metadata()).width).toBeLessThanOrEqual(1920);
   }, 30_000);
 
   // Starts and kills real process trees, which takes longer than the default on a busy machine.
@@ -749,8 +762,10 @@ describe("phone actions on files, accounts and settings", () => {
     expect(await store.getSettings()).toMatchObject({ concurrency: 2, historyRetention: 50 });
     expect((await act(cookie, { action: "account.pause", account: "renamed", paused: true })).status).toBe(200);
     expect((await store.getSettings()).pausedAccounts).toEqual(["renamed"]);
-    expect((await save({ phoneBudgetMB: 4000 }, "offline.save")).status).toBe(200);
-    expect((await save({ phoneBudgetMB: 10 }, "offline.save")).status).toBe(400);
+    // An older phone app's switch for the automatic offline copies.
+    const copies = await save({ enabled: true }, "offline.save");
+    expect(copies.status).toBe(400);
+    expect((await copies.json()).error).toMatch(/Update grabberX/);
     expect(upstreamHits).toBe(0);
   });
 
@@ -798,9 +813,8 @@ describe("reads a phone's screens ask for", () => {
 
     const settings = await getJson<{ settings: object; offline: object }>("/m/api/settings", cookie);
     expect(Object.keys(settings.settings).sort()).toEqual(["concurrency", "cookies", "defaultMedia", "historyRetention", "removeEmptyAccounts", "schedule"]);
-    // Every offline setting but the folder of the copies, which is a path on the PC.
-    const offline = Object.keys(DEFAULT_OFFLINE_SETTINGS).filter((key) => key !== "cacheDir" && key !== "version").sort();
-    expect(Object.keys(settings.offline).sort()).toEqual(offline);
+    // Older phone apps refuse the whole answer without these.
+    expect(settings.offline).toMatchObject({ enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: expect.any(Number), onlyWhenPluggedIn: true });
 
     await mkdir(join(box.media, "read_acct"), { recursive: true });
     expect(await getJson("/m/api/account?account=read_acct", cookie)).toEqual({ ok: true, account: "read_acct", paused: false });

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { cpus } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { OFFLINE_THUMB_SIZE } from "@grabberx/shared/lib/offline";
 import { recordDuration } from "@/server/media-index";
@@ -13,12 +14,14 @@ import { gatherHome } from "@/server/store";
 import { cachedThumbnail } from "@/server/thumbs";
 import { durationFromLog, findFfmpeg } from "@/server/video-poster";
 
-export const OFFLINE_THUMBS_MB = 512;
+/** A thumbnail takes about 8 KB, so this holds those of over 100,000 files. */
+export const OFFLINE_THUMBS_MB = 1024;
 const CACHE_LIMIT_BYTES = OFFLINE_THUMBS_MB * 1024 * 1024;
 const PRUNE_EVERY = 200;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const CONCURRENCY = 2;
+/** A phone that saves every thumbnail asks for tens of thousands, and half the processor stays free for the user. */
+const CONCURRENCY = Math.max(2, Math.min(4, Math.floor(cpus().length / 2)));
 
 type FileInfo = { size: number; mtimeMs: number };
 
@@ -45,7 +48,7 @@ const thumbState = () =>
   }));
 
 /**
- * A couple of thumbnails at a time, and callers asking for the same one share its job. A thumbnail is a small decode
+ * A few thumbnails at a time, and callers asking for the same one share its job. A thumbnail is a small decode
  * at below-normal priority, so it does not wait for a gallery-dl run; waiting is what once made a phone's sync give up
  * whenever a download was running.
  */
@@ -109,9 +112,10 @@ async function ffmpegThumb(exe: string, fullPath: string, seekSeconds: string | 
 
 async function makeThumbnail(fullPath: string, kind: "image" | "video", file: FileInfo): Promise<Buffer | null> {
   const sharp = await loadSharp();
-  // For a video, an already built desktop poster is a cheap downscale with no video decode.
-  const input = kind === "image" ? fullPath : sharp && (await cachedThumbnail(fullPath, 480, file));
-  if (sharp && input) {
+  // The thumbnail the desktop's grid already has is a cheap downscale, with no original or video to decode.
+  const inputs = sharp ? [await cachedThumbnail(fullPath, 480, file), kind === "image" ? fullPath : null] : [];
+  for (const input of inputs) {
+    if (!sharp || !input) continue;
     try {
       return await sharp(input, { failOn: "none" })
         .rotate()
@@ -119,7 +123,7 @@ async function makeThumbnail(fullPath: string, kind: "image" | "video", file: Fi
         .webp({ quality: 70 })
         .toBuffer();
     } catch {
-      // ffmpeg may decode what sharp can't.
+      // The original, or ffmpeg, may decode what this one can't.
     }
   }
   const ffmpeg = await findFfmpeg();
@@ -133,12 +137,6 @@ async function makeThumbnail(fullPath: string, kind: "image" | "video", file: Fi
     void recordDuration(dirname(fullPath), { name: basename(fullPath), size: file.size, mtimeMs: file.mtimeMs, kind: "video" }, seconds).catch(() => {});
   }
   return picked.bytes;
-}
-
-/** A stat, not a read: the engine asks this for every file in the library. */
-export async function hasOfflineThumbnail(fullPath: string, file: FileInfo): Promise<boolean> {
-  const info = await stat(cachePath(fullPath, file)).catch(() => null);
-  return info !== null && info.size > 0;
 }
 
 export type OfflineThumbOutcome =

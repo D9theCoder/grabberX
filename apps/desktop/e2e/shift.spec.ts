@@ -20,7 +20,7 @@ test("the Settings tabs stay put whether or not a tab is long enough to scroll",
   const tab = page.getByRole("tab", { name: "General" });
   const before = await boxOf(tab);
   await page.getByRole("tab", { name: "Storage" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Offline copies on phones" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "On this PC" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true);
   expect(await boxOf(tab)).toEqual(before);
 });

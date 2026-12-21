@@ -585,6 +585,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-13: Offline phone gallery
 
+> The automatic copies, the plan and the engines that made and collected them are gone (ADR-40). The library index, the
+> thumbnail route, how a copy is made and its folder still work as told here.
+
 - **Decision:** Paired phones can opt into a browsable offline copy of the PC library when enabled in PC Settings →
   **Offline on phone** (`.gather/offline.json`, version 2, `enabled: false` by default: `accounts: "all" | string[]`,
   `includeImages`, `includeVideos`, `selection: "all" | "newest"` with `newestCount`, `quality: "high" | "balanced" | "compact"`,
@@ -745,7 +748,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **The root** is in `mobile-ca.json` and is what every paired phone trusts: a new one means pairing every phone again,
   so it is replaced only when it is missing, damaged, about to expire or of an older version (`CA_VERSION`). It may only
   sign for private, Tailscale and link-local addresses and `localhost`.
-- **Listing:** the offline index (so offline sync must be on), kept as a file on the phone and updated with `since`.
+- **Listing:** the library index, kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
 - **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
   holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
@@ -1411,6 +1414,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-38: Offline saving by rules, on both sides
 
+> The rules, presets, profiles and the plan are gone (ADR-40). What the phone keeps by itself, **Keep on this PC** and the
+> smaller sizes made on request stay; those are made by `CopyMaker` in `server/offline/copy-maker.ts` now.
+
 - **Context:** offline saving had one choice for every account (all files or the newest N, images or videos, one quality,
   one storage limit), and a phone saved only what the PC planned, so nothing could be kept while the PC was out of reach.
 - **Decision, on the PC** (`.gather/offline.json`, version 3; versions 1 and 2 still load, every new setting starting
@@ -1486,3 +1492,32 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **The library list** is replaced, not emptied: the whole list is fetched first and swapped in, so nothing on screen goes blank
   and an empty list never reaches the engines, which would let go of everything they keep.
 - **Not done:** files the phone downloaded itself are not counted and can't be deleted here; they stay under **By account**.
+
+### ADR-40: No automatic offline copies; thumbnails are saved when asked
+
+- **Context:** the PC made a smaller copy of every file that fit a budget and phones collected them (ADR-13, ADR-38). With
+  Google Drive on the phone, files kept by choice and opened files kept, nobody needed it, and it was the largest set of
+  settings in the app. Saving thumbnails on the phone was tied to its switch, so with it off a phone saved none.
+- **Decision, removed:** the plan, the lanes that worked by themselves, account rules, presets, profiles, the folder choice,
+  the phone's collecting, its limit and its sheet. `.gather/offline.json` (version 4) holds only `pcCacheMB`.
+- **Decision, kept:** every phone lists the whole library, always. A smaller size a phone asks for when it keeps a file
+  (`/m/api/media/copy`) is made by `CopyMaker`, which does nothing until then: two photos and one video at a time, at most
+  `pcCacheMB` in `offline-files/`.
+- **What was saved goes once:** `retireAutomaticCopies` deletes the old copies on the PC, also from a folder the user
+  chose, by grabberX's own names only, and then writes version 4 so it never runs again. The phone deletes its `copies`
+  folder. The library, kept files and Drive are not touched.
+- **Older phone apps** get answers they can read: the index says `enabled: false`, `/m/api/offline/plan` an empty plan,
+  `/m/api/offline/file` a `403`, `/m/api/settings` the few offline fields they can't do without, and `offline.save` a sentence
+  that asks to update the app. Don't remove these while such apps are about.
+- **Thumbnails on the phone** (`core/thumb-engine.ts`, `ThumbEngine`): **Save all thumbnails** saves what is missing, six at
+  a time, while the app is in front; what is here is read from the disk, so it goes on where it stopped, also after a
+  restart (`prefs.thumbs.saving`). A person who taps it is not made to wait for Wi-Fi, a charger or Battery Saver.
+  **Keep thumbnails up to date** (`keepUp`, null until chosen) saves those of new files and does wait. Thumbnails of
+  files that left the library go, never on an empty list. A `403` means a PC from before this.
+- **Order of places** (`thumbSources`): with the PC there, the saved thumbnail shows at once under the PC's sharper one. Away,
+  the saved one, then Google Drive's for a file that has none here. Nothing fetches all of Drive's thumbnails: only those
+  of the album that is open (`useDriveAhead`), and never one that is saved.
+- **Size:** measured over 404 thumbnails of a library of 26,601 files, one takes 7.9 KB, so all of them about 206 MB. The PC's
+  `offline-thumbs/` holds 1 GB. It makes them from the desktop's 480 px thumbnail where there is one, about 22 ms each.
+- **The list stays current** without the plan's requests: the app asks for it every two minutes while it is open and the PC
+  is there, and gets a `304` when nothing changed.

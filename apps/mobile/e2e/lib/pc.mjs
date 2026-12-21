@@ -138,13 +138,12 @@ async function makeLibrary(media, ffmpeg) {
   return jobs.length;
 }
 
-/** Sharing and offline sync on (the phone reads the library list from the latter), and two finished runs for History. */
+/** Sharing on, and two finished runs for History. */
 async function seedState(home, media, noGalleryDl) {
   const runs = join(home, "runs");
   await mkdir(runs, { recursive: true });
   const write = (file, value) => writeFile(file, JSON.stringify(value, null, 2));
   await write(join(home, "settings.json"), { mediaRoot: media, galleryDlPath: noGalleryDl });
-  await write(join(home, "offline.json"), { version: 2, enabled: true });
   await write(join(home, "mobile.json"), { enabled: true, autoOffAt: null });
 
   // Resolved by load-app.mjs, which the suite imports first.
@@ -313,7 +312,7 @@ export class ThrowawayPc {
     });
   }
 
-  /** Waits for the PC to finish making thumbnails and offline copies, so they don't compete with what is measured. */
+  /** Waits for the PC to finish making thumbnails, so they don't compete with what is measured. */
   async quiet(timeout = 240_000) {
     const count = async () => (await readdir(this.home, { recursive: true }).catch(() => [])).length;
     const end = Date.now() + timeout;

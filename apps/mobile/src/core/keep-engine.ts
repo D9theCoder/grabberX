@@ -5,8 +5,8 @@
  */
 import type { KeptCopyState, OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import type { KeepReason, KeepWanted } from "./keep";
-import { fileKey, PART_SUFFIX } from "./offline-plan";
-import type { SyncCondition } from "./sync-engine";
+import { fileKey, PART_SUFFIX } from "./file-key";
+import type { SaveCondition } from "./thumb-engine";
 
 /**
  * Where a file can be saved from right now, or null when nowhere can give it. A `copy` is a smaller quality, which the PC
@@ -47,7 +47,7 @@ interface KeepOptions {
   store: KeepStore;
   sourceOf: (file: OfflineIndexFile, quality: OfflineQuality) => KeepSource;
   probe?: (uri: string) => Promise<CopyProbe>;
-  blockedBy?: () => SyncCondition | null;
+  blockedBy?: () => SaveCondition | null;
   now?: () => number;
 }
 
@@ -66,7 +66,7 @@ export interface KeepSnapshot {
   /** The PC's grabberX is too old to make the smaller files that are wanted. */
   outdated: boolean;
   current: string | null;
-  waiting: "storage" | SyncCondition | null;
+  waiting: "storage" | SaveCondition | null;
 }
 
 const SPARE_BYTES = 200 * 1024 * 1024;

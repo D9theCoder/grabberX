@@ -26,8 +26,8 @@ export function listenForShutdown(): void {
       await updateChecker.cancel();
       const { stopMobileGateway } = await import("@/server/mobile/service");
       await stopMobileGateway();
-      const { stopOfflineEngine } = await import("@/server/offline/engine");
-      await stopOfflineEngine();
+      const { getCopyMaker } = await import("@/server/offline/copy-maker");
+      await getCopyMaker().stop();
       const { stopDriveEngine } = await import("@/server/drive/engine");
       await stopDriveEngine();
       const { cancelAllJobs } = await import("@/server/smooth/jobs");

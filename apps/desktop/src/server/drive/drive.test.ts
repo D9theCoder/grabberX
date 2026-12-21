@@ -6,7 +6,6 @@ import sharp from "sharp";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deleteFile } from "@/app/library/[account]/actions";
 import { driveSyncView, isDriveSyncableFile } from "@grabberx/shared/lib/drive";
-import { DEFAULT_OFFLINE_SETTINGS } from "@grabberx/shared/lib/offline";
 import { getDriveAuthPublic, getValidDriveAccessToken, signOutDrive } from "@/server/drive/auth";
 import { clearDriveCache, getDriveCacheBytes, pruneDriveCache } from "@/server/drive/cache";
 import { getDriveCatalogVersion, listDriveAccountFiles, listDriveAccounts } from "@/server/drive/catalog";
@@ -430,7 +429,7 @@ describe("Google Drive sync (experimental)", () => {
     expect(checked.length).toBeGreaterThan(0);
     expect(checked.flat().filter((arg) => arg.includes("cloud_only"))).toEqual([]);
 
-    const offline = await getOfflineIndexSnapshot({ ...DEFAULT_OFFLINE_SETTINGS, enabled: true });
+    const offline = await getOfflineIndexSnapshot();
     expect(offline.accounts.map((a) => a.folder)).toEqual(["local_acct"]);
   });
 });

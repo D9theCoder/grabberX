@@ -86,12 +86,3 @@ export async function clearOfflineFailure(key: string): Promise<void> {
   await loadOfflineFailures();
   if (failureState().failures.delete(key)) await persist();
 }
-
-/** Forgets every failure, so each file is tried again: Settings' "Try failed copies again". */
-export async function clearAllOfflineFailures(): Promise<void> {
-  await loadOfflineFailures();
-  const { failures } = failureState();
-  if (failures.size === 0) return;
-  failures.clear();
-  await persist();
-}

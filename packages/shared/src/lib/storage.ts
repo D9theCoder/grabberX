@@ -78,12 +78,6 @@ export type PcLimited = keyof typeof PC_LIMITS;
 export const PC_LIMITED = Object.keys(PC_LIMITS) as [PcLimited, ...PcLimited[]];
 export const isPcLimited = (id: PcStorageId): id is PcLimited => id in PC_LIMITS;
 
-/** The room copies may take on each phone. One choice for every phone. */
-export const PHONE_COPIES_LIMIT: SizeRange = { minMB: 500, maxMB: 1_000_000 };
-/** One account's own share of that, and the size a file is skipped past. */
-export const ACCOUNT_LIMIT: SizeRange = { minMB: 1, maxMB: 1_000_000 };
-export const FILE_SIZE_LIMIT: SizeRange = { minMB: 1, maxMB: 100_000 };
-
 /** A full thumbnail cache is brought down to this share of its limit, so the next thumbnail doesn't start it again. */
 export const THUMBS_TRIM_TO = 0.9;
 
@@ -103,8 +97,8 @@ const pcStorageItemSchema = z.object({
 export const pcStorageSchema = z.object({
   items: z.array(pcStorageItemSchema),
   freeBytes: z.number().nullable(),
-  /** Copies cleared while this is on are made again by themselves. */
-  offlineOn: z.boolean(),
+  /** Read by phone apps from before the automatic offline copies were removed, which need it here. */
+  offlineOn: z.boolean().optional(),
   /** Days a processed video is kept after it was last watched; 0 for until the room is needed. */
   smoothDays: z.number(),
 });
@@ -128,10 +122,10 @@ export interface StorageText {
 /** The PC's items in words, for both apps. */
 export const PC_STORAGE_TEXT: Record<PcStorageId, StorageText> = {
   phoneCopies: {
-    label: "Copies for phones",
-    hint: "Made from your library for phones to keep offline.",
-    ask: "Phones keep the copies they already have. While offline copies are on, the PC makes these again.",
-    first: "Copies phones no longer need go first, then the last ones in the order under What phones save.",
+    label: "Smaller copies for phones",
+    hint: "Made when a phone keeps a file in a smaller size.",
+    ask: "Phones keep the copies they already have. The PC makes one again when a phone asks.",
+    first: "The oldest copies go first. Phones keep the ones they already have.",
   },
   driveCache: {
     label: "Opened Drive files",

@@ -28,7 +28,7 @@ export async function findOrStartDevice(log) {
     .map((parts) => parts[0]);
   const serial = process.env.E2E_SERIAL ?? attached.find((name) => name.startsWith("emulator-"));
   if (serial) {
-    // The tests erase the app's data, which on a real phone is the pairing and every offline copy.
+    // The tests erase the app's data, which on a real phone is the pairing and every kept file.
     if (!serial.startsWith("emulator-") && process.env.E2E_ALLOW_PHONE !== "1") {
       throw new Error(`${serial} is not an emulator. These tests erase the app's data; set E2E_ALLOW_PHONE=1 to run them on it anyway.`);
     }

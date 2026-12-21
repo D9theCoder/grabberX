@@ -153,13 +153,6 @@ async function pairs() {
 }
 
 async function onlineThumbnails() {
-  // The offline sync collects its own small thumbnails in the background, so it is paused first: what is left is
-  // what the grid asks for.
-  await device.tapOn("Offline on this phone");
-  await device.tapOn("Pause sync");
-  await device.waitFor("Resume sync");
-  await device.tapOn("Done");
-  await sleep(4000);
   const mark = pc.requests.length;
   // An album whose pictures haven't been shown, so none can come out of the image cache.
   await device.tapOn(card("harbor"));
@@ -229,7 +222,7 @@ async function libraryList(look) {
     await sleep(1200);
     await shot(`list-${look}`);
     let nodes = await device.nodes();
-    const round = ["Settings", "Offline on this phone", "Library options", "Update all", ...(look === "glass" ? [/^Sort: /, /^Status/] : [])];
+    const round = ["Settings", "Library options", "Update all", ...(look === "glass" ? [/^Sort: /, /^Status/] : [])];
     for (const label of round) {
       const button = matching(nodes, label)[0];
       assert(button, `${label} isn't on screen.`);

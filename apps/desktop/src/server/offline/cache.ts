@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { retryTransient } from "@/server/fs-retry";
 import { mapLimit } from "@/server/pool";
@@ -21,8 +21,8 @@ const CONTENT_TYPES: Record<string, string> = {
   mov: "video/quicktime",
 };
 /**
- * Every file the copies folder gets from grabberX starts with its key. The user can point the folder anywhere, so
- * nothing else in it is ever read, moved or deleted.
+ * Every file the copies folder gets from grabberX starts with its key. Up to 1.2 the user could point the folder
+ * anywhere, so nothing else in it is ever read or deleted.
  */
 const OUR_FILE = /^[0-9a-f]{40}\./;
 
@@ -71,68 +71,8 @@ export async function evictOldest(files: CacheFile[], limitBytes: number): Promi
   }
 }
 
-export function defaultOfflineCacheDir(): string {
-  return join(gatherHome(), "offline-files");
-}
-
-// Settings are async and the cache asks for its folder synchronously, so the saved value is mirrored here.
-const chosenDir = () => globalSingleton("offline.cache-dir", () => ({ dir: undefined as string | undefined }));
-
-/** The folder in the settings, or the default when it is empty. */
-export function offlineFilesCacheDir(): string {
-  return chosenDir().dir || defaultOfflineCacheDir();
-}
-
-/** Called every time the settings are read or written. A changed folder makes the cache read the new one. */
-export function applyOfflineCacheDir(dir: string): void {
-  const held = chosenDir();
-  const previous = held.dir;
-  held.dir = dir;
-  if (previous !== undefined && previous !== dir) getDerivativeCache().reset();
-}
-
-async function moveCopy(source: string, target: string): Promise<void> {
-  try {
-    await retryTransient(() => rename(source, target));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    const partial = `${target}.tmp`;
-    try {
-      await copyFile(source, partial);
-      await retryTransient(() => rename(partial, target));
-    } catch (failure) {
-      await rm(partial, { force: true }).catch(() => {});
-      throw failure;
-    }
-    await rm(source, { force: true });
-  }
-}
-
-/**
- * Moves every copy to another folder (copy and delete across drives). Temporary files of a stopped conversion are
- * dropped. When one can't be moved, those that were go back, so the copies are never left in two folders.
- */
-export async function moveOfflineCopies(from: string, to: string): Promise<number> {
-  await mkdir(to, { recursive: true });
-  const names = await readdir(/*turbopackIgnore: true*/ from).catch(() => []);
-  const moved: string[] = [];
-  for (const name of names.filter((entry) => OUR_FILE.test(entry))) {
-    const source = join(/*turbopackIgnore: true*/ from, name);
-    if (name.includes(".tmp")) {
-      await rm(source, { force: true }).catch(() => {});
-      continue;
-    }
-    try {
-      await moveCopy(source, join(/*turbopackIgnore: true*/ to, name));
-    } catch (error) {
-      for (const back of moved) await moveCopy(join(/*turbopackIgnore: true*/ to, back), join(/*turbopackIgnore: true*/ from, back)).catch(() => {});
-      getDerivativeCache().reset();
-      throw error;
-    }
-    moved.push(name);
-  }
-  return moved.length;
-}
+/** Where the smaller copies phones ask for are kept. */
+export const phoneCopiesDir = () => join(gatherHome(), "offline-files");
 
 /** One key per file version and preset, so a changed file or a changed quality makes a new copy. */
 export function offlineCopyKey(account: string, relPath: string, version: string, preset: string): string {
@@ -175,7 +115,7 @@ export class DerivativeCache {
   private diskBytes = 0;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly dirOf: () => string = offlineFilesCacheDir) {}
+  constructor(private readonly dirOf: () => string = phoneCopiesDir) {}
 
   pathFor(key: string, ext: string): string {
     return join(/*turbopackIgnore: true*/ this.dirOf(), `${key}.${ext}`);

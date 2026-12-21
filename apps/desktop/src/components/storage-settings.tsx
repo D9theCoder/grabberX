@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { clearStorageAction, setStorageLimitAction } from "@/app/settings/storage-actions";
-import { OfflineSettingsForm } from "@/components/offline-settings-form";
 import { SettingsTabLink } from "@/components/settings-tab-link";
 import { SizeLimit } from "@/components/size-limit";
 import { Alert } from "@/components/ui/alert";
@@ -22,7 +21,7 @@ const ELSEWHERE: Partial<Record<PcStorageId, ReactNode>> = {
 };
 
 /** Settings → Storage: what grabberX stores besides the library, what each may take, and how to clear it. */
-export function StorageSettings({ limits, offline }: { limits: Record<PcLimited, number>; offline: Omit<ComponentProps<typeof OfflineSettingsForm>, "storageChanged"> }) {
+export function StorageSettings({ limits }: { limits: Record<PcLimited, number> }) {
   const root = useRef<HTMLElement>(null);
   const [storage, setStorage] = useState<PcStorage | null>(null);
   const [saved, setSaved] = useState(limits);
@@ -125,8 +124,6 @@ export function StorageSettings({ limits, offline }: { limits: Record<PcLimited,
           </Link>
         </Row>
       </Group>
-
-      <OfflineSettingsForm {...offline} storageChanged={load} />
 
       <Alert open={open} title={`Clear ${PC_STORAGE_TEXT[asking].label}?`} confirmLabel="Clear" busy={clearing} onCancel={() => setOpen(false)} onConfirm={() => void clear()}>
         This frees {formatBytes(asked)}. {PC_STORAGE_TEXT[asking].ask}

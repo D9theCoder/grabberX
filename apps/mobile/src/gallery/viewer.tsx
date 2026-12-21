@@ -136,7 +136,7 @@ export function Viewer({
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
 }) {
-  const { session, problem, offline, connection, sync, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles, noteVideoDuration } = useLibrary();
+  const { session, problem, offline, connection, thumbs, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles, noteVideoDuration } = useLibrary();
   // A file that has just been kept whole is shown from this phone from then on.
   useKept();
   useCoversApp();
@@ -265,7 +265,7 @@ export function Viewer({
   const shaders = useLsfg().path;
   const pcChoice = ALGORITHM_CHOICES.find((entry) => entry.id === smooth.pcMethod);
   const resume = useRef<Resume | null>(null);
-  const copy = copyFor(sync, data);
+  const copy = copyFor(data);
   // A video plays on from the copy it came on screen with: one kept or saved here meanwhile would start it over.
   const onScreen = `${data.id} ${data.v} ${away}`;
   const heldCopy = useRef<OnScreenCopy | null>(null);
@@ -367,7 +367,7 @@ export function Viewer({
       const entry = view.files[index + step];
       const next = entry && view.source.get(entry.id);
       if (!next || (next.kind === "video" && Math.abs(step) > 1)) continue;
-      prepare(session, next, copyFor(sync, next), away);
+      prepare(session, next, copyFor(next), away);
     }
   }, [index, scrubbing, opening, away, session]);
   // A file looked at for a moment counts as opened, which keeps it on the phone when Settings say so. Swiping past
@@ -595,7 +595,7 @@ export function Viewer({
 
   /** What flies: the photo itself if it is decoded already, over the thumbnail the tile is showing. */
   function flyer(session: Session) {
-    const thumb = thumbOf(data, session, sync, away);
+    const thumb = thumbOf(data, session, thumbs, away);
     const picture = isVideo ? null : readyPicture(session, data);
     // A file of unknown size flies as a square; waiting to learn its shape would hold up the opening.
     return { source: picture ?? thumb, placeholder: thumb, shape: known ?? (picture ? picture.width / picture.height : 1) };
@@ -747,7 +747,7 @@ export function Viewer({
   let note: string | null = null;
   if (away && heldId === null && !isWholeHere(data)) {
     // Offline, what is saved here is all there is, and the screens under the viewer say so.
-    if (isVideo ? shownCopy : copy) note = offline ? null : "Can't reach your PC. Showing the saved offline copy.";
+    if (isVideo ? shownCopy : copy) note = offline ? null : "Can't reach your PC. Showing the copy saved here.";
     // A video shows its own loading and says itself when it can't be played.
     else if (driveCopyOf(file.id)) {
       if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
@@ -915,10 +915,10 @@ export function Viewer({
                         session={session}
                         file={entry}
                         data={source}
-                        thumb={thumbOf(source, session, sync, away)}
+                        thumb={thumbOf(source, session, thumbs, away)}
                         connection={connection}
                         away={away}
-                        copy={copyFor(sync, source)}
+                        copy={copyFor(source)}
                         preview={scrubbing}
                         sharp={sharp && page === index}
                         onLoaded={(aspect) => {
@@ -1363,7 +1363,7 @@ const PageContent = memo(
     thumb: ImageSource;
     connection: number;
     away: boolean;
-    /** What this phone has of it: the file kept whole, or its offline copy. */
+    /** What this phone has of it: its own download, or the file it keeps. */
     copy: string | null;
     /** The filmstrip is passing by: the thumbnail is enough. */
     preview: boolean;

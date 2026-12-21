@@ -24,8 +24,8 @@ import type { HistoryFilter } from "../core/runs";
 import { DEFAULT_KEEP, parseKeep } from "../core/keep";
 import type { KeepPrefs } from "../core/keep";
 import type { KeepStore } from "../core/keep-engine";
-import { DEFAULT_SYNC_WORKERS } from "../core/sync-engine";
-import type { Folder, SyncStore } from "../core/sync-engine";
+import { NO_THUMBS } from "../core/thumb-engine";
+import type { ThumbPrefs, ThumbStore } from "../core/thumb-engine";
 import { driveCopyOf } from "../core/drive-files";
 import { NO_PENDING, parsePendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
@@ -49,8 +49,8 @@ export interface Prefs {
    * the first list after pairing (or after the update that brought it) notes every album there as seen.
    */
   seen: Record<string, SeenAlbum> | null;
-  /** The person paused the offline sync. */
-  syncPaused: boolean;
+  /** Which thumbnails this phone saves (Settings → Storage → Thumbnails). */
+  thumbs: ThumbPrefs;
   /** How many tiles across an album's grid. */
   columns: Columns;
   /** How many album covers across the Library's grid. */
@@ -64,17 +64,13 @@ export interface Prefs {
   videoMuted: boolean;
   /** A post with several files is one tile. */
   groupPosts: boolean;
-  /** Offline saving waits while Android's Battery Saver is on. */
+  /** Saving waits while Android's Battery Saver is on. */
   pauseOnBatterySaver: boolean;
-  /** Accounts whose offline copies this phone doesn't keep (Settings → Phone → By account). */
-  offlineLeftOut: string[];
   /** A small phone mark on tiles whose file is kept on this phone. */
   phoneBadge: boolean;
-  /** Offline copies fetched from the PC at the same time. */
-  syncWorkers: number;
-  /** Saving offline waits for a charger. */
+  /** Saving waits for a charger. */
   onlyWhenCharging: boolean;
-  /** Saving offline waits for a network that isn't metered. */
+  /** Saving waits for a network that isn't metered. */
   onlyUnmetered: boolean;
   /** What this phone keeps whole by itself (Settings → Storage → Kept files). */
   keep: KeepPrefs;
@@ -90,7 +86,7 @@ export const DEFAULT_PREFS: Prefs = {
   openedAt: {},
   views: {},
   seen: null,
-  syncPaused: false,
+  thumbs: NO_THUMBS,
   columns: 3,
   homeColumns: 2,
   pinchMode: "live",
@@ -100,9 +96,7 @@ export const DEFAULT_PREFS: Prefs = {
   videoMuted: false,
   groupPosts: true,
   pauseOnBatterySaver: true,
-  offlineLeftOut: [],
   phoneBadge: true,
-  syncWorkers: DEFAULT_SYNC_WORKERS,
   onlyWhenCharging: false,
   onlyUnmetered: false,
   keep: DEFAULT_KEEP,
@@ -119,8 +113,7 @@ export const resetPrefs = (prefs: Prefs): Prefs => ({
   openedAt: prefs.openedAt,
   views: prefs.views,
   seen: prefs.seen,
-  syncPaused: prefs.syncPaused,
-  offlineLeftOut: prefs.offlineLeftOut,
+  thumbs: prefs.thumbs,
   keep: { ...prefs.keep, workers: DEFAULT_KEEP.workers },
   mayFavorite: prefs.mayFavorite,
   driveOff: prefs.driveOff,
@@ -283,7 +276,10 @@ export function parsePrefs(text: string): Prefs {
     openedAt: value.openedAt ?? {},
     views: parseViews(value.views),
     seen: parseSeenAlbums(value.seen),
-    syncPaused: value.syncPaused === true,
+    thumbs: {
+      keepUp: typeof value.thumbs?.keepUp === "boolean" ? value.thumbs.keepUp : null,
+      saving: value.thumbs?.saving === true,
+    },
     columns: COLUMN_CHOICES.find((choice) => choice === value.columns) ?? DEFAULT_PREFS.columns,
     homeColumns: parseHomeColumns(value.homeColumns),
     pinchMode: parsePinchMode(value.pinchMode),
@@ -293,12 +289,7 @@ export function parsePrefs(text: string): Prefs {
     videoMuted: value.videoMuted === true,
     groupPosts: value.groupPosts !== false,
     pauseOnBatterySaver: value.pauseOnBatterySaver !== false,
-    offlineLeftOut: Array.isArray(value.offlineLeftOut) ? value.offlineLeftOut.filter((name) => typeof name === "string") : [],
     phoneBadge: value.phoneBadge !== false,
-    syncWorkers:
-      typeof value.syncWorkers === "number" && Number.isInteger(value.syncWorkers) && value.syncWorkers >= 1 && value.syncWorkers <= 8
-        ? value.syncWorkers
-        : DEFAULT_PREFS.syncWorkers,
     onlyWhenCharging: value.onlyWhenCharging === true,
     onlyUnmetered: value.onlyUnmetered === true,
     keep: parseKeep(value.keep),
@@ -423,14 +414,14 @@ export interface Smooth {
 // In the app's documents, not its cache, which Android may empty when the phone runs short of space.
 const root = () => new Directory(Paths.document, "offline");
 
-/** The PC's copies and thumbnails, and the files this phone keeps whole by itself. */
-type StoreFolder = Folder | "kept";
+/** The saved thumbnails, and the files this phone keeps whole by itself. */
+type StoreFolder = "thumbs" | "kept";
 
 // These calls block the thread that draws the app, so what can be remembered is asked once.
 const made = new Map<StoreFolder, Directory>();
 const bases = new Map<StoreFolder, string>();
 
-// Apart from the PC's copies, so clearing those leaves what was kept here by choice.
+// Apart from the thumbnails, so clearing those leaves what was kept here by choice.
 const keptRoot = () => new Directory(Paths.document, "kept");
 const directoryOf = (folder: StoreFolder) => (folder === "kept" ? keptRoot() : new Directory(root(), folder));
 /** Beside the kept files, so unpairing and Clear take it with them. */
@@ -495,7 +486,6 @@ function removeFrom(folder: StoreFolder, name: string): void {
 
 /** Directory listings and notes read off the JS thread during startup so engine loads don't block the launch screen. */
 export interface PreloadedStores {
-  copies?: string[];
   thumbs?: string[];
   kept?: string[];
   keptNotes?: string | null;
@@ -507,31 +497,28 @@ async function listFolderAsync(folder: StoreFolder): Promise<string[] | undefine
 }
 
 export async function preloadStoreFolders(): Promise<PreloadedStores> {
-  const [copies, thumbs, kept, notesFound] = await Promise.all([
-    listFolderAsync("copies").catch(() => undefined),
+  const [thumbs, kept, notesFound] = await Promise.all([
     listFolderAsync("thumbs").catch(() => undefined),
     listFolderAsync("kept").catch(() => undefined),
     readKept(keptNotesFile(), (text) => text).catch(() => ({ kind: "missing" as const })),
   ]);
   return {
-    ...(copies ? { copies } : {}),
     ...(thumbs ? { thumbs } : {}),
     ...(kept ? { kept } : {}),
     keptNotes: notesFound.kind === "data" ? notesFound.value : null,
   };
 }
 
-export const phoneStore: SyncStore = {
-  list: listFolder,
-  size: sizeOf,
-  transfer: transferInto,
-  rename: renameIn,
-  remove: removeFrom,
-  uri: uriOf,
+export const thumbStore: ThumbStore = {
+  list: () => listFolder("thumbs"),
+  transfer: (name, url, headers, signal) => transferInto("thumbs", name, url, headers, signal),
+  rename: (name, to) => renameIn("thumbs", name, to),
+  remove: (name) => removeFrom("thumbs", name),
+  uri: (name) => uriOf("thumbs", name),
   freeBytes: () => Paths.availableDiskSpace,
 };
 
-/** Whole files kept by this phone, beside the PC's copies, so unpairing and Clear take them with the rest. */
+/** Whole files kept by this phone, beside the thumbnails, so unpairing and Clear take them with the rest. */
 export const keepStore: KeepStore = {
   list: () => listFolder("kept"),
   size: (name) => sizeOf("kept", name),
@@ -559,18 +546,23 @@ export const keepStore: KeepStore = {
 
 /** Where each kind of stored data is, for its size. Deleting goes through what owns it. */
 export const storedFolders = () => ({
-  offline: root().uri,
+  thumbs: root().uri,
   pictures: new Directory(Paths.cache, "image_manager_disk_cache").uri,
   played: new Directory(Paths.cache, "ExpoVideoCache").uri,
 });
 
 export const listingBytes = (): number => besides(listingFile()).reduce((sum, file) => sum + (file.exists ? file.size : 0), 0);
 
-export function wipeOfflineFiles(): void {
+export function wipeThumbs(): void {
   const directory = root();
   if (directory.exists) directory.delete();
-  made.delete("copies");
   made.delete("thumbs");
+}
+
+/** The offline copies the PC used to make by itself (ADR-40), left on a phone that had them. */
+export function wipeOldCopies(): void {
+  const directory = new Directory(root(), "copies");
+  if (directory.exists) directory.delete();
 }
 
 /** For unpairing: the files kept by choice go too. */

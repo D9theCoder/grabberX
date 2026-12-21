@@ -25,15 +25,15 @@ const EVERY_MS = 250;
 type Grid = ReturnType<typeof useGrid>;
 
 export function useDriveAhead(grid: Grid, view: AccountView | null): () => void {
-  const { away, sync } = useMedia();
+  const { away, thumbs } = useMedia();
   const last = useRef({ key: "", offset: 0, direction: 1 as -1 | 1, at: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ grid, view, away, sync });
-  latest.current = { grid, view, away, sync };
+  const latest = useRef({ grid, view, away, thumbs });
+  latest.current = { grid, view, away, thumbs };
 
   const ask = useCallback(() => {
     timer.current = null;
-    const { grid, view, away, sync } = latest.current;
+    const { grid, view, away, thumbs } = latest.current;
     if (!away || !view) return;
     const { offset, header, height } = grid.scroll.current;
     if (height <= 0) return;
@@ -44,7 +44,7 @@ export function useDriveAhead(grid: Grid, view: AccountView | null): () => void 
       (tile) => {
         const file = fileOfTile(view, tile);
         // A copy kept on the phone already has its picture here.
-        if (!file || phoneCopyOf(file.id) || sync?.thumbUri(file)) return null;
+        if (!file || phoneCopyOf(file.id) || thumbs?.thumbUri(file)) return null;
         return driveCopyOf(file.id)?.thumb ?? null;
       },
     );

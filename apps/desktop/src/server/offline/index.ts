@@ -2,20 +2,17 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { effectiveAccountRule, isAccountIncluded, offlineFileId, selectAccountFiles } from "@grabberx/shared/lib/offline";
+import { offlineFileId } from "@grabberx/shared/lib/offline";
 import type {
   OfflineIndexAccount,
   OfflineIndexFile,
   OfflineIndexResponse,
-  OfflineSettings,
 } from "@grabberx/shared/lib/offline";
-import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { isSettled } from "@/server/fs-stamp";
 import { peekAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
 import { completeVideoDurations, mediaIndexVersion } from "@/server/media-index";
-import { getOfflineSettings } from "@/server/offline/settings";
 import { forgetSizes } from "@/server/media-tree";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
 import type { MediaDir } from "@/server/offline/walk";
@@ -136,31 +133,9 @@ async function accountFiles(account: string, dir: string, dirSig: string): Promi
   return files;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The settings that decide which files the index lists. Quality and the phone's budget shape the plan, not the index,
- * but an account's rule is kept whole: the few parts of it that only shape the plan rarely change. A selection by days
- * moves on with the date, so the day is part of it then.
- */
-function selectionKey(settings: OfflineSettings): string {
-  const rules = settings.accountRules;
-  const byDays = settings.selection === "days" || Object.values(rules).some((rule) => rule.selection === "days");
-  return JSON.stringify([
-    settings.accounts,
-    settings.includeImages,
-    settings.includeVideos,
-    settings.selection,
-    settings.newestCount,
-    settings.newestDays,
-    rules,
-    byDays ? Math.floor(Date.now() / DAY_MS) : 0,
-  ]);
-}
-
-function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile[], settings: OfflineSettings): string {
+function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile[]): string {
   const hash = createHash("sha256");
-  hash.update(`v3|${selectionKey(settings)}|`);
+  hash.update("v4|");
   for (const account of accounts) {
     hash.update(`A:${account.folder}:${account.layout}:${account.lastRunAt ?? ""}\n`);
     hash.update(`M:${account.site ?? ""}:${(account.favorites ?? []).join(",")}\n`);
@@ -169,13 +144,13 @@ function computeVersion(accounts: OfflineIndexAccount[], files: OfflineIndexFile
   return hash.digest("hex").slice(0, 24);
 }
 
-export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings): Promise<OfflineIndexSnapshot> {
+export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
   const state = cacheState();
   const { mediaRoot } = await getSettings();
-  const included = (await listAccounts()).filter((entry) => !entry.remote && isAccountIncluded(offlineSettings, entry.folder));
+  const local = (await listAccounts()).filter((entry) => !entry.remote);
 
-  // Lightweight signature check: directory mtimes plus the settings that pick the files.
-  const signed = await mapLimit(included, SIGNATURE_CONCURRENCY, async (entry) => {
+  // Lightweight signature check: directory mtimes.
+  const signed = await mapLimit(local, SIGNATURE_CONCURRENCY, async (entry) => {
     try {
       const dir = resolveAccountDir(mediaRoot, entry.folder);
       return { entry, dir, dirSig: await directoryMtimeSignature(dir) };
@@ -188,7 +163,6 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
     state.generation,
     mediaIndexVersion(),
     mediaRoot,
-    selectionKey(offlineSettings),
     await mtimeMsOrZero(mediaRoot),
     // Favorites live here.
     await mtimeMsOrZero(join(gatherHome(), "gallery.json")),
@@ -204,38 +178,25 @@ export async function getOfflineIndexSnapshot(offlineSettings: OfflineSettings):
   for (const [index, { entry }] of found.entries()) {
     const marks = await peekAccountMarks(entry.folder);
     const site = enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
-    const rule = effectiveAccountRule(offlineSettings, entry.folder);
-    const dateOf = (file: OfflineIndexFile) => postInfoOf(file.filename, site)?.date?.getTime() ?? file.mtime;
-    const kept = selectAccountFiles(listed[index]!, rule, dateOf, Date.now());
-    for (const file of kept) files.push(file);
+    const media = listed[index]!;
+    for (const file of media) files.push(file);
     accounts.push({
       ...(site ? { site } : {}),
       ...(marks.favorites.length > 0 ? { favorites: marks.favorites } : {}),
       folder: entry.folder,
       layout: entry.layout,
       ...(entry.lastRunAt ? { lastRunAt: entry.lastRunAt } : {}),
-      imageCount: kept.filter((file) => file.kind === "image").length,
-      videoCount: kept.filter((file) => file.kind === "video").length,
-      totalBytes: kept.reduce((sum, file) => sum + file.size, 0),
+      imageCount: media.filter((file) => file.kind === "image").length,
+      videoCount: media.filter((file) => file.kind === "video").length,
+      totalBytes: media.reduce((sum, file) => sum + file.size, 0),
     });
   }
 
-  const version = computeVersion(accounts, files, offlineSettings);
+  const version = computeVersion(accounts, files);
   const byId = new Map(files.map((file) => [file.id, file]));
   state.current = { signature, version, generatedAt: new Date().toISOString(), accounts, files, byId };
   remember(state.history, version, state.current, SNAPSHOT_HISTORY_LIMIT);
   return state.current;
-}
-
-/** Checks whether `(account, relPath)` is included in the active selection (handles `newest` and `days`). */
-export async function isFileInOfflineSelection(account: string, relPath: string, settings: OfflineSettings): Promise<boolean> {
-  if (!isAccountIncluded(settings, account)) return false;
-  if (effectiveAccountRule(settings, account).selection === "all") return true;
-  const { byId } = await getOfflineIndexSnapshot(settings);
-  const target = `${account}/${relPath}`;
-  if (byId.has(target)) return true;
-  const lower = target.toLowerCase();
-  return [...byId.keys()].some((id) => id.toLowerCase() === lower);
 }
 
 function normalizeEtag(header: string | undefined | null): string | null {
@@ -253,18 +214,15 @@ type OfflineIndexResult =
   | { notModified: false; etag: string; payload: OfflineIndexResponse };
 
 export async function buildOfflineIndex(options: BuildOfflineIndexOptions = {}): Promise<OfflineIndexResult> {
-  const offlineSettings = await getOfflineSettings();
-  // The phones' library is listed whether or not offline copies are made: that switch only stops the copies (the plan
-  // is empty then), never browsing, Google Drive or smooth-motion caching on the phone.
-  const snapshot = await getOfflineIndexSnapshot(offlineSettings);
+  const snapshot = await getOfflineIndexSnapshot();
   const { version } = snapshot;
   const etag = `"${version}"`;
   if (normalizeEtag(options.ifNoneMatch) === version) return { notModified: true, etag, version };
 
   const payload: OfflineIndexResponse = {
     ok: true,
-    /** Whether offline copies are made. A PC before 1.1.41 listed nothing when this was false. */
-    enabled: offlineSettings.enabled,
+    /** Automatic offline copies, which are gone. A phone app from before that shows them as turned off. */
+    enabled: false,
     version,
     generatedAt: snapshot.generatedAt,
     incremental: false,

@@ -16,6 +16,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - R8 removes code that is only found by name (reflection, a security provider, a call from Python or JNI) and says
   nothing. Such code needs a keep rule in its module's `consumer-rules.pro` and a line in `scripts/check-apk.mjs`. Debug and
   `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
+- Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
+  Read it in an effect or an event.
 
 ## The grabberX app
 
@@ -298,13 +300,11 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   button, and a closed one must not come straight back while nothing has changed. On the phone, a floating notice goes
   through `ProblemNotice` (`apps/mobile/src/ui/bars.tsx`), which gives every notice a close button and keeps a closed
   trouble closed until it clears; a passing result goes through `useMessage`, which times out; a note over the viewer
-  gets its own close button. A state the person chose on purpose (offline copies turned off, a pause) is not a fault:
+  gets its own close button. A state the person chose on purpose (a switch turned off, a pause) is not a fault:
   say it quietly where the setting is, never as a notice. An inline line that stands in place of missing content on a
   page (a list that couldn't load, with Try again) is part of the page, not a notice.
-- Offline copies, the phone's Google Drive cache, files kept on the phone and smooth-motion copies are separate, with
-  separate settings and no shared on/off or pause. "Make offline copies for phones" stops only the copies: the library
-  is still listed on phones (`/m/api/offline/index` lists it either way, with `enabled` saying whether copies are made),
-  and the offline sync's Pause on the phone holds only the copies. On the phone the PC's saved smooth copies are kept three
+- The phone's saved thumbnails, its Google Drive cache, files kept on the phone and smooth-motion copies are separate, with
+  separate settings and no shared on/off or pause. On the phone the PC's saved smooth copies are kept three
   ways inside `CopyStore` (`apps/mobile/modules/smooth-motion`): pieces under the smooth-motion limit, copies cached on
   purpose (`pin`), and copies kept because they were played (`markPlayed`, own limit and Clear). Pinning always wins: a
   played copy that is pinned stops being one, and nothing that trims or clears played copies touches a pinned one.
@@ -349,32 +349,22 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
 - **Storage** (ADR-39, `docs/DESIGN.md` §8.4) is the one home for sizes, limits and Clear on both apps; other tabs link to it.
   Anything new that is stored gets a row there with words from `packages/shared/src/lib/storage.ts`, and is cleared by the code
   that owns it. Never make the library, `archive.sqlite3`, Drive keys, run records or a phone's own downloads clearable there.
-- Offline phone gallery (opt-in via Settings → **Storage**, `.gather/offline.json`, `enabled: false` by default).
-  Read ADR-13 first. The PC prepares, the phone collects, and nothing waits for a button:
-  - `apps/desktop/src/server/offline/engine.ts` (`OfflineEngine`, one on `globalThis`) is always on while the feature is enabled: it
-    builds a newest-first **plan** within `min(phoneBudgetMB, pcCacheMB)` (`plan.ts`, `PlanTracker` with `epoch` + `seq`
-    deltas) and fills it in an image lane, a video lane and a thumbnail lane. Videos wait while a `gallery-dl` run is
-    active; `pauseImages`/`pauseVideos` hold a lane by hand; both lanes wait on battery when `onlyWhenPluggedIn`;
-    `gpuAllVideos` sends every video to the graphics card. Copies live in `.gather/offline-files/` (`cache.ts`,
-    keys `sha1(account/path|v|preset)`, `pass` markers for files served as they are). Quality is one of `high`/
-    `balanced`/`compact` (`OFFLINE_QUALITY_SPECS`); `images.ts` makes AVIF with a block-SSIM guard, `videos.ts` passes,
-    remuxes or encodes H.264 with ffmpeg. A picture the decoder rejects is failed at once; a video is retried 3 times.
-  - Routes (all session-protected, in `classifyRoute`): `GET /m/api/offline/index` (listing only, ETag + `?since=`),
-    `GET /m/api/offline/plan` (`?since=&epoch=`), `GET /m/api/offline/thumb`, `GET`/`HEAD /m/api/offline/file` (`200`/
-    `206`/`304`/`416`, `202` not ready, `422` gave up, `501` no ffmpeg). The index carries no copy state; add one for a
-    phone only through the plan.
-  - Phone: `apps/mobile/src/core/sync-engine.ts` (`SyncEngine`) keeps the phone's thumbnails and copies matching the plan
-    while the app is in front, and reads what it holds from the phone's disk.
-  - Rules (ADR-38, read it first): what phones list and what gets a copy is decided in `packages/shared/src/lib/offline.ts`
-    (`effectiveAccountRule`, `selectAccountFiles`, `copyRefusal`, `planTierOf`) for the index, the plan and the routes
-    alike; don't filter by `accounts` or `includeImages` anywhere else. A new setting starts at today's behaviour, goes in
-    `PROFILE_KEYS` if a profile should carry it, and in `phoneOfflineSettingsSchema` as optional.
-  - The phone also keeps files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
+- What a phone holds of the library (ADR-40, read it first; it replaces ADR-13 and ADR-38's automatic copies). Nothing makes
+  copies of the whole library any more, so don't bring back a plan or a lane that does:
+  - PC: `CopyMaker` (`apps/desktop/src/server/offline/copy-maker.ts`) makes a smaller copy only when a phone asks for one
+    with `GET /m/api/media/copy`. Copies live in `.gather/offline-files/` (`cache.ts`), under the limit in
+    `.gather/offline.json` (`pcCacheMB`, Settings → **Storage**). `images.ts` makes AVIF with a block-SSIM guard;
+    `videos.ts` passes, remuxes or encodes H.264 with ffmpeg. `retireAutomaticCopies` deletes the old automatic copies
+    once, and only files with grabberX's own names.
+  - `GET /m/api/offline/index` always lists the whole library (ETag, `?since=`), and `GET /m/api/offline/thumb` always
+    serves thumbnails. Older phone apps still ask for `/m/api/offline/plan` and `/m/api/offline/file` and send
+    `offline.save`: keep their answers in `mobile/hooks.ts` (an empty plan, `403`, refused).
+  - Phone: `ThumbEngine` (`apps/mobile/src/core/thumb-engine.ts`) saves every thumbnail after **Save all thumbnails**, and
+    keeps them up to date. It asks only the PC: never make it fetch thumbnails from Google Drive in bulk. A saved
+    thumbnail is used first, with or without the PC; one that is not saved still comes from the PC or Drive when seen.
+  - The phone keeps files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
     or, while away, Google Drive's provider. It must never be given an empty wanted list before the library is read. A
-    smaller quality picked for them comes from `GET /m/api/media/copy` (`OfflineEngine.request`), which ignores the offline
-    settings on purpose. Such a file is not the file itself: use `isWholeHere`/`wholeSource` for Save and Share, never
-    `keptCopyOf`.
-  - The PC's offline engine has few tests (`engine.test.ts`, the copy route in `mobile/hooks.test.ts`).
+    smaller copy is not the file itself: use `isWholeHere`/`wholeSource` for Save and Share, never `keptCopyOf`.
 - Every other phone write goes through `POST /m/api/act` (ADR-16): add an action to `phoneActionSchema` with its switch in
   `PHONE_ACTION_PERMISSION`, and a switch to `DEVICE_PERMISSIONS` plus Settings → Phones. Call the server functions
   (`apps/desktop/src/server/run-commands.ts`, `RunQueue`, `store`), never a Server Action. Phone

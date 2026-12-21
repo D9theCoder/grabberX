@@ -8,7 +8,7 @@ import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { GAP } from "../core/grid-geometry";
 import { phoneCopyOf } from "../core/phone-files";
 import { keptCopyOf, subscribeKept } from "../state/keep";
-import { useLibrary, useMedia } from "../state/library-context";
+import { useLibrary } from "../state/library-context";
 import { hasCachedCopyFor, subscribeCachedCopies } from "../state/smooth-copies";
 import { useAway } from "../ui/flight";
 import { CheckIcon, PhoneIcon, SmoothIcon, StackIcon, StarIcon } from "../ui/icons";
@@ -191,28 +191,11 @@ function useEased(id: string, target: number, timing: { duration: number; easing
 const NO_SYNC = () => () => {};
 
 /**
- * Whether the phone keeps this file: an original it downloaded itself, or an offline copy of the PC's. Only a change of
- * that answer draws the tile again, so copies arriving elsewhere in the library cost a tile nothing.
+ * Whether this phone has the file: an original it downloaded itself, or one it keeps by choice. Only a change of that
+ * answer draws the tile again.
  */
 function useOnPhone(file: OfflineIndexFile, wanted: boolean): boolean {
-  const { sync } = useMedia();
-  // The PC's copies and the files kept by choice both say so; one subscription for both, made once per engine.
-  const subscribe = useMemo(
-    () =>
-      (listener: () => void) => {
-        const stopSync = sync?.subscribe(listener);
-        const stopKept = subscribeKept(listener);
-        return () => {
-          stopSync?.();
-          stopKept();
-        };
-      },
-    [sync],
-  );
-  return useSyncExternalStore(
-    wanted ? subscribe : NO_SYNC,
-    () => wanted && (phoneCopyOf(file.id) !== null || (sync?.copyBytes(file) ?? null) !== null || keptCopyOf(file) !== null),
-  );
+  return useSyncExternalStore(wanted ? subscribeKept : NO_SYNC, () => wanted && (phoneCopyOf(file.id) !== null || keptCopyOf(file) !== null));
 }
 
 /** Whether a smoothed copy of this video is cached locally on this phone. Photos never subscribe. */

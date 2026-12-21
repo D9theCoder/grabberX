@@ -517,9 +517,9 @@ total; files only on Drive are counted apart and take nothing.
 On the phone, Settings → Phone → **By account** opens **On this phone**. It stays apart from Storage (§8.4) because it can
 delete what the phone downloaded itself, which nothing in Storage may do: a
 switch **Mark photos kept on this phone** (`phoneBadge`, on by default) and every account with something saved here,
-largest first, with what it keeps (downloaded here, only here, offline copies) and its size. Tapping one opens a menu:
-**Open album**, **Free up** (this phone's own downloads the PC also has), **Remove offline copies** (also keeps new ones
-off, `offlineLeftOut`; the account stays listed with **Save offline copies again**) and, in red, **Delete … only here**
+largest first, with what it keeps (downloaded here, only here, kept) and its size. Tapping one opens a menu:
+**Open album**, **Free up** (this phone's own downloads the PC also has), **Keep album on this phone…** or **Stop keeping
+every file** and, in red, **Delete … only here**
 (asks first: nothing else has them).
 
 ### 6.3.4 Find posts (`/library?view=search&q=…`)
@@ -670,7 +670,7 @@ Content is one narrow column of groups.
 | Downloads | **New downloads** (Media, Runs at the same time, History retention, Keep free on the disk) · **Automatic updates** · **Request limits** (Update quiet accounts less often, Check X accounts with a List) · **gallery-dl** (path; version with `Check` and `Look for updates`) |
 | Motion | Smooth motion: `Engine` (open-svpflow, RIFE, EMA-VFI), `Frame rate` (with `VSync (screen rate)`, whose line says the screen's Hz), `Picture size`, `Match playback speed` (open-svpflow only) and the engine's own rows · **AI engine** (download, size, remove) when an AI engine is chosen or installed · **Processed videos**, each with its poster, which turns to colour as far as processing has got, and **Stop**, or **Download** and **Delete** (three at most, then **View all N videos**) · **Keeping processed videos** (keep open-svpflow's, keep other speeds, days; the limit is in Storage) · **All open-svpflow settings** opens every option by group, extra parameters and `Reset all settings`. An option left at Auto follows the quality. |
 | Phones | Sharing switch and auto-off · paired phones · **Pair a phone** |
-| Storage | What grabberX stores besides the library, its limits and **Clear**, and offline copies on phones (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
+| Storage | What grabberX stores besides the library, its limits and **Clear** (§8.4). Links to the old Offline tab (`?tab=offline`) open it. |
 | Drive | **Google Drive (Experimental)** (below) |
 
 **First run (`/welcome`).** One group, the library folder and the browser to sign in with, then **Continue**.
@@ -776,32 +776,6 @@ a mistyped one is refused under the field. When Drive holds files under a key th
 so. The group's ⓘ: `Files are encrypted on this PC before upload, so Google can't see them or their names. Files
 already on Drive stay as they are.`
 
-**Offline copies on phones** (a group of Settings → Storage). Controls whether paired phones keep an offline copy of the library (`Make offline copies for phones`,
-off by default). It stops only the copies: phones list and browse the library either way, and the phone's Google Drive
-cache, files kept on the phone and smooth-motion copies have their own settings and keep working when it is off. The PC prepares the copies by itself, and a phone collects them whenever it is
-online, so nothing here needs to be pressed again. While it is on, a status box says in one sentence what the PC is doing
-(`412 of 840 files ready (1.1 GB).`, then `Preparing the rest, about 20 min to go.`, or why it is paused: a running
-download, or battery), names the file being worked on (`Converting 1800…_1.mp4 · 42%`), what is left out and why
-(`Left out: 12 too large, 300 past the storage limit.`) and shows the video converter. Under it, **Up next** names the next
-few files, and **Copies that couldn't be made** has **Try again**. The converter ships with grabberX, so the only warning,
-**Videos can't be prepared**, means a damaged install and tells the user to reinstall. The group has the switch, **Limit on each
-phone** (one limit for every phone), **Quality**, and two rows that **Show** the rest under them: **What phones save** (the
-accounts, files per account, media, favorites and what is kept first) and **More options** (everything else). The choices (ADR-38):
-- **Presets:** `Start from a preset` (Everything as is, Standard, Favorites first, Last 30 days, Light, Favorites only)
-  and **Profile** with **Export** and **Import** (a JSON file).
-- **What phones list:** `All accounts` or `Selected`, `Files per account` (`All`, `50`, `200`, `500`, `Days`, with the count
-  or days below), `Include images` and `Include videos`.
-- **Copies:** `Offline copy quality` (`Original`, `Very high` (default), `Balanced`, `Compact`, with one line saying what
-  it means), `Favorites` (`Like any file`, `First`, `Only`), `Keep first` (`Newest`, `Oldest`, `Smallest`), `Skip large
-  files` (the size control, §8.4) and `Skip videos over (minutes)` (0 for no limit).
-- **Each account:** one row per account (those with a rule first; a search above eight; 30 then **Show all**) with a
-  picker (`Follow the settings`, `Copies`, `Thumbnails only`, `Not on phones`) and **More**, which opens its own
-  quality, media, files, limit (the size control) and priority. Each choice can be left as `Same as above`.
-- **Folder for the copies**. The PC's own limit for them is their row under **On this PC**.
-- **Preparing on this PC:** `Pictures at once` (`Automatic` or 1 to 8), `Videos at once` (1 to 4), `Wait for downloads`,
-  `Only prepare while plugged in` and `Use the graphics card for all videos`. `Pause picture preparing` and `Pause video
-  converting` sit under the status.
-
 Settings → Drive has **Keep on this PC**: a checklist of the accounts only on Drive, each kept whole on the PC, with a
 line saying how many of their files are here.
 
@@ -850,7 +824,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   `Keep going`), asked from any screen while the app is open. A PC too old for limits says so and nothing starts.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
   remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and a small phone top left
-  when the file is saved on this phone (its own download or an offline copy). The header has
+  when the file is saved on this phone (its own download or a kept file). The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
   or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
@@ -912,9 +886,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   when the PC has none to tell of or runs an older version. **Phone**: the sites
   this phone is signed in to, **Downloads on this phone** (sync, **Free up**, **Show in the phone's gallery**, gallery-dl), **By account** (§6.3.3), what this
   phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-38). **Each account** is a screen of its own: tapping an account opens a sheet with
-  what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`) and, from a
-  PC with account rules, its rule there, with a quality for photos
-  and for videos of what is kept. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
+  what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`), with a quality
+  for photos and for videos. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
   **Keep here** in the bar under a selection (**Let go** when all of it is kept by hand). **Keep album on this phone…** is in an
   album's menu, the menu of a held cover and **By account**; a kept album has **Change kept quality…** and
   **Stop keeping album** there. Each opens one sheet: `Photo quality` and `Video quality`, only for the kinds there are
@@ -926,10 +899,6 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   phone the cap is drawn, not refracted.
 - **Disabled actions.** An action whose switch is off is shown disabled with one line naming the switch to turn on in
   Settings → Phones on the PC; it is never hidden.
-- **Offline copies** (a bottom sheet). One sentence about the sync (`Saving offline copies, 412 of 840.`, `Waiting for
-  the PC to prepare 30 more copies.`, `Waiting for Battery Saver to be off.`, `Sync is paused.`, `Can't reach your
-  PC.`), a second line for the reason or time left, a progress bar and storage used, **Check now**, **Pause sync**
-  (**Resume sync**). Their limit and **Clear** are in Storage. The phone syncs by itself while the app is open.
 - **When the PC stops answering (detached mode).** The phone gives it 3 s, then runs detached: a quiet **Detached**
   label stands in each screen's header (tap it to try again; **Retrying…** shows only for such a tap). It takes no room
   of its own, so nothing moves when it comes or goes. A notice says `Running in
@@ -938,7 +907,7 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **When the phone has no connection.** The label says **Offline**, there is no notice, and **Offline** takes the place of
   **Download** in the tab bar. The app opens that tab by itself, once nothing covers the screen, and goes back to the
   Library when the connection returns, if Offline is still in front. Offline lists only what opens without a connection:
-  files kept whole, offline copies, and videos with a cached smoothed copy. Nothing tries Google Drive.
+  files the phone downloaded or keeps, and videos with a cached smoothed copy. Nothing tries Google Drive.
 - **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
   albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
@@ -1014,8 +983,7 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Material.** Glass is only for controls and navigation that float over content, never for content (groups, rows,
   tiles). It blurs and bends what is behind it (ADR-19). Over photos and video it is the clear variant. Menus, sheets,
   dialogs and notices are plain frosted panels: they blur and tint, and never bend or shine, whatever the Glass
-  settings say. The transparency setting can make a panel more solid, never clearer. The
-  Offline on this phone sheet is painted solid, not glass.
+  settings say. The transparency setting can make a panel more solid, never clearer.
 - **Tab bar.** A floating capsule, with **Search** as its own circle beside it. A tinted pill, not a second piece of
   glass, slides to the current tab. Scrolling down 48 pt shrinks the capsule to that tab and the pill fades out;
   scrolling up 32 pt, tapping it, changing screens or reaching the top brings it back. A list that hardly scrolls and
@@ -1125,18 +1093,20 @@ One place for what grabberX stores, what it may take, and clearing it. Other tab
   possible there is **No limit**.
 - **Clear** always asks. The question says how much it frees and whether the data comes back.
 
-**On the PC** (Settings → Storage): **On this PC** lists Copies for phones, Opened Drive files, Drive accounts kept on this
+**On the PC** (Settings → Storage): **On this PC** lists Smaller copies for phones, Opened Drive files, Drive accounts kept on this
 PC, Thumbnails, Processed videos, Thumbnails for phones, AI engine, and Search, history and app data. Accounts kept from
-Drive and the AI engine link to the tab that looks after them, and the app's own data has no button. Then **Offline copies
-on phones** (§8).
+Drive and the AI engine link to the tab that looks after them, and the app's own data has no button.
 
 **On the phone**, a switch at the top chooses **This phone** or **PC**:
 
-- **What to save:** three pages, the common choices first and the rest under **More options**. **Kept files** (favorites, by
-  account, what is opened, by hand), **Copies made by the PC** (its choices, and the sheet with progress and **Pause**) and
-  **When to save** (Wi-Fi, charging, Battery Saver).
-- **Saved here:** **Offline copies** (the limit is shared by every phone, so it needs "Can change settings"; **Clear** also
-  pauses saving, with **Resume** in its message) and **Kept files**: those kept on purpose (by hand, favorites, accounts),
+- **What to save:** two pages, the common choices first and the rest under **More options**. **Kept files** (favorites, by
+  account, what is opened, by hand) and **When to save** (Wi-Fi, charging, Battery Saver).
+- **Thumbnails** (ADR-40): **On this phone** says how many there are and what they take, with **Clear** (which also stops
+  saving them), and on a second line what is going on. **Save all thumbnails** has **Save**, which starts at once whatever
+  When to save says and becomes **Stop**. **Keep thumbnails up to date** saves those of new files by itself; the first
+  **Save** turns it on, and **Stop** turns it off, with a message that says so. The two lines are always there, so
+  progress moves nothing.
+- **Saved here:** **Kept files**: those kept on purpose (by hand, favorites, accounts),
   not opened files. Clearing kept files offers **Clear, then save again** and **Clear and stop keeping**; neither touches
   opened files.
 - **Cached:** Smooth videos, **Played smooth videos** (the PC's saved copies kept whole because they were played, and the

@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DerivativeCache, moveOfflineCopies } from "@/server/offline/cache";
+import { DerivativeCache } from "@/server/offline/cache";
 import { makeSandbox, put } from "@/test/kit";
 import type { Sandbox } from "@/test/kit";
 
@@ -37,23 +37,5 @@ describe("a copies folder the user also keeps files in", () => {
     expect(cache.bytes).toBe(4);
     await cache.prune(0, new Set());
     expect((await readdir(dir)).sort()).toEqual(THEIRS);
-  });
-
-  it("only moves what grabberX made", async () => {
-    const to = join(box.root, "to");
-    expect(await moveOfflineCopies(dir, to)).toBe(1);
-    expect((await readdir(dir)).sort()).toEqual(THEIRS);
-    expect(await readdir(to)).toEqual([`${KEY}.avif`]);
-  });
-
-  it("puts back what it moved when a later copy can't be moved", async () => {
-    const to = join(box.root, "to");
-    const second = `${"b".repeat(40)}.avif`;
-    await put(dir, second, "copy");
-    // A folder in its place, which no file can replace.
-    await put(to, `${second}/inside.txt`);
-    await expect(moveOfflineCopies(dir, to)).rejects.toThrow();
-    expect((await readdir(dir)).sort()).toEqual([...THEIRS, `${KEY}.avif`, second].sort());
-    expect(await readdir(to)).toEqual([second]);
   });
 });

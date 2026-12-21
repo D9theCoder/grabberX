@@ -48,7 +48,7 @@ export function savedOf(listing: Listing, bytesOf: (file: OfflineIndexFile) => n
 }
 
 /**
- * Builds a `Listing` containing only files saved on this phone (phone downloads, kept originals, offline copies,
+ * Builds a `Listing` containing only files saved on this phone (phone downloads, kept files,
  * and cached smoothed videos) so the Offline tab uses the exact same account-grid and album-grid views as Library.
  * Cached smoothed videos whose original left `listing` are still included.
  */

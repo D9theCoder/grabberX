@@ -211,9 +211,6 @@ const selectionBarStyles = StyleSheet.create({
   material: { borderTopWidth: 0, paddingTop: 8 },
 });
 
-/** Shown in the Offline sheet, never as a notice: turning copies off is a choice, not a fault. */
-export const OFFLINE_OFF_TEXT = "Offline copies are off on the PC. Browsing, the Google Drive cache and smooth motion work as usual.";
-
 /**
  * Notices closed with their cross, by text, on every screen at once. One comes back only after the trouble went away
  * and returned, so a closed notice doesn't follow the person from tab to tab.
@@ -251,7 +248,7 @@ export function ProblemNotice({ message, above }: { message?: Message | null; ab
   const shape = useShape();
   const tabs = useTabSpace();
   // A PC that does not answer has its own label in the header (ui/detached.tsx), so it gets no notice here.
-  // Offline copies turned off on the PC is a choice, so it gets a quiet line in the Offline sheet and no notice.
+  // Neither does a PC from before 1.1.41, which lists nothing while its offline copies are off.
   const text = !problem || problem.kind === "unreachable" || problem.kind === "disabled" ? null : problem.message;
   useClosedNotices();
   // A message closed here stays closed while it is there; once it has gone, the next one shows, even with the same words.

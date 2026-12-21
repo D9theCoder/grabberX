@@ -8,8 +8,8 @@ import { FAVORITE_BATCH } from "@grabberx/shared/lib/gallery";
 import { NO_PHONE_ACCESS, PHONE_DELETE_BATCH } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAccess, PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import type { MobileDownloadsResponse, MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineFileUrl, offlineRelPath, offlineThumbUrl, phoneOfflineSettingsSchema } from "@grabberx/shared/lib/offline";
-import type { OfflineIndexFile, OfflineIndexResponse, OfflinePlanEntry, OfflinePlanResponse, OfflineQuality, PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
+import { KEPT_COPY_HEADER, KEPT_COPY_STATES, keptCopyUrl, offlineRelPath, offlineThumbUrl } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@grabberx/shared/lib/offline";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
@@ -182,18 +182,9 @@ export function logout(session: Session, fetchImpl: Fetch = fetch): Promise<unkn
   return post(session, "/m/api/logout", {}, REACH_TIMEOUT_MS, fetchImpl);
 }
 
-export function fetchPlan(session: Session, since: { epoch: string; seq: number } | null, fetchImpl: Fetch = fetch): Promise<OfflinePlanResponse> {
-  const query = since ? `?since=${since.seq}&epoch=${encodeURIComponent(since.epoch)}` : "";
-  return get(session, `/m/api/offline/plan${query}`, LONG_TIMEOUT_MS, fetchImpl);
-}
-
-/** The status, size and tag the PC would answer with for a media URL, without downloading it. */
-export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number; bytes: number; etag: string | null }> {
-  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async (response) => ({
-    status: response.status,
-    bytes: Number(response.headers.get("content-length") ?? 0),
-    etag: response.headers.get("etag"),
-  }));
+/** The status the PC would answer with for a media URL, without downloading it. */
+export function probeMedia(session: Session, url: string, fetchImpl: Fetch = fetch): Promise<{ status: number }> {
+  return request(fetchImpl, url, { method: "HEAD", headers: authHeaders(session) }, SHORT_TIMEOUT_MS, async ({ status }) => ({ status }));
 }
 
 /** Whether the PC has a smaller copy of a file ready, and its size. Asking makes the PC start on it. */
@@ -438,8 +429,6 @@ const settingsSchema = z.object({
     // Missing from a PC that predates deleting folders.
     removeEmptyAccounts: z.boolean().optional(),
   }),
-  // A PC from before account rules sends only its first few settings.
-  offline: phoneOfflineSettingsSchema,
   // Missing from a PC that predates Google Drive on phones.
   drive: z
     .object({
@@ -471,7 +460,6 @@ export type PhoneSettings = Pick<Settings, "cookies" | "defaultMedia" | "history
 
 export interface PcSettings {
   settings: PhoneSettings;
-  offline: PhoneOfflineSettings;
   drive?: PhoneDrive;
 }
 
@@ -667,7 +655,7 @@ function mediaPath(file: FileRef, extra: Record<string, string> = {}): string {
 /** The 480 px thumbnail the PC's grid shows. A video the PC has no poster of yet is a 404. */
 export const onlineThumbSource = (session: Session, file: FileRef) => source(session, mediaPath(file, { thumb: "480" }), "thumb480");
 
-/** The 320 px thumbnail kept for offline use. The PC makes a video's poster when asked. */
+/** The 320 px thumbnail saved on the phone. The PC makes a video's poster when asked. */
 export const offlineThumbSource = (session: Session, file: FileRef) =>
   source(session, offlineThumbUrl(file.account, file.folder, file.filename, file.v), "thumb");
 
@@ -686,13 +674,10 @@ export const keptCopySource = (session: Session, file: FileRef, quality: Offline
   headers: authHeaders(session),
 });
 
-export const copySource = (session: Session, entry: Pick<OfflinePlanEntry, "account" | "path" | "v">) =>
-  source(session, offlineFileUrl(entry.account, "", entry.path, entry.v), "copy");
-
 /**
- * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the copy
- * on the phone, and `whole` the file itself or its offline copy there. With the PC there, its sharper thumbnail comes first. Away, the saved one does, then Google Drive's,
- * and the PC's URL still finds what the image cache kept from when it was there. Drive goes before it because an
+ * Where a file's thumbnail can come from, best first; each is tried when the one before it fails. `saved` is the
+ * thumbnail on the phone, and `whole` the file itself or its smaller copy there. With the PC there, its sharper thumbnail
+ * comes first, over the saved one while it loads. Away, the saved one does, then Google Drive's, the PC's URL still finds what the image cache kept from when it was there. Drive goes before it because an
  * address that doesn't answer takes many seconds to give up.
  *
  * Each place is made only when asked for: a tile uses one, and there are dozens of tiles to a flick.

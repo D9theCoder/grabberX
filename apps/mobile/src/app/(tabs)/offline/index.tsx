@@ -42,7 +42,7 @@ const VIEWS = [
 
 /** Only accounts with media saved on this phone, in the same Gallery grid/list layout as Library. */
 export default function OfflineScreen() {
-  const { offline, problem, session, sync, prefs, refresh, setView, setHomeColumns } = useLibrary();
+  const { offline, problem, session, thumbs, prefs, refresh, setView, setHomeColumns } = useLibrary();
   const saved = useSaved(offline);
   const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
@@ -67,20 +67,20 @@ export default function OfflineScreen() {
 
   const away = offline || problem?.kind === "unreachable";
   const flights = prefs.albumTransition === "flight";
-  const media = useRef({ saved, grouped: prefs.groupPosts, session, sync, away, width, radius: shape.cover, flights });
-  media.current = { saved, grouped: prefs.groupPosts, session, sync, away, width, radius: shape.cover, flights };
+  const media = useRef({ saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights });
+  media.current = { saved, grouped: prefs.groupPosts, session, thumbs, away, width, radius: shape.cover, flights };
   const ready = useCallback((card: AlbumCard) => {
     const { saved: current, grouped } = media.current;
     if (current) accountView(current.listing, card.folder, { grouped });
   }, []);
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
-    const { session, sync, away, width, flights } = media.current;
+    const { session, thumbs, away, width, flights } = media.current;
     if (flights && rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
         rect,
-        source: thumbOf(card.cover, session, sync, away),
+        source: thumbOf(card.cover, session, thumbs, away),
         radius,
         size: tileSize(width, Math.min(...COLUMN_CHOICES)),
       });
@@ -124,7 +124,7 @@ export default function OfflineScreen() {
       cover: (folder) => {
         const cover = cards.find((card) => card.folder === folder)?.cover;
         if (!cover || !session) return null;
-        const source = thumbOf(cover, session, sync, away);
+        const source = thumbOf(cover, session, thumbs, away);
         return { fileId: cover.id, source, radius: list ? 8 : shape.cover, size: list ? 0 : zoomRef.current.layout.cover };
       },
       find: async (folder) => {
@@ -225,7 +225,7 @@ export default function OfflineScreen() {
     <View style={list ? styles.listEmpty : styles.gridEmpty}>
       <Text style={[type.body, { color: colors.ink2 }]}>
         {cards.length === 0
-          ? "Nothing is saved on this phone. When you are connected again, open a photo or video and choose Keep on this phone, cache a smoothed video, or turn on offline copies in Settings."
+          ? "Nothing is saved on this phone. When you are connected again, open a photo or video and choose Keep on this phone, cache a smoothed video, or choose what to keep in Settings, Storage, Kept files."
           : "No account with saved media has that name."}
       </Text>
     </View>

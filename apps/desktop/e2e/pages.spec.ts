@@ -56,26 +56,10 @@ test("the automatic updates group saves its switch without a client error", asyn
   await flipTwice(toggle);
 });
 
-test("the offline copies in Settings save without a client error", async ({ page }) => {
+test("the address of the old Offline tab opens Storage", async ({ page }) => {
   // The address up to 1.2.0, which a bookmark may still hold.
   await page.goto("/settings?tab=offline");
-  await expect(heading(page, "Offline copies on phones")).toBeVisible();
-  await flipTwice(page.getByRole("switch", { name: "Make offline copies for phones" }));
-
-  const radio = (group: string, name: string) => page.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
-  await page.getByRole("button", { name: "Show what phones save" }).click();
-  await page.getByRole("button", { name: "Show more options" }).click();
-  await radio("Accounts to include", "Selected").click();
-  await radio("Accounts to include", "All accounts").click();
-  // Exercise the selection, quality and media-kind controls and restore the defaults.
-  await radio("Files per account", "200").click();
-  await expect(page.getByLabel("Newest files per account")).toBeVisible();
-  await radio("Files per account", "All").click();
-  for (const quality of ["Compact", "Very high"]) {
-    await radio("Offline copy quality", quality).click();
-    await expect(radio("Offline copy quality", quality)).toBeChecked();
-  }
-  await flipTwice(page.getByRole("switch", { name: "Include videos" }));
+  await expect(heading(page, "On this PC")).toBeVisible();
 });
 
 test.describe("Google Drive settings", () => {
@@ -602,7 +586,7 @@ test("every segmented control fits one row from 640 px", async ({ page }) => {
           return { name: group.getAttribute("aria-label"), rows: new Set(boxes.map((box) => Math.round(box.top))).size };
         }),
     );
-  for (const path of ["/", "/settings", "/settings?tab=downloads", "/settings?tab=storage"]) {
+  for (const path of ["/", "/settings", "/settings?tab=downloads"]) {
     for (const width of [640, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);

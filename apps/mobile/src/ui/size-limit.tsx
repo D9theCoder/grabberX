@@ -14,7 +14,7 @@ import { Text } from "./text";
 import { space, type, useColors, useMaterial, useShape } from "./theme";
 
 export interface SizeLimit {
-  /** "Limit for offline copies". */
+  /** "Limit for opened files". */
   title: string;
   /** In MB; null is no limit, which only a control with `none` can have. */
   value: number | null;

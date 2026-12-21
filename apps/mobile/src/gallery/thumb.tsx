@@ -6,7 +6,7 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { thumbSources } from "../core/api";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
-import type { SyncEngine } from "../core/sync-engine";
+import type { ThumbEngine } from "../core/thumb-engine";
 import { keptCopyOf, subscribeKept } from "../state/keep";
 import { useMedia } from "../state/library-context";
 import { PlayIcon } from "../ui/icons";
@@ -52,28 +52,28 @@ export function whenDrawn(ids: Iterable<string>, patience: number, done: () => v
 
 /**
  * The copy to show of a file besides its original: none for a photo this phone downloaded itself, whose original is
- * here; the whole file this phone keeps by choice; else the PC's offline copy.
+ * here; else the file this phone keeps by choice.
  */
-export function copyFor(sync: SyncEngine | null, file: OfflineIndexFile): string | null {
+export function copyFor(file: OfflineIndexFile): string | null {
   const own = phoneCopyOf(file.id);
   if (own) return file.kind === "video" ? own.uri : null;
-  return keptCopyOf(file) ?? sync?.copyUri(file) ?? null;
+  return keptCopyOf(file);
 }
 
 /** The thumbnail a tile of this file is showing. */
-export function thumbOf(file: OfflineIndexFile, session: Session, sync: SyncEngine | null, away: boolean): ImageSource {
-  const whole = pictureHere(sync, file);
-  const sources = thumbSources(session, file, sync?.thumbUri(file) ?? null, away, whole);
+export function thumbOf(file: OfflineIndexFile, session: Session, thumbs: ThumbEngine | null, away: boolean): ImageSource {
+  const whole = pictureHere(file);
+  const sources = thumbSources(session, file, thumbs?.thumbUri(file) ?? null, away, whole);
   return sources[Math.min(found.get(keyOf(file, away, whole))?.step ?? 0, sources.length - 1)]!();
 }
 
 /** A photo saved on this phone, which can stand in for its own thumbnail. */
-const pictureHere = (sync: SyncEngine | null, file: OfflineIndexFile) => (file.kind === "image" ? copyFor(sync, file) : null);
+const pictureHere = (file: OfflineIndexFile) => (file.kind === "image" ? copyFor(file) : null);
 
 /** Fills its parent with the file's thumbnail. */
 export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
-  const { session, connection, sync, away } = useMedia();
-  const whole = useSyncExternalStore(subscribeKept, () => pictureHere(sync, file));
+  const { session, connection, thumbs, away } = useMedia();
+  const whole = useSyncExternalStore(subscribeKept, () => pictureHere(file));
   const key = keyOf(file, away, whole);
   const attempt = `${key}|${connection}`;
   const [failure, setFailure] = useState({ attempt: "", step: 0 });
@@ -81,8 +81,8 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
   const [shown, setShown] = useState("");
   const earlier = found.get(key);
   const step = failure.attempt === attempt ? failure.step : earlier?.connection === connection ? earlier.step : 0;
-  const saved = sync?.thumbUri(file) ?? null;
-  // Online, a copy that arrives matters only once the PC's thumbnail has failed.
+  const saved = thumbs?.thumbUri(file) ?? null;
+  // Online, the saved one shows at once under the PC's sharper one, and stands in for it if that fails.
   const usable = away || step > 0 ? saved : null;
   // One object for as long as it names the same picture, so scrolling doesn't keep handing the image new props.
   const source = useMemo(
@@ -98,6 +98,8 @@ export const Thumb = memo(function Thumb({ file }: { file: OfflineIndexFile }) {
       {shown === attempt ? null : <Loading />}
       <Image
         source={source}
+        placeholder={usable === null && saved ? saved : undefined}
+        placeholderContentFit="cover"
         recyclingKey={attempt}
         cachePolicy="memory-disk"
         contentFit="cover"

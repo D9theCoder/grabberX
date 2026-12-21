@@ -6,7 +6,7 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { useMedia } from "../state/library-context";
 import { videoClipOf, videoPlayers } from "../state/media-ready";
 import { space } from "../ui/theme";
-import { shapeOf, Thumb } from "./thumb";
+import { copyFor, shapeOf, Thumb } from "./thumb";
 import { VideoSurface } from "./video";
 
 const IN = FadeIn.duration(150).reduceMotion(ReduceMotion.System);
@@ -17,13 +17,13 @@ const OUT = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
  * the finger that opened it still belongs to the grid, which closes it when the finger lifts or moves on.
  */
 export function HoldPreview({ file }: { file: OfflineIndexFile }) {
-  const { session, sync, away } = useMedia();
+  const { session, away } = useMedia();
   const { width, height } = useWindowDimensions();
   const [player, setPlayer] = useState<VideoPlayer | null>(null);
 
   useLayoutEffect(() => {
     if (!session) return;
-    const clip = videoClipOf(session, file, sync?.copyUri(file) ?? null, away);
+    const clip = videoClipOf(session, file, copyFor(file), away);
     if (!clip) return;
     const taken = videoPlayers.take(clip);
     // Smoothing stays off (the viewer turns it on for its own player only): a preview is the file as it is.
@@ -39,7 +39,7 @@ export function HoldPreview({ file }: { file: OfflineIndexFile }) {
       taken.currentTime = 0;
       videoPlayers.give(taken);
     };
-  }, [session, sync, away, file]);
+  }, [session, away, file]);
 
   // As big as fits with a margin, in the video's own shape; the thumbnail's until the listing knows it.
   const shape = file.width && file.height ? file.width / file.height : (shapeOf(file.id) ?? 1);

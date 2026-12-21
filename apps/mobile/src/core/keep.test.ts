@@ -4,7 +4,7 @@ import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parse
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
-import { fileKey } from "./offline-plan";
+import { fileKey } from "./file-key";
 
 const MB = 1024 * 1024;
 

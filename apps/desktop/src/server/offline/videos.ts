@@ -37,8 +37,8 @@ function decideVideo(probe: VideoProbe, fileName: string, spec: OfflineQualitySp
   return { action: isMp4Name(fileName) ? "pass" : "remux" };
 }
 
-export function chooseCodec(probe: VideoProbe, gpu: GpuCodec | null, allVideos = false): VideoCodec {
-  return gpu !== null && (allVideos || (probe.durationSec ?? 0) > GPU_MIN_SECONDS) ? gpu : "libx264";
+export function chooseCodec(probe: VideoProbe, gpu: GpuCodec | null): VideoCodec {
+  return gpu !== null && (probe.durationSec ?? 0) > GPU_MIN_SECONDS ? gpu : "libx264";
 }
 
 function transcodeTimeoutMs(probe: VideoProbe): number {
@@ -62,11 +62,8 @@ export interface PrepareVideoOptions {
   outputPath: string;
   spec: OfflineQualitySpec;
   gpu: GpuCodec | null;
-  gpuAllVideos?: boolean;
   threads: number;
   signal: AbortSignal;
-  /** 0 to 1 while an encode runs. */
-  onProgress?: (fraction: number) => void;
 }
 
 /** True when the `moov` box comes before `mdat` (or the layout can't be told, so the file is left as it is). */
@@ -102,7 +99,7 @@ export async function isFastStartMp4(filePath: string): Promise<boolean> {
 }
 
 export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoResult> {
-  const { exe, sourcePath, outputPath, fileName, spec, signal, onProgress, threads } = options;
+  const { exe, sourcePath, outputPath, fileName, spec, signal, threads } = options;
   const probe = await probeVideo(exe, sourcePath, signal);
   if (signal.aborted) return { kind: "aborted" };
   if (!probe) return { kind: "failed", reason: "ffmpeg could not read the video" };
@@ -118,13 +115,7 @@ export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoR
   await mkdir(dirname(outputPath), { recursive: true });
 
   const temp = `${outputPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp.mp4`;
-  const { durationSec } = probe;
-  const run = (args: string[], timeoutMs: number) =>
-    runFfmpeg(exe, args, {
-      signal,
-      timeoutMs,
-      ...(onProgress && durationSec ? { onProgress: (seconds: number) => onProgress(Math.min(1, seconds / durationSec)) } : {}),
-    });
+  const run = (args: string[], timeoutMs: number) => runFfmpeg(exe, args, { signal, timeoutMs });
   /** What a finished run left in the temporary file. */
   const outcomeOf = async (result: RunResult, failure: string): Promise<VideoResult> => {
     if (result.aborted) return { kind: "aborted" };
@@ -143,7 +134,7 @@ export async function prepareVideo(options: PrepareVideoOptions): Promise<VideoR
 
     const encode = (codec: VideoCodec) =>
       run(buildTranscodeArgs({ source: sourcePath, output: temp, probe, spec, codec, threads }), transcodeTimeoutMs(probe));
-    const codec = chooseCodec(probe, options.gpu, options.gpuAllVideos);
+    const codec = chooseCodec(probe, options.gpu);
     let result = await encode(codec);
     if (!result.ok && !result.aborted && !result.timedOut && codec !== "libx264") {
       // A hardware encoder can refuse an unusual clip; the CPU encoder takes anything.

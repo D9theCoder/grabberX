@@ -30,9 +30,9 @@ export function widgetChoiceChanged(): void {
  * widget gets a fresh list of pictures when the library changes or the app is left. Mounted once, at the root.
  */
 export function usePhoneServices(): void {
-  const { booting, session, listing, sync } = useLibrary();
-  const state = useRef({ session, listing, sync });
-  state.current = { session, listing, sync };
+  const { booting, session, listing, thumbs } = useLibrary();
+  const state = useRef({ session, listing, thumbs });
+  state.current = { session, listing, thumbs };
   const drawLater = useRef<() => void>(() => undefined);
 
   // While booting the session isn't read yet; handing over null then would forget which runs were already seen.
@@ -48,12 +48,11 @@ export function usePhoneServices(): void {
       clearTimeout(timer);
       // No widget on the home screen: nothing to work out.
       if (widgetCount() === 0) return;
-      const { session: current, listing: files, sync: engine } = state.current;
+      const { session: current, listing: files, thumbs: engine } = state.current;
       if (!files) return;
       const choices = readChoices();
       const payload = widgetPayload(files.files, { mode: choices.widgetMode, account: choices.widgetAccount }, (file) => ({
-        // A video's saved copy is a video; only its poster is a picture.
-        local: phoneCopyOf(file.id)?.thumb ?? (file.kind === "image" ? engine?.copyUri(file) : null) ?? engine?.thumbUri(file) ?? null,
+        local: phoneCopyOf(file.id)?.thumb ?? engine?.thumbUri(file) ?? null,
         remote: current ? onlineThumbSource(current, file).uri : null,
       }));
       void setWidgetData(payload).catch(() => undefined);
@@ -77,8 +76,8 @@ export function usePhoneServices(): void {
     };
   }, []);
 
-  // A new listing, a new session or the sync starting: draw again once things settle.
+  // A new listing, a new session or the saved thumbnails being read: draw again once things settle.
   useEffect(() => {
     if (listing) drawLater.current();
-  }, [listing, session, sync]);
+  }, [listing, session, thumbs]);
 }

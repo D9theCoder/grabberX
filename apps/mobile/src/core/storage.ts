@@ -1,8 +1,6 @@
 /** Settings → Storage in words, and what a phone can do about the PC's side of it, older PCs included. */
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { PhoneAction } from "@grabberx/shared/lib/mobile-actions";
-import { OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
-import type { PhoneOfflineSettings } from "@grabberx/shared/lib/offline";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import { isPcClearable, MB, PC_STORAGE_IDS, pcItem, sizeLabel } from "@grabberx/shared/lib/storage";
 import type { PcClearable, PcLimited, PcStorage, PcStorageId } from "@grabberx/shared/lib/storage";
@@ -32,7 +30,6 @@ export function pcStorageRows(storage: PcStorage | null, settings: PcSettings | 
     });
   }
   const rows: PcStorageRow[] = [];
-  if (settings) rows.push({ id: "phoneCopies", bytes: null, limitMB: settings.offline.pcCacheMB, freeBytes: null, clearable: false });
   if (settings?.drive) rows.push({ id: "driveCache", bytes: settings.drive.cacheBytes, limitMB: settings.drive.cacheLimitMB, freeBytes: null, clearable: true });
   if (smooth) rows.push({ id: "smooth", bytes: smooth.usedBytes, freeBytes: null, clearable: true });
   return rows;
@@ -46,7 +43,6 @@ export function clearPcAction(id: PcClearable, older: boolean): PhoneAction {
 }
 
 export function limitPcAction(id: PcLimited, limitMB: number, older: boolean): PhoneAction {
-  if (older && id === "phoneCopies") return { action: "offline.save", patch: { pcCacheMB: limitMB } };
   if (older && id === "driveCache") return { action: "drive.save", patch: { cacheLimitMB: limitMB } };
   return { action: "storage.limit", id, limitMB };
 }
@@ -65,13 +61,6 @@ export function keepSummary(keep: KeepPrefs): string {
   ].filter((part) => part !== null);
   const text = parts.join(", ");
   return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : "Nothing yet";
-}
-
-const ORDER = { newest: "newest first", oldest: "oldest first", smallest: "smallest first" } as const;
-
-/** "Very high quality, newest first". */
-export function copiesSummary(offline: PhoneOfflineSettings): string {
-  return offline.enabled ? `${OFFLINE_QUALITY_SPECS[offline.quality].label}, ${ORDER[offline.order ?? "newest"]}` : "Off";
 }
 
 export function whenSummary({ onlyWhenCharging, onlyUnmetered }: { onlyWhenCharging: boolean; onlyUnmetered: boolean }): string {

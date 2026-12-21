@@ -83,12 +83,12 @@ describe("prefs on the phone", () => {
   it("come back as saved, with anything not understood at its default", async () => {
     await savePrefs({ ...list, mayFavorite: false });
     expect(await loadPrefs()).toEqual({ ...list, mayFavorite: false });
-    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, mayFavorite: "yes", syncWorkers: 0 }))).toEqual(DEFAULT_PREFS);
+    expect(parsePrefs(JSON.stringify({ view: "sideways", columns: 99, mayFavorite: "yes", thumbs: { keepUp: 1, saving: "no" } }))).toEqual(DEFAULT_PREFS);
   });
 
   it("go back to their defaults without letting go of anything kept here", () => {
     const keep = { ...DEFAULT_PREFS.keep, favorites: true, openedLimitMB: 5000, pinned: { "a/1.jpg": 1 }, workers: 4 };
-    const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, offlineLeftOut: ["b"], openedAt: { a: 1 }, seen: {}, syncPaused: true, mayFavorite: true, driveOff: true };
+    const kept = { keep: { ...keep, workers: DEFAULT_PREFS.keep.workers }, openedAt: { a: 1 }, seen: {}, thumbs: { keepUp: true, saving: true }, mayFavorite: true, driveOff: true };
     expect(resetPrefs({ ...list, ...kept, keep, videoMuted: true, onlyUnmetered: true, columns: 5 })).toEqual({ ...DEFAULT_PREFS, ...kept });
   });
 

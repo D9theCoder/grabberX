@@ -14,7 +14,7 @@ import { Notice } from "../ui/controls";
 import { type, useColors } from "../ui/theme";
 import { Text } from "../ui/text";
 
-export type Section = "signin" | "downloads" | "schedule" | "offline" | "drive";
+export type Section = "signin" | "downloads" | "schedule" | "drive";
 type Status = { section: Section; text: string; danger?: boolean };
 
 export interface PcSettingsForm {
@@ -40,7 +40,7 @@ const FAILED_MS = 10_000;
 const remembered = new WeakMap<Session, PcSettings>();
 
 export function usePcSettings(): PcSettingsForm {
-  const { session, access, problem, changed } = useLibrary();
+  const { session, access, problem } = useLibrary();
   const colors = useColors();
   const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
   /** What the screen shows while changes are on their way. */
@@ -77,8 +77,6 @@ export function usePcSettings(): PcSettingsForm {
       await pc.reload();
       waiting.current -= 1;
       if (waiting.current === 0) setPending(null);
-      // The offline settings decide what the phone collects.
-      if (section === "offline") void changed();
     });
   }
 

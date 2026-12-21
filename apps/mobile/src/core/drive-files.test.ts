@@ -3,7 +3,9 @@ import { DRIVE_FOLDER_MIME, sealedSize } from "@grabberx/shared/lib/drive-remote
 import { fetchDriveGrant, originalSource, thumbSources } from "./api";
 import { applyDriveChanges, driveCopyOf, driveFilesOf, mergeDriveFiles, readsDrive, withoutHidden } from "./drive-files";
 import type { DriveFile, NativeDriveItem } from "./drive-files";
+import { fileKey } from "./file-key";
 import type { Listing } from "./listing";
+import { ThumbEngine } from "./thumb-engine";
 
 const folder = (id: string, name: string, parent: string): NativeDriveItem => ({ id, name, mimeType: DRIVE_FOLDER_MIME, parents: [parent] });
 const plain = (id: string, name: string, parent: string, over: Partial<NativeDriveItem> = {}): NativeDriveItem => ({
@@ -145,6 +147,33 @@ describe("mergeDriveFiles", () => {
     expect(uris(false)[1]).toBe("file:///kept.jpg");
     // A video is no picture of itself.
     expect(thumbSources(session, { ...entry, kind: "video" }, null, true, "file:///kept.mp4").map((source) => source().uri)).not.toContain("file:///kept.mp4");
+  });
+
+  it("shows every album whole while away, when some thumbnails are saved and the rest are only on Drive", async () => {
+    mergeDriveFiles(listing, files, "app.drive");
+    const saved = entry;
+    const unsaved = { account: "bob", folder: "Video", filename: "2 #1.mp4", v: "1", kind: "video" as const, id: "bob/Video/2 #1.mp4" };
+    const thumbs = new ThumbEngine({
+      session,
+      store: {
+        list: () => [fileKey(saved)],
+        uri: (name) => `file:///thumbs/${name}`,
+        remove: () => {},
+        rename: () => {},
+        transfer: async () => {},
+        freeBytes: () => 0,
+      },
+      pc: { check: async () => {}, probe: async () => ({ status: 200 }) },
+      onSavedAll: () => {},
+      onRevoked: () => {},
+    });
+    thumbs.load();
+    const first = (file: typeof saved | typeof unsaved) => thumbSources(session, file, thumbs.thumbUri(file), true)[0]!().uri;
+    expect(first(saved)).toBe(`file:///thumbs/${fileKey(saved)}`);
+    expect(first(unsaved)).toBe(driveCopyOf(unsaved.id)!.thumb);
+    // Only the one that isn't saved is fetched ahead from Drive (`useDriveAhead` asks the same way).
+    expect([saved, unsaved].filter((file) => !thumbs.thumbUri(file))).toEqual([unsaved]);
+    mergeDriveFiles(listing, null, "");
   });
 
   it("gives the native side what it needs to open an encrypted file, but no secret", () => {

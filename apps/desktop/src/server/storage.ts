@@ -13,9 +13,9 @@ import { clearDriveCache, driveCacheRoot, driveCacheUse } from "@/server/drive/c
 import { applyDriveSettings } from "@/server/drive/commands";
 import { getDriveSettings } from "@/server/drive/settings";
 import { freeGB } from "@/server/disk-space";
-import { defaultOfflineCacheDir, getDerivativeCache, offlineFilesCacheDir } from "@/server/offline/cache";
-import { notifyOfflineSettingsChanged } from "@/server/offline/engine";
-import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
+import { getDerivativeCache, phoneCopiesDir } from "@/server/offline/cache";
+import { getCopyMaker } from "@/server/offline/copy-maker";
+import { getCopiesLimitMB, saveCopiesLimitMB } from "@/server/offline/settings";
 import { clearOfflineThumbs, OFFLINE_THUMBS_MB, offlineThumbDir } from "@/server/offline/thumbs";
 import { saveAndApplySettings } from "@/server/settings-commands";
 import { aiDir, aiEngineBytes } from "@/server/smooth/ai-runtime";
@@ -38,10 +38,10 @@ async function folderBytes(dir: string, skip: ReadonlySet<string> = new Set()): 
 /** What the PC stores besides the library, with the limit and the free space of each. Slow: it looks at every file. */
 export async function pcStorage(): Promise<PcStorage> {
   const home = gatherHome();
-  const [settings, offline, drive, smooth] = await Promise.all([getSettings(), getOfflineSettings(), getDriveSettings(), getCacheSettings()]);
+  const [settings, copiesLimitMB, drive, smooth] = await Promise.all([getSettings(), getCopiesLimitMB(), getDriveSettings(), getCacheSettings()]);
   const copies = getDerivativeCache();
-  const apart = new Set([thumbCacheDir(), offlineThumbDir(), smoothCacheDir(), driveCacheRoot(), aiDir(), defaultOfflineCacheDir(), offlineFilesCacheDir()]);
-  const [, driveUse, thumbs, smoothBytes, phoneThumbs, aiEngine, appData, homeFree, copiesFree] = await Promise.all([
+  const apart = new Set([thumbCacheDir(), offlineThumbDir(), smoothCacheDir(), driveCacheRoot(), aiDir(), phoneCopiesDir()]);
+  const [, driveUse, thumbs, smoothBytes, phoneThumbs, aiEngine, appData, homeFree] = await Promise.all([
     copies.load(),
     driveCacheUse(),
     folderBytes(thumbCacheDir()),
@@ -50,12 +50,10 @@ export async function pcStorage(): Promise<PcStorage> {
     aiEngineBytes(),
     folderBytes(home, apart),
     freeGB(home),
-    freeGB(offlineFilesCacheDir()),
   ]);
   const freeBytes = homeFree === null ? null : homeFree * GB;
   const items: PcStorageItem[] = [
-    // A folder not made yet answers nothing; the default one is on the same disk as the rest.
-    { id: "phoneCopies", bytes: copies.bytes, limitMB: offline.pcCacheMB, freeBytes: copiesFree === null ? (offline.cacheDir ? null : freeBytes) : copiesFree * GB },
+    { id: "phoneCopies", bytes: copies.bytes, limitMB: copiesLimitMB, freeBytes },
     { id: "driveCache", bytes: driveUse.opened, limitMB: drive.cacheLimitMB, freeBytes },
     { id: "driveKept", bytes: driveUse.kept, freeBytes, count: drive.keepOnPc.length },
     { id: "thumbs", bytes: thumbs, limitMB: settings.thumbCacheMB, freeBytes },
@@ -64,7 +62,7 @@ export async function pcStorage(): Promise<PcStorage> {
     { id: "aiEngine", bytes: aiEngine, freeBytes },
     { id: "appData", bytes: appData, freeBytes },
   ];
-  return { items, freeBytes, offlineOn: offline.enabled, smoothDays: smooth.days };
+  return { items, freeBytes, offlineOn: false, smoothDays: smooth.days };
 }
 
 /** Each goes through the code that owns the files, so a video that plays or a file still being fetched is safe. */
@@ -81,9 +79,9 @@ export async function clearStorage(id: PcClearable): Promise<void> {
 }
 
 const SET_LIMIT: Record<PcLimited, (limitMB: number) => Promise<unknown>> = {
-  phoneCopies: async (pcCacheMB) => {
-    await saveOfflineSettings({ pcCacheMB });
-    notifyOfflineSettingsChanged();
+  phoneCopies: async (limitMB) => {
+    await saveCopiesLimitMB(limitMB);
+    await getCopyMaker().keepToLimit();
   },
   driveCache: (cacheLimitMB) => applyDriveSettings({ cacheLimitMB }),
   thumbs: async (thumbCacheMB) => {

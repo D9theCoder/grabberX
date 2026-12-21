@@ -1,8 +1,8 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
-import { MB, PHONE_COPIES_LIMIT, sizeLabel } from "@grabberx/shared/lib/storage";
+import { MB, sizeLabel } from "@grabberx/shared/lib/storage";
 import type { SizeRange } from "@grabberx/shared/lib/storage";
 import { emptyDriveRoom, setDriveRoom } from "../../modules/drive-viewer";
 import type { DriveRoomKind } from "../../modules/drive-viewer";
@@ -10,7 +10,8 @@ import { phoneDownloadsAvailable, removePhoneEngine } from "../../modules/phone-
 import { emptyCopies, keepsCopies, keepsPlayedCopies, setCopyLimit, setPlayedCopyLimit } from "../../modules/smooth-motion";
 import { needsSecurePairing } from "../core/api";
 import { STANDARD_GLASS } from "../core/glass-settings";
-import { copiesSummary, keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
+import { keepSummary, keptOnPurpose, openedSummary, toMB, whenSummary } from "../core/storage";
+import { INITIAL_THUMBS, thumbsLine } from "../core/thumb-engine";
 import { useDrive } from "../state/drive";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
@@ -22,7 +23,7 @@ import { stopPhoneCopies } from "../state/phone-copies";
 import { checkCopies, clearPlayedSmoothed } from "../state/smooth-copies";
 import { loadVideoRoom, VIDEO_ROOM } from "../state/storage";
 import { TextButton } from "../ui/controls";
-import { Group, Row } from "../ui/group";
+import { Group, Row, SwitchRow } from "../ui/group";
 import { useLook } from "../ui/look";
 import { EraseIcon } from "../ui/menu-icons";
 import { confirm, Menu, SheetHeading, SheetRow } from "../ui/overlays";
@@ -32,7 +33,9 @@ import type { StorageProps } from "./storage";
 import { StorageOverview } from "./storage-overview";
 
 const NO_SYNC = () => () => {};
-const NOTHING = () => null;
+const NOTHING = () => INITIAL_THUMBS;
+/** How often the size of the thumbnails is read again while they are being saved. */
+const GROWING_MS = 5000;
 
 /** Glide's own limit for the pictures it has loaded, which can't be set. */
 const PICTURES_MB = 250;
@@ -44,14 +47,14 @@ const UNUSED_FIRST = "Those not used for longest go first.";
 
 export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const library = useLibrary();
-  const { prefs, sync, keep, setKeep, clearOffline, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, setSyncPaused, unpair, waitingFavorites, access, session } = library;
+  const { prefs, thumbs, saveThumbs, stopThumbs, setKeepUpThumbs, clearThumbs, keep, setKeep, clearKept, clearOpened, renewListing, resetSettings, setDriveOff, unpair, waitingFavorites, access, session } = library;
   const { setLook, setGlassSettings } = useLook();
   const drive = useDrive();
   const keepState = useKeepSnapshot(keep);
   // Opened files are a cache of their own; Kept files are those kept on purpose.
   const kept = keptOnPurpose(keepState);
   const opened = { held: keepState.openedHeld, bytes: keepState.openedBytes };
-  const copies = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NOTHING)?.copies ?? null;
+  const saved = useSyncExternalStore(thumbs?.subscribe ?? NO_SYNC, thumbs?.snapshot ?? NOTHING);
   const { sizes, reload } = usePhoneSizes(shown);
   const { keepPlayed, keepPhone } = useSmooth();
   const [limit, setLimit] = useState<SizeLimit | null>(null);
@@ -60,8 +63,16 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   // Kept in step with its file, which is read only as the app starts.
   const [videoRoom, setRoom] = useState(loadVideoRoom);
   const { away } = form;
-  const offline = form.shown?.offline;
   const free = sizes?.free ?? null;
+  const { working } = saved;
+  useEffect(() => {
+    if (!shown || !working) return;
+    const timer = setInterval(() => void reload(), GROWING_MS);
+    return () => {
+      clearInterval(timer);
+      void reload();
+    };
+  }, [shown, working, reload]);
 
   /** One at a time: two of these could otherwise work on the same files. */
   async function act(job: () => Promise<unknown>, done: string | null) {
@@ -138,42 +149,46 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 
       <Group title="What to save">
         <Row label="Kept files" hint={keepSummary(prefs.keep)} onPress={() => router.push("/storage-kept")} />
-        <Row label="Copies made by the PC" hint={offline ? copiesSummary(offline) : "Set on the PC"} onPress={() => router.push("/storage-copies")} />
         <Row label="When to save" hint={whenSummary(prefs)} onPress={() => router.push("/storage-when")} />
       </Group>
 
-      <Group title="Saved here">
-        <Row
-          label="Offline copies"
-          hint={`${used(sizes?.offline, offline?.phoneBudgetMB)}${prefs.syncPaused ? ". Paused" : ""}`}
-          onPress={
-            offline && !form.locked
-              ? () =>
-                  setLimit({
-                    title: "Limit for offline copies",
-                    value: offline.phoneBudgetMB,
-                    range: PHONE_COPIES_LIMIT,
-                    usedBytes: copies?.bytes ?? null,
-                    freeBytes: free,
-                    first: "The last in the PC's order go first; the PC keeps them all. This limit is for each of your phones.",
-                    onSave: (mb) => form.save("offline", { offline: { phoneBudgetMB: mb! } }),
-                  })
-              : undefined
-          }
-        >
-          {clearButton("offline copies", !sync || !sizes?.offline, () =>
-            confirm({
-              title: "Clear offline copies?",
-              body: "The saved copies and thumbnails are removed from this phone, and saving them pauses until you resume it. The PC keeps everything.",
-              action: "Clear",
-              onConfirm: () =>
-                void act(async () => {
-                  await clearOffline();
-                  say("Offline copies cleared. Saving them is paused.", false, { label: "Resume", onPress: () => setSyncPaused(false) });
-                }, null),
-            }),
+      <Group
+        title="Thumbnails"
+        footer="With them on this phone, albums show at once, at home and away. Those that aren't here come from Google Drive while you're away, if this phone may view it."
+      >
+        <Row label="On this phone" hint={sizes ? thumbsLine(saved, prefs.thumbs.saving, formatBytes(sizes.thumbs)) : "Reading…\n "}>
+          {clearButton("thumbnails", !thumbs || !sizes?.thumbs, () =>
+            ask(
+              "Clear thumbnails?",
+              `This frees ${formatBytes(sizes?.thumbs ?? 0)}. Pictures load from the PC or Google Drive as you look at them, and no thumbnails are saved until you choose it again.`,
+              clearThumbs,
+              "Thumbnails cleared",
+            ),
           )}
         </Row>
+        <Row label="Save all thumbnails" hint="Starts now, on any network, and goes on where it stopped if you leave.">
+          {prefs.thumbs.saving ? (
+            <TextButton
+              label="Stop"
+              accessibilityLabel="Stop saving thumbnails"
+              onPress={() => {
+                stopThumbs();
+                say("Stopped. Keep thumbnails up to date is off too.");
+              }}
+            />
+          ) : (
+            <TextButton label="Save" accessibilityLabel="Save all thumbnails" disabled={!thumbs || (saved.total > 0 && saved.done >= saved.total)} onPress={saveThumbs} />
+          )}
+        </Row>
+        <SwitchRow
+          label="Keep thumbnails up to date"
+          hint="Saves those of new files by itself, as When to save says."
+          value={prefs.thumbs.keepUp === true}
+          onChange={setKeepUpThumbs}
+        />
+      </Group>
+
+      <Group title="Saved here">
         <Row label="Kept files" hint={formatBytes(kept.bytes)}>
           {clearButton("kept files", kept.held === 0, () => setAskKept(true))}
         </Row>
@@ -297,7 +312,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
           {clearButton("opened files", opened.held === 0, () =>
             ask(
               "Clear opened files?",
-              `This frees ${formatBytes(opened.bytes)}. Files you keep by hand, favorites, kept accounts and offline copies stay.${prefs.keep.autoOpened === "off" ? "" : " A file is kept again the next time you open it."}`,
+              `This frees ${formatBytes(opened.bytes)}. Files you keep by hand, favorites and kept accounts stay.${prefs.keep.autoOpened === "off" ? "" : " A file is kept again the next time you open it."}`,
               async () => clearOpened(),
               "Opened files cleared",
             ),
@@ -411,7 +426,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
 /** In this order always, so each keeps its color. The app's own data comes last. */
 function overviewItems(sizes: PhoneSizes | null, kept: number, opened: number) {
   return [
-    { label: "Offline copies", bytes: sizes?.offline ?? 0 },
+    { label: "Thumbnails", bytes: sizes?.thumbs ?? 0 },
     { label: "Kept files", bytes: kept },
     { label: "Smooth videos", bytes: sizes?.smooth ?? 0 },
     { label: "Played smooth videos", bytes: sizes?.smoothPlayed ?? 0 },
@@ -428,7 +443,7 @@ function confirmUnpair(waiting: number, unpair: () => Promise<void>) {
   const lost = waiting === 0 ? "" : ` ${formatCount(waiting)} ${waiting === 1 ? "favorite change hasn't" : "favorite changes haven't"} reached the PC yet and will be lost: connect to the PC first to keep ${waiting === 1 ? "it" : "them"}.`;
   confirm({
     title: "Unpair this phone?",
-    body: `The saved library list, thumbnails, offline copies, kept files and Google Drive access are removed from the phone.${lost} Nothing changes on the PC's files. What this phone downloaded itself stays on it, and shows again once it is paired.`,
+    body: `The saved library list, thumbnails, kept files and Google Drive access are removed from the phone.${lost} Nothing changes on the PC's files. What this phone downloaded itself stays on it, and shows again once it is paired.`,
     action: "Unpair",
     onConfirm: () => void unpair(),
   });

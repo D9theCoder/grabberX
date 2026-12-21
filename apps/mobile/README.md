@@ -1,6 +1,6 @@
 # grabberX for Android (React Native)
 
-The phone gallery as a native app, with these tabs: **Library** (browse, view, keep offline copies,
+The phone gallery as a native app, with these tabs: **Library** (browse, view, keep files,
 select, save, share, delete, rename), **Favorites** across accounts, **Download** (the whole form, and run status;
 without a connection **Offline** takes its place, with what is saved on the phone), **History** (every run, its log and its actions), and the PC's **Settings**. It talks to the gateway in grabberX on the
 PC. Run logs and the PC's settings need a grabberX that has the `/m/api/history` and `/m/api/settings` routes, so
@@ -15,8 +15,6 @@ packages only (what CI does).
 On the PC, in grabberX:
 
 1. Settings → **Phones**: turn phone access on.
-2. Optional, Settings → **Offline**: turn on **Make offline copies for phones** to have the phone keep copies. The
-   library is listed on the phone either way.
 
 To use the app, [install it with Obtainium](#install-and-update-with-obtainium). To try a change while developing, use Expo Go, where the Liquid Glass
 look is drawn flat (its glass is native code that Expo Go does not have).
@@ -57,11 +55,11 @@ releases and tells you when there is a new one. On the phone:
    | **grabberX** (full releases) | off | `grabberX\.apk` |
    | **grabberX Beta** (also pre-releases) | on | `beta\.apk` |
 
-3. Tap **Add**, then **Install**. If that app is already on the phone, this updates it and keeps the pairing and offline
-   copies.
+3. Tap **Add**, then **Install**. If that app is already on the phone, this updates it and keeps the pairing and what
+   is saved.
 4. For both apps, add the same address a second time with the other row's options.
 
-The two are separate apps with their own pairing, settings and offline copies, so pair each with the PC. The PC lists
+The two are separate apps with their own pairing, settings and saved files, so pair each with the PC. The PC lists
 the second as "Android · grabberX Beta".
 
 **If you added grabberX before there was a beta,** open it in Obtainium, and set its APK filter to `grabberX\.apk`. A
@@ -88,7 +86,7 @@ Only what changed is built again: the native libraries, the packages and the And
 what they are made from is the same. `pwsh apps/mobile/scripts/build-apk.ps1 -Clean` starts over.
 
 Copy `apps\mobile\dist\grabberX.apk` to the phone, open it, and allow installing from that source when Android asks.
-A newer build installs over the old one and keeps the pairing and offline copies.
+A newer build installs over the old one and keeps the pairing and what is saved.
 
 It builds smooth motion's and LSFG's libraries first (`scripts/svpflow/build.mjs` and `scripts/lsfg/build.mjs`), which
 needs Rust, git and the Android NDK.
@@ -114,7 +112,7 @@ Run these in `apps/mobile/`; from the repo root, add `-w apps/mobile` to the `np
 
 ```powershell
 npm run typecheck
-npm test                              # offline plan and sync, flying pictures, zoom and grid pinch geometry, preloading
+npm test                              # saving thumbnails and files, flying pictures, zoom and grid pinch geometry, preloading
 npm run bench                         # times the per-frame code in Node; no phone needed
 npm run test:e2e                      # the installed app on an emulator; about 10 minutes
 npx expo-doctor
@@ -166,7 +164,7 @@ Paths are inside `apps/mobile/`.
   the pairing screen. Favorites, History and Search have an account screen of their own, so an album opened there is
   pushed over that tab and the Library never shows on the way.
 - `src/core/`: pure code: what the app asks the PC (`api`), the library
-  listing, the offline plan and sync engine (it reaches the disk and network only through two small interfaces), drag
+  listing, the engines that save thumbnails and kept files (they reach the disk and network only through small interfaces), drag
   selection, where everything in a grid is at each column count (`grid-geometry`), the preloader and video player pool
   (`media-ready` in `src/state/` fills them), and the rules of the Download form, runs and settings.
 - `src/ui/`: what every screen is built from: the theme (colors, radii, spacing, type, bar heights), header, tab bar,
@@ -219,13 +217,12 @@ the material. Screens hand their header, floating parts and menus to `Screen` an
 on. `Glass` shows only what an active `Backdrop` drawn before it holds, so it is never put inside that `Backdrop`.
 Glass over the whole app (tab bar, menus, sheets) finds the backdrop of the screen under it by itself.
 
-## Offline copies
+## Thumbnails and kept files
 
-With offline sync on, the app collects the PC's plan by itself while it is open: thumbnails for every file, and
-copies of the newest files up to the size set on the PC. They live in the app's own storage, survive restarts and an
-interrupted download continues where it stopped. The button at the top of the library shows progress and pauses it.
-Unpairing, or removing the phone on the PC, deletes everything. It waits while Android's Battery Saver is on, unless
-Settings → Storage → When to save says otherwise.
+Settings → Storage → **Save all thumbnails** saves a small picture of every file while the app is open, about 8 KB each, and
+from then on those of new files (ADR-40). **Kept files** are whole files or smaller sizes, by hand, by account or because
+they are favorites (ADR-38). Both live in the app's own storage, survive restarts and go on where they stopped. Unpairing,
+or removing the phone on the PC, deletes everything.
 
 ## Downloads on the phone
 
@@ -259,7 +256,7 @@ Saver need the app's second native module, `modules/system`, so neither works in
 
 ## Limits in Expo Go
 
-- Sync stops when the app leaves the screen and carries on when it returns.
+- Saving stops when the app leaves the screen and carries on when it returns.
 - Share sends one file at a time; Android's share sheet in Expo Go takes no more.
 - Save to phone adds the original files to the gallery. On Android 10 and later this asks for no permission. Expo Go
   cannot grant access to read the gallery, which the app does not need.

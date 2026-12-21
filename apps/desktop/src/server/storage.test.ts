@@ -5,7 +5,7 @@ import { PC_CLEARABLE, pcItem } from "@grabberx/shared/lib/storage";
 import type { PcStorageId } from "@grabberx/shared/lib/storage";
 import { getDriveSettings } from "@/server/drive/settings";
 import { getDerivativeCache, offlineCopyKey } from "@/server/offline/cache";
-import { getOfflineSettings } from "@/server/offline/settings";
+import { getCopiesLimitMB } from "@/server/offline/settings";
 import { getCacheSettings } from "@/server/smooth/cache";
 import { clearStorage, pcStorage, setStorageLimit, storageOverview } from "@/server/storage";
 import { getSettings, saveSettings } from "@/server/store";
@@ -60,7 +60,7 @@ describe("limits", () => {
     await setStorageLimit("driveCache", 5120);
     await setStorageLimit("thumbs", 2048);
     await setStorageLimit("smooth", 1536);
-    expect((await getOfflineSettings()).pcCacheMB).toBe(3072);
+    expect(await getCopiesLimitMB()).toBe(3072);
     expect((await getDriveSettings()).cacheLimitMB).toBe(5120);
     expect((await getSettings()).thumbCacheMB).toBe(2048);
     expect(await getCacheSettings()).toMatchObject({ limitGB: 1.5, days: 7 });

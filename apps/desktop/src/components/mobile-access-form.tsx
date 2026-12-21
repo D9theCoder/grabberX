@@ -44,7 +44,7 @@ const PERMISSIONS: ReadonlyArray<{ key: DevicePermission; label: string; hint: s
   {
     key: "canChangeSettings",
     label: "Can change settings",
-    hint: "Change cookies, defaults, automatic updates and offline sync. Paths, pairing and these switches stay on this PC.",
+    hint: "Change cookies, defaults, automatic updates, storage limits and Google Drive. Paths, pairing and these switches stay on this PC.",
   },
   {
     key: "canUseDrive",

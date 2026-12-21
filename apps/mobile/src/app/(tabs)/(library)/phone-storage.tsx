@@ -18,7 +18,7 @@ import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
 import { Group, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon } from "../../../ui/icons";
-import { AlbumIcon, BinIcon, EraseIcon, KeepIcon, ResumeIcon } from "../../../ui/menu-icons";
+import { AlbumIcon, BinIcon, EraseIcon, KeepIcon } from "../../../ui/menu-icons";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Screen, useTopSpace } from "../../../ui/screen";
 import { useHideTabs, useTabSpace } from "../../../ui/tab-space";
@@ -28,49 +28,38 @@ import { space, type, useColors, useShape } from "../../../ui/theme";
 const NO_SYNC = () => () => {};
 const NO_SNAPSHOT = () => null;
 
-/** A row of the list: an account with something here, or one whose copies are kept off this phone. */
-type Entry = AccountOnPhone & { leftOut: boolean };
-
-const keyOf = (entry: Entry) => entry.folder;
+const keyOf = (entry: AccountOnPhone) => entry.folder;
 
 /** Settings → Phone → By account: what each account keeps here, and a way to free it. */
 export default function PhoneStorageScreen() {
-  const { listing, sync, keep, prefs, setPhoneBadge, setOfflineLeftOut, keepAccount } = useLibrary();
+  const { listing, keep, prefs, setPhoneBadge, keepAccount } = useLibrary();
   const colors = useColors();
   const shape = useShape();
   const top = useTopSpace();
   const tabSpace = useTabSpace();
   useHideTabs(true);
   const { message, say } = useMessage(false);
-  // Copies come and go while this is open, so the counts follow them.
-  const snapshot = useSyncExternalStore(sync?.subscribe ?? NO_SYNC, sync?.snapshot ?? NO_SNAPSHOT);
+  // Files come and go while this is open, so the counts follow them.
   const keptState = useSyncExternalStore(keep?.subscribe ?? NO_SYNC, keep?.snapshot ?? NO_SNAPSHOT);
   const [acting, setActing] = useState<{ folder: string; open: boolean } | null>(null);
 
-  const entries = useMemo<Entry[]>(() => {
-    const leftOut = new Set(prefs.offlineLeftOut);
-    const here = accountsOnPhone(listing?.files ?? [], {
-      original: (file) => phoneCopyOf(file.id)?.size ?? null,
-      isPhoneOnly: (file) => isPhoneOnly(file.id),
-      copy: (file) => sync?.copyBytes(file) ?? null,
-      kept: (file) => keep?.bytesOf(file) ?? null,
-    }).map((account) => ({ ...account, leftOut: leftOut.has(account.folder) }));
-    // An account kept off the phone stays listed with nothing here, so the choice can be undone.
-    const listed = new Set(here.map((entry) => entry.folder));
-    const kept: Entry[] = [...leftOut]
-      .filter((folder) => !listed.has(folder))
-      .sort((a, b) => a.localeCompare(b))
-      .map((folder) => ({ folder, backedUp: [], backedUpBytes: 0, only: [], onlyBytes: 0, copies: [], copiesBytes: 0, kept: [], keptBytes: 0, files: 0, bytes: 0, leftOut: true }));
-    return [...here, ...kept];
-    // `snapshot` and `keptState` stand for the copies and kept files, which `sync` and `keep` read.
-  }, [listing, sync, keep, snapshot, keptState, prefs.offlineLeftOut]);
+  const entries = useMemo(
+    () =>
+      accountsOnPhone(listing?.files ?? [], {
+        original: (file) => phoneCopyOf(file.id)?.size ?? null,
+        isPhoneOnly: (file) => isPhoneOnly(file.id),
+        kept: (file) => keep?.bytesOf(file) ?? null,
+      }),
+    // `keptState` stands for the kept files, which `keep` reads.
+    [listing, keep, keptState],
+  );
 
   const total = entries.reduce((sum, entry) => ({ files: sum.files + entry.files, bytes: sum.bytes + entry.bytes }), { files: 0, bytes: 0 });
   const entry = acting ? entries.find((item) => item.folder === acting.folder) : undefined;
   const close = () => setActing((current) => (current ? { ...current, open: false } : null));
   const choose = afterClosing(close);
 
-  async function deleteOriginals(account: Entry, files: Entry["backedUp"], said: string) {
+  async function deleteOriginals(account: AccountOnPhone, files: AccountOnPhone["backedUp"], said: string) {
     const pairs = files.map((file): [string, string] => [account.folder, file.id.slice(account.folder.length + 1)]);
     try {
       await deletePhoneFiles(pairs);
@@ -80,7 +69,7 @@ export default function PhoneStorageScreen() {
     }
   }
 
-  function freeUp(account: Entry) {
+  function freeUp(account: AccountOnPhone) {
     confirm({
       title: `Free up ${formatBytes(account.backedUpBytes)}?`,
       body: `${counted(account.backedUp.length, "file")} this phone downloaded for ${account.folder} ${account.backedUp.length === 1 ? "is" : "are"} removed from it. The PC keeps ${account.backedUp.length === 1 ? "its own" : "its own copies"}.`,
@@ -89,7 +78,7 @@ export default function PhoneStorageScreen() {
     });
   }
 
-  function deleteOnly(account: Entry) {
+  function deleteOnly(account: AccountOnPhone) {
     confirm({
       title: `Delete ${counted(account.only.length, "file")} for good?`,
       body: `Only this phone has ${account.only.length === 1 ? "this file" : "these files"} from ${account.folder}. Once deleted, ${account.only.length === 1 ? "it" : "they"} can't be brought back.`,
@@ -98,22 +87,10 @@ export default function PhoneStorageScreen() {
     });
   }
 
-  function keepOff(account: Entry) {
-    confirm({
-      title: `Keep ${account.folder} off this phone?`,
-      body: `Its ${formatBytes(account.copiesBytes)} of offline copies are removed, and no new ones are saved for it. Thumbnails stay, and the PC keeps everything.`,
-      action: "Keep off",
-      onConfirm: () => {
-        setOfflineLeftOut(account.folder, true, account.copies);
-        say(`Freed ${formatBytes(account.copiesBytes)}`);
-      },
-    });
-  }
-
   const header = (
     <View style={[styles.head, { paddingTop: top }]}>
       <LargeTitle title="On this phone" subtitle={`${counted(total.files, "file")}, ${formatBytes(total.bytes)}`} />
-      <Group footer="Tap an account to free up space on this phone or keep its offline copies off it.">
+      <Group footer="Tap an account to free up space on this phone or keep more of it.">
         <SwitchRow
           label="Mark photos kept on this phone"
           hint="A small phone shows on tiles whose file is saved here."
@@ -169,23 +146,6 @@ export default function PhoneStorageScreen() {
                 onPress={choose(() => freeUp(entry))}
               />
             ) : null}
-            {entry.leftOut ? (
-              <SheetRow
-                label="Save offline copies again"
-                icon={ResumeIcon}
-                onPress={choose(() => {
-                  setOfflineLeftOut(entry.folder, false, []);
-                  say(`Offline copies of ${entry.folder} will be saved again`);
-                })}
-              />
-            ) : (
-              <SheetRow
-                label={entry.copies.length > 0 ? `Remove offline copies, ${formatBytes(entry.copiesBytes)}` : "Keep offline copies off this phone"}
-                hint="No new ones are saved for this account."
-                icon={EraseIcon}
-                onPress={choose(() => (entry.copies.length > 0 ? keepOff(entry) : setOfflineLeftOut(entry.folder, true, [])))}
-              />
-            )}
             {keptAccountOf(prefs.keep, entry.folder) ? (
               <SheetRow
                 label="Stop keeping every file"
@@ -216,7 +176,7 @@ export default function PhoneStorageScreen() {
   );
 }
 
-function AccountRow({ entry, fill, radius, onPress }: { entry: Entry; fill: string; radius: number; onPress: (anchor: ViewInstance | null) => void }) {
+function AccountRow({ entry, fill, radius, onPress }: { entry: AccountOnPhone; fill: string; radius: number; onPress: (anchor: ViewInstance | null) => void }) {
   const colors = useColors();
   const row = useRef<ViewInstance>(null);
   const summary = onPhoneSummary(entry);
@@ -224,7 +184,7 @@ function AccountRow({ entry, fill, radius, onPress }: { entry: Entry; fill: stri
     <Pressable
       ref={row}
       accessibilityRole="button"
-      accessibilityLabel={`${entry.folder}, ${summary || "nothing saved"}, ${formatBytes(entry.bytes)}`}
+      accessibilityLabel={`${entry.folder}, ${summary}, ${formatBytes(entry.bytes)}`}
       onPress={() => onPress(row.current)}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.fill : fill, borderRadius: radius }]}
     >
@@ -233,13 +193,8 @@ function AccountRow({ entry, fill, radius, onPress }: { entry: Entry; fill: stri
           {entry.folder}
         </Text>
         <Text numberOfLines={1} style={[type.small, styles.numbers, { color: colors.ink2 }]}>
-          {summary || "Nothing saved here"}
+          {summary}
         </Text>
-        {entry.leftOut ? (
-          <Text numberOfLines={1} style={[type.small, { color: colors.ink2 }]}>
-            Offline copies kept off this phone
-          </Text>
-        ) : null}
       </View>
       <Text style={[type.small, styles.numbers, { color: colors.ink2 }]}>{formatBytes(entry.bytes)}</Text>
       <ChevronIcon color={colors.ink3} size={14} />

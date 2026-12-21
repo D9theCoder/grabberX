@@ -10,8 +10,8 @@ import { folderBytes } from "../../modules/system";
 import { listingBytes, storedFolders } from "./storage";
 
 export interface PhoneSizes {
-  /** The PC's copies and the thumbnails. */
-  offline: number;
+  /** The thumbnails saved for every file. */
+  thumbs: number;
   pictures: number;
   played: number;
   smooth: number;
@@ -33,18 +33,18 @@ export interface PhoneSizes {
 const orZero = (count: Promise<number | null>) => count.then((bytes) => bytes ?? 0).catch(() => 0);
 
 async function readSizes(): Promise<PhoneSizes> {
-  const { offline, pictures, played } = storedFolders();
+  const { thumbs, pictures, played } = storedFolders();
   const [folders, smooth, smoothByHand, smoothPlayed, drive, engine] = await Promise.all([
-    folderBytes([offline, pictures, played]),
+    folderBytes([thumbs, pictures, played]),
     orZero(copyBytes()),
     orZero(pinnedCopyBytes()),
     playedCopyBytes().catch(() => 0),
     readDriveRoom().catch(() => null),
     phoneEngineBytes().catch(() => null),
   ]);
-  const [offlineBytes = 0, pictureBytes = 0, playedBytes = 0] = folders ?? [];
+  const [thumbBytes = 0, pictureBytes = 0, playedBytes = 0] = folders ?? [];
   return {
-    offline: offlineBytes,
+    thumbs: thumbBytes,
     pictures: pictureBytes,
     played: playedBytes,
     smooth,

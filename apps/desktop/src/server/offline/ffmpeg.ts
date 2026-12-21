@@ -2,10 +2,9 @@ import "server-only";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { constants as osConstants, setPriority } from "node:os";
-import type { OfflineEncoderStatus, OfflineQualitySpec } from "@grabberx/shared/lib/offline";
+import type { OfflineQualitySpec } from "@grabberx/shared/lib/offline";
 import { killTreeWindows } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
-import { findFfmpeg } from "@/server/video-poster";
 
 const PROBE_TIMEOUT_MS = 20_000;
 const GPU_TEST_TIMEOUT_MS = 10_000;
@@ -199,16 +198,6 @@ export function detectGpuEncoder(exe: string): Promise<GpuCodec | null> {
     found.set(exe, codec);
   }
   return codec;
-}
-
-export async function getOfflineEncoderStatus(): Promise<OfflineEncoderStatus> {
-  const exe = await findFfmpeg();
-  if (!exe) return { ffmpegAvailable: false, label: "ffmpeg is missing, so videos can't be saved offline." };
-  const gpu = await detectGpuEncoder(exe);
-  return {
-    ffmpegAvailable: true,
-    label: gpu ? `ffmpeg ready. Your ${GPU_NAMES[gpu]} speeds up long videos.` : "ffmpeg ready.",
-  };
 }
 
 export interface TranscodeOptions {

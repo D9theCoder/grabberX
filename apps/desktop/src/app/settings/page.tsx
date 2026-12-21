@@ -13,8 +13,7 @@ import { appVersion } from "@/server/env";
 import { installedVersion } from "@/server/gallery-dl";
 import { listAccounts } from "@/server/library";
 import { getMobileStatus } from "@/server/mobile/service";
-import { getOfflineEngine } from "@/server/offline/engine";
-import { getOfflineSettings } from "@/server/offline/settings";
+import { getCopiesLimitMB } from "@/server/offline/settings";
 import { aiEngineReady } from "@/server/smooth/ai-runtime";
 import { getCacheSettings } from "@/server/smooth/cache";
 import { lsfgStatus } from "@/server/smooth/lsfg";
@@ -44,23 +43,17 @@ function disabledDriveStatus(cacheLimitMB: number): DriveStatus {
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { tab } = await searchParams;
-  const [desktop, settings, mobile, offline, drive, accounts, smooth, smoothCache, smoothVideos] = await Promise.all([
+  const [desktop, settings, mobile, copiesLimitMB, drive, accounts, smooth, smoothCache, smoothVideos] = await Promise.all([
     inDesktopShell(),
     getSettings(),
     getMobileStatus(),
-    getOfflineSettings(),
+    getCopiesLimitMB(),
     getDriveSettings(),
     listAccounts(),
     getSmoothSettings(),
     getCacheSettings(),
     smoothLibrary(),
   ]);
-  const offlineStatus = getOfflineEngine()
-    .status()
-    .catch((error: unknown) => {
-      console.error("grabberX: could not read the offline status.", error);
-      return null;
-    });
   // When Drive sync is off, never instantiate the Drive engine or touch Drive state.
   const driveStatus: Promise<DriveStatus | null> = drive.enabled
     ? getDriveEngine()
@@ -97,12 +90,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         storageSlot={
           <StorageSettings
             limits={{
-              phoneCopies: offline.pcCacheMB,
+              phoneCopies: copiesLimitMB,
               driveCache: drive.cacheLimitMB,
               thumbs: settings.thumbCacheMB,
               smooth: Math.round(smoothCache.limitGB * 1024),
             }}
-            offline={{ initial: offline, statusPromise: offlineStatus, availableAccounts: accountNames }}
           />
         }
         driveSlot={

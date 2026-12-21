@@ -11,7 +11,6 @@ import {
   ApiError,
   fetchAccess,
   fetchListing,
-  fetchPlan,
   keptCopySource,
   logout,
   originalSource,
@@ -33,14 +32,14 @@ import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withDuration, withFavorites, withoutFiles } from "../core/listing";
-import { fileKey } from "../core/offline-plan";
+import { fileKey } from "../core/file-key";
 import type { Listing } from "../core/listing";
 import { dropFavorites, groupFavorites, NO_PENDING, queueFavorites, sendFavorites, withoutEntries, withPendingFavorites } from "../core/pending-favorites";
 import type { PendingFavorites } from "../core/pending-favorites";
 import type { HistoryFilter } from "../core/runs";
 import { isOtherPc } from "../core/same-pc";
-import { SyncEngine } from "../core/sync-engine";
-import type { SyncCondition } from "../core/sync-engine";
+import { saveAllThumbs, STOPPED_THUMBS, ThumbEngine } from "../core/thumb-engine";
+import type { SaveCondition } from "../core/thumb-engine";
 import { driveAuthority, drivePublicKey, driveViewerAvailable } from "../../modules/drive-viewer";
 import { isCharging, isPowerSaving, isUnmetered, onPowerSaving, setTrustedPcs } from "../../modules/system";
 import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriveAccess, useDrive } from "./drive";
@@ -48,7 +47,7 @@ import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
 import { phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
-import { keepStore, phoneStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
+import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
 import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
 import { setPhoneCopyContext } from "./phone-copies";
@@ -69,8 +68,8 @@ import type { Prefs } from "./storage";
 const RETRY_MS = 15_000;
 const TURNED_AWAY = "Your PC no longer knows this phone. Pair it again. What this phone keeps stays, unless you pair it with another PC.";
 const NO_FAVORITES: ReadonlyMap<string, OfflineIndexFile> = new Map();
-/** The sync notices changes on the PC while the app sits open; the list is read again at most this often for it. */
-const PLAN_REFRESH_MS = 30_000;
+/** How often the list is read again while the app sits open, for changes made on the PC. */
+const HEARTBEAT_MS = 2 * 60_000;
 /** Writing the list is a stringify of megabytes on the thread that draws the app, so it waits for a quiet moment, up to this long. */
 const SAVE_LISTING_WITHIN_MS = 4000;
 
@@ -93,17 +92,19 @@ interface Library {
   access: PhoneAccess;
   /** What the PC let this phone do the last time it answered, for while it is away; null when it never has. */
   lastAccess: Pick<PhoneAccess, "canFavorite"> | null;
-  /** Keeps the offline copies; null until the phone is paired. */
-  sync: SyncEngine | null;
-  setSyncPaused: (paused: boolean) => void;
-  /** Whether offline saving waits while Android's Battery Saver is on. */
+  /** Saves thumbnails on this phone; null until it is paired. */
+  thumbs: ThumbEngine | null;
+  /** Saves every thumbnail now, whatever saving usually waits for. The first time also keeps them up to date from then on. */
+  saveThumbs: () => void;
+  stopThumbs: () => void;
+  /** Whether thumbnails of new files are saved by themselves. */
+  setKeepUpThumbs: (on: boolean) => void;
+  /** Deletes every saved thumbnail and stops saving them. */
+  clearThumbs: () => Promise<void>;
+  /** Whether saving waits while Android's Battery Saver is on. */
   setPauseOnBatterySaver: (on: boolean) => void;
   setGroupPosts: (on: boolean) => void;
-  /** Keeps an account's offline copies off this phone, removing the ones here, or lets them come again. */
-  setOfflineLeftOut: (folder: string, out: boolean, files: readonly OfflineIndexFile[]) => void;
   setPhoneBadge: (on: boolean) => void;
-  /** Deletes everything saved for offline use, and leaves the sync paused. */
-  clearOffline: () => Promise<void>;
   /** Keeps whole files on this phone by itself; null until the phone is paired. */
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
@@ -129,8 +130,8 @@ interface Library {
   setDriveOff: (off: boolean) => Promise<void>;
   /** Favorites changed here that the PC hasn't been told of. */
   waitingFavorites: number;
-  /** How many offline copies are fetched at once, and what saving waits for. */
-  setSyncOptions: (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => void;
+  /** What saving waits for. */
+  setSaveOptions: (change: Partial<Pick<Prefs, "onlyWhenCharging" | "onlyUnmetered">>) => void;
   /** Rejects with the PC's reason when it refused the change. While the PC is out of reach the change waits on this phone. */
   setFavorite: (account: string, keys: readonly string[], on: boolean) => Promise<void>;
   /** Takes files that were deleted on the PC off the phone. */
@@ -169,7 +170,7 @@ const LibraryContext = createContext<Library | null>(null);
 interface Media {
   session: Session | null;
   connection: number;
-  sync: SyncEngine | null;
+  thumbs: ThumbEngine | null;
   away: boolean;
 }
 
@@ -201,7 +202,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [unpairedReason, setUnpairedReason] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [access, setAccess] = useState<PhoneAccess>(NO_PHONE_ACCESS);
-  const [sync, setSync] = useState<SyncEngine | null>(null);
+  const [thumbs, setThumbs] = useState<ThumbEngine | null>(null);
   const [keep, setKeepState] = useState<KeepEngine | null>(null);
   /** Durations learned from playback for files whose PC/Drive listing did not carry one yet. */
   const [learnedDurations, setLearnedDurations] = useState<Record<string, number>>({});
@@ -253,31 +254,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const wasUnreachable = useRef(false);
   const problemRef = useRef<Problem | null>(null);
   problemRef.current = problem;
-  const syncRef = useRef<SyncEngine | null>(null);
-  /** The phone's own choice, read where the sync engine is started and when Battery Saver changes. */
+  const thumbsRef = useRef<ThumbEngine | null>(null);
+  /** The phone's own choice, read where the engines are started and when Battery Saver changes. */
   const batteryPause = useRef(DEFAULT_PREFS.pauseOnBatterySaver);
   const driveOff = useRef(DEFAULT_PREFS.driveOff);
-  /** Accounts whose offline copies stay off this phone, read where the sync engine is started. */
-  const leftOut = useRef<ReadonlySet<string>>(new Set());
   const keepRef = useRef<KeepEngine | null>(null);
-  /** The phone's own conditions and pause, read by the engines whenever they look. */
-  const conditions = useRef({ charging: false, unmetered: false, workers: DEFAULT_PREFS.syncWorkers, keepWorkers: DEFAULT_PREFS.keep.workers });
+  /** The phone's own conditions, read by the engines whenever they look. */
+  const conditions = useRef({ charging: false, unmetered: false, keepWorkers: DEFAULT_PREFS.keep.workers });
   const holdState = useRef({ foreground: AppState.currentState !== "background", saving: false });
   /** Whether Google Drive is what the phone reads, for where a kept file comes from. */
   const awayRef = useRef(false);
 
   // These read only refs, so the engines can ask them whenever they look, from any render.
   /** What the person's own conditions are waiting for. A phone that can't tell doesn't wait. */
-  const conditionBlocking = (): SyncCondition | null => {
+  const conditionBlocking = (): SaveCondition | null => {
     const wants = conditions.current;
     if (wants.charging && isCharging() === false) return "charging";
     if (wants.unmetered && isUnmetered() === false) return "unmetered";
     return null;
   };
-  /**
-   * Files kept on this phone wait in the background and in Battery Saver (when that pauses saving), never for the offline
-   * sync's own Pause: pausing the PC's copies must not stop what the phone keeps from Google Drive.
-   */
+  /** Files kept on this phone wait in the background, and in Battery Saver when that pauses saving. */
   const isKeepHeld = () => {
     const hold = holdState.current;
     return !hold.foreground || hold.saving;
@@ -290,7 +286,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     // `c=1` keeps the copy out of the cache of opened Drive files: the kept file has its own place.
     return drive ? { kind: "content", uri: `${drive.uri}&c=1` } : null;
   };
-  const refreshedAt = useRef(0);
   /** Unpairing still deleting what was saved, which a new pairing must not start under. */
   const forgetting = useRef(Promise.resolve());
   /**
@@ -342,13 +337,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (waiting?.idle != null) cancelIdleCallback(waiting.idle);
       // Kept for the next pairing, a write still waiting is done now; for unpairing it would put the list back.
       if (waiting && !wipe) void saveListing(waiting.listing).catch((error) => console.warn("Couldn't keep the listing.", error));
-      const engine = syncRef.current;
+      const engine = thumbsRef.current;
       const kept = keepRef.current;
-      syncRef.current = null;
+      thumbsRef.current = null;
       keepRef.current = null;
       lastKeepPlan.current = null;
       setKeepEngine(null);
-      setSync(null);
+      setThumbs(null);
       setKeepState(null);
       setAccess(NO_PHONE_ACCESS);
       parked.current = wipe ? null : sessionRef.current;
@@ -366,7 +361,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (wipe) {
         setPrefs(DEFAULT_PREFS);
         batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
-        leftOut.current = new Set();
         driveOff.current = false;
       }
       setUnpairedReason(reason);
@@ -439,7 +433,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     // Said only where it is shown, on an empty library or a problem's notice. Otherwise every screen in the app drew
     // itself twice for each background read, one that found nothing new included.
     if (!listingRef.current || problemRef.current) setRefreshing(true);
-    refreshedAt.current = Date.now();
     const job = (async () => {
       try {
         const base = listingRef.current;
@@ -471,7 +464,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (wasUnreachable.current) {
           wasUnreachable.current = false;
           setConnection((value) => value + 1);
-          syncRef.current?.nudge();
+          thumbsRef.current?.nudge();
           keepRef.current?.nudge();
         }
         // Not waited for: the list is already here. What was sent is read back, as after any other change.
@@ -498,45 +491,33 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return job;
   }, [turnedAway, keepListing, sendPending, changePrefs]);
 
-  const startSync = useCallback(
-    (current: Session, paused: boolean, preloaded?: PreloadedStores) => {
-      const engine = new SyncEngine({
+  const startEngines = useCallback(
+    (current: Session, preloaded?: PreloadedStores) => {
+      const engine = new ThumbEngine({
         session: current,
-        store: phoneStore,
-        pc: { plan: fetchPlan, probe: probeMedia },
-        onPlanChanged: () => {
-          if (Date.now() - refreshedAt.current > PLAN_REFRESH_MS) void refresh();
-        },
+        store: thumbStore,
+        pc: { check: fetchAccess, probe: probeMedia },
+        onSavedAll: () => changePrefs((saved) => ({ ...saved, thumbs: { ...saved.thumbs, saving: false } })),
         onRevoked: () => void turnedAway(),
+        // It can lose the PC before anything else asks.
+        onUnreachable: () => {
+          if (!wasUnreachable.current) void refresh();
+        },
         blockedBy: conditionBlocking,
-        // A file this phone keeps by choice, whole or smaller, needs no copy of the sync's too.
-        heldInFull: (file) => keepRef.current?.has(file) ?? false,
       });
-      engine.setWorkers(conditions.current.workers);
-      engine.setPaused(paused);
       engine.setBatterySaving(batteryPause.current && isPowerSaving());
-      engine.setLeftOut(leftOut.current);
       engine.setForeground(AppState.currentState !== "background");
       try {
-        engine.load(preloaded ? { copies: preloaded.copies, thumbs: preloaded.thumbs } : undefined);
+        engine.load(preloaded?.thumbs);
       } catch (error) {
-        console.warn("Couldn't read the saved copies.", error);
+        console.warn("Couldn't read the saved thumbnails.", error);
       }
       engine.setFiles(listingRef.current?.files ?? []);
-      // The sync can lose the PC, or find it again, before anything else asks.
-      let lost = false;
-      engine.subscribe(() => {
-        const now = engine.snapshot().waiting === "pc";
-        if (now !== lost) {
-          lost = now;
-          void refresh();
-        }
-      });
       engine.start();
-      syncRef.current = engine;
-      setSync(engine);
+      thumbsRef.current = engine;
+      setThumbs(engine);
 
-      // The whole files this phone keeps by itself go on with the same session, apart from the copies.
+      // The whole files this phone keeps by itself go on with the same session.
       if (!keepRef.current) {
         const kept = new KeepEngine({
           store: keepStore,
@@ -551,22 +532,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         kept.setWorkers(conditions.current.keepWorkers);
         kept.setHeld(isKeepHeld());
-        // Each file kept, or let go, changes which smaller copies the sync needs.
-        let last = kept.snapshot();
-        kept.subscribe(() => {
-          const now = kept.snapshot();
-          if (now.held === last.held && now.bytes === last.bytes) return;
-          // Only more files kept and none let go needs no new look; a swap counts as both.
-          syncRef.current?.heldInFullChanged(now.held > last.held);
-          last = now;
-        });
         kept.start();
         keepRef.current = kept;
         setKeepEngine(kept);
         setKeepState(kept);
       }
     },
-    [refresh, turnedAway],
+    [refresh, turnedAway, changePrefs],
   );
 
   useEffect(() => {
@@ -594,16 +566,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const prefsNow = savedSession || sessionUnreadable() ? savedPrefs : DEFAULT_PREFS;
       setPrefs(prefsNow);
       batteryPause.current = prefsNow.pauseOnBatterySaver;
-      leftOut.current = new Set(prefsNow.offlineLeftOut);
       driveOff.current = prefsNow.driveOff;
       conditions.current = {
         charging: prefsNow.onlyWhenCharging,
         unmetered: prefsNow.onlyUnmetered,
-        workers: prefsNow.syncWorkers,
         keepWorkers: prefsNow.keep.workers,
       };
       holdState.current.saving = prefsNow.pauseOnBatterySaver && isPowerSaving();
-      if (savedSession) startSync(savedSession, prefsNow.syncPaused, preloaded);
+      if (savedSession) startEngines(savedSession, preloaded);
       // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
       // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
       else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(() => wipeEverything());
@@ -611,26 +581,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       void refresh();
       // Finish reading phone download state/accounts and the Drive grant off the startup critical path.
       void startPhoneRest();
+      requestIdleCallback(() => wipeOldCopies());
       if (savedSession && !prefsNow.driveOff) void ensureDriveGrant();
     })();
-  }, [refresh, startSync]);
+  }, [refresh, startEngines]);
 
   useEffect(() => {
-    sync?.setFiles(listing?.files ?? []);
-  }, [sync, listing]);
-
+    thumbs?.setFiles(listing?.files ?? []);
+  }, [thumbs, listing]);
+  useEffect(() => {
+    thumbs?.setWants(prefs.thumbs);
+  }, [thumbs, prefs.thumbs]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      syncRef.current?.setForeground(state === "active");
+      thumbsRef.current?.setForeground(state === "active");
       holdState.current.foreground = state === "active";
       keepRef.current?.setHeld(isKeepHeld());
       // Android may end the app once it is out of sight, so what waits to be written is written now.
       if (state === "background") flushListing();
       if (state === "active") {
         void refresh();
-        syncRef.current?.setBatterySaving(batteryPause.current && isPowerSaving());
-        syncRef.current?.nudge();
+        thumbsRef.current?.setBatterySaving(batteryPause.current && isPowerSaving());
+        thumbsRef.current?.nudge();
         holdState.current.saving = batteryPause.current && isPowerSaving();
         keepRef.current?.setHeld(isKeepHeld());
         keepRef.current?.nudge();
@@ -642,7 +615,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onPowerSaving((saving) => {
-        syncRef.current?.setBatterySaving(saving && batteryPause.current);
+        thumbsRef.current?.setBatterySaving(saving && batteryPause.current);
         holdState.current.saving = saving && batteryPause.current;
         keepRef.current?.setHeld(isKeepHeld());
       }),
@@ -680,6 +653,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }, RETRY_MS);
     return () => clearInterval(timer);
   }, [unreachable, refresh]);
+  // The PC has no way to say that something changed there, so it is asked now and then.
+  useEffect(() => {
+    if (!pcThere) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void refresh();
+    }, HEARTBEAT_MS);
+    return () => clearInterval(timer);
+  }, [pcThere, refresh]);
   // The phone moved to another network, or lost it: whether the PC is there is worth asking at once.
   const onlineBefore = useRef(online);
   useEffect(() => {
@@ -735,17 +716,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         await wipeEverything(true);
         setPrefs(DEFAULT_PREFS);
         batteryPause.current = DEFAULT_PREFS.pauseOnBatterySaver;
-        leftOut.current = new Set();
         driveOff.current = false;
       }
       await saveSession(next);
       sessionRef.current = next;
       setUnpairedReason(null);
       setSession(next);
-      startSync(next, false);
+      startEngines(next);
       void refresh();
     },
-    [refresh, startSync, pairSecurely],
+    [refresh, startEngines, pairSecurely],
   );
 
   const pairAgain = useCallback(
@@ -754,20 +734,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const next = await pairSecurely(link);
       await saveSession(next);
       // The engines hold the old session; they stop and start again with the new one, keeping what is saved.
-      const engine = syncRef.current;
+      const engine = thumbsRef.current;
       const kept = keepRef.current;
-      syncRef.current = null;
+      thumbsRef.current = null;
       keepRef.current = null;
       await Promise.all([engine?.stop(), kept?.stop()]);
       sessionRef.current = next;
       setUnpairedReason(null);
       setSession(next);
-      startSync(next, prefs.syncPaused);
+      startEngines(next);
       void refresh();
       // The old session goes from the PC's list of phones; a PC that doesn't answer still has it to remove by hand.
       if (old && old.token !== next.token) void logout(old).catch(() => {});
     },
-    [refresh, startSync, pairSecurely, prefs.syncPaused],
+    [refresh, startEngines, pairSecurely],
   );
 
   const unpair = useCallback(async () => {
@@ -810,14 +790,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const views = renamedEntry(current.views, from, to);
         const seen = before && renamedEntry(before, from, to);
         const keep = renamedKeep(current.keep, from, to);
-        const offlineLeftOut = current.offlineLeftOut.includes(from) ? current.offlineLeftOut.map((name) => (name === from ? to : name)) : current.offlineLeftOut;
-        if (offlineLeftOut !== current.offlineLeftOut) {
-          leftOut.current = new Set(offlineLeftOut);
-          syncRef.current?.setLeftOut(leftOut.current);
-        }
-        return openedAt === current.openedAt && views === current.views && seen === current.seen && keep === current.keep && offlineLeftOut === current.offlineLeftOut
+        return openedAt === current.openedAt && views === current.views && seen === current.seen && keep === current.keep
           ? current
-          : { ...current, openedAt: { ...openedAt }, views: { ...views }, seen: seen && { ...seen }, keep, offlineLeftOut };
+          : { ...current, openedAt: { ...openedAt }, views: { ...views }, seen: seen && { ...seen }, keep };
       });
     },
     [changePrefs],
@@ -857,19 +832,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [changePrefs],
   );
 
-  const setSyncPaused = useCallback(
-    (paused: boolean) => {
-      // Only the offline copies: Google Drive previews, opened files and kept files go on.
-      syncRef.current?.setPaused(paused);
-      changePrefs((current) => ({ ...current, syncPaused: paused }));
-    },
+  const saveThumbs = useCallback(() => changePrefs((current) => ({ ...current, thumbs: saveAllThumbs(current.thumbs) })), [changePrefs]);
+  const stopThumbs = useCallback(() => changePrefs((current) => ({ ...current, thumbs: STOPPED_THUMBS })), [changePrefs]);
+  const setKeepUpThumbs = useCallback(
+    (keepUp: boolean) => changePrefs((current) => ({ ...current, thumbs: { ...current.thumbs, keepUp } })),
     [changePrefs],
   );
+  const clearThumbs = useCallback(async () => {
+    const current = sessionRef.current;
+    const engine = thumbsRef.current;
+    if (!current || !engine) return;
+    stopThumbs();
+    await engine.stop();
+    // Unpaired while it waited: that deletes everything itself, and a new pairing's files are not for wiping.
+    if (sessionRef.current !== current) return;
+    wipeThumbs();
+    engine.load([]);
+    engine.start();
+  }, [stopThumbs]);
 
   const setPauseOnBatterySaver = useCallback(
     (pauseOnBatterySaver: boolean) => {
       batteryPause.current = pauseOnBatterySaver;
-      syncRef.current?.setBatterySaving(pauseOnBatterySaver && isPowerSaving());
+      thumbsRef.current?.setBatterySaving(pauseOnBatterySaver && isPowerSaving());
       holdState.current.saving = pauseOnBatterySaver && isPowerSaving();
       keepRef.current?.setHeld(isKeepHeld());
       changePrefs((current) => ({ ...current, pauseOnBatterySaver }));
@@ -878,19 +863,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const setGroupPosts = useCallback((groupPosts: boolean) => changePrefs((current) => ({ ...current, groupPosts })), [changePrefs]);
   const setPhoneBadge = useCallback((phoneBadge: boolean) => changePrefs((current) => ({ ...current, phoneBadge })), [changePrefs]);
-  const setOfflineLeftOut = useCallback(
-    (folder: string, out: boolean, files: readonly OfflineIndexFile[]) => {
-      const next = new Set(leftOut.current);
-      if (out) next.add(folder);
-      else next.delete(folder);
-      leftOut.current = next;
-      syncRef.current?.setLeftOut(next);
-      if (out) syncRef.current?.dropCopies(files);
-      changePrefs((current) => ({ ...current, offlineLeftOut: [...next] }));
-    },
-    [changePrefs],
-  );
-
   const setKeep = useCallback(
     (change: (current: KeepPrefs) => KeepPrefs) => {
       changePrefs((current) => {
@@ -925,13 +897,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setKeep((current) => (Object.keys(current.opened).length === 0 ? current : { ...current, opened: {} }));
     keepRef.current?.forget("opened");
   }, [setKeep]);
-  const setSyncOptions = useCallback(
-    (change: Partial<Pick<Prefs, "syncWorkers" | "onlyWhenCharging" | "onlyUnmetered">>) => {
+  const setSaveOptions = useCallback(
+    (change: Partial<Pick<Prefs, "onlyWhenCharging" | "onlyUnmetered">>) => {
       changePrefs((current) => {
         const next = { ...current, ...change };
-        conditions.current = { ...conditions.current, charging: next.onlyWhenCharging, unmetered: next.onlyUnmetered, workers: next.syncWorkers };
-        syncRef.current?.setWorkers(next.syncWorkers);
-        syncRef.current?.nudge();
+        conditions.current = { ...conditions.current, charging: next.onlyWhenCharging, unmetered: next.onlyUnmetered };
+        thumbsRef.current?.nudge();
         keepRef.current?.nudge();
         return next;
       });
@@ -995,19 +966,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     keep?.nudge();
   }, [keep, driveReady]);
 
-  const clearOffline = useCallback(async () => {
-    const current = sessionRef.current;
-    const engine = syncRef.current;
-    if (!current || !engine) return;
-    syncRef.current = null;
-    await engine.stop();
-    // Unpaired while it waited: that deletes everything itself, and a new pairing's files are not for wiping.
-    if (sessionRef.current !== current) return;
-    wipeOfflineFiles();
-    changePrefs((prefs) => ({ ...prefs, syncPaused: true }));
-    startSync(current, true);
-  }, [changePrefs, startSync]);
-
   /** Reads the list again after a change. A read already under way may have started before it. */
   const refreshAfterChange = useCallback(async () => {
     await inFlight.current?.job;
@@ -1033,12 +991,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const resetSettings = useCallback(() => {
     const keepWorkers = DEFAULT_PREFS.keep.workers;
-    conditions.current = { charging: DEFAULT_PREFS.onlyWhenCharging, unmetered: DEFAULT_PREFS.onlyUnmetered, workers: DEFAULT_PREFS.syncWorkers, keepWorkers };
-    syncRef.current?.setWorkers(DEFAULT_PREFS.syncWorkers);
+    conditions.current = { charging: DEFAULT_PREFS.onlyWhenCharging, unmetered: DEFAULT_PREFS.onlyUnmetered, keepWorkers };
     keepRef.current?.setWorkers(keepWorkers);
     changePrefs(resetPrefs);
     setPauseOnBatterySaver(DEFAULT_PREFS.pauseOnBatterySaver);
-    syncRef.current?.nudge();
+    thumbsRef.current?.nudge();
     keepRef.current?.nudge();
   }, [changePrefs, setPauseOnBatterySaver]);
 
@@ -1092,7 +1049,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const removeFiles = useCallback(
     (files: readonly OfflineIndexFile[]) => {
-      syncRef.current?.forget(files);
+      thumbsRef.current?.forget(files);
       keepRef.current?.release(files);
       changeListing((listing) => withoutFiles(listing, new Set(files.map((file) => file.id))));
       void refreshAfterChange();
@@ -1116,13 +1073,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     () => ({
       access,
       lastAccess,
-      sync,
-      setSyncPaused,
+      thumbs,
+      saveThumbs,
+      stopThumbs,
+      setKeepUpThumbs,
+      clearThumbs,
       setPauseOnBatterySaver,
       setGroupPosts,
-      setOfflineLeftOut,
       setPhoneBadge,
-      clearOffline,
       keep,
       setKeep,
       pinFiles: pinFilesNow,
@@ -1134,7 +1092,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       resetSettings,
       setDriveOff,
       waitingFavorites,
-      setSyncOptions,
+      setSaveOptions,
       setFavorite,
       removeFiles,
       booting,
@@ -1176,13 +1134,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       prefs,
       access,
       lastAccess,
-      sync,
-      setSyncPaused,
+      thumbs,
+      saveThumbs,
+      stopThumbs,
+      setKeepUpThumbs,
+      clearThumbs,
       setPauseOnBatterySaver,
       setGroupPosts,
-      setOfflineLeftOut,
       setPhoneBadge,
-      clearOffline,
       keep,
       setKeep,
       pinFilesNow,
@@ -1194,7 +1153,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       resetSettings,
       setDriveOff,
       waitingFavorites,
-      setSyncOptions,
+      setSaveOptions,
       setFavorite,
       removeFiles,
       pairWith,
@@ -1217,7 +1176,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     ],
   );
   awayRef.current = away;
-  const media = useMemo(() => ({ session, connection, sync, away }), [session, connection, sync, away]);
+  const media = useMemo(() => ({ session, connection, thumbs, away }), [session, connection, thumbs, away]);
   return (
     <LibraryContext value={value}>
       <MediaContext value={media}>{children}</MediaContext>
@@ -1243,7 +1202,7 @@ async function wipeEverything(keepDrivePair = false): Promise<void> {
     import("./media-ready").then(({ forgetPreparedMedia }) => forgetPreparedMedia()),
     forgetDrive(keepDrivePair),
     (async () => {
-      wipeOfflineFiles();
+      wipeThumbs();
       wipeKeptFiles();
       clearExports();
     })(),

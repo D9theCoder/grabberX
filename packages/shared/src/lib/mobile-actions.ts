@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { driveSettingsPatchSchema } from "./drive";
-import { offlineSettingsPatchSchema } from "./offline";
 import { SMOOTH_ID } from "./smooth-cache";
 import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
@@ -113,8 +112,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
       .max(PHONE_DELETE_BATCH, "That is too many files at once."),
   }),
   z.strictObject({ action: z.literal("settings.save"), patch: phoneSettingsPatchSchema }),
-  z.strictObject({ action: z.literal("offline.save"), patch: offlineSettingsPatchSchema }),
-  // Forgets the copies the PC gave up on, so it tries them again.
+  // From a phone app before the automatic offline copies were removed (ADR-40): understood, so it gets a clear answer.
+  z.strictObject({ action: z.literal("offline.save"), patch: z.unknown() }),
   z.strictObject({ action: z.literal("offline.retry") }),
   // Signing in and the OAuth client stay on the PC: Google sends the sign-in back to the PC itself.
   z.strictObject({ action: z.literal("drive.save"), patch: driveSettingsPatchSchema.strict() }),

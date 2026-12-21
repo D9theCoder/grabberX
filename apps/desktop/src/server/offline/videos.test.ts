@@ -56,11 +56,10 @@ describe("isFastStartMp4", () => {
 });
 
 describe("chooseCodec", () => {
-  it("keeps short videos on the processor unless the graphics card is chosen for all", () => {
+  it("keeps short videos on the processor and gives long ones to the graphics card", () => {
     const clip = (durationSec: number) => ({ durationSec }) as Parameters<typeof chooseCodec>[0];
     expect(chooseCodec(clip(30), "h264_nvenc")).toBe("libx264");
     expect(chooseCodec(clip(300), "h264_nvenc")).toBe("h264_nvenc");
-    expect(chooseCodec(clip(30), "h264_nvenc", true)).toBe("h264_nvenc");
-    expect(chooseCodec(clip(30), null, true)).toBe("libx264");
+    expect(chooseCodec(clip(300), null)).toBe("libx264");
   });
 });

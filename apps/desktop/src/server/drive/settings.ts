@@ -2,10 +2,34 @@ import "server-only";
 import { join } from "node:path";
 import { driveSettingsPatchSchema, driveSettingsSchema } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveSettingsPatch } from "@grabberx/shared/lib/drive";
-import { normalizeAccountFolders, validFields } from "@/server/offline/settings";
+import { isReserved, isValidFolderName } from "@/server/paths";
 import { serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, readJsonFile, setAsideDamaged, writeJson } from "@/server/store";
+
+/** Account folder names as the settings file keeps them: real folders only, one per name whatever its case. */
+function normalizeAccountFolders(names: readonly string[]): string[] {
+  const kept = new Map<string, string>();
+  for (const folder of names.map((name) => name.trim())) {
+    const key = folder.toLowerCase();
+    if (isValidFolderName(folder) && !isReserved(folder) && !kept.has(key)) kept.set(key, folder);
+  }
+  return [...kept.values()];
+}
+
+/** The fields of a saved settings file that are still valid, so one bad value doesn't reset the rest. */
+function validFields(
+  shape: Record<string, { safeParse(value: unknown): { success: boolean; data?: unknown } }>,
+  json: unknown,
+): Record<string, unknown> {
+  const record = (typeof json === "object" && json !== null ? json : {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(shape).flatMap(([key, schema]) => {
+      const parsed = record[key] === undefined ? null : schema.safeParse(record[key]);
+      return parsed?.success ? [[key, parsed.data]] : [];
+    }),
+  );
+}
 
 /** What a Drive module keeps in memory, made anew for another state folder so it never sees the previous one's. */
 export function perHome<T>(name: string, create: () => T): T {

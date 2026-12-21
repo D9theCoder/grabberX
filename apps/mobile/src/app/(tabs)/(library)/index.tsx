@@ -25,7 +25,6 @@ import { CardReflow, CardsMoving, useCardFlip } from "../../../gallery/use-card-
 import { LibraryMenu } from "../../../gallery/menus";
 import { UpdatesButton } from "../../../gallery/updates-button";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
-import { OfflineSheet } from "../../../gallery/offline-sheet";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
 import { useLibrary } from "../../../state/library-context";
@@ -36,7 +35,7 @@ import { TextButton } from "../../../ui/controls";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
-import { GridIcon, ListIcon, MoreIcon, OfflineIcon, SettingsIcon } from "../../../ui/icons";
+import { GridIcon, ListIcon, MoreIcon, SettingsIcon } from "../../../ui/icons";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { tick } from "../../../ui/menu-finger";
 import { Screen, usePullRefresh, useTopSpace } from "../../../ui/screen";
@@ -55,7 +54,7 @@ const VIEWS = [
 ];
 
 export default function LibraryScreen() {
-  const { listing, prefs, problem, refreshing, refresh, session, sync, setView, setHomeColumns } = useLibrary();
+  const { listing, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
   const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
@@ -66,7 +65,6 @@ export default function LibraryScreen() {
   const onScroll = useTabScroll();
   const pc = useAct();
   const [menu, setMenu] = useState(false);
-  const [offline, setOffline] = useState(false);
   const pullToRefresh = usePullRefresh(refresh);
   // The Updates button's count, and which covers say Paused.
   const { count: updatesCount, check, paused, accounts, updates } = useUpdates();
@@ -116,8 +114,8 @@ export default function LibraryScreen() {
 
   const grouped = prefs.groupPosts;
   const flights = prefs.albumTransition === "flight";
-  const media = useRef({ session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights });
-  media.current = { session, sync, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights };
+  const media = useRef({ session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights });
+  media.current = { session, thumbs, offline: problem?.kind === "unreachable", width, radius: shape.cover, listing, grouped, flights };
   // Sorting a big album into months takes a moment, so it starts while the finger is still down. The album gets the
   // same answer back.
   const ready = useCallback((card: AlbumCard) => {
@@ -126,13 +124,13 @@ export default function LibraryScreen() {
   }, []);
   /** Opens the album, its cover flying in from `rect`, where it is drawn now, when there is one. Both views open so. */
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
-    const { session, sync, offline, width, flights } = media.current;
+    const { session, thumbs, offline, width, flights } = media.current;
     if (flights && rect && card.cover && session) {
       liftOff({
         folder: card.folder,
         fileId: card.cover.id,
         rect,
-        source: thumbOf(card.cover, session, sync, offline),
+        source: thumbOf(card.cover, session, thumbs, offline),
         radius,
         size: tileSize(width, Math.min(...COLUMN_CHOICES)),
       });
@@ -168,7 +166,7 @@ export default function LibraryScreen() {
     cover: (folder) => {
       const cover = cards.find((card) => card.folder === folder)?.cover;
       if (!cover || !session) return null;
-      const source = thumbOf(cover, session, sync, problem?.kind === "unreachable");
+      const source = thumbOf(cover, session, thumbs, problem?.kind === "unreachable");
       return { fileId: cover.id, source, radius: list ? COVER_RADIUS : shape.cover, size: list ? 0 : zoomRef.current.layout.cover };
     },
     find: async (folder) => {
@@ -259,7 +257,6 @@ export default function LibraryScreen() {
         <Header start={<Segmented label="View as" value={prefs.view} options={VIEWS} onChange={setView} />}>
           <UpdatesButton count={updatesCount} checking={check?.status === "checking"} />
           <TextButton accessibilityLabel="Settings" icon={<SettingsIcon color={colors.accent} />} onPress={openSettings} />
-          <TextButton accessibilityLabel="Offline on this phone" icon={<OfflineIcon color={colors.accent} />} onPress={() => setOffline(true)} />
           <TextButton menu accessibilityLabel="Library options" icon={<MoreIcon color={colors.accent} />} onPress={() => setMenu(true)} />
         </Header>
       }
@@ -313,7 +310,6 @@ export default function LibraryScreen() {
         )}
       </View>
       <LibraryMenu open={menu} onClose={() => setMenu(false)} busy={pc.busy !== null} onUpdateAll={updateAll} onSettings={openSettings} />
-      <OfflineSheet open={offline} onClose={() => setOffline(false)} />
       {list ? null : accountMenu.sheets}
     </Screen>
   );

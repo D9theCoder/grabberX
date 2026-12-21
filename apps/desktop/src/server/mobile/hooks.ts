@@ -15,8 +15,8 @@ import { mediaKindOf } from "@grabberx/shared/lib/media-types";
 import { PHONE_ACT_BODY_BYTES, PHONE_ACTION_PERMISSION, phoneActionSchema, phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import type { PhoneAction, PhoneActionResult } from "@grabberx/shared/lib/mobile-actions";
 import { KIND_TO_MEDIA, remoteDownloadRequestSchema, remoteStopRequestSchema, summarizeMobileRun } from "@grabberx/shared/lib/mobile-downloads";
-import { effectiveAccountRule, isAccountIncluded, isKindListed, KEPT_COPY_HEADER, OFFLINE_QUALITIES, offlinePresetId } from "@grabberx/shared/lib/offline";
-import type { KeptCopyState, OfflineSettings } from "@grabberx/shared/lib/offline";
+import { KEPT_COPY_HEADER, OFFLINE_QUALITIES, offlinePresetId } from "@grabberx/shared/lib/offline";
+import type { KeptCopyState } from "@grabberx/shared/lib/offline";
 import { phoneSmoothSchema, phoneSmoothSettings, phoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { endMessage } from "@grabberx/shared/lib/run-copy";
@@ -67,9 +67,9 @@ import {
 import type { GatewayHooks } from "@/server/mobile/gateway";
 import { consumePairingToken } from "@/server/mobile/pairing";
 import type { CachedCopy } from "@/server/offline/cache";
-import { getOfflineEngine, notifyOfflineSettingsChanged } from "@/server/offline/engine";
-import { buildOfflineIndex, isFileInOfflineSelection } from "@/server/offline/index";
-import { getOfflineSettings, saveOfflineSettings } from "@/server/offline/settings";
+import { getCopyMaker } from "@/server/offline/copy-maker";
+import { buildOfflineIndex } from "@/server/offline/index";
+import { getCopiesLimitMB } from "@/server/offline/settings";
 import { getOfflineThumbnail } from "@/server/offline/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { archiveLines, phoneAccounts, phoneLease, receivePhoneFile, recordPhoneRun } from "@/server/phone-sync";
@@ -108,6 +108,8 @@ const INVALID = "That request wasn't valid.";
 const TOO_LARGE = "That request was too large.";
 const NO_SUCH_RUN = "That run doesn't exist.";
 const NO_SUCH_ACCOUNT = "That account doesn't exist.";
+/** For a phone app from before the automatic offline copies were removed (ADR-40). */
+const COPIES_GONE = "The PC no longer makes offline copies by itself. Update grabberX on this phone.";
 const OTHER_DRIVE_KEY = "This phone's Google Drive key changed since it paired. Pair it again from grabberX on the PC.";
 const UNBOUND_DRIVE_KEY = "Pair this phone again from grabberX on the PC to use Google Drive away from the PC.";
 const PAIR_OVER_HTTPS = "Update grabberX on this phone, then scan a new code from the PC.";
@@ -312,13 +314,8 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
         return { ok: true };
       });
     case "offline.save":
-      return displayable(async () => {
-        await saveOfflineSettings(action.patch);
-        notifyOfflineSettingsChanged();
-        return { ok: true };
-      });
+      return refused(400, COPIES_GONE);
     case "offline.retry":
-      await getOfflineEngine().retryFailed();
       return ok();
     case "drive.save":
       return displayable(async () => {
@@ -460,10 +457,8 @@ const onRun = read(async (url) => {
 
 /** Only the settings a phone may change are sent to it, never a path on the PC. */
 const onSettings = read(async () => {
-  const [settings, offline] = await Promise.all([getSettings(), getOfflineSettings()]);
+  const [settings, copiesLimitMB] = await Promise.all([getSettings(), getCopiesLimitMB()]);
   const { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts } = settings;
-  // Everything but the folder of the copies, which is a path on the PC.
-  const { cacheDir: _cacheDir, version: _version, ...offlineView } = offline;
   // Drive is experimental: if it can't be read, the rest of the settings still have to load.
   const drive = await phoneDriveView().catch((error: unknown) => {
     console.error("grabberX: could not read Google Drive for a phone.", error);
@@ -471,7 +466,8 @@ const onSettings = read(async () => {
   });
   return ok({
     settings: { cookies, defaultMedia, historyRetention, concurrency, schedule, removeEmptyAccounts },
-    offline: offlineView,
+    // Only for a phone app from before the automatic offline copies were removed: it can't read the settings without it.
+    offline: { enabled: false, quality: "high", phoneBudgetMB: 2000, pcCacheMB: copiesLimitMB, onlyWhenPluggedIn: true },
     drive,
   });
 });
@@ -604,31 +600,26 @@ const onOfflineIndex = paired(async (req, res) => {
   sendJson(res, 200, result.payload, { etag: result.etag, "cache-control": "no-cache" }, isHead(req));
 });
 
-/** What the phone should keep, newest first, and which copies the PC has made. It only reads; the PC does the work. */
+const NO_COPIES = { planned: 0, ready: 0, pending: 0, failed: 0, readyBytes: 0, pendingBytes: 0 };
+
+/** Only phone apps from before the automatic offline copies were removed ask this: there is nothing to keep. */
 const onOfflinePlan = paired(async (req, res) => {
-  const query = urlOf(req).searchParams;
-  const since = query.get("since");
-  const plan = await getOfflineEngine().getPlan(
-    await getOfflineSettings(),
-    since !== null && /^\d{1,12}$/.test(since) ? Number(since) : null,
-    query.get("epoch"),
-  );
+  const plan = {
+    ok: true,
+    enabled: false,
+    epoch: "none",
+    seq: 0,
+    full: true,
+    budgetBytes: 0,
+    entries: [],
+    removed: [],
+    totals: NO_COPIES,
+    paused: null,
+    etaSeconds: null,
+    ffmpeg: true,
+  };
   sendJson(res, 200, plan, {}, isHead(req));
 });
-
-/** The media file an offline thumbnail or copy is asked for, or undefined once a refusal has been answered. */
-async function offlineMedia(req: IncomingMessage, res: ServerResponse, excluded: string) {
-  const query = urlOf(req).searchParams;
-  const account = query.get("account") ?? "";
-  const path = query.get("path") ?? "";
-  const settings: OfflineSettings = await getOfflineSettings();
-  if (!settings.enabled) return void fail(res, 403, "Offline copies are turned off on the PC.");
-  if (!account || !isAccountIncluded(settings, account)) return void fail(res, 403, "That account isn't included in offline browsing.");
-  const media = await mediaFile(res, account, path);
-  if (!media) return;
-  if (!isKindListed(settings, account, media.kind)) return void fail(res, 403, excluded);
-  return { account, path, settings, ...media, versioned: query.get("v") === media.version };
-}
 
 /** A media file of the library with its version, or undefined once a refusal has been answered. */
 async function mediaFile(res: ServerResponse, account: string, path: string, headers: Record<string, string> = {}, head = false) {
@@ -637,7 +628,7 @@ async function mediaFile(res: ServerResponse, account: string, path: string, hea
     file = await statMediaFile(account, path);
   } catch (error) {
     if (error instanceof MediaPathError) return void fail(res, error.status, error.message, headers, head);
-    console.error("grabberX: could not read a file for a phone's offline copy.", error);
+    console.error("grabberX: could not read a file for a phone.", error);
     return void fail(res, 500, "That file couldn't be read.", headers, head);
   }
   const kind = mediaKindOf(file.name);
@@ -660,9 +651,11 @@ function notModified(req: IncomingMessage, res: ServerResponse, headers: { etag:
 }
 
 const onOfflineThumb = paired(async (req, res) => {
-  const media = await offlineMedia(req, res, "That media type isn't included in offline browsing.");
+  const query = urlOf(req).searchParams;
+  const media = await mediaFile(res, query.get("account") ?? "", query.get("path") ?? "");
   if (!media) return;
-  const { file, kind, versioned } = media;
+  const { file, kind, version } = media;
+  const versioned = query.get("v") === version;
   const headers = offlineCacheHeaders(etagOf(file.info), versioned, file.info.mtime);
   if (notModified(req, res, headers)) return;
   const outcome = await getOfflineThumbnail(file.full, kind, file.info);
@@ -860,33 +853,7 @@ function serveFileRange(
   pipeline(createReadStream(served.path, { start, end, highWaterMark: READ_CHUNK_BYTES }), res, () => {});
 }
 
-const onOfflineFile = paired(async (req, res) => {
-  const media = await offlineMedia(req, res, "Offline copies are turned off for this media type.");
-  if (!media) return;
-  const { account, path, settings, file, kind, version, versioned } = media;
-  if (!(await isFileInOfflineSelection(account, path, settings))) return fail(res, 403, "That file isn't included in your offline selection.");
-
-  // An account may have a quality of its own, or keep only thumbnails on phones.
-  const { quality, copies } = effectiveAccountRule(settings, account);
-  if (!copies) return fail(res, 403, "This account keeps only thumbnails on phones.");
-  const headers = offlineCacheHeaders(`"${version}-${offlinePresetId(kind, quality)}"`, versioned, file.info.mtime);
-  const engine = getOfflineEngine();
-  await engine.ready();
-  const ref = { account, path, v: version, kind };
-  const copy = engine.lookup(ref, quality);
-  if (!copy) {
-    if (engine.isFailed(ref, quality)) {
-      const noFfmpeg = kind === "video" && engine.ffmpegMissing;
-      const error = noFfmpeg ? "This PC has no video converter, so videos cannot be prepared for offline use." : "The PC couldn't make an offline copy of this file.";
-      return sendJson(res, noFfmpeg ? 501 : 422, { ok: false, unavailable: true, error }, {}, isHead(req));
-    }
-    // The phone asks for ready copies only, so this is a race with a change on the PC. Make this file next.
-    engine.prioritize(`${account}/${path}`);
-    return sendJson(res, 202, { ok: false, preparing: true, paused: engine.pause(), retryAfter: 5 }, { "retry-after": "5" }, isHead(req));
-  }
-  if (notModified(req, res, headers)) return;
-  serveFileRange(req, res, servedCopy(copy, file), headers);
-});
+const onOfflineFile = paired(async (req, res) => fail(res, 403, COPIES_GONE, {}, isHead(req)));
 
 /** A copy of kind "pass" is the original file itself: it was already small and playable, so nothing was written. */
 const servedCopy = (copy: CachedCopy, file: Awaited<ReturnType<typeof statMediaFile>>) =>
@@ -902,8 +869,8 @@ const COPY_RETRY_S = 5;
 const MAX_COPY_RETRY_S = 3600;
 
 /**
- * One file in a quality its owner picked on the phone ("Keep on this phone"). Not the offline copies: it works with those
- * turned off, for any file of the library, and the phone may read every original anyway.
+ * One file in a quality its owner picked on the phone ("Keep on this phone"). For any file of the library: the phone may
+ * read every original anyway.
  */
 const onMediaCopy = paired(async (req, res) => {
   const query = urlOf(req).searchParams;
@@ -920,7 +887,7 @@ const onMediaCopy = paired(async (req, res) => {
   if (query.get("v") !== version) return fail(res, 409, "That file has changed since it was listed.", state("changed"), isHead(req));
 
   const slash = path.lastIndexOf("/");
-  const engine = getOfflineEngine();
+  const maker = getCopyMaker();
   const wanted = {
     id: `${account}/${path}`,
     account,
@@ -931,16 +898,16 @@ const onMediaCopy = paired(async (req, res) => {
     mtime: Math.floor(file.info.mtimeMs),
     v: version,
   };
-  const copy = await engine.request(wanted, quality, COPY_WAIT_MS);
+  const copy = await maker.request(wanted, quality, COPY_WAIT_MS);
   if (copy === "refused") {
-    const noFfmpeg = kind === "video" && engine.ffmpegMissing;
+    const noFfmpeg = kind === "video" && maker.ffmpegMissing;
     return fail(res, noFfmpeg ? 501 : 422, "The PC can't make a smaller copy of this file.", state("refused"), isHead(req));
   }
   // A download must not take this answer for the start of the file, so only a HEAD gets a 2xx.
   if (copy === "preparing") {
     // A copy that failed waits minutes before the PC tries it again; asking every few seconds meanwhile only holds
     // one of the phone's download slots.
-    const retryAfter = Math.min(MAX_COPY_RETRY_S, Math.max(COPY_RETRY_S, Math.ceil(engine.retryDelay(wanted, quality) / 1000)));
+    const retryAfter = Math.min(MAX_COPY_RETRY_S, Math.max(COPY_RETRY_S, Math.ceil(maker.retryDelay(wanted, quality) / 1000)));
     return sendJson(res, isHead(req) ? 202 : 503, { ok: false, preparing: true, retryAfter }, { ...state("preparing"), "retry-after": String(retryAfter) }, isHead(req));
   }
   const headers = { ...offlineCacheHeaders(`"${version}-${offlinePresetId(kind, quality)}"`, true, file.info.mtime), ...state("ready") };
