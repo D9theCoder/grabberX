@@ -1,6 +1,7 @@
 # The cover faded out instead of flying into its album
 
-- **Releases:** 1.1.42 to 1.2.8, by the history of the line at fault. No older APK was tried.
+- **Releases:** 1.1.42 to 1.2.8, by the history of the line at fault. No older APK was tried. Fixed in 1.2.10, and
+  confirmed on a phone.
 - **Effect:** with the **Zoom** transition, the cover's copy stayed where it was and faded out while the album changed
   behind it. Going back didn't fly either.
 
