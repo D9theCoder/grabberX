@@ -22,7 +22,7 @@ import {
 } from "../../modules/smooth-motion";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
-import { NOT_CACHED, parseCopies, parseRemoved, stillHeld, withCopy, withPlayed, withRemoved } from "../core/smooth-copies";
+import { losersTo, NOT_CACHED, parseCopies, parseRemoved, pcKeepWanted, sideOf, stillHeld, withCopy, withPlayed, withRemoved } from "../core/smooth-copies";
 import type { CachedCopy, CopyState } from "../core/smooth-copies";
 import { currentSmooth, useSmooth } from "./smooth";
 
@@ -46,6 +46,9 @@ function readRemoved(): string[] {
   }
   return removed;
 }
+
+/** Whether the person removed `id`'s cached copy by hand, so it isn't kept again by itself. */
+export const removedByHand = (id: string): boolean => readRemoved().includes(id);
 
 function noteRemoved(id: string, on: boolean) {
   const known = readRemoved();
@@ -132,6 +135,9 @@ export function hasCachedCopyFor(file: Pick<OfflineIndexFile, "account" | "folde
   return fileKeys.size > 0 && fileKeys.has(keyFor(file.account, offlineRelPath(file.folder, file.filename), file.v));
 }
 
+/** The cached videos as written down now, outside a component. */
+export const cachedCopiesNow = (): readonly CachedCopy[] => read().cached;
+
 export const useCachedCopies = (): readonly CachedCopy[] => useSyncExternalStore(subscribeCachedCopies, () => read().cached);
 
 const state = new Map<number, CopyState>();
@@ -175,9 +181,15 @@ export async function cacheSmoothed(session: Session, copy: CachedCopy): Promise
       if (share > (read().caching.get(copy.id) ?? 1)) setShare(copy.id, share);
     });
     if (done) {
-      write(withCopy(read().cached, { ...copy, bytes: copy.bytes ?? (await copyStatus(copy.id))?.size ?? null }));
+      // What is written down already names what made it best: a copy this phone made, say, cached on purpose now.
+      const known = read().cached.find(({ id }) => id === copy.id);
+      const bytes = copy.bytes ?? known?.bytes ?? (await copyStatus(copy.id))?.size ?? null;
+      const entry: CachedCopy = { ...copy, madeWith: known?.madeWith ?? copy.madeWith, bytes };
+      write(withCopy(read().cached, entry));
       // Cached on purpose again: it may be kept as played again later too.
       noteRemoved(copy.id, false);
+      // Kept on purpose beats any copy of the same video kept by itself, the PC's or this phone's.
+      await dropLosers(onPurposeEntry(entry));
     }
     return done;
   } finally {
@@ -186,6 +198,35 @@ export async function cacheSmoothed(session: Session, copy: CachedCopy): Promise
 }
 
 export const cancelSmoothed = (id: string) => cancelCacheCopy(id);
+
+const onPurposeEntry = (copy: CachedCopy): CachedCopy => read().cached.find(({ id }) => id === copy.id) ?? copy;
+
+/**
+ * Takes away the copies of `kept`'s video that it beats (`losersTo`), so a video has one smoothed copy. Not by hand:
+ * any of them may be kept again later, when the rules allow.
+ */
+async function dropLosers(kept: CachedCopy): Promise<void> {
+  const losers = losersTo(read().cached, kept, currentSmooth().copyWinner);
+  if (losers.length === 0) return;
+  for (const id of losers) {
+    toKeep.delete(id);
+    await dropCopy(id).catch((error) => console.warn("Couldn't remove a smoothed copy another one replaced.", error));
+  }
+  const gone = new Set(losers);
+  write(read().cached.filter(({ id }) => !gone.has(id)));
+}
+
+/**
+ * Writes down a copy kept by itself because it was played, the PC's or one this phone made, unless one of the same
+ * name is written down already, and takes away the copies of the same video it beats.
+ */
+export async function notePlayedCopy(copy: CachedCopy): Promise<void> {
+  // Read after the wait for it, so a change meanwhile isn't written over.
+  const known = read().cached;
+  const added = withPlayed(known, copy);
+  if (added !== known) write(added);
+  await dropLosers(read().cached.find(({ id }) => id === copy.id) ?? { ...copy, played: true });
+}
 
 export async function dropSmoothed(id: string): Promise<void> {
   noteRemoved(id, true);
@@ -205,8 +246,12 @@ let keeping: string | null = null;
  */
 export function keepPlayedSmoothed(session: Session, copy: CachedCopy): void {
   if (!keepsPlayedCopies || !currentSmooth().keepPlayed || read().caching.has(copy.id) || readRemoved().includes(copy.id)) return;
+  // One this phone made is here whole already, and the PC has nothing to fetch for it.
+  if (sideOf(copy.id) === "phone") return;
   const known = read().cached.find(({ id }) => id === copy.id);
   if (known && !known.played) return;
+  // Another copy of the video cached on purpose, or this phone's own with "Prefer phone", stays the one copy.
+  if (!pcKeepWanted(read().cached, copy, copy.id, currentSmooth().copyWinner)) return;
   if (keeping === copy.id || toKeep.has(copy.id)) return;
   toKeep.set(copy.id, { session, copy });
   void keepNext();
@@ -228,12 +273,10 @@ async function keepNext(): Promise<void> {
     const kept = await keepPlayedCopy(uri, headers, id, wifiOnly);
     // Cached on purpose meanwhile: that one is written down already.
     if (kept && !read().caching.has(id)) {
-      const { account, path, version, madeWith, addedAt } = copy;
+      const { account, path, version, madeWith } = copy;
       const bytes = copy.bytes ?? (await copyStatus(id))?.size ?? null;
-      // Read after the wait, so a change meanwhile isn't written over.
-      const known = read().cached;
-      const added = withPlayed(known, { id, account, path, version, madeWith, bytes, addedAt });
-      if (added !== known) write(added);
+      // When it was kept, which "Newest" goes by.
+      await notePlayedCopy({ id, account, path, version, madeWith, bytes, addedAt: Date.now() });
     }
   } catch (error) {
     console.warn("Couldn't keep the played smooth video.", error);

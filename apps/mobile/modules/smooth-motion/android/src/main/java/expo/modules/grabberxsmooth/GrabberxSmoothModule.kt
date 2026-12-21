@@ -89,7 +89,7 @@ class GrabberxSmoothModule : Module() {
       onDisk { runCatching { Copies.of(context).warm(CopyOrigin(url, headers, key)) }.isSuccess }
     }
 
-    Events("onCopyProgress")
+    Events("onCopyProgress", "onExportProgress")
 
     /** Fetches the whole of a copy and holds on to it, so it plays without the PC. False when it was cancelled. */
     AsyncFunction("cacheCopy") Coroutine { url: String, headers: Map<String, String>, key: String ->
@@ -135,6 +135,20 @@ class GrabberxSmoothModule : Module() {
     AsyncFunction("cachedCopyKeys") Coroutine { -> onDisk { Copies.of(context).cachedKeys() } }
 
     AsyncFunction("dropCopy") Coroutine { key: String -> onDisk { Copies.of(context).drop(key) } }
+
+    /**
+     * Smooths a video on this phone into a file and keeps it among the played smooth copies as `key`. Answers what became
+     * of it (`ExportOutcome.word`); rejects when it failed. One at a time: another asked meanwhile answers "busy".
+     */
+    AsyncFunction("exportSmoothed") Coroutine { uri: String, headers: Map<String, String>, key: String, options: SmoothOptions, chargingOnly: Boolean, unmeteredOnly: Boolean ->
+      onDisk {
+        Copies.of(context).exports.export(uri, headers, key, options, chargingOnly, unmeteredOnly) { share ->
+          sendEvent("onExportProgress", mapOf("key" to key, "share" to share))
+        }.word
+      }
+    }
+
+    Function("cancelExport") { -> Copies.of(context).exports.cancel() }
 
     /** Writes a copy held whole to `uri` as one video file. False when it isn't here. */
     AsyncFunction("exportCopy") Coroutine { key: String, uri: String ->

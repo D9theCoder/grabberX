@@ -51,6 +51,7 @@ import { phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "
 import { keepStore, phoneStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, wipeKeptFiles, wipeOfflineFiles } from "./storage";
 import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
+import { setPhoneCopyContext } from "./phone-copies";
 import {
   DEFAULT_PREFS,
   forgetEverything,
@@ -659,6 +660,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.remove();
   }, [booting, session, pcThere]);
+  // Videos waiting to be saved from this phone's own smoothing come from the PC only while it can be reached.
+  const pcAway = offline || unreachable;
+  useEffect(() => {
+    if (booting) return;
+    setPhoneCopyContext(session, pcAway);
+  }, [booting, session, pcAway]);
   // What the phone sent is on the PC's list now.
   const syncedAt = phone.state?.sync.at ?? 0;
   const sentBefore = useRef(0);

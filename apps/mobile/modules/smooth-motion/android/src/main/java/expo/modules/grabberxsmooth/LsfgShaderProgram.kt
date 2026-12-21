@@ -62,7 +62,9 @@ internal class LsfgShaderProgram(
   hdr: Boolean,
   gate: SmoothGate,
   private val pipelineCache: String,
-) : SmoothingProgram<LsfgTick, Long>(options, screenFps, hdr, gate) {
+  offline: Boolean = false,
+  knownRate: Rate? = null,
+) : SmoothingProgram<LsfgTick, Long>(options, screenFps, hdr, gate, offline, knownRate) {
   override val tag = "GrabberxLsfg"
   override val alignWidth = 2
   override val alignHeight = 2
@@ -130,6 +132,8 @@ internal class LsfgShaderProgram(
   private fun learnedKey(out: Double) = "$workWidth x $workHeight ${out.roundToInt()} ${options.lsfgFlowScale} ${options.lsfgPerformance}"
 
   private fun initialTier(out: Double): Int {
+    // A file is made at the settings asked for, however slow they were for playing.
+    if (offline) return 0
     val learned = slowTiers[learnedKey(out)] ?: return 0
     return if (System.nanoTime() - learned.second > CAP_NS) 0 else learned.first
   }
@@ -143,13 +147,19 @@ internal class LsfgShaderProgram(
 
   /** The engine for this video, or null while frames go through as they are. */
   private fun readyEngine(): Lsfg? {
+    if (offline && hdr && !broken) abort("HDR videos aren't smoothed on this phone")
     if (broken || hdr) return null
     val rate = meter.rate()
     val worthIt = rate != null && outputFps(rate) > rate.fps + 0.5 && (options.target != 0 || rate.fps * 2 <= screenFps + 1 || speed < 1)
+    if (offline && rate != null && !worthIt) {
+      abort("This video doesn't need smoothing at these settings")
+      return null
+    }
     if (!gate.active || (rate != null && !worthIt)) {
       stop()
       return null
     }
+    if (yieldsToExport()) return null
     if (rate == null) return engine
     if (pausedForLoad) return null
     val out = outputFps(rate)
@@ -164,11 +174,13 @@ internal class LsfgShaderProgram(
     }
     // Opening compiles the shaders, which takes seconds the first time, so it happens beside the video.
     val pending = opening ?: startOpening(initialTier(out)).also { opening = it }
-    if (!pending.future.isDone) return null
+    // Making a file waits for the engine, so no frame goes out unsmoothed.
+    if (!pending.future.isDone && !offline) return null
     opening = null
     val handle = result(pending)
     if (handle == null) {
       broken = true
+      if (offline) abort("LSFG didn't start")
       return null
     }
     val opened = attached(Lsfg(handle, workWidth, workHeight, pending.tier)) ?: return null
@@ -228,7 +240,15 @@ internal class LsfgShaderProgram(
       } else {
         val made = LsfgNative.draw(engine.handle, t)
         val time = previous.timeUs + ((timeUs - previous.timeUs) * t.toDouble()).roundToLong()
-        if (made < 0) miss() else ticks.addLast(LsfgTick(frame.index, time, made, number, t))
+        if (made >= 0) {
+          ticks.addLast(LsfgTick(frame.index, time, made, number, t))
+        } else if (offline) {
+          // Never when a file is made, which takes no more source frames until the frames made are out.
+          abort("LSFG had nowhere to draw a frame")
+          return
+        } else {
+          miss()
+        }
       }
     }
     pace(engine)
@@ -256,7 +276,13 @@ internal class LsfgShaderProgram(
       source(tick.source)?.let { emitCopy(it, tick.timeUs) }
       return
     }
+    if (offline) awaitReady(current, tick.slot)
     if (!LsfgNative.ready(current.handle, tick.slot)) {
+      if (offline) {
+        LsfgNative.give(current.handle, tick.slot)
+        abort("LSFG took too long to draw a frame")
+        return
+      }
       miss()
       LsfgNative.give(current.handle, tick.slot)
       return
@@ -271,6 +297,12 @@ internal class LsfgShaderProgram(
     }
     LsfgNative.give(current.handle, tick.slot)
     hit()
+  }
+
+  /** Making a file: waits until the card has drawn `slot`, or the longest a frame is waited for. */
+  private fun awaitReady(engine: Lsfg, slot: Int) {
+    val until = System.nanoTime() + OFFLINE_WAIT_NS
+    while (!LsfgNative.ready(engine.handle, slot) && System.nanoTime() < until) Thread.sleep(1)
   }
 
   private fun retire(old: Lsfg) {

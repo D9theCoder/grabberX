@@ -26,7 +26,7 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { canSmooth, setSmoothActive } from "../../modules/smooth-motion";
 import { originalSource } from "../core/api";
 import { resolveVideoSmooth } from "../core/playback-smooth";
-import { copyOfFile } from "../core/smooth-copies";
+import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
 import { onScreenCopy } from "../core/on-screen-copy";
 import type { OnScreenCopy } from "../core/on-screen-copy";
 import { driveCopyOf } from "../core/drive-files";
@@ -39,6 +39,7 @@ import { useCoversApp } from "../state/viewing";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { bufferFor, prepare, readyPicture, savedCopyClip, usePreparedPicture, videoClipOf, videoPlayers } from "../state/media-ready";
 import type { VideoClip } from "../state/media-ready";
+import { usePhoneSmoothed } from "../state/phone-copies";
 import { useCachedCopies, useCopyState, useKeepPlayed } from "../state/smooth-copies";
 import { screenRateLine, setSmooth, setSmoothSpeed, useSmooth } from "../state/smooth";
 import { usePcSmooth } from "../state/use-pc-smooth";
@@ -282,7 +283,11 @@ export function Viewer({
   // in to smooth it again on this phone.
   const cachedCopies = useCachedCopies();
   const [badSmoothed, setBadSmoothed] = useState<string | null>(null);
-  const cachedEntry = isVideo ? copyOfFile(cachedCopies, data) : null;
+  const chosenEntry = isVideo ? copyOfFile(cachedCopies, data, smooth.copyWinner) : null;
+  // A copy kept by itself, of the side "Which copy wins" passes over, steps aside while the winning side can smooth the
+  // video now, so that side's own copy comes to replace it. Decided before it is held, so it never switches mid-play.
+  const canNow = whoCanSmooth({ canSmooth, smoothOn: smooth.on, madeOnPc: smooth.pc, away, hasPlain: plain !== null });
+  const cachedEntry = stepsAside(chosenEntry, smooth.copyWinner, canNow) ? null : chosenEntry;
   // The same for a smoothed copy cached while the video plays.
   const heldSmoothed = useRef<OnScreenCopy | null>(null);
   heldSmoothed.current = onScreenCopy(heldSmoothed.current, onScreen, cachedEntry?.id ?? null, (id) => !cachedCopies.some((entry) => entry.id === id));
@@ -331,6 +336,8 @@ export function Viewer({
   useKeepPlayed(session, played);
   // Not the last file's player: it is released as soon as its page lets it go.
   const player = clip && videoSource && clip.id === data.id ? clip.player : null;
+  // The video this phone smooths itself from the original, kept as a smooth copy of its own when Settings → Motion says.
+  usePhoneSmoothed(session, isVideo && player && smoothPlan.smoothOnPhone && !smoothPlan.useCached ? data : null);
   // The PC's listing may have no size for a video; the player knows it once it has loaded.
   const track = player?.videoTrack?.size;
   const shape = known ?? (track ? track.width / track.height : undefined);

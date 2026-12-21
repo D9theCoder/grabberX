@@ -8,6 +8,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { fileNames, fileNamesAsync } from "../../modules/system";
 import { localFileName } from "../core/file-name";
+import type { CopyWinner } from "../core/smooth-copies";
 import { smoothFileSource } from "../core/api";
 import type { Session } from "../core/api";
 import { parseGlassSettings } from "../core/glass-settings";
@@ -396,6 +397,9 @@ export const saveVideoRoom = (mb: number) => writeNow(videoRoomFile(), String(mb
 
 export type KeepPlayedOn = "any" | "wifi";
 
+/** When this phone keeps the videos it smooths itself: never, only while plugged in, or whenever it can. */
+export type KeepPhoneSmoothed = "off" | "charging" | "always";
+
 export interface Smooth {
   on: boolean;
   settings: InterpolationSettings;
@@ -409,6 +413,10 @@ export interface Smooth {
   keepPlayed: boolean;
   /** Which networks those are fetched over: any, or only one that isn't metered (Wi-Fi, mostly). */
   keepPlayedOn: KeepPlayedOn;
+  /** When a video this phone smooths itself is kept as a smooth copy of its own, with the played ones. */
+  keepPhone: KeepPhoneSmoothed;
+  /** Which copy stays when the PC and this phone each have one of a video. Copies cached on purpose always stay. */
+  copyWinner: CopyWinner;
 }
 
 

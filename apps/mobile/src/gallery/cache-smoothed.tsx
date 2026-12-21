@@ -1,6 +1,6 @@
 import { cachesCopies } from "../../modules/smooth-motion";
 import type { Session } from "../core/api";
-import { cacheHint, cacheLabel } from "../core/smooth-copies";
+import { cacheHint, cacheLabel, sideOf } from "../core/smooth-copies";
 import type { CachedCopy, CopyState } from "../core/smooth-copies";
 import { cacheSmoothed, cancelSmoothed, copyStateOf, dropSmoothed } from "../state/smooth-copies";
 import { SaveIcon } from "../ui/icons";
@@ -16,7 +16,10 @@ export function toggleCached(session: Session, copy: CachedCopy, say: (text: str
   if (kind === "cached") {
     confirm({
       title: "Remove this cached video?",
-      body: "It is removed from this phone only. Your PC keeps it, and it then plays only while your PC can be reached.",
+      body:
+        sideOf(copy.id) === "phone"
+          ? "This phone made it, so this is its only copy. It isn't saved again by itself, and the video is smoothed as it plays."
+          : "It is removed from this phone only. Your PC keeps it, and it then plays only while your PC can be reached.",
       action: "Remove",
       onConfirm: () => void dropSmoothed(copy.id).catch((error) => say(`Couldn't remove the cached video. ${reason(error)}`, true)),
     });

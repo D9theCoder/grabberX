@@ -1,7 +1,7 @@
 /** Smooth motion on this phone: whether it is on, how it is set, and the players that get it. */
 import type { VideoPlayer } from "expo-video";
 import { useSyncExternalStore } from "react";
-import { ALGORITHM_CHOICES, engineOptions, interpolationSettingsSchema, lsfgQuality } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, engineOptions, interpolationSettingsSchema, lsfgQuality, methodOf } from "@grabberx/shared/lib/interpolation";
 import type { InterpolationSettings } from "@grabberx/shared/lib/interpolation";
 import { DEFAULT_PHONE_SPEED_LIMIT, PHONE_SPEED_LIMITS } from "@grabberx/shared/lib/phone-smooth";
 import { attachSmooth, screenFps } from "../../modules/smooth-motion";
@@ -22,6 +22,10 @@ function parseSmooth(text: string | null): Smooth {
     keepPlayed: value.keepPlayed !== false,
     // Mobile data as well unless chosen otherwise: it is cheap for most, and the video plays sooner without the PC.
     keepPlayedOn: value.keepPlayedOn === "wifi" ? "wifi" : "any",
+    // Only while plugged in unless chosen otherwise: making a copy is heavy work for the graphics card and the battery.
+    keepPhone: value.keepPhone === "off" || value.keepPhone === "always" ? value.keepPhone : "charging",
+    // The PC's copy is usually the better one.
+    copyWinner: value.copyWinner === "phone" || value.copyWinner === "newest" ? value.copyWinner : "pc",
   };
 }
 
@@ -79,6 +83,22 @@ export function attachPhoneSmooth(player: VideoPlayer) {
   const speed = settings.matchSpeed ? playbackSpeed : 1;
   const options = optionsOf(settings, speed, speedLimit);
   if (options) attachSmooth(player, options);
+}
+
+/**
+ * How a video is smoothed into a copy of its own on this phone: as it plays at 1× with the settings now. Null when the
+ * settings add no frames.
+ */
+export function exportOptions(): SmoothOptions | null {
+  const { settings, speedLimit } = read();
+  return optionsOf(settings, 1, speedLimit);
+}
+
+/** What made a copy this phone smoothed itself, as the list of smoothed videos shows it. */
+export function phoneMadeWith(): string {
+  const { settings } = read();
+  const method = settings.engine === "lsfg" && lsfgShaders() ? "LSFG" : (ALGORITHMS.find((entry) => entry.value === methodOf(settings))?.label ?? "Smooth motion");
+  return `${method}, on this phone`;
 }
 
 export function applySmooth(player: VideoPlayer) {
