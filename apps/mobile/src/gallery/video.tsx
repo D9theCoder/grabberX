@@ -3,21 +3,21 @@ import { VideoView } from "expo-video";
 import type { VideoPlayer } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Keyframe, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
+import { formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, SPEED_PRESETS, speedIndex } from "@grabberx/shared/gallery/video-player";
 import { withAlpha } from "../core/material-color";
 import { bufferedShare, clock, playedOut } from "../core/playback";
 import type { Timeline } from "../state/use-pc-smooth";
 import { ExpandIcon, MoreIcon, MutedIcon, PauseIcon, PlayIcon, ShrinkIcon, SkipIcon, SmoothIcon, VolumeIcon } from "../ui/icons";
 import { useLook, useMaterialSchemes } from "../ui/look";
-import { Slider as GlassSlider } from "../ui/slider";
+import { Slider } from "../ui/slider";
 import { Text } from "../ui/text";
-import { ON_STAGE, space, STAGE, type } from "../ui/theme";
+import { ON_STAGE, OnStage, space, STAGE, type } from "../ui/theme";
 import { STAGE_TOUCH, StageButton } from "./stage-button";
 
 export function VideoSurface({ player }: { player: VideoPlayer }) {
@@ -73,6 +73,7 @@ export function VideoControls({
   full,
   onFullscreen,
   onMore,
+  onPanel,
   timeline,
 }: {
   player: VideoPlayer;
@@ -92,9 +93,16 @@ export function VideoControls({
   onFullscreen: () => void;
   /** Opens the viewer's menu from this button. In full screen the header that has it is gone. */
   onMore: (button: ViewInstance | null) => void;
+  /** The speeds are open, so in full screen the bar must not hide under the finger. */
+  onPanel: (open: boolean) => void;
 }) {
   const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing });
   const [speeds, setSpeeds] = useState(false);
+  useEffect(() => {
+    if (!speeds) return;
+    onPanel(true);
+    return () => onPanel(false);
+  }, [speeds, onPanel]);
   const { glass } = useLook();
   const more = useRef<ViewInstance>(null);
   // Upright, full screen has no room for both, and the menu has smooth motion too.
@@ -118,6 +126,7 @@ export function VideoControls({
       {speeds ? (
         <Speeds
           speed={speed}
+          onChange={onSpeed}
           onChoose={(next) => {
             onSpeed(next);
             setSpeeds(false);
@@ -315,7 +324,7 @@ function SeekRow({ player, duration, timeline, onSkip }: { player: VideoPlayer; 
         {/* Under the glass slider's own track, which lets it through. */}
         {glass && buffered > 0 ? <View style={[styles.loaded, { width: `${buffered * 100}%` }]} /> : null}
         {glass ? (
-          <GlassSlider
+          <Slider
             stage
             label="Seek"
             value={dragged ?? fraction}
@@ -367,52 +376,55 @@ function Readout({ text, position, span }: { text: string; position: SharedValue
   );
 }
 
-const CHIP = 56;
-const CHIPS_PADDING = 4;
-
 /**
- * Every speed side by side over the bar, where the picture stays in view and a thumb is already. It starts with the
- * speed now in the middle.
+ * The PC's speed panel: every speed on a slider that snaps to each, and the common ones a press away. The slider leaves it
+ * open, to go on trying; a press on one of the four is a choice made, and closes it.
  */
-function Speeds({ speed, onChoose }: { speed: number; onChoose: (speed: number) => void }) {
+function Speeds({ speed, onChange, onChoose }: { speed: number; onChange: (speed: number) => void; onChoose: (speed: number) => void }) {
   const { glass, material } = useLook();
   const dark = useMaterialSchemes().dark;
-  const { width } = useWindowDimensions();
-  const chosen = speedIndex(speed);
-  const room = width - 2 * SIDE;
   return (
-    <View style={styles.speeds} pointerEvents="box-none">
-      <View style={[styles.speedPanel, glass && styles.round, material && { borderRadius: 28, backgroundColor: dark.surfaceContainerHigh }]}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Playback speed"
-          contentOffset={{ x: Math.max(0, Math.min(PLAYBACK_SPEEDS.length * CHIP + 2 * CHIPS_PADDING - room, (chosen + 0.5) * CHIP + CHIPS_PADDING - room / 2)), y: 0 }}
-          contentContainerStyle={styles.chips}
-        >
-          {PLAYBACK_SPEEDS.map((rate, index) => {
-            const on = index === chosen;
-            return (
-              <StageButton
-                key={rate}
-                flat
-                filled={on ? dark.onSecondaryContainer : ON_STAGE}
-                accessibilityRole="radio"
-                accessibilityLabel={formatSpeed(rate)}
-                accessibilityState={{ checked: on }}
-                onPress={() => onChoose(rate)}
-                style={[styles.chip, glass && styles.round, material && styles.round, on && { backgroundColor: material ? dark.secondaryContainer : ON_STAGE }]}
-              >
-                <Text maxFontSizeMultiplier={1.2} style={[styles.speed, { color: on ? (material ? dark.onSecondaryContainer : STAGE) : ON_STAGE }]}>
-                  {formatSpeed(rate)}
-                </Text>
-              </StageButton>
-            );
-          })}
-        </ScrollView>
+    <OnStage value>
+      <View style={styles.speeds} pointerEvents="box-none">
+        <View style={[styles.speedPanel, (glass || material) && styles.round, material && { backgroundColor: dark.surfaceContainerHigh }]}>
+          <View style={styles.speedNow}>
+            <Text style={[type.label, styles.onStage]}>Speed</Text>
+            <Text maxFontSizeMultiplier={1.2} style={styles.speed}>
+              {formatSpeed(speed)}
+            </Text>
+          </View>
+          <Slider
+            stage
+            label="Playback speed"
+            value={speedIndex(speed)}
+            valueText={formatSpeed(speed)}
+            max={PLAYBACK_SPEEDS.length - 1}
+            onChange={(index) => onChange(PLAYBACK_SPEEDS[index]!)}
+          />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Common speeds" style={styles.presets}>
+            {SPEED_PRESETS.map((rate) => {
+              const on = rate === speed;
+              return (
+                <StageButton
+                  key={rate}
+                  flat
+                  filled={on && material ? dark.onSecondaryContainer : ON_STAGE}
+                  accessibilityRole="radio"
+                  accessibilityLabel={formatSpeed(rate)}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => onChoose(rate)}
+                  style={[styles.preset, (glass || material) && styles.round, on && { backgroundColor: material ? dark.secondaryContainer : ON_STAGE }]}
+                >
+                  <Text maxFontSizeMultiplier={1.2} style={[styles.speed, on && { color: material ? dark.onSecondaryContainer : STAGE }]}>
+                    {formatSpeed(rate)}
+                  </Text>
+                </StageButton>
+              );
+            })}
+          </View>
+        </View>
       </View>
-    </View>
+    </OnStage>
   );
 }
 
@@ -649,9 +661,11 @@ const styles = StyleSheet.create({
   pressed: { width: PRESSED, height: PRESSED, borderRadius: PRESSED / 2, backgroundColor: "rgba(252,252,252,0.2)" },
   speed: { color: ON_STAGE, fontSize: 14, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   speeds: { position: "absolute", left: SIDE, right: SIDE, bottom: "100%", marginBottom: space.small, alignItems: "center" },
-  speedPanel: { maxWidth: "100%", borderRadius: 14, overflow: "hidden", backgroundColor: PANEL },
-  chips: { padding: CHIPS_PADDING },
-  chip: { width: CHIP, borderRadius: 10 },
+  speedPanel: { width: "100%", maxWidth: 360, borderRadius: 14, backgroundColor: PANEL, paddingHorizontal: space.screen, paddingTop: space.medium, paddingBottom: space.small },
+  speedNow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  onStage: { color: ON_STAGE },
+  presets: { flexDirection: "row", gap: space.tight },
+  preset: { flex: 1, width: "auto", borderRadius: 10 },
   round: { borderRadius: 28 },
   track: { height: SEEK_HEIGHT, justifyContent: "center" },
   rail: { height: 4, borderRadius: 2, backgroundColor: "rgba(252,252,252,0.3)", overflow: "hidden" },

@@ -10,12 +10,17 @@ import expo.modules.kotlin.AppContext
 import java.util.Collections
 import java.util.WeakHashMap
 
+/** A view that shows what a backdrop holds, and hears when that may have changed. */
+internal interface BackdropWatcher {
+  fun backdropChanged()
+}
+
 /**
  * What glass in front of it can see. While it is active and some glass is looking, its children are drawn through one
  * RenderNode that the glass draws again. Otherwise it is a plain view and costs nothing.
  */
 class GlassBackdropView(context: Context, appContext: AppContext) : PlacedView(context, appContext) {
-  private val watchers: MutableSet<GlassSurfaceView> = Collections.newSetFromMap(WeakHashMap())
+  private val watchers: MutableSet<BackdropWatcher> = Collections.newSetFromMap(WeakHashMap())
   private var node: RenderNode? = null
 
   /**
@@ -80,12 +85,12 @@ class GlassBackdropView(context: Context, appContext: AppContext) : PlacedView(c
     super.onDetachedFromWindow()
   }
 
-  fun watch(surface: GlassSurfaceView) {
+  internal fun watch(surface: BackdropWatcher) {
     watchers.add(surface)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && picture() == null) invalidate()
   }
 
-  fun unwatch(surface: GlassSurfaceView) {
+  internal fun unwatch(surface: BackdropWatcher) {
     watchers.remove(surface)
     // Nothing keeps it up to date from here on, so the next glass to look must get a new one.
     if (watchers.isEmpty()) node = null

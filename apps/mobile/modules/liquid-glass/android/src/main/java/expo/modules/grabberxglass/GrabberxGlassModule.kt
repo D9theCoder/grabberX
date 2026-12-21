@@ -12,6 +12,10 @@ class GrabberxGlassModule : Module() {
       Prop("ghost") { view: GlassBackdropView, value: String? -> view.ghost = value }
     }
 
+    View(GlassEdgeView::class) {
+      Prop("blur") { view: GlassEdgeView, value: Float? -> view.blur = value ?: 0f }
+    }
+
     View(GlassPressView::class) {
       Prop("stretch") { view: GlassPressView, value: Boolean? -> view.stretch = value ?: true }
       Prop("pull") { view: GlassPressView, value: Boolean? -> view.pull = value ?: true }

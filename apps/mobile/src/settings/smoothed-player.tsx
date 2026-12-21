@@ -74,6 +74,7 @@ export function SmoothedPlayer({
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [menu, setMenu] = useState(false);
+  const [speeds, setSpeeds] = useState(false);
   const [flash, setFlash] = useState<{ id: number; direction: -1 | 1; seconds: number } | null>(null);
   const more = useAnchorBody();
 
@@ -107,7 +108,7 @@ export function SmoothedPlayer({
   useBackLayer(true, () => (full ? leaveFull() : onClose()));
 
   useEffect(() => {
-    if (!full || !bars || menu) return;
+    if (!full || !bars || menu || speeds) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
@@ -121,7 +122,7 @@ export function SmoothedPlayer({
       clearTimeout(timer);
       started.remove();
     };
-  }, [full, bars, menu, touched, player]);
+  }, [full, bars, menu, speeds, touched, player]);
 
   const shown = useSharedValue(1);
   useEffect(() => {
@@ -249,6 +250,7 @@ export function SmoothedPlayer({
               onSkip={skip}
               full={full}
               onMore={openMenu}
+              onPanel={setSpeeds}
               onFullscreen={() => {
                 if (full) return leaveFull();
                 setBars(true);

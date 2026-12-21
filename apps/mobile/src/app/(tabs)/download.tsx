@@ -42,7 +42,7 @@ import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/
 import { Header, LargeTitle } from "../../ui/header";
 import { MoreIcon, SearchIcon } from "../../ui/icons";
 import { EraseIcon } from "../../ui/menu-icons";
-import { useHeadingCase } from "../../ui/look";
+import { useHeadingCase, useLook } from "../../ui/look";
 import { Menu, SheetHeading, SheetRow } from "../../ui/overlays";
 import { Screen, useTopSpace } from "../../ui/screen";
 import { useTabScroll, useTabSpace } from "../../ui/tab-space";
@@ -59,6 +59,7 @@ export default function DownloadScreen() {
   const shape = useShape();
   const tabSpace = useTabSpace();
   const top = useTopSpace();
+  const { glass } = useLook();
   const onScroll = useTabScroll();
   const heading = useHeadingCase();
   const pc = useAct();
@@ -361,7 +362,7 @@ export default function DownloadScreen() {
         )}
 
         <View>
-          <View style={styles.recentHeading}>
+          <View style={[styles.recentHeading, glass && styles.recentUnderGlass]}>
             <Text accessibilityRole="header" style={[type.label, styles.strong, { paddingLeft: shape.rowPadding, color: colors.ink }]}>
               {heading(recent.active ? "Running now" : "Recent runs")}
             </Text>
@@ -418,5 +419,7 @@ const styles = StyleSheet.create({
   preview: { flex: 2, paddingHorizontal: space.small },
   download: { flex: 3 },
   recentHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  // Room for the shadow of the glass button.
+  recentUnderGlass: { marginBottom: space.small },
   strong: { fontWeight: "600" },
 });

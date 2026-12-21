@@ -54,10 +54,11 @@ let lastTab: TabId = "general";
  * sections' bar takes the tab bar's place at the bottom, so the list keeps the same room for it.
  */
 function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const top = useTopSpace();
   const tabSpace = useTabSpace();
   return (
     <View style={[styles.fill, !shown && styles.hidden]}>
-      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: tabSpace + NOTICE_SPACE }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
     </View>
@@ -67,7 +68,6 @@ function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
 export default function SettingsScreen() {
   const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const colors = useColors();
-  const top = useTopSpace();
   const { look, setLook } = useLook();
   const [tab, setTab] = useState<TabId>(lastTab);
   const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([lastTab]));
@@ -335,7 +335,7 @@ export default function SettingsScreen() {
         </>
       }
     >
-      <View style={[styles.fill, { paddingTop: top }]}>
+      <View style={styles.fill}>
         {TABS.map(({ id }) =>
           visited.has(id) ? (
             <Panel key={id} shown={id === tab}>
@@ -351,5 +351,5 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
-  page: { paddingHorizontal: space.screen, paddingTop: space.medium, gap: space.section },
+  page: { paddingHorizontal: space.screen, gap: space.section },
 });

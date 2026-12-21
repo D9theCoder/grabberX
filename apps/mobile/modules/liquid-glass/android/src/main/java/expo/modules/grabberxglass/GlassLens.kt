@@ -414,7 +414,8 @@ internal fun lensOf(
     lineColor = if (material.dark) Color.WHITE else Color.BLACK,
     lineAlpha = lineAlpha,
     lineWidth = 0.6f * density / unit,
-    blurSigma = (variant.blurDp + material.blur + if (lensing) lerp(0.35f, 4f, frost) else 0f) * density,
+    // One flat colour behind it looks the same blurred, so a button on a page is spared the extra layer.
+    blurSigma = if (material.ground != null && !lensing) 0f else (variant.blurDp + material.blur + if (lensing) lerp(0.35f, 4f, frost) else 0f) * density,
     fallbackSigma = (if (material.variant == "clear") 3f else 12f) * density,
     surface = material.ground ?: if (material.dark) 0xff17181c.toInt() else 0xffdedfe2.toInt(),
     padX = ceil(overX).toInt() + castX + 2,

@@ -39,17 +39,17 @@ function centerOf(share: number, width: number, press: number) {
   return clamp(share * width - LEAD * pc, inset, Math.max(inset, width - inset));
 }
 
-/** Picks a value along a line, drawn as the look in use draws it. `stage` is the video player's, glass in every look. */
-export function Slider({ stage, ...props }: SliderProps & { stage?: boolean }) {
+/** Picks a value along a line, drawn as the look in use draws it. `stage` is the video player's, on a dark picture. */
+export function Slider(props: SliderProps) {
   const { glass } = useLook();
-  return glass || stage ? <GlassSlider {...props} stage={stage} /> : <PlainSlider {...props} />;
+  return glass ? <GlassSlider {...props} /> : <PlainSlider {...props} />;
 }
 
 /**
  * A track with a lens of glass for a handle: a white pill at rest that turns to a larger clear lens while it is held,
- * so the track shows through it, and stretches as it moves fast. `stage` is the video player's, on a dark picture.
+ * so the track shows through it, and stretches as it moves fast.
  */
-function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps & { stage?: boolean }) {
+function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps) {
   const colors = useColors();
   const rail = useGlassRail();
   const { solid, still } = useLook();

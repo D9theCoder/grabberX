@@ -778,7 +778,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   active backdrops around a screen: floating glass (tab bar, menus, sheets, drawn by `PortalHost` in the app's own
   window) finds the screen's backdrop in the module's registry. `Screen` wraps its content in a backdrop in both looks,
   so switching keeps screens mounted and scrolled where they were. Glass redraws only when what is behind it changes,
-  it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor.
+  it moves, or its own look changes; add nothing that invalidates it on a timer or a sensor. A control inside the page
+  passes the color under it as `ground` (`usePageGlass`): it then looks at no backdrop, and scrolling costs nothing.
 - **Consequences:** the app has native code, so the glass is real only in a built app. The bend needs Android 13;
   Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself
   (`DesktopGlassShader.kt`, `GlassLens.kt`). Each new screen uses `Screen` and pads its list by `useTopSpace()`.
