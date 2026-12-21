@@ -8,17 +8,6 @@ Git versions the code (`apps/`, `packages/`, `electron/`, `scripts/`, `build/`, 
 files) and `AGENTS.md`. All media folders are git-ignored via `/*/` in `.gitignore` (the code folders are re-included
 one by one), so never `git add -A` blindly and never assume account folders are tracked.
 
-## Shell & `fastsh` rules
-
-- When `fastsh` MCP (`run`, `run_batch`, `session`) is available, use it for local searches, log/JSON inspection,
-  multi-step checks, git/build/test runs, and web fetches.
-- **Never raise `fastsh` `max_output_bytes` above `16384`** (prefer the default `<= 8800` / `<= 10000` so payloads never
-  exceed 10 KB and trigger `host_spill_risk` context spills). If output would exceed the cap, narrow it with `rg`,
-  `outline`, `slice`, `head`/`tail`, or `compact: true`.
-- **Never concatenate multiple full files with `cat` in a single `fastsh` call** (neither `cat a b c` nor batching
-  multiple full-file `cat` commands in `run_batch`). Use native file-read tools for full files, or `slice`/`rg`/`outline`
-  for targeted excerpts.
-
 ## The grabberX app
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read
