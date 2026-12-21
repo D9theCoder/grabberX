@@ -744,7 +744,7 @@ test.describe("video player", () => {
     const loop = dialog.getByRole("button", { name: "Loop" });
     await loop.click();
     await expect(loop).toHaveAttribute("aria-pressed", "true");
-    for (const name of ["Autoplay", "Mute", "Playback speed", "Interpolation algorithm"]) await expect(dialog.getByRole("button", { name })).toBeVisible();
+    for (const name of ["Autoplay", "Mute", "Playback speed", "Motion settings"]) await expect(dialog.getByRole("button", { name })).toBeVisible();
     await expect(dialog.getByRole("button", { name: /^Smooth motion/ })).toBeVisible();
 
     // Nothing outside the fullscreen element is drawn, which no visibility check would notice.
@@ -754,8 +754,8 @@ test.describe("video player", () => {
         const top = document.elementFromPoint(x + width / 2, y + height / 2);
         return document.fullscreenElement !== null && document.fullscreenElement.contains(element) && top !== null && (element.contains(top) || top.contains(element));
       });
-    await dialog.getByRole("button", { name: "Interpolation algorithm" }).click();
-    await expect.poll(() => drawn(page.getByRole("menuitemradio").first())).toBe(true);
+    await dialog.getByRole("button", { name: "Motion settings" }).click();
+    await expect.poll(() => drawn(page.getByRole("menuitemcheckbox", { name: "Smooth motion" }))).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     await dialog.locator("video").click({ button: "right" });

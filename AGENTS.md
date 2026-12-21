@@ -212,7 +212,7 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
   phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in
   `packages/shared/src/lib/smooth-cache.ts` defaults off). Both players have an algorithm / method picker
-  (`algorithm-picker.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
+  (`motion-menu.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
   `SMOOTH_FULL=1 npm test -- src/server/smooth` runs every option through the real library.
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
 - `scripts/svpflow/smooth/src/android.rs` and `apps/mobile/modules/smooth-motion` share the JNI names; change both together.
