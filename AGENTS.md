@@ -8,6 +8,15 @@ Git versions the code (`apps/`, `packages/`, `electron/`, `scripts/`, `build/`, 
 files) and `AGENTS.md`. All media folders are git-ignored via `/*/` in `.gitignore` (the code folders are re-included
 one by one), so never `git add -A` blindly and never assume account folders are tracked.
 
+## Past mistakes
+
+Read `docs/postmortems/README.md` before changing the phone's native code, its connection to the PC, or the release
+build. When a mistake reaches a release, add a post-mortem there and a check that would have caught it.
+
+- R8 removes code that is only found by name (reflection, a security provider, a call from Python or JNI) and says
+  nothing. Such code needs a keep rule in its module's `consumer-rules.pro` and a line in `scripts/check-apk.mjs`. Debug and
+  `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
+
 ## The grabberX app
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read

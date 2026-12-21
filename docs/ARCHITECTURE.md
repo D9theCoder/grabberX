@@ -735,6 +735,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   the pin is SHA-256 of the public key of the PC's own root (`tls.ts`, `spkiPin`). Android trusts no such root, so
   `PcTrust` (`modules/system`) puts a security provider in front of Android's trust manager factory: a chain Android
   refuses is accepted only when its leaf was signed by a pinned root. The host name is still checked against the leaf.
+  `modules/system/android/consumer-rules.pro` keeps the factory from R8: without it the release build (1.2.0 to 1.2.8)
+  silently fell back to Android's own trust, and no phone could pair. A fast or debug build does not show this.
   The session token is a cookie, read from `Set-Cookie`, kept in the phone's secure storage and sent as a header on every
   request, images and video included.
 - **Phones paired before that** used plain HTTP and keep working over it, without Google Drive access, until **Pair

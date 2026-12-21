@@ -253,6 +253,9 @@ jobs:
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/${{ matrix.apk }}"
 
+      - name: Check that R8 kept the code found by name
+        run: node scripts/check-apk.mjs "apps/mobile/dist/${{ matrix.apk }}"
+
       # Android refuses an update signed with another key, and the template that supplies this one comes from npm.
       - name: Check the signing key and the app's id
         shell: bash

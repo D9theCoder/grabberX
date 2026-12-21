@@ -68,7 +68,7 @@ class GrabberxSystemModule : Module() {
     Function("setTrustedPcs") { pins: List<String> ->
       val context = appContext.reactContext ?: return@Function false
       PcTrust.setPins(context, pins)
-      true
+      PcTrust.active()
     }
 
     OnCreate {

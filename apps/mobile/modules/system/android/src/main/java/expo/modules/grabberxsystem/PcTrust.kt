@@ -74,6 +74,10 @@ object PcTrust {
     prefs?.edit()?.putStringSet(KEY, clean)?.commit()
   }
 
+  /** Whether Android asks this for trust. It falls back to its own without a word when it can't make [PcTrustFactory]. */
+  fun active(): Boolean =
+    installed && runCatching { TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).provider.name == PROVIDER }.getOrDefault(false)
+
   private fun buildSocketFactory(): SSLSocketFactory {
     val tls = SSLContext.getInstance("TLS")
     tls.init(null, systemTrustManagers(), null)

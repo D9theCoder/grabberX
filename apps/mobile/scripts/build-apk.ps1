@@ -150,4 +150,5 @@ finally {
 
 New-Item -ItemType Directory -Force "$mobile\dist" | Out-Null
 Copy-Item "$work\apps\mobile\android\app\build\outputs\apk\$kind\app-$kind.apk" "$mobile\dist\$apk" -Force
+if (-not $Debug) { Invoke-Step "Checking that R8 kept the code found by name" { node "$repo\scripts\check-apk.mjs" "$mobile\dist\$apk" } }
 Write-Host "Done: $mobile\dist\$apk"
