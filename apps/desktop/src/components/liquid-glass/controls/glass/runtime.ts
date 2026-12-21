@@ -1,3 +1,13 @@
+// One shared WebGL2 context draws every glass control and copies the result into each control's
+// own <canvas>, so a page full of controls never runs into the browser's GPU context limit.
+//
+// A view supplies its scene as two Canvas2D layers — `bg` (what sits beneath the
+// glass: tracks, fills, labels) and `fg` (crisp content above it) — plus one lens in
+// design units. The lens shader is a port of the hero slider's glass pass.
+//
+// Plain WebGL2, no dependencies. It was written on three.js (WebGPURenderer on its WebGL
+// backend, the shader as a TSL node graph), and this draws the same pixels: FRAGMENT is the GLSL
+// three made of that graph, statement for statement, with its variables given names.
 import { FRAME_CAP, HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'

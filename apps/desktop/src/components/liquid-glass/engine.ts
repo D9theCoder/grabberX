@@ -1,3 +1,21 @@
+// Liquid Glass engine — one shared WebGL2 context that draws every glass surface on the
+// page and copies each result into the surface's own 2D <canvas>, so a page full of
+// glass never hits the browser's WebGL context limit.
+//
+// Zero dependencies. A GLSL lens with tinted glass, a 1 px border, a frosted resting
+// state, an opt-in gooey droplet and an opt-in frosted blur (cards). The rim mirrors what
+// surrounds the glass: a colourful neighbour shows on the side that faces it.
+//
+// Cost model: the loop runs only while a spring moves, a surface is dirty or the
+// cursor light changes; at rest it stops completely. Off-screen surfaces are not
+// drawn, and neither is a frame that would come out exactly as the one on the canvas:
+// nothing is asked of the GPU for it, and a frame that is drawn sends only what changed.
+// `prefers-reduced-motion` freezes every spring at its target.
+// If WebGL2 is missing or the context is lost, every surface falls back to plain CSS.
+//
+// COPY THIS FILE VERBATIM. Do not rewrite or "simplify" the shader: the look comes
+// from the exact constants below. MIT — https://github.com/bilalgursen/liquid-glass
+
 export type Rgb = [number, number, number]
 export type Rgba = [number, number, number, number]
 

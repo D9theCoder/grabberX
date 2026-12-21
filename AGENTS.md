@@ -76,9 +76,11 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `apps/desktop/src/components/liquid-glass` (upstream's files except a 60 fps frame cap — keep it when updating via
-  `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`, run in `apps/desktop`, where
-  `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
+  `apps/desktop/src/components/liquid-glass` (upstream's files, version 3.4.26, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
+  Three things in those files are ours, and `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json` (run in
+  `apps/desktop`, where `components.json` is) would overwrite them: `FRAME_CAP`, the 60 fps cap (`engine.ts` and
+  `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
+  one (`dom-snapshot.ts`, ADR-33). After an update put them back, and diff against upstream: nothing else may differ.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
   style, in `apps/desktop/src/components/shadcn`, used through `apps/desktop/src/components/ui/shadcn.tsx`. Its colours
