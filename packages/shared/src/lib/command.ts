@@ -64,6 +64,35 @@ export function checkSteps(spec: JobSpec, settings: CommandSettings, archiveCopy
   });
 }
 
+/** What reads a page: the folder with grabberX's own extractor, and ffmpeg, which joins a video with its sound. */
+export interface PageReader {
+  extractors: string;
+  ffmpeg?: string;
+}
+
+/**
+ * The same step for a site gallery-dl doesn't know: its page is read instead (ADR-42). The filter, folders and archive
+ * stay as they are. One process, since every worker would load the page and ask yt-dlp again.
+ */
+export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media">, reader: PageReader): Step {
+  return {
+    label,
+    argv: [
+      "-X",
+      reader.extractors,
+      ...argv.slice(0, -1),
+      ...flag("-o", spec.media === "images" ? "extractor.page.videos=false" : ""),
+      ...flag("-o", reader.ffmpeg && `extractor.page.ffmpeg=${reader.ffmpeg}`),
+      `page:${argv.at(-1)}`,
+    ],
+  };
+}
+
+/** A page step that takes what the browser window read (`file`) instead of asking the site for the page (ADR-43). */
+export function browsedStep({ label, argv }: Step, file: string): Step {
+  return { label, argv: [...argv.slice(0, -1), "-o", `extractor.page.saved=${file}`, argv.at(-1)!] };
+}
+
 function withWorkers(spec: JobSpec, settings: CommandSettings, step: Step): Step {
   const count = workerCount(spec);
   if (count < 2) return step;

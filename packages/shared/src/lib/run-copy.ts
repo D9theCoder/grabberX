@@ -32,6 +32,10 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
           return danger(`${site} is limiting requests. Wait about 15 minutes, or set Wait between pages to 2 s.`);
         case "diskFull":
           return danger(`The drive is full. ${formatCount(run.counts.saved)} files were saved before it stopped.`);
+        case "unsupported":
+          return danger("No photos or videos were found on this page. Some sites show them only in a browser.");
+        case "browserCheck":
+          return danger("This site checks for a real person. Download it again on this PC, and pass the check in the window that opens.");
         case "binaryMissing":
           return danger(`gallery-dl wasn't found at ${galleryDlPath}. Set the path in Settings.`);
         default:

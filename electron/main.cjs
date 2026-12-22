@@ -19,6 +19,7 @@ const galleryDlPath = process.env.GATHER_GALLERY_DL || path.join(home, "bin", "g
 const ffmpegPath = process.env.GATHER_FFMPEG || bundled(["ffmpeg", "ffmpeg.exe"], "build", "ffmpeg", "ffmpeg.exe");
 const smoothPath = process.env.GATHER_SMOOTH || bundled(["smooth"], "build", "svpflow", "bin");
 const lsfgPath = process.env.GATHER_LSFG || bundled(["lsfg"], "build", "lsfg", "bin");
+const extractorsPath = process.env.GATHER_EXTRACTORS || bundled(["extractors"], "scripts", "extractors");
 const iconPath = path.join(__dirname, "icon.png");
 
 const SHUTDOWN_GRACE_MS = 10000;
@@ -205,7 +206,26 @@ function showScheduledNotice(body) {
   });
 }
 
+const reading = new Map();
+/** One window at a time: two sites' checks at once would leave a person guessing which is which. */
+let readingLine = Promise.resolve();
+
+function readForServer({ id, url, mayShow }, child) {
+  const abort = new AbortController();
+  reading.set(id, abort);
+  readingLine = readingLine.then(async () => {
+    const answer = abort.signal.aborted
+      ? { problem: "closed" }
+      : await require("./browse.cjs").browse({ url, mayShow, icon: iconPath }, { signal: abort.signal }).catch((error) => ({ problem: "failed", detail: String(error) }));
+    reading.delete(id);
+    if (child === server && !serverExited) child.postMessage({ kind: "browsed", id, ...answer });
+  });
+}
+
 function handleServerMessage(message) {
+  const request = lib.parseBrowseMessage(message);
+  if (request?.kind === "browse") return readForServer(request, server);
+  if (request) return reading.get(request.id)?.abort();
   const event = lib.parseServerMessage(message);
   if (!event) return;
   if (event.kind === "scheduled-pass") showScheduledNotice(event.body);
@@ -302,6 +322,7 @@ function startServerProcess(port) {
     ...(fs.existsSync(ffmpegPath) ? { GATHER_FFMPEG: ffmpegPath } : {}),
     ...(fs.existsSync(smoothPath) ? { GATHER_SMOOTH: smoothPath } : {}),
     ...(fs.existsSync(lsfgPath) ? { GATHER_LSFG: lsfgPath } : {}),
+    ...(fs.existsSync(extractorsPath) ? { GATHER_EXTRACTORS: extractorsPath } : {}),
     GATHER_APP_VERSION: app.getVersion(),
     GATHER_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : repoRoot,
     // Thumbnails, image headers and file reads all share libuv's pool; the default 4 lets a big folder starve page loads.

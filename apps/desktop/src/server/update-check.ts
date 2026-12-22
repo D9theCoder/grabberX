@@ -2,9 +2,9 @@ import "server-only";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSteps } from "@grabberx/shared/lib/command";
+import { browsedStep, checkSteps, pageStep } from "@grabberx/shared/lib/command";
 import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
-import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import type { ErrorKind, JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { CheckOutcome, CheckResult, UpdateCheckState } from "@/lib/update-check";
@@ -15,7 +15,10 @@ import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
 import type { AccountCheck, PendingCheck } from "@/server/check-history";
+import { browser } from "@/server/browse-page";
+import type { BrowsedPage, BrowsePage } from "@/server/browse-page";
 import { listAccounts } from "@/server/library";
+import { findPageReader } from "@/server/page-reader";
 import { resolveAccountDir } from "@/server/paths";
 import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
 import type { RequestBudget } from "@/server/request-budget";
@@ -52,6 +55,8 @@ export interface CheckerDeps {
   isBusy?: () => boolean;
   pauseAccount: (folder: string) => Promise<unknown>;
   budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
+  pageReader?: typeof findPageReader;
+  browser?: typeof browser;
   now?: () => number;
   /** Resolves after `ms`, or at once when the signal aborts. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -96,6 +101,7 @@ interface StepReport {
   timedOut: boolean;
   failed: boolean;
   errorKind?: ErrorKind;
+  needsBrowser?: boolean;
   gone?: boolean;
 }
 
@@ -103,6 +109,8 @@ const REASONS: Partial<Record<ErrorKind, string>> = {
   auth: "The site asked you to sign in again.",
   notFound: "The account wasn't found.",
   rateLimit: "The site is limiting requests. Check again later.",
+  unsupported: "No photos or videos were found on the page.",
+  browserCheck: "The site checks for a real person. Download it once to pass the check.",
 };
 
 /** The site said no before it answered: the account keeps its place and is asked again later. */
@@ -124,7 +132,7 @@ export class UpdateChecker {
   private readonly deps: Required<CheckerDeps>;
 
   constructor(deps: CheckerDeps = DEFAULT_DEPS) {
-    this.deps = { budget: requestBudget, now: Date.now, sleep: sleepFor, isBusy: () => false, ...deps };
+    this.deps = { budget: requestBudget, pageReader: findPageReader, browser, now: Date.now, sleep: sleepFor, isBusy: () => false, ...deps };
   }
 
   snapshot(): UpdateCheckState {
@@ -334,6 +342,7 @@ export class UpdateChecker {
     }
     if ((await budget.heldUntil(site)) !== null) return { state: "unknown", reason: REASONS.rateLimit! };
 
+    let browsed: BrowsedPage | "check" | "failed" | null = null;
     const scratch = await mkdtemp(join(tmpdir(), "grabberx-check-"));
     try {
       const archiveCopy = join(scratch, "archive.sqlite3");
@@ -345,8 +354,29 @@ export class UpdateChecker {
       );
 
       let newFiles = 0;
-      for (const step of checkSteps(spec, settings, archiveCopy)) {
-        const report = await this.runStep(step.argv, spec, settings, NEW_FILES_CAP - newFiles);
+      let steps = checkSteps(spec, settings, archiveCopy);
+      let readsPage = false;
+      for (let index = 0; index < steps.length; index += 1) {
+        const report = await this.runStep(steps[index]!.argv, spec, settings, NEW_FILES_CAP - newFiles);
+        if (report.failed && report.errorKind === "unsupported" && !readsPage && !this.cancelled) {
+          readsPage = true;
+          const reader = await this.deps.pageReader();
+          if (reader) {
+            steps = steps.map((step) => pageStep(step, spec, reader));
+            index -= 1;
+            continue;
+          }
+        }
+        const browse: BrowsePage | null = report.failed && report.needsBrowser && !browsed && !this.cancelled ? this.deps.browser() : null;
+        if (browse) {
+          const page = (browsed = await browse(spec.account, { mayShow: false, signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(ACCOUNT_TIMEOUT_MS)]) }));
+          if (typeof page !== "string") {
+            steps = steps.map((step) => browsedStep(step, page.file));
+            index -= 1;
+            continue;
+          }
+          if (page === "check") report.errorKind = "browserCheck";
+        }
         newFiles += report.newFiles;
         await budget.spend(site, FIRST_PAGE + Math.floor(report.newFiles / POSTS_PER_PAGE));
         if (report.rateLimited) {
@@ -370,6 +400,7 @@ export class UpdateChecker {
       if (!this.cancelled) await this.remember(entry.folder, { checkedAt: now(), directAt: now() });
       return { state: "current" };
     } finally {
+      if (browsed && typeof browsed !== "string") await browsed.remove();
       await rm(scratch, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     }
   }
@@ -405,6 +436,7 @@ export class UpdateChecker {
           stop();
         } else if (event.t === "log" && event.level === "error") {
           report.errorKind = classifyError(event.line) ?? report.errorKind;
+          report.needsBrowser ||= needsBrowser(event.line);
           report.gone ||= isAccountGoneLine(event.line, spec);
         }
       },
