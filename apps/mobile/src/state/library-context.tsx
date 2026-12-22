@@ -25,6 +25,7 @@ import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
+import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
 import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
@@ -545,14 +546,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      // Only what the first frame of Library needs blocks `setBooting(false)`; offline folder names run in parallel on IO.
+      // Only what the first frame of Library needs blocks `setBooting(false)`; offline folder names run in parallel on
+      // IO. Until then the app draws nothing, so what isn't needed is waited for only so long, and nothing here may
+      // end it: away from the PC it reads Android's keystore and a list of megabytes, which can hang or fail.
       const [savedSession, savedListing, savedPrefs, preloaded] = await Promise.all([
         loadSession(),
         loadListing(),
         loadPrefs(),
-        preloadStoreFolders(),
-        startPhoneFiles(),
-        bootDrive(),
+        within(preloadStoreFolders, START_EXTRA_MS, undefined, "the names of the saved files"),
+        within(startPhoneFiles, START_EXTRA_MS, undefined, "this phone's downloads"),
+        within(bootDrive, START_EXTRA_MS, undefined, "Google Drive"),
       ]);
       // Saved natively too, for background jobs; said again here in case the session and that copy ever differ.
       setTrustedPcs(savedSession?.pin ? [savedSession.pin] : []);
@@ -575,7 +578,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         keepWorkers: prefsNow.keep.workers,
       };
       holdState.current.saving = prefsNow.pauseOnBatterySaver && isPowerSaving();
-      if (savedSession) startEngines(savedSession, preloaded);
+      if (savedSession) {
+        try {
+          startEngines(savedSession, preloaded);
+        } catch (error) {
+          console.warn("Couldn't start saving files on this phone.", error);
+        }
+      }
       // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
       // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
       else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(() => wipeEverything());
@@ -585,7 +594,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       void startPhoneRest();
       requestIdleCallback(() => wipeOldCopies());
       if (savedSession && !prefsNow.driveOff) void ensureDriveGrant();
-    })();
+    })().catch((error: unknown) => {
+      // Not expected, but a screen that says what is wrong beats one that stays empty.
+      console.warn("Couldn't finish starting.", error);
+      setBooting(false);
+    });
   }, [refresh, startEngines]);
 
   useEffect(() => {
