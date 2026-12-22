@@ -40,6 +40,7 @@ class GlassEdgeView(context: Context, appContext: AppContext) : PlacedView(conte
   private var searchedAt = -1
   private val viewMap = ViewMap()
   private val toBackdrop = Matrix()
+  private val reach = PageReach()
   private val values = FloatArray(9)
   private val seen = FloatArray(9)
 
@@ -98,8 +99,8 @@ class GlassEdgeView(context: Context, appContext: AppContext) : PlacedView(conte
 
   override fun onDraw(canvas: Canvas) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated || width == 0 || height == 0 || blur <= 0f) return
-    val picture = backdrop?.picture() ?: return
     val into = layers ?: EdgeLayers(width, height, blur * resources.displayMetrics.density).also { layers = it }
+    val picture = backdrop?.picture(reach.of(toBackdrop, 0f, 0f, width.toFloat(), (height + into.room).toFloat())) ?: return
     into.draw(canvas, picture, toBackdrop)
   }
 }
@@ -109,7 +110,7 @@ class GlassEdgeView(context: Context, appContext: AppContext) : PlacedView(conte
 private class EdgeLayers(private val width: Int, private val height: Int, sigma: Float) {
   private val levels = listOf(Level(sigma * 0.3f, 0.55f, 1f), Level(sigma, 0.2f, 0.85f))
   /** Room below, so the blur takes in what is about to scroll under it. */
-  private val room = ceil(sigma * 3f).toInt()
+  val room = ceil(sigma * 3f).toInt()
   private val page = RenderNode("GlassEdgePage")
 
   fun draw(canvas: Canvas, picture: RenderNode, toBackdrop: Matrix) {

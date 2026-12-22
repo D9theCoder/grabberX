@@ -172,6 +172,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   private var stale = false
   private val viewMap = ViewMap()
   private val toBackdrop = Matrix()
+  private val reach = PageReach()
   private val values = FloatArray(9)
   private val seen = FloatArray(9)
   private var revision = 0L
@@ -588,11 +589,13 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       // A tab's lens at rest is a pill of one colour. What scrolls behind it can't be seen, so it isn't drawn for it.
       val covered = shaded && current.opaque
       val behind = if (covered) null else backdrop
-      val picture = behind?.picture()
+      val picture = behind?.picture(
+        reach.of(toBackdrop, -current.padX.toFloat(), -current.padTop.toFloat(), (width + current.padX).toFloat(), (height + current.padBottom).toFloat()),
+      )
       // The layers start from the ground's colour, so on a page the shader draws the same glass as over a backdrop: a menu
       // that shrinks back into its button hands over to glass that looks like its own.
       val grounded = onPage && shaded
-      if (picture != null || extra != null || grounded || (covered && backdrop?.picture() != null)) {
+      if (picture != null || extra != null || grounded || (covered && backdrop?.ready == true)) {
         val into = layers ?: LensLayers().also { layers = it }
         into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, if (covered) 0L else revision + (extra?.revision ?: 0L)) { recording ->
           if (covered) return@draw
@@ -638,7 +641,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 }
 
 /** How much a view is scaled on screen by its own and its parents' transforms. */
-private fun scaleOf(view: View): Pair<Float, Float> {
+internal fun scaleOf(view: View): Pair<Float, Float> {
   var x = 1f
   var y = 1f
   for (current in view.upward()) {

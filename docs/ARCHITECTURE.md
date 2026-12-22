@@ -785,6 +785,10 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   covered by its own color (`GlassLens.opaque`, a tab's lens at rest) looks at nothing. (3) A `Backdrop` that scrolls with the
   page, such as a switch's track, is `local`: otherwise all glass searches for its backdrop again on every frame. (4) Panels take
   the shader's short way (`GlassLens.plain`). A change to the shader for speed must draw the same pixels: compare the two.
+  (5) Glass over a page takes only the strip behind it (`PageBands`). Android walks every view of a picture again for each
+  place that draws it, in every frame, so the whole page under eight pieces of glass took 5 ms of an 8 ms frame on a full
+  grid. Never draw the whole page into a piece of glass. (6) In a control that follows a finger, animate `transform` or
+  `opacity`, not `width` or `left`: those go through a layout that waits while React works.
 - **Consequences:** the app has native code, so the glass is real only in a built app. The bend needs Android 13;
   Android 12 blurs without it. A change to the optics in `engine.ts` doesn't reach the phone by itself
   (`DesktopGlassShader.kt`, `GlassLens.kt`). Each new screen uses `Screen` and pads its list by `useTopSpace()`.
