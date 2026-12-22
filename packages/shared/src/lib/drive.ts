@@ -4,7 +4,13 @@ import { mediaKindOf } from "./media-types";
 export const DRIVE_CACHE_MIN_MB = 128;
 export const DRIVE_CACHE_MAX_MB = 65_536;
 export const DRIVE_UPLOADS_MIN = 1;
-export const DRIVE_UPLOADS_MAX = 8;
+/**
+ * Less than the 128 of the phone's own transfers: Google allows one person about 6,500 new files a minute, which 128 small
+ * ones at once can pass, and it refuses sooner than that when it is busy (ADR-21).
+ */
+export const DRIVE_UPLOADS_MAX = 32;
+/** What a PC takes that doesn't say (`PhoneDrive.uploadsMax`). */
+export const DRIVE_UPLOADS_MAX_BEFORE = 8;
 const DRIVE_DEFAULT_ROOT_FOLDER = "grabberX";
 
 const accounts = z.array(z.string().min(1).max(64));
@@ -170,6 +176,8 @@ export interface PhoneDrive {
   cacheLimitMB: number;
   /** Missing from a PC that doesn't have the setting yet. */
   uploadConcurrency?: number;
+  /** The most it can be set to. Missing from a PC that takes no more than `DRIVE_UPLOADS_MAX_BEFORE`. */
+  uploadsMax?: number;
   paused?: boolean;
   sync?: DriveSyncView;
   cacheBytes: number;

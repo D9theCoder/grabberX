@@ -386,7 +386,6 @@ const Panels = memo(function Panels({ section, choose, say }: { section: TabId; 
                 locked={locked}
                 status={statusOf("drive")}
                 onSave={(patch) => save("drive", { drive: patch })}
-                onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
                 onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
                 onStorage={() => choose("storage")}
               />

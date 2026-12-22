@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { DRIVE_UPLOADS_MAX, DRIVE_UPLOADS_MIN } from "@grabberx/shared/lib/drive";
+import { atOnceChoices } from "@grabberx/shared/lib/at-once";
+import { DRIVE_UPLOADS_MAX_BEFORE } from "@grabberx/shared/lib/drive";
 import type { DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import { TextButton } from "./controls";
 import { DriveAccountPicker } from "./drive-account-picker";
 import { DriveSyncStatus } from "./drive-sync-status";
-import { CommitRow, Group, Row, SwitchRow } from "./group";
+import { AtOnceRow, Group, Row, SwitchRow } from "./group";
 
 /** Google Drive on the PC, set from the phone. Signing in stays on the PC. */
 export function DriveGroup({
@@ -13,7 +14,6 @@ export function DriveGroup({
   locked,
   status,
   onSave,
-  onUploads,
   onSync,
   onStorage,
 }: {
@@ -21,7 +21,6 @@ export function DriveGroup({
   locked: boolean;
   status: { text: string; danger?: boolean } | null;
   onSave: (patch: DriveSettingsPatch) => void;
-  onUploads: (raw: string) => void;
   onSync: () => void;
   /** Opens Storage, where what is cached has its limit and Clear. */
   onStorage: () => void;
@@ -52,13 +51,13 @@ export function DriveGroup({
           </Row>
         ) : null}
         {drive.enabled && drive.uploadConcurrency !== undefined ? (
-          <CommitRow
+          <AtOnceRow
             label="Uploads at once"
-            hint={`${DRIVE_UPLOADS_MIN}–${DRIVE_UPLOADS_MAX} files. Large ones go at most two at a time.`}
-            keyboard="number-pad"
-            value={String(drive.uploadConcurrency)}
+            hint="Large files go at most two at a time. When Google asks for a slower pace, fewer go for a while."
+            choices={atOnceChoices(drive.uploadsMax ?? DRIVE_UPLOADS_MAX_BEFORE)}
+            value={drive.uploadConcurrency}
             disabled={locked}
-            onCommit={onUploads}
+            onChange={(uploadConcurrency) => onSave({ uploadConcurrency })}
           />
         ) : null}
         {drive.enabled ? (

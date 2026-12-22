@@ -36,6 +36,11 @@ export class DriveApiError extends Error {
   }
 }
 
+/** Errors that would fail every file the same way, so the pass stops instead of trying the rest. */
+export function stopsThePass(error: unknown): boolean {
+  return error instanceof DriveApiError && ["auth", "rate_limit", "offline", "storage_full"].includes(error.kind);
+}
+
 export function isDriveFolderMime(mimeType: string): boolean {
   return mimeType === FOLDER_MIME;
 }

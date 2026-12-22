@@ -1,5 +1,5 @@
 import "server-only";
-import { describeDriveAccount, describeDriveStatus, driveSyncView } from "@grabberx/shared/lib/drive";
+import { describeDriveAccount, describeDriveStatus, DRIVE_UPLOADS_MAX, driveSyncView } from "@grabberx/shared/lib/drive";
 import type { DriveSettings, DriveSettingsPatch, PhoneDrive } from "@grabberx/shared/lib/drive";
 import { pruneDriveCache } from "@/server/drive/cache";
 import { keepDriveAccountsNow } from "@/server/drive/keep";
@@ -28,7 +28,13 @@ export async function requestDriveSync(): Promise<void> {
 /** Like the desktop page, this leaves the engine alone while Drive is off. */
 export async function phoneDriveView(): Promise<PhoneDrive> {
   const settings = await getDriveSettings();
-  const base = { enabled: settings.enabled, cacheLimitMB: settings.cacheLimitMB, uploadConcurrency: settings.uploadConcurrency, paused: settings.paused };
+  const base = {
+    enabled: settings.enabled,
+    cacheLimitMB: settings.cacheLimitMB,
+    uploadConcurrency: settings.uploadConcurrency,
+    uploadsMax: DRIVE_UPLOADS_MAX,
+    paused: settings.paused,
+  };
   if (!settings.enabled) {
     return { ...base, signedIn: false, email: null, cacheBytes: 0, headline: "Google Drive sync is off.", detail: null, accounts: [] };
   }

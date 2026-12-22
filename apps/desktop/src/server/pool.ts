@@ -29,6 +29,34 @@ export function serial(): <T>(task: () => Promise<T> | T) => Promise<T> {
   };
 }
 
+/**
+ * Room for work that costs different amounts, such as bytes in memory: a task waits until what is under way leaves enough
+ * for it. One that costs more than there is runs alone.
+ */
+export function room(size: number): <T>(cost: number, task: () => Promise<T>) => Promise<T> {
+  let used = 0;
+  const waiting: Array<{ cost: number; start: () => void }> = [];
+  const admit = () => {
+    while (waiting[0] && (used === 0 || used + waiting[0].cost <= size)) {
+      const { cost, start } = waiting.shift()!;
+      used += cost;
+      start();
+    }
+  };
+  return async (cost, task) => {
+    await new Promise<void>((start) => {
+      waiting.push({ cost, start });
+      admit();
+    });
+    try {
+      return await task();
+    } finally {
+      used -= cost;
+      admit();
+    }
+  };
+}
+
 /** Sets a key in a map used as a cache, moving it to the newest place and dropping the oldest over `max`. */
 export function remember<K, V>(cache: Map<K, V>, key: K, value: V, max: number): V {
   cache.delete(key);

@@ -26,6 +26,7 @@ import {
   listDriveFolderChildren,
   renameDriveFolder,
   setDriveProperties,
+  stopsThePass,
   SINGLE_REQUEST_BYTES,
   uploadDriveFile,
   verifyDriveFolder,
@@ -52,7 +53,7 @@ import { completeVideoDurations } from "@/server/media-index";
 import { isGalleryDlRunActive } from "@/server/offline/thumbs";
 import { isMediaName, walkMedia } from "@/server/offline/walk";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
-import { mapLimit } from "@/server/pool";
+import { mapLimit, room } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { gatherHome, getSettings } from "@/server/store";
 import { cachedThumbnail, getThumbnail, readDimensions } from "@/server/thumbs";
@@ -66,16 +67,17 @@ const PAUSE_RECHECK_MS = 4_000;
 const STORAGE_FULL_RECHECK_MS = 60 * 60 * 1000;
 /** Files sent in chunks are held to this many at once: each keeps a whole chunk in memory and can fill the line alone. */
 const LARGE_UPLOADS_AT_ONCE = 2;
+/** A small file is in memory whole while it is sent, so the ones on their way are held to this much together. */
+const SMALL_UPLOADS_BYTES = 96 * 1024 * 1024;
+/** Pictures of videos made at once for their previews: each is an ffmpeg of its own. */
+const POSTERS_AT_ONCE = 3;
+/** After "too many requests" fewer files go at once, but never fewer than this because of it. */
+const LEAST_SLOWED_UPLOADS = 4;
 /** Folders listed at once. Most of a listing is waiting for Google's answer. */
 const ACCOUNTS_LISTED_AT_ONCE = 6;
 const SUBFOLDERS_LISTED_AT_ONCE = 3;
 /** A run of failures this long means Drive itself is in trouble, not one file. */
 const MAX_FAILURES_IN_A_ROW = 5;
-
-/** Errors that would fail every file the same way, so the pass stops instead of trying the rest. */
-function stopsThePass(error: unknown): boolean {
-  return error instanceof DriveApiError && ["auth", "rate_limit", "offline", "storage_full"].includes(error.kind);
-}
 
 const countFiles = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString()} files`);
 
@@ -197,6 +199,8 @@ function remoteAccountsOf(children: readonly DriveRemoteItem[], keyring: DriveKe
 }
 
 /** What Drive can't work out from an encrypted copy: the preview and, for a picture, its size. */
+const posterRoom = room(POSTERS_AT_ONCE);
+
 async function previewOf(file: LocalMediaFile): Promise<{ thumbnail: Buffer | null; dimensions?: [number, number]; seconds?: number }> {
   const info = { size: file.size, mtimeMs: file.mtimeMs };
   try {
@@ -209,7 +213,7 @@ async function previewOf(file: LocalMediaFile): Promise<{ thumbnail: Buffer | nu
     const cached = await cachedThumbnail(file.full, SEALED_THUMB_SIZE, info);
     if (cached) return { thumbnail: cached };
     const ffmpeg = await findFfmpeg();
-    const poster = ffmpeg ? await captureVideoPoster(ffmpeg, file.full, info) : null;
+    const poster = ffmpeg ? await posterRoom(1, () => captureVideoPoster(ffmpeg, file.full, info)) : null;
     return { thumbnail: await cachedThumbnail(file.full, SEALED_THUMB_SIZE, info), seconds: poster?.seconds ?? undefined };
   } catch (error) {
     // A file without a preview is still worth backing up.
@@ -257,6 +261,10 @@ export class DriveSyncEngine {
   private accountStatuses = new Map<string, DriveAccountStatus>();
   private failedUploads = new Set<string>();
   private lockedFolders = 0;
+  /** Files at once that Google has put up with lately. Without a limit until it says there were too many. */
+  private pace = Infinity;
+  /** Files at once in the last account that had any to send. */
+  private sentAtOnce = 0;
 
   /** New files are picked up soon, but never ahead of a backoff or while downloads hold the uploads. */
   private readonly onFolderChanged = () => {
@@ -292,6 +300,7 @@ export class DriveSyncEngine {
     }
     this.listen();
     this.resetBackoff();
+    this.pace = Infinity;
     this.lockedFolders = 0;
     // Abort any running pass so newly deselected accounts stop promptly, then start fresh.
     this.abort?.abort();
@@ -403,6 +412,8 @@ export class DriveSyncEngine {
       if (signal.aborted) return;
 
       this.backoffMs = BASE_BACKOFF_MS;
+      // It went well at this pace, so the next pass tries a faster one.
+      this.pace *= 2;
       this.lastSyncedAt = Date.now();
       this.state = failedFiles > 0 ? "error" : "idle";
       this.error = failedFiles > 0 ? `${countFiles(failedFiles)} couldn't be uploaded. grabberX tries again later.` : null;
@@ -426,7 +437,11 @@ export class DriveSyncEngine {
       accountError = "Drive is full";
       delay = STORAGE_FULL_RECHECK_MS;
     } else {
-      if (kind === "rate_limit") state = "rate_limited";
+      if (kind === "rate_limit") {
+        state = "rate_limited";
+        // Starting again with as many would only be refused again.
+        if (this.sentAtOnce > LEAST_SLOWED_UPLOADS) this.pace = Math.max(LEAST_SLOWED_UPLOADS, Math.floor(this.sentAtOnce / 2));
+      }
       if (kind === "offline") {
         state = "offline";
         this.error = null;
@@ -615,6 +630,7 @@ export class DriveSyncEngine {
     pending.sort((a, b) => failedBefore(a) - failedBefore(b));
 
     const queue = [...pending];
+    const smallRoom = room(SMALL_UPLOADS_BYTES);
     let uploaded = 0;
     let failed = 0;
     let largeNow = 0;
@@ -658,7 +674,11 @@ export class DriveSyncEngine {
             if (isLarge(file)) holdForDownloads();
           },
         };
-        await this.uploadFile(sending, upload);
+        const send = () => {
+          sending.signal.throwIfAborted();
+          return this.uploadFile(sending, upload);
+        };
+        await (isLarge(file) ? send() : smallRoom(file.size, send));
         this.failedUploads.delete(uploadId(account, file));
         pass.failuresInARow = 0;
         uploaded += 1;
@@ -698,7 +718,8 @@ export class DriveSyncEngine {
         if (large) largeNow -= 1;
       }
     };
-    await Promise.all(Array.from({ length: Math.min(settings.uploadConcurrency, pending.length) }, worker));
+    this.sentAtOnce = Math.min(settings.uploadConcurrency, this.pace, pending.length);
+    await Promise.all(Array.from({ length: this.sentAtOnce }, worker));
     if (signal.aborted || held) return null;
     const stopped = fatal as { error: unknown } | null;
     if (stopped) throw stopped.error;
