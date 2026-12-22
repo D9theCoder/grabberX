@@ -517,6 +517,8 @@ describe("phone actions on runs and history", () => {
     const access = async () => (await getJson("/m/api/access", cookie)).access;
     const none = { canDownload: false, canFavorite: false, canManageRuns: false, canManageFiles: false, canChangeSettings: false, canUseDrive: false };
     expect(await access()).toEqual(none);
+    // Beside the switches, so a phone from before it was there finds them as they always were.
+    expect((await getJson("/m/api/access", cookie)).limits).toEqual({ transfers: 128, parallel: 128 });
 
     runner.mode = "tree";
     const run = await desktopRun("act_acct");

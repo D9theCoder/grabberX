@@ -2,9 +2,10 @@
 
 import type { ReactNode } from "react";
 import { InputRow, Row } from "@/components/ui/group";
-import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { AT_ONCE_CHOICES, atOnceIndex } from "@grabberx/shared/lib/at-once";
 import type { Advanced, CookieBrowser } from "@grabberx/shared/lib/spec";
 
 interface DownloadOptionsProps {
@@ -55,6 +56,7 @@ function parseNumber(raw: string): number | undefined {
 /** Every setting a run can take beyond account, media and dates, one row each. */
 export function DownloadOptions(props: DownloadOptionsProps) {
   const { advanced, onChange, parallelBlock } = props;
+  const parallel = parallelBlock === null ? (advanced.parallel ?? 1) : 1;
 
   const numberRow = (key: "sleepRequest" | "sleep" | "sleep429" | "retries" | "range", label: string, hint: string, placeholder: string) => (
     <InputRow
@@ -127,22 +129,23 @@ export function DownloadOptions(props: DownloadOptionsProps) {
       <Row
         label="Parallel downloads"
         hint={hintWith(
-          parallelBlock ?? "Each extra one lists the whole profile again.",
+          parallelBlock ?? "Each one is a process of its own that lists the whole profile and uses memory.",
           parallelBlock === null && advanced.parallel !== undefined,
           () => onChange({ parallel: undefined }),
         )}
       >
-        <Segmented
-          label="Parallel downloads"
-          size="sm"
-          value={parallelBlock === null ? String(advanced.parallel ?? 1) : "1"}
-          onChange={(value) => onChange({ parallel: value === "1" ? undefined : Number(value) })}
-          options={["1", "2", "3", "4"].map((value) => ({
-            value,
-            label: value,
-            disabled: parallelBlock !== null && value !== "1",
-          }))}
-        />
+        <div className="w-40">
+          <Slider
+            label="Parallel downloads"
+            valueText={String(parallel)}
+            max={AT_ONCE_CHOICES.length - 1}
+            value={atOnceIndex(parallel)}
+            disabled={parallelBlock !== null}
+            onChange={(index) => onChange({ parallel: index === 0 ? undefined : AT_ONCE_CHOICES[index] })}
+          />
+        </div>
+        {/* As wide as its longest number, so the slider never moves. */}
+        <span className="w-8 text-right text-small text-ink-2 tabular-nums">{parallel}</span>
       </Row>
       <Switch
         className={SWITCH_ROW}

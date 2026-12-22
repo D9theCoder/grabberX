@@ -604,18 +604,21 @@ test("parallel downloads are offered only where the site and the account's folde
     await page.goto("/");
     await page.getByRole("button", { name: /^Options/ }).click();
     await page.getByRole("button", { name: "Terminal command" }).click();
-    const parallel = page.getByRole("radiogroup", { name: "Parallel downloads" });
-    await expect(parallel.getByRole("radio", { name: "4" })).toBeDisabled();
+    const parallel = page.getByRole("slider", { name: "Parallel downloads" });
+    await expect(parallel).toBeDisabled();
     await expect(page.getByText("X limits requests, so it downloads one file at a time.")).toBeVisible();
 
     await page.getByRole("combobox", { name: "Site" }).click();
     await page.getByRole("option", { name: "Bluesky" }).click();
-    await parallel.getByRole("radio", { name: "4" }).click();
+    await parallel.press("End");
+    await expect(page.getByText(/Runs as 128 processes at once/)).toBeVisible();
+    // The fourth stop: 1, 2, 3, 4.
+    await parallel.fill("3");
     await expect(page.getByText(/Runs as 4 processes at once/)).toBeVisible();
 
     await page.getByRole("combobox", { name: "Account" }).fill(account);
     await expect(page.getByText(/On disk · 1 files?/)).toBeVisible();
-    for (const choice of ["2", "3", "4"]) await expect(parallel.getByRole("radio", { name: choice })).toBeDisabled();
+    await expect(parallel).toBeDisabled();
     await expect(page.getByText("Parallel downloads aren't available for this account's folders.")).toBeVisible();
     await expect(page.getByText(/Runs as 4 processes at once/)).toHaveCount(0);
   } finally {

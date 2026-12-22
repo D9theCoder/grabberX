@@ -6,7 +6,7 @@ import { connect as netConnect } from "node:net";
 import type { Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyRoute, readSessionCookie, safePathname, startGateway } from "@/server/mobile/gateway";
+import { classifyRoute, MAX_CONNECTIONS_PER_PEER, readSessionCookie, safePathname, startGateway } from "@/server/mobile/gateway";
 import type { GatewayHandle } from "@/server/mobile/gateway";
 import { generateLeafCert, generateRootCa, spkiPin } from "@/server/mobile/tls";
 import { listen } from "@/test/kit";
@@ -414,11 +414,11 @@ describe("the running gateway", () => {
           sock.on("error", () => resolve());
           sock.on("close", () => resolve());
         });
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < MAX_CONNECTIONS_PER_PEER + 6; i++) {
         const bad = tlsConnect({ host: "127.0.0.1", port, rejectUnauthorized: true }, () => bad.destroy());
         await closed(bad);
       }
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < MAX_CONNECTIONS_PER_PEER + 6; i++) {
         const empty = netConnect(port, "127.0.0.1", () => empty.end());
         await closed(empty);
       }

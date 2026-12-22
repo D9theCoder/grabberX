@@ -312,6 +312,13 @@ describe("parallel downloads", () => {
     for (const argv of step!.workers!) expect(argv.filter((token) => token === "--range")).toHaveLength(1);
   });
 
+  it("runs up to 128 processes, and no more than there are files to take", () => {
+    expect(workerCount(bluesky({ parallel: 128 }))).toBe(128);
+    expect(workerCount(bluesky({ parallel: 500 }))).toBe(128);
+    expect(workerCount(bluesky({ parallel: 128, range: 10 }))).toBe(10);
+    expect(buildCommand(bluesky({ parallel: 4, range: 1 }), settings)[0]!.workers).toBeUndefined();
+  });
+
   it("refuses sites that limit requests and layouts that create folders mid-run", () => {
     expect(parallelBlock({ site: "x", account: "username", layout: { kind: "byType" } })).toMatch(/limits requests/);
     expect(parallelBlock({ site: "bluesky", account: "name.bsky.social", layout: { kind: "byTypeYear" } })).toBe(

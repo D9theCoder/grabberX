@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { gzipSync } from "node:zlib";
+import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { fileIdOf } from "@grabberx/shared/gallery/sections";
 import { isLiveEngine } from "@grabberx/shared/lib/interpolation";
 import { mediaKindOf } from "@grabberx/shared/lib/media-types";
@@ -952,7 +953,7 @@ export function createMobileHooks(): GatewayHooks {
     onFavoritesAccess: guard("Favorites couldn't be read.", read(async (_url, token) => ok({ canFavorite: canDeviceFavorite(token) }))),
     onFavoritesSet: guard("Favorites couldn't be saved.", write(MAX_FAVORITES_BODY_BYTES, onFavoritesSet, canDeviceFavorite, FAVORITES_FORBIDDEN)),
     // Every switch this phone has, so its screens offer only what it may do.
-    onAccess: guard("This phone's access couldn't be read.", read(async (_url, token) => ok({ access: deviceAccess(token) }))),
+    onAccess: guard("This phone's access couldn't be read.", read(async (_url, token) => ok({ access: deviceAccess(token), limits: PC_LIMITS_NOW }))),
     onHistory: guard("History couldn't be read.", onHistory),
     onRun: guard("That run couldn't be read.", onRun),
     onSettings: guard("The PC's settings couldn't be read.", onSettings),

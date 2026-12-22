@@ -1,3 +1,4 @@
+import { AT_ONCE_MAX } from "./at-once";
 import type { Advanced, JobSpec, Layout, Settings, Step } from "./spec";
 import { folderNameFor, siteDef, siteForUrl, VIDEO_EXTENSIONS } from "./sites";
 import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "./twitter-id";
@@ -8,7 +9,6 @@ type StepMedia = Step["label"];
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
 const TWITTER_DEFAULTS = { retweets: false, replies: true };
 const RETRIES_DEFAULT = 4;
-const MAX_PARALLEL = 4;
 /** Each worker's unfinished files go here, inside the account folder (same drive, so the final move is a rename). */
 export const WORKER_PARTS_DIR = ".gather-parts";
 
@@ -26,7 +26,8 @@ export function parallelBlock(spec: Pick<JobSpec, "site" | "layout" | "account">
 export function workerCount(spec: JobSpec): number {
   const asked = spec.advanced.parallel ?? 1;
   if (asked < 2 || parallelBlock(spec) !== null) return 1;
-  return Math.min(MAX_PARALLEL, Math.floor(asked));
+  // One more than there are files to take would only list the profile and find nothing for itself.
+  return Math.max(1, Math.min(AT_ONCE_MAX, Math.floor(asked), spec.advanced.range ?? AT_ONCE_MAX));
 }
 
 /**
