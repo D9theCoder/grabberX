@@ -44,6 +44,8 @@ const NOTHING: DriveState = { held: false, files: null, problem: null, refused: 
 /** With access held, the PC is asked whether it changed at most this often, and Google for a new list. */
 const GRANT_EVERY_MS = 60_000;
 const LIST_EVERY_MS = 10 * 60_000;
+/** Without access: Drive is being set up on the PC, so the next look at the PC soon after may bring it. */
+const GRANT_AGAIN_MS = 10_000;
 /** With only what changed to read, one small request, Drive is looked at this often instead. */
 const CHANGES_EVERY_MS = 3 * 60_000;
 const LIST_AGAIN_MS = 60_000;
@@ -287,8 +289,7 @@ export function syncDriveAccess(session: Session, allowed: boolean): Promise<voi
     clean = false;
     await ensureDriveGrant();
     if (started !== generation) return;
-    // Without access it is asked for each time: Drive is being set up on the PC, and the phone may leave any moment.
-    if (grant && Date.now() - askedAt < GRANT_EVERY_MS) return primeList();
+    if (Date.now() - askedAt < (grant ? GRANT_EVERY_MS : GRANT_AGAIN_MS)) return primeList();
     askedAt = Date.now();
     const key = await drivePublicKey();
     // Google refused what is held, so it is asked for whole again rather than only when it changed.

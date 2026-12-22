@@ -65,7 +65,8 @@ export function usePcSettings(): PcSettingsForm {
 
   /** One at a time and in order, so a quick second change can't be overtaken by the first. */
   function save(section: Section, change: SettingsChange, done = "Saved") {
-    if (!session || !shown) return;
+    // A field that was open when the PC went keeps what was typed, to be saved once it is back.
+    if (!session || !shown || away) return;
     setPending(applyChange(shown, change));
     setStatus(null);
     waiting.current += 1;

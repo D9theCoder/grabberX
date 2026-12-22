@@ -50,6 +50,14 @@ const TABS = ALL_TABS.filter((tab) => tab.id !== "motion" || canSmooth);
 let lastTab: TabId = "general";
 
 /**
+ * The PC's own settings on a page that has others too. Without the PC they are out of sight and not gone, so something
+ * half typed is still there when it answers again a moment later.
+ */
+function PcPart({ away, children }: { away: boolean; children: ReactNode }) {
+  return <View style={[styles.part, away && styles.hidden]}>{children}</View>;
+}
+
+/**
  * One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. The
  * sections' bar takes the tab bar's place at the bottom, so the list keeps the same room for it.
  */
@@ -89,7 +97,7 @@ export default function SettingsScreen() {
     setChosen(next);
   }
 
-  const settings = away ? undefined : shown?.settings;
+  const settings = shown?.settings;
   const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
   const read = settings && frequency ? { settings, frequency } : null;
@@ -131,28 +139,30 @@ export default function SettingsScreen() {
             <Segmented label="Album transition" value={prefs.albumTransition} options={ALBUM_TRANSITIONS} onChange={setAlbumTransition} />
           </Row>
         </Group>
-        {viewOnly}
-        {read ? (
-          <Group title="Sign-in on the PC" status={statusOf("signin")}>
-            <SelectRow
-              label="Cookies from"
-              value={read.settings.cookies.browser}
-              options={BROWSERS}
-              disabled={locked}
-              onChange={(browser) => save("signin", { settings: cookiesPatch(browser, read.settings.cookies.profile ?? "") })}
-            />
-            <CommitRow
-              wide
-              label="Browser profile"
-              hint="Optional. Leave empty for the default profile."
-              value={read.settings.cookies.profile ?? ""}
-              disabled={locked}
-              onCommit={(profile) => save("signin", { settings: cookiesPatch(read.settings.cookies.browser, profile) })}
-            />
-          </Group>
-        ) : (
-          unread
-        )}
+        <PcPart away={away}>
+          {viewOnly}
+          {read ? (
+            <Group title="Sign-in on the PC" status={statusOf("signin")}>
+              <SelectRow
+                label="Cookies from"
+                value={read.settings.cookies.browser}
+                options={BROWSERS}
+                disabled={locked}
+                onChange={(browser) => save("signin", { settings: cookiesPatch(browser, read.settings.cookies.profile ?? "") })}
+              />
+              <CommitRow
+                wide
+                label="Browser profile"
+                hint="Optional. Leave empty for the default profile."
+                value={read.settings.cookies.profile ?? ""}
+                disabled={locked}
+                onCommit={(profile) => save("signin", { settings: cookiesPatch(read.settings.cookies.browser, profile) })}
+              />
+            </Group>
+          ) : (
+            unread
+          )}
+        </PcPart>
         {look === "glass" && settled ? <GlassOptions /> : null}
       </>
     ),
@@ -305,24 +315,26 @@ export default function SettingsScreen() {
 
     drive: () => (
       <>
-        {!read ? (
-          unread
-        ) : drive ? (
-          <>
-            {viewOnly}
-            <DriveGroup
-              drive={drive}
-              locked={locked}
-              status={statusOf("drive")}
-              onSave={(patch) => save("drive", { drive: patch })}
-              onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
-              onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
-              onStorage={() => choose("storage")}
-            />
-          </>
-        ) : (
-          <Notice text="Update grabberX on the PC to set up Google Drive from here." />
-        )}
+        <PcPart away={away}>
+          {!read ? (
+            unread
+          ) : drive ? (
+            <>
+              {viewOnly}
+              <DriveGroup
+                drive={drive}
+                locked={locked}
+                status={statusOf("drive")}
+                onSave={(patch) => save("drive", { drive: patch })}
+                onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
+                onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
+                onStorage={() => choose("storage")}
+              />
+            </>
+          ) : (
+            <Notice text="Update grabberX on the PC to set up Google Drive from here." />
+          )}
+        </PcPart>
         <PhoneDriveGroup session={session} allowed={access.canUseDrive} away={away} />
       </>
     ),
@@ -340,7 +352,8 @@ export default function SettingsScreen() {
       }
     >
       <View style={styles.fill}>
-        {tabs.map(({ id }) =>
+        {/* All of them, so the PC's own section only goes out of sight with it. */}
+        {TABS.map(({ id }) =>
           visited.has(id) ? (
             <Panel key={id} shown={id === tab}>
               {panels[id]()}
@@ -355,5 +368,6 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
+  part: { gap: space.section },
   page: { paddingHorizontal: space.screen, gap: space.section },
 });

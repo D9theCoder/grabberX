@@ -184,12 +184,15 @@ describe("the first time Drive is set up", () => {
     expect(disk.has("cache/drive-files.json")).toBe(true);
   });
 
-  it("asks again at once while the PC has nothing to give yet", async () => {
+  it("asks again soon while the PC has nothing to give yet", async () => {
     native.list.mockResolvedValue({ files: [folder, photo("a")] });
     const drive = await import("./drive");
     vi.mocked(fetchDriveGrant).mockResolvedValueOnce({ refused: "Google Drive isn't ready on the PC." });
     await drive.syncDriveAccess(session, true);
     expect(drive.useDrive().held).toBe(false);
+    await drive.syncDriveAccess(session, true);
+    expect(fetchDriveGrant).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ now: Date.now() + 10_000, toFake: ["Date"] });
     hand("g1");
     await drive.syncDriveAccess(session, true);
     expect(drive.useDrive().held).toBe(true);
