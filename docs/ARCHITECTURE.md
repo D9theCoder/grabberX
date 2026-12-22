@@ -1601,7 +1601,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **The pages after it** are read too, up to 100: an address that differs only in its page number, or the page's own link to the next.
   "The next post" has no page number and is not followed, or one article would lead through a whole site. An update stops
   at the first page with nothing new.
-- **On the phone** (ADR-36) the same file runs in the phone's own gallery-dl: `build-apk.ps1` copies it beside `grabberx_engine.py`, and
+- **On the phone** (ADR-36) the same file runs in the phone's own gallery-dl: `phone-downloads/android/build.gradle` takes it from `scripts/extractors`, and
   `Engine.kt` fetches yt-dlp from PyPI when a page is first read. There is no ffmpeg, so a video comes as a file that has its sound.
 - **What a page gives only to a browser** is ADR-43.
 - **Alternatives:** cyberdrop-dl knows about 120 more sites, mostly forums and file hosts, but needs Python, 105 MB and a database of its

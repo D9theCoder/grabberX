@@ -12,7 +12,7 @@ const REQUIRED = {
   "Lexpo/modules/grabberxdownloads/LineSink;": ["onLine"],
 };
 
-/** The Python the phone's own downloads run (ADR-36, ADR-42), copied in by build-apk.ps1. */
+/** The Python the phone's own downloads run (ADR-36, ADR-42), from the folders its build.gradle names. */
 const PYTHON = ["grabberx_engine.pyc", "grabberx_page.pyc"];
 
 function filesIn(apk, wanted) {

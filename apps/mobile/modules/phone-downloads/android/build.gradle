@@ -43,6 +43,12 @@ chaquopy {
       install "requests==2.32.5"
     }
   }
+  sourceSets {
+    main {
+      // The page reader is the PC's own file (ADR-42), taken from where it lives so that every build has it.
+      srcDir "$projectDir/../../../../../scripts/extractors"
+    }
+  }
 }
 
 dependencies {

@@ -16,6 +16,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - R8 removes code that is only found by name (reflection, a security provider, a call from Python or JNI) and says
   nothing. Such code needs a keep rule in its module's `consumer-rules.pro` and a line in `scripts/check-apk.mjs`. Debug and
   `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
+- CI builds the APK without `apps/mobile/scripts/build-apk.ps1`. Declare what the APK needs in Gradle or the Expo config, never only
+  in that script (`apps/mobile/phone-python.test.mjs`).
 - Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
   Read it in an effect or an event.
 - Open a screen with `openScreen` (`apps/mobile/src/ui/go.ts`), never `router.push`: two quick taps opened it twice.
