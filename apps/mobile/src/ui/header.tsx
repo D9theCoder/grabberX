@@ -3,7 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, useAnchorBody } from "./anchor";
-import { InToolbar, TextButton } from "./controls";
+import { InToolbar, TextButton, usePageGlass } from "./controls";
 import { ConnectionLabel, ConnectionPill, useConnectionLabel } from "./detached";
 import { Glass, GlassRow } from "./glass";
 import { ArrowBackIcon, BackIcon, CloseIcon } from "./icons";
@@ -181,18 +181,19 @@ export function SelectHeader({ title, onCancel, onSelectAll }: { title: string; 
 
 /**
  * One body for buttons that belong together: a circle round a single icon, longer for more. A menu one of them opens
- * grows out of the whole of it. `flat` is for a page that scrolls, where glass would have nothing behind it to show.
+ * grows out of the whole of it. `flat` is for one that lies on a page and scrolls with it, instead of floating over it.
  */
 export function Capsule({ flat, children }: { flat?: boolean; children: ReactNode }) {
   const colors = useColors();
   const body = useAnchorBody();
+  const ground = usePageGlass();
   const buttons = <InToolbar value>{children}</InToolbar>;
   return (
     <MenuAnchor body={body} label={<View style={styles.capsule}>{buttons}</View>}>
-      {flat ? (
+      {flat && ground === null ? (
         <View style={[styles.capsule, { backgroundColor: withAlpha(colors.ink, 0.06) }]}>{buttons}</View>
       ) : (
-        <Glass control radius={TOUCH / 2} style={styles.capsule}>
+        <Glass control radius={TOUCH / 2} ground={flat ? (ground ?? undefined) : undefined} style={styles.capsule}>
           {buttons}
         </Glass>
       )}

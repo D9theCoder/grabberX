@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { scheduleOnRN } from "react-native-worklets";
 import { useLook } from "./look";
 import { FAST } from "./motion";
-import { useColors, useMaterial } from "./theme";
+import { ON_STAGE, useColors, useMaterial } from "./theme";
 
 export interface SliderProps {
   label: string;
@@ -20,6 +20,8 @@ export interface SliderProps {
   onChange: (value: number) => void;
   /** The finger has let go, at this value. */
   onDone?: (value: number) => void;
+  /** On the video player's dark panel, where Classic's line is white. */
+  stage?: boolean;
 }
 
 const CLASSIC = { height: 36, track: 4, thumb: 26 };
@@ -31,7 +33,7 @@ const share01 = (value: number) => {
   return Math.min(1, Math.max(0, value));
 };
 
-export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone }: SliderProps) {
+export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps) {
   const colors = useColors();
   const m = useMaterial();
   const { material, still } = useLook();
@@ -124,8 +126,8 @@ export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, o
           </>
         ) : (
           <>
-            <View style={[styles.line, styles.whole, line, { backgroundColor: colors.switchOff }]} />
-            <Animated.View style={[styles.line, styles.round, line, { backgroundColor: colors.accent }, filled]} />
+            <View style={[styles.line, styles.whole, line, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : colors.switchOff }]} />
+            <Animated.View style={[styles.line, styles.round, line, { backgroundColor: stage ? ON_STAGE : colors.accent }, filled]} />
             <Animated.View style={[styles.thumb, thumb]} pointerEvents="none" />
           </>
         )}

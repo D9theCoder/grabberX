@@ -949,10 +949,10 @@ export function Lightbox({
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1">
         <SkipFlash flash={flash} />
-        {file.kind === "video" ? <Buffering key={id} video={videoEl} /> : null}
+        {file.kind === "video" ? <Buffering key={`${id} buffering`} video={videoEl} /> : null}
         {/* Beside the stage, not in it, so pressing its button isn't taken for a press on the picture. */}
         {file.kind === "video" && !scrubbing ? (
-          <SmoothNotice key={id} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
+          <SmoothNotice key={`${id} notice`} state={smooth.state} job={smooth.job} onProcess={smooth.process} onStop={smooth.stop} />
         ) : null}
         <div
           ref={stage}

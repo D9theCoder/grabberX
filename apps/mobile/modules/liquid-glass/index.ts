@@ -1,11 +1,13 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ComponentType } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
 export type GlassBackdropProps = ViewProps & {
   /** Off, it is a plain view that records nothing. */
   active?: boolean;
+  /** Seen only by the glass beside it in the same control, as a switch's track is by its knob. Set it on any backdrop that scrolls. */
+  local?: boolean;
   /** The labels a lens track paints into its lens: recorded and never drawn on screen. */
   ghost?: "back" | "front";
 };
@@ -18,7 +20,10 @@ export type GlassSurfaceProps = ViewProps & {
   /** From `processColor`. Replaces the glass colour by `tintStrength` (0 to 1). */
   tintColor?: number | null;
   tintStrength?: number;
-  /** What shows where nothing is drawn behind the glass: the colour the control sits on. */
+  /**
+   * What shows where nothing is drawn behind the glass: the colour the control sits on. Without `lens` it says that the
+   * glass lies on a page, and is all that it looks at.
+   */
   ground?: number | null;
   shadow?: boolean;
   /** The settings of Settings → Glass, in the PC's units: percentages, and `blur` in px. */
@@ -94,6 +99,12 @@ export type GlassTrackProps = ViewProps & {
   onPick?: (event: NativeSyntheticEvent<{ index: number }>) => void;
 };
 
+/** The page behind it out of focus: sharp at the bottom of the view, softer towards the top. */
+export type GlassEdgeProps = ViewProps & {
+  /** Deviation of the blur at the top, dp. */
+  blur: number;
+};
+
 // Absent anywhere but in the Android build, where the views are plain ones.
 const native = requireOptionalNativeModule("GrabberxGlass");
 
@@ -103,5 +114,7 @@ function view<Props>(name: string): ComponentType<Props> | null {
 
 export const GlassBackdropView: ComponentType<GlassBackdropProps> = view<GlassBackdropProps>("GlassBackdropView") ?? View;
 export const GlassSurfaceView = view<GlassSurfaceProps>("GlassSurfaceView");
+/** Null before Android 12, which can't blur what a view draws. */
+export const GlassEdgeView = Number(Platform.Version) >= 31 ? view<GlassEdgeProps>("GlassEdgeView") : null;
 export const GlassPressView = view<GlassPressProps>("GlassPressView");
 export const GlassTrackView = view<GlassTrackProps>("GlassTrackView");

@@ -568,9 +568,12 @@ empty page says to turn on **Save metadata**.
   something it opened is up. It is the whole page that goes fullscreen, never the `<video>`, as right-click menus,
   questions and tooltips are drawn outside the viewer and would not be seen. The phone viewer does the same with its header, filmstrip and action bar,
   and swipe up does not open details there; its bar has **More options**, the viewer's own menu, and stays while that is open.
-- **Smooth motion** is a toggle in the control bar, remembered with the player's other choices, alongside an algorithm
-  picker (engine/motion source and open-svpflow method) inside the bar so it works in fullscreen too: a solid dark
-  menu drawn by the kit's `GlassMenu` parts, with no glass, on each look's own panel. It adds frames so
+- **Smooth motion** is a toggle in the control bar, remembered with the player's other choices. The arrow beside it opens
+  **Motion settings**, the phone's menu with the phone's icons: Smooth motion, Algorithm, Method (for open-svpflow) and
+  Frame rate, each with its value under its name. The last three open a page of their own in the same menu, with **Back**
+  at the top; a choice applies at once, turns smooth motion on and leaves the menu open to compare. The menu is drawn
+  inside the bar so it works in fullscreen too: solid and dark, made of the kit's `GlassMenu` parts with no glass, on each
+  look's own panel. Smooth motion adds frames so
   a video moves more evenly, keeps the position and play state, and holds the current picture (or smoothed stream, when
   changing speed or algorithm) until the replacement is ready. With open-svpflow and **Match playback speed** on, slow
   motion gets more frames and sped-up video fewer. A video already at the chosen rate plays as it is, and one larger
@@ -851,7 +854,8 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   video is upright. Buttons are 48 dp, as are the viewer's others (two to a side give up a little
   under 360 dp). The scrubber takes touches over a 48 dp band, shows what is loaded, and while dragged says the time in a
   bubble over the thumb. Its times hang under its ends, and stand beside it from 600 dp wide. The speed button opens
-  every speed in a strip over the bar, starting at the one now; choosing closes it. A spinner comes over the picture once
+  the PC's panel over the bar: the speed now, a snapping slider for every speed (0.1× to 3×), and 0.5×, 1×, 1.5× and 2× to
+  press. The slider leaves it open and one of the four closes it; in full screen the bar stays while it is open. A spinner comes over the picture once
   a wait has lasted half a second. A video that can't be played says so in the scrubber's place and keeps the buttons.
   In full screen the bar lies over the picture on a dark ground that fades out above it, and messages keep clear of it.
   The times follow the player by themselves; nothing else is redrawn as it plays.
@@ -990,7 +994,10 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   a bounce off the bottom leave it alone. It settles without a bounce. Search finds accounts by name, with the field
   at the bottom above the keyboard.
 - **Toolbar.** No header bar. Back and Cancel float in a circle, each action in words in a capsule, and the icons
-  together in one, as a PC toolbar's groups do. A switch in the toolbar, such as Grid and List, is glass too. Content scrolls under them, with a soft fade at both edges.
+  together in one, as a PC toolbar's groups do. A switch in the toolbar, such as Grid and List, is glass too. Content scrolls under them: at the top it goes
+  out of focus, more the higher it gets, under a thin wash of the paper (`GlassEdgeView`; before Android 12 and with high contrast
+  text the paper covers it instead), and it fades out at the bottom. A screen's list therefore fills the screen and starts with
+  `useTopSpace()` of padding inside it, never below the header.
 - **Months.** An account's month titles scroll with the grid and have no background; none is pinned. Once a title
   has passed the toolbar, a pill between its buttons names the month in view, and fades out again at the top. Classic
   pins the title at the top instead.
@@ -1002,13 +1009,14 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
   groups, a check in the text color, and the text color at 10 % under the finger. Rows are 44 dp where the PC's are 40.
   Menu items have icons (Lucide); lists of values have only the check mark, where the PC marks one with a dot. Menus
   over a photo or video are dark.
-- **Where glass goes.** Only on what floats: toolbars, the tab bar, menus, the bar for a choice. Glass can't show the
-  page it lies in, so on a page it would turn into an opaque grey lump. What lies there is painted.
-- **Buttons** on a page or in a pane are painted capsules with 15/20 semibold words: the main one in accent, a quiet one
-  the PC's white (#48484c in the dark) in a group's box and the text color at 10 % elsewhere, with words in the text
-  color. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
+- **Where glass goes.** On what floats (toolbars, the tab bar, menus, the bar for a choice) and on the controls of a page.
+  Glass can't picture the page it lies in, so there it is told the one color under it (`ground`) and draws its body, rim,
+  shine and shadow over that. It is the same glass a button's menu shrinks back into, so nothing changes as the menu closes.
+- **Buttons** on a page or in a pane are capsules with 15/20 semibold words: the main one and the red one painted in their
+  color, a quiet one glass, with words in the text color. Where the phone draws no glass (high contrast text, an Android
+  without it) a quiet one is painted, with a hairline edge. No control is a bare blue word; that is Classic's. Toolbar icons are 20 dp on 44 dp of glass, and an icon alone
   is always an exact circle.
-- **Values.** A setting's value sits in a 36 dp capsule with up and down arrows and grows into its menu, a long text in
+- **Values.** A setting's value sits in a 36 dp glass capsule with up and down arrows and grows into its menu, a long text in
   one with a chevron, and a field is a 44 dp capsule.
 - **Switches, sliders and segmented controls** have the kit's own grey and blue (#3291ff). Their knob, thumb and chosen
   pill are one flat color at rest, with no rim, halo or shadow, and turn to glass only while held or moving, showing the
@@ -1020,8 +1028,8 @@ Icons are the same drawings (`packages/shared/src/lib/icon-paths.ts`).
 - **Sheets** have a 38 pt radius and float 8 pt inside the screen. Dragging the handle down closes them.
 - **Shapes.** Capsule buttons, 56 pt rows, 26 pt group corners, controls concentric with what holds them, section
   headers in title case.
-- **In the page.** Nothing in a list or its header is glass, as it would scroll along with what it is meant to lie over.
-  Show is plain words with the chosen one on a quiet fill, the sort one bare icon, and **Find an account** a filled field.
+- **In the page.** Rows and tiles are never glass; the controls in a list's header are. Show is a segmented control, the kit's
+  tabs, with icons where the words don't fit, sort is an icon in a glass circle, and **Find an account** a filled field.
 - **Viewer and selection.** Controls float over the media. A chosen tile keeps its size and is washed out under its
   check mark; the actions are icons, with Delete apart. A file's details are a solid dark panel in both looks, as on
   the PC.

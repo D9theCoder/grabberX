@@ -44,6 +44,10 @@ export const ICON_PATHS = {
   loop: "M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4",
   autoplay: "M8 5.5v13l10-6.5zM3 5v14",
   smooth: "M10 7h10v10H10zM6.5 8v8M3 9.5v5",
+  /** Lucide's sliders-horizontal, for smooth motion's algorithm and method. */
+  tune: "M21 5h-7M10 5H3M21 12h-9M8 12H3M21 19h-5M12 19H3M14 2v6M8 9v6M16 16v6",
+  /** Lucide's gauge, for the frame rate. */
+  rate: "M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0",
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

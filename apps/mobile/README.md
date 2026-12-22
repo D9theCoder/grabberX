@@ -128,6 +128,12 @@ picture leaves the grid, the transforms of a flying picture, the scroll and pinc
 album, and opening one account or the Library tab in a 10,000-file, 40-account library (it must cost what that account
 does, not what the library does). It needs Node 22.15 or later and nothing else.
 
+### `npm run frames`
+
+Measures on a real phone what glass costs a scroll, and fails above 3 ms a frame. Connect the phone by USB, open a grid of
+the smallest tiles in Liquid Glass, start it, and scroll until it says it is done. It reads only grabberX's frame times.
+`ADB` names another adb than the Android SDK's.
+
 ### `npm run test:e2e`
 
 Starts a throwaway grabberX with a made-up library in a temporary folder, installs the app on an emulator, pairs it and

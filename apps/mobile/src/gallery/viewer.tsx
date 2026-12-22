@@ -151,6 +151,7 @@ export function Viewer({
   const [sheetHeight, setSheetHeight] = useState(0);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [menu, setMenu] = useState(false);
+  const [speeds, setSpeeds] = useState(false);
   const [menuView, setMenuView] = useState<"main" | "method" | "rate" | "madeOn" | "download">("main");
   /** Videos with a cached PC smoothed copy that the user explicitly opted to smooth on this phone instead. */
   const [phoneSmoothIds, setPhoneSmoothIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -393,8 +394,8 @@ export function Viewer({
     if (full && !isVideo) leaveFull();
   }, [full, isVideo]);
   useEffect(() => {
-    // With the menu open the bar it came out of stays.
-    if (!fullOn || !bars || menu) return;
+    // With the menu or the speeds open the bar they came out of stays.
+    if (!fullOn || !bars || menu || speeds) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
@@ -409,7 +410,7 @@ export function Viewer({
       clearTimeout(timer);
       started?.remove();
     };
-  }, [fullOn, bars, menu, touched, player]);
+  }, [fullOn, bars, menu, speeds, touched, player]);
 
   playerRef.current = player;
   const videoSourceRef = useRef<VideoClip | null>(null);
@@ -1013,6 +1014,7 @@ export function Viewer({
                 onSkip={skip}
                 full={fullOn}
                 onMore={openMenu}
+                onPanel={setSpeeds}
                 onFullscreen={() => {
                   if (fullOn) return leaveFull();
                   setDetails(false);

@@ -51,6 +51,9 @@ export function throughColor(own: string, chosen: string, track: string, ground:
   return reads(chosen) >= reads(own) ? chosen : own;
 }
 
+/** Set inside a pane or capsule of glass, where buttons are painted: glass does not lie on glass. */
+export const InGlass = createContext(false);
+
 /** The glass of buttons in one row or capsule, which melt into each other when they come close (COHESION). */
 const GlassGroup = createContext<string | undefined>(undefined);
 
@@ -73,7 +76,7 @@ type GlassProps = ViewProps & {
   lens?: boolean;
   /** The resting size of a lens whose view is laid out at its open size. */
   rest?: { width: number; height: number };
-  /** The colour a lens or a button on a page sits on, shown where nothing is drawn behind it. */
+  /** The colour a lens or a button on a page sits on. It is all that a button on a page has behind it. */
   ground?: string;
   pressed?: boolean;
   /** Where the finger is, dp in the window, for the light of `pressed`. */
@@ -82,6 +85,9 @@ type GlassProps = ViewProps & {
   drop?: { out: number; size: number; room: number };
   /** Off: it stays where it is under a finger (PULL), as `pull={false}` on the PC. */
   pull?: boolean;
+  /** Pressed glass that is off: it answers no press, and `dim` (0 to 1) is how much of it is left, shadow and all. */
+  inert?: boolean;
+  dim?: number;
 };
 
 /**
@@ -92,8 +98,9 @@ type GlassProps = ViewProps & {
  */
 export function Glass({ control, ...props }: GlassProps) {
   const { solid } = useLook();
-  if (solid || !GlassSurfaceView) return <SolidGlass {...props} />;
-  return control ? <PressedGlass {...props} /> : <StillGlass {...props} />;
+  const children = <InGlass value>{props.children}</InGlass>;
+  const Body = solid || !GlassSurfaceView ? SolidGlass : control ? PressedGlass : StillGlass;
+  return <Body {...props}>{children}</Body>;
 }
 
 function SolidGlass({
@@ -110,6 +117,8 @@ function SolidGlass({
   touch: _touch,
   drop: _drop,
   pull: _pull,
+  inert: _inert,
+  dim: _dim,
   style,
   ...props
 }: GlassProps) {
@@ -119,7 +128,7 @@ function SolidGlass({
 }
 
 /** Glass that is only looked at, or whose owner handles the touches itself (a lens). */
-function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, ground, pressed, touch, drop, pull: _pull, style, children, ...props }: GlassProps) {
+function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, ground, pressed, touch, drop, pull: _pull, inert: _inert, dim: _dim, style, children, ...props }: GlassProps) {
   return (
     <View {...props} style={[{ borderRadius: radius }, style]}>
       <Pane
@@ -146,12 +155,12 @@ function StillGlass({ radius, clear, surface, panel, shadow, tint, lens, rest, g
  * Glass that is pressed: the button swells, wobbles like a drop, lights and flashes where the finger is and follows it
  * a little, all on the native side so a busy screen never drops it.
  */
-function PressedGlass({ radius, clear, surface, panel, shadow, tint, ground, drop, pull = true, style, children, ...props }: GlassProps) {
+function PressedGlass({ radius, clear, surface, panel, shadow, tint, ground, drop, pull = true, inert = false, dim = 1, style, children, ...props }: GlassProps) {
   const { stretch, pointerLight } = useGlassSettings();
   const { still } = useLook();
   if (!GlassPressView) return null;
   return (
-    <GlassPressView {...props} style={style} stretch={stretch} pull={pull} still={still}>
+    <GlassPressView {...props} style={style} stretch={stretch} pull={pull} still={still} inert={inert} dim={dim}>
       <Pane radius={radius} clear={clear} surface={surface} panel={panel} shadow={shadow} tint={tint} ground={ground} interactive={pointerLight} glows drop={drop} grouped />
       {children}
     </GlassPressView>

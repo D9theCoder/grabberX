@@ -1,7 +1,7 @@
 import { rename, writeFile } from "node:fs/promises";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { downloadName } from "@grabberx/shared/lib/smooth-cache";
-import { clearCopies, copyKey, findCopy, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
+import { clearCopies, copyKey, findCopy, getCacheSettings, listCopies, partPath, publishCopy, saveCacheSettings, sweepCopies } from "@/server/smooth/cache";
 import { saveSettings } from "@/server/store";
 import { put, fileSandbox } from "@/test/kit";
 
@@ -30,6 +30,12 @@ async function keep(name: string, bytes = 10, ago = 0, fps = 60): Promise<void> 
 }
 
 const paths = async () => (await listCopies()).map((copy) => copy.path).sort();
+
+it("saving one cache setting leaves the others as they are", async () => {
+  await saveCacheSettings({ limitGB: 2.5 });
+  await saveCacheSettings({ days: 3 });
+  expect(await getCacheSettings()).toMatchObject({ limitGB: 2.5, days: 3 });
+});
 
 describe("saved smoothed videos", () => {
   it("go once they haven't been watched for the days set, and stay when the days are 0", async () => {

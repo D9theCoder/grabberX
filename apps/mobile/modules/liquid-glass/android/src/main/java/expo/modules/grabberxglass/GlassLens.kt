@@ -205,6 +205,15 @@ internal data class GlassLens(
   val nearCount: Int,
   val melt: Float,
 ) {
+  /** Its own colour covers all that is behind it, so there is nothing to look at: a lens at rest, above all. */
+  val opaque: Boolean
+    get() = cover >= 1f
+
+  /** A panel's frost, colour and hairline, with every optic of the shader at zero. */
+  val plain: Boolean
+    get() = mode == BEND_RIM && refract == 0f && magnify == 0f && dispersion == 0f && topReflection == 0f && topBase == 0f &&
+      inner == 0f && rim == 0f && fresnel == 0f && caustic == 0f && bezelShine == 0f
+
   /** The glass's box in a `width`×`height` view, px. */
   fun box(width: Int, height: Int, into: RectF) {
     val x = width / 2f + bodyX * unit
@@ -414,7 +423,9 @@ internal fun lensOf(
     lineColor = if (material.dark) Color.WHITE else Color.BLACK,
     lineAlpha = lineAlpha,
     lineWidth = 0.6f * density / unit,
-    blurSigma = (variant.blurDp + material.blur + if (lensing) lerp(0.35f, 4f, frost) else 0f) * density,
+    // One flat colour behind it looks the same blurred, so a button on a page is spared the extra layer.
+    // The PC's softness of a held lens (blurCenter, 0.35) is a mip level, which is 0 at the size of these lenses, not a length.
+    blurSigma = if (material.ground != null && !lensing) 0f else (variant.blurDp + material.blur + if (lensing) 4f * frost else 0f) * density,
     fallbackSigma = (if (material.variant == "clear") 3f else 12f) * density,
     surface = material.ground ?: if (material.dark) 0xff17181c.toInt() else 0xffdedfe2.toInt(),
     padX = ceil(overX).toInt() + castX + 2,

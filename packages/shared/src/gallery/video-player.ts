@@ -1,5 +1,7 @@
 /** Playback speeds of the stepped slider, slowest to fastest. */
 export const PLAYBACK_SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3] as const;
+/** The speeds a press away, beside the slider. */
+export const SPEED_PRESETS = [0.5, 1, 1.5, 2] as const;
 export const DEFAULT_SPEED = 1;
 export const SKIP_SECONDS = 5;
 

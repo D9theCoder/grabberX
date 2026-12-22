@@ -57,8 +57,8 @@ async function open(page: Page, file = long) {
 }
 
 async function play(page: Page) {
-  // Next's dev badge covers the Play button, so playback starts from the element once the page has had a click.
-  await dialogOf(page).getByRole("button", { name: "Mute" }).click();
+  // Next's dev badge covers the start of the bar, so Mute is pressed by key. Playback starts from the element.
+  await dialogOf(page).getByRole("button", { name: "Mute" }).press("Enter");
   await dialogOf(page).locator("video").evaluate((video: HTMLVideoElement) => video.play());
 }
 
@@ -207,7 +207,7 @@ test("a smoothed video is kept, plays from the saved copy, downloads and deletes
   await expect(item).toHaveCount(0);
 });
 
-test("slow motion asks for more frames, and the player's picker changes the algorithm", async ({ page }) => {
+test("slow motion asks for more frames, and the player's motion menu changes how it is made", async ({ page }) => {
   const streams = watchStreams(page);
   const dialog = dialogOf(page);
   await open(page);
@@ -228,11 +228,14 @@ test("slow motion asks for more frames, and the player's picker changes the algo
   await expect.poll(() => framesPerSecond(page), { timeout: 30_000 }).toBeGreaterThan(45);
 
   const before = streams.length;
-  const algorithm = dialog.getByRole("button", { name: "Interpolation algorithm" });
-  await algorithm.click();
-  const picker = dialog.getByRole("menu", { name: "Interpolation algorithm" });
+  const settings = dialog.getByRole("button", { name: "Motion settings" });
+  await settings.click();
+  const picker = dialog.getByRole("menu", { name: "Motion settings" });
+  const row = (name: RegExp) => picker.getByRole("menuitem", { name });
   const choice = (name: RegExp) => picker.getByRole("menuitemradio", { name });
-  await expect(choice(/^Block search/)).toBeChecked();
+  await expect(picker.getByRole("menuitemcheckbox", { name: "Smooth motion" })).toBeChecked();
+  await expect(row(/^Algorithm/)).toContainText("Block search");
+  await row(/^Method/).click();
   // 23 is what the default preset already uses, so another one is picked.
   await choice(/^13 · Fewest artifacts/).click();
   await expect(choice(/^13 · Fewest artifacts/)).toBeChecked();
@@ -240,25 +243,46 @@ test("slow motion asks for more frames, and the player's picker changes the algo
   expect((await stored("interpolation.json")).values["smooth.algo"]).toBe(13);
   await playing(page);
 
-  // Escape closes the list, not the viewer.
+  // By keyboard, Back goes to the row that opened the page, and the keys stay the menu's. The pointer is out of the way:
+  // the highlight follows it, also when the menu changes size under it.
+  await page.mouse.move(5, 5);
+  await row(/^Back/).press("Enter");
+  await expect(row(/^Method/)).toContainText("13 · Fewest artifacts");
+  await expect(row(/^Method/)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(row(/^Frame rate/)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picker.getByRole("menuitemradio", { checked: true })).toBeFocused();
+  const streamsBefore = streams.length;
+  await choice(/^90 fps/).click();
+  await expect(choice(/^90 fps/)).toBeChecked();
+  await expect.poll(() => streams.length, { timeout: 30_000 }).toBeGreaterThan(streamsBefore);
+  expect((await stored("interpolation.json")).target).toBe("90");
+  await choice(/^60 fps/).click();
+  await expect(choice(/^60 fps/)).toBeChecked();
+
+  // Escape closes the menu, not the viewer.
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(dialog.locator("video")).toBeVisible();
 
   // An AI engine that isn't there: the original plays, under a notice.
-  await algorithm.click();
+  await settings.click();
+  await row(/^Algorithm/).click();
   await choice(/^RIFE/).click();
   await expect(dialog.getByText("The AI engine isn't set up")).toBeVisible({ timeout: 30_000 });
   await src(page).toContain("/api/media");
   await choice(/^Block search/).click();
   await src(page).toMatch(/^blob:/);
+  await row(/^Back/).click();
+  await row(/^Method/).click();
   await choice(/^23 · Fewest halos/).click();
   await expect(dialog.getByText("Couldn't load this file.")).toHaveCount(0);
 });
 
 // The kit's stylesheet for menus arrives with the first glass menu opened and stays for the life of the page, so the
 // order matters: a menu elsewhere first, then the player's list, without a reload in between.
-test("the player's algorithm list can be read after a glass menu has been open elsewhere", async ({ page }) => {
+test("the player's motion menu can be read after a glass menu has been open elsewhere", async ({ page }) => {
   // The library lists an account that has a download record.
   await writeFile(mediaPath(account, "archive.sqlite3"), "");
   await chooseGlass(page);
@@ -272,11 +296,11 @@ test("the player's algorithm list can be read after a glass menu has been open e
   await page.locator("button[data-index]").first().click();
 
   const dialog = dialogOf(page);
-  await dialog.getByRole("button", { name: "Interpolation algorithm" }).click();
-  const list = dialog.getByRole("menu", { name: "Interpolation algorithm" });
+  await dialog.getByRole("button", { name: "Motion settings" }).click();
+  const list = dialog.getByRole("menu", { name: "Motion settings" });
   // Playwright calls a see-through element visible, so what reaches the screen is added up here.
   const opacity = () =>
-    list.getByRole("menuitemradio", { name: /^Block search/ }).evaluate((element) => {
+    list.getByRole("menuitem", { name: /^Algorithm/ }).evaluate((element) => {
       let shown = 1;
       for (let node: Element | null = element; node; node = node.parentElement) shown *= Number(getComputedStyle(node).opacity);
       return shown;

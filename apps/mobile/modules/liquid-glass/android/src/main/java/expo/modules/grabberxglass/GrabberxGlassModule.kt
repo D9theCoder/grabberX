@@ -9,7 +9,12 @@ class GrabberxGlassModule : Module() {
 
     View(GlassBackdropView::class) {
       Prop("active") { view: GlassBackdropView, value: Boolean? -> view.active = value ?: false }
+      Prop("local") { view: GlassBackdropView, value: Boolean? -> view.local = value ?: false }
       Prop("ghost") { view: GlassBackdropView, value: String? -> view.ghost = value }
+    }
+
+    View(GlassEdgeView::class) {
+      Prop("blur") { view: GlassEdgeView, value: Float? -> view.blur = value ?: 0f }
     }
 
     View(GlassPressView::class) {

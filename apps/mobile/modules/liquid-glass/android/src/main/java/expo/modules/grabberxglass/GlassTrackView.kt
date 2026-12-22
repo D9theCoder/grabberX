@@ -111,10 +111,18 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
     invalidate()
     moving
   }
+  private val here = IntArray(2)
+  private var followed = 0L
   private val follow = ViewTreeObserver.OnPreDrawListener {
-    find()
-    apply()
-    followContent()
+    if (isShown && inSight()) {
+      find()
+      val now = arrangement()
+      if (now != followed) {
+        followed = now
+        apply()
+        followContent()
+      }
+    }
     true
   }
   private val appear = Runnable { grow() }
@@ -172,6 +180,7 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
     lens = glass
     back = behind
     front = ahead
+    followed = 0L
     glass?.let {
       it.content = this
       it.alpha = if (lit) 1f else 0f
@@ -210,6 +219,50 @@ class GlassTrackView(context: Context, appContext: AppContext) : PlacedView(cont
       }
     }
     wire(glass, behind, ahead, around)
+  }
+
+  /** Whether any of it is in the window, or near enough to scroll in soon. */
+  private fun inSight(): Boolean {
+    getLocationInWindow(here)
+    val window = rootView
+    val reach = 2 * max(width, height)
+    return here[0] <= window.width && here[1] <= window.height && here[0] >= -reach && here[1] >= -reach
+  }
+
+  /**
+   * Where the lens, what it looks at and the capsule stand against each other, as one number: while it is the same, as in
+   * a scroll, which moves them all together, none of them has to be placed anew.
+   */
+  private fun arrangement(): Long {
+    var sum = 17L
+    fun mix(value: Float) {
+      sum = 31 * sum + value.toRawBits()
+    }
+    fun climb(from: View?, until: Any?) {
+      var view = from
+      while (view != null && view !== until) {
+        mix(view.left + view.translationX)
+        mix(view.top + view.translationY)
+        mix(view.scaleX)
+        mix(view.scaleY)
+        mix(view.pivotX)
+        mix(view.pivotY)
+        mix(view.width.toFloat())
+        mix(view.height.toFloat())
+        mix(view.scrollX.toFloat())
+        mix(view.scrollY.toFloat())
+        view = view.parent as? View
+      }
+    }
+    climb(lens, this)
+    climb(back, this)
+    climb(front, this)
+    val around = capsule
+    if (around != null) {
+      climb(around, around.parent)
+      climb(this, around.parent)
+    }
+    return if (sum == 0L) 1L else sum
   }
 
   /** Bumps the lens's picture when the things it paints have moved against it. */

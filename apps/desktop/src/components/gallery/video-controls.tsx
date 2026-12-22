@@ -12,12 +12,12 @@ import { useGlass, useShadcn } from "@/components/look-provider";
 import { ShadcnSlider } from "@/components/ui/shadcn";
 import { togglePlayback, updateVideoPrefs, useBuffering, useCanFullscreen, useVideoPlayback, useVideoState } from "@/components/gallery/video-hooks";
 import type { SkipFlashState } from "@/components/gallery/video-hooks";
-import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, speedIndex } from "@grabberx/shared/gallery/video-player";
+import { DEFAULT_SPEED, formatSpeed, PLAYBACK_SPEEDS, SKIP_SECONDS, SPEED_PRESETS, speedIndex } from "@grabberx/shared/gallery/video-player";
 import type { VideoPrefs } from "@grabberx/shared/gallery/video-player";
 import type { SmoothState } from "@/components/gallery/use-smooth-video";
 import { chooseSmoothAction, getSmoothChoiceAction } from "@/app/settings/smooth-actions";
 import type { SmoothChoice } from "@/app/settings/smooth-actions";
-import { AlgorithmPicker } from "@/components/gallery/algorithm-picker";
+import { MotionMenu } from "@/components/gallery/motion-menu";
 import { PlayIcon, SmoothIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -110,7 +110,7 @@ export interface VideoControlsProps {
   prefs: VideoPrefs;
   /** What smooth motion is doing with this video. */
   smooth: SmoothState | "unavailable";
-  /** Called after another algorithm is saved, so the video is made again with it. */
+  /** Called after another algorithm or frame rate is saved, so the video is made again with it. */
   onAlgorithm: () => void;
   speed: number;
   onSpeedChange: (speed: number) => void;
@@ -149,7 +149,7 @@ export function VideoControls({
   const canFullscreen = useCanFullscreen();
   const look = useLookName();
   const [speedOpen, setSpeedOpen] = useState(false);
-  /** Kept after the picker closes, so it leaves with its rows still in it. */
+  /** Kept after the motion menu closes, so it leaves with its rows still in it. */
   const [choice, setChoice] = useState<SmoothChoice | null>(null);
   const [picking, setPicking] = useState(false);
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
@@ -215,9 +215,19 @@ export function VideoControls({
         onClick: () => updateVideoPrefs({ smooth: !prefs.smooth }),
         disabled: smooth === "unavailable",
       })}
-      <AlgorithmPicker choice={choice} open={picking} onOpenChange={(open) => void pick(open)} onChoose={(change) => void choose(change)} container={bar} panel={PANEL[look]} clear={glass ? 14 : ABOVE_SEEK}>
-        {button("Interpolation algorithm", <UpIcon />, { disabled: smooth === "unavailable", tip: picking ? "none" : "top" }, "!w-6")}
-      </AlgorithmPicker>
+      <MotionMenu
+        choice={choice}
+        smooth={prefs.smooth}
+        onSmooth={(on) => updateVideoPrefs({ smooth: on })}
+        open={picking}
+        onOpenChange={(open) => void pick(open)}
+        onChoose={(change) => void choose(change)}
+        container={bar}
+        panel={PANEL[look]}
+        clear={glass ? 14 : ABOVE_SEEK}
+      >
+        {button("Motion settings", <UpIcon />, { disabled: smooth === "unavailable", tip: picking ? "none" : "top" }, "!w-6")}
+      </MotionMenu>
     </>
   );
   const speeds = (
@@ -356,8 +366,6 @@ function Clock({ video }: { video: HTMLVideoElement | null }) {
 /** How far over its button a panel starts, to clear the scrubber above it. Liquid Glass has that beside the buttons. */
 const ABOVE_SEEK = 36;
 
-const PRESETS = [0.5, 1, 1.5, 2];
-
 /** The speed now, on a button that opens every speed: the common ones a press away, all of them on a slider. */
 function SpeedControl({
   look,
@@ -414,7 +422,7 @@ function SpeedControl({
             className="w-full"
           />
           <div className="mt-2 grid grid-cols-4 gap-1">
-            {PRESETS.map((rate) => (
+            {SPEED_PRESETS.map((rate) => (
               <ToolbarButton
                 key={rate}
                 label={formatSpeed(rate)}

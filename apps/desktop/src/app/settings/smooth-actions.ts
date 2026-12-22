@@ -1,7 +1,7 @@
 "use server";
 
-import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
-import type { AlgorithmChoice, InterpolationSettings } from "@grabberx/shared/lib/interpolation";
+import { ALGORITHM_CHOICES, ALGORITHMS, algorithmOf, INTERPOLATION_TARGETS, isLiveEngine, methodOf, withAlgorithm, withMethod } from "@grabberx/shared/lib/interpolation";
+import type { AlgorithmChoice, InterpolationSettings, InterpolationTarget } from "@grabberx/shared/lib/interpolation";
 import type { LsfgStatus, SmoothCacheSettings } from "@grabberx/shared/lib/smooth-cache";
 import type { ActionResult } from "@grabberx/shared/lib/spec";
 import { aiEngineReady, installAiEngine, removeAiEngine, stopAiInstall } from "@/server/smooth/ai-runtime";
@@ -28,6 +28,7 @@ export async function saveSmoothSettingsAction(input: unknown): Promise<ActionRe
 export interface SmoothChoice {
   algorithm: AlgorithmChoice;
   method: number;
+  target: InterpolationTarget;
   /** Whether this PC can run LSFG, so it is offered only where it works. */
   lsfg: boolean;
 }
@@ -35,6 +36,7 @@ export interface SmoothChoice {
 const choiceOf = (settings: InterpolationSettings): SmoothChoice => ({
   algorithm: algorithmOf(settings),
   method: methodOf(settings),
+  target: settings.target,
   lsfg: toolsDirFor({ engine: "lsfg", lsfgDll: settings.lsfgDll }) !== null,
 });
 
@@ -43,25 +45,27 @@ export async function lsfgStatusAction(): Promise<ActionResult<LsfgStatus>> {
   return answer(async () => lsfgStatus((await getSmoothSettings()).lsfgDll), "Lossless Scaling couldn't be looked for.");
 }
 
-/** What the player's picker shows as chosen. */
+/** What the player's motion menu shows as chosen. */
 export async function getSmoothChoiceAction(): Promise<ActionResult<SmoothChoice>> {
   return answer(async () => choiceOf(await getSmoothSettings()), "The settings couldn't be read.");
 }
 
-/** A change from the player's picker: only what was picked, on top of the saved settings. */
-export async function chooseSmoothAction(change: { algorithm?: string; method?: number }): Promise<ActionResult<SmoothChoice>> {
+/** A change from the player's motion menu: only what was picked, on top of the saved settings. */
+export async function chooseSmoothAction(change: { algorithm?: string; method?: number; target?: string }): Promise<ActionResult<SmoothChoice>> {
   return answer(async () => {
     let settings = await getSmoothSettings();
     const algorithm = ALGORITHM_CHOICES.find((entry) => entry.id === change.algorithm);
     if (algorithm?.id === "lsfg" && findLosslessDll(settings.lsfgDll) === null) throw new Error(LSFG_MISSING);
     if (algorithm) settings = withAlgorithm(settings, algorithm.id);
     if (ALGORITHMS.some((entry) => entry.value === change.method)) settings = withMethod(settings, change.method!);
+    const target = INTERPOLATION_TARGETS.find((entry) => entry === change.target);
+    if (target) settings = { ...settings, target };
     return choiceOf(await saveSmoothSettings(settings));
   }, "That choice couldn't be saved.");
 }
 
-export async function saveSmoothCacheAction(input: unknown): Promise<ActionResult<SmoothCacheSettings>> {
-  return answer(() => saveCacheSettings(input), "Those settings couldn't be saved.");
+export async function saveSmoothCacheAction(change: Partial<SmoothCacheSettings>): Promise<ActionResult<SmoothCacheSettings>> {
+  return answer(() => saveCacheSettings(change), "Those settings couldn't be saved.");
 }
 
 /** Makes a saved copy of one video, ahead of anything else waiting. */

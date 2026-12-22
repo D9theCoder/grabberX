@@ -18,6 +18,9 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
 - Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
   Read it in an effect or an event.
+- Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
+  frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles.
+- Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
 
 ## The grabberX app
 
@@ -212,7 +215,7 @@ Read ADR-23 first. open-svpflow is built from a pinned commit; nothing of it is 
   it. `matchSpeed` (default on) scales open-svpflow's rate to `target / speed` (capped at 600 fps on PC, and on the
   phone at its `speedLimit` setting, 480 unless changed; RIFE/EMA-VFI ignore speed; `keepSpeeds` in
   `packages/shared/src/lib/smooth-cache.ts` defaults off). Both players have an algorithm / method picker
-  (`algorithm-picker.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
+  (`motion-menu.tsx` on PC, **Method** in `apps/mobile/src/gallery/viewer.tsx`).
   `SMOOTH_FULL=1 npm test -- src/server/smooth` runs every option through the real library.
 - The PC keeps them in `interpolation.json` in the state folder, the phone in its own `smooth.json`.
 - `scripts/svpflow/smooth/src/android.rs` and `apps/mobile/modules/smooth-motion` share the JNI names; change both together.

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GlassEdgeView } from "../../modules/liquid-glass";
 import { Backdrop } from "./glass";
 import { useLook } from "./look";
 import { useFullTabs, useTabSpace } from "./tab-space";
@@ -63,15 +64,32 @@ export function Screen({
   );
 }
 
+/** How far out of focus the page is at the very top, dp. */
+const EDGE_BLUR = 10;
+
 /**
- * What keeps the status bar and the floating header readable over whatever scrolls up under them. The status bar's own
- * height is covered completely, so nothing shows behind the clock; the paper then fades out across the header's
- * row. It ends where the content starts, so a title at rest is never faded.
+ * What keeps the status bar and the floating header readable over whatever scrolls up under them: it goes out of focus on
+ * its way up, under a thin wash of the paper. Where the phone can't blur, or shows high contrast text, the paper covers
+ * the status bar completely instead and fades out across the header's row. Both end where the content starts, so a title
+ * at rest is never touched.
  */
 function TopEdge({ status, height }: { status: number; height: number }) {
   const { paper } = useColors();
+  const { solid } = useLook();
   const solidTo = height > 0 ? Math.min(status / height, 1) : 0;
   const fade = (at: number) => solidTo + (1 - solidTo) * at;
+  if (GlassEdgeView && !solid) {
+    return (
+      <View pointerEvents="none" style={[styles.edge, { top: 0, height }]}>
+        <GlassEdgeView blur={EDGE_BLUR} style={StyleSheet.absoluteFill} />
+        <LinearGradient
+          colors={[`${paper}b8`, `${paper}99`, `${paper}59`, `${paper}00`] as const}
+          locations={[0, solidTo, fade(0.55), 1] as const}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    );
+  }
   return (
     <LinearGradient
       pointerEvents="none"

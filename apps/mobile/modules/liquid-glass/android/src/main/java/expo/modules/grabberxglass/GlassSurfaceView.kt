@@ -121,7 +121,7 @@ internal class ViewMap {
  * changes, when it moves over its backdrop, when a neighbour it melts into moves, and while one of its own springs
  * moves, and at no other time.
  */
-class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(context, appContext) {
+class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(context, appContext), BackdropWatcher {
   internal val material = GlassMaterial()
   var interactive = false
   var held = false
@@ -172,6 +172,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
   private var stale = false
   private val viewMap = ViewMap()
   private val toBackdrop = Matrix()
+  private val reach = PageReach()
   private val values = FloatArray(9)
   private val seen = FloatArray(9)
   private var revision = 0L
@@ -219,6 +220,8 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   // Reanimated and scrolling move views without redrawing them, so each frame asks where the glass is now.
   private val follow = ViewTreeObserver.OnPreDrawListener {
+    // On a page there is nothing to follow: it looks at no backdrop, and melts into nothing.
+    if (onPage && backdrop == null && group == null) return@OnPreDrawListener true
     // Glass nobody can see has no use for the walks below; setting its alpha back invalidates it, and that finds it again.
     if (width == 0 || height == 0 || alpha == 0f || !isShown || outOfSight()) {
       if (neighbors.isNotEmpty()) {
@@ -478,6 +481,13 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     )
   }
 
+  /**
+   * A button on a page. The page's own backdrop holds it, so it can't look through that, and it must not find another
+   * one, such as the screen under a page that slides in. What lies behind it is one colour, its `ground`.
+   */
+  private val onPage: Boolean
+    get() = material.ground != null && !material.lens
+
   private fun watch(next: GlassBackdropView?) {
     if (next === backdrop) return
     backdrop?.unwatch(this)
@@ -485,7 +495,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     next?.watch(this)
   }
 
-  fun backdropChanged() {
+  override fun backdropChanged() {
     if (!isShown || alpha == 0f || outOfSight()) stale = true else invalidate()
   }
 
@@ -499,6 +509,10 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 
   private fun followBackdrop() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (onPage) {
+      watch(null)
+      return
+    }
     if (stale) {
       stale = false
       invalidate()
@@ -571,15 +585,20 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
     val current = lens ?: resolve().also { lens = it }
     val extra = content
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated) {
-      val behind = backdrop
-      val picture = behind?.picture()
-      // Only the shader draws a melt. Glass on a page has nothing to look through, so it takes the shader only while a
-      // neighbour is near enough to melt into, and keeps the solid cover it has at rest.
-      val melting = neighbors.isNotEmpty() && material.ground != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-      if (picture != null || extra != null || melting) {
+      val shaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+      // A tab's lens at rest is a pill of one colour. What scrolls behind it can't be seen, so it isn't drawn for it.
+      val covered = shaded && current.opaque
+      val behind = if (covered) null else backdrop
+      val picture = behind?.picture(
+        reach.of(toBackdrop, -current.padX.toFloat(), -current.padTop.toFloat(), (width + current.padX).toFloat(), (height + current.padBottom).toFloat()),
+      )
+      // The layers start from the ground's colour, so on a page the shader draws the same glass as over a backdrop: a menu
+      // that shrinks back into its button hands over to glass that looks like its own.
+      val grounded = onPage && shaded
+      if (picture != null || extra != null || grounded || (covered && backdrop?.ready == true)) {
         val into = layers ?: LensLayers().also { layers = it }
-        val shown = if (picture == null && extra == null) current.copy(cover = max(current.cover, PAGE_COVER)) else current
-        into.draw(canvas, shown, width, height, picture, behind?.backdropVersion ?: 0L, revision + (extra?.revision ?: 0L)) { recording ->
+        into.draw(canvas, current, width, height, picture, behind?.backdropVersion ?: 0L, if (covered) 0L else revision + (extra?.revision ?: 0L)) { recording ->
+          if (covered) return@draw
           if (picture != null) {
             recording.save()
             recording.concat(toBackdrop)
@@ -593,7 +612,8 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
       }
     }
     painter.shadow(canvas, current, width, height)
-    painter.material(canvas, current, width, height, max(current.cover, PAGE_COVER))
+    // On a page it is painted over the page itself, so it covers it no more than the settings say.
+    painter.material(canvas, current, width, height, if (onPage) current.cover else max(current.cover, PAGE_COVER))
     if (extra != null) drawFront(canvas, current, extra)
   }
 
@@ -621,7 +641,7 @@ class GlassSurfaceView(context: Context, appContext: AppContext) : PlacedView(co
 }
 
 /** How much a view is scaled on screen by its own and its parents' transforms. */
-private fun scaleOf(view: View): Pair<Float, Float> {
+internal fun scaleOf(view: View): Pair<Float, Float> {
   var x = 1f
   var y = 1f
   for (current in view.upward()) {

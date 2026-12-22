@@ -67,6 +67,7 @@ internal object DesktopGlassShader {
       setFloatUniform("uNearGlow1", g[4], g[5], g[6], g[7])
       setFloatUniform("uNearJoin", g[8], g[9])
       setFloatUniform("uMelt", lens.melt)
+      setFloatUniform("uPlain", if (lens.plain) 1f else 0f)
     }
     // The effect keeps its own copy of the uniforms, so it is made again whenever they change.
     return RenderEffect.createRuntimeShaderEffect(shader, "content")
@@ -123,6 +124,7 @@ uniform float uMelt;
 uniform float4 uNearGlow0;
 uniform float4 uNearGlow1;
 uniform float2 uNearJoin;
+uniform float uPlain;
 
 // What lies behind, at a point in design units from the middle of the glass.
 float3 backdrop(float2 p) {
@@ -186,8 +188,9 @@ float dim1(float k) {
 float3 dim3(float3 k) {
   return pow(clamp(k, 0.0, 1.0), float3(1.0 / 2.2));
 }
-float bevelHeight(float2 p) {
-  float t = pow(clamp(-shape(p) / uBevel, 0.0, 1.0), 1.0 / 1.4);
+// The height of the bevel where the edge is `dist` away.
+float bevelHeight(float dist) {
+  float t = pow(clamp(-dist / uBevel, 0.0, 1.0), 1.0 / 1.4);
   return sqrt(max(1.0 - (1.0 - t) * (1.0 - t), 0.0));
 }
 
@@ -249,101 +252,113 @@ half4 main(float2 fragCoord) {
     return half4(outsideCol);
   }
 
-  // Surface normal from the bevel height field.
-  float e = 1.25;
-  float h = bevelHeight(local);
-  float2 grad = float2(bevelHeight(local + float2(e, 0.0)) - h, bevelHeight(local + float2(0.0, e)) - h) / e;
-  float3 normal = normalize(float3(-grad * 42.0, 1.0));
-  float depth = clamp(1.0 - h, 0.0, 1.0);
-  float edge = 1.0 - smoothstep(0.0, uBevel * uEdgeBand, -dist);
-  float2 dir = normalize(float2(shape(local + float2(e, 0.0)) - dist, shape(local + float2(0.0, e)) - dist) + 1e-6);
-
   float3 glass;
-  if (uMode > 1.5) {
-    // Radial: towards the middle, strongest at the rim.
-    float ratio = clamp(1.0 - abs(dist) / (min(uHalf.x, uHalf.y) * uEdgeBand / 0.35), 0.0, 1.0);
-    float k = pow(ratio, uBendCurve) * (1.0 - smoothstep(-0.5 * uCssPx, 1.5 * uCssPx, dist));
-    float2 c = local - uBody;
-    float2 bend = -c / max(length(c), 1e-4) * k * uRadial;
-    glass = bent(local, bend, uDisp * 0.35);
-  } else if (uMode > 0.5) {
-    // Bezel: straight in from the rim, as light bends through a rounded bezel.
-    float fd = field(local);
-    float2 way = normalize(float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd) + 1e-6);
-    float x = clamp(-dist / max(uBezel.x, 1e-3), 0.0, 1.0);
-    float pull = uBezel.y * (1.0 - sqrt(max((2.0 - x) * x, 0.0)));
-    float2 base = local - way * pull;
-    float2 spread = way * pull * uBezel.z;
-    if (dot(spread, spread) * uUnit * uUnit >= 0.04) {
-      // Seven readings along the bend: red weighted to the far end, blue to the near, green between.
-      float3 a = backdrop(base + spread);
-      float3 b = backdrop(base + spread * 0.6667);
-      float3 c = backdrop(base + spread * 0.3333);
-      float3 d = backdrop(base);
-      float3 f = backdrop(base - spread * 0.3333);
-      float3 g = backdrop(base - spread * 0.6667);
-      float3 k = backdrop(base - spread);
-      glass = float3(
-        (a.r + b.r * 0.6667 + c.r * 0.3333) * 0.5,
-        (b.g * 0.3333 + c.g * 0.6667 + d.g + f.g * 0.6667 + g.g * 0.3333) / 3.0,
-        (f.b * 0.3333 + g.b * 0.6667 + k.b) * 0.5);
-    } else {
-      glass = backdrop(base);
-    }
+  float2 dir = float2(0.0);
+  float down = 0.0;
+  float depth = 0.0;
+  // A menu or sheet has no optics (PANEL in GlassLens.kt), and is large: it is only its frost under its colour.
+  if (uPlain > 0.5) {
+    glass = backdrop(local);
+    glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, uSaturation), 0.0);
+    glass = mix(glass, uColor, uFrost);
   } else {
-    // Rim: magnify the middle, bend inwards at the edge, split colours slightly.
-    float bendEdge = edge;
-    float2 bendDir = dir;
-    if (uBand > 0.0) {
+    // Surface normal from the bevel height field. The same two steps aside give the way to the edge.
+    float e = 1.25;
+    float distX = shape(local + float2(e, 0.0));
+    float distY = shape(local + float2(0.0, e));
+    float h = bevelHeight(dist);
+    float2 grad = float2(bevelHeight(distX) - h, bevelHeight(distY) - h) / e;
+    float3 normal = normalize(float3(-grad * 42.0, 1.0));
+    depth = clamp(1.0 - h, 0.0, 1.0);
+    float edge = 1.0 - smoothstep(0.0, uBevel * uEdgeBand, -dist);
+    dir = normalize(float2(distX - dist, distY - dist) + 1e-6);
+
+    if (uMode > 1.5) {
+      // Radial: towards the middle, strongest at the rim.
+      float ratio = clamp(1.0 - abs(dist) / (min(uHalf.x, uHalf.y) * uEdgeBand / 0.35), 0.0, 1.0);
+      float k = pow(ratio, uBendCurve) * (1.0 - smoothstep(-0.5 * uCssPx, 1.5 * uCssPx, dist));
+      float2 c = local - uBody;
+      float2 bend = -c / max(length(c), 1e-4) * k * uRadial;
+      glass = bent(local, bend, uDisp * 0.35);
+    } else if (uMode > 0.5) {
+      // Bezel: straight in from the rim, as light bends through a rounded bezel.
       float fd = field(local);
-      bendDir = normalize(float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd) + 1e-6);
-      bendEdge = 1.0 - smoothstep(0.0, uBand, -fd);
+      float2 way = normalize(float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd) + 1e-6);
+      float x = clamp(-dist / max(uBezel.x, 1e-3), 0.0, 1.0);
+      float pull = uBezel.y * (1.0 - sqrt(max((2.0 - x) * x, 0.0)));
+      float2 base = local - way * pull;
+      float2 spread = way * pull * uBezel.z;
+      if (dot(spread, spread) * uUnit * uUnit >= 0.04) {
+        // Seven readings along the bend: red weighted to the far end, blue to the near, green between.
+        float3 a = backdrop(base + spread);
+        float3 b = backdrop(base + spread * 0.6667);
+        float3 c = backdrop(base + spread * 0.3333);
+        float3 d = backdrop(base);
+        float3 f = backdrop(base - spread * 0.3333);
+        float3 g = backdrop(base - spread * 0.6667);
+        float3 k = backdrop(base - spread);
+        glass = float3(
+          (a.r + b.r * 0.6667 + c.r * 0.3333) * 0.5,
+          (b.g * 0.3333 + c.g * 0.6667 + d.g + f.g * 0.6667 + g.g * 0.3333) / 3.0,
+          (f.b * 0.3333 + g.b * 0.6667 + k.b) * 0.5);
+      } else {
+        glass = backdrop(base);
+      }
+    } else {
+      // Rim: magnify the middle, bend inwards at the edge, split colours slightly.
+      float bendEdge = edge;
+      float2 bendDir = dir;
+      if (uBand > 0.0) {
+        float fd = field(local);
+        bendDir = normalize(float2(field(local + float2(e, 0.0)) - fd, field(local + float2(0.0, e)) - fd) + 1e-6);
+        bendEdge = 1.0 - smoothstep(0.0, uBand, -fd);
+      }
+      float2 magnified = uBody + (local - uBody) / (uMag * h + 1.0);
+      float2 bend = -bendDir * uRefract * pow(bendEdge, uBendCurve);
+      glass = bent(magnified, bend, uDisp * 0.35);
     }
-    float2 magnified = uBody + (local - uBody) / (uMag * h + 1.0);
-    float2 bend = -bendDir * uRefract * pow(bendEdge, uBendCurve);
-    glass = bent(magnified, bend, uDisp * 0.35);
+
+    // Vibrancy.
+    glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, uSaturation), 0.0);
+
+    // Top reflection.
+    float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + uTopBase;
+    glass *= dim3(1.0 - float3(1.0, 1.0, 0.72) * top);
+
+    // The tint cover.
+    glass = mix(glass, uColor, uFrost);
+
+    // Inner shading: just inside the rim, a wide band on the left, a deep ring.
+    float up = clamp(-dir.y, 0.0, 1.0);
+    float right = clamp(dir.x, 0.0, 1.0);
+    float left = clamp(-dir.x, 0.0, 1.0);
+    down = clamp(dir.y, 0.0, 1.0);
+    float innerBand = smoothstep(uBevel * -0.19, uBevel * -0.024, dist);
+    glass *= dim1(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * uInner * 2.2);
+    float deepBand = smoothstep(uBevel * -0.73, uBevel * -0.13, dist);
+    glass *= dim1(1.0 - deepBand * left * uInner * 2.0);
+    float hx = (dist + uBevel * 0.45) / (uBevel * 0.26);
+    float ring = exp(-hx * hx);
+    glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * uInner * 1.5);
+
+    // Rim light + fresnel, under a studio light; the far side takes the light that bounces back. While a finger is
+    // down it leans towards it (CURSOR_LIGHT).
+    float fresnel = pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0);
+    float rimW = max(1.1 / uUnit, 1.0);
+    float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
+    float fall = exp(-((local.y - uBody.y) / 30.0) * ((local.y - uBody.y) / 30.0));
+    float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
+    float lightCos = dot(dir, uLean.xy);
+    float facing = clamp(lightCos, 0.0, 1.0);
+    float away = clamp(-lightCos, 0.0, 1.0);
+    float aimed = facing * facing * 0.9 + away * away * 0.55;
+    float lean = uLean.z * 0.4;
+    float rimDir = mix(studio, aimed, lean);
+    float front = mix(right, facing, lean);
+    float back = mix(left, away, lean);
+    float3 rimCol = mix(float3(1.0), float3(0.6), back * 0.85);
+    glass += rimCol * (rimLine * rimDir * uRim + fresnel * front * uFresnel * step(0.001, uRim));
   }
-
-  // Vibrancy.
-  glass = max(mix(float3(dot(glass, float3(0.2126, 0.7152, 0.0722))), glass, uSaturation), 0.0);
-
-  // Top reflection.
-  float top = (1.0 - smoothstep(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) * uTopRefl * 0.6 + uTopBase;
-  glass *= dim3(1.0 - float3(1.0, 1.0, 0.72) * top);
-
-  // The tint cover.
-  glass = mix(glass, uColor, uFrost);
-
-  // Inner shading: just inside the rim, a wide band on the left, a deep ring.
-  float up = clamp(-dir.y, 0.0, 1.0);
-  float right = clamp(dir.x, 0.0, 1.0);
-  float left = clamp(-dir.x, 0.0, 1.0);
-  float down = clamp(dir.y, 0.0, 1.0);
-  float innerBand = smoothstep(uBevel * -0.19, uBevel * -0.024, dist);
-  glass *= dim1(1.0 - innerBand * (up + left * 0.6 + right * 0.3 + down * 0.15) * uInner * 2.2);
-  float deepBand = smoothstep(uBevel * -0.73, uBevel * -0.13, dist);
-  glass *= dim1(1.0 - deepBand * left * uInner * 2.0);
-  float hx = (dist + uBevel * 0.45) / (uBevel * 0.26);
-  float ring = exp(-hx * hx);
-  glass *= dim1(1.0 - ring * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * uInner * 1.5);
-
-  // Rim light + fresnel, under a studio light; the far side takes the light that bounces back. While a finger is
-  // down it leans towards it (CURSOR_LIGHT).
-  float fresnel = pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0);
-  float rimW = max(1.1 / uUnit, 1.0);
-  float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dist + rimW * 1.8));
-  float fall = exp(-((local.y - uBody.y) / 30.0) * ((local.y - uBody.y) / 30.0));
-  float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
-  float lightCos = dot(dir, uLean.xy);
-  float facing = clamp(lightCos, 0.0, 1.0);
-  float away = clamp(-lightCos, 0.0, 1.0);
-  float aimed = facing * facing * 0.9 + away * away * 0.55;
-  float lean = uLean.z * 0.4;
-  float rimDir = mix(studio, aimed, lean);
-  float front = mix(right, facing, lean);
-  float back = mix(left, away, lean);
-  float3 rimCol = mix(float3(1.0), float3(0.6), back * 0.85);
-  glass += rimCol * (rimLine * rimDir * uRim + fresnel * front * uFresnel * step(0.001, uRim));
 
   // The flash of a press (GLOW): light let in at one point, lifting the glass's own luminance as L^(1/(1+glow)).
   float flash = flashHere(local);

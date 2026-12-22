@@ -39,17 +39,17 @@ function centerOf(share: number, width: number, press: number) {
   return clamp(share * width - LEAD * pc, inset, Math.max(inset, width - inset));
 }
 
-/** Picks a value along a line, drawn as the look in use draws it. `stage` is the video player's, glass in every look. */
-export function Slider({ stage, ...props }: SliderProps & { stage?: boolean }) {
+/** Picks a value along a line, drawn as the look in use draws it. `stage` is the video player's, on a dark picture. */
+export function Slider(props: SliderProps) {
   const { glass } = useLook();
-  return glass || stage ? <GlassSlider {...props} stage={stage} /> : <PlainSlider {...props} />;
+  return glass ? <GlassSlider {...props} /> : <PlainSlider {...props} />;
 }
 
 /**
  * A track with a lens of glass for a handle: a white pill at rest that turns to a larger clear lens while it is held,
- * so the track shows through it, and stretches as it moves fast. `stage` is the video player's, on a dark picture.
+ * so the track shows through it, and stretches as it moves fast.
  */
-function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps & { stage?: boolean }) {
+function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps) {
   const colors = useColors();
   const rail = useGlassRail();
   const { solid, still } = useLook();
@@ -160,7 +160,9 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
 
   const box = real ? LENS : REST;
   const height = stage ? STAGE_HEIGHT : HEIGHT;
-  const filled = useAnimatedStyle(() => ({ width: at.value * span.value }));
+  // Moved, not resized: a width goes through a layout that waits for React, and React works on every step of a drag, so
+  // the line lagged behind the lens that shows it.
+  const filled = useAnimatedStyle(() => ({ transform: [{ translateX: at.value * span.value }] }));
   const thumb = useAnimatedStyle(() => {
     const s = stretch.value;
     return {
@@ -189,7 +191,7 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
         style={[styles.slider, { height }]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
-        <Backdrop active={!solid} style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
+        <Backdrop active={!solid} local style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
           <View style={[styles.rail, { backgroundColor: stage ? "rgba(252,252,252,0.3)" : rail.off }]}>
             <Animated.View style={[styles.filled, { backgroundColor: stage ? ON_STAGE : rail.on }, filled]} />
           </View>
@@ -216,6 +218,7 @@ const styles = StyleSheet.create({
   slider: { justifyContent: "center" },
   track: { justifyContent: "center" },
   rail: { height: 6, borderRadius: 3, overflow: "hidden" },
-  filled: { height: 6 },
+  // As long as the rail and just before its start; the rail cuts off what is outside it.
+  filled: { height: 6, width: "100%", left: "-100%" },
   thumb: { position: "absolute", left: 0 },
 });

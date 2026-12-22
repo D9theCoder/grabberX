@@ -6,7 +6,7 @@ import { GlassTrackView } from "../../modules/liquid-glass";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
-import { InGroup, InToolbar, PILL_HEIGHT, useCapsuleFill } from "./controls";
+import { InGroup, InToolbar, PILL_HEIGHT, PillBody, usePageGlass } from "./controls";
 import { Backdrop, Glass, throughColor, TrackLens, useRealGlass } from "./glass";
 import { GlassSwitch } from "./glass-switch";
 import { ChevronIcon, DropDownIcon, UpDownIcon } from "./icons";
@@ -261,10 +261,9 @@ export function SelectRow<T extends string>({
   const chosen = useAnchorBody();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? value;
-  const capsule = useCapsuleFill();
   const m = useMaterial();
   const ink = material ? (disabled ? colors.ink3 : m.onSecondaryContainer) : disabled ? colors.ink3 : glass ? colors.ink : colors.accent;
-  // The PC's GlassPicker in Liquid Glass, a capsule that grows into its menu (painted, as a settings page holds many),
+  // The PC's GlassPicker in Liquid Glass, a capsule of glass that grows into its menu and comes back as the same glass,
   // Material's tonal button with a menu's arrow, and Classic's blue value.
   const shown = (
     <View style={[styles.picker, material ? styles.tonalPicker : glass && styles.glassPicker]}>
@@ -295,7 +294,7 @@ export function SelectRow<T extends string>({
             {material ? (
               <View style={[styles.tonal, { backgroundColor: disabled ? withAlpha(m.onSurface, 0.12) : m.secondaryContainer }]}>{shown}</View>
             ) : glass ? (
-              <View style={[styles.capsule, capsule]}>{shown}</View>
+              <PillBody disabled={disabled}>{shown}</PillBody>
             ) : (
               shown
             )}
@@ -349,7 +348,6 @@ export function SheetFieldRow({
 }) {
   const colors = useColors();
   const { glass, material } = useLook();
-  const capsule = useCapsuleFill();
   const [open, setOpen] = useState(false);
   const shown = value.trim() === "" ? empty : value.replace(/\s+/g, " ");
   return (
@@ -362,14 +360,14 @@ export function SheetFieldRow({
       >
         <Labels {...text} />
         {glass ? (
-          <View style={[styles.summary, styles.picker, styles.glassPicker, styles.capsule, capsule]}>
+          <PillBody disabled={disabled} style={[styles.summary, styles.picker, styles.glassPicker]}>
             <Text numberOfLines={1} style={[type.label, styles.word, styles.glassWord, { color: disabled ? colors.ink3 : value.trim() === "" ? colors.ink2 : colors.ink }]}>
               {shown}
             </Text>
             <View style={styles.arrows}>
               <ChevronIcon color={disabled ? colors.ink3 : colors.ink} size={16} />
             </View>
-          </View>
+          </PillBody>
         ) : (
           <>
             <Text numberOfLines={1} style={[type.body, styles.summary, { color: value.trim() === "" || material ? colors.ink2 : disabled ? colors.ink3 : colors.accent }]}>
@@ -510,7 +508,8 @@ function GlassSegmented<T extends string>({
       </Backdrop>
     </View>
   );
-  const through = throughColor(colors.ink2, colors.ink, colors.fill, colors.sunken);
+  const ground = usePageGlass() ?? colors.sunken;
+  const through = throughColor(colors.ink2, colors.ink, colors.fill, ground);
   const words = options.map((option, at) => (
     <Pressable
       key={option.value}
@@ -549,7 +548,7 @@ function GlassSegmented<T extends string>({
           {...(floating
             ? null
             : {
-                under: processColor(colors.sunken) as number,
+                under: processColor(ground) as number,
                 fill: processColor(colors.fill) as number,
                 fillRadius: SEGMENT_RADIUS,
                 fillOutset: SEGMENT_INSET,
@@ -712,7 +711,6 @@ const styles = StyleSheet.create({
   word: { flexShrink: 1 },
   glassWord: { fontWeight: "600" },
   arrows: { opacity: 0.6 },
-  capsule: { borderRadius: PILL_HEIGHT / 2, borderWidth: StyleSheet.hairlineWidth },
   summary: { maxWidth: "45%", flexShrink: 1 },
   reset: { alignSelf: "flex-start" },
   segmented: { flexDirection: "row", padding: 2 },
