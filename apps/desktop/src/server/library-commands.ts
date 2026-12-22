@@ -4,10 +4,11 @@ import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
 import { activeSkipReason } from "@/lib/update-messages";
-import { buildUpdateSpec, folderKey, runsForFolder } from "@/lib/update-spec";
-import type { UpdateAccountData, UpdateAllResult, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
+import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
+import type { UpdateAccountData, UpdateAllResult, UpdateAssumed, UpdatePlan, UpdateSkip } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { movingFolders } from "@/server/folder-claims";
+import { settleFolderSources } from "@/server/folder-site";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { runQueue } from "@/server/run-queue";
 import { globalSingleton } from "@/server/singleton";
@@ -20,8 +21,6 @@ import { getSettings, listRuns } from "@/server/store";
 
 /** History retention caps runs at 2000, so one read for the whole update beats one read per folder. */
 const ALL_RUNS = Number.MAX_SAFE_INTEGER;
-/** Enough to hold the latest run of the accounts someone updates regularly. */
-const RECENT_RUNS = 200;
 
 interface UpdateContext {
   settings: Settings;
@@ -47,8 +46,9 @@ function alreadyActive(folder: string): string {
   return `An update for ${folder} is already queued or running.`;
 }
 
-async function loadContext(runLimit: number): Promise<UpdateContext> {
-  const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(runLimit)]);
+/** With the whole history: whose folder it is goes by the first runs in it, not only the latest. */
+async function loadContext(): Promise<UpdateContext> {
+  const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(ALL_RUNS)]);
   return { settings, accounts, runs };
 }
 
@@ -101,7 +101,7 @@ export async function updateAccountFolder(folder: string, options: QueueOptions 
 
   let context: UpdateContext;
   try {
-    context = await loadContext(RECENT_RUNS);
+    context = await loadContext();
   } catch (error) {
     console.error("grabberX: could not read the library.", error);
     return { ok: false, error: "The library couldn't be read." };
@@ -111,19 +111,9 @@ export async function updateAccountFolder(folder: string, options: QueueOptions 
   if (!entry) return { ok: false, error: "This account isn't in the library." };
   if (entry.remote) return { ok: false, error: "This account is only on Google Drive." };
 
-  // One folder needs only its latest real run, which is almost always among the newest records. Read
-  // the whole history only when it is not, e.g. an account last run long ago, or only previews since.
-  if (!runsForFolder(entry.folder, context.runs).some((run) => !run.spec.simulate)) {
-    try {
-      context = { ...context, runs: await listRuns(ALL_RUNS) };
-    } catch (error) {
-      console.error("grabberX: could not read the run history.", error);
-      return { ok: false, error: "The library couldn't be read." };
-    }
-  }
-
   const archiveTip = await readArchiveTip(context.settings.mediaRoot, entry.folder);
-  const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip });
+  const from = (await settleFolderSources(context.settings.mediaRoot, [entry.folder], context.runs)).get(folderKey(entry.folder));
+  const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip, from });
   if (!built.ok) return built;
   const plan = limited(built.data, options.limit);
   if (!plan.ok) return plan;
@@ -150,7 +140,7 @@ export async function updateAccountFolders(
 ): Promise<ActionResult<UpdateAllResult>> {
   let context: UpdateContext;
   try {
-    context = await loadContext(ALL_RUNS);
+    context = await loadContext();
   } catch (error) {
     console.error("grabberX: could not read the library.", error);
     return { ok: false, error: "The library couldn't be read." };
@@ -161,13 +151,14 @@ export async function updateAccountFolders(
   const paused = new Set(skipPaused ? context.settings.pausedAccounts.map(folderKey) : []);
   let started = 0;
   const skipped: UpdateSkip[] = [];
-  const assumed: string[] = [];
+  const assumed: UpdateAssumed[] = [];
 
   // One after another on purpose: the queue runs them serially anyway, and a bad folder must not stop
   // the rest. Sorted so every click queues in the same order.
   const entries = [...context.accounts]
     .filter((entry) => !wanted || wanted.has(folderKey(entry.folder)))
     .sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
+  const sources = await settleFolderSources(context.settings.mediaRoot, entries.filter((entry) => !entry.remote).map((entry) => entry.folder), context.runs);
   for (const entry of entries) {
     // Drive-only accounts have no local archive.sqlite3; never re-download them from scratch on "Update all".
     if (entry.remote) {
@@ -184,7 +175,7 @@ export async function updateAccountFolders(
     }
 
     const archiveTip = await readArchiveTip(context.settings.mediaRoot, entry.folder);
-    const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip });
+    const built = buildUpdateSpec(entry.folder, entry, context.runs, context.settings, { archiveTip, from: sources.get(folderKey(entry.folder)) });
     if (!built.ok) {
       skipped.push({ folder: entry.folder, reason: built.error });
       continue;
@@ -197,7 +188,7 @@ export async function updateAccountFolders(
     }
 
     started += 1;
-    if (built.data.assumedSite) assumed.push(entry.folder);
+    if (built.data.assumedSite) assumed.push({ folder: entry.folder, site: built.data.assumedSite });
   }
 
   return { ok: true, data: { started, skipped, assumed } };

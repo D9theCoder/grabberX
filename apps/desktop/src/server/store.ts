@@ -652,10 +652,21 @@ async function removeRunFiles(id: string): Promise<void> {
   runCache.delete(runFile(id));
 }
 
+/** A run may be the last to say whose account its folder is, so that is kept before the run goes. */
+async function rememberAccountsOf(doomed: readonly Run[], all: readonly Run[]): Promise<void> {
+  const folders = [...new Set(doomed.filter((run) => !run.folderRetired).map((run) => folderNameFor(run.spec)))];
+  if (folders.length === 0) return;
+  // Imported here because that module reads this one.
+  const { settleFolderSources } = await import("@/server/folder-site");
+  await settleFolderSources((await getSettings()).mediaRoot, folders, all);
+}
+
 // A queued, running or stopping record is live state: removing it would hide a run that is still going and leave the
 // queue writing to a file nobody lists. Active records never count as history.
 async function removeFinished(keep: number): Promise<number> {
-  const doomed = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => !isActiveStatus(run.status)).slice(keep);
+  const all = await listRuns(Number.MAX_SAFE_INTEGER);
+  const doomed = all.filter((run) => !isActiveStatus(run.status)).slice(keep);
+  await rememberAccountsOf(doomed, all);
   for (const run of doomed) await removeRunFiles(run.id);
   return doomed.length;
 }
@@ -680,6 +691,7 @@ export function pruneRuns(retention: number): Promise<number> {
 export async function deleteRun(id: string): Promise<boolean> {
   const run = await getRun(id);
   if (!run || isActiveStatus(run.status)) return false;
+  await rememberAccountsOf([run], await listRuns(Number.MAX_SAFE_INTEGER));
   await removeRunFiles(id);
   return true;
 }

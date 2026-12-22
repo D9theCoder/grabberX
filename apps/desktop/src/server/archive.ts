@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { archiveTipFromEntries, postTimesFromEntries } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
+import type { ArchiveEvidence } from "@/lib/folder-source";
 import { retryTransient } from "@/server/fs-retry";
 import { resolveAccountDir } from "@/server/paths";
 
@@ -19,9 +20,11 @@ interface ArchiveScan {
   postTimes: number[];
   /** Distinct sites that have at least one entry in this archive. */
   sites: SiteId[];
+  /** It also holds entries of sites it can't name. */
+  other: boolean;
 }
 
-const NOTHING: ArchiveScan = { tip: undefined, postTimes: [], sites: [] };
+const NOTHING: ArchiveScan = { tip: undefined, postTimes: [], sites: [], other: false };
 
 const SITE_PREFIX_RANGES: ReadonlyArray<readonly [SiteId, string, string]> = [
   ["x", "twitter", "twittes"],
@@ -71,6 +74,12 @@ export async function readPostTimes(mediaRoot: string, folder: string): Promise<
 /** Distinct sites that have recorded downloads in `<mediaRoot>/<folder>/archive.sqlite3`. */
 export async function readArchiveSites(mediaRoot: string, folder: string): Promise<SiteId[]> {
   return (await scanOf(mediaRoot, folder)).sites;
+}
+
+/** What the archive says about whose folder it is in. */
+export async function readArchiveEvidence(mediaRoot: string, folder: string): Promise<ArchiveEvidence> {
+  const { sites, other } = await scanOf(mediaRoot, folder);
+  return { sites, other };
 }
 
 /** Drops any cached archive scan for `folder`, e.g. after splitting its archive. */
@@ -168,7 +177,9 @@ function scanArchive(file: string): ArchiveScan {
     for (const [site, low, high] of SITE_PREFIX_RANGES) {
       if (!sites.includes(site) && probe.get(low, high) !== undefined) sites.push(site);
     }
-    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries), sites };
+    const named = SITE_PREFIX_RANGES.map(() => "(entry >= ? AND entry < ?)").join(" OR ");
+    const other = db.prepare(`SELECT 1 FROM archive WHERE NOT (${named}) LIMIT 1`).get(...SITE_PREFIX_RANGES.flatMap(([, low, high]) => [low, high]));
+    return { tip: archiveTipFromEntries(entries), postTimes: postTimesFromEntries(entries), sites, other: other !== undefined };
   } catch {
     return NOTHING;
   } finally {

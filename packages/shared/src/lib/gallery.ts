@@ -40,6 +40,12 @@ export interface ResumePoint {
   duration: number;
 }
 
+/** Whose files an account's folder holds, as a run names it. Without `account` only the site is known. */
+export interface AccountSource {
+  site: SiteId;
+  account?: string;
+}
+
 export interface AccountMarks {
   /** Files added after this are "new". */
   seenAt: number;
@@ -48,6 +54,8 @@ export interface AccountMarks {
   views?: ViewScore;
   /** The last site run history gave for the folder. */
   site?: SiteId;
+  /** Whose folder it is, once that was settled. Run history is pruned, and this stays. */
+  source?: AccountSource;
   /** Post keys. */
   favorites: string[];
   /** Keyed by item path. */

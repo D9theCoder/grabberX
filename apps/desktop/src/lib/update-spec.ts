@@ -1,26 +1,25 @@
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import { healthOf } from "@grabberx/shared/lib/account-health";
-import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
+import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
 import { folderNameFor, siteForUrl, validateAccount } from "@grabberx/shared/lib/sites";
 import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
+import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
+import type { FolderSource } from "@/lib/folder-source";
 import { compareRunIds } from "@/lib/run-order";
-
-/** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
-export const CAUGHT_UP_AFTER = 20;
 
 export interface UpdatePlan {
   spec: JobSpec;
-  /** Set when the folder had no run history and the X site was assumed from the folder name. */
-  assumedSite?: "x";
+  /** Set when no run named the account, so it was read off the folder's name. */
+  assumedSite?: SiteId;
 }
 
 export interface UpdateAccountData {
   runId: string;
-  assumedSite?: "x";
+  assumedSite?: SiteId;
 }
 
 export interface UpdateSkip {
@@ -28,10 +27,15 @@ export interface UpdateSkip {
   reason: string;
 }
 
+export interface UpdateAssumed {
+  folder: string;
+  site: SiteId;
+}
+
 export interface UpdateAllResult {
   started: number;
   skipped: UpdateSkip[];
-  assumed: string[];
+  assumed: UpdateAssumed[];
 }
 
 /** Windows folder names are case-insensitive; the queue compares folders the same way. */
@@ -135,13 +139,17 @@ export function buildUpdateSpec(
   entry: LibraryEntry,
   runs: readonly Run[],
   settings: Settings,
-  /** `archiveTip`: the newest post IDs already stored in the folder's `archive.sqlite3`. */
-  options: { archiveTip?: ArchiveTip } = {},
+  /**
+   * `archiveTip`: the newest post IDs already stored in the folder's `archive.sqlite3`. `from`: whose folder it is
+   * (`settleFolderSources`). Every caller that can start or offer an update passes it: run history alone can't tell.
+   */
+  options: { archiveTip?: ArchiveTip; from?: FolderSource } = {},
 ): ActionResult<UpdatePlan> {
+  const { archiveTip, from } = options;
   const all = runsForFolder(folder, runs);
-  const history = all.filter((run) => !isPostLinkRun(run.spec));
+  const history = runsOfSource(all.filter((run) => !isPostLinkRun(run.spec)), from?.source);
   // Without this, a folder such as instagram_posts would be guessed to be an X account of that name.
-  if (all.length > 0 && history.length === 0) {
+  if (all.length > 0 && all.every((run) => isPostLinkRun(run.spec))) {
     return { ok: false, error: `Only single posts are saved in ${folder}, so there is nothing to update.` };
   }
   const realRuns = history.filter((run) => !run.spec.simulate);
@@ -149,23 +157,28 @@ export function buildUpdateSpec(
   const previous = realRuns[0] ?? history[0];
 
   if (!previous) {
-    const guessed = validateAccount("x", folder);
-    if (!guessed.ok) {
+    // Only a folder that says nothing at all is taken for X, as an imported one was before grabberX kept archives.
+    const nothingKnown = !from || (from.sites.length === 0 && !from.unnamed);
+    const guessed = nothingKnown ? validateAccount("x", folder) : null;
+    const source = guessed?.ok ? { site: "x" as const, account: guessed.account } : from?.source;
+    if (!source?.account) {
       return {
         ok: false,
         error: `grabberX doesn't know which site ${folder} came from. Download it once from the Download page first.`,
       };
     }
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
-    const base: JobSpec = { ...createDefaultSpec(settings), account: guessed.account, layout: onDisk };
-    return carriedOver(base, { caughtUp: true, cutoff: tipForSpec(base, options.archiveTip) }, "x");
+    const own: JobSpec = { ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk };
+    const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
+    const assumed = guessed?.ok || from?.guessed ? siteOfSource(source) : undefined;
+    return carriedOver(base, { caughtUp: true, cutoff: tipForSpec(base, archiveTip) }, assumed);
   }
 
   const next = (caughtUp: boolean, cutoff?: string) => carriedOver(previous.spec, { caughtUp, cutoff });
   if (previous.spec.simulate) return next(false);
 
   const cutoffSite = cutoffSiteOf(previous.spec);
-  const archiveId = tipForSpec(previous.spec, options.archiveTip);
+  const archiveId = tipForSpec(previous.spec, archiveTip);
   const completeIndex = realRuns.findIndex((run) => isCompleteRun(run, previous.spec));
 
   if (completeIndex === 0) {
@@ -203,7 +216,7 @@ export function buildUpdateSpec(
 function carriedOver(
   base: JobSpec,
   stop: { caughtUp: boolean; cutoff?: string },
-  assumedSite?: "x",
+  assumedSite?: SiteId,
 ): ActionResult<UpdatePlan> {
   const advanced: Advanced = { ...base.advanced, noSkip: false };
   delete advanced.range;

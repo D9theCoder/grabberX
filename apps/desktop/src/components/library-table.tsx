@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { AlertIcon, MoreIcon } from "@/components/icons";
-import { mixedSiteNames } from "@/components/library/split-folder-dialog";
+import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";

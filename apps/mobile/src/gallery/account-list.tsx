@@ -145,7 +145,7 @@ export function AccountList({
   const tabSpace = useTabSpace();
   const states = usePc("account-states", fetchAccountStates, () => null);
   const known = useMemo(() => (states.data ? new Map(states.data.map((state) => [state.folder, state])) : null), [states.data]);
-  const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, onChanged: () => void states.reload() });
+  const menu = useAccountMenu(pc, { pausedOf: (folder) => known?.get(folder)?.paused, mixedOf: (folder) => known?.get(folder)?.mixedSites, onChanged: () => void states.reload() });
   const { runs, reloadRuns } = menu;
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteId | "all">("all");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Advanced, JobSpec, LibraryEntry, Run } from "@grabberx/shared/lib/spec";
-import { CAUGHT_UP_AFTER, buildUpdateSpec, enrichLibraryEntry, resolveLayout } from "@/lib/update-spec";
+import { CAUGHT_UP_AFTER } from "@/lib/folder-source";
+import { buildUpdateSpec, enrichLibraryEntry, resolveLayout } from "@/lib/update-spec";
 import { jobSpec, runOf as run, settingsOf } from "@/test/kit";
 
 const SETTINGS = settingsOf({ cookies: { browser: "firefox", profile: "a1b2c3d4.default-release" } });

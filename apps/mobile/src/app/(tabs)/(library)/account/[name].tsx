@@ -9,18 +9,20 @@ import { tileIds } from "@grabberx/shared/gallery/sections";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
+import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import { accountView, fileOfTile, filesByAccount, FILTERS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { keptAccountOf } from "../../../../core/keep";
 import { isPhoneOnly } from "../../../../core/phone-files";
-import { act, fetchPaused } from "../../../../core/api";
+import { act, fetchAccountFacts } from "../../../../core/api";
 import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
 import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
 import { askKeep, keepAction } from "../../../../gallery/keep-sheet";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
+import { useSplitFolder } from "../../../../gallery/split-sheet";
 import { useDeleteFolder } from "../../../../gallery/use-delete-folder";
 import { useDriveAhead } from "../../../../gallery/use-drive-ahead";
 import { useMonthPill } from "../../../../gallery/month-pill";
@@ -73,9 +75,9 @@ export default function AccountScreen() {
   const { runs, reload: reloadRuns } = useAccountRuns();
   const running = runs.get(name);
   const updateLabel = running === undefined ? "Update" : running === "queued" ? "Queued" : "Running";
-  const paused = usePc(
-    `paused:${name}`,
-    (session) => fetchPaused(session, name),
+  const facts = usePc(
+    `facts:${name}`,
+    (session) => fetchAccountFacts(session, name),
     () => null,
   );
   const [renaming, setRenaming] = useState(false);
@@ -207,11 +209,12 @@ export default function AccountScreen() {
   const account = listing?.accounts.find((item) => item.folder === name);
   const all = (listing && filesByAccount(listing).get(name)) ?? [];
   const onlyHere = all.length > 0 && all.every((file) => isPhoneOnly(file.id));
+  const mixed = facts.data?.mixedSites;
   const subtitle = [
-    account?.site && account.site !== "url" ? siteDef(account.site).label : null,
+    mixed ? mixedSiteNames(mixed) : account?.site && account.site !== "url" ? siteDef(account.site).label : null,
     counted(total.files, "file"),
     formatBytes(total.bytes),
-    paused.data ? "Automatic updates paused" : null,
+    facts.data?.paused ? "Automatic updates paused" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -244,7 +247,7 @@ export default function AccountScreen() {
       (session) => act(session, { action: "account.pause", account: name, paused: value }),
       () => (value ? "Automatic updates skip this account now." : "Automatic updates include this account again."),
     );
-    void paused.reload();
+    void facts.reload();
   }
 
   async function rename(to: string) {
@@ -255,6 +258,7 @@ export default function AccountScreen() {
     router.setParams({ name: done.folder });
   }
 
+  const splitting = useSplitFolder(pc, () => void facts.reload());
   const deleteFolder = useDeleteFolder(pc, {
     leave: () => {
       leaveWithoutFlight(name);
@@ -407,19 +411,22 @@ export default function AccountScreen() {
         access={access}
         away={pc.away}
         busy={pc.busy !== null}
-        paused={paused.data ?? null}
+        paused={facts.data?.paused ?? null}
+        mixed={mixed}
         onlyHere={onlyHere}
         kept={keptAccountOf(prefs.keep, name) !== null}
         empty={all.length === 0}
         onKeep={() => askKeep({ files: all, album: name, say: actions.say })}
         onLetGo={() => keepAccount(name, null)}
         onPause={(value) => void setPaused(value)}
+        onSplit={() => splitting.ask(name)}
         onRename={() => setRenaming(true)}
         onDelete={() => deleteFolder(name)}
         onLimits={goBack.openLimits}
         updateBlocked={updateBlocked}
         updating={running !== undefined}
       />
+      {splitting.sheet}
       <RenameFolderSheet open={renaming} folder={name} onClose={() => setRenaming(false)} onRename={(to) => void rename(to)} />
       {selection.preview ? (
         <Portal>

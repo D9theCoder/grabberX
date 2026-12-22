@@ -177,7 +177,7 @@ export async function getOfflineIndexSnapshot(): Promise<OfflineIndexSnapshot> {
   const files: OfflineIndexFile[] = [];
   for (const [index, { entry }] of found.entries()) {
     const marks = await peekAccountMarks(entry.folder);
-    const site = enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
+    const site = marks.source?.site ?? enrichLibraryEntry(entry, runs.get(folderKey(entry.folder)) ?? []).site ?? marks.site;
     const media = listed[index]!;
     for (const file of media) files.push(file);
     accounts.push({

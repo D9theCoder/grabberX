@@ -80,6 +80,9 @@ class GrabberxDownloadsModule : Module() {
       files.mapNotNull { (folder, path) -> store.file(folder, path) }.onEach(store::deleteFile).size
     }
 
+    /** The PC moved these files from one of its folders to another. Returns how many followed, -1 while they are in use. */
+    AsyncFunction("moveToFolder") { from: String, to: String, paths: List<String> -> moveToFolder(from, to, paths) }
+
     /** Deletes the phone's copies of everything the PC has. */
     AsyncFunction("freeSynced") {
       val store = Store.of(context)
@@ -135,6 +138,24 @@ class GrabberxDownloadsModule : Module() {
       .put("root", store.root().path)
       .put("archives", store.archives.path)
       .put("parts", store.parts.path)
+  }
+
+  private fun moveToFolder(from: String, to: String, paths: List<String>): Int {
+    val store = Store.of(context)
+    if (store.jobs().any { it.folder.equals(from, true) && it.status in setOf("queued", "running", "stopping") }) return -1
+    var moved = 0
+    val idle = Sync.whileIdle {
+      for (path in paths) {
+        val file = store.file(from, path) ?: continue
+        if (!store.moveToFolder(file, to)) continue
+        moved += 1
+        if (file.open) {
+          val places = arrayOf(store.fileOf(file).path, store.fileOf(file.copy(folder = to)).path)
+          MediaScannerConnection.scanFile(context, places, null, null)
+        }
+      }
+    }
+    return if (idle) moved else -1
   }
 
   private fun setOpen(open: Boolean) {

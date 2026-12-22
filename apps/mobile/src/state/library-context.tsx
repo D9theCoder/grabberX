@@ -27,7 +27,7 @@ import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, See
 import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId } from "../core/keep";
+import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
 import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
@@ -46,7 +46,7 @@ import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriv
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
-import { phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
+import { followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
 import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
@@ -152,6 +152,8 @@ interface Library {
   markSeen: (folder: string) => void;
   /** An album was renamed on the PC: what was seen and opened in it moves with it. */
   albumRenamed: (from: string, to: string) => void;
+  /** An album was split by site on the PC, into `folders` besides itself: what is kept here of the files goes with them. */
+  albumSplit: (from: string, folders: readonly string[]) => Promise<void>;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
@@ -797,6 +799,45 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     [changePrefs],
   );
+  /** Reads the list again after a change. A read already under way may have started before it. */
+  const refreshAfterChange = useCallback(async () => {
+    await inFlight.current?.job;
+    await refresh();
+  }, [refresh]);
+
+  const albumSplit = useCallback(
+    async (from: string, folders: readonly string[]) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      const target = new Set(folders);
+      try {
+        await inFlight.current?.job;
+        const base = listingRef.current;
+        const result = await fetchListing(current, base);
+        if (sessionRef.current !== current || result.kind === "disabled" || listingRef.current !== base) return;
+        // Unchanged when a read in the background was sooner.
+        const next = result.kind === "listing" ? result.listing : base;
+        if (!next) return;
+        // Everything moves to its new name before the list with those names is shown: a file that is only missing from the
+        // list for a moment would otherwise be fetched again.
+        const went = next.files.filter((file) => target.has(file.account));
+        const before = (file: OfflineIndexFile) => ({ id: renamedFileId(file.id, file.account, from), v: file.v });
+        keepRef.current?.rekey(went.map((file) => [fileKey(before(file)), fileKey(file)] as const));
+        const moved = new Map(went.map((file) => [before(file).id, file.id]));
+        changePrefs((saved) => folders.reduce((prefs, folder) => withSeen(prefs, next, folder), { ...saved, keep: splitKeep(saved.keep, from, moved, folders) }));
+        fetchedListing.current = next;
+        listingRef.current = next;
+        setListing(next);
+        keepListing(next);
+        await followSplit(from, went);
+      } catch (error) {
+        console.warn("Couldn't take the split album over.", error);
+      } finally {
+        void refreshAfterChange();
+      }
+    },
+    [changePrefs, keepListing, refreshAfterChange],
+  );
   // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
   // one that comes back (a list read while a rename was out, say) has what was seen in it again.
@@ -966,12 +1007,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     keep?.nudge();
   }, [keep, driveReady]);
 
-  /** Reads the list again after a change. A read already under way may have started before it. */
-  const refreshAfterChange = useCallback(async () => {
-    await inFlight.current?.job;
-    await refresh();
-  }, [refresh]);
-
   const renewListing = useCallback(async () => {
     const current = sessionRef.current;
     if (!current) return;
@@ -1113,6 +1148,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       markSeen,
       albumRenamed,
+      albumSplit,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -1165,6 +1201,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       markSeen,
       albumRenamed,
+      albumSplit,
       setColumns,
       setHomeColumns,
       setPinchMode,

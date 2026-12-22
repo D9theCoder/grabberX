@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import { changesBetween } from "@/lib/gallery-changes";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
-import { enrichLibraryEntry } from "@/lib/update-spec";
-import { detectFolderSites } from "@/server/folder-site";
+import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
+import { settleFolderSources } from "@/server/folder-site";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { wasJustRemoved } from "@/server/account-removal";
@@ -57,13 +57,11 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     localDir ? stat(join(localDir, "archive.sqlite3")).catch(() => null) : Promise.resolve(null),
   ]);
   const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs);
-  const [site, siteInfo] = await Promise.all([
-    accountSite(account, entry.site),
-    localDir !== null ? detectFolderSites(settings.mediaRoot, account, runs) : Promise.resolve(null),
-  ]);
+  const sites = localDir === null ? [] : ((await settleFolderSources(settings.mediaRoot, [account], runs)).get(folderKey(account))?.sites ?? []);
+  const site = await accountSite(account, entry.site);
   const facts: AccountFacts = {
     site,
-    ...(siteInfo?.mixed ? { mixedSites: siteInfo.sites } : {}),
+    ...(sites.length > 1 ? { mixedSites: sites } : {}),
     marks,
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,

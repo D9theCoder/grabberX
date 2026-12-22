@@ -255,6 +255,21 @@ export function keptAccountOf(prefs: KeepPrefs, folder: string): KeepAccount | n
   return Object.entries(prefs.accounts).find(([name]) => name.toLowerCase() === key)?.[1] ?? null;
 }
 
+/**
+ * `prefs` once some of `from`'s files went to folders of their own (a split by site): `moved` names each file's old id and
+ * its new one, `folders` the new ones. An account kept whole stays whole, in all of its folders. The same object when
+ * nothing was kept of them.
+ */
+export function splitKeep(prefs: KeepPrefs, from: string, moved: ReadonlyMap<string, string>, folders: readonly string[]): KeepPrefs {
+  const inNew = <T>(record: Record<string, T>): Record<string, T> =>
+    Object.keys(record).some((id) => moved.has(id)) ? Object.fromEntries(Object.entries(record).map(([id, value]) => [moved.get(id) ?? id, value])) : record;
+  const [pinned, qualities, opened] = [inNew(prefs.pinned), inNew(prefs.qualities), inNew(prefs.opened)];
+  const rule = keptAccountOf(prefs, from);
+  if (pinned === prefs.pinned && qualities === prefs.qualities && opened === prefs.opened && !rule) return prefs;
+  const next = { ...prefs, pinned, qualities, opened };
+  return rule ? folders.reduce((kept, folder) => keepAccount(kept, folder, rule), next) : next;
+}
+
 /** A file's id once its album is renamed from `from` to `to`: the same id when it isn't in that album. */
 export function renamedFileId(id: string, from: string, to: string): string {
   return from !== to && id.startsWith(`${from}/`) ? `${to}${id.slice(from.length)}` : id;

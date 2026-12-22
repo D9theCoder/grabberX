@@ -301,7 +301,7 @@ export async function listPostGroups(
       if (skip(account.folder, marks)) return null;
       try {
         const fromHistory = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site;
-        const site = readOnly ? (fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
+        const site = readOnly ? (marks.source?.site ?? fromHistory ?? marks.site) : await accountSite(account.folder, fromHistory);
         const { posts } = await accountPosts(account.folder, site);
         const items = choose(posts, marks, account.folder).flatMap((post) => post.items);
         if (items.length === 0) return null;

@@ -71,6 +71,7 @@ export default function LibraryScreen() {
   // A held cover opens the same account menu as a list row. The list view keeps its own, with its own states.
   const accountMenu = useAccountMenu(pc, {
     pausedOf: (folder) => (accounts ? paused.has(folder) : undefined),
+    mixedOf: (folder) => accounts?.find((account) => account.folder === folder)?.mixedSites,
     onChanged: () => void updates.reload(),
   });
   const showMenu = useRef(accountMenu.show);

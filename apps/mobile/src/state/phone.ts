@@ -4,15 +4,17 @@ import { PermissionsAndroid, Platform } from "react-native";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import { PHONE_SIGN_IN, phoneSteps, phoneUpdateSpec } from "@grabberx/shared/lib/phone-downloads";
 import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
-import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
-import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
-import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
+import { folderNameFor } from "@grabberx/shared/lib/sites";
+import { offlineRelPath } from "@grabberx/shared/lib/offline";
+import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
+import { accountOnPc, inKnownFolder } from "../core/phone-folder";
 import {
   dropMissingPhoneFiles,
   enqueuePhoneJobs,
+  movePhoneFiles,
   onPhoneChange,
   phoneDownloadsAvailable,
   readPhoneAccounts,
@@ -115,37 +117,7 @@ export function wakePhone(pcThere: boolean): void {
   if (phoneDownloadsAvailable) void resumePhoneWork(pcThere).catch((error) => console.warn("Couldn't go on with the phone's downloads.", error));
 }
 
-/** The account as the PC names it: Windows takes "Alice" and "alice" for one folder, the phone doesn't. */
-const onPc = (folder: string) => phone.accounts.find((account) => account.folder.toLowerCase() === folder.toLowerCase());
-
-/** The same folder and the same layout the PC uses for this account, so one file has one place on both. */
-function asOnPc(spec: JobSpec): JobSpec {
-  const folder = folderNameFor(spec);
-  const known = onPc(folder);
-  if (!known) return spec;
-  const knownSite = known.spec ? siteOfSpec(known.spec) : undefined;
-  const targetSite = siteOfSpec(spec);
-  if (!isPostLinkRun(spec) && knownSite && knownSite !== targetSite) {
-    if (spec.folder?.trim()) {
-      throw new Error(`"${known.folder}" already holds ${siteDef(knownSite).label} downloads. Choose a different folder name in Options → Folder name.`);
-    }
-    const taken = new Set<string>([known.folder]);
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const candidate = disambiguatedFolderName(folder, targetSite, taken);
-      const match = onPc(candidate);
-      const matchSite = match?.spec ? siteOfSpec(match.spec) : undefined;
-      if (!match || !matchSite || matchSite === targetSite) {
-        return {
-          ...spec,
-          folder: match?.folder ?? candidate,
-          ...(match?.spec ? { layout: match.spec.layout } : {}),
-        };
-      }
-      taken.add(candidate);
-    }
-  }
-  return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.spec ? { layout: known.spec.layout } : {}) };
-}
+const onPc = (folder: string) => accountOnPc(phone.accounts, folder);
 
 /** The site this phone has to sign in to before it can download this; null when there is nothing to do. */
 export function missingSignIn(spec: Pick<JobSpec, "site" | "account">): { site: SiteId; label: string } | null {
@@ -185,7 +157,7 @@ async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
   const busy = new Set((phone.state ?? dirs).jobs.filter((job) => active.has(job.status)).map((job) => job.folder.toLowerCase()));
   const jobs: NewPhoneJob[] = [];
   for (const asOf of specs) {
-    const spec = asOnPc(asOf);
+    const spec = inKnownFolder(asOf, { accounts: phone.accounts, files: phone.files, jobs: (phone.state ?? dirs).jobs });
     const folder = folderNameFor(spec);
     // One download of an account at a time, as on the PC.
     if (busy.has(folder.toLowerCase())) continue;
@@ -196,6 +168,29 @@ async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
   await read([]);
   return jobs.map((job) => job.id);
 }
+
+/** How often, and how many times, a split waits for a sync or a download to let go of this phone's own files. */
+const FOLLOW_MS = 3000;
+const FOLLOW_TRIES = 10;
+
+/** Files the PC moved out of `from`: this phone's own copies move too, or they would show there as only on this phone. */
+export async function followSplit(from: string, moved: readonly Pick<OfflineIndexFile, "account" | "folder" | "filename">[]): Promise<void> {
+  const own = new Set(phone.files.filter((file) => file.folder === from).map((file) => file.path));
+  const byFolder = new Map<string, string[]>();
+  for (const file of moved) {
+    const path = offlineRelPath(file.folder, file.filename);
+    if (own.has(path)) byFolder.set(file.account, [...(byFolder.get(file.account) ?? []), path]);
+  }
+  for (const [to, paths] of byFolder) {
+    for (let tries = 0; tries < FOLLOW_TRIES; tries += 1) {
+      if ((await movePhoneFiles(from, to, paths)) >= 0) break;
+      await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
+    }
+  }
+}
+
+/** Whether this phone has files of the account that the PC doesn't have yet. */
+export const hasUnsent = (folder: string) => phone.files.some((file) => file.sent === 0 && file.folder.toLowerCase() === folder.toLowerCase());
 
 /** How many accounts an update took on, whichever of the two does it. */
 export interface UpdateAnswer {

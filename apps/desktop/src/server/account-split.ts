@@ -1,6 +1,7 @@
 import "server-only";
 import { lstat, mkdir, readdir, readFile, rename, rmdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { AccountSource } from "@grabberx/shared/lib/gallery";
 import { postInfoOf } from "@grabberx/shared/lib/post-info";
 import { metadataPathOf, METADATA_MAX_BYTES } from "@grabberx/shared/lib/post-metadata";
 import {
@@ -11,6 +12,8 @@ import {
   siteOfSpec,
 } from "@grabberx/shared/lib/site-split";
 import type { SplitGroup, SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
+import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { validateAccount } from "@grabberx/shared/lib/sites";
 import type { ActionResult, Run, SiteId } from "@grabberx/shared/lib/spec";
 import { folderKey, runsForFolder } from "@/lib/update-spec";
 import { invalidateArchiveCache, readAllArchiveEntries, writeArchiveFile } from "@/server/archive";
@@ -48,6 +51,14 @@ interface SiteBucket {
   bytes: number;
   archiveEntries: string[];
   runs: Run[];
+  /** The account when none of its runs is left. */
+  named: AccountSource | undefined;
+}
+
+/** Whose account a part of the folder is, kept with it: its runs may be gone already, or go later. */
+function sourceOfBucket({ runs, named }: SiteBucket): AccountSource | undefined {
+  const spec = (runs.find((run) => !run.spec.simulate && !isPostLinkRun(run.spec)) ?? runs.find((run) => !isPostLinkRun(run.spec)))?.spec;
+  return spec ? { site: spec.site, account: spec.account } : named;
 }
 
 interface SplitAnalysis {
@@ -112,6 +123,12 @@ async function analyzeSplit(rawFolder: string): Promise<ActionResult<SplitAnalys
   }
 
   const keepSite = siteInfo.sites[0]!;
+  // The folder has the one name both sites' accounts share, unless a run or an earlier look at it says otherwise.
+  const named = (site: SiteId): AccountSource | undefined => {
+    if (site === "url") return undefined;
+    const valid = validateAccount(site, siteInfo.source?.account ?? source);
+    return valid.ok ? { site, account: valid.account } : undefined;
+  };
   const archiveIds = extractArchiveSiteIds(archiveEntries);
   const taken = await existingFolderNames(settings.mediaRoot);
   taken.add(source);
@@ -121,7 +138,7 @@ async function analyzeSplit(rawFolder: string): Promise<ActionResult<SplitAnalys
     const keep = site === keepSite;
     const defaultFolder = keep ? source : disambiguatedFolderName(source, site, taken);
     if (!keep) taken.add(defaultFolder);
-    bySite.set(site, { site, defaultFolder, keep, files: [], bytes: 0, archiveEntries: [], runs: [] });
+    bySite.set(site, { site, defaultFolder, keep, files: [], bytes: 0, archiveEntries: [], runs: [], named: keep ? (siteInfo.source ?? named(site)) : named(site) });
   }
 
   for (const entry of archiveEntries) {
@@ -368,9 +385,9 @@ export async function splitAccountFolder(
           movedFavoriteKeys.add(key);
         }
       }
-      return { folder: target, site: bucket.site, movedPaths, movedFavoriteKeys };
+      return { folder: target, site: bucket.site, source: sourceOfBucket(bucket), movedPaths, movedFavoriteKeys };
     });
-    await splitAccountState(source, keepSite, stateSplits).catch((error: unknown) => {
+    await splitAccountState(source, keepSite, sourceOfBucket(keepBucket), stateSplits).catch((error: unknown) => {
       console.warn(`grabberX: could not split gallery marks after splitting ${source}.`, error);
     });
 

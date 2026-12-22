@@ -17,6 +17,7 @@ import { classifyError } from "@grabberx/shared/lib/parse-line";
 import { siteKey } from "@grabberx/shared/lib/request-site";
 import { buildUpdateSpec, folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
 import { archiveStamp, readArchiveTip } from "@/server/archive";
+import { settleFolderSources } from "@/server/folder-site";
 import { freeGB } from "@/server/disk-space";
 import { invalidateAccountStats, listAccounts } from "@/server/library";
 import { claimForPhone } from "@/server/library-commands";
@@ -49,12 +50,16 @@ export async function phoneAccounts(): Promise<PhoneAccount[]> {
   const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const paused = new Set(settings.pausedAccounts.map(folderKey));
+  const sources = await settleFolderSources(settings.mediaRoot, accounts.filter((entry) => !entry.remote).map((entry) => entry.folder), runs);
   const found = await mapLimit(accounts, 8, async (entry): Promise<PhoneAccount | null> => {
     if (entry.remote) return null;
     const stamp = await archiveStamp(join(resolveAccountDir(settings.mediaRoot, entry.folder), "archive.sqlite3"));
     if (stamp === null) return null;
     const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);
-    const plan = buildUpdateSpec(entry.folder, entry, history.get(folderKey(entry.folder)) ?? [], settings, { archiveTip });
+    const plan = buildUpdateSpec(entry.folder, entry, history.get(folderKey(entry.folder)) ?? [], settings, {
+      archiveTip,
+      from: sources.get(folderKey(entry.folder)),
+    });
     return {
       folder: entry.folder,
       stamp: createHash("sha1").update(stamp).digest("hex").slice(0, 16),

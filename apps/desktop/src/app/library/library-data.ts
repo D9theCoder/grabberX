@@ -4,7 +4,7 @@ import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
 import { viewScoreAt } from "@grabberx/shared/lib/view-score";
 import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
-import { detectFolderSites } from "@/server/folder-site";
+import { settleFolderSources } from "@/server/folder-site";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
 import { listAccounts } from "@/server/library";
@@ -27,18 +27,17 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
   const activeRuns = runQueue.list();
   const history = groupRunsByFolder(runs);
   const now = Date.now();
+  const sources = await settleFolderSources(settings.mediaRoot, accounts.filter((account) => !account.remote).map((account) => account.folder), runs);
   return Promise.all(
     accounts.map(async (account) => {
       const accountRuns = history.get(folderKey(account.folder)) ?? [];
       const enriched = enrichLibraryEntry(account, accountRuns, activeRuns);
-      const [site, siteInfo] = await Promise.all([
-        accountSite(enriched.folder, enriched.site),
-        account.remote ? Promise.resolve(null) : detectFolderSites(settings.mediaRoot, enriched.folder, accountRuns),
-      ]);
+      const site = await accountSite(enriched.folder, enriched.site);
+      const sites = sources.get(folderKey(account.folder))?.sites ?? [];
       const entry: LibraryEntry = {
         ...enriched,
         ...(site ? { site } : {}),
-        ...(siteInfo?.mixed ? { mixedSites: siteInfo.sites } : {}),
+        ...(sites.length > 1 ? { mixedSites: sites } : {}),
       };
       const { openedAt, views } = await getAccountMarks(entry.folder);
       const card = getAccountCard(entry.folder, entry.site).catch((error: unknown) => {

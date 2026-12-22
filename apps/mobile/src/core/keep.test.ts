@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
@@ -116,6 +116,25 @@ describe("renamedKeep", () => {
     const prefs = { ...DEFAULT_KEEP, pinned: { "Other/1.jpg": 1 } };
     expect(renamedKeep(prefs, "Old", "New")).toBe(prefs);
     expect(renamedFileId("Older/1.jpg", "Old", "New")).toBe("Older/1.jpg");
+  });
+});
+
+describe("splitKeep", () => {
+  it("moves what was kept of the files that went, and keeps every folder of an account kept whole", () => {
+    const before: KeepPrefs = {
+      ...DEFAULT_KEEP,
+      pinned: { "ana/1.jpg": 1, "ana/2.jpg": 2 },
+      qualities: { "ana/2.jpg": "compact" },
+      opened: { "ana/3.jpg": 3 },
+      accounts: { ana: { media: "both", newest: null } },
+    };
+    const moved = new Map([["ana/2.jpg", "ana_x/2.jpg"]]);
+    const after = splitKeep(before, "ana", moved, ["ana_x"]);
+    expect(after.pinned).toEqual({ "ana/1.jpg": 1, "ana_x/2.jpg": 2 });
+    expect(after.qualities).toEqual({ "ana_x/2.jpg": "compact" });
+    expect(after.opened).toBe(before.opened);
+    expect(after.accounts).toEqual({ ana: { media: "both", newest: null }, ana_x: { media: "both", newest: null } });
+    expect(splitKeep(DEFAULT_KEEP, "ana", moved, ["ana_x"])).toBe(DEFAULT_KEEP);
   });
 });
 

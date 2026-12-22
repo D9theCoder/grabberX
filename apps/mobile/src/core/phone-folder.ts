@@ -1,0 +1,67 @@
+/** Which folder a download on this phone goes to, so one file has one place on both, and one folder one site. */
+import type { PhoneAccount } from "@grabberx/shared/lib/phone-downloads";
+import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
+import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
+import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
+import type { PhoneFile, PhoneJob } from "../../modules/phone-downloads";
+
+export interface PhoneFolders {
+  /** The PC's accounts, as it last told them. */
+  accounts: readonly PhoneAccount[];
+  /** What this phone downloaded itself, which the PC may not have heard of yet. */
+  files: readonly Pick<PhoneFile, "folder" | "site">[];
+  jobs: readonly Pick<PhoneJob, "folder" | "spec">[];
+}
+
+interface Known {
+  /** As the PC names it: Windows takes "Alice" and "alice" for one folder, the phone doesn't. */
+  folder: string;
+  site?: SiteId;
+  layout?: JobSpec["layout"];
+}
+
+/** The account as the PC names it. */
+export const accountOnPc = (accounts: readonly PhoneAccount[], folder: string) =>
+  accounts.find((account) => account.folder.toLowerCase() === folder.toLowerCase());
+
+function knownFolder({ accounts, files, jobs }: PhoneFolders, folder: string): Known | null {
+  const key = folder.toLowerCase();
+  const onPc = accountOnPc(accounts, folder);
+  if (onPc?.spec) return { folder: onPc.folder, site: siteOfSpec(onPc.spec), layout: onPc.spec.layout };
+  // The oldest download decides, as on the PC. `jobs` come newest first.
+  const job = [...jobs].reverse().find((entry) => entry.folder.toLowerCase() === key && !entry.spec.simulate && !isPostLinkRun(entry.spec));
+  const file = job ? undefined : files.find((entry) => entry.folder.toLowerCase() === key);
+  const site = job ? siteOfSpec(job.spec) : file && (SITE_IDS.find((id) => id === file.site) ?? "url");
+  if (!onPc && !site) return null;
+  return { folder: onPc?.folder ?? job?.folder ?? file!.folder, ...(site ? { site } : {}) };
+}
+
+/**
+ * The spec with the folder and layout the account has already. An account whose name another site's account took goes to
+ * `<name>_<site>`, as the PC does it; a folder the person typed is refused instead.
+ */
+export function inKnownFolder(spec: JobSpec, folders: PhoneFolders): JobSpec {
+  const folder = folderNameFor(spec);
+  const known = knownFolder(folders, folder);
+  if (!known) return spec;
+  const target = siteOfSpec(spec);
+  // One post's link names its account's folder by itself, so that is no choice of the person's.
+  const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
+  const typed = post ? folder !== postFolderOf(post) : Boolean(spec.folder?.trim());
+  const other = known.site !== undefined && known.site !== target && !(post && (typed || !post.account)) ? known.site : null;
+  if (other) {
+    if (typed) {
+      throw new Error(`"${known.folder}" already holds ${siteDef(other).label} downloads. Choose a different folder name in Options → Folder name.`);
+    }
+    const taken = new Set<string>([known.folder]);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const candidate = disambiguatedFolderName(folder, target, taken);
+      const match = knownFolder(folders, candidate);
+      if (!match?.site || match.site === target) return { ...spec, folder: match?.folder ?? candidate, ...(match?.layout ? { layout: match.layout } : {}) };
+      taken.add(candidate);
+    }
+  }
+  return { ...spec, ...(known.folder === folder ? {} : { folder: known.folder }), ...(known.layout ? { layout: known.layout } : {}) };
+}
