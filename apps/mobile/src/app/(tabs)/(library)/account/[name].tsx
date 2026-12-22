@@ -66,7 +66,7 @@ const rowType = (row: GridRow) => row.type;
 
 export default function AccountScreen() {
   const { name, from } = useLocalSearchParams<{ name: string; from?: string }>();
-  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed, pinFiles, keepAccount } = useLibrary();
+  const { listing, refresh, markOpened, markSeen, albumRenamed, prefs, setColumns, access, changed, keptBy, pinFiles, keepAccount } = useLibrary();
   const columns = prefs.columns;
   const tabSpace = useTabSpace();
   const top = useTopSpace();
@@ -321,7 +321,7 @@ export default function AccountScreen() {
                         stopSelecting();
                       },
                     },
-                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
+                    keepAction({ chosen, pinned: prefs.keep.pinned, keptBy, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,

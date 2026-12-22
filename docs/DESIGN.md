@@ -516,7 +516,7 @@ total; files only on Drive are counted apart and take nothing.
 
 On the phone, Settings → Phone → **By account** opens **On this phone**. It stays apart from Storage (§8.4) because it can
 delete what the phone downloaded itself, which nothing in Storage may do: a
-switch **Mark photos kept on this phone** (`phoneBadge`, on by default) and every account with something saved here,
+switch **Mark photos on this phone** (`phoneBadge`, on by default) and every account with something saved here,
 largest first, with what it keeps (downloaded here, only here, kept) and its size. Tapping one opens a menu:
 **Open album**, **Free up** (this phone's own downloads the PC also has), **Keep album on this phone…** or **Stop keeping
 every file** and, in red, **Delete … only here**
@@ -826,8 +826,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   does; away from the PC the phone narrows its own. The first-file question is the app's usual confirm (`Stop here`,
   `Keep going`), asked from any screen while the app is open. A PC too old for limits says so and nothing starts.
 - **Account.** One flat stream, as on the desktop. Square tiles in month sections, 2, 3 or 5 across (pinch;
-  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and a small phone top left
-  when the file is saved on this phone (its own download or a kept file). The header has
+  remembered). Badges: file count for a stacked post, length for a video, a star for a favorite, and top left how
+  the file is on this phone: a small phone when it is there for good (its own download or a kept file), a small clock when
+  it is only cached because it was opened and goes when that room runs out (`onPhoneAs`). The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
   or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
@@ -892,7 +893,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   phone may do, and the connection, with a way to Storage, where **Unpair** is. **Storage** (§8.4): sizes, limits and **Clear**, and what to save (ADR-38). **Each account** is a screen of its own: tapping an account opens a sheet with
   what this phone keeps of it (`Keep here`: no, every file, or the newest 50, 200 or 1,000; `Which files`), with a quality
   for photos and for videos. **Keep on this phone** is in the viewer's menu (checked while kept; tapping it then lets the file go), and as
-  **Keep here** in the bar under a selection (**Let go** when all of it is kept by hand). **Keep album on this phone…** is in an
+  **Keep here** in the bar under a selection (**Let go** when nothing in it is left to keep and some of it is kept by hand).
+  A file that is here already as a favorite, or with its whole album in full quality, isn't kept a second time: the row and
+  the button are off and say why, and a selection keeps only the rest (`keptBy`). Taking the star off then lets it go. **Keep album on this phone…** is in an
   album's menu, the menu of a held cover and **By account**; a kept album has **Change kept quality…** and
   **Stop keeping album** there. Each opens one sheet: `Photo quality` and `Video quality`, only for the kinds there are
   (Original, Very high, Balanced, Compact), each with its size, the room free on the phone, and **Keep**. It starts

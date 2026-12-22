@@ -249,6 +249,30 @@ export function keepAccount(prefs: KeepPrefs, folder: string, rule: KeepAccount 
   return { ...prefs, accounts: { ...accounts, [folder]: quality && !isWhole(quality) ? { ...rest, quality } : rest } };
 }
 
+/** What keeps a file here without anyone keeping it by hand. */
+export type KeptBy = "favorite" | "account";
+
+/**
+ * Whether the file is kept whole here already, as a favorite or with its whole account, so keeping it by hand would only
+ * do it twice, and hold it here once the star is taken off. An account's newest few, or one kept in a smaller quality,
+ * leave something to ask for.
+ */
+export function keptBy(prefs: KeepPrefs, file: Pick<OfflineIndexFile, "id" | "account" | "kind">, isFavorite: (file: Pick<OfflineIndexFile, "id">) => boolean): KeptBy | null {
+  if (prefs.favorites && isFavorite(file)) return "favorite";
+  const rule = keptAccountOf(prefs, file.account);
+  if (!rule || rule.newest !== null || !wantsKind(rule.media, file.kind)) return null;
+  return (rule.quality?.[file.kind] ?? "original") === "original" ? "account" : null;
+}
+
+/** Sorts what was chosen: files still to be kept, and those kept by hand, which can be let go of. The rest are kept anyway. */
+export function keepChoice<T extends { id: string }>(
+  chosen: readonly T[],
+  pinned: Readonly<Record<string, number>>,
+  isKept: (file: T) => boolean,
+): { toKeep: T[]; byHand: T[] } {
+  return { toKeep: chosen.filter((file) => !(file.id in pinned) && !isKept(file)), byHand: chosen.filter((file) => file.id in pinned) };
+}
+
 /** The rule an account is kept by, whatever the case of its name. */
 export function keptAccountOf(prefs: KeepPrefs, folder: string): KeepAccount | null {
   const key = folder.toLowerCase();

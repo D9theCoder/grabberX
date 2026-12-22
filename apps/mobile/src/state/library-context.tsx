@@ -28,8 +28,8 @@ import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
-import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
+import { keepAccount, keepPlan, keptBy, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
+import type { KeepAccount, KeepPrefs, KeepQuality, KeptBy } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withDuration, withFavorites, withoutFiles } from "../core/listing";
@@ -110,6 +110,8 @@ interface Library {
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
   setKeep: (change: (current: KeepPrefs) => KeepPrefs) => void;
+  /** What keeps a file whole here without it being kept by hand: its star, or its whole account. Null when nothing does. */
+  keptBy: (file: OfflineIndexFile) => KeptBy | null;
   /** Keeps these files on this phone by hand, as originals unless a quality is given, or lets them go. */
   pinFiles: (files: readonly OfflineIndexFile[], on: boolean, quality?: KeepQuality) => void;
   /** Keeps an account whole on this phone, or lets it go. */
@@ -984,6 +986,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // Finding favorites reads every file of the accounts that have one, so only when they are kept and after first paint.
   const keepsFavorites = keepReady && keepChoices.favorites;
   const favorites = useMemo(() => (shown && keepsFavorites ? favoritesOf(shown).source : NO_FAVORITES), [shown, keepsFavorites]);
+  const keptByNow = useCallback((file: OfflineIndexFile) => keptBy(keepChoices, file, ({ id }) => favorites.has(id)), [keepChoices, favorites]);
   useEffect(() => {
     // Prefs that couldn't be read say nothing of what was chosen, and defaults would let everything kept go.
     if (!keepReady || !keep || !shown || shown.files.length === 0 || prefsUnreadable()) return;
@@ -1131,6 +1134,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPhoneBadge,
       keep,
       setKeep,
+      keptBy: keptByNow,
       pinFiles: pinFilesNow,
       keepAccount: keepAccountNow,
       keepOpened,
@@ -1193,6 +1197,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPhoneBadge,
       keep,
       setKeep,
+      keptByNow,
       pinFilesNow,
       keepAccountNow,
       keepOpened,

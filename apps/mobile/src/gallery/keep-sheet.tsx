@@ -1,11 +1,12 @@
 import { Paths } from "expo-file-system";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
 import type { MediaKind } from "@grabberx/shared/lib/media-types";
 import { estimateOfflineBytes, OFFLINE_QUALITIES, OFFLINE_QUALITY_SPECS } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
-import { keptAccountOf } from "../core/keep";
+import { keepChoice, keptAccountOf } from "../core/keep";
+import type { KeptBy } from "../core/keep";
 import { counted } from "../core/look";
 import { phoneCopyOf } from "../core/phone-files";
 import { useLibrary } from "../state/library-context";
@@ -30,32 +31,46 @@ let ask: ((request: KeepRequest) => void) | null = null;
 export function askKeep(request: KeepRequest) {
   // What this phone downloaded itself is here already.
   const files = request.files.filter((file) => !phoneCopyOf(file.id));
-  if (files.length === 0) request.say(request.files.length === 1 ? "This file is on this phone already." : "These files are on this phone already.");
+  if (files.length === 0) sayHere(request);
   else ask?.({ ...request, files });
 }
 
-/** The selection bar's button: it keeps what is chosen, or lets it go when all of it is kept by hand already. */
+const sayHere = ({ files, say }: KeepRequest) => say(files.length === 1 ? "This file is kept on this phone already." : "These files are kept on this phone already.");
+
+/** Why a file can't be kept by hand as well. */
+export const KEPT_BY: Record<KeptBy, string> = {
+  favorite: "Kept here already, as a favorite. Take the star off to let it go.",
+  account: "Kept here already, with its whole album.",
+};
+
+/**
+ * The selection bar's button. It keeps what is chosen and isn't kept yet; with nothing left to keep, it lets go of what is
+ * kept by hand.
+ */
 export function keepAction({
   chosen,
   pinned,
+  keptBy,
   pinFiles,
   say,
   done,
 }: {
   chosen: readonly OfflineIndexFile[];
   pinned: Readonly<Record<string, number>>;
+  keptBy: (file: OfflineIndexFile) => KeptBy | null;
   pinFiles: (files: readonly OfflineIndexFile[], on: boolean) => void;
   say: (text: string) => void;
   done: () => void;
 }): Action {
-  const disabled = chosen.length === 0;
-  if (!disabled && chosen.every((file) => file.id in pinned)) {
+  const { toKeep, byHand } = keepChoice(chosen, pinned, (file) => keptBy(file) !== null);
+  if (toKeep.length === 0 && byHand.length > 0) {
     return {
       label: "Let go",
       icon: (color) => <EraseIcon color={color} {...BAR_ICON} />,
       onPress: () => {
-        pinFiles(chosen, false);
-        say(`${counted(chosen.length, "file")} no longer kept on this phone.`);
+        pinFiles(byHand, false);
+        const gone = byHand.filter((file) => !keptBy(file)).length;
+        say(gone > 0 ? `${counted(gone, "file")} no longer kept on this phone.` : "No longer kept by hand. Favorites and whole albums stay on this phone.");
         done();
       },
     };
@@ -63,7 +78,8 @@ export function keepAction({
   return {
     label: "Keep here",
     icon: (color) => <KeepIcon color={color} {...BAR_ICON} />,
-    disabled,
+    disabled: chosen.length === 0,
+    blocked: chosen.length > 0 && toKeep.length === 0 ? (chosen.length === 1 ? KEPT_BY[keptBy(chosen[0]!)!] : "These are kept here already, as favorites or with their whole album.") : null,
     onPress: () => {
       askKeep({ files: chosen, say });
       done();
@@ -87,9 +103,15 @@ function limitOf(kind: MediaKind, quality: OfflineQuality): string {
 export function KeepHost() {
   const [request, setRequest] = useState<KeepRequest | null>(null);
   const [open, setOpen] = useState(false);
+  const { keptBy } = useLibrary();
+  const latest = useRef(keptBy);
+  latest.current = keptBy;
   useEffect(() => {
     ask = (next) => {
-      setRequest(next);
+      // A favorite is here as it is, so it isn't kept a second time beside the others chosen with it.
+      const files = next.album ? next.files : next.files.filter((file) => latest.current(file) === null);
+      if (files.length === 0) return sayHere(next);
+      setRequest({ ...next, files });
       setOpen(true);
     };
     return () => {

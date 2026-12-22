@@ -47,7 +47,7 @@ const rowType = (row: GridRow) => row.type;
 /** Saved media on this phone for one account, opened from the Offline tab's account grid. */
 export default function OfflineAccountScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
-  const { prefs, setColumns, refresh, pinFiles } = useLibrary();
+  const { prefs, setColumns, refresh, keptBy, pinFiles } = useLibrary();
   const saved = useSaved(true);
   const colors = useColors();
   const { glass } = useLook();
@@ -209,7 +209,7 @@ export default function OfflineAccountScreen() {
                         stopSelecting();
                       },
                     },
-                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
+                    keepAction({ chosen, pinned: prefs.keep.pinned, keptBy, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,

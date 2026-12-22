@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepChoice, keepPlan, keptBy, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
@@ -93,6 +93,40 @@ describe("keepPlan", () => {
       ...DEFAULT_KEEP,
       accounts: { a: { media: "both", newest: null } },
     });
+  });
+});
+
+describe("keeping a file twice", () => {
+  const starred = file("a", 1);
+  const plain = file("a", 2);
+  const isStar = (item: { id: string }) => item.id === starred.id;
+
+  it("knows a favorite is kept already, only while favorites are kept", () => {
+    expect(keptBy(prefs({ favorites: true }), starred, isStar)).toBe("favorite");
+    expect(keptBy(prefs({ favorites: true }), plain, isStar)).toBeNull();
+    expect(keptBy(prefs({ favorites: false }), starred, isStar)).toBeNull();
+  });
+
+  it("counts a whole account, but not its newest few, other kinds or a smaller quality", () => {
+    const by = (rule: KeepPrefs["accounts"][string], item = plain) => keptBy(prefs({ accounts: { A: rule } }), item, () => false);
+    expect(by({ media: "both", newest: null })).toBe("account");
+    expect(by({ media: "both", newest: 50 })).toBeNull();
+    expect(by({ media: "videos", newest: null })).toBeNull();
+    expect(by({ media: "both", newest: null, quality: { image: "compact", video: "original" } })).toBeNull();
+    expect(by({ media: "both", newest: null }, file("b", 1))).toBeNull();
+  });
+
+  it("keeps only the rest of a selection, and lets go only of what is kept by hand", () => {
+    const pinned = { [plain.id]: 1 };
+    const other = file("a", 3);
+    expect(keepChoice([starred, plain, other], pinned, isStar)).toEqual({ toKeep: [other], byHand: [plain] });
+    expect(keepChoice([starred], pinned, isStar)).toEqual({ toKeep: [], byHand: [] });
+  });
+
+  it("lets a favorite go with its star, as it was never kept by hand as well", () => {
+    const starredNow = keepPlan([starred], prefs({ favorites: true }), isStar);
+    expect(ids(starredNow)).toEqual([`${starred.id}:favorite`]);
+    expect(keepPlan([starred], prefs({ favorites: true }), () => false).wanted).toEqual([]);
   });
 });
 
