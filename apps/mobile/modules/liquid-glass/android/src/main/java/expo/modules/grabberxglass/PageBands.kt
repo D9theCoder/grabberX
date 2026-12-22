@@ -16,6 +16,10 @@ import kotlin.math.min
 
 /** A strip grows in steps of this many px, so glass that swells a little doesn't record it again. */
 private const val STEP = 32
+/** Glass taller than this, dp, is a menu or a sheet. It has a strip of its own, or the header's would be as tall. */
+private const val TALL_DP = 220f
+/** A menu grows by many px a frame, and each new height is a new texture: its strip goes by this share of the page. */
+private const val TALL_STEPS = 8
 /** Strips closer than this, px, are one. */
 private const val NEAR = 64
 /** Kept for glass that has not drawn for a while, in versions of the backdrop: a few seconds of scrolling. */
@@ -36,7 +40,7 @@ private val DRAWING = setOf("draw", "onDraw", "dispatchDraw", "drawChild", "onDr
  */
 @RequiresApi(Build.VERSION_CODES.S)
 internal class PageBands(private val page: ViewGroup, private val drawView: (Canvas, View) -> Unit) {
-  private class Band(var top: Int, var bottom: Int) {
+  private class Band(val tall: Boolean, var top: Int, var bottom: Int) {
     // A compositing layer: drawn into a texture once, which every piece of glass over the strip then draws.
     val node = RenderNode("GlassBand").apply { setUseCompositingLayer(true, null) }
     var version = -1L
@@ -47,14 +51,17 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
 
   private val bands = ArrayList<Band>(2)
   private val slack = SLACK_DP * page.resources.displayMetrics.density
+  private val tallAt = TALL_DP * page.resources.displayMetrics.density
   private val bounds = RectF()
   private val known = HashMap<Class<*>, Boolean>()
 
   /** The page from `top` to `bottom` px, in the page's own coordinates. */
   fun picture(top: Float, bottom: Float, version: Long): RenderNode {
-    val from = (Math.floorDiv(top.toInt() - 1, STEP) * STEP).coerceIn(0, page.height - 1)
-    val to = (Math.floorDiv(bottom.toInt() + STEP, STEP) * STEP).coerceIn(from + 1, page.height)
-    val band = bands.firstOrNull { from <= it.bottom + NEAR && to >= it.top - NEAR } ?: Band(from, to).also { bands.add(it) }
+    val tall = bottom - top > tallAt
+    val step = if (tall) max(STEP, page.height / TALL_STEPS) else STEP
+    val from = (Math.floorDiv(top.toInt() - 1, step) * step).coerceIn(0, page.height - 1)
+    val to = (Math.floorDiv(bottom.toInt() + step, step) * step).coerceIn(from + 1, page.height)
+    val band = bands.firstOrNull { it.tall == tall && from <= it.bottom + NEAR && to >= it.top - NEAR } ?: Band(tall, from, to).also { bands.add(it) }
     if (band.version != version) {
       band.top = min(from, band.wantTop)
       band.bottom = min(max(to, band.wantBottom), page.height)
