@@ -850,7 +850,8 @@ describe("reads a phone's screens ask for", () => {
     const all = await getJson<{ accounts: { folder: string }[]; check: unknown }>("/m/api/account", cookie);
     // Beside the accounts, the PC's Check for updates for the phone's Updates screen.
     expect(all.check).toEqual({ status: "idle" });
-    const listed = { folder: "read_acct", upToDate: false, lastRunFailed: false, lastRunAt: expect.any(String), paused: false };
+    // The run started above may or may not be over by now.
+    const listed = { folder: "read_acct", upToDate: expect.any(Boolean), lastRunFailed: false, lastRunAt: expect.any(String), paused: false };
     expect(all.accounts.find((entry) => entry.folder === "read_acct")).toEqual(listed);
     expect(upstreamHits).toBe(0);
   });

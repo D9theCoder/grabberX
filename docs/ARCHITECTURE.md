@@ -698,8 +698,14 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   lists every media file of the account as one stream and sorts, filters and groups it there.
 - **Gallery state:** favorites, "seen" marks and video resume points are plain JSON in `gallery.json` in the state
   folder (ADR-3), written only through desktop Server Actions. The desktop library pages also record each account's
-  site there, because history is pruned and the site decides how a post is read from a file name. Nothing is written
+  site there, because history is pruned and the site decides how a post is read from a file name. With it goes whose
+  account the folder is (`source`: the site and the account's name there), saved before a run leaves the history, as
+  updates ask that account again. `settleFolderSources` weighs the runs, that record and the archive (`lib/folder-source.ts`):
+  the folder's first site wins, and a later run of another site in it changes nothing. Nothing is written
   into media folders or `archive.sqlite3`. Phones read it, and change favorites only as ADR-15 allows.
+- **Two sites in one folder** can be split, from the PC or, through `POST /m/api/act` (`account.split`), from a phone with **Can
+  delete and rename**; both show the plan of `account-split.ts` first. The folder keeps the site its account is on. The phone moves
+  what it keeps of the files along (`splitKeep`, `KeepEngine.rekey`, `moveToFolder`), so nothing is fetched again.
 - **Dates and posts come from names:** X, Instagram and TikTok ids carry the post time. Reading it from the name
   needs no change to any file; downloaded files often carry the server's time instead.
 - **No library index database:** one account is viewed at a time, so the account page reads its folder tree on demand

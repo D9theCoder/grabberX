@@ -830,7 +830,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   the file is on this phone: a small phone when it is there for good (its own download or a kept file), a small clock when
   it is only cached because it was opened and goes when that room runs out (`onPhoneAs`). The header has
   **Update** (an icon in Liquid Glass; reads `Queued` or `Running` as on the PC), **Select** and a **⋯** menu (**Pause**
-  or **Resume automatic updates**, **Rename folder**, **Delete folder**). Under the title, one row: Show (All, Photos, Videos,
+  or **Resume automatic updates**, **Rename folder**, **Delete folder**, and
+  **Split folder…** while the folder holds two sites, which the subtitle then names: a sheet with the PC's plan, each new folder's name
+  open to change). Under the title, one row: Show (All, Photos, Videos,
   Favorites) and, beside it, Sort by (Newest, Oldest) as Lucide's calendar-arrow-down and calendar-arrow-up icons. Show
   turns to icons too when its words don't fit beside the sort. Those are Classic's; the other looks draw the row their own
   way (§8.2, §8.3) with one button that turns the order round. It scrolls away with the title. There is no "New since

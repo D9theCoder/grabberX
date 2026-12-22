@@ -20,6 +20,10 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   Read it in an effect or an event.
 - Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
   frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles.
+- Whose account a folder is comes from `settleFolderSources` (`apps/desktop/src/server/folder-site.ts`), never from its runs alone:
+  the history is pruned. Pass its answer as `from` to `buildUpdateSpec`.
+- The phone draws nothing until its start is over (`booting` in `apps/mobile/src/state/library-context.tsx`). What the first
+  screen can do without is waited for only through `within` (`core/start.ts`).
 - Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
 
 ## Skills
