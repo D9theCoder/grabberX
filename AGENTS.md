@@ -136,6 +136,13 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - A push to `main` publishes a **pre-release**, which CI promotes once every build passes; `[beta]` in the pushed
   commit's message leaves it one, for grabberX Beta on the phone only (`docs/PACKAGING.md`, ADR-28). The two phone apps
   are one code base told apart by `GRABBERX_VARIANT` in `apps/mobile/app.config.js`. Never change either package id. CI also runs `scripts/smoke-packaged.mjs` against the packaged app.
+- **A site gallery-dl doesn't know** has its page read (ADR-42): after "Unsupported URL" the same command runs again through
+  `scripts/extractors/grabberx_page.py`, loaded into gallery-dl with `-X`. It has to work with the Python and yt-dlp inside gallery-dl.exe, so
+  import nothing else there. Its file names and archive keys must not change. The phone runs the same file. `page-reader.test.ts` runs it in the real
+  gallery-dl against a small site of its own.
+- **A page that needs a browser** is read in a window of the shell (`electron/browse.cjs`, ADR-43). Never solve or get around a site's check for
+  the user: show it to them, and only when they pressed Download on this PC. Electron refuses to start with a web address on
+  its command line.
 - **Requests to a site are counted in one place** (`apps/desktop/src/server/request-budget.ts`, ADR-29): downloads,
   checks, the post count lookup and the X List. Anything new that asks a site must call `spend`, `limited` when the
   site says no, and `heldUntil` first unless the user is waiting for it.

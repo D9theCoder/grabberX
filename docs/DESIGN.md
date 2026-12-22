@@ -205,7 +205,7 @@ two buttons, then **Recent**.
 | # | Part | Control | Default | Notes |
 |---|---|---|---|---|
 | 1 | **Account** | A large field (52 px) with the site's prefix (`@`, `bsky.app/profile/`, …) | empty | Accepts a handle or a pasted profile URL; a link from another site switches the site. Typing lists matching library accounts with cover and file count; picking one fills the site too. |
-| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field. |
+| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field; it takes any page, also of a site gallery-dl doesn't know (ADR-42). |
 | 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" runs images first, then videos, in one job. |
 | 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two native date inputs. Both ends are optional. |
 | 5 | **Options** | A row that opens in place; its value reads "Defaults" or "n changed" | closed | See 5.5. |
