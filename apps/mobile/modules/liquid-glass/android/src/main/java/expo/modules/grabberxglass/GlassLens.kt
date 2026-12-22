@@ -424,7 +424,8 @@ internal fun lensOf(
     lineAlpha = lineAlpha,
     lineWidth = 0.6f * density / unit,
     // One flat colour behind it looks the same blurred, so a button on a page is spared the extra layer.
-    blurSigma = if (material.ground != null && !lensing) 0f else (variant.blurDp + material.blur + if (lensing) lerp(0.35f, 4f, frost) else 0f) * density,
+    // The PC's softness of a held lens (blurCenter, 0.35) is a mip level, which is 0 at the size of these lenses, not a length.
+    blurSigma = if (material.ground != null && !lensing) 0f else (variant.blurDp + material.blur + if (lensing) 4f * frost else 0f) * density,
     fallbackSigma = (if (material.variant == "clear") 3f else 12f) * density,
     surface = material.ground ?: if (material.dark) 0xff17181c.toInt() else 0xffdedfe2.toInt(),
     padX = ceil(overX).toInt() + castX + 2,
