@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepChoice, keepPlan, keptBy, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepChoice, keepPlan, keptBy, noteOpened, openedAfterStop, parseKeep, PendingSplits, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
@@ -169,6 +169,38 @@ describe("splitKeep", () => {
     expect(after.opened).toBe(before.opened);
     expect(after.accounts).toEqual({ ana: { media: "both", newest: null }, ana_x: { media: "both", newest: null } });
     expect(splitKeep(DEFAULT_KEEP, "ana", moved, ["ana_x"])).toBe(DEFAULT_KEEP);
+  });
+});
+
+describe("PendingSplits", () => {
+  const split = { from: "ana", folders: ["ana_x"] };
+  const whole = [file("ana", 1), file("ana_x", 2), file("ana_x", 3)];
+  const moved = (found: ReturnType<PendingSplits["arrived"]>) => found.flatMap(({ moves }) => moves.map(({ oldId, file: item }) => `${oldId}>${item.id}`));
+
+  it("moves what is kept with another read's list that lands in the middle of the split", () => {
+    const splits = new PendingSplits();
+    // Asked for by the app itself while the PC was still moving files, and in only once the phone heard it was done.
+    const early = splits.asking();
+    splits.add(split);
+    expect(moved(splits.arrived([file("ana", 1), file("ana", 3), file("ana_x", 2)], early))).toEqual(["ana/2_1.jpg>ana_x/2_1.jpg"]);
+    // It showed only a part, so the split isn't over.
+    const own = splits.asking();
+    expect(moved(splits.arrived(whole, own))).toEqual(["ana/2_1.jpg>ana_x/2_1.jpg", "ana/3_1.jpg>ana_x/3_1.jpg"]);
+    expect(splits.arrived(whole, [])).toEqual([]);
+  });
+
+  it("waits for a list that shows the split, also when the read right after it failed", () => {
+    const splits = new PendingSplits();
+    splits.add(split);
+    expect(splits.arrived([file("ana", 1), file("ana", 2)], [])).toEqual([]);
+    splits.asking();
+    expect(moved(splits.arrived(whole, splits.asking()))).toHaveLength(2);
+  });
+
+  it("doesn't take a file that stayed for one of the same name in the new folder", () => {
+    const splits = new PendingSplits();
+    splits.add(split);
+    expect(moved(splits.arrived([file("ana", 1), file("ana_x", 1)], []))).toEqual([]);
   });
 });
 

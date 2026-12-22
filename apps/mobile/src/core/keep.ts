@@ -294,6 +294,52 @@ export function splitKeep(prefs: KeepPrefs, from: string, moved: ReadonlyMap<str
   return rule ? folders.reduce((kept, folder) => keepAccount(kept, folder, rule), next) : next;
 }
 
+/** An album the PC split by site: the files of `folders` were in `from` before. */
+export interface AlbumSplit {
+  from: string;
+  folders: readonly string[];
+}
+
+/** The files a list shows in their new folders, each with the id it had. One whose old id is still listed never moved. */
+export function splitMoves(files: readonly OfflineIndexFile[], { from, folders }: AlbumSplit): { file: OfflineIndexFile; oldId: string }[] {
+  const target = new Set(folders);
+  const stayed = new Set(files.flatMap((file) => (file.account === from ? [file.id] : [])));
+  return files.flatMap((file) => {
+    if (!target.has(file.account)) return [];
+    const oldId = renamedFileId(file.id, file.account, from);
+    return stayed.has(oldId) ? [] : [{ file, oldId }];
+  });
+}
+
+/**
+ * Splits the phone still has to follow. What is kept of their files moves with whichever list shows them first, as several
+ * reads can be out at once. A list that was asked for before the split was done may show only part of it, so a split is
+ * over only once one asked for afterwards has come in.
+ */
+export class PendingSplits {
+  private waiting: AlbumSplit[] = [];
+
+  add(split: AlbumSplit): void {
+    this.waiting.push(split);
+  }
+
+  /** The splits a list asked for now will show whole. */
+  asking(): readonly AlbumSplit[] {
+    return [...this.waiting];
+  }
+
+  /** What to move for a list that is about to be shown. `asked` is what `asking` said when it was asked for. */
+  arrived(files: readonly OfflineIndexFile[], asked: readonly AlbumSplit[]): { split: AlbumSplit; moves: ReturnType<typeof splitMoves> }[] {
+    const found = this.waiting.map((split) => ({ split, moves: splitMoves(files, split) })).filter(({ moves }) => moves.length > 0);
+    this.waiting = this.waiting.filter((split) => !asked.includes(split));
+    return found;
+  }
+
+  clear(): void {
+    this.waiting = [];
+  }
+}
+
 /** A file's id once its album is renamed from `from` to `to`: the same id when it isn't in that album. */
 export function renamedFileId(id: string, from: string, to: string): string {
   return from !== to && id.startsWith(`${from}/`) ? `${to}${id.slice(from.length)}` : id;

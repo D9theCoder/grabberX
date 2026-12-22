@@ -28,8 +28,8 @@ import { canAskDrive, isAppOffline } from "../core/connectivity";
 import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, keptBy, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
-import type { KeepAccount, KeepPrefs, KeepQuality, KeptBy } from "../core/keep";
+import { keepAccount, keepPlan, keptBy, noteOpened, openedAfterStop, PendingSplits, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
+import type { AlbumSplit, KeepAccount, KeepPrefs, KeepQuality, KeptBy } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withDuration, withFavorites, withoutFiles } from "../core/listing";
@@ -255,6 +255,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const fetchedListing = useRef<Listing | null>(null);
   /** What was seen in albums let go of since the app started, by folder. */
   const letGo = useRef<Record<string, SeenAlbum>>({});
+  /** Albums the PC split, whose kept files still have to move. */
+  const splits = useRef(new PendingSplits());
   const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
   const wasUnreachable = useRef(false);
   const problemRef = useRef<Problem | null>(null);
@@ -358,6 +360,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       pendingRef.current = NO_PENDING;
       setPendingFavorites(NO_PENDING);
       fetchedListing.current = null;
+      splits.current.clear();
       letGo.current = {};
       setSession(null);
       setListing(null);
@@ -430,6 +433,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  /**
+   * Moves what is kept of a split album's files to their new names. Before the list with those names is shown: a file that
+   * is only missing from the list for a moment would otherwise be fetched again.
+   */
+  const followSplits = useCallback(
+    (next: Listing, asked: readonly AlbumSplit[]) => {
+      for (const { split, moves } of splits.current.arrived(next.files, asked)) {
+        const { from, folders } = split;
+        keepRef.current?.rekey(moves.map(({ file, oldId }) => [fileKey({ id: oldId, v: file.v }), fileKey(file)] as const));
+        const moved = new Map(moves.map(({ file, oldId }) => [oldId, file.id]));
+        changePrefs((saved) => folders.reduce((prefs, folder) => withSeen(prefs, next, folder), { ...saved, keep: splitKeep(saved.keep, from, moved, folders) }));
+        followSplit(from, moves.map(({ file }) => file));
+      }
+    },
+    [changePrefs],
+  );
+
   const refresh = useCallback((): Promise<void> => {
     const current = sessionRef.current;
     if (!current) return Promise.resolve();
@@ -441,6 +461,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const job = (async () => {
       try {
         const base = listingRef.current;
+        const asked = splits.current.asking();
         // Asked together, answered in the old order: a refused or unreachable access wins over whatever the list did.
         const accessJob = fetchAccess(current);
         const listingJob = fetchListing(current, base);
@@ -457,6 +478,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (sessionRef.current !== current) return;
         // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
         // would undo it on screen until the next read. That change always asks for a read of its own, which is applied.
+        if (listingRef.current === base) {
+          if (result.kind === "listing") followSplits(result.listing, asked);
+          else if (result.kind !== "disabled" && base) followSplits(base, asked);
+        }
         if (result.kind === "listing" && listingRef.current === base) {
           fetchedListing.current = result.listing;
           listingRef.current = result.listing;
@@ -494,7 +519,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [turnedAway, keepListing, sendPending, changePrefs]);
+  }, [turnedAway, keepListing, sendPending, changePrefs, followSplits]);
 
   const startEngines = useCallback(
     (current: Session, preloaded?: PreloadedStores) => {
@@ -822,36 +847,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const albumSplit = useCallback(
     async (from: string, folders: readonly string[]) => {
-      const current = sessionRef.current;
-      if (!current) return;
-      const target = new Set(folders);
-      try {
-        await inFlight.current?.job;
-        const base = listingRef.current;
-        const result = await fetchListing(current, base);
-        if (sessionRef.current !== current || result.kind === "disabled" || listingRef.current !== base) return;
-        // Unchanged when a read in the background was sooner.
-        const next = result.kind === "listing" ? result.listing : base;
-        if (!next) return;
-        // Everything moves to its new name before the list with those names is shown: a file that is only missing from the
-        // list for a moment would otherwise be fetched again.
-        const went = next.files.filter((file) => target.has(file.account));
-        const before = (file: OfflineIndexFile) => ({ id: renamedFileId(file.id, file.account, from), v: file.v });
-        keepRef.current?.rekey(went.map((file) => [fileKey(before(file)), fileKey(file)] as const));
-        const moved = new Map(went.map((file) => [before(file).id, file.id]));
-        changePrefs((saved) => folders.reduce((prefs, folder) => withSeen(prefs, next, folder), { ...saved, keep: splitKeep(saved.keep, from, moved, folders) }));
-        fetchedListing.current = next;
-        listingRef.current = next;
-        setListing(next);
-        keepListing(next);
-        await followSplit(from, went);
-      } catch (error) {
-        console.warn("Couldn't take the split album over.", error);
-      } finally {
-        void refreshAfterChange();
-      }
+      if (!sessionRef.current || folders.length === 0) return;
+      splits.current.add({ from, folders });
+      // A read in the background may have been sooner, and its list is the one shown.
+      if (listingRef.current) followSplits(listingRef.current, []);
+      await refreshAfterChange();
     },
-    [changePrefs, keepListing, refreshAfterChange],
+    [followSplits, refreshAfterChange],
   );
   // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
@@ -1028,17 +1030,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     await inFlight.current?.job;
     const base = listingRef.current;
+    const asked = splits.current.asking();
     const result = await fetchListing(current, null);
     if (sessionRef.current !== current) return;
     if (result.kind !== "listing") throw new Error("The PC didn't send its library list. Try again.");
     // Changed on this phone meanwhile: the answer may be from before that, so it is asked for again as after any change.
     if (listingRef.current !== base) return refreshAfterChange();
+    followSplits(result.listing, asked);
     fetchedListing.current = result.listing;
     listingRef.current = result.listing;
     setListing(result.listing);
     keepListing(result.listing);
     flushListing();
-  }, [refreshAfterChange, keepListing, flushListing]);
+  }, [refreshAfterChange, keepListing, flushListing, followSplits]);
 
   const resetSettings = useCallback(() => {
     const keepWorkers = DEFAULT_PREFS.keep.workers;

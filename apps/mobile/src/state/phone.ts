@@ -60,7 +60,10 @@ async function read(what: readonly string[]) {
 function listen() {
   if (listening) return;
   listening = true;
-  onPhoneChange((what) => void read(what));
+  onPhoneChange((what) => {
+    void read(what);
+    if (what.includes("sync") || what.includes("jobs")) moveFollowing();
+  });
 }
 
 /**
@@ -169,24 +172,47 @@ async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
   return jobs.map((job) => job.id);
 }
 
-/** How often, and how many times, a split waits for a sync or a download to let go of this phone's own files. */
-const FOLLOW_MS = 3000;
-const FOLLOW_TRIES = 10;
+/** Moves of this phone's own files still to be done, as a sync or a download was using them. */
+let following: { from: string; to: string; paths: string[] }[] = [];
+let moving: Promise<void> | null = null;
 
-/** Files the PC moved out of `from`: this phone's own copies move too, or they would show there as only on this phone. */
-export async function followSplit(from: string, moved: readonly Pick<OfflineIndexFile, "account" | "folder" | "filename">[]): Promise<void> {
-  const own = new Set(phone.files.filter((file) => file.folder === from).map((file) => file.path));
-  const byFolder = new Map<string, string[]>();
-  for (const file of moved) {
-    const path = offlineRelPath(file.folder, file.filename);
-    if (own.has(path)) byFolder.set(file.account, [...(byFolder.get(file.account) ?? []), path]);
-  }
-  for (const [to, paths] of byFolder) {
-    for (let tries = 0; tries < FOLLOW_TRIES; tries += 1) {
-      if ((await movePhoneFiles(from, to, paths)) >= 0) break;
-      await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
+/** Tried at once, and again whenever a sync or a download says something changed. */
+function moveFollowing(): void {
+  if (following.length === 0) return;
+  moving ??= (async () => {
+    const left: typeof following = [];
+    const now = following;
+    following = [];
+    for (const move of now) {
+      const done = await movePhoneFiles(move.from, move.to, move.paths).catch((error: unknown) => {
+        console.warn("Couldn't move this phone's own files to their new album.", error);
+        return 0;
+      });
+      if (done < 0) left.push(move);
     }
+    following = [...left, ...following];
+  })().finally(() => {
+    moving = null;
+  });
+}
+
+/**
+ * Files the PC moved out of `from`: this phone's own copies move too, or they would show there as only on this phone.
+ * Windows takes "Alice" and "alice" for one folder, and this phone may have saved into either.
+ */
+export function followSplit(from: string, moved: readonly Pick<OfflineIndexFile, "account" | "folder" | "filename">[]): void {
+  const target = new Map(moved.map((file) => [offlineRelPath(file.folder, file.filename).toLowerCase(), file.account]));
+  const moves = new Map<string, { from: string; to: string; paths: string[] }>();
+  for (const { folder, path } of phone.files) {
+    const to = folder.toLowerCase() === from.toLowerCase() ? target.get(path.toLowerCase()) : undefined;
+    if (to === undefined) continue;
+    const key = `${folder}/${to}`;
+    const move = moves.get(key) ?? { from: folder, to, paths: [] };
+    move.paths.push(path);
+    moves.set(key, move);
   }
+  following.push(...moves.values());
+  moveFollowing();
 }
 
 /** Whether this phone has files of the account that the PC doesn't have yet. */
