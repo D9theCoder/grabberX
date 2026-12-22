@@ -18,8 +18,10 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
 - Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
   Read it in an effect or an event.
+- Open a screen with `openScreen` (`apps/mobile/src/ui/go.ts`), never `router.push`: two quick taps opened it twice.
 - Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
-  frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles.
+  frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles, and
+  with `-- --open` while pages open.
 - Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
 
 ## Skills
@@ -92,8 +94,8 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
   `apps/desktop/src/components/liquid-glass` (upstream's files, version 3.4.26, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
   Update it only with the `liquid-glass-update` skill. Three things in those files are ours, and the kit's own install command
-  (`npx shadcn … add`) would overwrite them: `FRAME_CAP`, the 60 fps cap (`engine.ts` and
-  `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
+  (`npx shadcn … add`) would overwrite them: the frame cap (`createFrameCap` from
+  `apps/desktop/src/lib/frame-cap.ts`, in `engine.ts` and `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
   one (`dom-snapshot.ts`, ADR-33). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
@@ -378,6 +380,12 @@ ADR-11, ADR-12, ADR-13 and ADR-15 in `docs/ARCHITECTURE.md` and `docs/DESIGN.md`
   - Phone: `ThumbEngine` (`apps/mobile/src/core/thumb-engine.ts`) saves every thumbnail after **Save all thumbnails**, and
     keeps them up to date. It asks only the PC: never make it fetch thumbnails from Google Drive in bulk. A saved
     thumbnail is used first, with or without the PC; one that is not saved still comes from the PC or Drive when seen.
+  - `state/saving.ts` holds the phone's one set of engines and says when they run: on the screen, behind it, or in a job with the
+    app closed (ADR-41, read it first). Call `takeOver` before making others, never start an engine anywhere else, and wrap any
+    other long save in `asWork` (`state/work.ts`) so it goes on in the background. A job must stay `onlyAdds` and never use
+    mobile data. The task's name is in both `src/entry.ts` and `Saving.kt`.
+  - How many files go at once is `packages/shared/src/lib/at-once.ts` for both apps, up to 128. The PC tells a phone its limits
+    with `/m/api/access`; raise them there and in `gateway.ts` together.
   - The phone keeps files by itself (`core/keep.ts`, `core/keep-engine.ts`, `Paths.document/kept`), from the PC
     or, while away, Google Drive's provider. It must never be given an empty wanted list before the library is read. A
     smaller copy is not the file itself: use `isWholeHere`/`wholeSource` for Save and Share, never `keptCopyOf`.

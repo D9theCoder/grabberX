@@ -513,10 +513,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-10: Parallel downloads as several gallery-dl processes on one profile
 
-- **Decision:** A step can run as 2 to 4 gallery-dl processes ("workers") on the same profile. Worker *i* of
+- **Decision:** A step can run as 2 to 128 gallery-dl processes ("workers") on the same profile. Worker *i* of
   *N* gets `--range i::N` (every Nth file, counted after the extension filter) and its own
   `downloader.part-directory` (`<acct>/.gather-parts/w<i>`). All workers share the step's folder and the
-  account's `archive.sqlite3`. They start 1 s apart (`apps/desktop/src/server/workers.ts`); Stop stops every worker and
+  account's `archive.sqlite3`. The first four start 1 s apart and the rest 0.4 s
+  apart (`apps/desktop/src/server/workers.ts`); past the first four, the next one waits while the PC has less than 1 GB of memory
+  free. There are never more workers than files asked for (`workerCount`). Stop stops every worker and
   keeps the rest from starting; the step fails if any worker fails, but the others finish. Log lines are
   tagged `[i/N]`; counts add up into the one run.
 - **Why:** gallery-dl downloads one file at a time and has no option for more. Sites that do not limit their
@@ -536,6 +538,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - New posts during a run can shift the numbering so two workers reach one file together; separate part
     folders mean they never write the same `.part` file (one finishes, the other's rename replaces it with the
     same bytes). A file missed by the shift is picked up by the next run.
+- **128 after 1.2.11** (it was 4): each worker is a process that unpacks itself and has memory of its own, so a high number helps
+  only with many small files on a fast disk and line. The stress test above covered 4 processes; the archive's 60 s lock wait is
+  what holds many more together, and more than 4 has not been measured.
 - **Consequences:** Each worker lists the whole profile, so N workers make N times the listing requests;
   `SiteDef.parallel` keeps it off for X, Instagram, Pixiv and Reddit, also when one of their pages is pasted
   as an "Other URL" (`siteForUrl`). A blocked count stays in the form but never reaches the run spec. A preview
@@ -750,7 +755,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   sign for private, Tailscale and link-local addresses and `localhost`.
 - **Listing:** the library index, kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
-- **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
+- **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open (both replaced since: ADR-40, ADR-41). What the phone
   holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
 - **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
 - **History and settings:** JSON routes (`/m/api/history`, `/m/api/history/<id>`, `/m/api/settings`,
@@ -799,7 +804,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  60 fps frame cap and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
+  frame cap that keeps to 60 fps on any screen and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
@@ -1519,8 +1524,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Older phone apps** get answers they can read: the index says `enabled: false`, `/m/api/offline/plan` an empty plan,
   `/m/api/offline/file` a `403`, `/m/api/settings` the few offline fields they can't do without, and `offline.save` a sentence
   that asks to update the app. Don't remove these while such apps are about.
-- **Thumbnails on the phone** (`core/thumb-engine.ts`, `ThumbEngine`): **Save all thumbnails** saves what is missing, six at
-  a time, while the app is in front; what is here is read from the disk, so it goes on where it stopped, also after a
+- **Thumbnails on the phone** (`core/thumb-engine.ts`, `ThumbEngine`): **Save all thumbnails** saves what is missing, six or
+  more at a time (ADR-41); what is here is read from the disk, so it goes on where it stopped, also after a
   restart (`prefs.thumbs.saving`). A person who taps it is not made to wait for Wi-Fi, a charger or Battery Saver.
   **Keep thumbnails up to date** (`keepUp`, null until chosen) saves those of new files and does wait. Thumbnails of
   files that left the library go, never on an empty list. A `403` means a PC from before this.
@@ -1531,3 +1536,32 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `offline-thumbs/` holds 1 GB. It makes them from the desktop's 480 px thumbnail where there is one, about 22 ms each.
 - **The list stays current** without the plan's requests: the app asks for it every two minutes while it is open and the PC
   is there, and gets a `304` when nothing changed.
+
+### ADR-41: Saving on the phone goes on in the background, up to 128 files at once
+
+- **Context:** thumbnails, kept files, smoothed videos and saves to the gallery stopped as soon as the app left the screen, so
+  the user had to keep it open. At most 4 kept files came at a time, and Expo's downloader never asks one server for more
+  than 5 things at once, whatever the setting.
+- **Decision:** the engines stay in JavaScript, one implementation for all cases, and Android only keeps them awake.
+  `src/state/saving.ts` holds the one set of engines and decides when they run; it is not in React, because the app's screens can go
+  while saving goes on. `src/core/background.ts` is the part without Android, with its tests.
+  - **Leaving the app** with something being saved starts `SavingService` (`modules/phone-services`, `Saving.kt`), a `dataSync`
+    foreground service with a notification, a wake lock and a headless task. React Native stops its timers with the screen unless such a
+    task runs. It ends once nothing is left, after 3 minutes without progress, on **Stop**, or at Android's limit of 6
+    hours a day. It starts 1 s after leaving, so a permission question shows no notification.
+  - **App closed:** `SavingJobService` runs about every hour, on a network that isn't metered, with the battery not low, and on
+    a charger when that is set. It starts the app's JavaScript without screens (`src/entry.ts` registers the task,
+    `src/state/saving-job.ts` makes the engines), reads the PC's list, and saves for up to 9 minutes. If files were still coming, or
+    only Wi-Fi or a charger was missing, it asks for one more run soon. It is planned only when something is chosen to be kept.
+  - A job goes only to the PC, never to Google Drive, and its `KeepEngine` runs with `onlyAdds`: nothing is let go of where
+    the person can't see it.
+- **One set of engines:** two would write the same files. Whoever starts one calls `takeOver` first, which stops the other. This
+  also covers Android taking the app's screens away while its JavaScript lives on, where the old engines used to stay.
+- **At once:** `packages/shared/src/lib/at-once.ts` has the choices. The PC says what it takes with `/m/api/access` (`limits`);
+  one from before that gets 32 at most, since it drops a phone's 65th connection. `Transfers.kt` (`modules/system`) downloads with a queue
+  of 160. Smaller copies are asked for 32 at a time, as the PC makes one or two at once, and Google Drive 8.
+  `KeepEngine` counts the room of files on their way, so many large ones together don't fill the phone.
+- **Left as they are:** uploads to Google Drive (8), which Google limits per account, and runs at the same time (1 to 3), as each
+  site has one budget (ADR-29).
+- **Consequences:** some phones end background work early whatever an app does; the job then goes on from what is on the
+  disk. No emulator or test covers `Saving.kt`: try it on a phone, with the screen off and with the app swiped away.
