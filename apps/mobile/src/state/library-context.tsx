@@ -689,10 +689,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (onDrive && drive.held) void listDrive();
   }, [onDrive, drive.held]);
 
-  // Pictures that found nothing before Drive's list was here are asked for once more.
+  // Pictures that found nothing before Drive's list was here are asked for once more, also as the first one fills in.
   useEffect(() => {
     if (driveReady) setConnection((value) => value + 1);
-  }, [driveReady]);
+  }, [driveReady, driveFiles]);
 
   /**
    * Trusts the PC's pin from the code, then pairs, sending this phone's Drive key. If pairing fails, the trust goes back

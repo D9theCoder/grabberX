@@ -1379,7 +1379,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   (`drive-items.json`) and that place (`drive-changes.json`) in its cache. After that it reads only what changed
   (`changes.list`, usually one small request, every 3 minutes while Drive is shown) and applies it
   (`applyDriveChanges`); a look that finds nothing writes nothing. A place Google no longer knows ("stale") lists
-  everything again. The
+  everything again. So does new access after a list that held items the phone had no key for (`locked`): the root folder is on
+  Drive before the encryption key is made, so the first access can come without one, and such an item never counts as
+  changed. The list is made again from `drive-items.json` when Android cleared only `drive-files.json`. The
   players open `content://` addresses of a provider no other app can reach; it fetches two megabytes at a time (a photo
   up to 24 MB in one request, as the viewer reads it whole), up to four pieces ahead for a reader that keeps reading in
   order, and hands on only blocks whose tag matched. Fetched pieces are kept in `drive-pieces` in the app's cache (600
@@ -1402,11 +1404,15 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   last fetched don't push out the first). Each new list replaces what hadn't started. A shown preview is marked as used, so the store drops
   the longest unused first, and it is trimmed as it fills. A tile whose encrypted copy's preview fails is not filled
   with the whole file; a plain copy, whose preview Google may lack, still is.
-- **When:** only while the PC can't be reached. A copy saved on the phone comes first, then Drive. Without any connection
+- **When:** only while the PC can't be reached, but for the first list, which is read as soon as the PC hands over access:
+  read at the first time away, it could take minutes over mobile data. If it still has to be, it shows as its pages
+  come (`partial`), and what isn't there yet says that Drive is being read (`driveWaitWords`), not that the PC is away. A copy saved on the phone comes first, then Drive. Without any connection
   nothing is asked of Drive at all (`canAskDrive` in `core/connectivity.ts`, from Android's own word on the network): its
   files stay listed, and none counts as readable. A phone whose PC
   couldn't be reached the last time it asked (`drive-away` in its cache) shows Drive's saved list as soon as it starts,
-  instead of after the PC's address times out (3 s); the first answer from the PC ends that.
+  instead of after the PC's address times out (3 s); the first answer from the PC ends that. The app's start waits for that,
+  and for everything else the first screen can do without, only so long (`within` in `core/start.ts`): until the start
+  is over the app draws nothing, and Android's keystore can hang.
 - **Same format, two programs:** `fixtures/format-v1.json`, written by the PC's code, is read by the tests of both sides.
 - **Accepted risks:**
   - Someone who actively changes traffic on the Wi-Fi at the moment the switch is first used could pass off a key of their

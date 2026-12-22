@@ -7,6 +7,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import type { Rect } from "@grabberx/shared/lib/motion-core";
+import { driveWaitWords } from "../../../core/drive-access";
 import { tileSize } from "../../../core/grid-geometry";
 import { counted } from "../../../core/look";
 import { accountView, albumCards, COLUMN_CHOICES, isNewAlbum, sortCards } from "../../../core/library";
@@ -27,6 +28,7 @@ import { UpdatesButton } from "../../../gallery/updates-button";
 import { useDeletedFolderNotice } from "../../../gallery/use-delete-folder";
 import { thumbOf } from "../../../gallery/thumb";
 import { useCardZoom } from "../../../gallery/use-card-zoom";
+import { useDrive } from "../../../state/drive";
 import { useLibrary } from "../../../state/library-context";
 import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
@@ -54,7 +56,7 @@ const VIEWS = [
 ];
 
 export default function LibraryScreen() {
-  const { listing, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
+  const { listing, offline, prefs, problem, refreshing, refresh, session, thumbs, setView, setHomeColumns } = useLibrary();
   const list = prefs.view === "list";
   const covers = useRef(new Map<string, ViewInstance>());
   const colors = useColors();
@@ -242,8 +244,13 @@ export default function LibraryScreen() {
     </View>
   );
   const title = titleOf(true);
-  const nothing =
-    !listing && refreshing ? (
+  // Without its PC, an empty library says what it waits for.
+  const drive = useDrive();
+  const awayWords =
+    problem?.kind === "unreachable" ? ((offline ? null : driveWaitWords(drive)) ?? "Your PC isn't answering, and nothing of your library is on this phone yet.") : null;
+  const nothing = awayWords ? (
+      <Text style={[type.body, styles.emptyText, { color: colors.ink2 }]}>{awayWords}</Text>
+    ) : !listing && refreshing ? (
       <View style={styles.empty}>
         <ActivityIndicator color={colors.accent} />
         <Text style={[type.body, { color: colors.ink2 }]}>Reading your library</Text>

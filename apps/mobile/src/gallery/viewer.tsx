@@ -29,10 +29,12 @@ import { resolveVideoSmooth } from "../core/playback-smooth";
 import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
 import { onScreenCopy } from "../core/on-screen-copy";
 import type { OnScreenCopy } from "../core/on-screen-copy";
+import { driveWaitWords } from "../core/drive-access";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
+import { useDrive } from "../state/drive";
 import { isWholeHere, useKept, wholeSource } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { useCoversApp } from "../state/viewing";
@@ -260,6 +262,7 @@ export function Viewer({
   });
 
   const away = offline || problem?.kind === "unreachable";
+  const drive = useDrive();
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
@@ -754,8 +757,10 @@ export function Viewer({
       if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
       else if (!isVideo && !loaded.has(file.id)) note = "Loading from Google Drive…";
     }
-    else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
-    else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
+    else if (isVideo || !loaded.has(file.id)) {
+      const wait = offline ? null : driveWaitWords(drive);
+      note = wait ?? (isVideo ? "This video isn't saved on this phone. It plays when your PC can be reached." : "This photo isn't saved on this phone. It shows in full when your PC can be reached.");
+    }
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
   const blocked = actions.blockedFor([data]);
