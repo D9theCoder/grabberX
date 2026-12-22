@@ -19,6 +19,7 @@ object Downloads {
   private const val MIN_FREE_BYTES = 500L * 1024 * 1024
   private const val ERRORS_KEPT = 6
   private val ERROR_LINE = Regex("^\\[[^\\]]+]\\[error]")
+  private const val UNSUPPORTED_LINE = "[gallery-dl][error] Unsupported URL "
 
   /** Why a run ended before gallery-dl did. */
   private enum class Cut { USER, LATER, DISK }
@@ -119,7 +120,11 @@ object Downloads {
           for (index in job.step until steps.size) {
             if (cut != null) break
             if (index > job.step) store.setJob(job.id, "step" to index)
-            val code = Engine.run(context, steps[index], cookies, this)
+            var code = Engine.run(context, steps[index], cookies, this)
+            if (code == Engine.UNSUPPORTED && cut == null) {
+              synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
+              code = Engine.run(context, Engine.pageStep(steps[index]), cookies, this)
+            }
             if (code == Engine.STOPPED) break
             if (code != 0) {
               status = "failed"
@@ -216,7 +221,8 @@ object Downloads {
             saved.incrementAndGet()
           }
         }
-        "stderr" -> if (ERROR_LINE.containsMatchIn(text)) {
+        // Not a failed file: the page is read next, and says so itself if it has nothing.
+        "stderr" -> if (ERROR_LINE.containsMatchIn(text) && !text.startsWith(UNSUPPORTED_LINE)) {
           failed.incrementAndGet()
           if (errors.size < ERRORS_KEPT) errors.add(text.take(400))
         }

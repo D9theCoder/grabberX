@@ -73,6 +73,8 @@ describe("what is said", () => {
     const failed = (reason: string) => outcomeOf(job("1", { status: "failed", reason }))!.text;
     expect(failed("[twitter][error] AuthorizationError: login required")).toMatch(/X asked for a login/);
     expect(failed("diskFull")).toMatch(/almost full/);
+    expect(failed("[page][error] No photos or videos found on this page")).toMatch(/with your PC in reach/);
+    expect(failed("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toMatch(/only in a browser/);
     expect(failed("[grabberX][error] PyPI answered 503.")).toBe("PyPI answered 503.");
   });
 

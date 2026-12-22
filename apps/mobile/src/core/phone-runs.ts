@@ -18,6 +18,7 @@ function failureOf(job: PhoneJob): string {
   const site = job.spec.site === "url" ? "The site" : label;
   if (job.reason === "diskFull") return "This phone is almost full. Free up some space, then run it again.";
   const lines = (job.reason ?? "").split("\n").filter(Boolean);
+  if (lines.some((line) => line.includes("ChallengeError"))) return "This site opens only in a browser. Try it with your PC in reach.";
   switch (pickErrorKind(new Set(lines.flatMap((line) => classifyError(line) ?? [])))) {
     case "auth":
       return `${site} asked for a login. Sign in again in Settings → Phone, then run it again.`;
@@ -27,6 +28,8 @@ function failureOf(job: PhoneJob): string {
       return `${site} is limiting requests. Wait about 15 minutes, then run it again.`;
     case "diskFull":
       return "This phone is almost full. Free up some space, then run it again.";
+    case "unsupported":
+      return "No photos or videos were found on this page. Your PC may find them: try it with your PC in reach.";
     default:
       return lines[0]?.replace(/^\[[^\]]+\]\[error\] ?/, "") ?? "The download failed. The log may say why.";
   }

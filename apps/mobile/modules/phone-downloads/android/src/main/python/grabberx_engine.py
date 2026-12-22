@@ -72,7 +72,7 @@ def _sleep(seconds):
 
 def _forget():
     """Drops gallery-dl's modules, and with them its settings, so one run leaves nothing for the next."""
-    for name in [name for name in sys.modules if name == "gallery_dl" or name.startswith("gallery_dl.")]:
+    for name in [name for name in sys.modules if name.partition(".")[0] in ("gallery_dl", "yt_dlp", "grabberx_page")]:
         del sys.modules[name]
     root = logging.getLogger()
     for handler in list(root.handlers):
@@ -133,8 +133,11 @@ def _watch(run):
     common.Extractor.request = counted
 
 
-def run(argv_json, cookies_json, site_dir, cache_file, sink):
-    """Runs gallery-dl with these arguments. Returns its exit code; -2 when it was stopped."""
+def run(argv_json, cookies_json, site_dir, cache_file, sink, ytdlp_dir=""):
+    """Runs gallery-dl with these arguments. Returns its exit code; -2 when it was stopped.
+
+    A `page:` address is read by grabberx_page.py, the PC's own page reader, with yt-dlp from `ytdlp_dir` for the videos.
+    """
     global _run
     with _lock:
         current = _Run(sink)
@@ -144,13 +147,19 @@ def run(argv_json, cookies_json, site_dir, cache_file, sink):
         _run = current
         sys.argv = ["gallery-dl", "--config-ignore", "-o", "cache.file=" + json.dumps(cache_file), *json.loads(argv_json)]
         sys.stdout, sys.stderr, time.sleep = out, err, _sleep
-        sys.path[:] = [site_dir, *(path for path in sys.path if path != site_dir)]
+        own = [path for path in (site_dir, ytdlp_dir) if path]
+        sys.path[:] = [*own, *(path for path in sys.path if path not in own)]
         code = 1
         try:
             import gallery_dl
             from gallery_dl import config
 
             _watch(current)
+            if sys.argv[-1].startswith("page:"):
+                import grabberx_page
+                from gallery_dl import extractor
+
+                extractor.add_module(grabberx_page)
             # Never on the command line or in a file: an option is echoed in logs, and a file would have to be cleaned up.
             for category, cookies in json.loads(cookies_json).items():
                 config.set(("extractor", category), "cookies", cookies)
