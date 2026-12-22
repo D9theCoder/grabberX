@@ -132,7 +132,8 @@ does, not what the library does). It needs Node 22.15 or later and nothing else.
 
 Measures on a real phone what glass costs a scroll, and fails above 3 ms a frame. Connect the phone by USB, open a grid of
 the smallest tiles in Liquid Glass, start it, and scroll until it says it is done. It reads only grabberX's frame times.
-`ADB` names another adb than the Android SDK's.
+`ADB` names another adb than the Android SDK's. With `-- --open` it measures opening and closing pages instead: go in and out
+of albums and Settings until it is done.
 
 ### `npm run test:e2e`
 
@@ -225,10 +226,14 @@ Glass over the whole app (tab bar, menus, sheets) finds the backdrop of the scre
 
 ## Thumbnails and kept files
 
-Settings → Storage → **Save all thumbnails** saves a small picture of every file while the app is open, about 8 KB each, and
+Settings → Storage → **Save all thumbnails** saves a small picture of every file, about 8 KB each, and
 from then on those of new files (ADR-40). **Kept files** are whole files or smaller sizes, by hand, by account or because
 they are favorites (ADR-38). Both live in the app's own storage, survive restarts and go on where they stopped. Unpairing,
 or removing the phone on the PC, deletes everything.
+
+Saving goes on after the app leaves the screen, behind a notification, and with the app closed Android starts it about every
+hour (ADR-41). `src/state/saving.ts` decides when the engines run, `modules/phone-services` (`Saving.kt`) is Android's side,
+and `src/entry.ts` registers what runs without the app's screens.
 
 ## Downloads on the phone
 

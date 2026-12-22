@@ -17,7 +17,7 @@ import { isPhoneOnly } from "../../../../core/phone-files";
 import { act, fetchPaused } from "../../../../core/api";
 import { counted } from "../../../../core/look";
 import { whyNot } from "../../../../core/runs";
-import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
+import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
 import { askKeep, keepAction } from "../../../../gallery/keep-sheet";
 import { AccountMenu, RenameFolderSheet } from "../../../../gallery/menus";
@@ -361,31 +361,34 @@ export default function AccountScreen() {
         <GestureDetector gesture={selection.gesture}>
           <View {...grid.containerProps} style={styles.grid}>
             <Animated.View style={[styles.fill, grid.pinchStyle]}>
-              <FlashList
-                key={grid.listKey}
-                ref={grid.list}
-                onLoad={grid.onListLoad}
-                {...grid.startAt}
-                data={grid.rows}
-                scrollEnabled={!selection.dragging && !grid.pinching}
-                keyExtractor={rowKey}
-                getItemType={rowType}
-                // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
-                stickyHeaderIndices={glass ? undefined : grid.sticky}
-                drawDistance={settled ? size * 3 : 0}
-                maintainVisibleContentPosition={KEEPS_NO_PLACE}
-                onScroll={onScroll}
-                scrollEventThrottle={16}
-                contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
-                refreshControl={pullToRefresh}
-                ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{albumHeader}</View>}
-                ListEmptyComponent={
-                  <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
-                    {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
-                  </Text>
-                }
-                renderItem={renderRow}
-              />
+              <GridRows moving={grid.reflow !== null}>
+                <FlashList
+                  key={grid.listKey}
+                  ref={grid.list}
+                  onLoad={grid.onListLoad}
+                  {...grid.startAt}
+                  data={grid.rows}
+                  scrollEnabled={!selection.dragging && !grid.pinching}
+                  CellRendererComponent={GridCell}
+                  keyExtractor={rowKey}
+                  getItemType={rowType}
+                  // Liquid Glass names the month in the toolbar instead; a pinned title would lie across the photos.
+                  stickyHeaderIndices={glass ? undefined : grid.sticky}
+                  drawDistance={settled ? size * 3 : 0}
+                  maintainVisibleContentPosition={KEEPS_NO_PLACE}
+                  onScroll={onScroll}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
+                  refreshControl={pullToRefresh}
+                  ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{albumHeader}</View>}
+                  ListEmptyComponent={
+                    <Text style={[type.body, styles.empty, { color: colors.ink2 }]}>
+                      {total.files === 0 ? "No files here yet." : "Nothing matches this filter. Choose All to see every file."}
+                    </Text>
+                  }
+                  renderItem={renderRow}
+                />
+              </GridRows>
             </Animated.View>
             {grid.morph ? (
               <GridMorph morph={grid.morph} renderMonth={renderMonth} header={albumHeader} />

@@ -3,8 +3,22 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- Keeps the download check scheduled after the phone restarts. A normal permission, granted on install. -->
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <!-- What is being saved goes on after the app leaves the screen, with its notification showing. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <application>
+    <service
+      android:name="expo.modules.grabberxservices.SavingService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
+
+    <service
+      android:name="expo.modules.grabberxservices.SavingJobService"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+
     <service
       android:name="expo.modules.grabberxservices.RunWatchService"
       android:exported="false"

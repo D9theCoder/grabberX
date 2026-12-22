@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import { router } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { MB, sizeLabel } from "@grabberx/shared/lib/storage";
@@ -15,6 +14,7 @@ import { INITIAL_THUMBS, thumbsLine } from "../core/thumb-engine";
 import { useDrive } from "../state/drive";
 import { useKeepSnapshot } from "../state/keep";
 import { useLibrary } from "../state/library-context";
+import { mayShowNotification } from "../state/phone";
 import { clearPlayedVideos, setVideoRoom, videoPlayers } from "../state/media-ready";
 import { usePhoneSizes } from "../state/phone-sizes";
 import type { PhoneSizes } from "../state/phone-sizes";
@@ -23,6 +23,7 @@ import { stopPhoneCopies } from "../state/phone-copies";
 import { checkCopies, clearPlayedSmoothed } from "../state/smooth-copies";
 import { loadVideoRoom, VIDEO_ROOM } from "../state/storage";
 import { TextButton } from "../ui/controls";
+import { openScreen } from "../ui/go";
 import { Group, Row, SwitchRow } from "../ui/group";
 import { useLook } from "../ui/look";
 import { EraseIcon } from "../ui/menu-icons";
@@ -65,6 +66,11 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
   const { away } = form;
   const free = sizes?.free ?? null;
   const { working } = saved;
+  const saveAll = () => {
+    saveThumbs();
+    // It takes a while, and goes on with the app off the screen, where only a notification shows it.
+    if (prefs.saveInBackground) void mayShowNotification();
+  };
   useEffect(() => {
     if (!shown || !working) return;
     const timer = setInterval(() => void reload(), GROWING_MS);
@@ -148,15 +154,15 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
       />
 
       <Group title="What to save">
-        <Row label="Kept files" hint={keepSummary(prefs.keep)} onPress={() => router.push("/storage-kept")} />
-        <Row label="When to save" hint={whenSummary(prefs)} onPress={() => router.push("/storage-when")} />
+        <Row label="Kept files" hint={keepSummary(prefs.keep)} onPress={() => openScreen("/storage-kept")} />
+        <Row label="When to save" hint={whenSummary(prefs)} onPress={() => openScreen("/storage-when")} />
       </Group>
 
       <Group
         title="Thumbnails"
         footer="With them on this phone, albums show at once, at home and away. Those that aren't here come from Google Drive while you're away, if this phone may view it."
       >
-        <Row label="On this phone" hint={sizes ? thumbsLine(saved, prefs.thumbs.saving, formatBytes(sizes.thumbs)) : "Reading…\n "}>
+        <Row label="On this phone" hint={sizes ? thumbsLine(saved, prefs.thumbs.saving, formatBytes(sizes.thumbs), prefs.saveInBackground) : "Reading…\n "}>
           {clearButton("thumbnails", !thumbs || !sizes?.thumbs, () =>
             ask(
               "Clear thumbnails?",
@@ -177,7 +183,7 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
               }}
             />
           ) : (
-            <TextButton label="Save" accessibilityLabel="Save all thumbnails" disabled={!thumbs || (saved.total > 0 && saved.done >= saved.total)} onPress={saveThumbs} />
+            <TextButton label="Save" accessibilityLabel="Save all thumbnails" disabled={!thumbs || (saved.total > 0 && saved.done >= saved.total)} onPress={saveAll} />
           )}
         </Row>
         <SwitchRow

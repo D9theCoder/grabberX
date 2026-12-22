@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
+import { PC_LIMITS_BEFORE } from "@grabberx/shared/lib/at-once";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -38,6 +39,7 @@ import { shareTaken, useShare } from "../../state/share";
 import { useAct, usePc } from "../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../ui/bars";
 import { PrimaryButton, SecondaryButton, TextButton } from "../../ui/controls";
+import { openScreen } from "../../ui/go";
 import { FieldRow, Group, Row, Segmented, SelectRow, SwitchRow } from "../../ui/group";
 import { Header, LargeTitle } from "../../ui/header";
 import { MoreIcon, SearchIcon } from "../../ui/icons";
@@ -313,7 +315,7 @@ export default function DownloadScreen() {
                     />
                   ))
                 : null}
-              <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} onChange={change} />
+              <DownloadOptions form={form} derived={derived} defaults={defaults} here={here} mostParallel={(access.limits ?? PC_LIMITS_BEFORE).parallel} onChange={change} />
             </Group>
 
             {form.link ? (
@@ -378,7 +380,7 @@ export default function DownloadScreen() {
                 now={Math.max(downloads.at, phone.state ? Date.now() : 0)}
                 first={index === 0}
                 last={index === recent.runs.length - 1}
-                onPress={() => router.push({ pathname: "/history/[id]", params: { id: run.id } }, { withAnchor: true })}
+                onPress={() => openScreen({ pathname: "/history/[id]", params: { id: run.id } }, { withAnchor: true })}
               />
             ))
           )}

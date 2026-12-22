@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { useState } from "react";
 import { act } from "../core/api";
 import { keptAccountOf } from "../core/keep";
@@ -11,6 +10,7 @@ import type { UpdateAnswer } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { useAccountRuns } from "../state/use-account-runs";
 import type { useAct } from "../state/use-pc";
+import { openScreen } from "../ui/go";
 import { SettingsIcon } from "../ui/icons";
 import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon, ResumeIcon } from "../ui/menu-icons";
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
@@ -94,7 +94,7 @@ export function useAccountMenu(
             <SheetRow
               label="Open"
               icon={AlbumIcon}
-              onPress={choose(() => router.push({ pathname: "/account/[name]", params: { name: acting.folder } }))}
+              onPress={choose(() => openScreen({ pathname: "/account/[name]", params: { name: acting.folder } }))}
             />
             <KeepRows
               kept={keptAccountOf(prefs.keep, acting.folder) !== null}
@@ -114,7 +114,7 @@ export function useAccountMenu(
               icon={CalendarIcon}
               disabled={pc.busy !== null || runs.has(acting.folder) || updateBlocked !== null}
               hint={updateBlocked}
-              onPress={choose(() => router.push({ pathname: "/update-limits", params: { name: acting.folder } }))}
+              onPress={choose(() => openScreen({ pathname: "/update-limits", params: { name: acting.folder } }))}
             />
             <SheetRow
               label={paused ? "Resume updates" : "Pause updates"}
@@ -142,7 +142,7 @@ export function useAccountMenu(
               label="Download with options"
               icon={SettingsIcon}
               onPress={choose(() =>
-                router.push({
+                openScreen({
                   pathname: "/download",
                   params: { account: acting.folder, site: site ?? "x", asked: String(Date.now()) },
                 }),

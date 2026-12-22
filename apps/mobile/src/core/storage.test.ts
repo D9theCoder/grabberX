@@ -57,8 +57,9 @@ describe("what is saved, in words", () => {
   });
 
   it("says when saving may happen", () => {
-    expect(whenSummary({ onlyWhenCharging: false, onlyUnmetered: false })).toBe("Any time");
-    expect(whenSummary({ onlyWhenCharging: true, onlyUnmetered: true })).toBe("While charging, on Wi-Fi");
+    expect(whenSummary({ onlyWhenCharging: false, onlyUnmetered: false, saveInBackground: true })).toBe("Any time");
+    expect(whenSummary({ onlyWhenCharging: true, onlyUnmetered: true, saveInBackground: true })).toBe("While charging, on Wi-Fi");
+    expect(whenSummary({ onlyWhenCharging: false, onlyUnmetered: true, saveInBackground: false })).toBe("On Wi-Fi, while grabberX is open");
   });
 
   it("keeps opened files out of what is kept on purpose, and says how much of their room they use", () => {

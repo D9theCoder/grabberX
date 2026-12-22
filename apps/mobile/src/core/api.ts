@@ -1,5 +1,6 @@
 /** Everything the phone asks the PC, and everything it asks it to do. */
 import { z } from "zod";
+import { parsePcLimits } from "@grabberx/shared/lib/at-once";
 import type { PhoneDrive } from "@grabberx/shared/lib/drive";
 import { phoneDriveGrantSchema } from "@grabberx/shared/lib/drive-remote";
 import type { PhoneDriveGrant } from "@grabberx/shared/lib/drive-remote";
@@ -170,11 +171,11 @@ export async function pair(link: string, fetchImpl: Fetch = fetch, appName = "gr
 export async function fetchAccess(session: Session, fetchImpl: Fetch = fetch): Promise<PhoneAccess> {
   return request(fetchImpl, `${session.baseUrl}/m/api/access`, { headers: authHeaders(session) }, REACH_TIMEOUT_MS, async (response) => {
     if (!response.ok) throw await errorFrom(response);
-    const body = (await response.json().catch(() => null)) as { access?: unknown } | null;
+    const body = (await response.json().catch(() => null)) as { access?: unknown; limits?: unknown } | null;
     // Something else answering at the PC's address (a hotel's sign-in page, say) is no PC: it must not take away what
     // the PC allowed, Google Drive above all, so it counts as the PC being out of reach.
     if (typeof body?.access !== "object" || body.access === null) throw new ApiError("unreachable", UNREACHABLE);
-    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>) };
+    return { ...NO_PHONE_ACCESS, ...(body.access as Partial<PhoneAccess>), limits: parsePcLimits(body.limits) };
   });
 }
 

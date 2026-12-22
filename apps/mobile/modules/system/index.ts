@@ -5,6 +5,10 @@ interface Native {
   /** Absent in a build from before it. */
   fileNamesAsync?(uri: string): Promise<string[]>;
   takeSharedText(): string | null;
+  /** Absent in a build from before them. */
+  transferFile?(id: string, url: string, fileUri: string, headers: Record<string, string>): Promise<number>;
+  cancelTransfer?(id: string): void;
+  forgetTransfer?(id: string): void;
   /** Absent in a build from before it. */
   folderBytes?(uris: string[]): Promise<number[]>;
   isPowerSaving(): boolean;
@@ -38,6 +42,32 @@ export async function fileNamesAsync(uri: string): Promise<string[] | null> {
 export async function folderBytes(uris: string[]): Promise<number[] | null> {
   return (await native?.folderBytes?.(uris).catch(() => null)) ?? null;
 }
+
+let transfers = 0;
+
+/**
+ * Downloads into a file, going on from the bytes that are in it, and resolves with its size. Unlike expo-file-system's,
+ * it runs as many side by side as it is asked for. Undefined in a build that can't.
+ */
+export const transferFile =
+  typeof native?.transferFile === "function"
+    ? async (url: string, fileUri: string, headers: Record<string, string>, signal: AbortSignal): Promise<number> => {
+        if (signal.aborted) throw new Error("Stopped.");
+        const id = String(++transfers);
+        let cancelled = false;
+        const cancel = () => {
+          cancelled = true;
+          native.cancelTransfer?.(id);
+        };
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          return await native.transferFile!(id, url, fileUri, headers);
+        } finally {
+          signal.removeEventListener("abort", cancel);
+          if (cancelled) native.forgetTransfer?.(id);
+        }
+      }
+    : undefined;
 
 /** The text another app shared to start this one, once. */
 export function takeSharedText(): string | null {

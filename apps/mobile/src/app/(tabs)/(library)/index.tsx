@@ -1,6 +1,6 @@
 import { FlashList } from "@shopify/flash-list";
 import { router, useIsFocused } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
@@ -32,6 +32,7 @@ import { useAct } from "../../../state/use-pc";
 import { useUpdates } from "../../../state/use-updates";
 import { rememberAnchor } from "../../../ui/anchor";
 import { TextButton } from "../../../ui/controls";
+import { mayOpen, openScreen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { interruptLandings, windowRect } from "../../../ui/flight";
 import { Header, LargeTitle } from "../../../ui/header";
@@ -85,23 +86,15 @@ export default function LibraryScreen() {
   const cards = useMemo(() => (listing ? albumCards(listing) : []), [listing]);
   // Covers don't order by file count.
   const sort = !list && prefs.sort === "files" ? "opened" : prefs.sort;
-  const ranked = useMemo(() => sortCards(cards, sort, prefs.openedAt, prefs.views), [cards, sort, prefs.openedAt, prefs.views]);
-  // Opening an album moves its card to the front; that waits until the album has faded in over the cards.
+  // Opening an album moves its card to the front. That reaches this screen once the album has faded in over the cards,
+  // as `HeldLibrary` keeps it still until then.
+  const sorted = useMemo(() => sortCards(cards, sort, prefs.openedAt, prefs.views), [cards, sort, prefs.openedAt, prefs.views]);
   const focused = useIsFocused();
-  const [sorted, setSorted] = useState(ranked);
-  useEffect(() => {
-    if (focused) {
-      setSorted(ranked);
-      return;
-    }
-    const timer = setTimeout(() => setSorted(ranked), 600);
-    return () => clearTimeout(timer);
-  }, [ranked, focused]);
   // Albums with files that came in since they were last opened.
   const fresh = useMemo(() => new Set(cards.filter((card) => isNewAlbum(card, prefs.seen)).map((card) => card.folder)), [cards, prefs.seen]);
   const files = listing?.files.length ?? 0;
   const summary = listing ? `${counted(cards.length, "account")}, ${counted(files, "file")}` : null;
-  const openSettings = () => router.push("/settings");
+  const openSettings = () => openScreen("/settings");
   useDeletedFolderNotice(pc);
   // Away from the PC the phone updates accounts itself.
   const here = pc.away && phoneDownloadsAvailable;
@@ -124,6 +117,8 @@ export default function LibraryScreen() {
   }, []);
   /** Opens the album, its cover flying in from `rect`, where it is drawn now, when there is one. Both views open so. */
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
+    // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
+    if (!mayOpen()) return;
     const { session, thumbs, offline, width, flights } = media.current;
     if (flights && rect && card.cover && session) {
       liftOff({
@@ -265,7 +260,7 @@ export default function LibraryScreen() {
       <View style={styles.fill} onLayout={(event) => (geometry.current.view = event.nativeEvent.layout.height)}>
         {list ? (
           <AccountList
-            cards={ranked}
+            cards={sorted}
             summary={summary}
             top={top}
             empty={nothing}

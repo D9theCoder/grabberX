@@ -49,7 +49,7 @@ export function Slider(props: SliderProps) {
  * A track with a lens of glass for a handle: a white pill at rest that turns to a larger clear lens while it is held,
  * so the track shows through it, and stretches as it moves fast.
  */
-function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps) {
+function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage, disabled = false }: SliderProps) {
   const colors = useColors();
   const rail = useGlassRail();
   const { solid, still } = useLook();
@@ -118,6 +118,7 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
   };
 
   const drag = usePanGesture({
+    enabled: !disabled,
     // Sideways is the slider's; up and down stays with the page's scroll.
     activeOffsetX: [-6, 6],
     failOffsetY: [-10, 10],
@@ -146,6 +147,7 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
     },
   });
   const tap = useTapGesture({
+    enabled: !disabled,
     onDeactivate: (event) => {
       if (event.canceled || span.value <= 0) return;
       // A tap on the glass itself changes nothing; on the track it sends the thumb there.
@@ -180,15 +182,17 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
         accessibilityValue={{ min, max, now: value, text: valueText }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(event) => {
+          if (disabled) return;
           const jump = Math.max(step || (max - min) / 100, Math.round((max - min) / 20));
           const next = valueOf((value - min + (event.nativeEvent.actionName === "increment" ? jump : -jump)) / (max - min));
           latest.current.onChange(next);
           latest.current.onDone?.(next);
         }}
-        style={[styles.slider, { height }]}
+        style={[styles.slider, { height }, disabled && styles.off]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         <Backdrop active={!solid} local style={[StyleSheet.absoluteFill, styles.track, !stage && { backgroundColor: colors.sunken }]}>
@@ -216,6 +220,7 @@ function GlassSlider({ label, value, valueText, min = 0, max, step = 1, onChange
 
 const styles = StyleSheet.create({
   slider: { justifyContent: "center" },
+  off: { opacity: 0.5 },
   track: { justifyContent: "center" },
   rail: { height: 6, borderRadius: 3, overflow: "hidden" },
   // As long as the rail and just before its start; the rail cuts off what is outside it.

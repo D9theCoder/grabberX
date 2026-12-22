@@ -18,6 +18,7 @@ import { phoneCopyOf } from "../core/phone-files";
 import { wholeSource } from "./keep";
 import { currentSmooth, exportOptions, phoneMadeWith } from "./smooth";
 import { cachedCopiesNow, notePlayedCopy, removedByHand } from "./smooth-copies";
+import { asWork } from "./work";
 
 const queueFile = () => new File(Paths.document, "smooth-exports.json");
 
@@ -250,9 +251,12 @@ async function make(
   making = job.id;
   notify({ making: 0, blocked: null });
   try {
-    const outcome = await exportSmoothed(source.uri, source.headers, job.id, options, chargingOnly, unmeteredOnly, (share) => {
-      if (status.making === null || share > status.making) notify({ making: share });
-    });
+    const line = () => `Smoothing a video ${Math.floor((status.making ?? 0) * 100)}%`;
+    const outcome = await asWork(line, () =>
+      exportSmoothed(source.uri, source.headers, job.id, options, chargingOnly, unmeteredOnly, (share) => {
+        if (status.making === null || share > status.making) notify({ making: share });
+      }),
+    );
     const after = afterOutcome(outcome);
     if (after === "wait") {
       notify({ making: null, blocked: outcome });

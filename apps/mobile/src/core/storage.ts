@@ -63,9 +63,19 @@ export function keepSummary(keep: KeepPrefs): string {
   return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : "Nothing yet";
 }
 
-export function whenSummary({ onlyWhenCharging, onlyUnmetered }: { onlyWhenCharging: boolean; onlyUnmetered: boolean }): string {
-  if (onlyWhenCharging) return onlyUnmetered ? "While charging, on Wi-Fi" : "While charging";
-  return onlyUnmetered ? "On Wi-Fi" : "Any time";
+export function whenSummary({
+  onlyWhenCharging,
+  onlyUnmetered,
+  saveInBackground,
+}: {
+  onlyWhenCharging: boolean;
+  onlyUnmetered: boolean;
+  saveInBackground: boolean;
+}): string {
+  const when = [onlyWhenCharging ? "while charging" : "", onlyUnmetered ? "on Wi-Fi" : "", saveInBackground ? "" : "while grabberX is open"].filter(Boolean);
+  if (when.length === 0) return "Any time";
+  const said = when.join(", ");
+  return said[0]!.toUpperCase() + said.slice(1);
 }
 
 type KeptSizes = Pick<KeepSnapshot, "held" | "bytes" | "openedHeld" | "openedBytes">;

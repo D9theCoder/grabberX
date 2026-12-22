@@ -89,7 +89,7 @@ describe("keepPlan", () => {
   });
 
   it("reads saved choices, and falls back for anything it doesn't understand", () => {
-    expect(parseKeep({ autoOpened: "sideways", workers: 99, accounts: { a: { media: "both", newest: -1 }, b: { media: 1 } } })).toEqual({
+    expect(parseKeep({ autoOpened: "sideways", workers: 129, accounts: { a: { media: "both", newest: -1 }, b: { media: 1 } } })).toEqual({
       ...DEFAULT_KEEP,
       accounts: { a: { media: "both", newest: null } },
     });
@@ -185,6 +185,94 @@ describe("KeepEngine", () => {
     keep.setWanted([{ file: a, reason: "pinned" }], [fileKey(b)]);
     await until(() => !keep.has(b));
     expect([...disk.keys()]).toEqual([`${fileKey(a)}.${MB}`]);
+  });
+
+  /** Holds every transfer until it is let go, and counts how many are on their way. */
+  function holding(store: KeepStore) {
+    const waiting: (() => void)[] = [];
+    const seen = { now: 0, most: 0 };
+    const held = <T extends unknown[]>(run: (...args: T) => Promise<number>) => async (...args: T) => {
+      seen.most = Math.max(seen.most, ++seen.now);
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      seen.now -= 1;
+      return run(...args);
+    };
+    store.transfer = held(store.transfer);
+    store.copyFrom = held(store.copyFrom);
+    return { seen, letGo: () => waiting.splice(0).forEach((resolve) => resolve()) };
+  }
+  const many = (count: number) => Array.from({ length: count }, (_, index) => ({ file: file("a", index + 1), reason: "account" as const }));
+
+  it("saves as many at once as it is told to, up to 128", async () => {
+    const { engine: keep, store } = world((item) => ({ kind: "url", uri: `http://pc/${item.filename}`, headers: {} }));
+    const { seen, letGo } = holding(store);
+    keep.setWorkers(500);
+    keep.start();
+    keep.setWanted(many(200));
+    await until(() => seen.now === 128);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(seen.most).toBe(128);
+    // Fewer from here on, though the round had more to go.
+    keep.setWorkers(2);
+    letGo();
+    await until(() => seen.now === 2);
+    await until(() => (letGo(), keep.snapshot().missing === 0));
+    expect(seen.now).toBe(0);
+  });
+
+  it("only adds when told to, so nothing goes with the app closed", async () => {
+    const [kept, old] = [file("a", 1), file("a", 2)];
+    const { disk, store } = world(() => null);
+    disk.set(`${fileKey(old)}.${MB}`, MB);
+    disk.set(`${fileKey(file("a", 3))}.part`, 10);
+    notes.text = JSON.stringify({ missingSince: { [fileKey(old)]: 1 } });
+    engine = new KeepEngine({ store, sourceOf: () => ({ kind: "url", uri: "http://pc/a", headers: {} }), onlyAdds: true });
+    engine.load();
+    engine.start();
+    engine.setWanted([{ file: kept, reason: "pinned" }]);
+    await until(() => engine!.has(kept));
+    expect(engine.has(old)).toBe(true);
+    expect([...disk.keys()].sort()).toEqual([`${fileKey(kept)}.${MB}`, `${fileKey(old)}.${MB}`, `${fileKey(file("a", 3))}.part`].sort());
+    expect(notes.text).toContain(fileKey(old));
+  });
+
+  it("counts a file that keeps failing as resting, so nothing waits for it", async () => {
+    const { engine: keep, store } = world(() => ({ kind: "url", uri: "http://pc/a", headers: {} }));
+    store.transfer = async () => {
+      throw new Error("HTTP 404");
+    };
+    keep.start();
+    keep.setWanted([{ file: file("a", 1), reason: "pinned" }]);
+    await until(() => keep.snapshot().resting === 1);
+    expect(keep.snapshot()).toMatchObject({ missing: 1, unavailable: 0, current: null });
+  });
+
+  it("asks Google Drive for a few at once however many the PC may send", async () => {
+    const { engine: keep, store } = world((item) => ({ kind: "content", uri: `content://drive/${item.filename}` }));
+    const { seen, letGo } = holding(store);
+    keep.setWorkers(128);
+    keep.start();
+    keep.setWanted(many(30));
+    await until(() => seen.now === 8);
+    await until(() => (letGo(), keep.snapshot().missing === 0));
+    expect(seen.most).toBe(8);
+  });
+
+  it("doesn't start more files at once than the phone has room for, and saves the rest after them", async () => {
+    const { engine: keep, store } = world((item) => ({ kind: "url", uri: `http://pc/${item.filename}`, headers: {} }));
+    const { seen, letGo } = holding(store);
+    // Room for three beside the 200 MB always left.
+    const free = { bytes: 203 * MB };
+    store.freeBytes = () => free.bytes;
+    keep.setWorkers(16);
+    keep.start();
+    keep.setWanted(many(5));
+    await until(() => seen.now === 3);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(seen.most).toBe(3);
+    free.bytes = 300 * MB;
+    await until(() => (letGo(), keep.snapshot().missing === 0));
+    expect(keep.snapshot().waiting).toBeNull();
   });
 
   it("clears everything kept, a file on its way included, and saves what is still wanted again", async () => {

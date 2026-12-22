@@ -11,6 +11,7 @@ import { deletePhoneFiles } from "../../modules/phone-downloads";
 import { isWholeHere } from "../state/keep";
 import { saveSmoothedToGallery, saveToGallery, shareFile } from "../state/storage";
 import { useLibrary, useMedia } from "../state/library-context";
+import { asWork } from "../state/work";
 import { confirm } from "../ui/overlays";
 import { useMessage } from "../ui/bars";
 
@@ -31,8 +32,14 @@ export function useFileActions() {
       if (!session || busy || files.length === 0) return;
       setBusy(true);
       try {
-        const result = await saveToGallery(session, files, (done) =>
-          say(files.length === 1 ? "Saving to your phone…" : `Saving ${formatCount(done + 1)} of ${formatCount(files.length)}…`),
+        let saved = 0;
+        const result = await asWork(
+          () => `${formatCount(saved)} of ${count(files.length)} to your photos`,
+          () =>
+            saveToGallery(session, files, (done) => {
+              saved = done;
+              say(files.length === 1 ? "Saving to your phone…" : `Saving ${formatCount(done + 1)} of ${formatCount(files.length)}…`);
+            }),
         );
         if (result.problem) say(result.saved > 0 ? `Saved ${count(result.saved)}. ${result.problem}` : result.problem, true);
         else say(`Saved ${count(result.saved)} to your phone's photos.`);
@@ -53,7 +60,10 @@ export function useFileActions() {
       say("Saving the smoothed video to your phone…");
       try {
         // The video's own name with "_smooth"; the PC's list of processed videos names it with what made it.
-        const problem = await saveSmoothedToGallery(session, downloadName(file.filename, "smooth"), id);
+        const problem = await asWork(
+          () => "A smoothed video to your photos",
+          () => saveSmoothedToGallery(session, downloadName(file.filename, "smooth"), id),
+        );
         if (problem) say(problem, true);
         else say("Saved the smoothed video to your phone's photos.");
       } catch (error) {

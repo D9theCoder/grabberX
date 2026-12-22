@@ -4,10 +4,9 @@ import { GLASS_BENDS, GLASS_STYLES, glassStyleOf, STANDARD_GLASS } from "../core
 import type { GlassSettings } from "../core/glass-settings";
 import { TextButton } from "./controls";
 import { Backdrop, Glass, GlassRow } from "./glass";
-import { Disclosure, Group, Row, Segmented, StackedRow, SwitchRow } from "./group";
+import { Disclosure, Group, Row, Segmented, SliderRow, StackedRow, SwitchRow } from "./group";
 import { SaveIcon, SearchIcon, StarIcon } from "./icons";
 import { useGlassSettings, useLook } from "./look";
-import { Slider } from "./slider";
 import { Text } from "./text";
 import { TOUCH, type, useColors, useShape } from "./theme";
 
@@ -97,20 +96,6 @@ export const GlassOptions = memo(function GlassOptions() {
   );
 });
 
-function SliderRow({ label, max, value, text, onChange }: { label: string; max: number; value: number; text: string; onChange: (value: number) => void }) {
-  const colors = useColors();
-  const shape = useShape();
-  return (
-    <View style={[styles.sliderRow, { paddingHorizontal: shape.rowPadding }]}>
-      <View style={styles.sliderHeading}>
-        <Text style={[type.body, { color: colors.ink }]}>{label}</Text>
-        <Text style={[type.small, styles.value, { color: colors.ink2 }]}>{text}</Text>
-      </View>
-      <Slider label={label} max={max} value={value} valueText={text} onChange={onChange} />
-    </View>
-  );
-}
-
 /** Glass shows little on a plain page, so here is something for it to bend while the settings are changed. */
 function Preview() {
   const colors = useColors();
@@ -198,9 +183,6 @@ const styles = StyleSheet.create({
   buttons: { height: PREVIEW_HEIGHT, flexDirection: "row", paddingHorizontal: 4 },
   button: { width: TOUCH, height: PREVIEW_HEIGHT, alignItems: "center", justifyContent: "center" },
   pill: { height: PREVIEW_HEIGHT, paddingHorizontal: 28, alignItems: "center", justifyContent: "center" },
-  sliderRow: { paddingVertical: 8, gap: 2 },
-  sliderHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  value: { fontVariant: ["tabular-nums"] },
   swatches: { flexDirection: "row", justifyContent: "space-between" },
   ring: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden", alignItems: "center", justifyContent: "center" },

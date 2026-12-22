@@ -24,6 +24,7 @@ import { useSaved } from "../../../state/use-saved";
 import { NOTICE_SPACE } from "../../../ui/bars";
 import { TextButton } from "../../../ui/controls";
 import { interruptLandings, windowRect } from "../../../ui/flight";
+import { mayOpen } from "../../../ui/go";
 import { Segmented } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon, GridIcon, ListIcon, MoreIcon } from "../../../ui/icons";
@@ -74,6 +75,8 @@ export default function OfflineScreen() {
     if (current) accountView(current.listing, card.folder, { grouped });
   }, []);
   const fly = useCallback((card: AlbumCard, rect: Rect | null, radius: number) => {
+    // Before the cover lifts off: a second tap's copy would take the first one's place and never land.
+    if (!mayOpen()) return;
     const { session, thumbs, away, width, flights } = media.current;
     if (flights && rect && card.cover && session) {
       liftOff({

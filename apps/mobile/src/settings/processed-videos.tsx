@@ -1,6 +1,6 @@
 /** The PC's smoothed videos, as its Settings lists them: play one, have it on this phone, or clear what the PC keeps. */
 import { Image } from "expo-image";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { formatBytes } from "@grabberx/shared/lib/format";
@@ -19,6 +19,7 @@ import { checkCopies, useCachedCopies, useCopyState } from "../state/smooth-copi
 import { saveSmoothedToGallery } from "../state/storage";
 import { useAct, usePc } from "../state/use-pc";
 import { TextButton, Notice } from "../ui/controls";
+import { openScreen } from "../ui/go";
 import { Group, Row } from "../ui/group";
 import { ChevronIcon } from "../ui/icons";
 import { Text } from "../ui/text";
@@ -137,7 +138,7 @@ function MoreRow({ count }: { count: number }) {
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push("/processed")}
+      onPress={() => openScreen("/processed")}
       style={({ pressed }) => [styles.more, { minHeight: shape.row, paddingHorizontal: shape.rowPadding }, pressed && styles.pressed]}
     >
       <Text style={[type.body, styles.fill, { color: colors.accent }]}>View all {count} videos</Text>

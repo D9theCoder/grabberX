@@ -156,8 +156,8 @@ export function missingSignIn(spec: Pick<JobSpec, "site" | "account">): { site: 
 
 let asked = false;
 
-/** Android 13 and later hide a download's notification until the person allows it. It runs either way. */
-async function mayShowNotification() {
+/** Android 13 and later hide a notification of what goes on until the person allows it. It goes on either way. */
+export async function mayShowNotification(): Promise<void> {
   if (asked || Platform.OS !== "android" || Number(Platform.Version) < 33) return;
   asked = true;
   await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});

@@ -100,6 +100,59 @@ const defaultVersion = (size: number, mtime: number) => `${size.toString(16)}-${
 const defaultId = (account: string, folder: string, filename: string) =>
   folder ? `${account}/${folder}/${filename}` : `${account}/${filename}`;
 
+/**
+ * Above this many files the whole list is written again. A change is mostly a few files, a video's length or a star, and
+ * writing the list for each of those is megabytes made on the thread that draws the app.
+ */
+export const MOST_CHANGES = 1500;
+
+/** What a listing has that `base`, the one written whole, does not. */
+export interface ListingChanges {
+  files: OfflineIndexFile[];
+  removed: string[];
+}
+
+/** Null when so much changed that the list is better written whole. A file that didn't change is the same object in both. */
+export function changesSince(base: Listing, next: Listing): ListingChanges | null {
+  if (base.files === next.files) return { files: [], removed: [] };
+  const left = new Map(base.files.map((file) => [file.id, file]));
+  const files: OfflineIndexFile[] = [];
+  for (const file of next.files) {
+    if (left.get(file.id) !== file) files.push(file);
+    left.delete(file.id);
+    if (files.length > MOST_CHANGES) return null;
+  }
+  return files.length + left.size > MOST_CHANGES ? null : { files, removed: [...left.keys()] };
+}
+
+/** Names the whole list some changes belong to, as they make no sense on another. */
+const stampOf = (listing: Listing) => `${listing.version}|${listing.fetchedAt}|${listing.files.length}`;
+
+export function serializeChanges(base: Listing, next: Listing, changes: ListingChanges): string {
+  return JSON.stringify({ on: stampOf(base), removed: changes.removed, now: serializeListing({ ...next, files: changes.files }) });
+}
+
+/**
+ * The list as it was last: `base` with the changes written since. `base` itself when they are damaged or belong to another
+ * list. It is then only older, and the PC sends what came after it.
+ */
+export function withChanges(base: Listing, text: string | null): Listing {
+  if (text === null) return base;
+  try {
+    const value = JSON.parse(text) as { on?: unknown; removed?: unknown; now?: unknown };
+    if (value.on !== stampOf(base) || !Array.isArray(value.removed) || typeof value.now !== "string") return base;
+    const now = parseListing(value.now);
+    if (!now) return base;
+    if (now.files.length === 0 && value.removed.length === 0) return { ...now, files: base.files };
+    const byId = new Map(base.files.map((file) => [file.id, file]));
+    for (const id of value.removed as string[]) byId.delete(id);
+    for (const file of now.files) byId.set(file.id, file);
+    return { ...now, files: [...byId.values()] };
+  } catch {
+    return base;
+  }
+}
+
 /** The listing as stored on the phone: account and folder names once, and ids and versions only when they aren't derivable. */
 export function serializeListing(listing: Listing): string {
   const accountIndex = new Map<string, number>();

@@ -3,6 +3,7 @@
  * chosen accounts, favorites, and what was opened. Files are kept whole, from the PC or from Google Drive while away,
  * unless a smaller quality was picked for them, which only the PC can make.
  */
+import { AT_ONCE_MAX } from "@grabberx/shared/lib/at-once";
 import type { MediaKind } from "@grabberx/shared/lib/media-types";
 import { OFFLINE_QUALITIES } from "@grabberx/shared/lib/offline";
 import type { OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
@@ -42,7 +43,7 @@ export interface KeepPrefs {
   openedLimitMB: number;
   /** Favorites are kept too. */
   favorites: boolean;
-  /** Files saved at the same time, 1 to 8. */
+  /** Files saved at the same time, 1 to `AT_ONCE_MAX`. */
   workers: number;
 }
 
@@ -106,7 +107,7 @@ export function parseKeep(value: unknown): KeepPrefs {
     autoOpened: auto === "off" || isMedia(auto) ? auto : DEFAULT_KEEP.autoOpened,
     openedLimitMB: typeof limit === "number" && Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_KEEP.openedLimitMB,
     favorites: saved.favorites === true,
-    workers: typeof workers === "number" && Number.isInteger(workers) && workers >= 1 && workers <= 8 ? workers : DEFAULT_KEEP.workers,
+    workers: typeof workers === "number" && Number.isInteger(workers) && workers >= 1 && workers <= AT_ONCE_MAX ? workers : DEFAULT_KEEP.workers,
   };
 }
 

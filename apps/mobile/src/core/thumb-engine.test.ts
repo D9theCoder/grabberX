@@ -227,10 +227,11 @@ describe("what the buttons mean", () => {
 
   it("is said on two lines, always", () => {
     const base = { done: 2, total: 3, failed: 0, working: false, waiting: null };
-    expect(thumbsLine(base, false, "16 KB")).toBe("2 of 3, 16 KB\nThe rest load as you scroll.");
-    expect(thumbsLine({ ...base, waiting: "pc" }, true, "16 KB")).toBe("2 of 3, 16 KB\nGoes on once the PC can be reached.");
-    expect(thumbsLine({ ...base, working: true }, true, "16 KB")).toBe("2 of 3, 16 KB\nSaving while grabberX is open.");
-    expect(thumbsLine({ ...base, failed: 1 }, false, "16 KB")).toBe("2 of 3, 16 KB\nThe PC has none for 1 for now.");
-    expect(thumbsLine({ ...base, done: 3 }, false, "24 KB")).toBe("All 3, 24 KB\nNothing left to save.");
+    expect(thumbsLine(base, false, "16 KB", true)).toBe("2 of 3, 16 KB\nThe rest load as you scroll.");
+    expect(thumbsLine({ ...base, waiting: "pc" }, true, "16 KB", true)).toBe("2 of 3, 16 KB\nGoes on once the PC can be reached.");
+    expect(thumbsLine({ ...base, working: true }, true, "16 KB", true)).toBe("2 of 3, 16 KB\nSaving. You can leave grabberX meanwhile.");
+    expect(thumbsLine({ ...base, working: true }, true, "16 KB", false)).toBe("2 of 3, 16 KB\nSaving while grabberX is open.");
+    expect(thumbsLine({ ...base, failed: 1 }, false, "16 KB", true)).toBe("2 of 3, 16 KB\nThe PC has none for 1 for now.");
+    expect(thumbsLine({ ...base, done: 3 }, false, "24 KB", true)).toBe("All 3, 24 KB\nNothing left to save.");
   });
 });

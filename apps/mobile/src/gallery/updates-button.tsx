@@ -1,9 +1,9 @@
 /** The Library's way to its Updates screen, at the top of the screen, with how many accounts wait or are updating. */
-import { router } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
 import { counted } from "../core/look";
 import { TextButton } from "../ui/controls";
+import { openScreen } from "../ui/go";
 import type { IconProps } from "../ui/icons";
 import { ReloadIcon } from "../ui/menu-icons";
 import { useColors } from "../ui/theme";
@@ -27,7 +27,7 @@ function UpdatesIcon({ color, size = 22, count }: IconProps & { count: number })
 export function UpdatesButton({ count, checking }: { count: number; checking: boolean }) {
   const colors = useColors();
   const spoken = checking ? "Updates, checking for new posts" : count > 0 ? `Updates: ${counted(count, "account")}` : "Updates";
-  return <TextButton accessibilityLabel={spoken} icon={<UpdatesIcon color={colors.accent} count={count} />} onPress={() => router.push("/updates")} />;
+  return <TextButton accessibilityLabel={spoken} icon={<UpdatesIcon color={colors.accent} count={count} />} onPress={() => openScreen("/updates")} />;
 }
 
 const styles = StyleSheet.create({

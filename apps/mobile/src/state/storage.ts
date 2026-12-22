@@ -6,7 +6,7 @@ import type { ViewScore } from "@grabberx/shared/lib/view-score";
 import { File, Paths, Directory, DownloadTask } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
-import { fileNames, fileNamesAsync } from "../../modules/system";
+import { fileNames, fileNamesAsync, transferFile } from "../../modules/system";
 import { localFileName } from "../core/file-name";
 import type { CopyWinner } from "../core/smooth-copies";
 import { smoothFileSource } from "../core/api";
@@ -15,7 +15,7 @@ import { parseGlassSettings } from "../core/glass-settings";
 import type { GlassSettings } from "../core/glass-settings";
 import { LIST_SORTS, COLUMN_CHOICES, parseAlbumTransition, parseHomeColumns, parsePinchMode, parseSeenAlbums, parseViews } from "../core/library";
 import type { AlbumTransition, LibrarySort, Columns, HomeColumns, PinchMode, SeenAlbum } from "../core/library";
-import { parseListing, serializeListing } from "../core/listing";
+import { changesSince, parseListing, serializeChanges, serializeListing, withChanges } from "../core/listing";
 import type { Listing } from "../core/listing";
 import { parseLook } from "../core/look";
 import type { Look } from "../core/look";
@@ -33,6 +33,8 @@ import { isWholeHere, wholeSource } from "./keep";
 
 const SESSION_KEY = "grabberx.session";
 const listingFile = () => new File(Paths.document, "listing.json");
+/** What changed since `listing.json` was written. Only the two together are the list. */
+const listingChangesFile = () => new File(Paths.document, "listing-changes.json");
 const prefsFile = () => new File(Paths.document, "prefs.json");
 const pendingFavoritesFile = () => new File(Paths.document, "pending-favorites.json");
 
@@ -72,6 +74,8 @@ export interface Prefs {
   onlyWhenCharging: boolean;
   /** Saving waits for a network that isn't metered. */
   onlyUnmetered: boolean;
+  /** Saving goes on with the app off the screen, and new files are looked for with it closed (`state/saving.ts`). */
+  saveInBackground: boolean;
   /** What this phone keeps whole by itself (Settings → Storage → Kept files). */
   keep: KeepPrefs;
   /** Whether the PC let this phone change favorites when it last answered, for while it is away. Null before it ever did. */
@@ -99,6 +103,7 @@ export const DEFAULT_PREFS: Prefs = {
   phoneBadge: true,
   onlyWhenCharging: false,
   onlyUnmetered: false,
+  saveInBackground: true,
   keep: DEFAULT_KEEP,
   mayFavorite: null,
   driveOff: false,
@@ -245,17 +250,43 @@ function deleteKept(file: File): void {
   for (const candidate of besides(file)) if (candidate.exists) candidate.delete();
 }
 
+/** The list `listing.json` holds now, which the changes are counted from. */
+let wholeListing: Listing | null = null;
+let savingListing: Promise<void> = Promise.resolve();
+
 export async function loadListing(): Promise<Listing | null> {
-  const found = await readKept(listingFile(), (text) => {
-    const listing = parseListing(text);
-    if (!listing) throw new Error("Not a listing.");
-    return listing;
-  });
-  return found.kind === "data" ? found.value : null;
+  await savingListing.catch(() => {});
+  const [found, changes] = await Promise.all([
+    readKept(listingFile(), (text) => {
+      const listing = parseListing(text);
+      if (!listing) throw new Error("Not a listing.");
+      return listing;
+    }),
+    readKept(listingChangesFile(), (text) => {
+      JSON.parse(text);
+      return text;
+    }),
+  ]);
+  wholeListing = found.kind === "data" ? found.value : null;
+  return wholeListing && withChanges(wholeListing, changes.kind === "data" ? changes.value : null);
 }
 
+/** Writes what changed since the list was last written whole, or all of it when that is most of it. */
 export function saveListing(listing: Listing): Promise<void> {
-  return write(listingFile(), serializeListing(listing));
+  const started = generation;
+  savingListing = savingListing
+    .catch(() => {})
+    .then(async () => {
+      if (started !== generation) return;
+      const changes = wholeListing && changesSince(wholeListing, listing);
+      if (wholeListing && changes) return write(listingChangesFile(), serializeChanges(wholeListing, listing, changes));
+      await write(listingFile(), serializeListing(listing));
+      if (started !== generation) return;
+      wholeListing = listing;
+      // After it: until then they belong to a list that is gone, and are not read.
+      deleteKept(listingChangesFile());
+    });
+  return savingListing;
 }
 
 /**
@@ -292,6 +323,7 @@ export function parsePrefs(text: string): Prefs {
     phoneBadge: value.phoneBadge !== false,
     onlyWhenCharging: value.onlyWhenCharging === true,
     onlyUnmetered: value.onlyUnmetered === true,
+    saveInBackground: value.saveInBackground !== false,
     keep: parseKeep(value.keep),
     mayFavorite: typeof value.mayFavorite === "boolean" ? value.mayFavorite : null,
     driveOff: value.driveOff === true,
@@ -321,7 +353,8 @@ export async function forgetEverything(): Promise<void> {
 export function forgetSavedFiles(): void {
   prefsProtected = false;
   generation += 1;
-  for (const file of [listingFile(), prefsFile(), pendingFavoritesFile()]) deleteKept(file);
+  wholeListing = null;
+  for (const file of [listingFile(), listingChangesFile(), prefsFile(), pendingFavoritesFile()]) deleteKept(file);
 }
 
 // Their own files: the look belongs to the app, so unpairing doesn't reset it.
@@ -462,6 +495,10 @@ function sizeOf(folder: StoreFolder, name: string): number {
 }
 
 async function transferInto(folder: StoreFolder, name: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<number> {
+  if (transferFile) {
+    folderOf(folder);
+    return transferFile(url, uriOf(folder, name), headers, signal);
+  }
   const file = fileOf(folder, name);
   const from = file.exists ? file.size : 0;
   // On Android a paused download is only "how many bytes there are", so one cut off by a restart continues too.
@@ -551,7 +588,8 @@ export const storedFolders = () => ({
   played: new Directory(Paths.cache, "ExpoVideoCache").uri,
 });
 
-export const listingBytes = (): number => besides(listingFile()).reduce((sum, file) => sum + (file.exists ? file.size : 0), 0);
+export const listingBytes = (): number =>
+  [...besides(listingFile()), ...besides(listingChangesFile())].reduce((sum, file) => sum + (file.exists ? file.size : 0), 0);
 
 export function wipeThumbs(): void {
   const directory = root();

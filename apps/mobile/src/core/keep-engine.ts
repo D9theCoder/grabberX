@@ -1,8 +1,9 @@
 /**
- * Saves the files `keepPlan` wants onto the phone while the app is in front: from the PC when it can be reached, from
+ * Saves the files `keepPlan` wants onto the phone while `state/saving.ts` lets it: from the PC when it can be reached, from
  * Google Drive when it can't (ADR-37), and not at all for a file this phone downloaded itself. A smaller quality is made
  * by the PC, so it waits for the PC. What is held is read from the disk, so an interruption carries on where it stopped.
  */
+import { AT_ONCE_MAX } from "@grabberx/shared/lib/at-once";
 import type { KeptCopyState, OfflineIndexFile, OfflineQuality } from "@grabberx/shared/lib/offline";
 import type { KeepReason, KeepWanted } from "./keep";
 import { fileKey, PART_SUFFIX } from "./file-key";
@@ -48,6 +49,8 @@ interface KeepOptions {
   sourceOf: (file: OfflineIndexFile, quality: OfflineQuality) => KeepSource;
   probe?: (uri: string) => Promise<CopyProbe>;
   blockedBy?: () => SaveCondition | null;
+  /** Nothing that is here is let go of, for a job with the app closed: that is decided where the person can see it. */
+  onlyAdds?: boolean;
   now?: () => number;
 }
 
@@ -63,6 +66,8 @@ export interface KeepSnapshot {
   missing: number;
   /** Wanted files that can't be had from anywhere right now. */
   unavailable: number;
+  /** Files that failed and are left alone for a while. */
+  resting: number;
   /** The PC's grabberX is too old to make the smaller files that are wanted. */
   outdated: boolean;
   current: string | null;
@@ -74,6 +79,10 @@ const MINUTE = 60_000;
 const RETRY_MS = [MINUTE / 2, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE];
 const CONDITION_POLL_MS = 15_000;
 const EMIT_MS = 300;
+/** The PC is asked for this many smaller copies at a time at most: it makes one or two at once, however many wait. */
+const COPIES_AT_ONCE = 32;
+/** Google Drive slows an account down that asks for many files at once, and each is decrypted on this phone. */
+const DRIVE_AT_ONCE = 8;
 /** How soon the PC is asked again for a copy it is making, doubling each time it still is, up to the most. */
 const PREPARING_MS = 4000;
 const PREPARING_MAX_MS = MINUTE;
@@ -160,12 +169,15 @@ export class KeepEngine {
   private poked = false;
   private readonly cooling = new Map<string, { until: number; tries: number; preparing?: { since: number; waits: boolean } }>();
   private readonly fetching = new Set<string>();
+  /** The room the files on their way still need, each counted whole until it is here. */
+  private reserved = 0;
   /** Half-saved files no longer wanted are looked for after the wanted list changes, not every round. */
   private tidyParts = true;
   private waiting: KeepSnapshot["waiting"] = null;
   private unavailable = 0;
+  private resting = 0;
   private readonly listeners = new Set<() => void>();
-  private snapshotValue: KeepSnapshot = { held: 0, bytes: 0, openedHeld: 0, openedBytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
+  private snapshotValue: KeepSnapshot = { held: 0, bytes: 0, openedHeld: 0, openedBytes: 0, wanted: 0, missing: 0, unavailable: 0, resting: 0, outdated: false, current: null, waiting: null };
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly now: () => number;
 
@@ -222,7 +234,7 @@ export class KeepEngine {
   }
 
   setWorkers(count: number): void {
-    this.workers = Math.max(1, Math.min(8, Math.round(count)));
+    this.workers = Math.max(1, Math.min(AT_ONCE_MAX, Math.round(count)));
   }
 
   /**
@@ -494,7 +506,7 @@ export class KeepEngine {
     }
     let soonest: number | null = null;
     let notesChanged = false;
-    for (const [key, held] of [...this.held]) {
+    for (const [key, held] of this.options.onlyAdds ? [] : [...this.held]) {
       if (keys.has(key)) {
         if (this.missingSince.delete(key)) notesChanged = true;
         continue;
@@ -524,7 +536,7 @@ export class KeepEngine {
       notesChanged = true;
     }
     if (notesChanged) this.saveNotes();
-    if (this.tidyParts) {
+    if (this.tidyParts && !this.options.onlyAdds) {
       this.tidyParts = false;
       const parts = new Set([...keys].map(([key, { quality }]) => named(key, quality)));
       for (const name of store.list()) {
@@ -534,10 +546,12 @@ export class KeepEngine {
 
     const todo: Todo[] = [];
     let unavailable = 0;
+    let resting = 0;
     // The PC is asked for a few copies at a time, or an album of thousands would all be made before any is fetched.
-    let room = this.workers * 4;
+    const room = this.workers * 4;
+    let copyRoom = Math.min(room, COPIES_AT_ONCE);
     for (const [key, cool] of this.cooling) {
-      if (cool.preparing && !cool.preparing.waits && cool.until > now && keys.has(key) && now - cool.preparing.since < PREPARING_SLOT_MS) room -= 1;
+      if (cool.preparing && !cool.preparing.waits && cool.until > now && keys.has(key) && now - cool.preparing.since < PREPARING_SLOT_MS) copyRoom -= 1;
     }
     for (const [key, { file, quality }] of keys) {
       const held = this.held.get(key);
@@ -545,6 +559,7 @@ export class KeepEngine {
       const cool = this.cooling.get(key);
       if (cool && cool.until > now) {
         soonest = Math.min(soonest ?? Infinity, cool.until - now);
+        if (!held && !cool.preparing) resting += 1;
         continue;
       }
       const source = this.options.sourceOf(file, quality);
@@ -554,21 +569,26 @@ export class KeepEngine {
         if (source) soonest = Math.min(soonest ?? Infinity, this.outdatedUntil - now);
         continue;
       }
-      if (todo.length < room) todo.push({ key, file, quality, source });
+      if (todo.length >= room) continue;
+      if (source.kind === "copy" && copyRoom-- <= 0) continue;
+      todo.push({ key, file, quality, source });
     }
     this.unavailable = unavailable;
+    this.resting = resting;
     this.emit();
     if (todo.length === 0) return soonest;
 
     let next = 0;
     const failures: unknown[] = [];
-    const worker = async () => {
-      while (!signal.aborted && failures.length === 0 && next < todo.length) {
+    const most = todo.some(({ source }) => source.kind === "content") ? DRIVE_AT_ONCE : AT_ONCE_MAX;
+    const worker = async (place: number) => {
+      // Fewer at once takes effect now, not after the hundreds this round may hold.
+      while (!signal.aborted && failures.length === 0 && next < todo.length && place < this.workers) {
         const item = todo[next++]!;
         await this.save(item, signal).catch((error: unknown) => failures.push(error));
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.workers, todo.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(this.workers, most, todo.length) }, (_, place) => worker(place)));
     if (failures.length > 0) throw failures[0];
     return 0;
   }
@@ -613,8 +633,14 @@ export class KeepEngine {
     const { store } = this.options;
     const expected = source.kind === "copy" ? await this.sizeOfCopy(item, source.uri, signal) : file.size;
     if (expected === null) return;
-    if (store.freeBytes() < expected + SPARE_BYTES) throw new StorageFull();
     const part = `${named(key, quality)}${PART_SUFFIX}`;
+    const needs = Math.max(0, expected - store.size(part));
+    if (store.freeBytes() < needs + this.reserved + SPARE_BYTES) {
+      // The room may only be spoken for by the others on their way, so this one is looked at again after them.
+      if (this.reserved > 0) return;
+      throw new StorageFull();
+    }
+    this.reserved += needs;
     this.fetching.add(part);
     this.emit();
     let size = -1;
@@ -632,6 +658,7 @@ export class KeepEngine {
       if (signal.aborted) return;
       console.warn(`Couldn't keep ${file.filename} on this phone.`, error);
     } finally {
+      this.reserved -= needs;
       this.fetching.delete(part);
     }
     if (signal.aborted) return;
@@ -678,6 +705,7 @@ export class KeepEngine {
       wanted: this.wanted.length,
       missing,
       unavailable: this.unavailable,
+      resting: this.resting,
       outdated: this.outdatedUntil > this.now(),
       current: current ? (this.nameOf(current) ?? null) : null,
       waiting: this.waiting,

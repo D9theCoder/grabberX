@@ -58,7 +58,7 @@ vi.mock("../../modules/smooth-motion", () => ({}));
 vi.mock("../../modules/system", () => ({}));
 vi.mock("./keep", () => ({}));
 
-const { DEFAULT_PREFS, DEFAULT_VIDEO_ROOM_MB, forgetSavedFiles, loadPrefs, loadVideoRoom, parsePrefs, prefsUnreadable, resetPrefs, savePrefs, saveVideoRoom } = await import("./storage");
+const { DEFAULT_PREFS, DEFAULT_VIDEO_ROOM_MB, forgetSavedFiles, loadListing, loadPrefs, loadVideoRoom, parsePrefs, prefsUnreadable, resetPrefs, saveListing, savePrefs, saveVideoRoom } = await import("./storage");
 
 const PREFS = "doc/prefs.json";
 const list = { ...DEFAULT_PREFS, view: "list" as const };
@@ -67,6 +67,61 @@ beforeEach(() => {
   disk.clear();
   gate.hold = null;
   forgetSavedFiles();
+});
+
+describe("the saved list", () => {
+  const LIST = "doc/listing.json";
+  const CHANGES = "doc/listing-changes.json";
+  const file = (name: string, size = 1) => ({ id: `a/Image/${name}`, account: "a", folder: "Image", filename: name, kind: "image" as const, size, mtime: 5, v: `${size.toString(16)}-5` });
+  const account = { folder: "a", site: "x", favorites: [] as string[], imageCount: 3, videoCount: 0, totalBytes: 3 } as never;
+  const listing = (version: string, files: ReturnType<typeof file>[]) => ({ version, fetchedAt: 100, accounts: [account], files });
+  const first = listing("one", [file("1.jpg"), file("2.jpg"), file("3.jpg")]);
+
+  it("writes only what changed, and reads the two back as one", async () => {
+    await saveListing(first);
+    const whole = disk.get(LIST);
+    const second = { ...listing("two", [first.files[0]!, { ...first.files[2]!, size: 9, v: "9-5" }, file("4.jpg")]), fetchedAt: 200 };
+    await saveListing(second);
+    expect(disk.get(LIST)).toBe(whole);
+    expect(await loadListing()).toEqual(second);
+    // And again, on a phone that has just started.
+    const third = { ...second, version: "three", files: second.files.slice(0, 2) };
+    await saveListing(third);
+    expect(await loadListing()).toEqual(third);
+  });
+
+  it("writes a list with little in common whole, and the changes before it go", async () => {
+    await saveListing(first);
+    await saveListing({ ...first, version: "two" });
+    expect(disk.has(CHANGES)).toBe(true);
+    const many = listing("three", Array.from({ length: 2000 }, (_, at) => file(`${at}.jpg`, 7)));
+    await saveListing(many);
+    expect(disk.has(CHANGES)).toBe(false);
+    expect(await loadListing()).toEqual(many);
+  });
+
+  it("reads the whole list alone when the changes are damaged or belong to another", async () => {
+    await saveListing(first);
+    await saveListing({ ...first, version: "two", files: first.files.slice(1) });
+    const changes = disk.get(CHANGES)!;
+    for (const path of [...disk.keys()]) if (path.startsWith(CHANGES)) disk.set(path, changes.slice(0, 40));
+    expect(await loadListing()).toEqual(first);
+    for (const path of [...disk.keys()]) if (path.startsWith(CHANGES)) disk.set(path, changes.replace("one|100|3", "zero|100|3"));
+    expect(await loadListing()).toEqual(first);
+  });
+
+  it("is gone with the pairing, also when a write was still waiting", async () => {
+    await saveListing(first);
+    let go = () => {};
+    gate.hold = new Promise<void>((resolve) => (go = resolve));
+    const late = saveListing({ ...first, version: "two", files: first.files.slice(1) });
+    await Promise.resolve();
+    forgetSavedFiles();
+    go();
+    await late;
+    expect([...disk.keys()].filter((path) => path.startsWith("doc/listing"))).toEqual([]);
+    expect(await loadListing()).toBeNull();
+  });
 });
 
 describe("the room for played videos", () => {
