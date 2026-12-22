@@ -18,6 +18,9 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   `apk:fast` builds skip R8: try such a change in a release APK (`npm run apk -w apps/mobile`).
 - Never read `navigation.getState()` or `canGoBack()` while rendering a screen: the stack may not hold the new screen yet.
   Read it in an effect or an event.
+- Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
+  frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles.
+- Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
 
 ## The grabberX app
 
