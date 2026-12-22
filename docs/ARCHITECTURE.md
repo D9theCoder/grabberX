@@ -799,7 +799,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  60 fps frame cap that has to be kept when the kit is updated. Each shared
+  60 fps frame cap and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie

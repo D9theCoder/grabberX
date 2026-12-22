@@ -22,6 +22,17 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
   frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles.
 - Animate `transform` or `opacity` on the phone, not a size, a place or a `filter` (`apps/mobile/layout-motion.test.mjs`).
 
+## Skills
+
+Step-by-step guides for recurring jobs, for any AI agent, are in `.agents/skills/<name>/SKILL.md`. Read the one that fits
+before you start such a job, even if your tool does not load skills by itself:
+
+- `liquid-glass-update`: update the desktop's Liquid Glass kit and keep our changes to it.
+
+`.agents/skills` is the only real copy. A tool that wants its own folder gets a symlink to it, as Claude Code has in
+`.claude/skills`; never copy a skill. Add a new skill to the list above. Git on Windows makes the symlink only with
+`git config core.symlinks true` and Developer Mode on; without them `.claude/skills` is a small text file.
+
 ## The grabberX app
 
 Local front end that builds the `gallery-dl` commands below from a form and runs them. Read
@@ -79,9 +90,11 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   menus and dialogs, one accent. `:focus-visible` sits in `@layer base` so `outline-none` works on a field whose box
   draws the ring.
 - The desktop also has a **Liquid Glass** look (`docs/DESIGN.md` §2.1, ADR-20). Its glass is the vendored kit in
-  `apps/desktop/src/components/liquid-glass` (upstream's files except a 60 fps frame cap — keep it when updating via
-  `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/<item>.json`, run in `apps/desktop`, where
-  `components.json` is), used through `apps/desktop/src/components/ui/glass.tsx`.
+  `apps/desktop/src/components/liquid-glass` (upstream's files, version 3.4.26, `https://liquidglass.onemorethink.dev/changelog.md`), used through `apps/desktop/src/components/ui/glass.tsx`.
+  Update it only with the `liquid-glass-update` skill. Three things in those files are ours, and the kit's own install command
+  (`npx shadcn … add`) would overwrite them: `FRAME_CAP`, the 60 fps cap (`engine.ts` and
+  `controls/glass/runtime.ts`), `glass={false}` on `GlassButtonGroup`, and `data-glass-src`, a small picture in place of a big
+  one (`dom-snapshot.ts`, ADR-33). A new change to those files also goes in `CUSTOM` in the skill's `scripts/kit.mjs`.
   The video player's buttons draw no glass on purpose; its sliders keep the glass thumb.
 - The desktop's third look is **shadcn** (`docs/DESIGN.md` §2.1, ADR-34): shadcn/ui's own components, unchanged in
   style, in `apps/desktop/src/components/shadcn`, used through `apps/desktop/src/components/ui/shadcn.tsx`. Its colours
