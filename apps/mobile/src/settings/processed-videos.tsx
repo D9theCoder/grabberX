@@ -14,7 +14,7 @@ import type { Session } from "../core/api";
 import { IDLE_POLL_MS } from "../core/runs";
 import { cacheHint, cacheLabel, listedItems } from "../core/smooth-copies";
 import { toggleCached } from "../gallery/cache-smoothed";
-import { useLibrary } from "../state/library-context";
+import { useLibrary, useMedia } from "../state/library-context";
 import { checkCopies, useCachedCopies, useCopyState } from "../state/smooth-copies";
 import { saveSmoothedToGallery } from "../state/storage";
 import { useAct, usePc } from "../state/use-pc";
@@ -36,7 +36,8 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
   const { session, access, prefs, setVideoPrefs } = useLibrary();
   const colors = useColors();
   const pc = usePc("smooth", fetchSmoothLibrary, (data) => (data?.items.some(working) ? BUSY_POLL_MS : IDLE_POLL_MS));
-  const { busy, message, say, perform, away } = useAct();
+  const { busy, message, say, perform } = useAct();
+  const { away } = useMedia();
   const copies = useCachedCopies();
   const [playing, setPlaying] = useState<SmoothItem | null>(null);
   const [saving, setSaving] = useState(false);
@@ -44,7 +45,9 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
   const title = limit === undefined ? undefined : "Processed videos";
   useFocusEffect(useCallback(() => void checkCopies(), []));
 
-  if (!library && (copies.length === 0 || (!away && !pc.error))) {
+  // Without the PC only what is cached here can be listed. In Settings that part is left out when there is nothing.
+  if (away && copies.length === 0 && limit !== undefined) return null;
+  if (!library && !away && (copies.length === 0 || !pc.error)) {
     if (pc.data === null) return <Notice text="Update grabberX on the PC to see its processed videos here." />;
     return pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />;
   }
@@ -106,7 +109,7 @@ export function ProcessedVideos({ limit }: { limit?: number }) {
                   onPlay={reachable ? () => setPlaying(item) : undefined}
                   onCache={reachable && cachesCopies ? () => toggleCached(session, item, say) : undefined}
                   onSave={reachable && !saving ? () => void save(item) : undefined}
-                  onRemove={onPc.has(item.id) ? () => void change({ action: item.state === "saved" ? "smooth.delete" : "smooth.stop", id: item.id }) : undefined}
+                  onRemove={!away && onPc.has(item.id) ? () => void change({ action: item.state === "saved" ? "smooth.delete" : "smooth.stop", id: item.id }) : undefined}
                 />
               );
             })

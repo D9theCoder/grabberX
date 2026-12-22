@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
-import { DEFAULT_KEEP, keepAccount, keepPlan, noteOpened, openedAfterStop, parseKeep, pinFiles, renamedFileId, renamedKeep } from "./keep";
+import { DEFAULT_KEEP, keepAccount, keepChoice, keepPlan, keptBy, noteOpened, openedAfterStop, parseKeep, PendingSplits, pinFiles, renamedFileId, renamedKeep, splitKeep } from "./keep";
 import type { KeepPrefs } from "./keep";
 import { KeepEngine, MISSING_GRACE_MS } from "./keep-engine";
 import type { CopyProbe, KeepSource, KeepStore } from "./keep-engine";
@@ -96,6 +96,40 @@ describe("keepPlan", () => {
   });
 });
 
+describe("keeping a file twice", () => {
+  const starred = file("a", 1);
+  const plain = file("a", 2);
+  const isStar = (item: { id: string }) => item.id === starred.id;
+
+  it("knows a favorite is kept already, only while favorites are kept", () => {
+    expect(keptBy(prefs({ favorites: true }), starred, isStar)).toBe("favorite");
+    expect(keptBy(prefs({ favorites: true }), plain, isStar)).toBeNull();
+    expect(keptBy(prefs({ favorites: false }), starred, isStar)).toBeNull();
+  });
+
+  it("counts a whole account, but not its newest few, other kinds or a smaller quality", () => {
+    const by = (rule: KeepPrefs["accounts"][string], item = plain) => keptBy(prefs({ accounts: { A: rule } }), item, () => false);
+    expect(by({ media: "both", newest: null })).toBe("account");
+    expect(by({ media: "both", newest: 50 })).toBeNull();
+    expect(by({ media: "videos", newest: null })).toBeNull();
+    expect(by({ media: "both", newest: null, quality: { image: "compact", video: "original" } })).toBeNull();
+    expect(by({ media: "both", newest: null }, file("b", 1))).toBeNull();
+  });
+
+  it("keeps only the rest of a selection, and lets go only of what is kept by hand", () => {
+    const pinned = { [plain.id]: 1 };
+    const other = file("a", 3);
+    expect(keepChoice([starred, plain, other], pinned, isStar)).toEqual({ toKeep: [other], byHand: [plain] });
+    expect(keepChoice([starred], pinned, isStar)).toEqual({ toKeep: [], byHand: [] });
+  });
+
+  it("lets a favorite go with its star, as it was never kept by hand as well", () => {
+    const starredNow = keepPlan([starred], prefs({ favorites: true }), isStar);
+    expect(ids(starredNow)).toEqual([`${starred.id}:favorite`]);
+    expect(keepPlan([starred], prefs({ favorites: true }), () => false).wanted).toEqual([]);
+  });
+});
+
 describe("renamedKeep", () => {
   it("moves pins, their qualities, opened files and the account's rule to the new name", () => {
     const before: KeepPrefs = {
@@ -116,6 +150,57 @@ describe("renamedKeep", () => {
     const prefs = { ...DEFAULT_KEEP, pinned: { "Other/1.jpg": 1 } };
     expect(renamedKeep(prefs, "Old", "New")).toBe(prefs);
     expect(renamedFileId("Older/1.jpg", "Old", "New")).toBe("Older/1.jpg");
+  });
+});
+
+describe("splitKeep", () => {
+  it("moves what was kept of the files that went, and keeps every folder of an account kept whole", () => {
+    const before: KeepPrefs = {
+      ...DEFAULT_KEEP,
+      pinned: { "ana/1.jpg": 1, "ana/2.jpg": 2 },
+      qualities: { "ana/2.jpg": "compact" },
+      opened: { "ana/3.jpg": 3 },
+      accounts: { ana: { media: "both", newest: null } },
+    };
+    const moved = new Map([["ana/2.jpg", "ana_x/2.jpg"]]);
+    const after = splitKeep(before, "ana", moved, ["ana_x"]);
+    expect(after.pinned).toEqual({ "ana/1.jpg": 1, "ana_x/2.jpg": 2 });
+    expect(after.qualities).toEqual({ "ana_x/2.jpg": "compact" });
+    expect(after.opened).toBe(before.opened);
+    expect(after.accounts).toEqual({ ana: { media: "both", newest: null }, ana_x: { media: "both", newest: null } });
+    expect(splitKeep(DEFAULT_KEEP, "ana", moved, ["ana_x"])).toBe(DEFAULT_KEEP);
+  });
+});
+
+describe("PendingSplits", () => {
+  const split = { from: "ana", folders: ["ana_x"] };
+  const whole = [file("ana", 1), file("ana_x", 2), file("ana_x", 3)];
+  const moved = (found: ReturnType<PendingSplits["arrived"]>) => found.flatMap(({ moves }) => moves.map(({ oldId, file: item }) => `${oldId}>${item.id}`));
+
+  it("moves what is kept with another read's list that lands in the middle of the split", () => {
+    const splits = new PendingSplits();
+    // Asked for by the app itself while the PC was still moving files, and in only once the phone heard it was done.
+    const early = splits.asking();
+    splits.add(split);
+    expect(moved(splits.arrived([file("ana", 1), file("ana", 3), file("ana_x", 2)], early))).toEqual(["ana/2_1.jpg>ana_x/2_1.jpg"]);
+    // It showed only a part, so the split isn't over.
+    const own = splits.asking();
+    expect(moved(splits.arrived(whole, own))).toEqual(["ana/2_1.jpg>ana_x/2_1.jpg", "ana/3_1.jpg>ana_x/3_1.jpg"]);
+    expect(splits.arrived(whole, [])).toEqual([]);
+  });
+
+  it("waits for a list that shows the split, also when the read right after it failed", () => {
+    const splits = new PendingSplits();
+    splits.add(split);
+    expect(splits.arrived([file("ana", 1), file("ana", 2)], [])).toEqual([]);
+    splits.asking();
+    expect(moved(splits.arrived(whole, splits.asking()))).toHaveLength(2);
+  });
+
+  it("doesn't take a file that stayed for one of the same name in the new folder", () => {
+    const splits = new PendingSplits();
+    splits.add(split);
+    expect(moved(splits.arrived([file("ana", 1), file("ana_x", 1)], []))).toEqual([]);
   });
 });
 

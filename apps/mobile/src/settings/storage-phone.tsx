@@ -328,10 +328,12 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
       </Group>
 
       <Group title="App data">
-        <Row label="Library list" hint={`${used(sizes?.listing)}\n${away ? "It comes from the PC, so it can't be cleared while the PC is out of reach." : "What your albums hold, so they open without the PC."}`}>
-          {clearButton("library list", away || !sizes?.listing, () =>
-            ask("Clear the library list?", "It is read from the PC again at once. Your files, favorites and what is saved on this phone stay.", renewListing, "The library list was read again"),
-          )}
+        <Row label="Library list" hint={`${used(sizes?.listing)}\n${away ? "What your albums hold, as the PC last told it." : "What your albums hold, so they open without the PC."}`}>
+          {away
+            ? null
+            : clearButton("library list", !sizes?.listing, () =>
+                ask("Clear the library list?", "It is read from the PC again at once. Your files, favorites and what is saved on this phone stay.", renewListing, "The library list was read again"),
+              )}
         </Row>
         <Row label="App settings" hint="Look, sorting, playback and when to save.">
           {clearButton(
@@ -356,7 +358,10 @@ export function PhoneStorageSettings({ form, shown, say }: StorageProps) {
         </Row>
         <Row label="Google Drive access" hint={driveHint}>
           {prefs.driveOff
-            ? clearButton("Google Drive access", away, () => void act(() => setDriveOff(false), access.canUseDrive ? "This phone can open Google Drive again" : "Turn on Google Drive for this phone on the PC too"), "Get again")
+            ? // Only the PC can give it again.
+              away
+              ? null
+              : clearButton("Google Drive access", false, () => void act(() => setDriveOff(false), access.canUseDrive ? "This phone can open Google Drive again" : "Turn on Google Drive for this phone on the PC too"), "Get again")
             : clearButton(
                 "Google Drive access",
                 !drive.held,

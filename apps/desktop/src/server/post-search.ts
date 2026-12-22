@@ -18,11 +18,14 @@ async function readCaptions(): Promise<boolean> {
   const [settings, accounts, runs] = await Promise.all([getSettings(), listAccounts(), listRuns(Number.MAX_SAFE_INTEGER)]);
   const history = groupRunsByFolder(runs);
   const sources = await Promise.all(
-    accounts.filter((account) => !account.remote).map(async (account) => ({
-      folder: account.folder,
-      dir: resolveAccountDir(settings.mediaRoot, account.folder),
-      site: enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site ?? (await peekAccountMarks(account.folder)).site,
-    })),
+    accounts.filter((account) => !account.remote).map(async (account) => {
+      const marks = await peekAccountMarks(account.folder);
+      return {
+        folder: account.folder,
+        dir: resolveAccountDir(settings.mediaRoot, account.folder),
+        site: marks.source?.site ?? enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? []).site ?? marks.site,
+      };
+    }),
   );
   const done = refreshCaptions(sources).then(
     () => true,

@@ -23,7 +23,7 @@ import type { PhoneSpeedLimit } from "@grabberx/shared/lib/phone-smooth";
 import { keepsPlayedCopies, savesPhoneCopies } from "../../modules/smooth-motion";
 import { isCharging, isUnmetered } from "../../modules/system";
 import type { CopyWinner } from "../core/smooth-copies";
-import { useLibrary } from "../state/library-context";
+import { useLibrary, useMedia } from "../state/library-context";
 import { syncLsfg, useLsfg } from "../state/lsfg";
 import { videoPlayers } from "../state/media-ready";
 import { screenRateLine, setSmooth, useSmooth } from "../state/smooth";
@@ -107,12 +107,13 @@ export function SmoothSettings() {
   const searching = !pc && !lsfg;
   const shaders = useLsfg();
   const { session } = useLibrary();
+  const { away } = useMedia();
   const quality = lsfgQuality(settings, "phone");
 
   // Also on opening this screen, so an update of Lossless Scaling on the PC reaches the phone.
   useEffect(() => {
-    if (lsfg && session) void syncLsfg(session).then(() => videoPlayers.drain());
-  }, [lsfg, session]);
+    if (lsfg && session && !away) void syncLsfg(session).then(() => videoPlayers.drain());
+  }, [lsfg, session, away]);
 
   function changeWho(next: Partial<Smooth>) {
     setSmooth(next);
@@ -201,10 +202,10 @@ export function SmoothSettings() {
               hint={
                 shaders.path
                   ? "Ready. It runs your own copy of Lossless Scaling, prepared by your PC."
-                  : (shaders.error ?? (shaders.fetching ? "Getting it ready on your PC…" : "Your PC has to be reachable once."))
+                  : ((away ? null : shaders.error) ?? (shaders.fetching && !away ? "Getting it ready on your PC…" : "Your PC has to be reachable once."))
               }
             >
-              {shaders.path || shaders.fetching || !session ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session)} />}
+              {shaders.path || shaders.fetching || !session || away ? null : <TextButton label="Try again" accessibilityLabel="Fetch LSFG from the PC again" onPress={() => void syncLsfg(session)} />}
             </Row>
             <SelectRow
               label="Motion detail"

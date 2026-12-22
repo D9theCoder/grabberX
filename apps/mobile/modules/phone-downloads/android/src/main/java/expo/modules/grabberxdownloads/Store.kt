@@ -12,6 +12,9 @@ import org.json.JSONObject
 
 const val TAG = "grabberX"
 
+/** An account folder's name, as the PC allows them; never a way out of the library. */
+private val FOLDER_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}")
+
 /** One download the phone does or did by itself. */
 data class Job(
   val id: String,
@@ -196,6 +199,20 @@ class Store private constructor(private val context: Context) :
     thumbOf(file).delete()
     writableDatabase.delete("files", "folder = ? AND path = ?", arrayOf(file.folder, file.path))
     Changes.tell("files")
+  }
+
+  /** The same file in another of the PC's folders. False, with nothing changed, when it isn't here or its place is taken. */
+  fun moveToFolder(file: SavedFile, folder: String): Boolean {
+    if (!FOLDER_NAME.matches(folder)) return false
+    val moved = file.copy(folder = folder)
+    val from = fileOf(file)
+    val to = fileOf(moved)
+    if (!from.exists() || to.exists() || hasFile(folder, file.path)) return false
+    to.parentFile?.mkdirs()
+    if (!from.renameTo(to)) return false
+    thumbOf(file).renameTo(thumbOf(moved))
+    setFile(file, "folder" to folder)
+    return true
   }
 
   fun thumbOf(file: SavedFile) = File(thumbs, "${"${file.folder}/${file.path}".sha1()}.jpg")

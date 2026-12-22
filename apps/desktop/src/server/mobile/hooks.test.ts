@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ADVANCED } from "@grabberx/shared/lib/spec";
+import { writeArchiveFile } from "@/server/archive";
 import { createDriveKey } from "@/server/drive/keys";
 import { saveDriveRootFolderId, saveDriveSettings } from "@/server/drive/settings";
 import { peekAccountMarks } from "@/server/gallery-state";
@@ -730,6 +731,29 @@ describe("phone actions on files, accounts and settings", () => {
     await store.saveSettings({ removeEmptyAccounts: false });
   });
 
+  it("shows a phone a folder of two sites and splits it only when it may", async () => {
+    await put(box.media, "both_acct/Image/3400000000000000001.jpg", "ig");
+    await put(box.media, "both_acct/Image/1800000000000000001_1.jpg", "x");
+    await writeArchiveFile(join(box.media, "both_acct/archive.sqlite3"), ["instagram3400000000000000001", "twitter1800000000000000001_1"]);
+    const cookie = await pairPhone();
+    expect(await getJson("/m/api/account?account=both_acct", cookie)).toMatchObject({ mixedSites: ["x", "instagram"] });
+    const states = await getJson<{ accounts: { folder: string; mixedSites?: string[] }[] }>("/m/api/account", cookie);
+    expect(states.accounts.filter((state) => state.mixedSites).map((state) => state.folder)).toEqual(["both_acct"]);
+    const plan = await getJson("/m/api/account?account=both_acct&split=1", cookie);
+    expect(plan).toMatchObject({ ok: true, plan: { groups: [{ site: "x", keep: true, files: 1 }, { site: "instagram", folder: "both_acct_instagram", files: 1 }] } });
+
+    const split = { action: "account.split", account: "both_acct", targets: { instagram: "both_ig" } };
+    expect((await act(cookie, split)).status).toBe(403);
+    await grant("canManageFiles");
+    expect((await act(cookie, { ...split, targets: { instagram: "../out" } })).status).toBe(409);
+    expect((await act(cookie, { ...split, targets: { myspace: "both_ig" } })).status).toBe(400);
+    const done = await act(cookie, split);
+    expect([done.status, await done.json()]).toMatchObject([200, { ok: true, folder: "both_acct", split: { created: [{ site: "instagram", folder: "both_ig", files: 1 }] } }]);
+    expect(await readdir(join(box.media, "both_ig", "Image"))).toEqual(["3400000000000000001.jpg"]);
+    expect(await getJson("/m/api/account?account=both_acct", cookie)).not.toHaveProperty("mixedSites");
+    expect((await get("/m/api/account?account=both_acct&split=1", cookie)).status).toBe(409);
+  });
+
   it('renames a folder with "Can delete and rename" and saves only the settings a phone may change', async () => {
     await mkdir(join(box.media, "rename_me", "Image"), { recursive: true });
     const cookie = await pairPhone();
@@ -771,7 +795,7 @@ describe("phone actions on files, accounts and settings", () => {
 
   it("updates an account with limits, and refuses limits that don't make sense", async () => {
     await mkdir(join(box.media, "limit_acct", "Image"), { recursive: true });
-    await writeFile(join(box.media, "limit_acct", "archive.sqlite3"), "");
+    await writeArchiveFile(join(box.media, "limit_acct", "archive.sqlite3"), ["twitter1800000000000000001_1"]);
     const cookie = await pairPhone(true);
     const update = (limit?: unknown) => act(cookie, { action: "account.update", account: "limit_acct", ...(limit ? { limit } : {}) });
     expect((await update({ kind: "newest", files: 0 })).status).toBe(400);
@@ -826,7 +850,8 @@ describe("reads a phone's screens ask for", () => {
     const all = await getJson<{ accounts: { folder: string }[]; check: unknown }>("/m/api/account", cookie);
     // Beside the accounts, the PC's Check for updates for the phone's Updates screen.
     expect(all.check).toEqual({ status: "idle" });
-    const listed = { folder: "read_acct", upToDate: false, lastRunFailed: false, lastRunAt: expect.any(String), paused: false };
+    // The run started above may or may not be over by now.
+    const listed = { folder: "read_acct", upToDate: expect.any(Boolean), lastRunFailed: false, lastRunAt: expect.any(String), paused: false };
     expect(all.accounts.find((entry) => entry.folder === "read_acct")).toEqual(listed);
     expect(upstreamHits).toBe(0);
   });

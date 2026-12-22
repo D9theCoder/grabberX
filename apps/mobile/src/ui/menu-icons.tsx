@@ -65,6 +65,8 @@ export const KeepIcon = icon(
   "M12 17v5",
   "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
 );
+/** Lucide's split, for a folder that becomes one per site. */
+export const SplitIcon = icon("M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3M15 9l6-6");
 /** Lucide's monitor, for "Your PC" in smooth motion menus. */
 export const MonitorIcon = icon(box(2, 3, 20, 14, 2), "M8 21h8M12 17v4");
 /** Lucide's gauge, for the frame rate. */

@@ -71,6 +71,21 @@ describe("readTree", () => {
     expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
   });
 
+  it("reads it again also when the refresh comes in the same millisecond as the last look", async () => {
+    const root = join(box.media, "quick");
+    await put(box.media, "quick/1_1.jpg", "12");
+    await settle();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      await readTree(root);
+      await put(box.media, "quick/1_1.jpg", "12345");
+      forgetTrees();
+      expect((await readTree(root)).folders[0]!.files[0]!.size).toBe(5);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("gives the gallery and the counts the same files", async () => {
     await put(box.media, "same/Image/1_1.jpg", "123");
     await put(box.media, "same/Video/2_1.mp4", "12345");

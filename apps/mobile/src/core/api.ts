@@ -13,12 +13,14 @@ import type { OfflineIndexFile, OfflineIndexResponse, OfflineQuality } from "@gr
 import type { PhoneSmoothAsk, PhoneSmoothInfo } from "@grabberx/shared/lib/phone-smooth";
 import { readPostMetadata } from "@grabberx/shared/lib/post-metadata";
 import type { PostMetadata } from "@grabberx/shared/lib/post-metadata";
+import type { SplitPlan } from "@grabberx/shared/lib/site-split";
 import type { SmoothLibrary } from "@grabberx/shared/lib/smooth-cache";
 import { pcStorageSchema } from "@grabberx/shared/lib/storage";
 import type { PcStorage } from "@grabberx/shared/lib/storage";
 import { updateCheckStateSchema } from "@grabberx/shared/lib/update-check";
 import type { UpdateCheckState } from "@grabberx/shared/lib/update-check";
 import { ACCOUNT_HEALTHS } from "@grabberx/shared/lib/account-health";
+import { SITE_IDS } from "@grabberx/shared/lib/spec";
 import type { AccountHealth, AccountHint, JobSpec, Settings, SiteId } from "@grabberx/shared/lib/spec";
 import { driveCopyOf } from "./drive-files";
 import type { CopyProbe } from "./keep-engine";
@@ -474,10 +476,42 @@ export async function fetchStorage(session: Session, fetchImpl: Fetch = fetch): 
   return readable(pcStorageSchema, body?.storage);
 }
 
-/** Whether scheduled updates skip this account; null when the PC didn't say. */
-export async function fetchPaused(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<boolean | null> {
+const mixedSitesSchema = z.array(z.enum(SITE_IDS)).min(2).optional().catch(undefined);
+
+export interface AccountFacts {
+  /** Whether scheduled updates skip this account; null when the PC didn't say. */
+  paused: boolean | null;
+  /** The sites a folder's files came from when there is more than one, its own first. Absent from an older PC. */
+  mixedSites?: SiteId[];
+}
+
+export async function fetchAccountFacts(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<AccountFacts> {
   const { body } = await readRecords(session, `/m/api/account?account=${encodeURIComponent(folder)}`, fetchImpl);
-  return typeof body?.paused === "boolean" ? body.paused : null;
+  return { paused: typeof body?.paused === "boolean" ? body.paused : null, mixedSites: mixedSitesSchema.parse(body?.mixedSites) };
+}
+
+const splitPlanSchema: z.ZodType<SplitPlan> = z.object({
+  source: z.string(),
+  groups: z.array(
+    z.object({
+      site: z.enum(SITE_IDS),
+      folder: z.string(),
+      keep: z.boolean(),
+      files: z.number(),
+      bytes: z.number(),
+      archiveEntries: z.number(),
+      runs: z.number(),
+    }),
+  ),
+  unclassifiedFiles: z.number(),
+  unclassifiedBytes: z.number(),
+  onDrive: z.boolean(),
+});
+
+/** What splitting this folder by site would do. Rejects with the PC's reason when there is nothing to split. */
+export async function fetchSplitPlan(session: Session, folder: string, fetchImpl: Fetch = fetch): Promise<SplitPlan> {
+  const body = await get<{ plan?: unknown }>(session, `/m/api/account?account=${encodeURIComponent(folder)}&split=1`, LONG_TIMEOUT_MS, fetchImpl);
+  return readable(splitPlanSchema, body.plan);
 }
 
 /** Tells the PC that the album was opened, so it looks for its new posts sooner. A PC too old to know this ignores it. */
@@ -500,6 +534,8 @@ export interface AccountState {
   paused: boolean;
   /** What is wrong with the account; absent when nothing is, and from an older PC. */
   health?: AccountHealth;
+  /** As in `AccountFacts`. */
+  mixedSites?: SiteId[];
 }
 
 const accountStatesSchema = z.array(
@@ -511,6 +547,7 @@ const accountStatesSchema = z.array(
     paused: z.boolean(),
     // A kind a newer PC adds reads as plain "Failed" rather than losing the whole list.
     health: z.enum(ACCOUNT_HEALTHS).optional().catch("failed"),
+    mixedSites: mixedSitesSchema,
   }),
 );
 

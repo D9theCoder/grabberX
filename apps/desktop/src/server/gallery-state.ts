@@ -4,7 +4,7 @@ import { readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { addAlbumPosts, ALBUM_POSTS_MAX, albumName, ALBUMS_MAX, isAlbumId, removeAlbumPosts, sameAlbumName } from "@grabberx/shared/lib/albums";
 import type { Album, AlbumPost, AlbumSummary } from "@grabberx/shared/lib/albums";
-import type { AccountMarks, ResumePoint } from "@grabberx/shared/lib/gallery";
+import type { AccountMarks, AccountSource, ResumePoint } from "@grabberx/shared/lib/gallery";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { parseViewScore, viewed } from "@grabberx/shared/lib/view-score";
 import type { ViewScore } from "@grabberx/shared/lib/view-score";
@@ -30,6 +30,7 @@ interface Account {
   /** How much it is looked at, for "Most viewed". */
   views?: ViewScore;
   site?: SiteId;
+  source?: AccountSource;
   favorites: Set<string>;
   resume: Map<string, ResumePoint>;
 }
@@ -82,6 +83,13 @@ function parseAlbums(value: unknown): Album[] {
   return albums;
 }
 
+function parseSource(value: unknown): AccountSource | undefined {
+  if (!isRecord(value)) return undefined;
+  const site = SITES.find((known) => known === value.site);
+  if (!site) return undefined;
+  return typeof value.account === "string" && value.account !== "" ? { site, account: value.account } : { site };
+}
+
 function parseAccount(value: Record<string, unknown>): Account {
   const account = emptyAccount();
   if (isTime(value.seenAt)) account.seenAt = value.seenAt;
@@ -90,6 +98,8 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (views) account.views = views;
   const site = SITES.find((known) => known === value.site);
   if (site) account.site = site;
+  const source = parseSource(value.source);
+  if (source) account.source = source;
   if (Array.isArray(value.favorites)) {
     for (const key of value.favorites) if (typeof key === "string") account.favorites.add(key);
   }
@@ -133,10 +143,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, views, site, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, views, site, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, openedAt, views, site, source, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -221,6 +231,7 @@ function marksOf(state: State, account: string): AccountMarks {
     ...(entry?.openedAt === undefined ? {} : { openedAt: entry.openedAt }),
     ...(entry?.views === undefined ? {} : { views: entry.views }),
     ...(entry?.site === undefined ? {} : { site: entry.site }),
+    ...(entry?.source === undefined ? {} : { source: entry.source }),
     favorites: entry ? [...entry.favorites] : [],
     resume: entry ? Object.fromEntries(entry.resume) : {},
   };
@@ -240,13 +251,34 @@ export async function peekAccountMarks(account: string): Promise<AccountMarks> {
  * post would change identity, so what history says is remembered for when it can't say any more.
  */
 export async function accountSite(account: string, fromHistory: SiteId | undefined): Promise<SiteId | undefined> {
-  const stored = (await load()).accounts.get(folderKey(account))?.site;
+  const entry = (await load()).accounts.get(folderKey(account));
+  // Settled once (`settleFolderSources`), a run of another site in the folder never changes it.
+  if (entry?.source) return entry.source.site;
+  const stored = entry?.site;
   if (!fromHistory || fromHistory === stored) return fromHistory ?? stored;
   await update((state) => {
     accountOf(state, account).site = fromHistory;
     return true;
   }).catch((error: unknown) => console.warn("grabberX: could not remember an account's site.", error));
   return fromHistory;
+}
+
+/** Keeps whose folder each one is. One write for all that changed. */
+export async function rememberSources(sources: ReadonlyArray<{ folder: string; source: AccountSource }>): Promise<void> {
+  const same = (a: AccountSource | undefined, b: AccountSource) => a?.site === b.site && a.account === b.account;
+  const { accounts } = await load({ save: false });
+  if (sources.every(({ folder, source }) => same(accounts.get(folderKey(folder))?.source, source))) return;
+  await update((state) => {
+    let changed = false;
+    for (const { folder, source } of sources) {
+      const entry = accountOf(state, folder);
+      if (same(entry.source, source)) continue;
+      entry.source = source;
+      entry.site = source.site;
+      changed = true;
+    }
+    return changed;
+  }).catch((error: unknown) => console.warn("grabberX: could not remember which account a folder holds.", error));
 }
 
 export function setFavorites(account: string, keys: readonly string[], on: boolean): Promise<void> {
@@ -405,9 +437,11 @@ export function renameAccountState(from: string, to: string): Promise<void> {
 export function splitAccountState(
   source: string,
   keepSite: SiteId,
+  keepSource: AccountSource | undefined,
   splits: ReadonlyArray<{
     folder: string;
     site: SiteId;
+    source?: AccountSource;
     movedPaths: ReadonlySet<string>;
     movedFavoriteKeys: ReadonlySet<string>;
   }>,
@@ -416,11 +450,13 @@ export function splitAccountState(
     const sourceKey = folderKey(source);
     const from = accountOf(state, source);
     from.site = keepSite;
+    from.source = keepSource ?? { site: keepSite };
     for (const split of splits) {
       const targetKey = folderKey(split.folder);
       if (targetKey === sourceKey) continue;
       const to = accountOf(state, split.folder);
       to.site = split.site;
+      to.source = split.source ?? { site: split.site };
       if (from.seenAt !== undefined && to.seenAt === undefined) to.seenAt = from.seenAt;
       for (const path of split.movedPaths) {
         const point = from.resume.get(path);
@@ -474,6 +510,10 @@ export async function importMarks(text: string): Promise<ImportedMarks | null> {
       }
       if (!ours.site && theirs.site) {
         ours.site = theirs.site;
+        changed = true;
+      }
+      if (!ours.source && theirs.source) {
+        ours.source = theirs.source;
         changed = true;
       }
     }

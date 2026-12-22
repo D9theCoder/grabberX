@@ -9,7 +9,8 @@ import { captureCovers, coversAcross, settleCovers } from "@/components/library/
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { RenameDialog } from "@/components/library/rename-dialog";
-import { mixedSiteNames, SplitFolderDialog, splitSummaryMessage } from "@/components/library/split-folder-dialog";
+import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
+import { mixedSiteNames, splitSummaryMessage } from "@grabberx/shared/lib/site-split";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { useAccountActions } from "@/components/library/use-account-actions";
 import { useUpdateCheck } from "@/components/use-update-check";

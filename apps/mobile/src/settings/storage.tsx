@@ -22,19 +22,24 @@ export interface StorageProps {
 }
 
 export function StorageSettings(props: StorageProps) {
-  const [place, setPlace] = useState<Place>(lastPlace);
+  const [chosen, setPlace] = useState<Place>(lastPlace);
+  // The PC's side needs the PC, so without it there is nothing to choose between.
+  const { away } = props.form;
+  const place = away ? "phone" : chosen;
   return (
     <>
-      <Segmented
-        label="Storage on"
-        value={place}
-        options={PLACES}
-        onChange={(next) => {
-          lastPlace = next;
-          setPlace(next);
-        }}
-        stretch
-      />
+      {away ? null : (
+        <Segmented
+          label="Storage on"
+          value={place}
+          options={PLACES}
+          onChange={(next) => {
+            lastPlace = next;
+            setPlace(next);
+          }}
+          stretch
+        />
+      )}
       {place === "phone" ? <PhoneStorageSettings {...props} /> : <PcStorageSettings {...props} />}
     </>
   );

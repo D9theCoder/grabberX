@@ -1,4 +1,5 @@
 import { formatCount } from "@grabberx/shared/lib/format";
+import { siteDef } from "@grabberx/shared/lib/sites";
 import type { RunStatus } from "@grabberx/shared/lib/spec";
 import type { UpdateAccountData, UpdateAllResult } from "@/lib/update-spec";
 
@@ -17,7 +18,7 @@ const ACTIVE_SKIP_REASONS = new Set((["queued", "running", "stopping"] as const)
 // The copy of the Library's update and move actions, here so tests can pin the wording.
 
 export function updateAccountMessage(folder: string, data: UpdateAccountData): UpdateMessage {
-  const assumed = data.assumedSite ? `Assumed X for ${folder}. ` : "";
+  const assumed = data.assumedSite ? `Assumed ${siteDef(data.assumedSite).label} for ${folder}. ` : "";
   return { tone: "info", text: `${assumed}Update for ${folder} is queued. Follow it on the Download page.` };
 }
 
@@ -28,7 +29,9 @@ export function moveAccountMessage(from: string, to: string): UpdateMessage {
 export function updateAllMessage({ started, assumed, skipped }: UpdateAllResult): UpdateMessage {
   const queued = started === 1 ? "1 update queued." : `${formatCount(started)} updates queued.`;
   const parts = [started === 0 ? "No updates queued." : queued];
-  if (assumed.length > 0) parts.push(`Assumed X for ${assumed.join(", ")}.`);
+  for (const site of new Set(assumed.map((entry) => entry.site))) {
+    parts.push(`Assumed ${siteDef(site).label} for ${assumed.filter((entry) => entry.site === site).map((entry) => entry.folder).join(", ")}.`);
+  }
 
   const active = skipped.filter((skip) => ACTIVE_SKIP_REASONS.has(skip.reason));
   if (active.length > 0) {

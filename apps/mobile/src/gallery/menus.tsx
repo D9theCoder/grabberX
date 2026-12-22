@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
 import { whyNot } from "../core/runs";
 import { phoneDownloadsAvailable } from "../../modules/phone-downloads";
@@ -21,6 +22,7 @@ import {
   ResumeIcon,
   ViewedIcon,
 } from "../ui/menu-icons";
+import { SplitRow } from "./split-sheet";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
 
 /** Keeping a whole account on this phone, in the album's menu and in the one its cover opens when held. */
@@ -49,9 +51,11 @@ export function AccountMenu({
   onlyHere,
   kept,
   empty,
+  mixed,
   onKeep,
   onLetGo,
   onPause,
+  onSplit,
   onRename,
   onDelete,
   onLimits,
@@ -70,8 +74,11 @@ export function AccountMenu({
   /** This phone keeps the account. */
   kept: boolean;
   empty: boolean;
+  /** The sites its files came from, when there is more than one. */
+  mixed: readonly SiteId[] | undefined;
   onKeep: () => void;
   onLetGo: () => void;
+  onSplit: () => void;
   onPause: (paused: boolean) => void;
   onRename: () => void;
   onDelete: () => void;
@@ -102,6 +109,7 @@ export function AccountMenu({
         hint={whyNot(away, access, "canChangeSettings")}
         onPress={choose(() => onPause(!paused))}
       />
+      <SplitRow sites={mixed} busy={busy || updating} onPress={choose(onSplit)} />
       <SheetRow
         label="Rename folder"
         icon={RenameIcon}

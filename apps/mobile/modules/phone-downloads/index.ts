@@ -100,6 +100,8 @@ interface Native {
   signIn(site: string): Promise<boolean>;
   signOut(site: string): Promise<void>;
   deleteFiles(files: [string, string][]): Promise<number>;
+  /** Absent in an app built before folders could be split from the phone. */
+  moveToFolder?(from: string, to: string, paths: string[]): Promise<number>;
   freeSynced(): Promise<number>;
   setOpen(open: boolean): Promise<void>;
   addListener(event: "onChange", listener: (change: { what: What[] }) => void): { remove(): void };
@@ -136,6 +138,11 @@ export const removePhoneEngine = async () => (await native?.removeEngine?.()) ??
 export const signInOnPhone = (site: string) => need().signIn(site);
 export const signOutOnPhone = (site: string) => need().signOut(site);
 export const deletePhoneFiles = (files: [string, string][]) => need().deleteFiles(files);
+/**
+ * Files the PC moved to another of its folders: this phone's own copies of them follow. Answers how many did, or -1 when
+ * a download or a sync is using them now.
+ */
+export const movePhoneFiles = async (from: string, to: string, paths: string[]) => (await native?.moveToFolder?.(from, to, paths)) ?? 0;
 export const freeSyncedPhoneFiles = () => need().freeSynced();
 export const setPhoneFilesOpen = (open: boolean) => need().setOpen(open);
 

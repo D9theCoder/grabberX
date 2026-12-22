@@ -1,5 +1,6 @@
+import { formatBytes, formatCount } from "./format";
 import { postInfoOf, SNOWFLAKES } from "./post-info";
-import { siteForUrl } from "./sites";
+import { FOLDER_PATTERN, siteDef, siteForUrl } from "./sites";
 import type { JobSpec, SiteId } from "./spec";
 import { parseTwitterArchiveEntry } from "./twitter-id";
 
@@ -260,4 +261,40 @@ export interface SplitResult {
     archiveEntries: number;
   }>;
   unclassifiedFiles: number;
+}
+
+/** Formats site labels in plain English, e.g. "X and Instagram". */
+export function mixedSiteNames(sites: readonly SiteId[]): string {
+  const labels = sites.map((site) => siteDef(site).label);
+  if (labels.length <= 1) return labels[0] ?? "";
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
+}
+
+/** One-line confirmation after a folder split completes. */
+export function splitSummaryMessage(result: SplitResult): string {
+  const kept = siteDef(result.keptSite).label;
+  const parts = result.created.map(
+    (entry) =>
+      `${siteDef(entry.site).label} (${formatCount(entry.files)} ${entry.files === 1 ? "file" : "files"}) to ${entry.folder}`,
+  );
+  return `Split ${result.source}: kept ${kept} in ${result.source}, moved ${parts.join(", ")}.`;
+}
+
+/** What of a site's is in the folder, e.g. "12 files (3 MB) · 2 runs". */
+export function splitGroupDetail({ files, bytes, runs }: Pick<SplitGroup, "files" | "bytes" | "runs">): string {
+  const parts: string[] = [];
+  if (files > 0) parts.push(`${formatCount(files)} ${files === 1 ? "file" : "files"} (${formatBytes(bytes)})`);
+  else parts.push("0 files on disk");
+  if (runs > 0) parts.push(`${formatCount(runs)} ${runs === 1 ? "run" : "runs"}`);
+  return parts.join(" · ");
+}
+
+/** Why a new folder can't have this name, or null when it can. */
+export function splitTargetProblem(name: string, source: string): string | null {
+  const value = name.trim();
+  if (!value) return "Enter a folder name.";
+  if (!FOLDER_PATTERN.test(value) || value.endsWith(".")) return "Use 1–64 letters, numbers, dots, dashes or _.";
+  if (value.toLowerCase() === source.toLowerCase()) return "Choose a different name from the original folder.";
+  return null;
 }

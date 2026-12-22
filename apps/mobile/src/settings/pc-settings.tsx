@@ -8,7 +8,7 @@ import type { PcSettings, Session } from "../core/api";
 import { IDLE_POLL_MS } from "../core/runs";
 import { applyChange, changeAction, wholeNumber } from "../core/settings";
 import type { SettingsChange } from "../core/settings";
-import { useLibrary } from "../state/library-context";
+import { useLibrary, useMedia } from "../state/library-context";
 import { usePc } from "../state/use-pc";
 import { Notice } from "../ui/controls";
 import { type, useColors } from "../ui/theme";
@@ -20,11 +20,12 @@ type Status = { section: Section; text: string; danger?: boolean };
 export interface PcSettingsForm {
   shown: PcSettings | undefined;
   locked: boolean;
-  away: boolean;
   save: (section: Section, change: SettingsChange, done?: string) => void;
   saveNumber: (section: Section, raw: string, change: (value: number) => SettingsChange) => void;
   statusOf: (section: Section) => Status | null;
   reload: () => Promise<void>;
+  /** The PC can't be reached: nothing of its settings is shown then, rather than old values or a wait for them. */
+  away: boolean;
   /** What stands where the PC's settings go until it has answered. */
   unread: ReactNode;
   /** Says that this phone may only look, when that is so. */
@@ -40,7 +41,9 @@ const FAILED_MS = 10_000;
 const remembered = new WeakMap<Session, PcSettings>();
 
 export function usePcSettings(): PcSettingsForm {
-  const { session, access, problem } = useLibrary();
+  const { session, access } = useLibrary();
+  // Also from the start of the app, where the PC didn't answer the last time and hasn't yet.
+  const { away } = useMedia();
   const colors = useColors();
   const pc = usePc("settings", fetchSettings, (data) => (data?.drive?.enabled ? DRIVE_POLL_MS : data ? null : IDLE_POLL_MS));
   /** What the screen shows while changes are on their way. */
@@ -57,13 +60,13 @@ export function usePcSettings(): PcSettingsForm {
 
   if (session && pc.data) remembered.set(session, pc.data);
   const shown = pending ?? pc.data ?? (session ? remembered.get(session) : undefined);
-  const away = problem?.kind === "unreachable";
   // A remembered answer may be out of date, so nothing is changed from it.
   const locked = !access.canChangeSettings || away || (!pending && !pc.data);
 
   /** One at a time and in order, so a quick second change can't be overtaken by the first. */
   function save(section: Section, change: SettingsChange, done = "Saved") {
-    if (!session || !shown) return;
+    // A field that was open when the PC went keeps what was typed, to be saved once it is back.
+    if (!session || !shown || away) return;
     setPending(applyChange(shown, change));
     setStatus(null);
     waiting.current += 1;
@@ -94,8 +97,8 @@ export function usePcSettings(): PcSettingsForm {
     saveNumber,
     statusOf: (section) => (status?.section === section ? status : null),
     reload: pc.reload,
-    unread: pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />,
-    viewOnly: access.canChangeSettings ? null : (
+    unread: away ? null : pc.error ? <Notice text={pc.error} action="Try again" onAction={() => void pc.reload()} /> : <ActivityIndicator color={colors.accent} />,
+    viewOnly: access.canChangeSettings || away ? null : (
       <Text style={[type.small, { color: colors.ink2 }]}>
         This phone can only view the PC&apos;s settings. To change them, turn on &quot;{PHONE_PERMISSION_LABEL.canChangeSettings}&quot; for it on the PC in
         Settings → Phones.

@@ -203,7 +203,8 @@ export async function forgetSizes(root: string): Promise<void> {
 
 /** The user asked for a refresh: every folder and file is read again the next time it is needed. */
 export function forgetTrees(): void {
-  state().since = Date.now();
+  // A look in this same millisecond may have come before the change the user is after, so it counts as too old as well.
+  state().since = Date.now() + 1;
 }
 
 /** A renamed account keeps its listing: the files did not change, only the folder above them. */

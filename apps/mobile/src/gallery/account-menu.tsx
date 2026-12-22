@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
+import type { SiteId } from "@grabberx/shared/lib/spec";
 import { act } from "../core/api";
 import { keptAccountOf } from "../core/keep";
 import { filesByAccount } from "../core/library";
@@ -16,15 +17,21 @@ import { AlbumIcon, BinIcon, CalendarIcon, PauseBarsIcon, ReloadIcon, RenameIcon
 import { afterClosing, Menu, SheetHeading, SheetRow } from "../ui/overlays";
 import { askKeep } from "./keep-sheet";
 import { KeepRows, RenameFolderSheet } from "./menus";
+import { SplitRow, useSplitFolder } from "./split-sheet";
 import { useDeleteFolder } from "./use-delete-folder";
 
 /**
  * One account's menu, the same as the PC's right click: the list row's More button and a hold on a row or a grid cover
- * open it. `pausedOf` says whether automatic updates skip an account, or undefined while the PC hasn't said.
+ * open it. `pausedOf` says whether automatic updates skip an account, or undefined while the PC hasn't said; `mixedOf`
+ * which sites a folder mixes, if it does.
  */
 export function useAccountMenu(
   pc: ReturnType<typeof useAct>,
-  { pausedOf, onChanged }: { pausedOf: (folder: string) => boolean | undefined; onChanged?: () => void },
+  {
+    pausedOf,
+    mixedOf,
+    onChanged,
+  }: { pausedOf: (folder: string) => boolean | undefined; mixedOf: (folder: string) => readonly SiteId[] | undefined; onChanged?: () => void },
 ) {
   const { listing, access, changed, albumRenamed, prefs, keepAccount } = useLibrary();
   const { runs, reload: reloadRuns } = useAccountRuns();
@@ -80,6 +87,8 @@ export function useAccountMenu(
   };
   const deleteFolder = useDeleteFolder(pc, { onDeleted: () => onChanged?.() });
 
+  const splitting = useSplitFolder(pc, () => onChanged?.());
+
   const close = () => setActing((current) => current && { ...current, open: false });
   const choose = afterClosing(close);
   const paused = acting ? pausedOf(acting.folder) : undefined;
@@ -123,6 +132,7 @@ export function useAccountMenu(
               hint={whyNot(pc.away, access, "canChangeSettings")}
               onPress={choose(() => void setPaused(acting.folder, !paused))}
             />
+            <SplitRow sites={mixedOf(acting.folder)} busy={pc.busy !== null || runs.has(acting.folder)} onPress={choose(() => splitting.ask(acting.folder))} />
             <SheetRow
               label="Rename…"
               icon={RenameIcon}
@@ -152,6 +162,7 @@ export function useAccountMenu(
         ) : null}
       </Menu>
 
+      {splitting.sheet}
       <RenameFolderSheet
         open={renaming !== null}
         folder={renaming ?? ""}

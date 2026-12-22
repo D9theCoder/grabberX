@@ -8,7 +8,7 @@ import { canSmooth } from "../../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
 import { needsSecurePairing } from "../../../core/api";
-import { cookiesPatch, frequencyOfKind } from "../../../core/settings";
+import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { usePcSettings } from "../../../settings/pc-settings";
 import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
@@ -50,6 +50,14 @@ const TABS = ALL_TABS.filter((tab) => tab.id !== "motion" || canSmooth);
 let lastTab: TabId = "general";
 
 /**
+ * The PC's own settings on a page that has others too. Without the PC they are out of sight and not gone, so something
+ * half typed is still there when it answers again a moment later.
+ */
+function PcPart({ away, children }: { away: boolean; children: ReactNode }) {
+  return <View style={[styles.part, away && styles.hidden]}>{children}</View>;
+}
+
+/**
  * One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. The
  * sections' bar takes the tab bar's place at the bottom, so the list keeps the same room for it.
  */
@@ -69,9 +77,12 @@ export default function SettingsScreen() {
   const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const colors = useColors();
   const { look, setLook } = useLook();
-  const [tab, setTab] = useState<TabId>(lastTab);
-  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([lastTab]));
+  const [chosen, setChosen] = useState<TabId>(lastTab);
   const form = usePcSettings();
+  const { tabs, current: tab } = sectionsNow(TABS, chosen, form.away);
+  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([tab]));
+  // The PC went, or came back, with its section in front.
+  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
   const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
   const { message, say } = useMessage();
   // The long parts are built once the slide into the screen is over.
@@ -83,8 +94,7 @@ export default function SettingsScreen() {
     // Leaves a field being typed in, so it is saved.
     Keyboard.dismiss();
     lastTab = next;
-    setTab(next);
-    setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
+    setChosen(next);
   }
 
   const settings = shown?.settings;
@@ -129,28 +139,30 @@ export default function SettingsScreen() {
             <Segmented label="Album transition" value={prefs.albumTransition} options={ALBUM_TRANSITIONS} onChange={setAlbumTransition} />
           </Row>
         </Group>
-        {viewOnly}
-        {read ? (
-          <Group title="Sign-in on the PC" status={statusOf("signin")}>
-            <SelectRow
-              label="Cookies from"
-              value={read.settings.cookies.browser}
-              options={BROWSERS}
-              disabled={locked}
-              onChange={(browser) => save("signin", { settings: cookiesPatch(browser, read.settings.cookies.profile ?? "") })}
-            />
-            <CommitRow
-              wide
-              label="Browser profile"
-              hint="Optional. Leave empty for the default profile."
-              value={read.settings.cookies.profile ?? ""}
-              disabled={locked}
-              onCommit={(profile) => save("signin", { settings: cookiesPatch(read.settings.cookies.browser, profile) })}
-            />
-          </Group>
-        ) : (
-          unread
-        )}
+        <PcPart away={away}>
+          {viewOnly}
+          {read ? (
+            <Group title="Sign-in on the PC" status={statusOf("signin")}>
+              <SelectRow
+                label="Cookies from"
+                value={read.settings.cookies.browser}
+                options={BROWSERS}
+                disabled={locked}
+                onChange={(browser) => save("signin", { settings: cookiesPatch(browser, read.settings.cookies.profile ?? "") })}
+              />
+              <CommitRow
+                wide
+                label="Browser profile"
+                hint="Optional. Leave empty for the default profile."
+                value={read.settings.cookies.profile ?? ""}
+                disabled={locked}
+                onCommit={(profile) => save("signin", { settings: cookiesPatch(read.settings.cookies.browser, profile) })}
+              />
+            </Group>
+          ) : (
+            unread
+          )}
+        </PcPart>
         {look === "glass" && settled ? <GlassOptions /> : null}
       </>
     ),
@@ -255,7 +267,7 @@ export default function SettingsScreen() {
       <>
         <SmoothSettings />
         <Group title="Storage">
-          {toStorage("Sizes and limits", "Limits and Clear for smooth videos on this phone and on the PC.")}
+          {toStorage("Sizes and limits", away ? "Limits and Clear for smooth videos on this phone." : "Limits and Clear for smooth videos on this phone and on the PC.")}
         </Group>
         <ProcessedVideos limit={SMOOTH_LISTED} />
       </>
@@ -269,16 +281,18 @@ export default function SettingsScreen() {
           <Row label="By account" hint="What each account keeps here, with this phone's own downloads, and a way to free it up." onPress={() => router.push("/phone-storage")} />
           {toStorage("Storage", "Sizes, limits, and how to clear what is saved here.")}
         </Group>
-        <Group
-          title="What this phone may do"
-          footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
-        >
-          {DEVICE_PERMISSION_ORDER.map((permission) => (
-            <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
-              <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
-            </Row>
-          ))}
-        </Group>
+        {away ? null : (
+          <Group
+            title="What this phone may do"
+            footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
+          >
+            {DEVICE_PERMISSION_ORDER.map((permission) => (
+              <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
+                <Text style={[type.body, { color: colors.ink2 }]}>{access[permission] ? "On" : "Off"}</Text>
+              </Row>
+            ))}
+          </Group>
+        )}
         <Group
           title="Connection"
           footer={
@@ -301,24 +315,26 @@ export default function SettingsScreen() {
 
     drive: () => (
       <>
-        {!read ? (
-          unread
-        ) : drive ? (
-          <>
-            {viewOnly}
-            <DriveGroup
-              drive={drive}
-              locked={locked}
-              status={statusOf("drive")}
-              onSave={(patch) => save("drive", { drive: patch })}
-              onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
-              onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
-              onStorage={() => choose("storage")}
-            />
-          </>
-        ) : (
-          <Notice text="Update grabberX on the PC to set up Google Drive from here." />
-        )}
+        <PcPart away={away}>
+          {!read ? (
+            unread
+          ) : drive ? (
+            <>
+              {viewOnly}
+              <DriveGroup
+                drive={drive}
+                locked={locked}
+                status={statusOf("drive")}
+                onSave={(patch) => save("drive", { drive: patch })}
+                onUploads={(raw) => saveNumber("drive", raw, (uploadConcurrency) => ({ drive: { uploadConcurrency } }))}
+                onSync={() => save("drive", { driveAction: "drive.sync" }, "Sync started")}
+                onStorage={() => choose("storage")}
+              />
+            </>
+          ) : (
+            <Notice text="Update grabberX on the PC to set up Google Drive from here." />
+          )}
+        </PcPart>
         <PhoneDriveGroup session={session} allowed={access.canUseDrive} away={away} />
       </>
     ),
@@ -330,12 +346,13 @@ export default function SettingsScreen() {
       header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={
         <>
-          <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
+          <SettingsTabs tabs={tabs} current={tab} onChange={choose} />
           <ProblemNotice message={message} />
         </>
       }
     >
       <View style={styles.fill}>
+        {/* All of them, so the PC's own section only goes out of sight with it. */}
         {TABS.map(({ id }) =>
           visited.has(id) ? (
             <Panel key={id} shown={id === tab}>
@@ -351,5 +368,6 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
+  part: { gap: space.section },
   page: { paddingHorizontal: space.screen, gap: space.section },
 });

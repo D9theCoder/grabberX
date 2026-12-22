@@ -1,13 +1,17 @@
 import "server-only";
 import { stat } from "node:fs/promises";
-import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import type { AccountSource } from "@grabberx/shared/lib/gallery";
+import { isPostLinkRun, postFolderOf, readSharedLink } from "@grabberx/shared/lib/shared-link";
 import { disambiguatedFolderName, siteOfSpec } from "@grabberx/shared/lib/site-split";
 import { folderNameFor, siteDef } from "@grabberx/shared/lib/sites";
 import type { JobSpec, Run, SiteId } from "@grabberx/shared/lib/spec";
-import { folderKey, runsForFolder } from "@/lib/update-spec";
-import { readArchiveSites } from "@/server/archive";
-import { peekAccountMarks } from "@/server/gallery-state";
+import { folderSource } from "@/lib/folder-source";
+import type { FolderSource } from "@/lib/folder-source";
+import { folderKey, groupRunsByFolder, runsForFolder } from "@/lib/update-spec";
+import { readArchiveEvidence } from "@/server/archive";
+import { peekAccountMarks, rememberSources } from "@/server/gallery-state";
 import { isReserved, isValidFolderName, resolveAccountDir } from "@/server/paths";
+import { mapLimit } from "@/server/pool";
 import { runQueue } from "@/server/run-queue";
 
 const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
@@ -15,73 +19,78 @@ const isDirectory = async (path: string) => (await stat(path).catch(() => null))
 export interface FolderSiteInfo {
   /** True when the folder exists on disk or has an active run creating it. */
   exists: boolean;
-  /** Distinct sites belonging to this folder, oldest/primary site first. */
+  /** Distinct sites belonging to this folder, its own first. */
   sites: SiteId[];
-  /** Oldest/original site that owns this folder, when known. */
+  /** The site that owns this folder, when known. */
   primarySite?: SiteId;
   /** True when two or more distinct sites are present in this folder's runs or archive. */
   mixed: boolean;
 }
 
+/** What is known of a folder's account: `lib/folder-source.ts` decides, this gathers what it goes by. */
+async function readFolderSource(mediaRoot: string, folder: string, runs: readonly Run[], active: readonly Run[]): Promise<FolderSource> {
+  const [archive, marks] = await Promise.all([readArchiveEvidence(mediaRoot, folder), peekAccountMarks(folder)]);
+  return folderSource({
+    folder,
+    runs: runsForFolder(folder, runs),
+    archive,
+    active: active.map((run) => siteOfSpec(run.spec)),
+    remembered: marks.source,
+    shown: marks.site,
+  });
+}
+
+const activeIn = (folder: string) =>
+  runQueue.list().filter((run) => !run.spec.simulate && !isPostLinkRun(run.spec) && folderKey(folderNameFor(run.spec)) === folderKey(folder));
+
 /**
- * Inspects which site(s) belong to `folder` using real account runs (oldest first), active queued/running
- * jobs, `archive.sqlite3`, and the remembered site in `gallery.json`.
+ * Whose account each folder is, for updates and pages, by `folderKey`. What is new is kept in `gallery.json` (one write
+ * for all of them), so it outlives the run history; a phone's reads pass `save: false`. `runs` is the whole history.
+ */
+export async function settleFolderSources(
+  mediaRoot: string,
+  folders: readonly string[],
+  runs: readonly Run[],
+  { save = true } = {},
+): Promise<Map<string, FolderSource>> {
+  const history = groupRunsByFolder(runs);
+  const found = await mapLimit([...folders], 8, async (folder) => {
+    if (!isValidFolderName(folder) || isReserved(folder)) return null;
+    return { folder, source: await readFolderSource(mediaRoot, folder, history.get(folderKey(folder)) ?? [], activeIn(folder)) };
+  });
+  const known = found.filter((item) => item !== null);
+  const result = new Map(known.map(({ folder, source }) => [folderKey(folder), source]));
+  if (!save) return result;
+  await rememberSources(
+    known.flatMap(({ folder, source: { source, guessed } }) =>
+      // A name that only looks like the account is asked for again, so an update can say that it assumed it.
+      source ? [{ folder, source: guessed ? { site: source.site } : source }] : [],
+    ),
+  );
+  return result;
+}
+
+/**
+ * Inspects which site(s) belong to `folder` using real account runs, active queued/running jobs, `archive.sqlite3`,
+ * and what `gallery.json` remembers.
  */
 export async function detectFolderSites(
   mediaRoot: string,
   folder: string,
   runs: readonly Run[],
-): Promise<FolderSiteInfo> {
-  if (!isValidFolderName(folder) || isReserved(folder)) {
-    return { exists: false, sites: [], mixed: false };
-  }
+): Promise<FolderSiteInfo & { source?: AccountSource }> {
+  const nothing = { exists: false, sites: [], mixed: false };
+  if (!isValidFolderName(folder) || isReserved(folder)) return nothing;
   let dir: string;
   try {
     dir = resolveAccountDir(mediaRoot, folder);
   } catch {
-    return { exists: false, sites: [], mixed: false };
+    return nothing;
   }
-
-  const key = folderKey(folder);
-  const activeRuns = runQueue
-    .list()
-    .filter((run) => !run.spec.simulate && !isPostLinkRun(run.spec) && folderKey(folderNameFor(run.spec)) === key);
-  const onDisk = await isDirectory(dir);
-  const exists = onDisk || activeRuns.length > 0;
-  if (!exists) return { exists: false, sites: [], mixed: false };
-
-  const sites: SiteId[] = [];
-  const push = (site: SiteId | undefined) => {
-    if (site && !sites.includes(site)) sites.push(site);
-  };
-
-  // Real account runs, oldest first so the original profile keeps the original folder name.
-  const history = runsForFolder(folder, runs).filter((run) => !run.spec.simulate && !isPostLinkRun(run.spec));
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    push(siteOfSpec(history[i]!.spec));
-  }
-  for (const active of activeRuns) {
-    push(siteOfSpec(active.spec));
-  }
-
-  if (onDisk) {
-    for (const site of await readArchiveSites(mediaRoot, folder)) {
-      push(site);
-    }
-  }
-
-  // Fallback when both runs and archive have no site clues yet (e.g. pruned history on an older folder).
-  if (sites.length === 0) {
-    const marks = await peekAccountMarks(folder);
-    push(marks.site);
-  }
-
-  return {
-    exists: true,
-    sites,
-    primarySite: sites[0],
-    mixed: sites.length >= 2,
-  };
+  const active = activeIn(folder);
+  if (!(await isDirectory(dir)) && active.length === 0) return nothing;
+  const { sites, source } = await readFolderSource(mediaRoot, folder, runs, active);
+  return { exists: true, sites, primarySite: sites[0], mixed: sites.length >= 2, ...(source ? { source } : {}) };
 }
 
 export type DownloadFolderResolution =
@@ -93,6 +102,7 @@ export type DownloadFolderResolution =
  * overwrite each other's update target:
  * - No explicit folder override: keeps `<username>` unless that folder already belongs to a different site,
  *   in which case it routes to `<username>_<site>` (reusing it if it already holds that site).
+ * - One post's link goes beside the account's other files, or to that same `<username>_<site>`.
  * - Explicit folder override: refuses if that folder already holds a different site's downloads.
  */
 export async function resolveDownloadFolder(
@@ -101,10 +111,11 @@ export async function resolveDownloadFolder(
   runs: readonly Run[],
 ): Promise<DownloadFolderResolution> {
   const baseFolder = folderNameFor(spec);
-  if (isPostLinkRun(spec)) return { ok: true, folder: baseFolder };
-
   const targetSite = siteOfSpec(spec);
-  const explicit = Boolean(spec.folder?.trim());
+  // One post's link names its account's folder by itself (`postFolderOf`), so that is no choice of the user's.
+  const post = isPostLinkRun(spec) ? readSharedLink(spec.account) : null;
+  const explicit = post ? folderKey(baseFolder) !== folderKey(postFolderOf(post)) : Boolean(spec.folder?.trim());
+  if (post && (explicit || !post.account)) return { ok: true, folder: baseFolder };
   const existing = await detectFolderSites(mediaRoot, baseFolder, runs);
 
   if (!existing.exists || existing.sites.length === 0 || existing.sites.includes(targetSite)) {

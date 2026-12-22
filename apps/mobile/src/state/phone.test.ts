@@ -5,7 +5,8 @@ const native = {
   readFiles: vi.fn(),
   readAccounts: vi.fn(),
   dropMissing: vi.fn(),
-  onChange: vi.fn((_listener: () => void) => () => {}),
+  move: vi.fn(),
+  onChange: vi.fn((_listener: (what: readonly string[]) => void) => () => {}),
 };
 
 vi.mock("react", () => ({ useSyncExternalStore: () => null }));
@@ -16,7 +17,8 @@ vi.mock("../../modules/phone-downloads", () => ({
   readPhoneFiles: () => native.readFiles(),
   readPhoneAccounts: () => native.readAccounts(),
   dropMissingPhoneFiles: () => native.dropMissing(),
-  onPhoneChange: (listener: () => void) => native.onChange(listener),
+  movePhoneFiles: (from: string, to: string, paths: string[]) => native.move(from, to, paths),
+  onPhoneChange: (listener: (what: readonly string[]) => void) => native.onChange(listener),
   enqueuePhoneJobs: vi.fn(),
   resumePhoneWork: vi.fn(),
   signInOnPhone: vi.fn(),
@@ -46,5 +48,24 @@ describe("phone startup split", () => {
     expect(native.readAccounts).toHaveBeenCalledTimes(1);
     expect(native.dropMissing).toHaveBeenCalledTimes(1);
     expect(phone.phoneNow().state?.open).toBe(true);
+  });
+
+  it("moves this phone's own files after a split, whatever the case of their folder, once nothing uses them", async () => {
+    native.readFiles.mockResolvedValue(["Image/1.jpg", "Image/2.jpg"].map((path) => ({ folder: "Alice", path, site: "x", size: 10, mtime: 1, uri: "file:///1.jpg", sent: 1 })));
+    native.move.mockReset().mockResolvedValueOnce(-1).mockResolvedValue(1);
+    const phone = await import("./phone");
+    await phone.startPhoneFiles();
+    phone.followSplit("alice", [{ account: "alice_x", folder: "Image", filename: "1.jpg" }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(native.move.mock.calls).toEqual([["Alice", "alice_x", ["Image/1.jpg"]]]);
+
+    // A sync had them; it says when it is done.
+    const changed = native.onChange.mock.calls[0]![0];
+    changed(["sync"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(native.move).toHaveBeenCalledTimes(2);
+    changed(["sync"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(native.move).toHaveBeenCalledTimes(2);
   });
 });

@@ -92,8 +92,8 @@ export default function PhoneStorageScreen() {
       <LargeTitle title="On this phone" subtitle={`${counted(total.files, "file")}, ${formatBytes(total.bytes)}`} />
       <Group footer="Tap an account to free up space on this phone or keep more of it.">
         <SwitchRow
-          label="Mark photos kept on this phone"
-          hint="A small phone shows on tiles whose file is saved here."
+          label="Mark photos on this phone"
+          hint="A small phone shows on tiles whose file is kept here, and a small clock on those only cached because you opened them. Cached ones go when their limit is reached."
           value={prefs.phoneBadge}
           onChange={setPhoneBadge}
         />

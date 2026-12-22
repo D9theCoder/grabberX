@@ -312,6 +312,12 @@ export class KeepEngine {
     return this.held.get(fileKey(file))?.bytes ?? null;
   }
 
+  /** Why what is held of a file is here: null when nothing is, or the library hasn't said yet. */
+  reasonOf(file: Pick<OfflineIndexFile, "id" | "v">): KeepReason | null {
+    const key = fileKey(file);
+    return this.held.has(key) ? (this.reasons.get(key) ?? null) : null;
+  }
+
   has(file: Pick<OfflineIndexFile, "id" | "v">): boolean {
     return this.held.has(fileKey(file));
   }

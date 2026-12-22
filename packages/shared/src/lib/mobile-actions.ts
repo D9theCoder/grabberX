@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { driveSettingsPatchSchema } from "./drive";
+import type { SplitResult } from "./site-split";
 import { SMOOTH_ID } from "./smooth-cache";
+import { SITE_IDS } from "./spec";
 import { PC_CLEARABLE, PC_LIMITED } from "./storage";
 import { updateLimitSchema } from "./update-limits";
 
@@ -87,6 +89,8 @@ export const phoneActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("account.update"), account: folder, limit: updateLimitSchema.optional() }),
   z.strictObject({ action: z.literal("accounts.update"), accounts: z.array(folder).min(1).max(1000).optional() }),
   z.strictObject({ action: z.literal("account.rename"), account: folder, to: folder }),
+  // One folder per site, for a folder that holds more than one. `targets`: the new folders' names, by site.
+  z.strictObject({ action: z.literal("account.split"), account: folder, targets: z.partialRecord(z.enum(SITE_IDS), folder).optional() }),
   // The whole folder, to the PC's Recycle Bin, and Undo for it.
   z.strictObject({ action: z.literal("account.delete"), account: folder }),
   z.strictObject({ action: z.literal("account.restore"), account: folder }),
@@ -144,6 +148,7 @@ export const PHONE_ACTION_PERMISSION: Record<PhoneAction["action"], PhonePermiss
   "account.update": "canDownload",
   "accounts.update": "canDownload",
   "account.rename": "canManageFiles",
+  "account.split": "canManageFiles",
   "account.delete": "canManageFiles",
   "account.restore": "canManageFiles",
   "account.pause": "canChangeSettings",
@@ -187,5 +192,7 @@ export type PhoneActionResult =
       failed?: string[];
       /** `account.rename`: the folder's new name. `account.delete` and `account.restore`: the folder. */
       folder?: string;
+      /** `account.split`: what went where. */
+      split?: SplitResult;
     }
   | { ok: false; error: string };

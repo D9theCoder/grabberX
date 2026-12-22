@@ -25,10 +25,11 @@ import type { Session } from "../core/api";
 import { albumCards, keepListedAlbums, renamedEntry, seenAlbum, seenAlbums } from "../core/library";
 import type { AlbumTransition, Columns, HomeColumns, LibrarySort, PinchMode, SeenAlbum } from "../core/library";
 import { canAskDrive, isAppOffline } from "../core/connectivity";
+import { START_EXTRA_MS, within } from "../core/start";
 import { driveCopyOf, mergeDriveFiles, readsDrive } from "../core/drive-files";
 import { favoritesOf } from "../core/favorites";
-import { keepAccount, keepPlan, noteOpened, openedAfterStop, pinFiles, renamedKeep, renamedFileId } from "../core/keep";
-import type { KeepAccount, KeepPrefs, KeepQuality } from "../core/keep";
+import { keepAccount, keepPlan, keptBy, noteOpened, openedAfterStop, PendingSplits, pinFiles, renamedKeep, renamedFileId, splitKeep } from "../core/keep";
+import type { AlbumSplit, KeepAccount, KeepPrefs, KeepQuality, KeptBy } from "../core/keep";
 import { KeepEngine } from "../core/keep-engine";
 import type { KeepSource } from "../core/keep-engine";
 import { withDuration, withFavorites, withoutFiles } from "../core/listing";
@@ -46,7 +47,7 @@ import { bootDrive, ensureDriveGrant, forgetDrive, listDrive, noteAway, syncDriv
 import { onlineNow, useOnline } from "./network";
 import { clearExports } from "./storage";
 import { mergePhoneFiles, phoneCopyOf } from "../core/phone-files";
-import { phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
+import { followSplit, phoneNow, startPhoneFiles, startPhoneRest, usePhone, wakePhone } from "./phone";
 import { keepStore, preloadStoreFolders, prefsUnreadable, resetPrefs, sessionUnreadable, thumbStore, wipeKeptFiles, wipeOldCopies, wipeThumbs } from "./storage";
 import type { PreloadedStores } from "./storage";
 import { setKeepEngine } from "./keep";
@@ -109,6 +110,8 @@ interface Library {
   keep: KeepEngine | null;
   /** Changes what this phone keeps whole. */
   setKeep: (change: (current: KeepPrefs) => KeepPrefs) => void;
+  /** What keeps a file whole here without it being kept by hand: its star, or its whole account. Null when nothing does. */
+  keptBy: (file: OfflineIndexFile) => KeptBy | null;
   /** Keeps these files on this phone by hand, as originals unless a quality is given, or lets them go. */
   pinFiles: (files: readonly OfflineIndexFile[], on: boolean, quality?: KeepQuality) => void;
   /** Keeps an account whole on this phone, or lets it go. */
@@ -152,6 +155,8 @@ interface Library {
   markSeen: (folder: string) => void;
   /** An album was renamed on the PC: what was seen and opened in it moves with it. */
   albumRenamed: (from: string, to: string) => void;
+  /** An album was split by site on the PC, into `folders` besides itself: what is kept here of the files goes with them. */
+  albumSplit: (from: string, folders: readonly string[]) => Promise<void>;
   setColumns: (columns: Columns) => void;
   setHomeColumns: (columns: HomeColumns) => void;
   setPinchMode: (mode: PinchMode) => void;
@@ -250,6 +255,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const fetchedListing = useRef<Listing | null>(null);
   /** What was seen in albums let go of since the app started, by folder. */
   const letGo = useRef<Record<string, SeenAlbum>>({});
+  /** Albums the PC split, whose kept files still have to move. */
+  const splits = useRef(new PendingSplits());
   const inFlight = useRef<{ session: Session; job: Promise<void> } | null>(null);
   const wasUnreachable = useRef(false);
   const problemRef = useRef<Problem | null>(null);
@@ -353,6 +360,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       pendingRef.current = NO_PENDING;
       setPendingFavorites(NO_PENDING);
       fetchedListing.current = null;
+      splits.current.clear();
       letGo.current = {};
       setSession(null);
       setListing(null);
@@ -425,6 +433,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  /**
+   * Moves what is kept of a split album's files to their new names. Before the list with those names is shown: a file that
+   * is only missing from the list for a moment would otherwise be fetched again.
+   */
+  const followSplits = useCallback(
+    (next: Listing, asked: readonly AlbumSplit[]) => {
+      for (const { split, moves } of splits.current.arrived(next.files, asked)) {
+        const { from, folders } = split;
+        keepRef.current?.rekey(moves.map(({ file, oldId }) => [fileKey({ id: oldId, v: file.v }), fileKey(file)] as const));
+        const moved = new Map(moves.map(({ file, oldId }) => [oldId, file.id]));
+        changePrefs((saved) => folders.reduce((prefs, folder) => withSeen(prefs, next, folder), { ...saved, keep: splitKeep(saved.keep, from, moved, folders) }));
+        followSplit(from, moves.map(({ file }) => file));
+      }
+    },
+    [changePrefs],
+  );
+
   const refresh = useCallback((): Promise<void> => {
     const current = sessionRef.current;
     if (!current) return Promise.resolve();
@@ -436,6 +461,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const job = (async () => {
       try {
         const base = listingRef.current;
+        const asked = splits.current.asking();
         // Asked together, answered in the old order: a refused or unreachable access wins over whatever the list did.
         const accessJob = fetchAccess(current);
         const listingJob = fetchListing(current, base);
@@ -452,6 +478,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (sessionRef.current !== current) return;
         // A star or a delete changed the list on the phone while this read was out: the PC's answer may predate it and
         // would undo it on screen until the next read. That change always asks for a read of its own, which is applied.
+        if (listingRef.current === base) {
+          if (result.kind === "listing") followSplits(result.listing, asked);
+          else if (result.kind !== "disabled" && base) followSplits(base, asked);
+        }
         if (result.kind === "listing" && listingRef.current === base) {
           fetchedListing.current = result.listing;
           listingRef.current = result.listing;
@@ -489,7 +519,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })();
     inFlight.current = { session: current, job };
     return job;
-  }, [turnedAway, keepListing, sendPending, changePrefs]);
+  }, [turnedAway, keepListing, sendPending, changePrefs, followSplits]);
 
   const startEngines = useCallback(
     (current: Session, preloaded?: PreloadedStores) => {
@@ -543,14 +573,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      // Only what the first frame of Library needs blocks `setBooting(false)`; offline folder names run in parallel on IO.
+      // Only what the first frame of Library needs blocks `setBooting(false)`; offline folder names run in parallel on
+      // IO. Until then the app draws nothing, so what isn't needed is waited for only so long, and nothing here may
+      // end it: away from the PC it reads Android's keystore and a list of megabytes, which can hang or fail.
       const [savedSession, savedListing, savedPrefs, preloaded] = await Promise.all([
         loadSession(),
         loadListing(),
         loadPrefs(),
-        preloadStoreFolders(),
-        startPhoneFiles(),
-        bootDrive(),
+        within(preloadStoreFolders, START_EXTRA_MS, undefined, "the names of the saved files"),
+        within(startPhoneFiles, START_EXTRA_MS, undefined, "this phone's downloads"),
+        within(bootDrive, START_EXTRA_MS, undefined, "Google Drive"),
       ]);
       // Saved natively too, for background jobs; said again here in case the session and that copy ever differ.
       setTrustedPcs(savedSession?.pin ? [savedSession.pin] : []);
@@ -573,7 +605,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         keepWorkers: prefsNow.keep.workers,
       };
       holdState.current.saving = prefsNow.pauseOnBatterySaver && isPowerSaving();
-      if (savedSession) startEngines(savedSession, preloaded);
+      if (savedSession) {
+        try {
+          startEngines(savedSession, preloaded);
+        } catch (error) {
+          console.warn("Couldn't start saving files on this phone.", error);
+        }
+      }
       // Left over if the app was closed while unpairing: the session goes first, so the rest may still be here. A
       // session that couldn't be read says nothing of that, and wiping then would cost what was kept.
       else if (!sessionUnreadable()) forgetting.current = forgetting.current.then(() => wipeEverything());
@@ -583,7 +621,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       void startPhoneRest();
       requestIdleCallback(() => wipeOldCopies());
       if (savedSession && !prefsNow.driveOff) void ensureDriveGrant();
-    })();
+    })().catch((error: unknown) => {
+      // Not expected, but a screen that says what is wrong beats one that stays empty.
+      console.warn("Couldn't finish starting.", error);
+      setBooting(false);
+    });
   }, [refresh, startEngines]);
 
   useEffect(() => {
@@ -674,10 +716,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (onDrive && drive.held) void listDrive();
   }, [onDrive, drive.held]);
 
-  // Pictures that found nothing before Drive's list was here are asked for once more.
+  // Pictures that found nothing before Drive's list was here are asked for once more, also as the first one fills in.
   useEffect(() => {
     if (driveReady) setConnection((value) => value + 1);
-  }, [driveReady]);
+  }, [driveReady, driveFiles]);
 
   /**
    * Trusts the PC's pin from the code, then pairs, sending this phone's Drive key. If pairing fails, the trust goes back
@@ -796,6 +838,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       });
     },
     [changePrefs],
+  );
+  /** Reads the list again after a change. A read already under way may have started before it. */
+  const refreshAfterChange = useCallback(async () => {
+    await inFlight.current?.job;
+    await refresh();
+  }, [refresh]);
+
+  const albumSplit = useCallback(
+    async (from: string, folders: readonly string[]) => {
+      if (!sessionRef.current || folders.length === 0) return;
+      splits.current.add({ from, folders });
+      // A read in the background may have been sooner, and its list is the one shown.
+      if (listingRef.current) followSplits(listingRef.current, []);
+      await refreshAfterChange();
+    },
+    [followSplits, refreshAfterChange],
   );
   // The first list after pairing, or after the update that brought "New", is where the phone starts: all seen. After
   // that, an album a list the PC has just sent no longer has is let go of; kept aside for this run of the app, so
@@ -930,6 +988,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // Finding favorites reads every file of the accounts that have one, so only when they are kept and after first paint.
   const keepsFavorites = keepReady && keepChoices.favorites;
   const favorites = useMemo(() => (shown && keepsFavorites ? favoritesOf(shown).source : NO_FAVORITES), [shown, keepsFavorites]);
+  const keptByNow = useCallback((file: OfflineIndexFile) => keptBy(keepChoices, file, ({ id }) => favorites.has(id)), [keepChoices, favorites]);
   useEffect(() => {
     // Prefs that couldn't be read say nothing of what was chosen, and defaults would let everything kept go.
     if (!keepReady || !keep || !shown || shown.files.length === 0 || prefsUnreadable()) return;
@@ -966,28 +1025,24 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     keep?.nudge();
   }, [keep, driveReady]);
 
-  /** Reads the list again after a change. A read already under way may have started before it. */
-  const refreshAfterChange = useCallback(async () => {
-    await inFlight.current?.job;
-    await refresh();
-  }, [refresh]);
-
   const renewListing = useCallback(async () => {
     const current = sessionRef.current;
     if (!current) return;
     await inFlight.current?.job;
     const base = listingRef.current;
+    const asked = splits.current.asking();
     const result = await fetchListing(current, null);
     if (sessionRef.current !== current) return;
     if (result.kind !== "listing") throw new Error("The PC didn't send its library list. Try again.");
     // Changed on this phone meanwhile: the answer may be from before that, so it is asked for again as after any change.
     if (listingRef.current !== base) return refreshAfterChange();
+    followSplits(result.listing, asked);
     fetchedListing.current = result.listing;
     listingRef.current = result.listing;
     setListing(result.listing);
     keepListing(result.listing);
     flushListing();
-  }, [refreshAfterChange, keepListing, flushListing]);
+  }, [refreshAfterChange, keepListing, flushListing, followSplits]);
 
   const resetSettings = useCallback(() => {
     const keepWorkers = DEFAULT_PREFS.keep.workers;
@@ -1083,6 +1138,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPhoneBadge,
       keep,
       setKeep,
+      keptBy: keptByNow,
       pinFiles: pinFilesNow,
       keepAccount: keepAccountNow,
       keepOpened,
@@ -1113,6 +1169,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       markSeen,
       albumRenamed,
+      albumSplit,
       setColumns,
       setHomeColumns,
       setPinchMode,
@@ -1144,6 +1201,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setPhoneBadge,
       keep,
       setKeep,
+      keptByNow,
       pinFilesNow,
       keepAccountNow,
       keepOpened,
@@ -1165,6 +1223,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       markOpened,
       markSeen,
       albumRenamed,
+      albumSplit,
       setColumns,
       setHomeColumns,
       setPinchMode,

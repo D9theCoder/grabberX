@@ -89,7 +89,7 @@ export function CollectionScreen({
   /** The title says what the header's connection label would. */
   ownTab?: boolean;
 }) {
-  const { listing, refresh, refreshing, prefs, setColumns, pinFiles } = useLibrary();
+  const { listing, refresh, refreshing, prefs, setColumns, keptBy, pinFiles } = useLibrary();
   const colors = useColors();
   const { glass } = useLook();
   const skin = useTileSkin();
@@ -282,7 +282,7 @@ export function CollectionScreen({
                         stopSelecting();
                       },
                     },
-                    keepAction({ chosen, pinned: prefs.keep.pinned, pinFiles, say: actions.say, done: stopSelecting }),
+                    keepAction({ chosen, pinned: prefs.keep.pinned, keptBy, pinFiles, say: actions.say, done: stopSelecting }),
                     {
                       label: "Share",
                       icon: (color) => <ShareIcon color={color} />,

@@ -6,35 +6,10 @@ import { Spinner } from "@/components/ui/button";
 import { DialogActions, LookDialog } from "@/components/ui/look-dialog";
 import { TextField } from "@/components/ui/text-field";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
+import { splitGroupDetail, splitTargetProblem } from "@grabberx/shared/lib/site-split";
 import type { SplitPlan, SplitResult } from "@grabberx/shared/lib/site-split";
-import { FOLDER_PATTERN, siteDef } from "@grabberx/shared/lib/sites";
+import { siteDef } from "@grabberx/shared/lib/sites";
 import type { SiteId } from "@grabberx/shared/lib/spec";
-
-/** Formats site labels in plain English, e.g. "X and Instagram". */
-export function mixedSiteNames(sites: readonly SiteId[]): string {
-  const labels = sites.map((site) => siteDef(site).label);
-  if (labels.length <= 1) return labels[0] ?? "";
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
-  return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
-}
-
-/** One-line confirmation after a folder split completes. */
-export function splitSummaryMessage(result: SplitResult): string {
-  const kept = siteDef(result.keptSite).label;
-  const parts = result.created.map(
-    (entry) =>
-      `${siteDef(entry.site).label} (${formatCount(entry.files)} ${entry.files === 1 ? "file" : "files"}) to ${entry.folder}`,
-  );
-  return `Split ${result.source}: kept ${kept} in ${result.source}, moved ${parts.join(", ")}.`;
-}
-
-function groupDetail(files: number, bytes: number, runs: number): string {
-  const parts: string[] = [];
-  if (files > 0) parts.push(`${formatCount(files)} ${files === 1 ? "file" : "files"} (${formatBytes(bytes)})`);
-  else parts.push("0 files on disk");
-  if (runs > 0) parts.push(`${formatCount(runs)} ${runs === 1 ? "run" : "runs"}`);
-  return parts.join(" · ");
-}
 
 function SplitForm({
   folder,
@@ -98,17 +73,7 @@ function SplitForm({
   const kept = plan.groups.find((group) => group.keep);
   const moved = plan.groups.filter((group) => !group.keep);
 
-  function fieldError(site: SiteId): string | undefined {
-    const value = (targets[site] ?? "").trim();
-    if (!value) return "Enter a folder name.";
-    if (!FOLDER_PATTERN.test(value) || value.endsWith(".")) {
-      return "Use 1–64 letters, numbers, dots, dashes or _.";
-    }
-    if (value.toLowerCase() === plan!.source.toLowerCase()) {
-      return "Choose a different name from the original folder.";
-    }
-    return undefined;
-  }
+  const fieldError = (site: SiteId) => splitTargetProblem(targets[site] ?? "", plan.source) ?? undefined;
 
   const hasInvalid = moved.some((group) => fieldError(group.site) !== undefined);
 
@@ -148,7 +113,7 @@ function SplitForm({
             Stays in <span className="break-all">{kept.folder}</span> · {siteDef(kept.site).label}
           </div>
           <div className="mt-0.5 text-small text-ink-2 tabular-nums">
-            {groupDetail(kept.files, kept.bytes, kept.runs)}
+            {splitGroupDetail(kept)}
           </div>
         </div>
       ) : null}
@@ -161,7 +126,7 @@ function SplitForm({
             label={`Folder for ${siteDef(group.site).label}`}
             value={targets[group.site] ?? ""}
             error={err}
-            hint={err ? undefined : `Moves ${groupDetail(group.files, group.bytes, group.runs)}.`}
+            hint={err ? undefined : `Moves ${splitGroupDetail(group)}.`}
             disabled={saving}
             onChange={(event) => setTargets((current) => ({ ...current, [group.site]: event.target.value }))}
           />

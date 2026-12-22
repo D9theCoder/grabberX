@@ -1,0 +1,110 @@
+import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
+import { siteOfSpec } from "@grabberx/shared/lib/site-split";
+import { siteDef, validateAccount } from "@grabberx/shared/lib/sites";
+import type { AccountSource } from "@grabberx/shared/lib/gallery";
+import type { Run, SiteId } from "@grabberx/shared/lib/spec";
+
+/** "Stop when caught up": gallery-dl stops after this many files the account already has (DESIGN §6). */
+export const CAUGHT_UP_AFTER = 20;
+
+/** What a folder's own files say: the sites its archive names, and whether it holds entries of others too. */
+export interface ArchiveEvidence {
+  sites: readonly SiteId[];
+  other: boolean;
+}
+
+export interface FolderEvidence {
+  folder: string;
+  /** The folder's runs, newest first (`runsForFolder`). */
+  runs: readonly Run[];
+  archive: ArchiveEvidence;
+  /** Sites of runs that are queued or running for it now. */
+  active?: readonly SiteId[];
+  /** What was settled before (`gallery.json`). */
+  remembered?: AccountSource;
+  /** The site its page last showed, from before the source itself was kept. */
+  shown?: SiteId;
+}
+
+export interface FolderSource {
+  /** Every site with files here, the folder's own first. */
+  sites: SiteId[];
+  /** Whose folder it is. Later runs of another site in it never change that. */
+  source?: AccountSource;
+  /** The account isn't on record: it is read off the folder's name. */
+  guessed: boolean;
+}
+
+/** The named site of a source: a profile's page under "Other URL" still belongs to that site. */
+export const siteOfSource = ({ site, account }: AccountSource): SiteId => (account === undefined ? site : siteOfSpec({ site, account }));
+
+const isPreview = (run: Run) => run.spec.simulate;
+
+/**
+ * Whether a run is the first of an update that took a folder for the X account of the same name (1.2.11 and before).
+ * An update of a real X account goes on from its newest saved post, or meets files it has; that one had none of either.
+ */
+function isGuessedX({ spec, counts }: Run, folder: string): boolean {
+  const { abortAfterSkipped, sincePostId, sinceTime } = spec.advanced;
+  return (
+    spec.site === "x" && counts.skipped === 0 && !spec.folder && !spec.postId && abortAfterSkipped === CAUGHT_UP_AFTER && !sincePostId && !sinceTime &&
+    spec.account.toLowerCase() === folder.toLowerCase()
+  );
+}
+
+/** The account a folder is named after, or undefined when its name isn't one: grabberX adds to some and makes up others. */
+function accountFromName(site: SiteId, folder: string): string | undefined {
+  if (site === "url" || /^(x|instagram|tiktok|pixiv|reddit|bluesky)_posts$/.test(folder)) return undefined;
+  // "alice_instagram" is Instagram's alice beside another alice, and "instagram.com_alice" a page's address.
+  if (new RegExp(`_${site}(_\\d+)?$`, "i").test(folder)) return undefined;
+  if (siteDef(site).hosts.some((host) => folder.toLowerCase().startsWith(`${host}_`))) return undefined;
+  const valid = validateAccount(site, folder);
+  return valid.ok ? valid.account : undefined;
+}
+
+/**
+ * Whose folder this is. Run history alone can't say: it is pruned, so an account that wasn't updated for a while has
+ * no runs left, and a folder can hold another site's runs too.
+ */
+export function folderSource({ folder, runs, archive, active = [], remembered, shown }: FolderEvidence): FolderSource {
+  const ofAccount = runs.filter((run) => !isPostLinkRun(run.spec));
+  const real = ofAccount.filter((run) => !isPreview(run));
+  const told = real.length > 0 ? real : ofAccount;
+  // Runs of a folder that was deleted since, and runs that found nothing, left no files here.
+  const left = (site: SiteId) => archive.sites.length === 0 || archive.other || archive.sites.includes(site);
+  const fromRuns = [...new Set([...told].reverse().map((run) => siteOfSpec(run.spec)))].filter(left);
+  const settled = remembered && siteOfSource(remembered);
+  // An archive that can't be read just now says nothing, and must not undo what was settled.
+  const kept = settled && archive.sites.length === 0 ? [settled] : [];
+  const sites = [...new Set([...kept, ...fromRuns, ...active, ...archive.sites])];
+  if (sites.length === 0) {
+    if (shown) sites.push(shown);
+    else return { sites, guessed: false };
+  }
+
+  const first = told.at(-1);
+  const others: SiteId[] = archive.sites.filter((site) => site !== "x");
+  let own: SiteId | undefined = sites[0];
+  if (settled && sites.includes(settled)) own = settled;
+  else if (own === "x" && first && others.length > 0 && isGuessedX(first, folder)) own = shown && others.includes(shown) ? shown : others[0];
+  else if (fromRuns.length === 0 && active.length === 0 && shown && sites.includes(shown)) own = shown;
+  if (!own) return { sites, guessed: false };
+  const ordered = [own, ...sites.filter((site) => site !== own)];
+
+  const spec = told.find((run) => siteOfSpec(run.spec) === own)?.spec;
+  if (spec) return { sites: ordered, source: { site: spec.site, account: spec.account }, guessed: false };
+  if (remembered?.account !== undefined && settled === own) return { sites: ordered, source: remembered, guessed: false };
+  // Its page was an "Other URL", whose address is not in the folder's name.
+  const account = shown === "url" && own !== "url" ? undefined : accountFromName(own, folder);
+  const site = shown === "url" ? shown : own;
+  return account === undefined
+    ? { sites: ordered, source: { site }, guessed: false }
+    : { sites: ordered, source: { site: own, account }, guessed: true };
+}
+
+/** The runs that say how `source` is downloaded. */
+export function runsOfSource(runs: readonly Run[], source: AccountSource | undefined): Run[] {
+  if (!source) return [...runs];
+  const site = siteOfSource(source);
+  return runs.filter((run) => siteOfSpec(run.spec) === site);
+}

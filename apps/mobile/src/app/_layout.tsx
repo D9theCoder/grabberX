@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeepHost } from "../gallery/keep-sheet";
@@ -72,7 +72,12 @@ function Screens() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.paper }} onLayout={() => setLaidOut(true)}>
-      {booting ? null : (
+      {booting ? (
+        // Under the launch screen, and only seen if starting outlasts it.
+        <View style={{ flex: 1, justifyContent: "center" }}>
+          <ActivityIndicator accessibilityLabel="Opening grabberX" color={colors.accent} />
+        </View>
+      ) : (
         <>
           <StatusBar style="auto" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>

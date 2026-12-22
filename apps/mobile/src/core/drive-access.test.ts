@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driveAccessWords } from "./drive-access";
+import { driveAccessWords, driveWaitWords } from "./drive-access";
 import type { DriveAccess } from "./drive-access";
 
 const words = (change: Partial<DriveAccess>) =>
@@ -24,5 +24,22 @@ describe("driveAccessWords", () => {
       expect(words(change).pairAgain).toBe(false);
     }
     expect(words({ refused: "Not ready", allowed: true }).hint).toBe("Not ready");
+  });
+});
+
+describe("driveWaitWords", () => {
+  const drive = { held: true, files: null, partial: false, listing: false, problem: null, locked: false };
+
+  it("doesn't blame the PC while Drive's first list is on its way", () => {
+    expect(driveWaitWords({ ...drive, listing: true })).toContain("Reading");
+    expect(driveWaitWords({ ...drive, files: [1], partial: true, listing: true, problem: "offline" })).toContain("Reading");
+    expect(driveWaitWords({ ...drive, problem: "offline" })).toContain("tries again");
+    expect(driveWaitWords({ ...drive, files: [], locked: true })).toContain("key");
+  });
+
+  it("leaves it to the PC once Drive is read whole, and without access", () => {
+    expect(driveWaitWords({ ...drive, files: [] })).toBeNull();
+    expect(driveWaitWords({ ...drive, files: [], problem: "limited" })).toBeNull();
+    expect(driveWaitWords({ ...drive, held: false })).toBeNull();
   });
 });

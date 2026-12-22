@@ -29,10 +29,12 @@ import { resolveVideoSmooth } from "../core/playback-smooth";
 import { copyOfFile, stepsAside, whoCanSmooth } from "../core/smooth-copies";
 import { onScreenCopy } from "../core/on-screen-copy";
 import type { OnScreenCopy } from "../core/on-screen-copy";
+import { driveWaitWords } from "../core/drive-access";
 import { driveCopyOf } from "../core/drive-files";
 import { phoneCopyOf } from "../core/phone-files";
 import type { Session } from "../core/api";
 import type { AccountView } from "../core/library";
+import { useDrive } from "../state/drive";
 import { isWholeHere, useKept, wholeSource } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { useCoversApp } from "../state/viewing";
@@ -59,7 +61,7 @@ import { Text } from "../ui/text";
 import { ON_STAGE, STAGE, TOUCH, type, useShape } from "../ui/theme";
 import { smoothedRows, toggleCached } from "./cache-smoothed";
 import { Filmstrip, FILMSTRIP_HEIGHT } from "./filmstrip";
-import { askKeep } from "./keep-sheet";
+import { askKeep, KEPT_BY } from "./keep-sheet";
 import { STAGE_TOUCH, StageButton, StageRound } from "./stage-button";
 import { copyFor, shapeOf, thumbOf } from "./thumb";
 import type { FileActions } from "./use-file-actions";
@@ -136,7 +138,7 @@ export function Viewer({
   /** Without it the viewer has no Delete, as in Favorites. */
   onDeleted?: (index: number, ids: Set<string>) => void;
 }) {
-  const { session, problem, offline, connection, thumbs, listing, refresh, prefs, setVideoPrefs, keepOpened, pinFiles, noteVideoDuration } = useLibrary();
+  const { session, problem, offline, connection, thumbs, listing, refresh, prefs, setVideoPrefs, keepOpened, keptBy, pinFiles, noteVideoDuration } = useLibrary();
   // A file that has just been kept whole is shown from this phone from then on.
   useKept();
   useCoversApp();
@@ -260,6 +262,7 @@ export function Viewer({
   });
 
   const away = offline || problem?.kind === "unreachable";
+  const drive = useDrive();
   const smooth = useSmooth();
   const method = methodOf(smooth.settings);
   const lsfg = smooth.settings.engine === "lsfg";
@@ -744,6 +747,7 @@ export function Viewer({
   const subtitle = mixed ? `${file.account}, ${title.sub}` : title.sub;
   // The one on screen is there from the first frame, hidden, so its file loads while the picture is in the air.
   const pages = (opened.current && !scrubbing ? [index - 1, index, index + 1] : [index]).filter((page) => page >= 0 && page < view.files.length);
+  const kept = keptBy(data);
   const favorite = listing?.accounts.find((account) => account.folder === file.account)?.favorites?.includes(file.postKey) ?? false;
   let note: string | null = null;
   if (away && heldId === null && !isWholeHere(data)) {
@@ -754,8 +758,10 @@ export function Viewer({
       if (!isVideo && lost.connection === connection && lost.ids.has(file.id)) note = "This photo couldn't be loaded from Google Drive. Check this phone's internet connection.";
       else if (!isVideo && !loaded.has(file.id)) note = "Loading from Google Drive…";
     }
-    else if (isVideo) note = "This video isn't saved on this phone. It plays when your PC can be reached.";
-    else if (!loaded.has(file.id)) note = "This photo isn't saved on this phone. It shows in full when your PC can be reached.";
+    else if (isVideo || !loaded.has(file.id)) {
+      const wait = offline ? null : driveWaitWords(drive);
+      note = wait ?? (isVideo ? "This video isn't saved on this phone. It plays when your PC can be reached." : "This photo isn't saved on this phone. It shows in full when your PC can be reached.");
+    }
   }
   // The PC's progress goes with the bars, so it isn't over the picture while the video is watched.
   const blocked = actions.blockedFor([data]);
@@ -1117,8 +1123,10 @@ export function Viewer({
                 <SheetRow
                   label="Keep on this phone"
                   icon={KeepIcon}
-                  checked={data.id in prefs.keep.pinned}
-                  hint="Saved here to open without the PC."
+                  checked={data.id in prefs.keep.pinned || kept !== null}
+                  // Not kept a second time; one kept by hand before it was a favorite can still be let go of.
+                  disabled={kept !== null && !(data.id in prefs.keep.pinned)}
+                  hint={kept !== null && !(data.id in prefs.keep.pinned) ? KEPT_BY[kept] : "Saved here to open without the PC."}
                   onPress={choose(() => (data.id in prefs.keep.pinned ? pinFiles([data], false) : askKeep({ files: [data], say: actions.say })))}
                 />
               )}

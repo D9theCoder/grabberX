@@ -31,6 +31,8 @@ import { clearDriveCache } from "@/server/drive/cache";
 import { applyDriveSettings, phoneDriveView, requestDriveSync } from "@/server/drive/commands";
 import { DriveKeysDamagedError } from "@/server/drive/keys";
 import { driveGrantFor, parsePhoneKey, phoneKeyText } from "@/server/drive/phone-access";
+import { planAccountSplit, splitAccountFolder } from "@/server/account-split";
+import { settleFolderSources } from "@/server/folder-site";
 import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/server/duplicates";
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
@@ -277,6 +279,10 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       const result = await renameAccountFolder(action.account, action.to);
       return result.ok ? ok({ folder: result.data.folder }) : { status: 409, body: result };
     }
+    case "account.split": {
+      const result = await splitAccountFolder(action.account, action.targets);
+      return result.ok ? ok({ folder: result.data.source, split: result.data }) : refused(409, result.error);
+    }
     case "account.delete": {
       const result = await deleteAccountFolder(action.account);
       return result.ok ? ok({ folder: result.data.folder }) : refused(409, result.error);
@@ -476,15 +482,18 @@ const onStorage = read(async () => ok({ storage: await pcStorage() }));
 
 /** What the PC's List view says about each account, which the files themselves don't. */
 async function accountStates() {
-  const [accounts, runs, { pausedAccounts }] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER), getSettings()]);
+  const [accounts, runs, { mediaRoot, pausedAccounts }] = await Promise.all([listAccounts(), listRuns(Number.MAX_SAFE_INTEGER), getSettings()]);
   await runQueue.whenReady();
+  const sources = await settleFolderSources(mediaRoot, accounts.filter((account) => !account.remote).map((account) => account.folder), runs, { save: false });
   const active = runQueue.list();
   const history = groupRunsByFolder(runs);
   const paused = new Set(pausedAccounts.map((name) => name.toLowerCase()));
   return accounts.map((account) => {
     const { folder, upToDate, lastRunFailed, lastRunAt, health } = enrichLibraryEntry(account, history.get(folderKey(account.folder)) ?? [], active);
+    const sites = sources.get(folderKey(folder))?.sites ?? [];
     return {
       folder,
+      ...(sites.length > 1 ? { mixedSites: sites } : {}),
       upToDate: upToDate === true,
       lastRunFailed: lastRunFailed === true,
       ...(lastRunAt ? { lastRunAt } : {}),
@@ -509,7 +518,18 @@ const onAccount = read(async (url) => {
     throw error;
   }
   if (url.searchParams.has("opened")) await countOpen(account);
-  return ok({ account, paused: pausedAccounts.some((name) => name.toLowerCase() === account.toLowerCase()) });
+  // What a split would do, for the phone to show before it asks for one (`account.split`).
+  if (url.searchParams.has("split")) {
+    const plan = await planAccountSplit(account);
+    return plan.ok ? ok({ plan: plan.data }) : refused(409, plan.error);
+  }
+  const sources = await settleFolderSources(mediaRoot, [account], await listRuns(Number.MAX_SAFE_INTEGER), { save: false });
+  const sites = sources.get(folderKey(account))?.sites ?? [];
+  return ok({
+    account,
+    paused: pausedAccounts.some((name) => name.toLowerCase() === account.toLowerCase()),
+    ...(sites.length > 1 ? { mixedSites: sites } : {}),
+  });
 });
 
 /** A file's caption, date and post link from the metadata saved beside it; `post` is null when there is none. */

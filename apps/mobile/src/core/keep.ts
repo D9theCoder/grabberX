@@ -249,10 +249,95 @@ export function keepAccount(prefs: KeepPrefs, folder: string, rule: KeepAccount 
   return { ...prefs, accounts: { ...accounts, [folder]: quality && !isWhole(quality) ? { ...rest, quality } : rest } };
 }
 
+/** What keeps a file here without anyone keeping it by hand. */
+export type KeptBy = "favorite" | "account";
+
+/**
+ * Whether the file is kept whole here already, as a favorite or with its whole account, so keeping it by hand would only
+ * do it twice, and hold it here once the star is taken off. An account's newest few, or one kept in a smaller quality,
+ * leave something to ask for.
+ */
+export function keptBy(prefs: KeepPrefs, file: Pick<OfflineIndexFile, "id" | "account" | "kind">, isFavorite: (file: Pick<OfflineIndexFile, "id">) => boolean): KeptBy | null {
+  if (prefs.favorites && isFavorite(file)) return "favorite";
+  const rule = keptAccountOf(prefs, file.account);
+  if (!rule || rule.newest !== null || !wantsKind(rule.media, file.kind)) return null;
+  return (rule.quality?.[file.kind] ?? "original") === "original" ? "account" : null;
+}
+
+/** Sorts what was chosen: files still to be kept, and those kept by hand, which can be let go of. The rest are kept anyway. */
+export function keepChoice<T extends { id: string }>(
+  chosen: readonly T[],
+  pinned: Readonly<Record<string, number>>,
+  isKept: (file: T) => boolean,
+): { toKeep: T[]; byHand: T[] } {
+  return { toKeep: chosen.filter((file) => !(file.id in pinned) && !isKept(file)), byHand: chosen.filter((file) => file.id in pinned) };
+}
+
 /** The rule an account is kept by, whatever the case of its name. */
 export function keptAccountOf(prefs: KeepPrefs, folder: string): KeepAccount | null {
   const key = folder.toLowerCase();
   return Object.entries(prefs.accounts).find(([name]) => name.toLowerCase() === key)?.[1] ?? null;
+}
+
+/**
+ * `prefs` once some of `from`'s files went to folders of their own (a split by site): `moved` names each file's old id and
+ * its new one, `folders` the new ones. An account kept whole stays whole, in all of its folders. The same object when
+ * nothing was kept of them.
+ */
+export function splitKeep(prefs: KeepPrefs, from: string, moved: ReadonlyMap<string, string>, folders: readonly string[]): KeepPrefs {
+  const inNew = <T>(record: Record<string, T>): Record<string, T> =>
+    Object.keys(record).some((id) => moved.has(id)) ? Object.fromEntries(Object.entries(record).map(([id, value]) => [moved.get(id) ?? id, value])) : record;
+  const [pinned, qualities, opened] = [inNew(prefs.pinned), inNew(prefs.qualities), inNew(prefs.opened)];
+  const rule = keptAccountOf(prefs, from);
+  if (pinned === prefs.pinned && qualities === prefs.qualities && opened === prefs.opened && !rule) return prefs;
+  const next = { ...prefs, pinned, qualities, opened };
+  return rule ? folders.reduce((kept, folder) => keepAccount(kept, folder, rule), next) : next;
+}
+
+/** An album the PC split by site: the files of `folders` were in `from` before. */
+export interface AlbumSplit {
+  from: string;
+  folders: readonly string[];
+}
+
+/** The files a list shows in their new folders, each with the id it had. One whose old id is still listed never moved. */
+export function splitMoves(files: readonly OfflineIndexFile[], { from, folders }: AlbumSplit): { file: OfflineIndexFile; oldId: string }[] {
+  const target = new Set(folders);
+  const stayed = new Set(files.flatMap((file) => (file.account === from ? [file.id] : [])));
+  return files.flatMap((file) => {
+    if (!target.has(file.account)) return [];
+    const oldId = renamedFileId(file.id, file.account, from);
+    return stayed.has(oldId) ? [] : [{ file, oldId }];
+  });
+}
+
+/**
+ * Splits the phone still has to follow. What is kept of their files moves with whichever list shows them first, as several
+ * reads can be out at once. A list that was asked for before the split was done may show only part of it, so a split is
+ * over only once one asked for afterwards has come in.
+ */
+export class PendingSplits {
+  private waiting: AlbumSplit[] = [];
+
+  add(split: AlbumSplit): void {
+    this.waiting.push(split);
+  }
+
+  /** The splits a list asked for now will show whole. */
+  asking(): readonly AlbumSplit[] {
+    return [...this.waiting];
+  }
+
+  /** What to move for a list that is about to be shown. `asked` is what `asking` said when it was asked for. */
+  arrived(files: readonly OfflineIndexFile[], asked: readonly AlbumSplit[]): { split: AlbumSplit; moves: ReturnType<typeof splitMoves> }[] {
+    const found = this.waiting.map((split) => ({ split, moves: splitMoves(files, split) })).filter(({ moves }) => moves.length > 0);
+    this.waiting = this.waiting.filter((split) => !asked.includes(split));
+    return found;
+  }
+
+  clear(): void {
+    this.waiting = [];
+  }
 }
 
 /** A file's id once its album is renamed from `from` to `to`: the same id when it isn't in that album. */

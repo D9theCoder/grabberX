@@ -15,6 +15,7 @@ import { buildUpdateSpec, folderKey } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
 import type { AccountCheck, PendingCheck } from "@/server/check-history";
+import { settleFolderSources } from "@/server/folder-site";
 import { listAccounts } from "@/server/library";
 import { resolveAccountDir } from "@/server/paths";
 import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
@@ -172,7 +173,8 @@ export class UpdateChecker {
     if (!entry || settings.pausedAccounts.some((paused) => folderKey(paused) === key)) return;
     const known = checkedOf(history, entry.folder, runs);
     const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
-    const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+    const from = (await settleFolderSources(settings.mediaRoot, [entry.folder], runs)).get(key);
+    const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
     if (!built.ok || !isDue(known.checkedAt, wanted, MIN_SCALE, now)) return;
     const site = siteKey(built.data.spec);
     if ((await this.deps.budget.heldUntil(site)) !== null) return;
@@ -241,8 +243,10 @@ export class UpdateChecker {
     const left = pending ? new Set(pending.folders.map(folderKey)) : null;
     const now = this.deps.now();
     const asked = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))));
+    const sources = await settleFolderSources(settings.mediaRoot, asked.map((entry) => entry.folder), runs);
     const queue = await mapLimit(asked, 8, async (entry): Promise<Waiting> => {
-      const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+      const from = sources.get(folderKey(entry.folder));
+      const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
       const known = checkedOf(history, entry.folder, runs);
       const { wanted } = await wantedOf(settings.mediaRoot, entry.folder, history, now);
       return { entry, site: built.ok ? siteKey(built.data.spec) : "", known, score: scoreOf(known.checkedAt, wanted, now) };
@@ -322,7 +326,8 @@ export class UpdateChecker {
 
     const { budget, now } = this.deps;
     const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);
-    const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip });
+    const from = (await settleFolderSources(settings.mediaRoot, [entry.folder], runs)).get(folderKey(entry.folder));
+    const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip, from });
     if (!built.ok) return { state: "unknown", reason: built.error };
     const { spec } = built.data;
 

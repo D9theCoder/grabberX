@@ -12,6 +12,7 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import type { JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { siteKey } from "@grabberx/shared/lib/request-site";
+import type { FolderSource } from "@/lib/folder-source";
 import { isDue, MIN_SCALE, scaleFor, scoreOf, WINDOWS_PER_DAY } from "@/lib/update-pace";
 import { buildUpdateSpec, folderKey, groupRunsByFolder } from "@/lib/update-spec";
 import { newOnList } from "@/lib/x-list";
@@ -42,6 +43,8 @@ export interface SchedulerDeps {
   saveState(state: ScheduleState): Promise<void>;
   listAccounts(): Promise<LibraryEntry[]>;
   listRuns(limit: number): Promise<Run[]>;
+  /** Whose account each folder is, by `folderKey`. */
+  sourcesOf(mediaRoot: string, folders: readonly string[], runs: readonly Run[]): Promise<Map<string, FolderSource>>;
   readArchiveTip?(mediaRoot: string, folder: string): Promise<ArchiveTip | undefined>;
   /** When the account's newest saved posts were made, newest first. */
   readPostTimes?(mediaRoot: string, folder: string): Promise<number[]>;
@@ -202,14 +205,14 @@ export class Scheduler {
     const now = deps.now().getTime();
     const history = (await deps.checkHistory?.().catch(() => undefined)) ?? { accounts: {} };
     const grouped = groupRunsByFolder(runs);
+    // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
+    const due = accounts.filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)));
+    const sources = await deps.sourcesOf(settings.mediaRoot, due.map((entry) => entry.folder), runs);
     const candidates = await Promise.all(
-      accounts
-        // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
-        .filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)))
-        .map(async (entry) => {
+      due.map(async (entry) => {
           const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);
           const worth = await wantedOf(settings.mediaRoot, entry.folder, history, now, deps.readPostTimes ?? (async () => []));
-          const built = buildUpdateSpec(entry.folder, entry, runs, settings);
+          const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from: sources?.get(folderKey(entry.folder)) });
           return { entry, known, wanted: worth.wanted, dated: worth.known, site: built.ok ? siteKey(built.data.spec) : "", score: scoreOf(known.checkedAt, worth.wanted, now) };
         }),
     );
@@ -232,7 +235,7 @@ export class Scheduler {
       const archiveTip = deps.readArchiveTip
         ? await deps.readArchiveTip(settings.mediaRoot, entry.folder).catch(() => undefined)
         : undefined;
-      const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip });
+      const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip, from: sources?.get(folderKey(entry.folder)) });
       if (!built.ok) {
         console.warn(`grabberX: the scheduled update skipped ${entry.folder}: ${built.error}`);
         continue;
@@ -297,13 +300,14 @@ export class Scheduler {
 }
 
 async function defaultDeps(): Promise<SchedulerDeps> {
-  const [queueModule, store, library, archive, checks, list, { requestBudget }, { startProcess }] = await Promise.all([
+  const [queueModule, store, library, archive, checks, list, folders, { requestBudget }, { startProcess }] = await Promise.all([
     import("@/server/run-queue"),
     import("@/server/store"),
     import("@/server/library"),
     import("@/server/archive"),
     import("@/server/check-history"),
     import("@/server/x-list"),
+    import("@/server/folder-site"),
     import("@/server/request-budget"),
     import("@/server/runner"),
   ]);
@@ -314,6 +318,7 @@ async function defaultDeps(): Promise<SchedulerDeps> {
     saveState: store.saveScheduleState,
     listAccounts: library.listAccounts,
     listRuns: store.listRuns,
+    sourcesOf: folders.settleFolderSources,
     readArchiveTip: archive.readArchiveTip,
     readPostTimes: archive.readPostTimes,
     checkHistory: checks.readCheckHistory,
