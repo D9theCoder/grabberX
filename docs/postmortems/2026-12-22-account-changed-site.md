@@ -27,14 +27,15 @@ recorded for reading file names. Updates asked neither.
 - `settleFolderSources` (`server/folder-site.ts`) answers whose account a folder is, for updates, checks, the schedule, the
   phone and every label. It goes by the runs, what is recorded, and the archive, and the folder's first site wins.
 - The answer is written to `gallery.json` before a run is pruned, cleared or deleted (`rememberAccountsOf`).
-- X is guessed only for a folder whose archive doesn't name another site. Where the name can't be the account's, the update asks.
-- A run that looks like the old guess no longer counts against the archive, so changed accounts go back by themselves. X files
+- X is never guessed. An update takes the account from the folder's name only where the archive names the site; a folder nothing
+  is known of asks for one download from the Download page.
+- A run that looks like the old guess (it met no file the account had) no longer counts against the archive, so changed accounts go back by themselves. X files
   saved meanwhile stay until the folder is split, which the phone can now ask for too.
 
 ## Prevention
 
 - The run history is a log that gets pruned. Anything still needed after a run is over is recorded elsewhere.
-- Never enqueue a guess about whose account a folder is without asking the archive, and never let a run made from a guess
+- Never enqueue a guess about whose account a folder is, and never let a run made from a guess
   become evidence for it. Pass `from` to `buildUpdateSpec`.
 - `folder-site.test.ts` updates an Instagram folder after its runs are pruned, cleared and deleted, and one that had
   already changed. It fails on the old code.

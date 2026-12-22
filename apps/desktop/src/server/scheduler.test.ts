@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SNOWFLAKES } from "@grabberx/shared/lib/post-info";
 import type { JobSpec, LibraryEntry, Settings } from "@grabberx/shared/lib/spec";
+import { folderKey } from "@/lib/update-spec";
 import type { ListSweep } from "@/lib/x-list";
 import type { AccountCheck } from "@/server/check-history";
 import { Scheduler } from "@/server/scheduler";
@@ -32,6 +33,7 @@ async function pass(accounts: Record<string, Account>, overrides: Partial<Settin
     saveState: async () => {},
     listAccounts: async () => Object.keys(accounts).map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
     listRuns: async () => [],
+    sourcesOf: async (_root, folders) => new Map(folders.map((folder) => [folderKey(folder), { sites: ["x"], source: { site: "x", account: folder }, guessed: false }])),
     readArchiveTip: async () => ({ tweetId: idAt(NOW - 2 * DAY).toString() }),
     readPostTimes: async (_root, folder) => Array.from({ length: 10 }, (_, i) => NOW - HOUR - i * accounts[folder]!.gap),
     checkHistory: async () => ({

@@ -795,7 +795,7 @@ describe("phone actions on files, accounts and settings", () => {
 
   it("updates an account with limits, and refuses limits that don't make sense", async () => {
     await mkdir(join(box.media, "limit_acct", "Image"), { recursive: true });
-    await writeFile(join(box.media, "limit_acct", "archive.sqlite3"), "");
+    await writeArchiveFile(join(box.media, "limit_acct", "archive.sqlite3"), ["twitter1800000000000000001_1"]);
     const cookie = await pairPhone(true);
     const update = (limit?: unknown) => act(cookie, { action: "account.update", account: "limit_acct", ...(limit ? { limit } : {}) });
     expect((await update({ kind: "newest", files: 0 })).status).toBe(400);

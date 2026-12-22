@@ -33,8 +33,6 @@ export interface FolderSource {
   source?: AccountSource;
   /** The account isn't on record: it is read off the folder's name. */
   guessed: boolean;
-  /** Its files came from a site that can't be told, so it is no account of X's either. */
-  unnamed?: boolean;
 }
 
 /** The named site of a source: a profile's page under "Other URL" still belongs to that site. */
@@ -44,12 +42,12 @@ const isPreview = (run: Run) => run.spec.simulate;
 
 /**
  * Whether a run is the first of an update that took a folder for the X account of the same name (1.2.11 and before).
- * An update of a real X account goes on from its newest saved post; that one had none to go on from.
+ * An update of a real X account goes on from its newest saved post, or meets files it has; that one had none of either.
  */
-function isGuessedX({ spec }: Run, folder: string): boolean {
+function isGuessedX({ spec, counts }: Run, folder: string): boolean {
   const { abortAfterSkipped, sincePostId, sinceTime } = spec.advanced;
   return (
-    spec.site === "x" && !spec.folder && !spec.postId && abortAfterSkipped === CAUGHT_UP_AFTER && !sincePostId && !sinceTime &&
+    spec.site === "x" && counts.skipped === 0 && !spec.folder && !spec.postId && abortAfterSkipped === CAUGHT_UP_AFTER && !sincePostId && !sinceTime &&
     spec.account.toLowerCase() === folder.toLowerCase()
   );
 }
@@ -81,7 +79,7 @@ export function folderSource({ folder, runs, archive, active = [], remembered, s
   const sites = [...new Set([...kept, ...fromRuns, ...active, ...archive.sites])];
   if (sites.length === 0) {
     if (shown) sites.push(shown);
-    else return { sites, guessed: false, ...(archive.other ? { unnamed: true } : {}) };
+    else return { sites, guessed: false };
   }
 
   const first = told.at(-1);

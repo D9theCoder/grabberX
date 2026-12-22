@@ -44,7 +44,7 @@ export interface SchedulerDeps {
   listAccounts(): Promise<LibraryEntry[]>;
   listRuns(limit: number): Promise<Run[]>;
   /** Whose account each folder is, by `folderKey`. */
-  sourcesOf?(mediaRoot: string, folders: readonly string[], runs: readonly Run[]): Promise<Map<string, FolderSource>>;
+  sourcesOf(mediaRoot: string, folders: readonly string[], runs: readonly Run[]): Promise<Map<string, FolderSource>>;
   readArchiveTip?(mediaRoot: string, folder: string): Promise<ArchiveTip | undefined>;
   /** When the account's newest saved posts were made, newest first. */
   readPostTimes?(mediaRoot: string, folder: string): Promise<number[]>;
@@ -207,7 +207,7 @@ export class Scheduler {
     const grouped = groupRunsByFolder(runs);
     // Drive-only accounts have no local folder or archive.sqlite3, so updating them would re-download from scratch.
     const due = accounts.filter((entry) => !entry.remote && !paused.has(folderKey(entry.folder)));
-    const sources = await deps.sourcesOf?.(settings.mediaRoot, due.map((entry) => entry.folder), runs);
+    const sources = await deps.sourcesOf(settings.mediaRoot, due.map((entry) => entry.folder), runs);
     const candidates = await Promise.all(
       due.map(async (entry) => {
           const known = checkedOf(history, entry.folder, grouped.get(folderKey(entry.folder)) ?? []);

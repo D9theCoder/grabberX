@@ -7,6 +7,7 @@ import { checkSteps } from "@grabberx/shared/lib/command";
 import { NEW_FILES_CAP } from "@/lib/update-check";
 import type { ProcessResult, StartProcessOptions } from "@/server/runner";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
+import { rememberSources } from "@/server/gallery-state";
 import { RequestBudget } from "@/server/request-budget";
 import { UpdateChecker } from "@/server/update-check";
 import { countOpen, renameInCheckHistory } from "@/server/update-priority";
@@ -54,7 +55,10 @@ function checker(
       });
       return { pid: 1, done, stop: async () => {} };
     },
-    listAccounts: async () => folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
+    listAccounts: async () => {
+      await rememberSources(folders.map((folder) => ({ folder, source: { site: "x", account: folder } })));
+      return folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry);
+    },
     listRuns: async () => [],
     getSettings: async () => settings,
     isActive: (folder) => active.includes(folder),

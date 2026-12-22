@@ -19,6 +19,7 @@ import { listAccountMedia } from "@/server/gallery-media";
 import { listAccounts, moveAccountFolder } from "@/server/library";
 import { updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
 import { getOfflineIndexSnapshot } from "@/server/offline/index";
+import { settleFolderSources } from "@/server/folder-site";
 import { Scheduler } from "@/server/scheduler";
 import { getSettings } from "@/server/store";
 import { UpdateChecker } from "@/server/update-check";
@@ -32,7 +33,7 @@ import {
   uploadsStarted,
   driveSandbox,
 } from "@/test/fake-drive";
-import { deferred, listen, put, until } from "@/test/kit";
+import { deferred, listen, put, putArchive, until } from "@/test/kit";
 
 const MB = 1024 * 1024;
 const box = driveSandbox();
@@ -382,7 +383,7 @@ describe("Google Drive sync (experimental)", () => {
 
     // The scheduler enqueues local accounts, never Drive-only ones.
     await local("local_acct/Image/1.png");
-    await local("local_acct/archive.sqlite3", "sqlite");
+    await putArchive((await getSettings()).mediaRoot, "local_acct", ["twitter1800000000000000001_1"]);
     const enqueued: string[] = [];
     const passed = deferred();
     const base = await getSettings();
@@ -392,6 +393,7 @@ describe("Google Drive sync (experimental)", () => {
       saveState: async () => {},
       listAccounts,
       listRuns: async () => [],
+      sourcesOf: settleFolderSources,
       activeRuns: () => [],
       findActive: () => undefined,
       enqueue: async (spec) => {

@@ -96,6 +96,20 @@ describe("whose account a folder is", () => {
     expect(await update("artist")).toMatchObject({ ok: false });
   });
 
+  it("asks rather than take a folder for X when its archive is gone or can't be read", async () => {
+    await mkdir(join(box.media, "bare"), { recursive: true });
+    await put(box.media, "torn/archive.sqlite3", "not a database");
+    for (const folder of ["bare", "torn"]) expect(await update(folder), folder).toMatchObject({ ok: false });
+  });
+
+  it("leaves an X account alone whose first run on record met files it had", async () => {
+    await account("rex", [IG, X]);
+    const first = guess("r1", "rex", 1);
+    await saveRun({ ...first, counts: { ...first.counts, skipped: 20 } });
+    await saveRun(runOf("r2", "instagram", "rex", 2));
+    expect(await update("rex")).toMatchObject({ ok: true, data: { spec: { site: "x", account: "rex" } } });
+  });
+
   it("goes back to Instagram after an update took the folder for X", async () => {
     await account("mia", [IG]);
     await accountSite("mia", "x");

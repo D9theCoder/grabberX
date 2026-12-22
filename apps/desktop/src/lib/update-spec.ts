@@ -4,7 +4,7 @@ import type { ActionResult, Advanced, JobSpec, Layout, LibraryEntry, Run, Settin
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { parseJobSpec } from "@grabberx/shared/lib/spec-schema";
 import { isPostLinkRun } from "@grabberx/shared/lib/shared-link";
-import { folderNameFor, siteForUrl, validateAccount } from "@grabberx/shared/lib/sites";
+import { folderNameFor, siteForUrl } from "@grabberx/shared/lib/sites";
 import { checkpointFromIso, cutoffSetting, cutoffSiteOf, isDateCutoff, minPostId, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import type { ArchiveTip } from "@grabberx/shared/lib/twitter-id";
 import { CAUGHT_UP_AFTER, runsOfSource, siteOfSource } from "@/lib/folder-source";
@@ -157,10 +157,9 @@ export function buildUpdateSpec(
   const previous = realRuns[0] ?? history[0];
 
   if (!previous) {
-    // Only a folder that says nothing at all is taken for X, as an imported one was before grabberX kept archives.
-    const nothingKnown = !from || (from.sites.length === 0 && !from.unnamed);
-    const guessed = nothingKnown ? validateAccount("x", folder) : null;
-    const source = guessed?.ok ? { site: "x" as const, account: guessed.account } : from?.source;
+    // Its files name the site or nothing does: taking a folder that says nothing for X's account of that name would put
+    // someone else's posts in it. One download from the Download page settles it.
+    const source = from?.source;
     if (!source?.account) {
       return {
         ok: false,
@@ -170,7 +169,7 @@ export function buildUpdateSpec(
     const onDisk: Layout = entry.layout === "unknown" ? { kind: "byType" } : { kind: entry.layout };
     const own: JobSpec = { ...createDefaultSpec(settings), site: source.site, account: source.account, layout: onDisk };
     const base = folderKey(folderNameFor(own)) === folderKey(folder) ? own : { ...own, folder };
-    const assumed = guessed?.ok || from?.guessed ? siteOfSource(source) : undefined;
+    const assumed = from?.guessed ? siteOfSource(source) : undefined;
     return carriedOver(base, { caughtUp: true, cutoff: tipForSpec(base, archiveTip) }, assumed);
   }
 

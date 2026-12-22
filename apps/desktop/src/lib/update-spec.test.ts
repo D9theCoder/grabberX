@@ -246,8 +246,11 @@ describe("buildUpdateSpec", () => {
     }
   });
 
-  it("assumes X for a handle-shaped folder with no history and uses the layout on disk", () => {
-    const result = buildUpdateSpec("alice", { folder: "alice", layout: "byTypeYear" }, [], { ...SETTINGS, defaultMedia: "images" });
+  /** What `settleFolderSources` says of a folder whose archive names X and nothing else is known of. */
+  const onlyArchive = (account: string) => ({ from: { sites: ["x" as const], source: { site: "x" as const, account }, guessed: true } });
+
+  it("takes the account from the folder's name where only its archive names the site, with the layout on disk", () => {
+    const result = buildUpdateSpec("alice", { folder: "alice", layout: "byTypeYear" }, [], { ...SETTINGS, defaultMedia: "images" }, onlyArchive("alice"));
     expect(result).toMatchObject({
       ok: true,
       data: {
@@ -265,10 +268,17 @@ describe("buildUpdateSpec", () => {
   });
 
   it("falls back to byType when the layout on disk is unknown", () => {
-    expect(plan([], "alice", { folder: "alice", layout: "unknown" }).spec.layout).toEqual({ kind: "byType" });
+    const result = buildUpdateSpec("alice", { folder: "alice", layout: "unknown" }, [], SETTINGS, onlyArchive("alice"));
+    expect(result).toMatchObject({ ok: true, data: { spec: { layout: { kind: "byType" } } } });
   });
 
-  it("refuses a folder it cannot place on X instead of borrowing another account's spec", () => {
+  it("asks about a folder nothing is known of, whatever its name looks like", () => {
+    for (const options of [undefined, { from: { sites: [], guessed: false } }]) {
+      expect(buildUpdateSpec("alice", { folder: "alice", layout: "byType" }, [], SETTINGS, options)).toMatchObject({ ok: false });
+    }
+  });
+
+  it("refuses a folder it cannot place instead of borrowing another account's spec", () => {
     const other = run("2026-11-10T09-00-00_bob", spec({ account: "bob" }));
     expect(buildUpdateSpec("john.doe", { folder: "john.doe", layout: "byType" }, [other], SETTINGS)).toEqual({
       ok: false,
