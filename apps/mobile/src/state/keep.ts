@@ -26,7 +26,8 @@ export function setKeepEngine(engine: KeepEngine | null): void {
     let last = engine.snapshot();
     unfollow = engine.subscribe(() => {
       const now = engine.snapshot();
-      const same = now.held === last.held && now.bytes === last.bytes;
+      // A cached file that is kept from now on, or the other way round, changes only the figures of the opened ones.
+      const same = now.held === last.held && now.bytes === last.bytes && now.openedHeld === last.openedHeld && now.openedBytes === last.openedBytes;
       last = now;
       if (!same) changed();
     });
@@ -37,6 +38,15 @@ export function setKeepEngine(engine: KeepEngine | null): void {
 /** What this phone keeps of a file by choice, whole or in a smaller quality. */
 export function keptCopyOf(file: Pick<OfflineIndexFile, "id" | "v">): string | null {
   return current?.uriOf(file) ?? null;
+}
+
+/** How a file is on this phone: for good, or cached because it was opened, so it goes when room for those runs out. */
+export type OnPhone = "kept" | "cached";
+
+export function onPhoneAs(file: Pick<OfflineIndexFile, "id" | "v">): OnPhone | null {
+  if (phoneCopyOf(file.id)) return "kept";
+  if (!current?.has(file)) return null;
+  return current.reasonOf(file) === "opened" ? "cached" : "kept";
 }
 
 const wholeCopyOf = (file: Pick<OfflineIndexFile, "id" | "v" | "size">) => current?.wholeUriOf(file) ?? null;

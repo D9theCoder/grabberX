@@ -6,12 +6,12 @@ import type { GridTile } from "@grabberx/shared/gallery/sections";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { formatDuration } from "@grabberx/shared/lib/post-info";
 import { GAP } from "../core/grid-geometry";
-import { phoneCopyOf } from "../core/phone-files";
-import { keptCopyOf, subscribeKept } from "../state/keep";
+import { onPhoneAs, subscribeKept } from "../state/keep";
+import type { OnPhone } from "../state/keep";
 import { useLibrary } from "../state/library-context";
 import { hasCachedCopyFor, subscribeCachedCopies } from "../state/smooth-copies";
 import { useAway } from "../ui/flight";
-import { CheckIcon, PhoneIcon, SmoothIcon, StackIcon, StarIcon } from "../ui/icons";
+import { CheckIcon, ClockIcon, PhoneIcon, SmoothIcon, StackIcon, StarIcon } from "../ui/icons";
 import { useLook } from "../ui/look";
 import { Pop, SPRING } from "../ui/motion";
 import { Text } from "../ui/text";
@@ -36,7 +36,7 @@ export interface TileSkin {
   ink: string;
   paper: string;
   badgeRadius: number;
-  /** Marks a tile whose file is kept on this phone (Settings → Phone). */
+  /** Marks a tile whose file is on this phone (Settings → Phone). */
   phoneBadge: boolean;
 }
 
@@ -100,7 +100,7 @@ export const Tile = memo(function Tile({
     <Pressable
       accessibilityRole={selecting ? "checkbox" : "imagebutton"}
       accessibilityState={selecting ? { checked: selected } : undefined}
-      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone ? ", on this phone" : ""}`}
+      accessibilityLabel={`${video ? "Video" : "Photo"} ${file.filename}${parts > 1 ? `, ${parts} files` : ""}${favorite ? ", favorite" : ""}${smoothed ? ", smoothed" : ""}${onPhone === "kept" ? ", kept on this phone" : onPhone === "cached" ? ", cached on this phone" : ""}`}
       onPress={press}
       onPressIn={pressIn}
       style={{ width: size, height: size }}
@@ -112,7 +112,7 @@ export const Tile = memo(function Tile({
         {selecting || holding ? <Choosing id={file.id} skin={skin} selecting={selecting} selected={selected} /> : null}
         {onPhone ? (
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[badge, styles.topLeft]}>
-            <PhoneIcon color={ON_STAGE} size={12} />
+            {onPhone === "kept" ? <PhoneIcon color={ON_STAGE} size={12} /> : <ClockIcon color={ON_STAGE} size={12} />}
           </View>
         ) : null}
         {parts > 1 ? (
@@ -191,11 +191,11 @@ function useEased(id: string, target: number, timing: { duration: number; easing
 const NO_SYNC = () => () => {};
 
 /**
- * Whether this phone has the file: an original it downloaded itself, or one it keeps by choice. Only a change of that
- * answer draws the tile again.
+ * How this phone has the file: kept for good (an original it downloaded itself, or one it keeps by choice), or only cached
+ * because it was opened. Only a change of that answer draws the tile again.
  */
-function useOnPhone(file: OfflineIndexFile, wanted: boolean): boolean {
-  return useSyncExternalStore(wanted ? subscribeKept : NO_SYNC, () => wanted && (phoneCopyOf(file.id) !== null || keptCopyOf(file) !== null));
+function useOnPhone(file: OfflineIndexFile, wanted: boolean): OnPhone | null {
+  return useSyncExternalStore(wanted ? subscribeKept : NO_SYNC, () => (wanted ? onPhoneAs(file) : null));
 }
 
 /** Whether a smoothed copy of this video is cached locally on this phone. Photos never subscribe. */
