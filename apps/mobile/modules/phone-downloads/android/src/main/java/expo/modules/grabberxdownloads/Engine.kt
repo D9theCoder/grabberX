@@ -185,7 +185,15 @@ object Engine {
    * The same arguments for a site gallery-dl doesn't know: its page is read instead, as `pageStep` in command.ts does on
    * the PC. There is no ffmpeg here to join a video with its sound, so a file that has both is taken.
    */
-  fun pageStep(argv: List<String>): List<String> = argv.dropLast(1) + "page:${argv.last()}"
+  fun pageStep(argv: List<String>, spec: String): List<String> {
+    // A page with a player gives nothing before the person opened it (PageActivity), and never holds up an update.
+    val option = if (JSONObject(spec).optString("media") == "images") "extractor.page.videos=false" else "extractor.page.hold=first"
+    return argv.dropLast(1) + listOf("-o", option, "page:${argv.last()}")
+  }
+
+  /** A page step that takes what `PageActivity` read instead of asking the site, as `browsedStep` in command.ts (ADR-43). */
+  fun browsedStep(argv: List<String>, saved: File): List<String> =
+    argv.dropLast(1) + listOf("-o", "extractor.page.saved=${saved.path}", "page:${argv.last()}")
 
   /** Runs gallery-dl and returns its exit code, or `STOPPED`. Blocks; one run at a time. */
   fun run(context: Context, argv: List<String>, cookies: JSONObject, sink: LineSink): Int {

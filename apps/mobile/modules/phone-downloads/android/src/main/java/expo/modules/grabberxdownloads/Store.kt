@@ -82,6 +82,16 @@ class Store private constructor(private val context: Context) :
   fun archiveOf(folder: String) = File(archives, "$folder.sqlite3")
   fun logOf(id: String) = File(logs, "$id.log")
 
+  /** What `PageActivity` read for a run. It holds the site's cookies, so it goes as soon as the run ends. */
+  fun browsedOf(id: String) = File(File(home, "browsed"), "$id.json")
+
+  /** Pages read for a run that never came or is over. */
+  fun dropBrowsed() {
+    File(home, "browsed").listFiles()?.forEach { file ->
+      if (job(file.nameWithoutExtension)?.status !in setOf("queued", "running", "stopping")) file.delete()
+    }
+  }
+
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
       """CREATE TABLE jobs (id TEXT PRIMARY KEY, folder TEXT NOT NULL, site TEXT NOT NULL, spec TEXT NOT NULL,

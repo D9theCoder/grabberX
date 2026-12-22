@@ -9,9 +9,8 @@ describe("a page read in the shell's browser window", () => {
     for (const host of ["example.com", "8.8.8.8", "172.32.0.1", "[2606:4700::1111]"]) expect([host, isLocalHost(host)]).toEqual([host, false]);
   });
 
-  it("is only ever an address on the web, and is shown only when that is asked for", () => {
-    expect(parseBrowseMessage({ kind: "browse", id: 1, url: "https://a.example/", mayShow: true })).toEqual({ kind: "browse", id: 1, url: "https://a.example/", mayShow: true });
-    expect(parseBrowseMessage({ kind: "browse", id: 1, url: "https://a.example/", mayShow: "yes" })).toMatchObject({ mayShow: false });
+  it("is only ever an address on the web", () => {
+    expect(parseBrowseMessage({ kind: "browse", id: 1, url: "https://a.example/" })).toEqual({ kind: "browse", id: 1, url: "https://a.example/" });
     expect(parseBrowseMessage({ kind: "browse", id: 1, url: "file:///C:/Windows/win.ini" })).toBeNull();
     expect(parseBrowseMessage({ kind: "browse-stop", id: 2 })).toEqual({ kind: "browse-stop", id: 2 });
     expect(parseBrowseMessage("shutdown-done")).toBeNull();

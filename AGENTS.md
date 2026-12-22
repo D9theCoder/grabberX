@@ -24,6 +24,8 @@ build. When a mistake reaches a release, add a post-mortem there and a check tha
 - Never draw the whole page into a piece of the phone's glass: Android walks every view of it again for each piece, in every
   frame. After a change to the glass, run `npm run frames -w apps/mobile` on a real phone, on a grid of the smallest tiles, and
   with `-- --open` while pages open.
+- Android empties every `RenderNode` when the app leaves the screen. Ask `hasDisplayList()` before skipping a recording
+  (`LensLayers.kt`), and after a change to the glass, go to the Home screen, come back and look.
 - Whose account a folder is comes from `settleFolderSources` (`apps/desktop/src/server/folder-site.ts`), never from its runs alone:
   the history is pruned. Pass its answer as `from` to `buildUpdateSpec`.
 - The phone draws nothing until its start is over (`booting` in `apps/mobile/src/state/library-context.tsx`). What the first
@@ -146,8 +148,9 @@ npm run typecheck  # next typegen && tsc --noEmit, ignoring the vendored kit's o
   `scripts/extractors/grabberx_page.py`, loaded into gallery-dl with `-X`. It has to work with the Python and yt-dlp inside gallery-dl.exe, so
   import nothing else there. Its file names and archive keys must not change. The phone runs the same file. `page-reader.test.ts` runs it in the real
   gallery-dl against a small site of its own.
-- **A page that needs a browser** is read in a window of the shell (`electron/browse.cjs`, ADR-43). Never solve or get around a site's check for
-  the user: show it to them, and only when they pressed Download on this PC. Electron refuses to start with a web address on
+- **A page that needs a browser** is read in a hidden window of the shell (`electron/browse.cjs`, ADR-43). Never solve or get around a site's check
+  for the user: open it in their own browser (`server/own-browser.ts`), and only when they pressed Download on this PC, or show it with **Open the
+  site** on the phone (`PageActivity.kt`). Both windows run `electron/page/page.js` in the page. Electron refuses to start with a web address on
   its command line.
 - **Requests to a site are counted in one place** (`apps/desktop/src/server/request-budget.ts`, ADR-29): downloads,
   checks, the post count lookup and the X List. Anything new that asks a site must call `spend`, `limited` when the

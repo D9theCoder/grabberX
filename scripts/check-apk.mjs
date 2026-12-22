@@ -95,4 +95,9 @@ if (lost.length > 0) {
   console.error(`The phone's Python isn't all in this app: ${lost.join(", ")}.`);
   process.exit(1);
 }
+// What the window that reads a page asks it (PageActivity.kt, ADR-43).
+if (!filesIn(apk, /^assets\/page\.js$/)[0]?.includes("function grabberxPage")) {
+  console.error("The script that reads a page in the phone's window isn't in this app.");
+  process.exit(1);
+}
 console.log(`${file}: the code found by name is all there.`);

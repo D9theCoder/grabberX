@@ -24,7 +24,7 @@ export interface BrowsedPage {
   remove: () => Promise<void>;
 }
 
-export type BrowsePage = (url: string, options: { mayShow: boolean; signal: AbortSignal }) => Promise<BrowsedPage | "check" | "failed">;
+export type BrowsePage = (url: string, options: { signal: AbortSignal }) => Promise<BrowsedPage | "check" | "failed">;
 
 const waiting = globalSingleton("browse", () => ({ next: 1, listening: false, answers: new Map<number, (answer: Browsed) => void>() }));
 
@@ -44,7 +44,7 @@ export function browser(): BrowsePage | null {
       waiting.answers.delete(answer.id);
     });
   }
-  return async (url, { mayShow, signal }) => {
+  return async (url, { signal }) => {
     if (signal.aborted) return "failed";
     const id = waiting.next++;
     const answer = await new Promise<Browsed>((resolve) => {
@@ -54,7 +54,7 @@ export function browser(): BrowsePage | null {
         waiting.answers.delete(id);
         resolve({ kind: "browsed", id, problem: "closed" });
       }, { once: true });
-      parentPort.postMessage({ kind: "browse", id, url, mayShow });
+      parentPort.postMessage({ kind: "browse", id, url });
     });
     if (answer.problem === "failed") console.warn(`grabberX: the browser window could not read a page: ${answer.detail ?? "no reason given"}`);
     if (answer.problem || !answer.pages?.length) return answer.problem === "failed" ? "failed" : "check";

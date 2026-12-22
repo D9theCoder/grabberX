@@ -2,7 +2,7 @@
 import { formatBytes, formatRelative } from "@grabberx/shared/lib/format";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
-import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import type { PhoneJob, PhoneState } from "../../modules/phone-downloads";
 import { counted } from "./look";
@@ -13,12 +13,17 @@ export const isPhoneRun = (id: string) => id.startsWith(PHONE_RUN);
 
 const iso = (at: number) => (at > 0 ? new Date(at).toISOString() : undefined);
 
+/** Whether a page may give more in a browser window than it gave the download: past a check, or once its scripts ran. */
+export const wantsBrowser = (job: PhoneJob): boolean =>
+  job.status === "failed" && job.spec.site === "url" && (job.reason ?? "").split("\n").some(needsBrowser);
+
 function failureOf(job: PhoneJob): string {
   const { label } = siteDef(job.spec.site);
   const site = job.spec.site === "url" ? "The site" : label;
   if (job.reason === "diskFull") return "This phone is almost full. Free up some space, then run it again.";
   const lines = (job.reason ?? "").split("\n").filter(Boolean);
-  if (lines.some((line) => line.includes("ChallengeError"))) return "This site opens only in a browser. Try it with your PC in reach.";
+  if (lines.some((line) => line.includes("ChallengeError"))) return "This site checks for a real person. Press Open the site, and pass the check there.";
+  if (lines.some((line) => line.includes("A browser has to"))) return "This page has a video player. Press Open the site to get its video.";
   switch (pickErrorKind(new Set(lines.flatMap((line) => classifyError(line) ?? [])))) {
     case "auth":
       return `${site} asked for a login. Sign in again in Settings → Phone, then run it again.`;
@@ -29,7 +34,7 @@ function failureOf(job: PhoneJob): string {
     case "diskFull":
       return "This phone is almost full. Free up some space, then run it again.";
     case "unsupported":
-      return "No photos or videos were found on this page. Your PC may find them: try it with your PC in reach.";
+      return "No photos or videos were found on this page. Press Open the site: a browser may show more of it.";
     default:
       return lines[0]?.replace(/^\[[^\]]+\]\[error\] ?/, "") ?? "The download failed. The log may say why.";
   }

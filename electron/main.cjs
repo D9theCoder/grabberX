@@ -210,13 +210,13 @@ const reading = new Map();
 /** One window at a time: two sites' checks at once would leave a person guessing which is which. */
 let readingLine = Promise.resolve();
 
-function readForServer({ id, url, mayShow }, child) {
+function readForServer({ id, url }, child) {
   const abort = new AbortController();
   reading.set(id, abort);
   readingLine = readingLine.then(async () => {
     const answer = abort.signal.aborted
       ? { problem: "closed" }
-      : await require("./browse.cjs").browse({ url, mayShow, icon: iconPath }, { signal: abort.signal }).catch((error) => ({ problem: "failed", detail: String(error) }));
+      : await require("./browse.cjs").browse({ url }, { signal: abort.signal }).catch((error) => ({ problem: "failed", detail: String(error) }));
     reading.delete(id);
     if (child === server && !serverExited) child.postMessage({ kind: "browsed", id, ...answer });
   });

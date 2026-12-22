@@ -1,49 +1,31 @@
 // Reads a page the way a person's browser does, for a site that gives a downloader nothing (ADR-43): one behind a
 // browser check, one drawn by scripts, one that loads its pictures while it is scrolled. The page gets a session of its
 // own, no preload, no permissions and no downloads, and can't reach this PC or its network.
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const { BrowserWindow, session } = require("electron");
 const { isLocalHost } = require("./lib.cjs");
 
 const PARTITION = "persist:sites";
 const LOAD_MS = 30_000;
-/** Most checks let a real browser through by themselves within a few seconds. The rest want a person. */
+/** Some checks let a browser through by themselves within a few seconds. The rest want a person, in a browser of their own. */
 const CHECK_ALONE_MS = 12_000;
-const CHECK_PERSON_MS = 3 * 60_000;
 const SCROLL_MS = 40_000;
 const MAX_PAGES = 30;
 const ALL_MS = 5 * 60_000;
+/** An advertisement before a video is shorter than this, so what is shorter is waited past. */
+const PLAY_MS = 25_000;
+const LONG_S = 60;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Runs in the page. A list that drops what is scrolled past would lose it, so each element is noted when it is seen. */
-const NOTE = `(() => {
-  const seen = (window.__grabberx ??= new Set());
-  const file = /\\.(jpe?g|png|webp|gif|mp4|webm|mov|m4v)(\\?|$)/i;
-  for (const element of document.querySelectorAll("img, picture source, video, video source, a[href]")) {
-    if (element.closest("header:not(article header), footer:not(article footer), nav, aside")) continue;
-    if (element.tagName !== "A" && element.closest("a[href]") && file.test(element.closest("a[href]").href)) continue;
-    if (element.tagName === "A" && !file.test(element.href)) continue;
-    const copy = element.cloneNode(false);
-    if (element.tagName === "IMG") {
-      if (element.currentSrc) copy.setAttribute("src", element.currentSrc);
-      if (element.naturalWidth) { copy.setAttribute("width", element.naturalWidth); copy.setAttribute("height", element.naturalHeight); }
-    }
-    const inPicture = element.tagName === "SOURCE" && element.parentElement.tagName === "PICTURE";
-    seen.add(inPicture ? "<picture>" + copy.outerHTML + "<img></picture>" : copy.outerHTML);
-  }
-  return seen.size;
-})()`;
-const STATE = `(() => {
-  const title = document.title;
-  const check = /^(just a moment|attention required|checking your browser|verify you are human|one moment, please)/i.test(title)
-    || !!document.querySelector("#challenge-form, #challenge-running, #challenge-stage, script[src*='/cdn-cgi/challenge-platform/h/']:not([src*='jsd'])") && document.body.innerText.length < 1500;
-  return { check, height: document.documentElement.scrollHeight, at: scrollY + innerHeight };
-})()`;
-const READ = `(() => {
-  const next = document.querySelector("link[rel~=next][href], a[rel~=next][href]");
-  return { url: location.href, next: next ? next.href : null,
-    html: document.documentElement.outerHTML, seen: [...(window.__grabberx ?? [])].join("\\n") };
-})()`;
+/** Runs in the page, on the phone too. */
+const PAGE = readFileSync(join(__dirname, "page", "page.js"), "utf8");
+const ask = (want) => `(() => { ${PAGE}\nreturn grabberxPage("${want}"); })()`;
+const NOTE = ask("note");
+const STATE = ask("state");
+const READ = ask("read");
+const PLAYER = ask("player");
 
 /** The session its pages share, so a check that was passed counts the next time too. */
 function siteSession() {
@@ -71,10 +53,10 @@ function siteSession() {
 const allowedHosts = new Set();
 
 /**
- * Opens `url`, waits for it, scrolls it to its end, and does the same for the pages after it. `mayShow`: a person is
- * there, so a check that doesn't pass by itself is shown to them. Returns what was read, or why nothing was.
+ * Opens `url`, waits for it, scrolls it to its end, and does the same for the pages after it. Never shown: a check
+ * that doesn't pass by itself is for the person's own browser. Returns what was read, or why nothing was.
  */
-async function browse({ url, mayShow = false, icon }, { signal } = {}) {
+async function browse({ url }, { signal } = {}) {
   const web = siteSession();
   allowedHosts.add(new URL(url).hostname);
   const window = new BrowserWindow({
@@ -82,21 +64,27 @@ async function browse({ url, mayShow = false, icon }, { signal } = {}) {
     height: 900,
     show: false,
     title: "grabberX",
-    ...(icon ? { icon } : {}),
     autoHideMenuBar: true,
-    webPreferences: { session: web, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { session: web, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false, autoplayPolicy: "no-user-gesture-required" },
   });
   const contents = window.webContents;
   contents.setAudioMuted(true);
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
-  const streams = new Set();
-  const note = (details) => {
-    if (details.webContentsId === contents.id && /\.(m3u8|mpd)(\?|$)/i.test(details.url)) streams.add(details.url);
-  };
-  web.webRequest.onCompleted(note);
+  // The first list a frame asks for names the others, one for each quality.
+  const lists = new Map();
+  web.webRequest.onResponseStarted((details) => {
+    if (details.webContentsId !== contents.id || details.statusCode >= 400) return;
+    const type = Object.entries(details.responseHeaders ?? {}).find(([name]) => name.toLowerCase() === "content-type")?.[1]?.[0] ?? "";
+    if (!/\.(m3u8|mpd)(\?|$)/i.test(details.url) && !/mpegurl|dash\+xml/i.test(type)) return;
+    const frame = details.frame?.frameTreeNodeId ?? 0;
+    if (!lists.has(frame)) lists.set(frame, { url: details.url, referer: details.frame?.url || details.referrer || "" });
+  });
+  let playing = false;
+  // A press on a player can be taken by an advertisement that leads away.
+  contents.on("will-navigate", (event) => playing && event.preventDefault());
   const stop = () => !window.isDestroyed() && window.destroy();
   signal?.addEventListener("abort", stop, { once: true });
-  const deadline = Date.now() + ALL_MS + (mayShow ? CHECK_PERSON_MS : 0);
+  const deadline = Date.now() + ALL_MS;
   const run = (code) => contents.executeJavaScript(code, true);
 
   try {
@@ -104,12 +92,14 @@ async function browse({ url, mayShow = false, icon }, { signal } = {}) {
     const visited = new Set();
     for (let next = url; next && !visited.has(next) && pages.length < MAX_PAGES && Date.now() < deadline; ) {
       visited.add(next);
+      lists.clear();
       await Promise.race([contents.loadURL(next).catch(() => {}), wait(LOAD_MS)]);
-      if (!(await passCheck(window, run, mayShow))) return pages.length > 0 ? done(pages) : { problem: "check" };
+      if (!(await passCheck(window, run))) return pages.length > 0 ? done(pages) : { problem: "check" };
       await scroll(run);
       const page = await run(READ);
-      pages.push({ url: page.url, html: page.html, seen: page.seen, streams: [...streams] });
-      streams.clear();
+      playing = true;
+      const { streams, look } = await play(contents, lists).finally(() => (playing = false));
+      pages.push({ url: page.url, title: page.title, html: page.html, seen: page.seen, streams, look });
       next = page.next && new URL(page.next).host === new URL(page.url).host ? page.next : null;
     }
     return await done(pages);
@@ -130,26 +120,13 @@ async function browse({ url, mayShow = false, icon }, { signal } = {}) {
   }
 }
 
-async function passCheck(window, run, mayShow) {
-  const started = Date.now();
-  let shown = false;
-  while (true) {
+async function passCheck(window, run) {
+  for (const until = Date.now() + CHECK_ALONE_MS; ; ) {
     // While a page changes to the next one, nothing can be asked of it.
     const state = await run(STATE).catch(() => null);
     if (window.isDestroyed()) return false;
-    if (state && !state.check) {
-      if (shown) window.hide();
-      return true;
-    }
-    const waited = Date.now() - started;
-    if (waited > CHECK_ALONE_MS && !shown) {
-      if (!mayShow) return false;
-      shown = true;
-      window.on("page-title-updated", (event) => event.preventDefault());
-      window.setTitle("Pass this site's check, and grabberX goes on");
-      window.show();
-    }
-    if (waited > CHECK_PERSON_MS) return false;
+    if (state && !state.check) return true;
+    if (Date.now() > until) return false;
     await wait(500);
   }
 }
@@ -162,7 +139,7 @@ async function scroll(run) {
   // The end of the page three times over, with nothing new: a list that loads more has had the time to.
   while (still < 3 && Date.now() < until) {
     const seen = await run(NOTE);
-    await run("window.scrollBy(0, innerHeight * 0.9)");
+    await run(ask("scroll"));
     await wait(450);
     const { height, at } = await run(STATE);
     const now = `${seen} ${height}`;
@@ -170,6 +147,49 @@ async function scroll(run) {
     before = now;
   }
   await run(NOTE);
+}
+
+/** Starts the page's player as a person would, and notes what it plays. `look` says in the log what was there. */
+async function play(contents, lists) {
+  const files = new Map();
+  const large = new Set();
+  let kind;
+  let clicks = 0;
+  const started = Date.now();
+  for (let turn = 0; Date.now() - started < PLAY_MS; turn += 1) {
+    let running = false;
+    let main = null;
+    for (const frame of contents.mainFrame.framesInSubtree) {
+      const id = frame.frameTreeNodeId;
+      const address = frame.url;
+      const player = await Promise.race([frame.executeJavaScript(PLAYER, true).catch(() => null), wait(2000)]);
+      if (!player) continue;
+      if (frame === contents.mainFrame || frame.parent === null) main = player;
+      large.add(id);
+      running ||= player.playing;
+      for (const { url, seconds } of player.files) {
+        // The page says this address itself, so it was not stopped on the way like one it asks for.
+        if (isLocalHost(new URL(url).hostname) && !allowedHosts.has(new URL(url).hostname)) continue;
+        if (seconds >= (files.get(id)?.seconds ?? 0)) files.set(id, { url, referer: address, seconds });
+      }
+    }
+    if (!main) break;
+    kind = main.kind;
+    const enough = [...lists.keys()].some((id) => id === 0 || large.has(id)) || [...files.values()].some(({ seconds }) => seconds >= LONG_S);
+    if (enough && turn > 0) break;
+    if (!enough && !running && turn % 3 === 1 && clicks < 4) {
+      clicks += 1;
+      const at = { x: main.x, y: main.y, button: "left", clickCount: 1 };
+      contents.sendInputEvent({ type: "mouseMove", x: main.x, y: main.y });
+      contents.sendInputEvent({ type: "mouseDown", ...at });
+      contents.sendInputEvent({ type: "mouseUp", ...at });
+    }
+    await wait(1000);
+  }
+  if (!kind) return { streams: [], look: "no player" };
+  const streams = [...lists].filter(([id]) => id === 0 || large.has(id)).map(([, list]) => list);
+  for (const [id, { url, referer }] of files) if (!lists.has(id)) streams.push({ url, referer });
+  return { streams, look: `a player (${kind}), pressed ${clicks}x, videos found: ${streams.length}` };
 }
 
 module.exports = { browse };
