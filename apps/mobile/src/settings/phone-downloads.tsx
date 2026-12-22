@@ -5,7 +5,7 @@ import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { freeSyncedPhoneFiles, phoneDownloadsAvailable, setPhoneFilesOpen, signInOnPhone, signOutOnPhone, updatePhoneEngine } from "../../modules/phone-downloads";
 import { counted } from "../core/look";
 import { syncLine } from "../core/phone-runs";
-import { useLibrary } from "../state/library-context";
+import { useMedia } from "../state/library-context";
 import { usePhone, wakePhone } from "../state/phone";
 import { TextButton } from "../ui/controls";
 import { Group, Row, SwitchRow } from "../ui/group";
@@ -15,13 +15,12 @@ type Where = "open" | "engine" | "free" | keyof typeof PHONE_SIGN_IN;
 
 /** Downloads this phone does itself: its sign-ins, where files go, and what the PC has of them. */
 export function PhoneDownloadsSettings() {
-  const { problem } = useLibrary();
+  const { away } = useMedia();
   const { state } = usePhone();
   const [busy, setBusy] = useState<Where | null>(null);
   const [failed, setFailed] = useState<{ where: Where; text: string } | null>(null);
   if (!phoneDownloadsAvailable || !state) return null;
 
-  const away = problem?.kind === "unreachable";
   const working = state.jobs.some((job) => isActiveStatus(job.status));
   const line = syncLine(state, Date.now());
   const unsent = state.sync.waiting;
@@ -66,7 +65,7 @@ export function PhoneDownloadsSettings() {
         footer="When your PC can't be reached, this phone downloads by itself at full quality and keeps what it gets. Deleting here never deletes on the PC by itself."
       >
         <Row label="Sync with your PC" hint={line.text} tone={line.danger ? "danger" : undefined}>
-          <TextButton label="Sync now" disabled={state.sync.running || away} onPress={() => wakePhone(true)} />
+          {away ? null : <TextButton label="Sync now" disabled={state.sync.running} onPress={() => wakePhone(true)} />}
         </Row>
         <Row
           label="Saved here"

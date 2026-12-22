@@ -915,6 +915,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
 - **While detached.** The library it already holds stays browsable, the viewer shows the saved copy and says so, and actions that need the PC
   are disabled. **Update** and **Download** still work: the phone does them itself (ADR-36). Files only it has are in their
   albums like any other; deleting one says it is for good, as the phone has no Recycle Bin.
+  **Settings** leaves out what is only the PC's: the **Downloads** section, **Sign-in on the PC**, what the phone may do,
+  Storage's **PC** side and the PC's **Google Drive** group. None of it is shown empty, with old values or with a spinner,
+  and it comes back, with the section last chosen, once the PC answers (`sectionsNow` in `core/settings.ts`).
 - **Share to grabberX.** grabberX is in Android's share sheet for text. The link is read by `packages/shared/src/lib/shared-link.ts`
   and fills a fresh Download form; nothing starts until **Download** is pressed. A post shows **Only this post** (on),
   and off means the whole account; a post whose link names no account has no switch and saves into `<site>_posts/`. A

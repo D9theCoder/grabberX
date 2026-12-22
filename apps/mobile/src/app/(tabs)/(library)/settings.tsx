@@ -8,7 +8,7 @@ import { canSmooth } from "../../../../modules/smooth-motion";
 import { ALBUM_TRANSITIONS, PINCH_MODES } from "../../../core/library";
 import { LOOKS } from "../../../core/look";
 import { needsSecurePairing } from "../../../core/api";
-import { cookiesPatch, frequencyOfKind } from "../../../core/settings";
+import { cookiesPatch, frequencyOfKind, sectionsNow } from "../../../core/settings";
 import { BROWSERS } from "../../../download/options";
 import { usePcSettings } from "../../../settings/pc-settings";
 import { PhoneDownloadsSettings } from "../../../settings/phone-downloads";
@@ -69,9 +69,12 @@ export default function SettingsScreen() {
   const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
   const colors = useColors();
   const { look, setLook } = useLook();
-  const [tab, setTab] = useState<TabId>(lastTab);
-  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([lastTab]));
+  const [chosen, setChosen] = useState<TabId>(lastTab);
   const form = usePcSettings();
+  const { tabs, current: tab } = sectionsNow(TABS, chosen, form.away);
+  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([tab]));
+  // The PC went, or came back, with its section in front.
+  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
   const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
   const { message, say } = useMessage();
   // The long parts are built once the slide into the screen is over.
@@ -83,11 +86,10 @@ export default function SettingsScreen() {
     // Leaves a field being typed in, so it is saved.
     Keyboard.dismiss();
     lastTab = next;
-    setTab(next);
-    setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
+    setChosen(next);
   }
 
-  const settings = shown?.settings;
+  const settings = away ? undefined : shown?.settings;
   const drive = shown?.drive;
   const frequency = settings?.schedule.frequency;
   const read = settings && frequency ? { settings, frequency } : null;
@@ -255,7 +257,7 @@ export default function SettingsScreen() {
       <>
         <SmoothSettings />
         <Group title="Storage">
-          {toStorage("Sizes and limits", "Limits and Clear for smooth videos on this phone and on the PC.")}
+          {toStorage("Sizes and limits", away ? "Limits and Clear for smooth videos on this phone." : "Limits and Clear for smooth videos on this phone and on the PC.")}
         </Group>
         <ProcessedVideos limit={SMOOTH_LISTED} />
       </>
@@ -269,16 +271,18 @@ export default function SettingsScreen() {
           <Row label="By account" hint="What each account keeps here, with this phone's own downloads, and a way to free it up." onPress={() => router.push("/phone-storage")} />
           {toStorage("Storage", "Sizes, limits, and how to clear what is saved here.")}
         </Group>
-        <Group
-          title="What this phone may do"
-          footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
-        >
-          {DEVICE_PERMISSION_ORDER.map((permission) => (
-            <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
-              <Text style={[type.body, { color: colors.ink2 }]}>{away ? "—" : access[permission] ? "On" : "Off"}</Text>
-            </Row>
-          ))}
-        </Group>
+        {away ? null : (
+          <Group
+            title="What this phone may do"
+            footer="Turn these on or off on the PC in Settings → Phones. The gallery-dl path, the media folder and pairing are changed there too."
+          >
+            {DEVICE_PERMISSION_ORDER.map((permission) => (
+              <Row key={permission} label={PHONE_PERMISSION_LABEL[permission]}>
+                <Text style={[type.body, { color: colors.ink2 }]}>{access[permission] ? "On" : "Off"}</Text>
+              </Row>
+            ))}
+          </Group>
+        )}
         <Group
           title="Connection"
           footer={
@@ -330,13 +334,13 @@ export default function SettingsScreen() {
       header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
       floating={
         <>
-          <SettingsTabs tabs={TABS} current={tab} onChange={choose} />
+          <SettingsTabs tabs={tabs} current={tab} onChange={choose} />
           <ProblemNotice message={message} />
         </>
       }
     >
       <View style={styles.fill}>
-        {TABS.map(({ id }) =>
+        {tabs.map(({ id }) =>
           visited.has(id) ? (
             <Panel key={id} shown={id === tab}>
               {panels[id]()}

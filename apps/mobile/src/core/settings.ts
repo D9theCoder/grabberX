@@ -5,6 +5,18 @@ import type { ScheduleFrequency } from "@grabberx/shared/lib/schedule";
 import { DEFAULT_SCHEDULE } from "@grabberx/shared/lib/schedule";
 import type { PcSettings, PhoneSettings } from "./api";
 
+/** Sections that hold nothing but the PC's settings. */
+const PC_ONLY = new Set<string>(["downloads"]);
+
+/**
+ * The sections there are now, and the one in front. Without the PC its settings are left out, not shown empty or
+ * waiting; the section last chosen comes back with it.
+ */
+export function sectionsNow<Tab extends { id: string }>(tabs: readonly Tab[], chosen: Tab["id"], away: boolean): { tabs: readonly Tab[]; current: Tab["id"] } {
+  const here = away ? tabs.filter(({ id }) => !PC_ONLY.has(id)) : tabs;
+  return { tabs: here, current: here.some(({ id }) => id === chosen) ? chosen : (here[0]?.id ?? chosen) };
+}
+
 export type SettingsChange =
   | { settings: Partial<PhoneSettings> }
   | { drive: DriveSettingsPatch }

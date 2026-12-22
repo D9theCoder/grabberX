@@ -99,6 +99,8 @@ export function SettingsTabs<Id extends string>({
           <View accessibilityRole="tablist" style={[styles.window, lensed && styles.open]}>
             {lensed ? (
               <LensTrack
+                // Drawn anew when a section comes or goes with the PC, so the lens doesn't slide to where it was.
+                key={tabs.length}
                 entries={tabs.map(({ id, label, Icon }) => ({
                   key: id,
                   current: id === current,

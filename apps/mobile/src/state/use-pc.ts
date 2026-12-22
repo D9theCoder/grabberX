@@ -15,11 +15,11 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "
  * all for null), and when the app comes back. A new `key` throws away what was read for the old one.
  */
 export function usePc<T>(key: string, read: (session: Session) => Promise<T>, every: (data: T | undefined) => number | null) {
-  const { session, connection, refresh } = useLibrary();
+  const { session, connection, problem, refresh } = useLibrary();
   const [state, setState] = useState<{ key: string; data?: T; error: string | null; at: number }>({ key, error: null, at: 0 });
-  const latest = useRef({ read, every, data: undefined as T | undefined });
+  const latest = useRef({ read, every, data: undefined as T | undefined, away: false });
   const now = state.key === key ? state : { key, error: null, at: 0 };
-  latest.current = { read, every, data: "data" in now ? now.data : undefined };
+  latest.current = { read, every, data: "data" in now ? now.data : undefined, away: problem?.kind === "unreachable" };
   /** Starts the next read now. */
   const poke = useRef<() => Promise<void>>(async () => {});
 
@@ -40,8 +40,8 @@ export function usePc<T>(key: string, read: (session: Session) => Promise<T>, ev
           setState({ key, data, error: null, at: Date.now() });
         } catch (error) {
           if (!alive || turn !== newest) return;
-          // The library's own refresh is what unpairs the phone.
-          if (error instanceof ApiError && error.kind === "unauthorized") void refresh();
+          // The library's own refresh is what unpairs the phone, and what the whole app learns from that the PC is gone.
+          if (error instanceof ApiError && (error.kind === "unauthorized" || (error.kind === "unreachable" && !latest.current.away))) void refresh();
           setState((old) => ({ key, data: old.key === key ? old.data : undefined, error: reasonOf(error), at: Date.now() }));
         }
         const wait = latest.current.every(data);
