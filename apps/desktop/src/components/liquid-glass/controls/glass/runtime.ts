@@ -8,7 +8,8 @@
 // Plain WebGL2, no dependencies. It was written on three.js (WebGPURenderer on its WebGL
 // backend, the shader as a TSL node graph), and this draws the same pixels: FRAGMENT is the GLSL
 // three made of that graph, statement for statement, with its variables given names.
-import { FRAME_CAP, HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
+import { createFrameCap } from '@/lib/frame-cap'
+import { HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'
 
@@ -795,9 +796,10 @@ async function createRuntime() {
   }
 
   let last = 0
+  const tooSoon = createFrameCap()
   function tick(now: number) {
     raf = 0
-    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
+    if (tooSoon(now, last)) {
       raf = requestAnimationFrame(tick)
       return
     }

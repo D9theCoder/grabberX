@@ -10,11 +10,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const KIT = "apps/desktop/src/components/liquid-glass";
 const kitPath = (file) => join(ROOT, KIT, file);
 
-const frameCap = (next) => `    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
+const frameCap = (next) => `    if (tooSoon(now, last)) {
       raf = requestAnimationFrame(${next})
       return
     }
 `;
+const TOO_SOON = "  const tooSoon = createFrameCap()\n";
+const FRAME = "  const frame = (now: number) => {\n    raf = 0\n    if (dead) return\n";
+const TICK = "  function tick(now: number) {\n    raf = 0\n";
 
 /**
  * Everything in the kit's files that is ours: `find` is upstream's text, which must be there exactly once, and `add`
@@ -22,26 +25,22 @@ const frameCap = (next) => `    if (FRAME_CAP.minMs > 0 && last && now - last < 
  */
 const CUSTOM = [
   {
-    name: "60 fps cap (FRAME_CAP)",
+    name: "frame cap (createFrameCap)",
     file: "engine.ts",
     edits: [
       {
-        find: "/** Every spring the kit uses.",
-        replace: `/** Default ~60 Hz frame cap for glass animations; set \`minMs = 0\` to match high-refresh displays. */
-export const DEFAULT_GLASS_FRAME_MIN = 15.5
-export const FRAME_CAP = { minMs: DEFAULT_GLASS_FRAME_MIN }
-
-/** Every spring the kit uses.`,
+        find: "// Liquid Glass engine — one shared WebGL2 context",
+        replace: "import { createFrameCap } from '@/lib/frame-cap'\n\n// Liquid Glass engine — one shared WebGL2 context",
       },
-      { find: "  const frame = (now: number) => {\n    raf = 0\n    if (dead) return\n", add: frameCap("frame") },
+      { find: FRAME, replace: TOO_SOON + FRAME + frameCap("frame") },
     ],
   },
   {
-    name: "60 fps cap (FRAME_CAP)",
+    name: "frame cap (createFrameCap)",
     file: "controls/glass/runtime.ts",
     edits: [
-      { find: "import { HANDED_ON, LIGHT, stepSpring", replace: "import { FRAME_CAP, HANDED_ON, LIGHT, stepSpring" },
-      { find: "  function tick(now: number) {\n    raf = 0\n", add: frameCap("tick") },
+      { find: "import { HANDED_ON, LIGHT, stepSpring", replace: "import { createFrameCap } from '@/lib/frame-cap'\nimport { HANDED_ON, LIGHT, stepSpring" },
+      { find: TICK, replace: TOO_SOON + TICK + frameCap("tick") },
     ],
   },
   {

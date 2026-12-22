@@ -1,8 +1,9 @@
 "use client";
 
 import { useLayoutEffect } from "react";
-import { COHESION, DEFAULT_GLASS_FRAME_MIN, FRAME_CAP, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
+import { COHESION, getGlassEngine, PULL } from "@/components/liquid-glass/engine";
 import type { GlassView } from "@/components/liquid-glass/engine";
+import { FRAME_CAP } from "@/lib/frame-cap";
 import { STANDARD_GLASS, tuneGlass } from "@grabberx/shared/lib/glass-settings";
 import type { GlassSettings } from "@grabberx/shared/lib/glass-settings";
 
@@ -40,7 +41,7 @@ function apply(settings: GlassSettings) {
   current = settings;
   PULL.on = settings.stretch;
   COHESION.on = settings.merge;
-  FRAME_CAP.minMs = settings.highRefresh ? 0 : DEFAULT_GLASS_FRAME_MIN;
+  FRAME_CAP.on = !settings.highRefresh;
   // The kit's own way to colour its glass. The viewer sets its own, so it stays dark.
   if (settings.tint) document.documentElement.style.setProperty("--glass-tint", settings.tint);
   else document.documentElement.style.removeProperty("--glass-tint");

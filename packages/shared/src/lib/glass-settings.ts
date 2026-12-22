@@ -33,7 +33,7 @@ const schema = z.object({
   pointerLight: toggle(true),
   stretch: toggle(true),
   merge: toggle(true),
-  /** Uncaps glass animation frame rate to match high-refresh displays (off = ~60 fps cap). */
+  /** Uncaps glass animation frame rate to match high-refresh displays (off = 60 to 90 fps, in even steps of the screen's own rate). */
   highRefresh: toggle(false),
 });
 

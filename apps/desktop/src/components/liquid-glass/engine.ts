@@ -1,3 +1,5 @@
+import { createFrameCap } from '@/lib/frame-cap'
+
 // Liquid Glass engine — one shared WebGL2 context that draws every glass surface on the
 // page and copies each result into the surface's own 2D <canvas>, so a page full of
 // glass never hits the browser's WebGL context limit.
@@ -514,10 +516,6 @@ export const LIGHT = {
   riseBounce: 0.2,
   fade: 0.42,
 }
-
-/** Default ~60 Hz frame cap for glass animations; set `minMs = 0` to match high-refresh displays. */
-export const DEFAULT_GLASS_FRAME_MIN = 15.5
-export const FRAME_CAP = { minMs: DEFAULT_GLASS_FRAME_MIN }
 
 /** Every spring the kit uses. Hover width/height bounce out of phase: the glass wobbles like a drop. */
 export const SPRINGS = {
@@ -3108,10 +3106,11 @@ function createEngine(): GlassEngine | null {
 
   let raf = 0
   let last = 0
+  const tooSoon = createFrameCap()
   const frame = (now: number) => {
     raf = 0
     if (dead) return
-    if (FRAME_CAP.minMs > 0 && last && now - last < FRAME_CAP.minMs) {
+    if (tooSoon(now, last)) {
       raf = requestAnimationFrame(frame)
       return
     }
