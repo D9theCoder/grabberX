@@ -9,6 +9,7 @@ import { useShare } from "../../state/share";
 import { useAppCovered } from "../../state/viewing";
 import { DetachedNotice } from "../../ui/detached";
 import { ClockIcon, DownloadCircleIcon, OfflineIcon, PhotosIcon, StarIcon } from "../../ui/icons";
+import { tabScreen } from "../../ui/held-screens";
 import { Portal } from "../../ui/portal";
 import { TabBar } from "../../ui/tab-bar";
 import { TabVisibility, useFloatingTabs, useTabsHidden } from "../../ui/tab-space";
@@ -87,7 +88,7 @@ export default function TabsLayout() {
   return (
     <TabVisibility>
       <FirstFileWatch />
-      <Tabs tabBar={(props) => <Bar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
+      <Tabs tabBar={(props) => <Bar {...props} />} screenLayout={tabScreen} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
         <Tabs.Screen name="(library)" />
         <Tabs.Screen name="favorites" />
         <Tabs.Screen name="download" />

@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { buildCommand, stepTargetDirs, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { browsedStep, buildCommand, pageStep, stepTargetDirs, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
@@ -10,11 +10,14 @@ import { cutoffSiteOf, tipForSpec } from "@grabberx/shared/lib/twitter-id";
 import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem } from "@/lib/account-gone";
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
-import { classifyError } from "@grabberx/shared/lib/parse-line";
+import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import { compareRunIds } from "@/lib/run-order";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
+import { browser as defaultBrowser } from "@/server/browse-page";
+import type { BrowsedPage } from "@/server/browse-page";
 import { freeGB as defaultFreeGB } from "@/server/disk-space";
 import { FolderBusyError, isFolderMoving } from "@/server/folder-claims";
+import { findPageReader } from "@/server/page-reader";
 import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
 import { phoneIsUsing } from "@/server/phone-hold";
@@ -22,7 +25,7 @@ import { serial } from "@/server/pool";
 import { FIRST_PAGE, POSTS_PER_PAGE, requestBudget } from "@/server/request-budget";
 import type { RequestBudget } from "@/server/request-budget";
 import { startProcess, sweepPartFiles } from "@/server/runner";
-import type { ProcessHandle, StartProcess } from "@/server/runner";
+import type { ProcessHandle, ProcessResult, StartProcess } from "@/server/runner";
 import { globalSingleton } from "@/server/singleton";
 import {
   appendLog,
@@ -92,6 +95,8 @@ interface QueueDeps {
   pauseAccount?: (folder: string) => Promise<unknown>;
   budget?: Pick<RequestBudget, "spend" | "limited" | "heldUntil">;
   freeGB?: (dir: string) => Promise<number | null>;
+  pageReader?: typeof findPageReader;
+  browser?: typeof defaultBrowser;
   /** How far apart parallel workers start. */
   staggerMs?: number;
   /** How often a run's progress is read. */
@@ -131,6 +136,11 @@ interface ActiveRun {
   ticks: number;
   /** Files seen since the last page of posts was counted. */
   sincePage: number;
+  /** gallery-dl doesn't know the site; "read" once its page is read instead. */
+  unsupported?: "found" | "read";
+  /** The line that asked for a browser window; "used" once one has read the page, or couldn't. */
+  wantsBrowser?: string;
+  browsed?: BrowsedPage | "used";
   /** A line said the account is deleted, suspended or taken down. */
   gone?: boolean;
   /** What a warning or error line said about the account itself. */
@@ -171,6 +181,8 @@ export class RunQueue {
       pauseAccount: deps.pauseAccount ?? ((folder) => setAccountPaused(folder, true)),
       budget: deps.budget ?? requestBudget,
       freeGB: deps.freeGB ?? defaultFreeGB,
+      pageReader: deps.pageReader ?? findPageReader,
+      browser: deps.browser ?? defaultBrowser,
       staggerMs: deps.staggerMs ?? WORKER_STAGGER_MS,
       tickMs: deps.tickMs ?? PROGRESS_TICK_MS,
     };
@@ -546,6 +558,14 @@ export class RunQueue {
       if (step.workers) await this.removeWorkerParts(run, settings);
       if (result.exitCode !== null) run.exitCode = result.exitCode;
       if (active.stopRequested) break;
+      if (active.unsupported === "found" && (await this.readPageInstead(active))) {
+        index -= 1;
+        continue;
+      }
+      if (active.wantsBrowser && !active.browsed && !active.lowSpace && (await this.readInBrowser(active, result.exitCode !== 0))) {
+        index -= 1;
+        continue;
+      }
       if (active.lowSpace) {
         await this.sweep(run, settings);
         await this.finalize(active, "failed", "diskFull");
@@ -562,6 +582,56 @@ export class RunQueue {
     }
     await this.sweep(run, settings);
     await this.finalize(active, active.stopRequested ? "stopped" : "done");
+  }
+
+  /** Puts the page reader's commands in place of the ones gallery-dl refused. False when there is no page reader. */
+  private async readPageInstead(active: ActiveRun): Promise<boolean> {
+    const { run } = active;
+    active.unsupported = "read";
+    const reader = await this.deps.pageReader();
+    if (!reader) {
+      run.counts.failed += 1;
+      active.errorKinds.add("unsupported");
+      return false;
+    }
+    run.steps = run.steps.map((step) => pageStep(step, run.spec, reader));
+    this.say(active, "gallery-dl doesn't know this site, so its page is read instead.");
+    // As in execute: "running" must not undo a Stop that landed meanwhile.
+    if (!active.stopRequested) await this.setStatus(run, "running");
+    return true;
+  }
+
+  /**
+   * Lets the shell's browser window read the page, and takes the step again with what it saw. False when it saw nothing
+   * more; `failed` then says whether the step had failed for the want of it. A check is shown only to somebody who just
+   * pressed Download here.
+   */
+  private async readInBrowser(active: ActiveRun, failed: boolean): Promise<boolean> {
+    const { run } = active;
+    const line = active.wantsBrowser!;
+    const browse = this.deps.browser()!;
+    const abort = new AbortController();
+    const mayShow = !run.scheduled && !run.remote;
+    this.say(active, `A browser window looks at the page.${mayShow ? " If the site checks for a real person, the window opens for you." : ""}`);
+    const reading = browse(run.spec.account, { mayShow, signal: abort.signal });
+    const done = reading.then((): ProcessResult => ({ exitCode: null }));
+    active.handle = { pid: undefined, done, stop: async () => abort.abort() };
+    if (active.stopRequested) abort.abort();
+    const page = await reading;
+    active.handle = undefined;
+    active.browsed = typeof page === "string" ? "used" : page;
+    if (active.stopRequested) return true;
+    if (typeof page !== "string") {
+      run.steps = run.steps.map((step) => browsedStep(step, page.file));
+      await this.setStatus(run, "running");
+      return true;
+    }
+    this.say(active, page === "check" ? "The site's check wasn't passed." : "The browser window couldn't read the page.");
+    if (failed) {
+      run.counts.failed += 1;
+      active.errorKinds.add(page === "check" ? "browserCheck" : (classifyError(line) ?? "unknown"));
+    }
+    return false;
   }
 
   /** One gallery-dl process, or for a parallel step its workers as one handle, log lines tagged "[2/4]". */
@@ -603,6 +673,13 @@ export class RunQueue {
     }
   }
 
+  /** A line of grabberX's own, in the log on the disk and on the run's page. */
+  private say(active: ActiveRun, text: string): void {
+    const line = `[grabberX][info] ${text}`;
+    this.log(active, line);
+    this.handleEvent(active, { t: "log", level: "info", line });
+  }
+
   /** Counts and status belong to the queue, not to the parser, so only the other events arrive here. */
   private handleEvent(active: ActiveRun, event: RunEvent): void {
     const { run } = active;
@@ -611,6 +688,14 @@ export class RunQueue {
     if (event.t === "file" && ++active.sincePage >= POSTS_PER_PAGE) {
       active.sincePage = 0;
       void this.deps.budget.spend(siteKey(run.spec), 1);
+    }
+    if (event.t === "log" && event.level === "error" && active.unsupported !== "read" && classifyError(event.line) === "unsupported") {
+      active.unsupported = "found";
+      return;
+    }
+    if (event.t === "log" && active.unsupported === "read" && !active.browsed && needsBrowser(event.line) && this.deps.browser()) {
+      active.wantsBrowser ??= event.line;
+      return;
     }
     // Instagram only warns that an account is private, and the run goes on to find nothing.
     if (event.t === "log" && event.level !== "info") {
@@ -799,6 +884,7 @@ export class RunQueue {
     this.active.delete(run.id);
     clearInterval(active.progressTimer);
     active.probeAbort?.abort();
+    if (typeof active.browsed === "object") await active.browsed.remove();
     await this.stopWatchingParts(active);
     await Promise.all([...active.pendingStats]);
     const completed = status === "done";

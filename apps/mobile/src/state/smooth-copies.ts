@@ -25,6 +25,7 @@ import type { Session } from "../core/api";
 import { losersTo, NOT_CACHED, parseCopies, parseRemoved, pcKeepWanted, sideOf, stillHeld, withCopy, withPlayed, withRemoved } from "../core/smooth-copies";
 import type { CachedCopy, CopyState } from "../core/smooth-copies";
 import { currentSmooth, useSmooth } from "./smooth";
+import { asWork } from "./work";
 
 const file = () => new File(Paths.document, "smooth-copies.json");
 const removedFile = () => new File(Paths.document, "smooth-removed.json");
@@ -175,11 +176,14 @@ export async function cacheSmoothed(session: Session, copy: CachedCopy): Promise
   setShare(copy.id, 0);
   try {
     const { uri, headers } = smoothFileSource(session, copy.id);
-    const done = await cacheCopy(uri, headers, copy.id, (here, size) => {
-      const share = size > 0 ? here / size : 0;
-      // Several pieces arrive at once, so their reports can come out of order.
-      if (share > (read().caching.get(copy.id) ?? 1)) setShare(copy.id, share);
-    });
+    const line = () => `Smoothed video ${Math.floor((read().caching.get(copy.id) ?? 0) * 100)}%`;
+    const done = await asWork(line, () =>
+      cacheCopy(uri, headers, copy.id, (here, size) => {
+        const share = size > 0 ? here / size : 0;
+        // Several pieces arrive at once, so their reports can come out of order.
+        if (share > (read().caching.get(copy.id) ?? 1)) setShare(copy.id, share);
+      }),
+    );
     if (done) {
       // What is written down already names what made it best: a copy this phone made, say, cached on purpose now.
       const known = read().cached.find(({ id }) => id === copy.id);
@@ -270,7 +274,7 @@ async function keepNext(): Promise<void> {
   keeping = id;
   try {
     const { uri, headers } = smoothFileSource(session, id);
-    const kept = await keepPlayedCopy(uri, headers, id, wifiOnly);
+    const kept = await asWork(() => "A smoothed video", () => keepPlayedCopy(uri, headers, id, wifiOnly));
     // Cached on purpose meanwhile: that one is written down already.
     if (kept && !read().caching.has(id)) {
       const { account, path, version, madeWith } = copy;

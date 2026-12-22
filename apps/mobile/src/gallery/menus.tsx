@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import type { PhoneAccess } from "@grabberx/shared/lib/mobile-actions";
 import type { SiteId } from "@grabberx/shared/lib/spec";
 import { LIBRARY_SORTS, LIST_SORTS } from "../core/library";
@@ -23,6 +22,7 @@ import {
   ViewedIcon,
 } from "../ui/menu-icons";
 import { SplitRow } from "./split-sheet";
+import { openScreen } from "../ui/go";
 import { afterClosing, Menu, PromptSheet, SheetHeading, SheetRow } from "../ui/overlays";
 
 /** Keeping a whole account on this phone, in the album's menu and in the one its cover opens when held. */
@@ -194,7 +194,7 @@ export function LibraryMenu({
         icon={CopiesIcon}
         disabled={away}
         hint={away ? "Needs your PC, and it can't be reached right now." : null}
-        onPress={choose(() => router.push("/duplicates"))}
+        onPress={choose(() => openScreen("/duplicates"))}
       />
       <SheetRow label="Settings" icon={GearIcon} onPress={choose(onSettings)} />
     </Menu>

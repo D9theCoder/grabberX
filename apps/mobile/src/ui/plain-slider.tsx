@@ -22,6 +22,7 @@ export interface SliderProps {
   onDone?: (value: number) => void;
   /** On the video player's dark panel, where Classic's line is white. */
   stage?: boolean;
+  disabled?: boolean;
 }
 
 const CLASSIC = { height: 36, track: 4, thumb: 26 };
@@ -33,7 +34,7 @@ const share01 = (value: number) => {
   return Math.min(1, Math.max(0, value));
 };
 
-export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage }: SliderProps) {
+export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, onChange, onDone, stage, disabled = false }: SliderProps) {
   const colors = useColors();
   const m = useMaterial();
   const { material, still } = useLook();
@@ -62,6 +63,7 @@ export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, o
     if (done) latest.current.onDone?.(next);
   };
   const drag = usePanGesture({
+    enabled: !disabled,
     // Sideways is the slider's; up and down stays with the page's scroll.
     activeOffsetX: [-6, 6],
     failOffsetY: [-10, 10],
@@ -84,6 +86,7 @@ export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, o
     },
   });
   const tap = useTapGesture({
+    enabled: !disabled,
     onDeactivate: (event) => {
       if (!event.canceled && span.value > 0) scheduleOnRN(set, share01(event.x / span.value), true);
     },
@@ -105,13 +108,15 @@ export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, o
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
         accessibilityValue={{ min, max, now: value, text: valueText }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(event) => {
+          if (disabled) return;
           const jump = Math.max(step || (max - min) / 100, Math.round((max - min) / 20));
           set((value - min + (event.nativeEvent.actionName === "increment" ? jump : -jump)) / (max - min), true);
         }}
-        style={[styles.slider, { height }]}
+        style={[styles.slider, { height }, disabled && styles.off]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         {material ? (
@@ -138,6 +143,7 @@ export function PlainSlider({ label, value, valueText, min = 0, max, step = 1, o
 
 const styles = StyleSheet.create({
   slider: { overflow: "visible" },
+  off: { opacity: 0.5 },
   line: { position: "absolute", left: 0 },
   whole: { right: 0, borderRadius: CLASSIC.track / 2 },
   round: { borderRadius: CLASSIC.track / 2 },

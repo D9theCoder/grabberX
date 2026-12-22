@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AT_ONCE_MAX } from "./at-once";
 import { POST_ID } from "./links";
 import { SITE_IDS, X_DEFAULTS } from "./spec";
 import type { ActionResult, JobSpec } from "./spec";
@@ -100,7 +101,7 @@ export const advancedSchema = z.strictObject({
   sinceTime: digits("The cutoff time must be digits."),
   range: whole(1, 100_000, "Use 1 to 100000 files.").optional(),
   /** gallery-dl processes per step; absent means one. Only honoured where `parallelBlock` allows it. */
-  parallel: whole(1, 4, "Use 1 to 4 downloads at once.").optional(),
+  parallel: whole(1, AT_ONCE_MAX, `Use 1 to ${AT_ONCE_MAX} downloads at once.`).optional(),
   retweets: z.boolean().default(X_DEFAULTS.retweets),
   replies: z.boolean().default(X_DEFAULTS.replies),
   writeMetadata: z.boolean().default(false),

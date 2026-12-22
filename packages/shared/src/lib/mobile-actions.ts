@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PcLimits } from "./at-once";
 import { driveSettingsPatchSchema } from "./drive";
 import type { SplitResult } from "./site-split";
 import { SMOOTH_ID } from "./smooth-cache";
@@ -8,7 +9,8 @@ import { updateLimitSchema } from "./update-limits";
 
 /** The switches in Settings → Phones; mirrors `DevicePermission` on the server. `canUseDrive` is no phone write's. */
 export type PhonePermission = "canDownload" | "canFavorite" | "canManageRuns" | "canManageFiles" | "canChangeSettings" | "canUseDrive";
-export type PhoneAccess = Record<PhonePermission, boolean>;
+/** `limits` is how much the PC takes from this phone at once. A PC that can't be reached, or from before it said, leaves it out. */
+export type PhoneAccess = Record<PhonePermission, boolean> & { limits?: PcLimits };
 
 export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
   canDownload: "Can start downloads",
@@ -22,7 +24,7 @@ export const PHONE_PERMISSION_LABEL: Record<PhonePermission, string> = {
 /** The switches in the order Settings → Phones lists them. */
 export const DEVICE_PERMISSION_ORDER = Object.keys(PHONE_PERMISSION_LABEL) as readonly PhonePermission[];
 
-export const NO_PHONE_ACCESS = Object.fromEntries(DEVICE_PERMISSION_ORDER.map((key) => [key, false])) as PhoneAccess;
+export const NO_PHONE_ACCESS: PhoneAccess = Object.fromEntries(DEVICE_PERMISSION_ORDER.map((key) => [key, false])) as Record<PhonePermission, boolean>;
 
 /** A phone deletes at most this many files in one request; a bigger selection goes in several. */
 export const PHONE_DELETE_BATCH = 500;

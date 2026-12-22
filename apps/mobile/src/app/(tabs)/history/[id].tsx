@@ -15,6 +15,7 @@ import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, sto
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
+import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
 import { Disclosure, Group, Row } from "../../../ui/group";
@@ -108,7 +109,7 @@ function PcRun({ id }: { id: string }) {
       stop={() => void stop()}
       again={async () => {
         const done = await pc.perform("again", (session) => act(session, { action: "run.again", runId: id }));
-        if (done?.runId) router.push({ pathname: "/history/[id]", params: { id: done.runId } });
+        if (done?.runId) openScreen({ pathname: "/history/[id]", params: { id: done.runId } });
       }}
       remove={{
         body: "Its record and log leave History on the PC. Downloaded files stay in the library.",

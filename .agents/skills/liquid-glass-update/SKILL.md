@@ -13,7 +13,7 @@ What is ours:
 
 | Where | What | If it is lost |
 | --- | --- | --- |
-| `engine.ts`, `controls/glass/runtime.ts` | `FRAME_CAP`, the 60 fps cap | "Match display refresh rate" does nothing |
+| `engine.ts`, `controls/glass/runtime.ts` | the frame cap (`createFrameCap` from `apps/desktop/src/lib/frame-cap.ts`) | "Match display refresh rate" does nothing |
 | `glass-button-group.tsx` | `glass={false}` | The video player's buttons draw glass over the video |
 | `dom-snapshot.ts` | `data-glass-src`, a small picture in place of a big one (ADR-33) | The viewer stops for a moment at each big photo |
 | `apps/desktop/src/components/glass-tuning.tsx` (outside the kit) | Applies **Settings → Glass** to every piece | The settings change nothing |

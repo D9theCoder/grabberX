@@ -11,7 +11,7 @@ import type { GalleryFilter, GallerySort } from "@grabberx/shared/lib/gallery";
 import { accountView, fileOfTile, FILTERS } from "../../../../core/library";
 import type { GridRow } from "../../../../core/library";
 import { counted } from "../../../../core/look";
-import { GridMorph, GridReflow } from "../../../../gallery/grid-morph";
+import { GridCell, GridMorph, GridReflow, GridRows } from "../../../../gallery/grid-morph";
 import { GridTools } from "../../../../gallery/grid-tools";
 import { HoldPreview } from "../../../../gallery/hold-preview";
 import { useMonthPill } from "../../../../gallery/month-pill";
@@ -231,26 +231,29 @@ export default function OfflineAccountScreen() {
         <GestureDetector gesture={selection.gesture}>
           <View {...grid.containerProps} style={styles.grid}>
             <Animated.View style={[styles.fill, grid.pinchStyle]}>
-              <FlashList
-                key={grid.listKey}
-                ref={grid.list}
-                onLoad={grid.onListLoad}
-                {...grid.startAt}
-                data={grid.rows}
-                scrollEnabled={!selection.dragging && !grid.pinching}
-                keyExtractor={rowKey}
-                getItemType={rowType}
-                stickyHeaderIndices={glass ? undefined : grid.sticky}
-                drawDistance={size * 3}
-                maintainVisibleContentPosition={KEEPS_NO_PLACE}
-                onScroll={onScroll}
-                scrollEventThrottle={16}
-                contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
-                refreshControl={pullToRefresh}
-                ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{header}</View>}
-                ListEmptyComponent={nothing}
-                renderItem={renderRow}
-              />
+              <GridRows moving={grid.reflow !== null}>
+                <FlashList
+                  key={grid.listKey}
+                  ref={grid.list}
+                  onLoad={grid.onListLoad}
+                  {...grid.startAt}
+                  data={grid.rows}
+                  scrollEnabled={!selection.dragging && !grid.pinching}
+                  CellRendererComponent={GridCell}
+                  keyExtractor={rowKey}
+                  getItemType={rowType}
+                  stickyHeaderIndices={glass ? undefined : grid.sticky}
+                  drawDistance={size * 3}
+                  maintainVisibleContentPosition={KEEPS_NO_PLACE}
+                  onScroll={onScroll}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
+                  refreshControl={pullToRefresh}
+                  ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{header}</View>}
+                  ListEmptyComponent={nothing}
+                  renderItem={renderRow}
+                />
+              </GridRows>
             </Animated.View>
             {grid.morph ? (
               <GridMorph morph={grid.morph} renderMonth={renderMonth} header={header} />

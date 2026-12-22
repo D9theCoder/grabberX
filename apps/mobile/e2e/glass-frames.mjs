@@ -3,6 +3,7 @@
  * (docs/postmortems/2026-12-22-liquid-glass-frame-drops.md). Reads only grabberX's own frame times, no picture.
  *
  *   npm run frames -w apps/mobile                 scroll the page until it says it is done
+ *   npm run frames -w apps/mobile -- --open       open and close Settings and albums until it says it is done
  *   npm run frames -w apps/mobile -- --from <file>  a saved `dumpsys gfxinfo ... framestats`
  *
  * It asks the phone once, at the end: each question stops the app for about 45 ms, so asking all the time makes the
@@ -15,6 +16,8 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const APP = "com.grabberx.mobile";
 const SECONDS = 8;
+/** A new page is at its top, and the page before it is still there: neither is seen in a scroll away from the ends. */
+const OPENING = process.argv.includes("--open");
 /** Half of a frame's 8.3 ms at 120 Hz went to this before the fix, and under 2 after it. */
 const BUDGET_MS = 3;
 const ENOUGH = 60;
@@ -43,7 +46,11 @@ function syncTimes(dump) {
 
 async function fromPhone() {
   adb("shell", "dumpsys", "gfxinfo", APP, "reset");
-  console.log(`Scroll the page for ${SECONDS} seconds, away from its top and bottom, until this says it is done…`);
+  console.log(
+    OPENING
+      ? `Open Settings and go back, then an album and back, again and again for ${SECONDS} seconds, until this says it is done…`
+      : `Scroll the page for ${SECONDS} seconds, away from its top and bottom, until this says it is done…`,
+  );
   await wait(SECONDS * 1000);
   return adb("shell", "dumpsys", "gfxinfo", APP, "framestats");
 }
@@ -51,10 +58,11 @@ async function fromPhone() {
 const saved = process.argv.indexOf("--from");
 const times = syncTimes(saved > 0 ? readFileSync(process.argv[saved + 1], "utf8") : await fromPhone());
 if (times.length < ENOUGH) {
-  console.error(`Only ${times.length} frames: scroll the whole time, with grabberX in front.`);
+  console.error(`Only ${times.length} frames: ${OPENING ? "keep opening and closing pages" : "scroll the whole time"}, with grabberX in front.`);
   process.exit(2);
 }
-const median = times[times.length >> 1];
-const good = median < BUDGET_MS;
-console.log(`${good ? "PASS" : "FAIL"}: ${median.toFixed(1)} ms per frame over ${times.length} frames (budget ${BUDGET_MS} ms)`);
+// A scroll costs every frame the same. A page that opens costs its first frames the most, so there the slow ones count.
+const [name, time] = OPENING ? ["9 of 10 frames", times[Math.floor(times.length * 0.9)]] : ["a frame", times[times.length >> 1]];
+const good = time < BUDGET_MS;
+console.log(`${good ? "PASS" : "FAIL"}: ${time.toFixed(1)} ms or less for ${name}, of ${times.length} (budget ${BUDGET_MS} ms)`);
 process.exit(good ? 0 : 1);

@@ -65,6 +65,8 @@ Differences from the plan below:
   Changing `manifest.json` or `requirements.lock` makes installed apps ask to set the engine up again.
 - **LSFG's programs ship in the installer** (`resources\lsfg`, ADR-25): `npm run pack` and `npm run dist` build them with
   `npm run build:lsfg`, which also needs Visual Studio's C++ tools. Nothing of Lossless Scaling is shipped.
+- **The page reader ships in the installer** (`resources\extractors`, ADR-42) as a plain file, because gallery-dl.exe loads it.
+  The shell passes the folder as `GATHER_EXTRACTORS`.
 - **ffmpeg ships in the installer** (`resources\ffmpeg\ffmpeg.exe`, about 30 MB more in the installer, 110 MB on disk).
   Offline video copies need it, and a person who has never heard of ffmpeg must not have to install it.
   `scripts/fetch-ffmpeg.mjs` downloads the gyan.dev 9.1 "essentials" build into `build/ffmpeg/`, pinned by SHA-256 like

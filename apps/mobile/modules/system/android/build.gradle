@@ -14,3 +14,9 @@ android {
     consumerProguardFiles "consumer-rules.pro"
   }
 }
+
+dependencies {
+  // React Native ships OkHttp already; this names it for the module's own downloads.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+  testImplementation 'junit:junit:4.13.2'
+}

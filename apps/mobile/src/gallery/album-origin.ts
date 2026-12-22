@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useCallback } from "react";
+import { openScreen } from "../ui/go";
 
 /**
  * Where an album can be opened from besides the Library. Each of these tabs has a stack with an album screen of its own,
@@ -17,7 +18,7 @@ export const isAlbumOrigin = (value: unknown): value is AlbumOrigin => typeof va
 
 /** Opens an album in the stack of the tab it was asked for on. */
 export function openAlbumFrom(from: AlbumOrigin, name: string) {
-  router.push({ pathname: `${ALBUM_ORIGINS[from].path}/account/[name]`, params: { name, from } });
+  openScreen({ pathname: `${ALBUM_ORIGINS[from].path}/account/[name]`, params: { name, from } });
 }
 
 /** What an album opened from `from` needs to find its way: the words on its way back, and the screens over it. */
@@ -28,7 +29,7 @@ export function useAlbumRoutes(name: string, from: string | undefined) {
     else router.replace(origin?.path ?? "/");
   }, [origin]);
   const openLimits = useCallback(
-    () => router.push({ pathname: origin ? `${origin.path}/update-limits` : "/update-limits", params: { name } }),
+    () => openScreen({ pathname: origin ? `${origin.path}/update-limits` : "/update-limits", params: { name } }),
     [origin, name],
   );
   return { label: origin?.label ?? "Library", back, openLimits };

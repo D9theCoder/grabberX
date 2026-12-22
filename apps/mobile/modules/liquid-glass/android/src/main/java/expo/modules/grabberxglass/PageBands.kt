@@ -30,6 +30,8 @@ private const val SLACK_DP = 32f
 private const val OPAQUE = 0.998f
 /** Android's own names, which a release build keeps. */
 private val DRAWING = setOf("draw", "onDraw", "dispatchDraw", "drawChild", "onDrawForeground", "getChildDrawingOrder")
+/** What reading the methods of a class said of it. For every page together: it takes a moment, just as a new page comes in. */
+private val placing = HashMap<Class<*>, Boolean>()
 
 /**
  * The strips of a page that glass looks at: the rows under the header and under the tab bar, say.
@@ -53,7 +55,10 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
   private val slack = SLACK_DP * page.resources.displayMetrics.density
   private val tallAt = TALL_DP * page.resources.displayMetrics.density
   private val bounds = RectF()
-  private val known = HashMap<Class<*>, Boolean>()
+
+  init {
+    ScrollEdges.follow()
+  }
 
   /** The page from `top` to `bottom` px, in the page's own coordinates. */
   fun picture(top: Float, bottom: Float, version: Long): RenderNode {
@@ -148,7 +153,7 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
     if (view.scaleX != 1f || view.scaleY != 1f || view.rotation != 0f || view.rotationX != 0f || view.rotationY != 0f) return false
     val plain = when (view) {
       // Pulled past its end, Android stretches the scroll view itself.
-      is ReactScrollView -> view.scrollY > 0 && view.canScrollVertically(1)
+      is ReactScrollView -> !ScrollEdges.mayStretch(view)
       // Its spinner lies over the list, whatever their order.
       is ReactSwipeRefreshLayout -> (0 until view.childCount).count { view.getChildAt(it).visibility == View.VISIBLE } == 1
       is ReactViewGroup -> placesOnly(view.javaClass)
@@ -158,7 +163,7 @@ internal class PageBands(private val page: ViewGroup, private val drawView: (Can
   }
 
   /** A view of React's own, or one made from it that leaves the drawing alone, as a gesture's is. An SVG doesn't. */
-  private fun placesOnly(type: Class<*>): Boolean = known.getOrPut(type) {
+  private fun placesOnly(type: Class<*>): Boolean = placing.getOrPut(type) {
     generateSequence(type) { it.superclass }
       .takeWhile { it != ReactViewGroup::class.java }
       .none { own -> own.declaredMethods.any { it.name in DRAWING } }

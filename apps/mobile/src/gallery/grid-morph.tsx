@@ -3,10 +3,10 @@
  * pictures that are on screen are here, each laid out once at the size it started with, which is the size the phone
  * already has it decoded at, and moved by transforms from one value. Nothing renders again while the fingers move.
  */
-import { useEffect, useLayoutEffect } from "react";
-import type { ReactNode } from "react";
+import { createContext, use, useEffect, useLayoutEffect } from "react";
+import type { ReactNode, Ref } from "react";
 import { StyleSheet, View } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, ViewInstance, ViewProps, ViewStyle } from "react-native";
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -14,6 +14,7 @@ import { between } from "../core/grid-geometry";
 import { fileOfTile } from "../core/library";
 import type { MorphMonth, MorphTile } from "../core/grid-geometry";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
+import { useLook } from "../ui/look";
 import { BASE, SPRING } from "../ui/motion";
 import { useColors } from "../ui/theme";
 import { Thumb } from "./thumb";
@@ -124,6 +125,21 @@ function Moving({
   );
 }
 
+const RowsHidden = createContext(false);
+
+/** Goes round the list, with `GridCell` for its cells. `moving` is while a `GridReflow` draws its rows for it. */
+export function GridRows({ moving, children }: { moving: boolean; children: ReactNode }) {
+  const { glass } = useLook();
+  return <RowsHidden value={glass && moving}>{children}</RowsHidden>;
+}
+
+/** A cell of the list. It reads for itself whether it is hidden, so the rows in it don't draw again for that. */
+export function GridCell({ style, ...props }: ViewProps & { ref?: Ref<ViewInstance> }) {
+  const hidden = use(RowsHidden);
+  // Never flattened: a view that comes and goes with its opacity would take its tiles out and put them back.
+  return <View {...props} collapsable={false} style={[style, hidden && styles.hidden]} />;
+}
+
 /**
  * The grid after a filter, sort or delete, drawn over the list while its tiles travel from where they were to where
  * they are now on the release spring, transforms only, and new ones fade in (useFlip on the PC). The list underneath
@@ -131,6 +147,9 @@ function Moving({
  *
  * The list's own header is left uncovered rather than copied: the filter and sort that started the reflow are in it,
  * and a copy would be a new control, already on the new choice, hiding the real one's lens as it slides across.
+ *
+ * In Liquid Glass the list's rows are hidden (`GridRows`) and nothing is laid over them: the shadow of the sort button,
+ * pressed a moment ago, falls past the end of the header, and paper from there down cut it off in a straight line.
  */
 export function GridReflow({
   reflow,
@@ -142,6 +161,7 @@ export function GridReflow({
   onDone: (id: number) => void;
 }) {
   const { paper, sunken } = useColors();
+  const { glass } = useLook();
   const travel = useSharedValue(0);
   const fade = useSharedValue(0);
   const { id, view, size, offset, header } = reflow;
@@ -157,7 +177,7 @@ export function GridReflow({
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <View style={[StyleSheet.absoluteFill, { top: Math.max(0, header - offset), backgroundColor: paper }]} />
+      {glass ? null : <View style={[StyleSheet.absoluteFill, { top: Math.max(0, header - offset), backgroundColor: paper }]} />}
       {reflow.months.map((month) => (
         <Travelling key={month.row.key} from={month.from === null ? null : { x: 0, y: month.from }} to={{ x: 0, y: month.to }} travel={travel} fade={fade} style={styles.across}>
           {renderMonth(month.row)}
@@ -206,5 +226,6 @@ function Travelling({
 
 const styles = StyleSheet.create({
   across: { position: "absolute", top: 0, left: 0, right: 0 },
+  hidden: { opacity: 0 },
   tile: { position: "absolute", top: 0, left: 0, overflow: "hidden" },
 });

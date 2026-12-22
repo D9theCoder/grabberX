@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Pressable, processColor, StyleSheet, Switch, useColorScheme, View } from "react-native";
 import type { KeyboardTypeOptions, PressableProps, StyleProp, ViewStyle } from "react-native";
 import { GlassTrackView } from "../../modules/liquid-glass";
+import { AT_ONCE_CHOICES, atOnceIndex } from "@grabberx/shared/lib/at-once";
 import { titleCase } from "../core/look";
 import { withAlpha } from "../core/material-color";
 import { MenuAnchor, rememberAnchor, useAnchorBody } from "./anchor";
@@ -14,6 +15,8 @@ import { useLook } from "./look";
 import { MaterialSegmented, MaterialSwitch, ripple } from "./material";
 import { Menu } from "./overlays";
 import { PromptSheet, SheetHeading, SheetRow } from "./overlays";
+import { Slider } from "./slider";
+import type { SliderProps } from "./plain-slider";
 import { MATERIAL_ROW_CORNER, MATERIAL_ROW_GAP, space, TOUCH, type, useColors, useMaterial, useShape } from "./theme";
 import { Text, TextInput } from "./text";
 
@@ -202,6 +205,55 @@ export function StackedRow({ children, label, hint, tone, onReset }: RowText & {
       {hint ? <Hint text={hint} tone={tone} /> : null}
       {onReset ? <Reset label={label} onReset={onReset} /> : null}
     </View>
+  );
+}
+
+export function SliderRow({
+  label,
+  hint,
+  tone,
+  onReset,
+  text,
+  ...slider
+}: RowText & Omit<SliderProps, "label" | "valueText" | "stage"> & {
+  /** The value as it is written, beside the label. */
+  text: string;
+}) {
+  const colors = useColors();
+  const shape = useShape();
+  return (
+    <View style={[styles.sliderRow, { paddingHorizontal: shape.rowPadding }]}>
+      <View style={styles.sliderHeading}>
+        <Text style={[type.body, { color: colors.ink }]}>{label}</Text>
+        <Text style={[type.small, styles.sliderValue, { color: colors.ink2 }]}>{text}</Text>
+      </View>
+      <Slider label={label} valueText={text} {...slider} />
+      {hint ? <Hint text={hint} tone={tone} /> : null}
+      {onReset ? <Reset label={label} onReset={onReset} /> : null}
+    </View>
+  );
+}
+
+/** How many of something go on at once, up to 128. Only what the finger lets go at is passed on. */
+export function AtOnceRow({
+  value,
+  choices = AT_ONCE_CHOICES,
+  onChange,
+  ...row
+}: RowText & { value: number; choices?: readonly number[]; disabled?: boolean; onChange: (value: number) => void }) {
+  const [held, setHeld] = useState<number | null>(null);
+  return (
+    <SliderRow
+      {...row}
+      text={String(held === null ? value : choices[held])}
+      max={choices.length - 1}
+      value={held ?? atOnceIndex(value, choices)}
+      onChange={setHeld}
+      onDone={(index) => {
+        setHeld(null);
+        onChange(choices[index]!);
+      }}
+    />
   );
 }
 
@@ -702,6 +754,9 @@ const styles = StyleSheet.create({
   line: { borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: "row", alignItems: "center", gap: space.medium, paddingVertical: 8 },
   stacked: { gap: 6, paddingVertical: 10 },
+  sliderRow: { paddingVertical: 8, gap: 2 },
+  sliderHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.medium },
+  sliderValue: { fontVariant: ["tabular-nums"] },
   labels: { flex: 1 },
   picker: { flexDirection: "row", alignItems: "center", gap: 4 },
   glassPicker: { minHeight: PILL_HEIGHT, paddingHorizontal: 14, paddingVertical: 6, gap: 8 },

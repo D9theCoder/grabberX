@@ -31,7 +31,7 @@ import { useTabScroll, useTabSpace } from "../ui/tab-space";
 import { Text } from "../ui/text";
 import { space, TOUCH, type, useColors } from "../ui/theme";
 import { FindField } from "./find-field";
-import { GridMorph, GridReflow } from "./grid-morph";
+import { GridCell, GridMorph, GridReflow, GridRows } from "./grid-morph";
 import { GridTools } from "./grid-tools";
 import { HoldPreview } from "./hold-preview";
 import { keepAction } from "./keep-sheet";
@@ -305,28 +305,31 @@ export function CollectionScreen({
         <GestureDetector gesture={selection.gesture}>
           <View {...grid.containerProps} style={styles.grid}>
             <Animated.View style={[styles.fill, grid.pinchStyle]}>
-              <FlashList
-                key={grid.listKey}
-                ref={grid.list}
-                onLoad={grid.onListLoad}
-                {...grid.startAt}
-                data={grid.rows}
-                scrollEnabled={!selection.dragging && !grid.pinching}
-                keyExtractor={rowKey}
-                getItemType={rowType}
-                stickyHeaderIndices={glass ? undefined : grid.sticky}
-                drawDistance={size * 3}
-                maintainVisibleContentPosition={KEEPS_NO_PLACE}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="on-drag"
-                onScroll={onScroll}
-                scrollEventThrottle={16}
-                contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
-                refreshControl={pullToRefresh}
-                ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{header}</View>}
-                ListEmptyComponent={nothing}
-                renderItem={renderRow}
-              />
+              <GridRows moving={grid.reflow !== null}>
+                <FlashList
+                  key={grid.listKey}
+                  ref={grid.list}
+                  onLoad={grid.onListLoad}
+                  {...grid.startAt}
+                  data={grid.rows}
+                  scrollEnabled={!selection.dragging && !grid.pinching}
+                  CellRendererComponent={GridCell}
+                  keyExtractor={rowKey}
+                  getItemType={rowType}
+                  stickyHeaderIndices={glass ? undefined : grid.sticky}
+                  drawDistance={size * 3}
+                  maintainVisibleContentPosition={KEEPS_NO_PLACE}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
+                  onScroll={onScroll}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{ paddingBottom: NOTICE_SPACE + (selecting ? barHeight : tabSpace) }}
+                  refreshControl={pullToRefresh}
+                  ListHeaderComponent={<View onLayout={grid.onHeaderLayout}>{header}</View>}
+                  ListEmptyComponent={nothing}
+                  renderItem={renderRow}
+                />
+              </GridRows>
             </Animated.View>
             {grid.morph ? (
               <GridMorph morph={grid.morph} renderMonth={renderSection} header={header} />

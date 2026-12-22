@@ -1,3 +1,4 @@
+import { AT_ONCE_MAX } from "@grabberx/shared/lib/at-once";
 import { formatCount } from "@grabberx/shared/lib/format";
 import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import { ApiError, offlineThumbSource } from "./api";
@@ -78,7 +79,8 @@ const SPARE_BYTES = 200 * 1024 * 1024;
 const CHECK_EVERY = 25;
 /** How often a wait for a charger, Wi-Fi or Battery Saver looks again. */
 const CONDITION_POLL_MS = 15_000;
-const AT_ONCE = 6;
+/** Thumbnails are tiny, so a few more than the files the phone was told to save at once. */
+const LEAST_AT_ONCE = 6;
 const EMIT_MS = 300;
 
 class StorageFull extends Error {}
@@ -95,7 +97,7 @@ function unlessAborted(job: Promise<unknown>, signal: AbortSignal): Promise<void
 }
 
 /**
- * Saves the library's thumbnails on the phone while the app is in front: all of them once the person asks, and those of
+ * Saves the library's thumbnails on the phone while `state/saving.ts` lets it: all of them once the person asks, and those of
  * new files after that for as long as they want it. What is here is read from the disk, so any interruption carries on
  * where it stopped. Thumbnails of files that left the library go.
  */
@@ -114,6 +116,7 @@ export class ThumbEngine {
   private stopped = true;
   private foreground = true;
   private batterySaving = false;
+  private atOnce = LEAST_AT_ONCE;
   private abort = new AbortController();
   private running: Promise<void> = Promise.resolve();
   private sleeper: (() => void) | null = null;
@@ -166,11 +169,16 @@ export class ThumbEngine {
     this.interrupt();
   }
 
-  /** Android stops an app's work soon after it leaves the screen, so transfers stop cleanly and go on later. */
+  /** The app is on the screen, or Android lets it go on behind it. Otherwise transfers stop cleanly and go on later. */
   setForeground(foreground: boolean): void {
     if (this.foreground === foreground) return;
     this.foreground = foreground;
     this.interrupt();
+  }
+
+  /** How many are saved at once, never fewer than a few. */
+  setWorkers(count: number): void {
+    this.atOnce = Math.max(LEAST_AT_ONCE, Math.min(AT_ONCE_MAX, Math.round(count)));
   }
 
   /** Android's Battery Saver is on and saving is to wait for it. */
@@ -325,8 +333,8 @@ export class ThumbEngine {
     // A new file list starts the round again, so thumbnails of new files come first.
     let held = false;
     const going = () => !signal.aborted && !held && this.files === files && problems.length === 0 && next < missing.length;
-    const worker = async () => {
-      while (going()) {
+    const worker = async (place: number) => {
+      while (going() && place < this.atOnce) {
         const at = next++;
         const [key, file] = missing[at]!;
         try {
@@ -342,7 +350,7 @@ export class ThumbEngine {
       }
     };
     try {
-      await Promise.all(Array.from({ length: AT_ONCE }, worker));
+      await Promise.all(Array.from({ length: Math.min(this.atOnce, missing.length) }, (_, place) => worker(place)));
     } finally {
       this.working = false;
       this.emit();
@@ -406,8 +414,11 @@ export class ThumbEngine {
   }
 }
 
-/** The thumbnails on this phone for Settings, on two lines whatever there is to say, so nothing under them moves. */
-export function thumbsLine({ done, total, failed, working, waiting }: ThumbSnapshot, saving: boolean, size: string): string {
+/**
+ * The thumbnails on this phone for Settings, on two lines whatever there is to say, so nothing under them moves. `behind`
+ * is that saving goes on with the app off the screen.
+ */
+export function thumbsLine({ done, total, failed, working, waiting }: ThumbSnapshot, saving: boolean, size: string, behind: boolean): string {
   const all = total > 0 && done >= total;
   const figures = total === 0 ? size : `${all ? "All" : `${formatCount(done)} of`} ${formatCount(total)}, ${size}`;
   const why: Record<NonNullable<ThumbSnapshot["waiting"]>, string> = {
@@ -421,7 +432,7 @@ export function thumbsLine({ done, total, failed, working, waiting }: ThumbSnaps
   };
   let state = all ? "Nothing left to save." : "The rest load as you scroll.";
   if (!all && waiting) state = why[waiting];
-  else if (!all && (working || saving)) state = "Saving while grabberX is open.";
+  else if (!all && (working || saving)) state = behind ? "Saving. You can leave grabberX meanwhile." : "Saving while grabberX is open.";
   else if (!all && failed > 0 && done + failed >= total) state = `The PC has none for ${formatCount(failed)} for now.`;
   return `${figures}\n${state}`;
 }

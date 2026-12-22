@@ -1,9 +1,10 @@
 /** Every setting a run can take beyond account, media and dates, one row each. */
+import { atOnceChoices } from "@grabberx/shared/lib/at-once";
 import { siteDef } from "@grabberx/shared/lib/sites";
 import type { Advanced, CookieBrowser } from "@grabberx/shared/lib/spec";
 import { changeAdvanced } from "../core/download-form";
 import type { DerivedForm, DownloadForm, RunDefaults } from "../core/download-form";
-import { Row, Disclosure, FieldRow, Segmented, SelectRow, SwitchRow } from "../ui/group";
+import { AtOnceRow, Disclosure, FieldRow, SelectRow, SwitchRow } from "../ui/group";
 
 export const BROWSERS: { value: CookieBrowser; label: string }[] = [
   { value: "firefox", label: "Firefox" },
@@ -20,6 +21,7 @@ export function DownloadOptions({
   derived,
   defaults,
   here = false,
+  mostParallel,
   onChange,
 }: {
   form: DownloadForm;
@@ -27,6 +29,8 @@ export function DownloadOptions({
   defaults: RunDefaults;
   /** This phone does it: without the settings that are about the PC, its browser and its folders. */
   here?: boolean;
+  /** How many processes the PC takes for one download. */
+  mostParallel: number;
   onChange: (change: (current: DownloadForm) => DownloadForm) => void;
 }) {
   const { advanced, site } = form.spec;
@@ -98,18 +102,15 @@ export function DownloadOptions({
         onChange={(value) => onChange((current) => ({ ...current, caughtUpChoice: value }))}
         onReset={derived.caughtUpChanged ? () => onChange((current) => ({ ...current, caughtUpChoice: null })) : null}
       />
-      {here ? null : <Row
+      {here ? null : <AtOnceRow
         label="Parallel downloads"
-        hint={derived.parallelBlock ?? "Each extra one lists the whole profile again."}
+        hint={derived.parallelBlock ?? "Each one is a process of its own on the PC that lists the whole profile and uses memory."}
+        value={derived.parallelBlock === null ? (advanced.parallel ?? 1) : 1}
+        choices={atOnceChoices(mostParallel)}
+        disabled={derived.parallelBlock !== null}
+        onChange={(parallel) => set({ parallel: parallel === 1 ? undefined : parallel })}
         onReset={derived.parallelBlock === null && advanced.parallel !== undefined ? () => set({ parallel: undefined }) : null}
-      >
-        <Segmented
-          label="Parallel downloads"
-          value={derived.parallelBlock === null ? String(advanced.parallel ?? 1) : "1"}
-          options={["1", "2", "3", "4"].map((value) => ({ value, label: value, disabled: derived.parallelBlock !== null && value !== "1" }))}
-          onChange={(value) => set({ parallel: value === "1" ? undefined : Number(value) })}
-        />
-      </Row>}
+      />}
       {here ? null : <SwitchRow
         label="Save metadata"
         hint="Writes a .json file beside each file."

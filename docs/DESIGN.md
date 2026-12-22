@@ -205,7 +205,7 @@ two buttons, then **Recent**.
 | # | Part | Control | Default | Notes |
 |---|---|---|---|---|
 | 1 | **Account** | A large field (52 px) with the site's prefix (`@`, `bsky.app/profile/`, …) | empty | Accepts a handle or a pasted profile URL; a link from another site switches the site. Typing lists matching library accounts with cover and file count; picking one fills the site too. |
-| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field. |
+| 2 | **Site** | Pop-up menu inside the field | X | X, Instagram, Bluesky, Pixiv, Reddit, Other URL and the other supported sites. A site still in beta says `beta` beside the menu. **Other URL** turns the field into a link field; it takes any page, also of a site gallery-dl doesn't know (ADR-42). |
 | 3 | **Media** | `Segmented`: All · Photos · Videos | All | "All" runs images first, then videos, in one job. |
 | 4 | **Posted** | Pop-up menu: Any time · Last 30 days · This year · Custom range | Any time | Custom adds a **Between** row with two native date inputs. Both ends are optional. |
 | 5 | **Options** | A row that opens in place; its value reads "Defaults" or "n changed" | closed | See 5.5. |
@@ -249,7 +249,7 @@ counts them.
 | Include retweets | off | `-o extractor.twitter.retweets=false` | X only |
 | Include replies | **on** (gallery-dl default, matches AGENTS.md) | `-o extractor.twitter.replies=false` only when turned off | X only |
 | Stop when caught up | **on** for accounts already on disk, off for new | `-T 20` | "Stops after 20 files in a row are already saved." |
-| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Segmented` 1 · 2 · 3 · 4. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise 2–4 are disabled and the hint gives the reason. History shows "Parallel downloads: N at once" |
+| Parallel downloads | 1 | N workers, each `--range i::N` (or `i:limit+1:N`) and its own `downloader.part-directory` | `Slider` with stops from 1 to 128 (`AT_ONCE_CHOICES` in `packages/shared/src/lib/at-once.ts`), the number beside it; on the phone it stops at what the PC takes. Enabled only for sites that do not limit requests (Bluesky, Other URL) and accounts whose resolved layout is by type or flat; otherwise it is off at 1 and the hint gives the reason. History shows "Parallel downloads: N at once" |
 | Save metadata | off | `--write-metadata` | "Writes a .json file beside each file." |
 | Overwrite existing files | off | `--no-skip` | Danger hint |
 | Cookies from | from Settings | `--cookies-from-browser firefox[:profile]` | |
@@ -1116,7 +1116,11 @@ Drive and the AI engine link to the tab that looks after them, and the app's own
 **On the phone**, a switch at the top chooses **This phone** or **PC**:
 
 - **What to save:** two pages, the common choices first and the rest under **More options**. **Kept files** (favorites, by
-  account, what is opened, by hand) and **When to save** (Wi-Fi, charging, Battery Saver).
+  account, what is opened, by hand; under **More options**, **Files saved at once**, a slider from 1 to 128) and **When to
+  save** (in the background, Wi-Fi, charging, Battery Saver).
+- **In the background** (ADR-41): with **Save in the background** on, what is being saved goes on after the app leaves the
+  screen, behind a silent notification that says how far it is (`1,200 of 8,000 thumbnails`) and has **Stop**. It ends by
+  itself when nothing is left. **Stop** holds until the app is opened again.
 - **Thumbnails** (ADR-40): **On this phone** says how many there are and what they take, with **Clear** (which also stops
   saving them), and on a second line what is going on. **Save all thumbnails** has **Save**, which starts at once whatever
   When to save says and becomes **Stop**. **Keep thumbnails up to date** saves those of new files by itself; the first

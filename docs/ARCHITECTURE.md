@@ -146,7 +146,7 @@ interface Run {
   counts: { saved: number; skipped: number; failed: number }
   startedAt?: string; endedAt?: string
   exitCode?: number
-  errorKind?: 'auth' | 'notFound' | 'rateLimit' | 'diskFull' | 'binaryMissing' | 'unknown'
+  errorKind?: 'auth' | 'notFound' | 'rateLimit' | 'diskFull' | 'binaryMissing' | 'unsupported' | 'browserCheck' | 'unknown'
 }
 
 type RunEvent =
@@ -238,7 +238,7 @@ only less smooth; record that and decide then whether it matters.
 | stdout | starts with `# ` | `file/skipped` |
 | stdout | any other path line | `file/saved` |
 | stderr | `[<category>][warning] …` | `log/warning`; if it mentions `429` / rate limit, also `wait` |
-| stderr | `[<category>][error] …` | `log/error`; classify into `errorKind` by keyword (`login`/`401` → auth, `not found`/`suspended` → notFound, …) |
+| stderr | `[<category>][error] …` | `log/error`; classify into `errorKind` by keyword (`login`/`401` → auth, `not found`/`suspended` → notFound, …). gallery-dl's own `Unsupported URL` is not counted: the page is read instead (ADR-42) |
 | exit | code 0 | `done`; non-zero → `failed` |
 
 The patterns above are gallery-dl's default output. **Smoke-test them first (§9 step 2).** If they
@@ -396,7 +396,8 @@ The grid never waits on decoding or on a header scan it has done before:
 | Another program or Windows user on this PC drives the app over loopback | The shell makes a key at each launch (`GATHER_LOCAL_KEY`) and adds it to its window's requests; `proxy.ts` refuses the rest, `/api/health` aside. The gateway adds it to what it passes on. `npm run dev` sets no key. |
 | A web page asks which files the user has, with an `<img>` at loopback | `proxy.ts` refuses a request whose `Sec-Fetch-Site` is another site. |
 | A phone makes the PC fetch from its own network | A phone's **Other URL** run must resolve to public addresses (`public-url.ts`). Redirects are not checked. |
-| Leaking cookies | The app never reads or stores cookies; gallery-dl reads Firefox directly. Logs are written as-is, but the run-detail page masks values that look like `auth_token=` / `ct0=`. |
+| A page makes the PC ask its router, or a program on the PC, for something | The page reader takes no address that is a private IP or a local name, unless it is the page's own host (ADR-42). |
+| Leaking cookies | The app never reads or stores the browser's cookies; gallery-dl reads Firefox directly. The page window keeps its own (ADR-43), and hands them to a run in a file that is deleted with it. Logs are written as-is, but the run-detail page masks values that look like `auth_token=` / `ct0=`. |
 | Writing outside the media root | Path resolution check (§6.2). |
 
 ---
@@ -513,10 +514,12 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 
 ### ADR-10: Parallel downloads as several gallery-dl processes on one profile
 
-- **Decision:** A step can run as 2 to 4 gallery-dl processes ("workers") on the same profile. Worker *i* of
+- **Decision:** A step can run as 2 to 128 gallery-dl processes ("workers") on the same profile. Worker *i* of
   *N* gets `--range i::N` (every Nth file, counted after the extension filter) and its own
   `downloader.part-directory` (`<acct>/.gather-parts/w<i>`). All workers share the step's folder and the
-  account's `archive.sqlite3`. They start 1 s apart (`apps/desktop/src/server/workers.ts`); Stop stops every worker and
+  account's `archive.sqlite3`. The first four start 1 s apart and the rest 0.4 s
+  apart (`apps/desktop/src/server/workers.ts`); past the first four, the next one waits while the PC has less than 1 GB of memory
+  free. There are never more workers than files asked for (`workerCount`). Stop stops every worker and
   keeps the rest from starting; the step fails if any worker fails, but the others finish. Log lines are
   tagged `[i/N]`; counts add up into the one run.
 - **Why:** gallery-dl downloads one file at a time and has no option for more. Sites that do not limit their
@@ -536,6 +539,9 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   - New posts during a run can shift the numbering so two workers reach one file together; separate part
     folders mean they never write the same `.part` file (one finishes, the other's rename replaces it with the
     same bytes). A file missed by the shift is picked up by the next run.
+- **128 after 1.2.11** (it was 4): each worker is a process that unpacks itself and has memory of its own, so a high number helps
+  only with many small files on a fast disk and line. The stress test above covered 4 processes; the archive's 60 s lock wait is
+  what holds many more together, and more than 4 has not been measured.
 - **Consequences:** Each worker lists the whole profile, so N workers make N times the listing requests;
   `SiteDef.parallel` keeps it off for X, Instagram, Pixiv and Reddit, also when one of their pages is pasted
   as an "Other URL" (`siteForUrl`). A blocked count stays in the form but never reaches the run spec. A preview
@@ -756,7 +762,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   sign for private, Tailscale and link-local addresses and `localhost`.
 - **Listing:** the library index, kept as a file on the phone and updated with `since`.
   A reachability check with a 3 s limit comes first, because a PC that is off never refuses a connection.
-- **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open. What the phone
+- **Offline:** the same plan the web version follows (ADR-13), collected only while the app is open (both replaced since: ADR-40, ADR-41). What the phone
   holds is read from file names on disk (`<key>.<preset>.<bytes>`), so there is no database to fall out of step.
 - **Delete:** requests are split by size as well as count, because `/m/api/act` refuses a body over 16 KB.
 - **History and settings:** JSON routes (`/m/api/history`, `/m/api/history/<id>`, `/m/api/settings`,
@@ -805,7 +811,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   it was. A first version imitated the glass in CSS; with Windows' Transparency effects off it showed no glass at all.
 - **Decision:** the glass is Liquid Glass UI (bilalgursen), installed with the shadcn CLI into
   `apps/desktop/src/components/liquid-glass` and used through `components/ui/glass.tsx`. Those files are upstream's, except for a
-  60 fps frame cap and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
+  frame cap that keeps to 60 fps on any screen and two smaller changes (listed in `AGENTS.md`) that have to be kept when the kit is updated. Each shared
   control (`Button`, `Segmented`, `Select`, `Switch`, `Alert`, `Sheet`, `SearchField`) draws its kit version when
   `useGlass()` is true. Controls are glass and panels are plain; `apps/desktop/src/app/glass.css` only places and rounds them.
 - **First paint:** the look is in `localStorage`, which the server cannot read, so it is copied to a cookie
@@ -1531,8 +1537,8 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Older phone apps** get answers they can read: the index says `enabled: false`, `/m/api/offline/plan` an empty plan,
   `/m/api/offline/file` a `403`, `/m/api/settings` the few offline fields they can't do without, and `offline.save` a sentence
   that asks to update the app. Don't remove these while such apps are about.
-- **Thumbnails on the phone** (`core/thumb-engine.ts`, `ThumbEngine`): **Save all thumbnails** saves what is missing, six at
-  a time, while the app is in front; what is here is read from the disk, so it goes on where it stopped, also after a
+- **Thumbnails on the phone** (`core/thumb-engine.ts`, `ThumbEngine`): **Save all thumbnails** saves what is missing, six or
+  more at a time (ADR-41); what is here is read from the disk, so it goes on where it stopped, also after a
   restart (`prefs.thumbs.saving`). A person who taps it is not made to wait for Wi-Fi, a charger or Battery Saver.
   **Keep thumbnails up to date** (`keepUp`, null until chosen) saves those of new files and does wait. Thumbnails of
   files that left the library go, never on an empty list. A `403` means a PC from before this.
@@ -1543,3 +1549,79 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   `offline-thumbs/` holds 1 GB. It makes them from the desktop's 480 px thumbnail where there is one, about 22 ms each.
 - **The list stays current** without the plan's requests: the app asks for it every two minutes while it is open and the PC
   is there, and gets a `304` when nothing changed.
+
+### ADR-41: Saving on the phone goes on in the background, up to 128 files at once
+
+- **Context:** thumbnails, kept files, smoothed videos and saves to the gallery stopped as soon as the app left the screen, so
+  the user had to keep it open. At most 4 kept files came at a time, and Expo's downloader never asks one server for more
+  than 5 things at once, whatever the setting.
+- **Decision:** the engines stay in JavaScript, one implementation for all cases, and Android only keeps them awake.
+  `src/state/saving.ts` holds the one set of engines and decides when they run; it is not in React, because the app's screens can go
+  while saving goes on. `src/core/background.ts` is the part without Android, with its tests.
+  - **Leaving the app** with something being saved starts `SavingService` (`modules/phone-services`, `Saving.kt`), a `dataSync`
+    foreground service with a notification, a wake lock and a headless task. React Native stops its timers with the screen unless such a
+    task runs. It ends once nothing is left, after 3 minutes without progress, on **Stop**, or at Android's limit of 6
+    hours a day. It starts 1 s after leaving, so a permission question shows no notification.
+  - **App closed:** `SavingJobService` runs about every hour, on a network that isn't metered, with the battery not low, and on
+    a charger when that is set. It starts the app's JavaScript without screens (`src/entry.ts` registers the task,
+    `src/state/saving-job.ts` makes the engines), reads the PC's list, and saves for up to 9 minutes. If files were still coming, or
+    only Wi-Fi or a charger was missing, it asks for one more run soon. It is planned only when something is chosen to be kept.
+  - A job goes only to the PC, never to Google Drive, and its `KeepEngine` runs with `onlyAdds`: nothing is let go of where
+    the person can't see it.
+- **One set of engines:** two would write the same files. Whoever starts one calls `takeOver` first, which stops the other. This
+  also covers Android taking the app's screens away while its JavaScript lives on, where the old engines used to stay.
+- **At once:** `packages/shared/src/lib/at-once.ts` has the choices. The PC says what it takes with `/m/api/access` (`limits`);
+  one from before that gets 32 at most, since it drops a phone's 65th connection. `Transfers.kt` (`modules/system`) downloads with a queue
+  of 160. Smaller copies are asked for 32 at a time, as the PC makes one or two at once, and Google Drive 8.
+  `KeepEngine` counts the room of files on their way, so many large ones together don't fill the phone.
+- **Left as they are:** uploads to Google Drive (8), which Google limits per account, and runs at the same time (1 to 3), as each
+  site has one budget (ADR-29).
+- **Consequences:** some phones end background work early whatever an app does; the job then goes on from what is on the
+  disk. No emulator or test covers `Saving.kt`: try it on a phone, with the screen off and with the app swiped away.
+
+### ADR-42: A site gallery-dl doesn't know has its page read
+
+- **Context:** **Other URL** failed with "Unsupported URL" on every site gallery-dl has no extractor for. Of 14 such pages
+  tried, none worked. gallery-dl.exe has yt-dlp inside, which knows many more video sites, and a `generic:` page reader. grabberX
+  used neither, and turning them on is not enough: yt-dlp's files have no extension until they are downloaded, so the run's
+  `--filter` drops them all and the run still ends well; and `generic:` takes every size of a picture (596 files for
+  about 120 pictures on one page), the site's icons, and broken addresses out of `srcset`.
+- **Decision:** when gallery-dl says "Unsupported URL", the queue and **Check for updates** run the same command again with
+  `-X scripts/extractors` and `page:` before the address (`pageStep` in `command.ts`). Our extractor
+  (`grabberx_page.py`) runs inside gallery-dl, so the filter, folders, archive, sign-in and output stay as they are.
+  1. It asks yt-dlp. A video it finds is taken, as MP4 where there is one, and the page's pictures are left alone.
+  2. Without a video it reads the page: each picture once, in the largest size the page names (`srcset`, a link to the full file, lazy
+     attributes, the original of a WordPress size), without icons, menus and side columns. A page drawn by scripts
+     is searched for addresses in its data.
+- **gallery-dl is always asked first**, on every run, so a site it learns later is read by its own extractor. That costs a second.
+- **Names and archive keys** are ours: a picture is `<name>_<8 characters>.<ext>`, as many sites call files `1.jpg`, and its key
+  is its address without the size. Don't change either, or every such account downloads again.
+- **One process**, also with parallel downloads on: each worker would load the page and ask yt-dlp again. "Stop when caught up"
+  is off for pictures, because a page can have its new ones anywhere.
+- **The pages after it** are read too, up to 100: an address that differs only in its page number, or the page's own link to the next.
+  "The next post" has no page number and is not followed, or one article would lead through a whole site. An update stops
+  at the first page with nothing new.
+- **On the phone** (ADR-36) the same file runs in the phone's own gallery-dl: `build-apk.ps1` copies it beside `grabberx_engine.py`, and
+  `Engine.kt` fetches yt-dlp from PyPI when a page is first read. There is no ffmpeg, so a video comes as a file that has its sound.
+- **What a page gives only to a browser** is ADR-43.
+- **Alternatives:** cyberdrop-dl knows about 120 more sites, mostly forums and file hosts, but needs Python, 105 MB and a database of its
+  own, which our archive and folders know nothing of. Tried: it runs without a window and downloaded an archive.org page, but answered
+  "Unsupported URL" for three pages of sites it doesn't list, and for a browser check it wants one more program (FlareSolverr). JDownloader needs Java and an account of its own to be driven. Loading pages in a hidden
+  browser found fewer pictures than reading them did.
+
+### ADR-43: A browser window reads what a downloader isn't given
+
+- **Context:** some pages give the page reader (ADR-42) little or nothing: the site first checks for a real person, the pictures come
+  from scripts, or they load while the page is scrolled.
+- **Decision:** the desktop app is a browser already, so the shell opens the page in a window of its own (`electron/browse.cjs`), hidden, scrolls it to
+  the end, follows its next pages (30 at most, 5 minutes in all), and hands back the pages, the site's cookies and the window's user agent.
+  gallery-dl then runs the same step with that in a file (`extractor.page.saved`), so names, archive and folders stay the same.
+- **When:** the page reader met a check or a `403`, found nothing, or read a page with no next page, since nothing in a page
+  says for sure that it loads more (`needsBrowser` in `parse-line.ts`). Once a run. A check for updates asks for it only when reading failed.
+- **A check is passed by the person, never by us.** After 12 seconds the window is shown, for 3 minutes at most, and only to somebody who
+  pressed **Download** on this PC. A scheduled run, a check for updates and a phone's run show nothing and fail with
+  `browserCheck`, which says what to do. A check that was passed counts for later runs, as long as the site lets it.
+- **The window is kept apart:** its own session (`persist:sites`), sandboxed, no preload, no permissions, no downloads, no sound, and no way to this PC
+  or its network by address (`isLocalHost`). One at a time. The file with the cookies is deleted when the run ends.
+- **Only in the packaged app:** a run from source has no shell, so it stays at ADR-42.
+- **The phone alone** has no such window. It says that the site needs the PC.

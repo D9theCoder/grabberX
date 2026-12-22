@@ -6,6 +6,7 @@ import type { Http2SecureServer, ServerHttp2Session } from "node:http2";
 import { createServer as createNetServer } from "node:net";
 import type { Server, Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
+import { PC_LIMITS_NOW } from "@grabberx/shared/lib/at-once";
 import { classifyPeer, isPrivatePeer, normalizeAddress } from "@/server/mobile/network";
 
 export const SESSION_COOKIE = "gather_m";
@@ -208,9 +209,12 @@ const NOT_FORWARDED = /^(:|host$|cookie$|origin$|referer$|forwarded$|x-gather-|x
 
 const MAX_POST_BYTES = 1024 * 1024;
 
+/** What a phone may ask for at once: all the files it saves side by side, and what its screens ask for meanwhile. */
+const ROOM_AT_ONCE = PC_LIMITS_NOW.transfers + 64;
+
 // Loopback connections to the app are reused. An idle one is dropped before the app's own 5 s limit, so a
 // request never lands on a socket that is being closed.
-const upstreamAgent = new Agent({ keepAlive: true, maxSockets: 64, timeout: 4000 });
+const upstreamAgent = new Agent({ keepAlive: true, maxSockets: ROOM_AT_ONCE, timeout: 4000 });
 
 export const LOCAL_KEY_HEADER = "x-gather-local";
 
@@ -293,7 +297,8 @@ export function createGatewayHandler(options: GatewayOptions) {
   };
 }
 
-const MAX_CONNECTIONS_PER_PEER = 64;
+/** A phone on plain HTTP has a connection for each file. */
+export const MAX_CONNECTIONS_PER_PEER = ROOM_AT_ONCE;
 
 export interface GatewayHandle {
   server: Server;
@@ -316,7 +321,7 @@ export function startGateway(options: GatewayOptions & { port: number; host?: st
   if (options.tls) {
     const { key, cert } = options.tls;
     httpsServer = createHttp2SecureServer(
-      { key, cert, allowHTTP1: true, settings: { maxConcurrentStreams: 128, initialWindowSize: 1024 * 1024 } },
+      { key, cert, allowHTTP1: true, settings: { maxConcurrentStreams: ROOM_AT_ONCE, initialWindowSize: 1024 * 1024 } },
       (req, res) => handler(req as unknown as IncomingMessage, res as unknown as ServerResponse),
     );
     httpsServer.on("session", (session: ServerHttp2Session) => {

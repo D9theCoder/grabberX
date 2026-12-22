@@ -85,6 +85,11 @@ export function envLsfg(): string | undefined {
   return fromEnv("GATHER_LSFG");
 }
 
+/** The folder with grabberX's own gallery-dl extractor. Missing means only sites gallery-dl knows can be downloaded. */
+export function envExtractors(): string | undefined {
+  return fromEnv("GATHER_EXTRACTORS");
+}
+
 /** Where the downloaded AI engine is, for trying it without another download. Otherwise it is `ai` in the state folder. */
 export function envSmoothAi(): string | undefined {
   return fromEnv("GATHER_SMOOTH_AI");

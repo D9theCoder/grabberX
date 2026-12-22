@@ -112,6 +112,8 @@ jobs:
       - run: npm run typecheck
       # The cap is today's count of React Compiler warnings: it may go down, never up.
       - run: npm run lint -- --max-warnings 50
+      # page-reader.test.ts runs the real gallery-dl; without it those tests are skipped.
+      - run: npm run fetch:gallery-dl
       - run: npm test
 
       - name: Cache Playwright Chromium

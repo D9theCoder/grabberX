@@ -17,6 +17,16 @@ export type LockStatus = "ready" | "none" | "unavailable";
 /** "ok", "cancelled", or "error:" and Android's reason. */
 export type AuthResult = "ok" | "cancelled" | `error:${string}`;
 
+/** The person's Stop, Android's own limits, or the end of a job's time. */
+export type SavingStop = "person" | "system" | "job";
+
+interface SavingNote {
+  text: string;
+  /** Both 0 for no bar. */
+  done: number;
+  total: number;
+}
+
 interface Native {
   choices(): Record<string, string>;
   setChoice(key: string, value: string): boolean;
@@ -28,6 +38,12 @@ interface Native {
   setWidgetData(json: string): Promise<void>;
   widgetCount(): number;
   addWidget(): boolean;
+  /** Absent in a build from before saving went on behind the screen. */
+  beginSaving?(text: string, done: number, total: number): boolean;
+  tellSaving?(text: string, done: number, total: number): void;
+  endSaving?(): void;
+  planSaving?(periodic: boolean, soon: boolean, charging: boolean): Promise<void>;
+  addListener(event: "onSavingStop", listener: (event: { reason: SavingStop }) => void): { remove(): void };
   /** Milliseconds since the phone started, sleep included; setting the clock doesn't change it. */
   elapsedRealtime?(): number;
 }
@@ -87,6 +103,38 @@ export async function authenticate(title: string): Promise<AuthResult> {
 
 export function hideInRecents(hidden: boolean): void {
   void native?.hideInRecents(hidden).catch(() => undefined);
+}
+
+/**
+ * Goes on with the app off the screen, behind a notification (ADR-41). Only as the app leaves the screen: Android
+ * refuses it later. False in a build that can't.
+ */
+export function beginSaving({ text, done, total }: SavingNote): boolean {
+  try {
+    return native?.beginSaving?.(text, done, total) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export function tellSaving({ text, done, total }: SavingNote): void {
+  native?.tellSaving?.(text, done, total);
+}
+
+export function endSaving(): void {
+  native?.endSaving?.();
+}
+
+/** Has Android look for new files about every hour with the app closed, and `soon` once more as its conditions are met. */
+export function planSaving({ periodic, soon, charging }: { periodic: boolean; soon: boolean; charging: boolean }): void {
+  void native?.planSaving?.(periodic, soon, charging).catch((error: unknown) => console.warn("Couldn't plan the saving with the app closed.", error));
+}
+
+/** Android or the person ends what goes on behind the screen. */
+export function onSavingStop(listener: (reason: SavingStop) => void): () => void {
+  if (typeof native?.beginSaving !== "function") return () => {};
+  const subscription = native.addListener("onSavingStop", (event) => listener(event.reason));
+  return () => subscription.remove();
 }
 
 export interface WidgetItem {

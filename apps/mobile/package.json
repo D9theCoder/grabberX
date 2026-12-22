@@ -1,7 +1,7 @@
 {
   "name": "grabberx-mobile",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "src/entry.ts",
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit",

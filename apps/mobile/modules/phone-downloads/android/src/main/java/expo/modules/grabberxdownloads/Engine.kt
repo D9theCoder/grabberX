@@ -1,6 +1,7 @@
 package expo.modules.grabberxdownloads
 
 import android.content.Context
+import android.util.Log
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -22,7 +23,8 @@ fun interface LineSink {
  * it, and it is kept up to date from there, since a site that changes breaks an old one.
  */
 object Engine {
-  private const val INDEX = "https://pypi.org/pypi/gallery-dl/json"
+  /** gallery-dl's own exit code for an address it has no extractor for. */
+  const val UNSUPPORTED = 64
   private const val MAX_BYTES = 30L * 1024 * 1024
   private const val CHECK_EVERY_MS = 3 * 24 * 60 * 60 * 1000L
   const val STOPPED = -2
@@ -70,23 +72,62 @@ object Engine {
     true
   }
 
-  private fun fetchNewest(context: Context, have: String?): String {
-    val index = JSONObject(String(fetch(INDEX), Charsets.UTF_8))
+  /**
+   * The folder with yt-dlp, which finds the videos of a page (grabberx_page.py). Fetched when a page is first read, and
+   * kept up to date like gallery-dl. Null when it can't be had: the page's pictures don't need it.
+   */
+  fun ytdlp(context: Context): File? = synchronized(installing) {
+    // Named with a dot, so that gallery-dl's own folders are told apart from it.
+    val home = File(Store.of(context).engines, ".yt-dlp")
+    val have = home.listFiles { file -> File(file, "yt_dlp/__init__.py").exists() }?.maxByOrNull { it.lastModified() }
+    if (have != null && System.currentTimeMillis() - have.lastModified() < CHECK_EVERY_MS) return have
+    try {
+      val (version, wheel) = newest("yt-dlp")
+      val target = File(home, version)
+      if (target != have) {
+        val fresh = File(home, ".new").apply { deleteRecursively() }
+        unpack(download("yt-dlp", wheel), fresh, "yt_dlp")
+        if (!fresh.renameTo(target)) throw IOException("yt-dlp couldn't be put in place.")
+        // One download goes at a time, and it asks for this before it starts, so nothing uses the old one.
+        have?.deleteRecursively()
+      }
+      target.setLastModified(System.currentTimeMillis())
+      Changes.tell("jobs")
+      target
+    } catch (error: Exception) {
+      Log.w("grabberX", "yt-dlp couldn't be fetched.", error)
+      have
+    }
+  }
+
+  /** The newest version of a package on PyPI, and its wheel there. */
+  private fun newest(name: String): Pair<String, JSONObject> {
+    val index = JSONObject(String(fetch("https://pypi.org/pypi/$name/json"), Charsets.UTF_8))
     val version = index.getJSONObject("info").getString("version")
     if (!Regex("[0-9][0-9a-z.]*").matches(version)) throw IOException("PyPI named an odd version.")
+    val urls = index.getJSONArray("urls")
+    val wheel = (0 until urls.length()).map(urls::getJSONObject).firstOrNull { it.optString("packagetype") == "bdist_wheel" }
+      ?: throw IOException("PyPI has no package of $name $version.")
+    return version to wheel
+  }
+
+  private fun download(name: String, wheel: JSONObject): ByteArray {
+    val data = fetch(wheel.getString("url"))
+    val sum = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+    if (sum != wheel.getJSONObject("digests").getString("sha256")) throw IOException("$name arrived damaged.")
+    return data
+  }
+
+  private fun fetchNewest(context: Context, have: String?): String {
+    val (version, wheel) = newest("gallery-dl")
     if (version == have) return version
     // A run going now may be using that very folder, left from before a newer one replaced it: next time.
     if (have != null && running > 0 && File(Store.of(context).engines, version).exists()) return have
-    val urls = index.getJSONArray("urls")
-    val wheel = (0 until urls.length()).map(urls::getJSONObject).firstOrNull { it.optString("packagetype") == "bdist_wheel" }
-      ?: throw IOException("PyPI has no package of gallery-dl $version.")
-    val data = fetch(wheel.getString("url"))
-    val sum = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
-    if (sum != wheel.getJSONObject("digests").getString("sha256")) throw IOException("gallery-dl arrived damaged.")
+    val data = download("gallery-dl", wheel)
 
     val engines = Store.of(context).engines
     val fresh = File(engines, ".new").apply { deleteRecursively() }
-    unpack(data, fresh)
+    unpack(data, fresh, "gallery_dl")
     val target = File(engines, version).apply { deleteRecursively() }
     if (!fresh.renameTo(target)) throw IOException("gallery-dl couldn't be put in place.")
     target.setLastModified(System.currentTimeMillis())
@@ -100,7 +141,7 @@ object Engine {
     engines.listFiles()?.filter { it != keep && !it.name.startsWith(".") }?.forEach { it.deleteRecursively() }
   }
 
-  private fun unpack(data: ByteArray, into: File) {
+  private fun unpack(data: ByteArray, into: File, module: String) {
     val base = into.canonicalPath + File.separator
     ZipInputStream(data.inputStream()).use { zip ->
       while (true) {
@@ -112,7 +153,7 @@ object Engine {
         file.outputStream().use { zip.copyTo(it) }
       }
     }
-    if (!File(into, "gallery_dl/__init__.py").exists()) throw IOException("The package isn't gallery-dl.")
+    if (!File(into, "$module/__init__.py").exists()) throw IOException("The package isn't $module.")
   }
 
   private fun fetch(url: String): ByteArray {
@@ -140,14 +181,21 @@ object Engine {
     }
   }
 
+  /**
+   * The same arguments for a site gallery-dl doesn't know: its page is read instead, as `pageStep` in command.ts does on
+   * the PC. There is no ffmpeg here to join a video with its sound, so a file that has both is taken.
+   */
+  fun pageStep(argv: List<String>): List<String> = argv.dropLast(1) + "page:${argv.last()}"
+
   /** Runs gallery-dl and returns its exit code, or `STOPPED`. Blocks; one run at a time. */
   fun run(context: Context, argv: List<String>, cookies: JSONObject, sink: LineSink): Int {
+    val videos = if (argv.last().startsWith("page:")) ytdlp(context)?.path.orEmpty() else ""
     val site = synchronized(installing) {
       (current(context) ?: throw IOException("gallery-dl isn't installed.")).also { running++ }
     }
     try {
       val cache = File(Store.of(context).home, "cache.sqlite3")
-      return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink).toInt()
+      return module(context).callAttr("run", org.json.JSONArray(argv).toString(), cookies.toString(), site.path, cache.path, sink, videos).toInt()
     } finally {
       synchronized(installing) {
         running--

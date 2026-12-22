@@ -18,12 +18,14 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /** What the app needs from Android that no library gives it. */
 class GrabberxSystemModule : Module() {
   private var powerReceiver: BroadcastReceiver? = null
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
+  private val transfers by lazy { Transfers() }
 
   override fun definition() = ModuleDefinition {
     Name("GrabberxSystem")
@@ -45,6 +47,18 @@ class GrabberxSystemModule : Module() {
         uris.map { uri -> File(Uri.parse(uri).path!!).walkTopDown().filter { it.isFile }.sumOf { it.length() }.toDouble() }
       }
     }
+
+    // Saving to this phone, many files at a time (Transfers).
+    AsyncFunction("transferFile") Coroutine { id: String, url: String, fileUri: String, headers: Map<String, String> ->
+      suspendCancellableCoroutine<Double> { continuation ->
+        continuation.invokeOnCancellation { transfers.cancel(id) }
+        transfers.start(id, url, File(Uri.parse(fileUri).path!!), headers) { result ->
+          continuation.resumeWith(result.map { it.toDouble() })
+        }
+      }
+    }
+    Function("cancelTransfer") { id: String -> transfers.cancel(id) }
+    Function("forgetTransfer") { id: String -> transfers.forget(id) }
 
     Function("takeSharedText") { takeSharedText(appContext.currentActivity?.intent) }
 

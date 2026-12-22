@@ -1,14 +1,16 @@
 /** The pages behind Settings → Storage → What to save: the files this phone keeps by itself, and when it saves. */
-import { router } from "expo-router";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
 import { sizeLabel } from "@grabberx/shared/lib/storage";
+import { DEFAULT_KEEP } from "../core/keep";
 import type { KeepMedia, KeepPrefs } from "../core/keep";
 import type { KeepSnapshot } from "../core/keep-engine";
 import { keptOnPurpose } from "../core/storage";
 import { useKeepSnapshot } from "../state/keep";
+import { mayShowNotification } from "../state/phone";
 import { useLibrary } from "../state/library-context";
 import { TextButton } from "../ui/controls";
-import { Disclosure, Group, Row, Segmented, StackedRow, SwitchRow } from "../ui/group";
+import { openScreen } from "../ui/go";
+import { AtOnceRow, Disclosure, Group, Row, Segmented, StackedRow, SwitchRow } from "../ui/group";
 import { confirm } from "../ui/overlays";
 
 const OPENED: { value: "off" | KeepMedia; label: string }[] = [
@@ -53,7 +55,7 @@ export function KeptSettings() {
       <Row
         label="By account"
         hint={accounts > 0 ? `${formatCount(accounts)} kept` : "Every file of an account, or its newest."}
-        onPress={() => router.push("/offline-accounts")}
+        onPress={() => openScreen("/offline-accounts")}
       />
       <StackedRow
         label="Keep what I open"
@@ -77,15 +79,13 @@ export function KeptSettings() {
         />
       </Row>
       <Disclosure label="More options">
-        <StackedRow label="Kept files saved at once" hint="More is faster on a fast network.">
-          <Segmented
-            label="Kept files saved at once"
-            value={String(choices.workers) as "1" | "2" | "3" | "4"}
-            options={(["1", "2", "3", "4"] as const).map((value) => ({ value, label: value }))}
-            onChange={(value) => change({ workers: Number(value) })}
-            stretch
-          />
-        </StackedRow>
+        <AtOnceRow
+          label="Files saved at once"
+          hint="Kept files and thumbnails. More is faster on a fast network, and keeps this phone and the PC busier."
+          value={choices.workers}
+          onChange={(workers) => change({ workers })}
+          onReset={choices.workers === DEFAULT_KEEP.workers ? null : () => change({ workers: DEFAULT_KEEP.workers })}
+        />
       </Disclosure>
     </Group>
   );
@@ -96,6 +96,15 @@ export function WhenSettings() {
   const { prefs, setPauseOnBatterySaver, setSaveOptions } = useLibrary();
   return (
     <Group footer="These hold thumbnails and kept files alike. Save all thumbnails, in Storage, starts at once whatever they say.">
+      <SwitchRow
+        label="Save in the background"
+        hint="Goes on after you leave grabberX, with a notification. New files are looked for about every hour, on Wi-Fi only."
+        value={prefs.saveInBackground}
+        onChange={(saveInBackground) => {
+          setSaveOptions({ saveInBackground });
+          if (saveInBackground) void mayShowNotification();
+        }}
+      />
       <SwitchRow
         label="Only on Wi-Fi"
         hint="Saving waits for a network that isn't metered."

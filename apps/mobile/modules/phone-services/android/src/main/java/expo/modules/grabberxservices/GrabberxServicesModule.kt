@@ -11,7 +11,9 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
+import com.facebook.react.bridge.ReactContext
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
@@ -28,6 +30,25 @@ class GrabberxServicesModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("GrabberxServices")
+
+    Events("onSavingStop")
+
+    OnCreate { Saving.onStop = { reason -> sendEvent("onSavingStop", bundleOf("reason" to reason)) } }
+
+    OnDestroy { Saving.onStop = null }
+
+    // Saving that goes on with the app off the screen (Saving.kt).
+    Function("beginSaving") { text: String, done: Int, total: Int ->
+      val react = appContext.reactContext as? ReactContext ?: return@Function false
+      Saving.begin(react, SavingNote(text, done, total))
+      true
+    }
+
+    Function("tellSaving") { text: String, done: Int, total: Int -> Saving.tell(context, SavingNote(text, done, total)) }
+
+    Function("endSaving") { Saving.end() }
+
+    AsyncFunction("planSaving") { periodic: Boolean, soon: Boolean, charging: Boolean -> Saving.plan(context, periodic, soon, charging) }
 
     // Read in one go at start, so the lock can cover the app before its first frame.
     Function("choices") { ServicePrefs(context).choices() }

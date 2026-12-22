@@ -71,6 +71,8 @@ foreach ($dir in "apps\mobile\src", "apps\mobile\assets", "apps\mobile\modules",
   robocopy "$repo\$dir" "$work\$dir" /MIR /XD node_modules build .cxx /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "Couldn't copy $dir." }
 }
+# The page reader is the PC's own file; the phone's Python imports it from beside its engine.
+Copy-Item "$repo\scripts\extractors\grabberx_page.py" "$work\apps\mobile\modules\phone-downloads\android\src\main\python\" -Force
 foreach ($file in "app.json", "app.config.js", "metro.config.js", "package.json", "tsconfig.json") {
   Copy-Item "$mobile\$file" "$work\apps\mobile\$file" -Force
 }

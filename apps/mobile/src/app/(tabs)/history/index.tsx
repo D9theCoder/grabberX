@@ -1,5 +1,4 @@
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
 import { useState } from "react";
 import type { ComponentType } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
@@ -24,6 +23,7 @@ import { RunRow } from "../../../runs/run-parts";
 import { usePhone } from "../../../state/phone";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
+import { openScreen } from "../../../ui/go";
 import { afterClosing, confirm, Menu, SheetHeading, SheetRow } from "../../../ui/overlays";
 import { Notice, TextButton } from "../../../ui/controls";
 import { Header, LargeTitle } from "../../../ui/header";
@@ -146,7 +146,7 @@ export default function HistoryScreen() {
               now={now}
               first={item.first}
               last={item.last}
-              onPress={() => router.push({ pathname: "/history/[id]", params: { id: item.run.id } })}
+              onPress={() => openScreen({ pathname: "/history/[id]", params: { id: item.run.id } })}
             />
           )
         }

@@ -141,6 +141,14 @@ function parseServerMessage(message) {
   return { kind: "scheduled-pass", body: body.slice(0, 300) };
 }
 
+/** The server asks for a page to be read in a browser window, or to stop reading it. Only for an address on the web. */
+function parseBrowseMessage(message) {
+  if (!message || typeof message !== "object" || !Number.isInteger(message.id)) return null;
+  if (message.kind === "browse-stop") return { kind: "browse-stop", id: message.id };
+  if (message.kind !== "browse" || typeof message.url !== "string" || !/^https?:\/\//i.test(message.url)) return null;
+  return { kind: "browse", id: message.id, url: message.url, mayShow: message.mayShow === true };
+}
+
 /** Closing the window hides grabberX in the tray unless the user turned that off in Settings. */
 function closesToTray(settings) {
   return !(settings && typeof settings === "object" && settings.closeToTray === false);
@@ -213,7 +221,25 @@ const loginItem = (on) => ({ openAtLogin: on, enabled: on, name: "grabberX", arg
  */
 const startsWithWindows = (settings) => (settings?.launchItems ?? []).some((item) => item.name === "grabberX" && item.enabled);
 
+/** This PC or its own network, by address or by name. A page from the web has no business there. */
+function isLocalHost(host) {
+  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
+  if (net.isIPv4(name)) return LOCAL.check(name, "ipv4");
+  if (net.isIPv6(name)) return LOCAL.check(name, "ipv6");
+  return !name.includes(".") || /\.(local|localhost|internal|lan)$/.test(name);
+}
+
+const LOCAL = new net.BlockList();
+for (const [address, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]]) {
+  LOCAL.addSubnet(address, bits, "ipv4");
+}
+LOCAL.addAddress("::1", "ipv6");
+LOCAL.addSubnet("fc00::", 7, "ipv6");
+LOCAL.addSubnet("fe80::", 10, "ipv6");
+
 module.exports = {
+  isLocalHost,
+  parseBrowseMessage,
   AT_LOGIN,
   loginItem,
   startedAtLogin,

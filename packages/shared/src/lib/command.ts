@@ -1,3 +1,4 @@
+import { AT_ONCE_MAX } from "./at-once";
 import type { Advanced, JobSpec, Layout, Settings, Step } from "./spec";
 import { folderNameFor, siteDef, siteForUrl, VIDEO_EXTENSIONS } from "./sites";
 import { cutoffOf, cutoffSiteOf, postFilterFlagsFor } from "./twitter-id";
@@ -8,7 +9,6 @@ type StepMedia = Step["label"];
 /** gallery-dl 1.32.19 twitter defaults: retweets off, replies on. */
 const TWITTER_DEFAULTS = { retweets: false, replies: true };
 const RETRIES_DEFAULT = 4;
-const MAX_PARALLEL = 4;
 /** Each worker's unfinished files go here, inside the account folder (same drive, so the final move is a rename). */
 export const WORKER_PARTS_DIR = ".gather-parts";
 
@@ -26,7 +26,8 @@ export function parallelBlock(spec: Pick<JobSpec, "site" | "layout" | "account">
 export function workerCount(spec: JobSpec): number {
   const asked = spec.advanced.parallel ?? 1;
   if (asked < 2 || parallelBlock(spec) !== null) return 1;
-  return Math.min(MAX_PARALLEL, Math.floor(asked));
+  // One more than there are files to take would only list the profile and find nothing for itself.
+  return Math.max(1, Math.min(AT_ONCE_MAX, Math.floor(asked), spec.advanced.range ?? AT_ONCE_MAX));
 }
 
 /**
@@ -61,6 +62,35 @@ export function checkSteps(spec: JobSpec, settings: CommandSettings, archiveCopy
     own.splice(own.length - 1, 0, "--no-download");
     return { label, argv: own };
   });
+}
+
+/** What reads a page: the folder with grabberX's own extractor, and ffmpeg, which joins a video with its sound. */
+export interface PageReader {
+  extractors: string;
+  ffmpeg?: string;
+}
+
+/**
+ * The same step for a site gallery-dl doesn't know: its page is read instead (ADR-42). The filter, folders and archive
+ * stay as they are. One process, since every worker would load the page and ask yt-dlp again.
+ */
+export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media">, reader: PageReader): Step {
+  return {
+    label,
+    argv: [
+      "-X",
+      reader.extractors,
+      ...argv.slice(0, -1),
+      ...flag("-o", spec.media === "images" ? "extractor.page.videos=false" : ""),
+      ...flag("-o", reader.ffmpeg && `extractor.page.ffmpeg=${reader.ffmpeg}`),
+      `page:${argv.at(-1)}`,
+    ],
+  };
+}
+
+/** A page step that takes what the browser window read (`file`) instead of asking the site for the page (ADR-43). */
+export function browsedStep({ label, argv }: Step, file: string): Step {
+  return { label, argv: [...argv.slice(0, -1), "-o", `extractor.page.saved=${file}`, argv.at(-1)!] };
 }
 
 function withWorkers(spec: JobSpec, settings: CommandSettings, step: Step): Step {

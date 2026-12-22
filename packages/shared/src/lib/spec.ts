@@ -49,7 +49,7 @@ export interface Settings {
 }
 
 export type RunStatus = "queued" | "running" | "stopping" | "done" | "failed" | "stopped" | "interrupted";
-export type ErrorKind = "auth" | "notFound" | "rateLimit" | "diskFull" | "binaryMissing" | "unknown";
+export type ErrorKind = "auth" | "notFound" | "rateLimit" | "diskFull" | "binaryMissing" | "unsupported" | "browserCheck" | "unknown";
 /**
  * What a whole-account run that got nothing learned about the account itself: its posts are protected, its handle
  * wasn't found (renamed or deleted), or the site says it is suspended or taken down.

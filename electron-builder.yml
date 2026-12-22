@@ -31,6 +31,11 @@ extraResources:
   # LSFG: grabberX's programs only, built by `npm run build:lsfg`. The shaders are the user's own Lossless.dll's.
   - from: build/lsfg/bin
     to: lsfg
+  # Reads the page of a site gallery-dl doesn't know. gallery-dl.exe loads it, so it must be a plain file.
+  - from: scripts/extractors
+    to: extractors
+    filter:
+      - "*.py"
   # What RIFE and EMA-VFI run; Python, PyTorch and the weights are downloaded from Settings, not shipped.
   - from: scripts/ai-interp
     to: smooth/ai

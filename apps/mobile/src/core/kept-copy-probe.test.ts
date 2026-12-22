@@ -1,5 +1,6 @@
 import { KEPT_COPY_HEADER } from "@grabberx/shared/lib/offline";
 import { describe, expect, it } from "vitest";
+import { PC_LIMITS_BEFORE } from "@grabberx/shared/lib/at-once";
 import { fetchAccess, probeKeptCopy } from "./api";
 
 const session = { baseUrl: "http://pc.test", token: "t" };
@@ -26,6 +27,12 @@ describe("fetchAccess", () => {
     const access = await fetchAccess(session, answer(200, {}, JSON.stringify({ access: { canFavorite: true } })));
     expect(access.canManageFiles).toBe(false);
     expect(access.canUseDrive).toBe(false);
+  });
+
+  it("reads how much the PC takes at once, and goes by what older ones took when it doesn't say", async () => {
+    const said = (limits?: unknown) => fetchAccess(session, answer(200, {}, JSON.stringify({ access: {}, limits })));
+    expect((await said({ transfers: 128, parallel: 128 })).limits).toEqual({ transfers: 128, parallel: 128 });
+    expect((await said()).limits).toEqual(PC_LIMITS_BEFORE);
   });
 
   it("says the phone is no longer known only for a 401", async () => {

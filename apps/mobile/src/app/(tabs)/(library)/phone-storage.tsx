@@ -15,6 +15,7 @@ import { deletePhoneFiles } from "../../../../modules/phone-downloads";
 import { useLibrary } from "../../../state/library-context";
 import { rememberAnchor } from "../../../ui/anchor";
 import { NOTICE_SPACE, ProblemNotice, useMessage } from "../../../ui/bars";
+import { openScreen } from "../../../ui/go";
 import { Group, SwitchRow } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { ChevronIcon } from "../../../ui/icons";
@@ -135,7 +136,7 @@ export default function PhoneStorageScreen() {
               <SheetRow
                 label="Open album"
                 icon={AlbumIcon}
-                onPress={choose(() => router.push({ pathname: "/account/[name]", params: { name: entry.folder } }))}
+                onPress={choose(() => openScreen({ pathname: "/account/[name]", params: { name: entry.folder } }))}
               />
             ) : null}
             {entry.backedUp.length > 0 ? (

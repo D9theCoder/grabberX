@@ -1,6 +1,6 @@
 import { router } from "expo-router";
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { createContext, memo, startTransition, use, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { DEVICE_PERMISSION_ORDER, PHONE_PERMISSION_LABEL } from "@grabberx/shared/lib/mobile-actions";
 import { SMOOTH_LISTED } from "@grabberx/shared/lib/smooth-cache";
@@ -18,12 +18,13 @@ import { SmoothSettings } from "../../../settings/smooth-settings";
 import { StorageSettings } from "../../../settings/storage";
 import { SettingsTabs } from "../../../settings/tabs";
 import type { SettingsTab } from "../../../settings/tabs";
-import { useLibrary } from "../../../state/library-context";
+import { useLibrary, useMedia } from "../../../state/library-context";
 import { useSettled } from "../../../ui/apple-stack";
 import { Notice, TextButton } from "../../../ui/controls";
 import { PhoneDriveGroup } from "../../../settings/phone-drive";
 import { DriveGroup } from "../../../ui/drive-group";
 import { GlassOptions } from "../../../ui/glass-options";
+import { openScreen } from "../../../ui/go";
 import { CommitRow, Group, Row, Segmented, SelectRow, StackedRow, SwitchRow } from "../../../ui/group";
 import { Header } from "../../../ui/header";
 import { CloudIcon, DiskIcon, DownloadCircleIcon, PhoneIcon, SettingsIcon, SmoothIcon } from "../../../ui/icons";
@@ -49,6 +50,9 @@ const TABS = ALL_TABS.filter((tab) => tab.id !== "motion" || canSmooth);
 
 let lastTab: TabId = "general";
 
+/** Whether the panel round this is the one on screen, for what works only while it is looked at. */
+const PanelShown = createContext(true);
+
 /**
  * The PC's own settings on a page that has others too. Without the PC they are out of sight and not gone, so something
  * half typed is still there when it answers again a moment later.
@@ -58,44 +62,100 @@ function PcPart({ away, children }: { away: boolean; children: ReactNode }) {
 }
 
 /**
- * One tab's list. It is built on the first visit and then stays, with its place and anything half typed in it. The
- * sections' bar takes the tab bar's place at the bottom, so the list keeps the same room for it.
+ * One tab's list. It is built once and then stays, with its place and anything half typed in it. The sections' bar takes
+ * the tab bar's place at the bottom, so the list keeps the same room for it.
  */
-function Panel({ shown, children }: { shown: boolean; children: ReactNode }) {
+function Panel({ shown, render }: { shown: boolean; render: () => ReactNode }) {
   const top = useTopSpace();
   const tabSpace = useTabSpace();
   return (
-    <View style={[styles.fill, !shown && styles.hidden]}>
-      <ScrollView contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
-    </View>
+    <PanelShown value={shown}>
+      <View style={[styles.fill, !shown && styles.hidden]}>
+        <ScrollView contentContainerStyle={[styles.page, { paddingTop: top + space.medium, paddingBottom: tabSpace + NOTICE_SPACE }]} keyboardShouldPersistTaps="handled">
+          <PanelContent shown={shown} render={render} />
+        </ScrollView>
+      </View>
+    </PanelShown>
   );
 }
 
+/**
+ * A panel out of sight isn't drawn again: with every section built, each answer of the PC and each switch redrew all six.
+ * It is drawn as things are now the moment it is shown.
+ */
+const PanelContent = memo(
+  function PanelContent({ render }: { shown: boolean; render: () => ReactNode }) {
+    return render();
+  },
+  (_, next) => !next.shown,
+);
+
+/** Its sizes are read only while it is in front. */
+function StoragePanel(props: Omit<ComponentProps<typeof StorageSettings>, "shown">) {
+  return <StorageSettings {...props} shown={use(PanelShown)} />;
+}
+
+/** Asks the PC again and again, so it waits for the first time its section is opened. */
+function ProcessedPanel() {
+  const shown = use(PanelShown);
+  const [seen, setSeen] = useState(shown);
+  if (shown && !seen) setSeen(true);
+  return seen ? <ProcessedVideos limit={SMOOTH_LISTED} /> : null;
+}
+
 export default function SettingsScreen() {
-  const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
-  const colors = useColors();
-  const { look, setLook } = useLook();
   const [chosen, setChosen] = useState<TabId>(lastTab);
-  const form = usePcSettings();
-  const { tabs, current: tab } = sectionsNow(TABS, chosen, form.away);
-  const [visited, setVisited] = useState<ReadonlySet<TabId>>(() => new Set([tab]));
-  // The PC went, or came back, with its section in front.
-  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
-  const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
+  const { away } = useMedia();
+  const { tabs, current: tab } = useMemo(() => sectionsNow(TABS, chosen, away), [chosen, away]);
+  // The lens moves with the press. The section follows as soon as it is ready, without holding the lens up.
+  const section = useDeferredValue(tab);
   const { message, say } = useMessage();
-  // The long parts are built once the slide into the screen is over.
-  const settled = useSettled();
   // The sections are switched from the bottom, within a thumb's reach, where the app's tabs would be.
   useHideTabs(true);
 
-  function choose(next: TabId) {
+  const choose = useCallback((next: TabId) => {
     // Leaves a field being typed in, so it is saved.
     Keyboard.dismiss();
     lastTab = next;
     setChosen(next);
-  }
+  }, []);
+
+  return (
+    <Screen
+      keyboard
+      header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
+      floating={
+        <>
+          <Sections tabs={tabs} current={tab} onChange={choose} />
+          <ProblemNotice message={message} />
+        </>
+      }
+    >
+      <Panels section={section} choose={choose} say={say} />
+    </Screen>
+  );
+}
+
+const Sections = memo(SettingsTabs<TabId>);
+
+const Panels = memo(function Panels({ section, choose, say }: { section: TabId; choose: (next: TabId) => void; say: ReturnType<typeof useMessage>["say"] }) {
+  const { session, access, prefs, setGroupPosts, setPinchMode, setAlbumTransition } = useLibrary();
+  const colors = useColors();
+  const { look, setLook } = useLook();
+  const form = usePcSettings();
+  const { shown, locked, away, save, saveNumber, statusOf, unread, viewOnly } = form;
+  // The long parts are built once the slide into the screen is over.
+  const settled = useSettled();
+  const [built, setBuilt] = useState<ReadonlySet<TabId>>(() => new Set([section]));
+  if (!built.has(section)) setBuilt(new Set([...built, section]));
+  // The other sections are built one by one while nothing else goes on, so that opening one only has to show it.
+  useEffect(() => {
+    if (!settled) return;
+    const next = TABS.find(({ id }) => !built.has(id));
+    if (!next) return;
+    const idle = requestIdleCallback(() => startTransition(() => setBuilt((current) => new Set([...current, next.id]))));
+    return () => cancelIdleCallback(idle);
+  }, [settled, built]);
 
   const settings = shown?.settings;
   const drive = shown?.drive;
@@ -269,7 +329,7 @@ export default function SettingsScreen() {
         <Group title="Storage">
           {toStorage("Sizes and limits", away ? "Limits and Clear for smooth videos on this phone." : "Limits and Clear for smooth videos on this phone and on the PC.")}
         </Group>
-        <ProcessedVideos limit={SMOOTH_LISTED} />
+        <ProcessedPanel />
       </>
     ),
 
@@ -278,7 +338,7 @@ export default function SettingsScreen() {
         <PhoneDownloadsSettings />
         <PhoneServicesSettings />
         <Group title="On this phone">
-          <Row label="By account" hint="What each account keeps here, with this phone's own downloads, and a way to free it up." onPress={() => router.push("/phone-storage")} />
+          <Row label="By account" hint="What each account keeps here, with this phone's own downloads, and a way to free it up." onPress={() => openScreen("/phone-storage")} />
           {toStorage("Storage", "Sizes, limits, and how to clear what is saved here.")}
         </Group>
         {away ? null : (
@@ -303,7 +363,7 @@ export default function SettingsScreen() {
         >
           {needsSecurePairing(session) ? (
             <Row label="Secure connection">
-              <TextButton label="Pair again" accessibilityLabel="Pair this phone again" onPress={() => router.push("/pair-again")} />
+              <TextButton label="Pair again" accessibilityLabel="Pair this phone again" onPress={() => openScreen("/pair-again")} />
             </Row>
           ) : null}
           {toStorage("Unpair this phone", "In Storage, under App data.")}
@@ -311,7 +371,7 @@ export default function SettingsScreen() {
       </>
     ),
 
-    storage: () => <StorageSettings form={form} shown={tab === "storage"} say={say} />,
+    storage: () => <StoragePanel form={form} say={say} />,
 
     drive: () => (
       <>
@@ -341,29 +401,12 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen
-      keyboard
-      header={<Header title="Settings" back={{ label: "Library", onPress: () => (router.canGoBack() ? router.back() : router.replace("/")) }} />}
-      floating={
-        <>
-          <SettingsTabs tabs={tabs} current={tab} onChange={choose} />
-          <ProblemNotice message={message} />
-        </>
-      }
-    >
-      <View style={styles.fill}>
-        {/* All of them, so the PC's own section only goes out of sight with it. */}
-        {TABS.map(({ id }) =>
-          visited.has(id) ? (
-            <Panel key={id} shown={id === tab}>
-              {panels[id]()}
-            </Panel>
-          ) : null,
-        )}
-      </View>
-    </Screen>
+    <View style={styles.fill}>
+      {/* All of them, so the PC's own section only goes out of sight with it. */}
+      {TABS.map(({ id }) => (built.has(id) ? <Panel key={id} shown={id === section} render={panels[id]} /> : null))}
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

@@ -22,6 +22,7 @@ import { useUpdates } from "../../../state/use-updates";
 import { useAct, usePc } from "../../../state/use-pc";
 import { NOTICE_SPACE, ProblemNotice } from "../../../ui/bars";
 import { Notice, PrimaryButton, SecondaryButton, TextButton } from "../../../ui/controls";
+import { openScreen } from "../../../ui/go";
 import { Disclosure, Group, Row } from "../../../ui/group";
 import { Header, LargeTitle } from "../../../ui/header";
 import { Screen, useTopSpace } from "../../../ui/screen";
@@ -93,7 +94,7 @@ export default function UpdatesScreen() {
     void updates.reload();
   }
 
-  const open = (folder: string) => router.push({ pathname: "/account/[name]", params: { name: folder } });
+  const open = (folder: string) => openScreen({ pathname: "/account/[name]", params: { name: folder } });
   const waiting = overview?.waiting ?? [];
   const newFor = new Map((overview?.pausedWithNew ?? []).map((result) => [result.folder.toLowerCase(), result]));
   const pausedList = [...paused].sort((a, b) => a.localeCompare(b));
@@ -161,7 +162,7 @@ export default function UpdatesScreen() {
                   now={now}
                   first={index === 0}
                   last={index === active.length - 1}
-                  onPress={() => router.push({ pathname: "/history/[id]", params: { id: run.id } })}
+                  onPress={() => openScreen({ pathname: "/history/[id]", params: { id: run.id } })}
                 />
               ))}
             </View>

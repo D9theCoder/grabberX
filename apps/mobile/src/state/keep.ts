@@ -67,7 +67,7 @@ export function subscribeKept(listener: () => void): () => void {
 }
 
 const NO_KEEP = () => () => {};
-const NOTHING_KEPT: KeepSnapshot = { held: 0, bytes: 0, openedHeld: 0, openedBytes: 0, wanted: 0, missing: 0, unavailable: 0, outdated: false, current: null, waiting: null };
+const NOTHING_KEPT: KeepSnapshot = { held: 0, bytes: 0, openedHeld: 0, openedBytes: 0, wanted: 0, missing: 0, unavailable: 0, resting: 0, outdated: false, current: null, waiting: null };
 
 /** How much is kept, and what is still to come. */
 export const useKeepSnapshot = (keep: KeepEngine | null): KeepSnapshot => useSyncExternalStore(keep?.subscribe ?? NO_KEEP, () => keep?.snapshot() ?? NOTHING_KEPT);

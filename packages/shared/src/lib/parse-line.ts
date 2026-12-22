@@ -52,6 +52,8 @@ function durationSeconds(text: string): number | null {
  * The status codes are guarded so a URL path or a file name (".../403.jpg") cannot read as one.
  */
 const ERROR_RULES: [ErrorKind, RegExp][] = [
+  // First: the address in the line can hold any of the words below.
+  ["unsupported", /^\[gallery-dl\]\[error\] Unsupported URL |\bNo photos or videos found on this page\b/],
   ["diskFull", /no space left|disk full|enospc|not enough (disk )?space/i],
   ["notFound", /\bnot ?found|could not be found|does not exist|no longer exists|suspended|deactivated/i],
   ["rateLimit", /(?<![/\w])429\b(?!\.\w)|rate ?limits?|too many requests/i],
@@ -63,6 +65,11 @@ const ERROR_RULES: [ErrorKind, RegExp][] = [
   ["auth", /(?<![/\w])40[13]\b(?!\.\w)/i],
   ["auth", /\bunauthori[sz]ed\b|\bunauthenticated\b/i],
 ];
+
+/** The page reader got little from the site, and a browser may get more: past a check, or from a page its scripts fill. */
+export function needsBrowser(line: string): boolean {
+  return /^\[page\]\[(?:info|error)\] (?:A browser may see more|No photos or videos found|ChallengeError|HttpError: '403)/.test(line);
+}
 
 export function classifyError(line: string): ErrorKind | null {
   return ERROR_RULES.find(([, pattern]) => pattern.test(line))?.[0] ?? null;

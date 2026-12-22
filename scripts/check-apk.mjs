@@ -12,7 +12,10 @@ const REQUIRED = {
   "Lexpo/modules/grabberxdownloads/LineSink;": ["onLine"],
 };
 
-function dexFiles(apk) {
+/** The Python the phone's own downloads run (ADR-36, ADR-42), copied in by build-apk.ps1. */
+const PYTHON = ["grabberx_engine.pyc", "grabberx_page.pyc"];
+
+function filesIn(apk, wanted) {
   const end = apk.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
   if (end < 0) throw new Error("This isn't an APK.");
   const found = [];
@@ -20,7 +23,7 @@ function dexFiles(apk) {
   for (let left = apk.readUInt16LE(end + 10); left > 0; left--) {
     const nameLength = apk.readUInt16LE(at + 28);
     const name = apk.toString("utf8", at + 46, at + 46 + nameLength);
-    if (/^classes\d*\.dex$/.test(name)) {
+    if (wanted.test(name)) {
       const local = apk.readUInt32LE(at + 42);
       const start = local + 30 + apk.readUInt16LE(local + 26) + apk.readUInt16LE(local + 28);
       const data = apk.subarray(start, start + apk.readUInt32LE(at + 20));
@@ -76,12 +79,20 @@ function methodsIn(dex, wanted) {
 const file = process.argv[2];
 if (!file) throw new Error("Usage: node scripts/check-apk.mjs <file.apk>");
 const wanted = new Set(Object.keys(REQUIRED));
-const present = new Map(dexFiles(readFileSync(file)).flatMap((dex) => [...methodsIn(dex, wanted)]));
+const apk = readFileSync(file);
+const present = new Map(filesIn(apk, /^classes\d*\.dex$/).flatMap((dex) => [...methodsIn(dex, wanted)]));
 const missing = Object.entries(REQUIRED).flatMap(([name, methods]) =>
   !present.has(name) ? [name] : methods.filter((method) => !present.get(name).has(method)).map((method) => `${name} ${method}`),
 );
 if (missing.length > 0) {
   console.error(`R8 removed code this app finds by name:\n  ${missing.join("\n  ")}\nAdd a keep rule to the module's consumer-rules.pro.`);
+  process.exit(1);
+}
+// A zip of its own, which holds its files' names as they are.
+const python = Buffer.concat(filesIn(apk, /^assets\/chaquopy\/app\.imy$/));
+const lost = PYTHON.filter((name) => !python.includes(name));
+if (lost.length > 0) {
+  console.error(`The phone's Python isn't all in this app: ${lost.join(", ")}.`);
   process.exit(1);
 }
 console.log(`${file}: the code found by name is all there.`);
