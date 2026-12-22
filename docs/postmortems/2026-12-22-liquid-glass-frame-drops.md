@@ -41,7 +41,8 @@ Confirmed by eye on a phone: grids, list view, and a menu opened during a scroll
 
 ## What is left
 
-- At the very top or bottom of a list the whole page is still drawn, because Android stretches the list there: 4 to 5 ms.
+- At the very top or bottom of a list the whole page was still drawn, because Android stretches the list there: 4 to 5 ms.
+  After 1.2.11 `ScrollEdges.kt` tells when a list can really stretch, and only then the whole page is drawn. Not measured yet.
 - A menu still animates its size through the slow path, 4 to 12 ms on some frames while it opens. No lag is seen.
 
 ## Prevention
@@ -49,6 +50,7 @@ Confirmed by eye on a phone: grids, list view, and a menu opened during a scroll
 - `npm run frames -w apps/mobile` measures the walk on a real phone and fails above 3 ms. Run it on a grid of the smallest
   tiles and in list view, in Liquid Glass, after any change to `apps/mobile/modules/liquid-glass` or to where glass sits
   on a page. It fails on the recordings made before the fix and passes on those made after it.
+- `npm run frames -w apps/mobile -- --open` measures the same while pages open and close, which a scroll doesn't show.
 - `apps/mobile/layout-motion.test.mjs` fails when a new animated style changes a size, a place or a filter. It fails on the old
   slider. The styles that already did are listed in it.
 - Never draw the whole page into a piece of glass.
