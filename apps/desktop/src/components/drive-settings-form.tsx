@@ -282,7 +282,7 @@ export function DriveSettingsForm({
               min={DRIVE_UPLOADS_MIN}
               max={DRIVE_UPLOADS_MAX}
               value={String(settings.uploadConcurrency)}
-              hint={`${DRIVE_UPLOADS_MIN} to ${DRIVE_UPLOADS_MAX} files. Large ones go at most two at a time.`}
+              hint={`${DRIVE_UPLOADS_MIN} to ${DRIVE_UPLOADS_MAX} files. Large ones go at most two at a time. When Google asks for a slower pace, fewer go for a while.`}
               disabled={busy}
               onCommit={(text) => {
                 const value = Number(text);

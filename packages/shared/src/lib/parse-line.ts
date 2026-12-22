@@ -68,7 +68,7 @@ const ERROR_RULES: [ErrorKind, RegExp][] = [
 
 /** The page reader got little from the site, and a browser may get more: past a check, or from a page its scripts fill. */
 export function needsBrowser(line: string): boolean {
-  return /^\[page\]\[(?:info|error)\] (?:A browser may see more|No photos or videos found|ChallengeError|HttpError: '403)/.test(line);
+  return /^\[page\]\[(?:info|error)\] (?:A browser may see more|A browser has to|No photos or videos found|ChallengeError|HttpError: '403)/.test(line);
 }
 
 export function classifyError(line: string): ErrorKind | null {

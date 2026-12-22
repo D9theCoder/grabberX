@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createDefaultSpec } from "@grabberx/shared/lib/spec";
 import type { MobileRunSummary } from "@grabberx/shared/lib/mobile-downloads";
 import type { PhoneJob, PhoneState } from "../../modules/phone-downloads";
-import { mergeRuns, outcomeOf, phoneRuns, syncLine } from "./phone-runs";
+import { mergeRuns, outcomeOf, phoneRuns, syncLine, wantsBrowser } from "./phone-runs";
 import { runLine } from "./runs";
 
 const spec = { ...createDefaultSpec({ defaultMedia: "all", cookies: { browser: "firefox" } }), account: "alice" };
@@ -73,9 +73,20 @@ describe("what is said", () => {
     const failed = (reason: string) => outcomeOf(job("1", { status: "failed", reason }))!.text;
     expect(failed("[twitter][error] AuthorizationError: login required")).toMatch(/X asked for a login/);
     expect(failed("diskFull")).toMatch(/almost full/);
-    expect(failed("[page][error] No photos or videos found on this page")).toMatch(/with your PC in reach/);
-    expect(failed("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toMatch(/only in a browser/);
+    expect(failed("[page][error] No photos or videos found on this page")).toMatch(/Press Open the site/);
+    expect(failed("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toMatch(/checks for a real person.*Open the site/);
+    expect(failed("[page][error] A browser has to start the player of this page first")).toMatch(/video player\. Press Open the site/);
     expect(failed("[grabberX][error] PyPI answered 503.")).toBe("PyPI answered 503.");
+  });
+
+  it("offers to open the site only for a link that a browser may read", () => {
+    const link = (reason: string, site: PhoneJob["spec"]["site"] = "url") => wantsBrowser(job("1", { status: "failed", reason, spec: { ...job("1").spec, site } }));
+    expect(link("[page][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://a.example/'")).toBe(true);
+    expect(link("[page][error] HttpError: '403 Forbidden' for 'https://a.example/'")).toBe(true);
+    expect(link("[page][error] No photos or videos found on this page")).toBe(true);
+    expect(link("[page][error] A browser has to start the player of this page first")).toBe(true);
+    expect(link("[page][error] HttpError: NameResolutionError: Failed to resolve 'a.example'")).toBe(false);
+    expect(link("[page][error] No photos or videos found on this page", "x")).toBe(false);
   });
 
   it("always says how many files the PC doesn't have yet", () => {

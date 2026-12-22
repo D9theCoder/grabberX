@@ -206,6 +206,23 @@ describe("Google Drive sync (experimental)", () => {
     expect(box.drive.mediaDownloadCount).toBe(downloads);
   });
 
+  it("stops asking for kept files once Google says there were too many requests, and fetches them later", async () => {
+    await signInViaLoopback(box.drive);
+    for (let n = 0; n < 60; n += 1) box.drive.seed(`grabberX/kept_artist/Image/${600 + n}_1.png`, png, { gatherPath: `Image/${600 + n}_1.png` });
+    await saveDriveSettings({ enabled: true, accounts: [] });
+    await sync();
+    await saveDriveSettings({ keepOnPc: ["kept_artist"] });
+    box.drive.limitDownloads = true;
+    box.drive.delayMs = 5;
+    await keepDriveAccountsNow();
+    expect(box.drive.mediaDownloadCount).toBeLessThanOrEqual(8);
+    expect(driveKeepProgress()).toMatchObject({ total: 60, done: 0, running: false });
+
+    box.drive.limitDownloads = false;
+    await keepDriveAccountsNow();
+    expect(driveKeepProgress()).toMatchObject({ total: 60, done: 60, failed: 0 });
+  });
+
   it("keeps going when one file is refused, and says how many failed", async () => {
     for (const path of ["acct_a/Image/100_1.png", "acct_b/Image/200_1.png", "acct_a/Image/101_1.png"]) await local(path);
     box.drive.rejectNames.add("101_1.png");
@@ -511,6 +528,32 @@ describe("uploading several files at once", () => {
     expect(new Set([...box.drive.nodes.values()].map((node) => node.name)).size).toBe(box.drive.nodes.size);
   });
 
+  it("sends as many as it can be set to at once, and every one of them arrives", async () => {
+    await many(70);
+    box.drive.delayMs = 150;
+    await connectWith(32);
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.sending.most).toBeGreaterThan(16);
+    expect(box.drive.sending.most).toBeLessThanOrEqual(32);
+    expect(box.drive.uploadCount).toBe(70);
+    clearDriveSingletons();
+    expect(await drivePaths("acct")).toHaveLength(70);
+  });
+
+  it("goes on with half as many after a rate limit", async () => {
+    await many(60, () => "Image");
+    box.drive.delayMs = 40;
+    box.drive.limitAfter = 5;
+    await connectWith(32);
+    expect((await sync()).state).toBe("rate_limited");
+    box.drive.limitAfter = Infinity;
+    box.drive.sending.most = 0;
+    expect((await sync()).state).toBe("idle");
+    expect(box.drive.sending.most).toBeLessThanOrEqual(16);
+    expect(box.drive.sending.most).toBeGreaterThan(4);
+    expect(box.drive.uploadCount).toBe(60);
+  });
+
   it("gives up after several failures in a row instead of trying every file", async () => {
     await many(30, () => "Image");
     for (let n = 0; n < 30; n += 1) box.drive.rejectNames.add(`${1000 + n}_1.png`);
@@ -605,10 +648,11 @@ describe("uploading several files at once", () => {
 
   it("keeps settings saved before this one existed, and refuses a number out of range", async () => {
     expect(await getDriveSettings()).toMatchObject({ uploadConcurrency: 4, paused: false });
-    for (const bad of [0, 9, 2.5]) await expect(saveDriveSettings({ uploadConcurrency: bad })).rejects.toThrow();
-    await saveDriveSettings({ uploadConcurrency: 8 });
+    for (const bad of [0, 33, 2.5]) await expect(saveDriveSettings({ uploadConcurrency: bad })).rejects.toThrow();
+    await saveDriveSettings({ uploadConcurrency: 32 });
     await restartWith([]);
-    expect((await getDriveSettings()).uploadConcurrency).toBe(8);
+    expect((await getDriveSettings()).uploadConcurrency).toBe(32);
+    expect(await phoneDriveView()).toMatchObject({ uploadConcurrency: 32, uploadsMax: 32 });
   });
 });
 

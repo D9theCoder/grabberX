@@ -767,7 +767,7 @@ was, and Drive-only files still open. It is told apart from `Paused while a down
 across, each with its name, its status (`42 on Drive · 12 Drive-only`, `Syncing…`, `Paused`, `Offline`, `Rate limited`,
 `Sign-in expired`) and a checkbox; **Select all** and **Clear** above, **Cancel** and **Save** below, which stay in view
 while the covers scroll. Ticking changes nothing by itself: uploading starts with **Save**, and **Cancel** forgets the
-ticks. The phone has the same as a bottom sheet. Under the row, **Uploads at once** takes 1 to 8.
+ticks. The phone has the same as a bottom sheet. Under the row, **Uploads at once** takes 1 to 32: a number on the PC, a slider on the phone (up to 8 with an older PC).
 
 **Encryption.** One switch, **Encrypt uploads** (on by default), and one row, **Recovery key**. With no key the row
 offers **Create key** and **Enter a key**, its line says to enter the old one if another PC used encryption, and the

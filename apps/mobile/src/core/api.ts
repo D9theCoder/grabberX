@@ -440,6 +440,7 @@ const settingsSchema = z.object({
       email: z.string().nullable(),
       cacheLimitMB: z.number(),
       uploadConcurrency: z.number().optional(),
+      uploadsMax: z.number().optional(),
       paused: z.boolean().optional(),
       sync: z
         .object({

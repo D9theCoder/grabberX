@@ -33,6 +33,13 @@ android {
   }
 }
 
+android.sourceSets {
+  main {
+    // What PageActivity asks a page is the PC's own script (ADR-43).
+    assets.srcDir "$projectDir/../../../../../electron/page"
+  }
+}
+
 chaquopy {
   defaultConfig {
     // The PC that builds the app needs the same Python, to install the packages below.
@@ -55,4 +62,6 @@ dependencies {
   // The session with the PC, which the download check keeps already.
   implementation project(':grabberx-phone-services')
   implementation "androidx.core:core-ktx:1.15.0"
+  // Lets PageActivity ask the frames of a page, where most video players are.
+  implementation "androidx.webkit:webkit:1.14.0"
 }

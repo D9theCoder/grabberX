@@ -33,6 +33,7 @@ internal class LensLayers {
   private var recordedRevision = -1L
   private var recordedWidth = 0
   private var recordedHeight = 0
+  private var frosted = false
   private var drawnPadX = 0
   private var drawnPadTop = 0
 
@@ -58,7 +59,7 @@ internal class LensLayers {
     val layerHeight = height + padTop + padBottom
     val changed = applied != lens
     val current = !changed && recordedSource === source && recordedVersion == version &&
-      recordedRevision == revision && recordedWidth == width && recordedHeight == height
+      recordedRevision == revision && recordedWidth == width && recordedHeight == height && held()
 
     if (!current) {
       record(paint, lens, changed, width, height, padX, padTop, layerWidth, layerHeight)
@@ -75,6 +76,9 @@ internal class LensLayers {
     if (!liquid) painter.shadow(canvas, lens, width, height)
     replay(canvas)
   }
+
+  /** Android empties every layer when the app leaves the screen, and says nothing: what was recorded is gone on return. */
+  private fun held() = lensNode.hasDisplayList() && (!frosted || blurNode.hasDisplayList())
 
   fun replay(canvas: Canvas) {
     val lens = applied ?: return
@@ -101,7 +105,7 @@ internal class LensLayers {
     layerHeight: Int,
   ) {
     val sigma = if (shader != null) lens.blurSigma else max(lens.blurSigma, lens.fallbackSigma)
-    val frosted = sigma >= 0.5f && !(shader != null && lens.opaque)
+    frosted = sigma >= 0.5f && !(shader != null && lens.opaque)
     val scale = if (sigma >= DOWNSAMPLE) DOWNSAMPLE else 1
 
     if (frosted) {

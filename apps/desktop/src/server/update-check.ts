@@ -367,14 +367,14 @@ export class UpdateChecker {
           readsPage = true;
           const reader = await this.deps.pageReader();
           if (reader) {
-            steps = steps.map((step) => pageStep(step, spec, reader));
+            steps = steps.map((step) => pageStep(step, spec, { ...reader, browser: this.deps.browser() !== null }));
             index -= 1;
             continue;
           }
         }
         const browse: BrowsePage | null = report.failed && report.needsBrowser && !browsed && !this.cancelled ? this.deps.browser() : null;
         if (browse) {
-          const page = (browsed = await browse(spec.account, { mayShow: false, signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(ACCOUNT_TIMEOUT_MS)]) }));
+          const page = (browsed = await browse(spec.account, { signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(ACCOUNT_TIMEOUT_MS)]) }));
           if (typeof page !== "string") {
             steps = steps.map((step) => browsedStep(step, page.file));
             index -= 1;

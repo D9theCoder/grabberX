@@ -89,6 +89,7 @@ object Downloads {
     val requests = AtomicInteger()
     @Volatile var limitedUntil = 0L
     val errors = LinkedHashSet<String>()
+    val browsed = store.browsedOf(job.id)
     var countsAt = 0L
     var log: BufferedWriter? = null
     /** Reading a video's first picture takes a moment, and the next file needn't wait for it. */
@@ -120,10 +121,10 @@ object Downloads {
           for (index in job.step until steps.size) {
             if (cut != null) break
             if (index > job.step) store.setJob(job.id, "step" to index)
-            var code = Engine.run(context, steps[index], cookies, this)
+            var code = Engine.run(context, if (browsed.exists()) Engine.browsedStep(steps[index], browsed) else steps[index], cookies, this)
             if (code == Engine.UNSUPPORTED && cut == null) {
               synchronized(this) { log?.write("grabberX: gallery-dl doesn't know this site, so its page is read instead.\n") }
-              code = Engine.run(context, Engine.pageStep(steps[index]), cookies, this)
+              code = Engine.run(context, Engine.pageStep(steps[index], job.spec), cookies, this)
             }
             if (code == Engine.STOPPED) break
             if (code != 0) {
@@ -155,6 +156,7 @@ object Downloads {
       saveCounts(true)
       store.setJob(job.id, "status" to status, "reason" to reason, "endedAt" to if (status == "queued") 0L else System.currentTimeMillis())
       if (status == "queued") return false
+      browsed.delete()
       // A run that comes back goes on with the part of a file it has; nothing else does.
       store.parts.listFiles()?.forEach { it.delete() }
       if (job.simulate) store.setJob(job.id, "synced" to true)

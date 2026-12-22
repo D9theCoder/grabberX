@@ -35,7 +35,7 @@ export function endMessage(run: Run, galleryDlPath: string): { tone: "info" | "d
         case "unsupported":
           return danger("No photos or videos were found on this page. Some sites show them only in a browser.");
         case "browserCheck":
-          return danger("This site checks for a real person. Download it again on this PC, and pass the check in the window that opens.");
+          return danger("This site checks for a real person. Run it again on this PC, and pass the check in the browser that opens. Some sites refuse even after that.");
         case "binaryMissing":
           return danger(`gallery-dl wasn't found at ${galleryDlPath}. Set the path in Settings.`);
         default:

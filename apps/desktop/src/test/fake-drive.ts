@@ -77,6 +77,8 @@ export class FakeDriveServer {
   sending = { now: 0, most: 0, mostChunks: 0, chunks: 0 };
   /** Answers 429 to every upload once this many files are in. */
   limitAfter = Infinity;
+  /** Answers 429 to every download. */
+  limitDownloads = false;
   validToken = "access-token-1";
 
   async start(): Promise<void> {
@@ -241,6 +243,7 @@ export class FakeDriveServer {
     if (url.searchParams.get("alt") !== "media") return json(200, serialize(node));
     this.mediaDownloadCount += 1;
     this.mediaRanges.push(req.headers.range ?? "");
+    if (this.limitDownloads) return fail(429, "Rate Limit Exceeded");
     const wanted = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
     const start = Number(wanted?.[1] ?? 0);
     const end = Math.min(Number(wanted?.[2] || node.data.length - 1), node.data.length - 1);

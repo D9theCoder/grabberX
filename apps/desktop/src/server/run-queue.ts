@@ -1,7 +1,7 @@
 import "server-only";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { browsedStep, buildCommand, pageStep, stepTargetDirs, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
+import { browsedStep, buildCommand, pageStep, stepTargetDirs, withoutHold, WORKER_PARTS_DIR } from "@grabberx/shared/lib/command";
 import { postIdOf, ProgressTracker, totalEligible } from "@grabberx/shared/lib/progress";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
@@ -11,12 +11,15 @@ import { accountProblemOf, coversWholeAccount, isAccountGoneLine, worseProblem }
 import { pickErrorKind } from "@grabberx/shared/lib/error-kind";
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
 import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
+import { browserLabel } from "@/lib/cookie-check";
 import { compareRunIds } from "@/lib/run-order";
 import { readArchiveTip as defaultReadArchiveTip } from "@/server/archive";
 import { browser as defaultBrowser } from "@/server/browse-page";
 import type { BrowsedPage } from "@/server/browse-page";
 import { freeGB as defaultFreeGB } from "@/server/disk-space";
 import { FolderBusyError, isFolderMoving } from "@/server/folder-claims";
+import { askPerson } from "@/server/own-browser";
+import type { AskPerson } from "@/server/own-browser";
 import { findPageReader } from "@/server/page-reader";
 import { PartWatcher, partKey } from "@/server/part-watch";
 import { resolveAccountDir } from "@/server/paths";
@@ -97,6 +100,7 @@ interface QueueDeps {
   freeGB?: (dir: string) => Promise<number | null>;
   pageReader?: typeof findPageReader;
   browser?: typeof defaultBrowser;
+  askPerson?: AskPerson;
   /** How far apart parallel workers start. */
   staggerMs?: number;
   /** How often a run's progress is read. */
@@ -141,6 +145,8 @@ interface ActiveRun {
   /** The line that asked for a browser window; "used" once one has read the page, or couldn't. */
   wantsBrowser?: string;
   browsed?: BrowsedPage | "used";
+  /** What came of opening the site's check in the person's own browser. */
+  askedPerson?: Awaited<ReturnType<AskPerson>>;
   /** A line said the account is deleted, suspended or taken down. */
   gone?: boolean;
   /** What a warning or error line said about the account itself. */
@@ -183,6 +189,7 @@ export class RunQueue {
       freeGB: deps.freeGB ?? defaultFreeGB,
       pageReader: deps.pageReader ?? findPageReader,
       browser: deps.browser ?? defaultBrowser,
+      askPerson: deps.askPerson ?? askPerson,
       staggerMs: deps.staggerMs ?? WORKER_STAGGER_MS,
       tickMs: deps.tickMs ?? PROGRESS_TICK_MS,
     };
@@ -562,7 +569,7 @@ export class RunQueue {
         index -= 1;
         continue;
       }
-      if (active.wantsBrowser && !active.browsed && !active.lowSpace && (await this.readInBrowser(active, result.exitCode !== 0))) {
+      if (active.wantsBrowser && !active.browsed && !active.lowSpace && ((await this.askPerson(active)) || (!active.browsed && (await this.readInBrowser(active, result.exitCode !== 0))))) {
         index -= 1;
         continue;
       }
@@ -594,7 +601,7 @@ export class RunQueue {
       active.errorKinds.add("unsupported");
       return false;
     }
-    run.steps = run.steps.map((step) => pageStep(step, run.spec, reader));
+    run.steps = run.steps.map((step) => pageStep(step, run.spec, { ...reader, browser: this.deps.browser() !== null }));
     this.say(active, "gallery-dl doesn't know this site, so its page is read instead.");
     // As in execute: "running" must not undo a Stop that landed meanwhile.
     if (!active.stopRequested) await this.setStatus(run, "running");
@@ -602,18 +609,51 @@ export class RunQueue {
   }
 
   /**
-   * Lets the shell's browser window read the page, and takes the step again with what it saw. False when it saw nothing
-   * more; `failed` then says whether the step had failed for the want of it. A check is shown only to somebody who just
-   * pressed Download here.
+   * A site's check is for the person who pressed Download here: it opens in their own browser, and the step is taken again
+   * once it is passed. False when nobody is here, or it was tried already.
+   */
+  private async askPerson(active: ActiveRun): Promise<boolean> {
+    const { run } = active;
+    if (active.askedPerson || run.scheduled || run.remote || !active.wantsBrowser?.includes("ChallengeError")) return false;
+    const { cookies } = run.spec.advanced;
+    const label = browserLabel(cookies.browser);
+    if (cookies.browser !== "none") this.say(active, `The site checks for a real person. It opens in ${label}: pass the check there, and the download goes on.`);
+    const abort = new AbortController();
+    const asking = this.deps.askPerson(run.spec.account, cookies, abort.signal);
+    active.handle = { pid: undefined, done: asking.then((): ProcessResult => ({ exitCode: null })), stop: async () => abort.abort() };
+    if (active.stopRequested) abort.abort();
+    const answer = await asking;
+    active.askedPerson = answer;
+    active.handle = undefined;
+    if (active.stopRequested) return true;
+    if (answer === "none") return false;
+    if (answer === "opened") {
+      this.say(active, `When the check is passed in ${label}, press Run again.`);
+      run.counts.failed += 1;
+      active.errorKinds.add("browserCheck");
+      active.browsed = "used";
+      return false;
+    }
+    // Opening Firefox may have updated it, and a passed check counts for one version only.
+    const firefox = (await this.deps.pageReader())?.firefox;
+    const isName = /^extractor\.page\.user-agent=/;
+    if (firefox) run.steps = run.steps.map((step) => ({ ...step, argv: step.argv.map((arg) => (isName.test(arg) ? `extractor.page.user-agent=${firefox.name}` : arg)) }));
+    active.wantsBrowser = undefined;
+    await this.setStatus(run, "running");
+    return true;
+  }
+
+  /**
+   * Lets the shell's hidden browser window read the page, and takes the step again with what it saw. False when it saw
+   * nothing more; `failed` then says whether the step had failed for the want of it.
    */
   private async readInBrowser(active: ActiveRun, failed: boolean): Promise<boolean> {
     const { run } = active;
     const line = active.wantsBrowser!;
-    const browse = this.deps.browser()!;
+    const browse = this.deps.browser();
     const abort = new AbortController();
-    const mayShow = !run.scheduled && !run.remote;
-    this.say(active, `A browser window looks at the page.${mayShow ? " If the site checks for a real person, the window opens for you." : ""}`);
-    const reading = browse(run.spec.account, { mayShow, signal: abort.signal });
+    if (browse) this.say(active, "A hidden browser window looks at the page.");
+    const reading = browse ? browse(run.spec.account, { signal: abort.signal }) : Promise.resolve("check" as const);
     const done = reading.then((): ProcessResult => ({ exitCode: null }));
     active.handle = { pid: undefined, done, stop: async () => abort.abort() };
     if (active.stopRequested) abort.abort();
@@ -626,11 +666,25 @@ export class RunQueue {
       await this.setStatus(run, "running");
       return true;
     }
-    this.say(active, page === "check" ? "The site's check wasn't passed." : "The browser window couldn't read the page.");
-    if (failed) {
-      run.counts.failed += 1;
-      active.errorKinds.add(page === "check" ? "browserCheck" : (classifyError(line) ?? "unknown"));
+    // What the download itself found is saved already, so there is nothing to tell.
+    if (!failed) return false;
+    if (line.includes("A browser has to")) {
+      this.say(active, "The browser window couldn't start this page's player, so its pictures are taken.");
+      run.steps = run.steps.map(withoutHold);
+      await this.setStatus(run, "running");
+      return true;
     }
+    const check = page === "check" && line.includes("ChallengeError");
+    if (!check) this.say(active, "The browser window couldn't read the page.");
+    else if (active.askedPerson === "passed") this.say(active, "The check was passed, but the site still refuses grabberX. Some sites do.");
+    else if (active.askedPerson === "waited") this.say(active, "The check wasn't passed in time. Pass it in Firefox, then press Run again.");
+    else if (active.askedPerson) this.say(active, "The site checks for a real person. Choose your browser at Cookies from in Settings, then press Run again.");
+    else {
+      const who = run.remote ? "a phone" : "the schedule";
+      this.say(active, `The site checks for a real person. It wasn't opened, because ${who} started this download. Press Run again on this PC to pass the check.`);
+    }
+    run.counts.failed += 1;
+    active.errorKinds.add(check ? "browserCheck" : (classifyError(line) ?? "unknown"));
     return false;
   }
 
@@ -693,7 +747,7 @@ export class RunQueue {
       active.unsupported = "found";
       return;
     }
-    if (event.t === "log" && active.unsupported === "read" && !active.browsed && needsBrowser(event.line) && this.deps.browser()) {
+    if (event.t === "log" && active.unsupported === "read" && !active.browsed && needsBrowser(event.line) && (this.deps.browser() || event.line.includes("ChallengeError"))) {
       active.wantsBrowser ??= event.line;
       return;
     }

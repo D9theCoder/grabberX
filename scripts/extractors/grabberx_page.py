@@ -11,8 +11,11 @@ A page that gives a downloader too little is read again from what grabberX's bro
 import hashlib
 import ipaddress
 import json
+import os
 import re
+import shutil
 import sqlite3
+import tempfile
 from contextlib import closing
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
@@ -45,6 +48,9 @@ SIZE_IN_QUERY = {"w", "h", "width", "height", "resize", "fit", "crop", "quality"
 # A list of pages has a number or a place in its addresses. "The next post" has neither, and would lead through a whole site.
 PAGE_QUERY = {"page", "p", "pg", "paged", "pagenum", "page_no", "offset", "start", "after", "cursor", "max_id"}
 PAGE_NAME = re.compile(r"(?:^|[-_/])(?:(?:page|pg|p)[-_/]?)?(\d{1,4})(\.\w+)?/?$", re.I)
+# A page that is about one video: its pictures are the video's poster, and those of others.
+PLAYER_NAME = re.compile(r"(?:^|[-_\s])(?:video-?)?player(?:[-_\s]|$)", re.I)
+VIDEO_DATA = re.compile(r"\"@type\"\s*:\s*\"VideoObject\"")
 NEXT_WORD = re.compile(r"(?:^|[-_\s])next(?:[-_\s]|$)", re.I)
 MAX_PAGES = 100
 
@@ -119,6 +125,7 @@ class Page(HTMLParser):
         self.published = None
         self.scripts = []
         self.links = []
+        self.player = False
         self._around = []
         self._link = False
         self._sources = []
@@ -209,6 +216,7 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
         self._in = tag
+        self.player = self.player or any(PLAYER_NAME.search(attrs.get(name) or "") for name in ("id", "class"))
         if tag in FURNITURE or tag == "article":
             self._around.append(tag)
         elif tag == "base" and attrs.get("href"):
@@ -224,12 +232,15 @@ class Page(HTMLParser):
         elif tag == "picture":
             self._sources = []
         elif tag in ("source", "video"):
+            self.player = self.player or tag == "video"
             video = self._address(attrs.get("src"))
             if video and extension_of(video) in VIDEOS:
                 self.videos[video] = True
             self._sources += self._set(attrs.get("srcset") or attrs.get("data-srcset"))
         elif tag == "img":
             self._image(attrs)
+        elif tag == "iframe":
+            self.player = self.player or "allowfullscreen" in attrs or "fullscreen" in (attrs.get("allow") or "")
         if "url(" in (attrs.get("style") or "") and not self._furniture():
             for url in re.findall(r"url\(\s*[\"']?([^\"')]+)", attrs["style"]):
                 self._add([self._picture(url)])
@@ -247,13 +258,17 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self._in == "script":
             self.scripts.append(data)
+            self.player = self.player or VIDEO_DATA.search(data) is not None
 
     def _meta(self, name, value):
         if name in ("og:image", "og:image:secure_url", "twitter:image"):
             self.cover = self.cover or value
         elif name in ("article:published_time", "og:published_time"):
             self.published = value
+        elif name == "og:type":
+            self.player = self.player or (value or "").lower().startswith("video")
         elif name in ("og:video", "og:video:url", "og:video:secure_url"):
+            self.player = True
             video = self._address(value)
             if video and extension_of(video) in VIDEOS:
                 self.videos[video] = True
@@ -313,10 +328,11 @@ class PageExtractor(Extractor):
 
     def items(self):
         address = self.groups[0]
+        self._newest_cookies(address)
         saved = self._saved()
         found = False
-        for source in [address] if saved is None else [url for page in saved for url in page["streams"]]:
-            for message in self._from_ytdl(source, address):
+        for source, page, post in [(address, address, None)] if saved is None else self._streams(saved):
+            for message in self._from_ytdl(source, page, post):
                 found = True
                 yield message
         if found:
@@ -329,8 +345,16 @@ class PageExtractor(Extractor):
             # gallery-dl keeps an option from the command line at the top, over an extractor's own.
             config.set((), "skip", True)
 
+        # "always" where a browser window looks at the page by itself; "first" where the person has to open it, which an
+        # update in the background can't wait for.
+        hold = saved is None and self.config("videos", True) and not self._problem and self.config("hold")
+        hold = hold == "always" or (hold == "first" and not update)
+
         done = set()
         for page in self._pages(address, saved):
+            if hold and page.player:
+                raise self.exc.AbortExtraction("A browser has to start the player of this page first")
+            hold = False
             files = [file for file in self._files(page) if file[1]["archive_key"] not in done]
             done.update(file["archive_key"] for _, file in files)
             nothing_new = update and self._has_all(files)
@@ -343,6 +367,28 @@ class PageExtractor(Extractor):
         if not done:
             raise self.exc.AbortExtraction(self._problem or "No photos or videos found on this page")
 
+    def _newest_cookies(self, address):
+        """The site's cookies from an open Firefox: its newest are in a file beside the database, which gallery-dl leaves out."""
+        if not (profile := self.config("firefox")):
+            return
+        host = urlsplit(address).hostname or ""
+        try:
+            with tempfile.TemporaryDirectory(prefix="grabberx-") as folder:
+                for name in ("cookies.sqlite", "cookies.sqlite-wal"):
+                    if os.path.exists(source := os.path.join(profile, name)):
+                        shutil.copyfile(source, os.path.join(folder, name))
+                with closing(sqlite3.connect(os.path.join(folder, "cookies.sqlite"))) as database:
+                    rows = database.execute(
+                        "SELECT name, value, host, path FROM moz_cookies WHERE NOT INSTR(originAttributes, 'userContextId=')"
+                        " ORDER BY creationTime").fetchall()
+        except (OSError, sqlite3.Error) as exc:
+            self.log.warning("Firefox's newest cookies couldn't be read (%s)", type(exc).__name__)
+            return
+        for name, value, domain, path in rows:
+            if host == domain.lstrip(".") or (domain.startswith(".") and host.endswith(domain)):
+                self.cookies.set(name, value, domain=domain, path=path)
+                self._checked = self._checked or name == "cf_clearance"
+
     def _saved(self):
         """What the browser window read, with the name and cookies it had there: a check it passed counts for those."""
         if not (path := self.config("saved")):
@@ -350,9 +396,20 @@ class PageExtractor(Extractor):
         with open(path, encoding="utf-8") as file:
             saved = json.load(file)
         self.session.headers["User-Agent"] = saved["userAgent"]
+        self._checked = True
         for cookie in saved["cookies"]:
             self.cookies.set(cookie["name"], cookie["value"], domain=cookie["domain"], path=cookie["path"])
         return saved["pages"]
+
+    def _streams(self, saved):
+        """What the players of these pages played: (address, the page or frame it is given to, the page)."""
+        for page in saved:
+            if look := page.get("look"):
+                self.log.info("The browser window looked for a player: %s", look)
+            for stream in page["streams"]:
+                if isinstance(stream, str):
+                    stream = {"url": stream}
+                yield stream["url"], stream.get("referer") or page["url"], page
 
     def _pages(self, address, saved):
         if saved is not None:
@@ -375,7 +432,7 @@ class PageExtractor(Extractor):
             if address and len(visited) >= MAX_PAGES:
                 self.log.warning("Stopped after %d pages", MAX_PAGES)
                 address = None
-            if len(visited) == 1 and not address and page.pictures:
+            if len(visited) == 1 and page.pictures and (page.player or not address):
                 # Nothing in a page says for sure that its scripts load more while it is scrolled.
                 self.log.info("A browser may see more of this page")
             yield page
@@ -408,6 +465,7 @@ class PageExtractor(Extractor):
             return False
 
     _problem = None
+    _checked = False
 
     @staticmethod
     def _named(url, key):
@@ -417,7 +475,7 @@ class PageExtractor(Extractor):
         mark = hashlib.sha1(key.encode()).hexdigest()[:8]
         return {"filename": f"{clean(stem)}_{mark}", "archive_key": key}
 
-    def _from_ytdl(self, address, page):
+    def _from_ytdl(self, address, page, post):
         if not self.config("videos", True):
             return
         ffmpeg = self.config("ffmpeg")
@@ -429,8 +487,17 @@ class PageExtractor(Extractor):
         try:
             videos = YoutubeDLExtractor.from_url("ytdl:" + address)
             videos.log = log
-            if address != page:
-                # A stream the browser window saw: it is given only to its own page.
+            # It would load Firefox's cookies as gallery-dl does, without the newest, and go by a name of its own. A check
+            # that was passed counts for neither.
+            videos.initialize()
+            for cookie in self.cookies:
+                videos.cookies.set_cookie(cookie)
+            if self._checked and not post:
+                config.set(("extractor", videos.category), "raw-options", {
+                    **(config.get(("extractor", videos.category), "raw-options") or {}),
+                    "http_headers": {"User-Agent": self.session.headers["User-Agent"]}})
+            if post:
+                # A stream the browser window saw: it is given only to its own page, or to the frame that plays it.
                 config.set(("extractor", "ytdl-generic"), "raw-options", {
                     **(config.get(("extractor", "ytdl-generic"), "raw-options") or {}),
                     "http_headers": {"Referer": page, "User-Agent": self.session.headers["User-Agent"]}})
@@ -441,6 +508,9 @@ class PageExtractor(Extractor):
                 extension = info.get("ext")
                 if extension not in VIDEOS or info.get("vcodec") == "none":
                     continue
+                if post and info.get("is_live"):
+                    self.log.warning("A live stream is not saved")
+                    continue
                 site, video = info.get("extractor_key") or videos.ytdl_ie_key, info.get("id") or "video"
                 file = {
                     "filename": f"{clean(info.get('title') or 'video')}-{clean(str(video))}",
@@ -448,10 +518,16 @@ class PageExtractor(Extractor):
                     # Without a site's own id, yt-dlp names a video after the page's address, which another page can share.
                     "archive_key": f"{site} {video}" if named else f"{urlsplit(address).netloc}{urlsplit(address).path} {video}",
                     "description": info.get("description") or info.get("title") or "",
-                    "post_url": page if address != page else info.get("webpage_url") or address,
+                    "post_url": post["url"] if post else info.get("webpage_url") or address,
                     "_ytdl_info_dict": info["_ytdl_info_dict"],
                     "_ytdl_instance": info["_ytdl_instance"],
                 }
+                if post:
+                    title = post.get("title") or ""
+                    # yt-dlp knows only the stream's own name, which is "master" or "index" for every video of a site.
+                    mark = hashlib.sha1(file["archive_key"].encode()).hexdigest()[:8]
+                    file["filename"] = f"{clean(title or info.get('title') or 'video')}_{mark}"
+                    file["description"] = title
                 if info.get("timestamp"):
                     file["date"] = self.parse_timestamp(info["timestamp"])
                 yield Message.Directory, "", file
@@ -459,8 +535,11 @@ class PageExtractor(Extractor):
         except (ImportError, SyntaxError):
             self.log.warning("This gallery-dl has no yt-dlp, so only the page itself is read")
         except self.exc.AbortExtraction as exc:
+            problem = log.problem or str(exc)
             if named:
-                self._problem = log.problem or str(exc)
+                self._problem = problem
+            elif post or "Unsupported URL" not in problem:
+                self.log.info("No video could be read here: %s", problem)
 
 
 def clean(name):

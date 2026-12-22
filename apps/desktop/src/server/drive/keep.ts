@@ -1,10 +1,13 @@
 import "server-only";
 import { getCachedOrFetchDriveFile, isDriveFileCached, keptDriveFiles } from "@/server/drive/cache";
+import { stopsThePass } from "@/server/drive/client";
 import { getDriveSettings, perHome } from "@/server/drive/settings";
-import { mapLimit } from "@/server/pool";
+import { mapLimit, room } from "@/server/pool";
 
 /** Files downloaded at once for accounts kept on this PC. */
-const AT_ONCE = 3;
+const AT_ONCE = 8;
+/** Next's `fetch` can hold a whole answer in memory, so the files on their way are held to this much together. */
+const BYTES_AT_ONCE = 512 * 1024 * 1024;
 
 export interface DriveKeepProgress {
   /** Files of the kept accounts, and how many of them are on this PC. */
@@ -55,11 +58,16 @@ async function pass(): Promise<void> {
   const cached = await mapLimit(entries, 16, (entry) => isDriveFileCached(entry));
   const missing = entries.filter((_, index) => !cached[index]);
   held.progress = { total: entries.length, done: entries.length - missing.length, running: true, failed: 0 };
+  const bytes = room(BYTES_AT_ONCE);
+  let refused = false;
   await mapLimit(missing, AT_ONCE, async (entry) => {
     try {
-      await getCachedOrFetchDriveFile(entry);
+      const fetched = await bytes(entry.size, async () => !refused && (await getCachedOrFetchDriveFile(entry)));
+      if (!fetched) return;
       held.progress = { ...held.progress, done: held.progress.done + 1 };
     } catch (error) {
+      // The rest would be refused too. The next sync pass starts this again.
+      if (stopsThePass(error)) refused = true;
       held.progress = { ...held.progress, failed: held.progress.failed + 1 };
       console.error(`grabberX: could not keep ${entry.account}/${entry.path} on this PC.`, error);
     }

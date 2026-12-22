@@ -98,6 +98,8 @@ interface Native {
   engineBytes?(): Promise<number>;
   removeEngine?(): Promise<boolean>;
   signIn(site: string): Promise<boolean>;
+  /** Absent in an app built before it. */
+  readPage?(url: string, id: string): Promise<boolean>;
   signOut(site: string): Promise<void>;
   deleteFiles(files: [string, string][]): Promise<number>;
   /** Absent in an app built before folders could be split from the phone. */
@@ -136,6 +138,10 @@ export const phoneEngineBytes = async () => (await native?.engineBytes?.()) ?? n
 export const removePhoneEngine = async () => (await native?.removeEngine?.()) ?? false;
 /** Opens the site's own sign-in page. True once the phone has a session. */
 export const signInOnPhone = (site: string) => need().signIn(site);
+/** Whether this app can show a site's page to the person and read it there. */
+export const canReadPageOnPhone = native?.readPage !== undefined;
+/** Opens the page for the person, and keeps what it holds for the job `id`. False when they closed it. */
+export const readPageOnPhone = async (url: string, id: string) => (await native?.readPage?.(url, id)) ?? false;
 export const signOutOnPhone = (site: string) => need().signOut(site);
 export const deletePhoneFiles = (files: [string, string][]) => need().deleteFiles(files);
 /**

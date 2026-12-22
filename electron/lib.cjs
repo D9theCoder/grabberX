@@ -146,7 +146,7 @@ function parseBrowseMessage(message) {
   if (!message || typeof message !== "object" || !Number.isInteger(message.id)) return null;
   if (message.kind === "browse-stop") return { kind: "browse-stop", id: message.id };
   if (message.kind !== "browse" || typeof message.url !== "string" || !/^https?:\/\//i.test(message.url)) return null;
-  return { kind: "browse", id: message.id, url: message.url, mayShow: message.mayShow === true };
+  return { kind: "browse", id: message.id, url: message.url };
 }
 
 /** Closing the window hides grabberX in the tray unless the user turned that off in Settings. */

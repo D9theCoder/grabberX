@@ -69,6 +69,14 @@ class GrabberxDownloadsModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
+    /** Shows a page to the person, for a check only they can pass, and keeps what it holds for the run `id`. */
+    AsyncFunction("readPage") { url: String, id: String, promise: Promise ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction promise.resolve(false)
+      val store = Store.of(context)
+      store.dropBrowsed()
+      PageActivity.open(activity, url, store.browsedOf(id)) { done -> promise.resolve(done) }
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("signOut") { site: String ->
       SignInSite.of(site)?.let { Sessions.remove(context, it) }
       Changes.tell("jobs")

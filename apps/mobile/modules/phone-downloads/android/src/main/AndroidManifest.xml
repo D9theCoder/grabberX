@@ -19,6 +19,13 @@
       android:permission="android.permission.BIND_JOB_SERVICE" />
 
     <activity
+      android:name="expo.modules.grabberxdownloads.PageActivity"
+      android:exported="false"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight"
+      android:windowSoftInputMode="adjustResize" />
+
+    <activity
       android:name="expo.modules.grabberxdownloads.SignInActivity"
       android:exported="false"
       android:configChanges="orientation|screenSize|keyboardHidden|uiMode"

@@ -67,7 +67,7 @@ if (Test-Path "$work\mobile\app.json") {
   }
 }
 # `build` and `.cxx` are what Gradle and CMake made of the modules there. Mirroring them away compiled every module again.
-foreach ($dir in "apps\mobile\src", "apps\mobile\assets", "apps\mobile\modules", "packages\shared", "scripts\extractors") {
+foreach ($dir in "apps\mobile\src", "apps\mobile\assets", "apps\mobile\modules", "packages\shared", "scripts\extractors", "electron\page") {
   robocopy "$repo\$dir" "$work\$dir" /MIR /XD node_modules build .cxx __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "Couldn't copy $dir." }
 }

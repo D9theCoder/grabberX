@@ -7,10 +7,10 @@ import { phoneForbiddenMessage } from "@grabberx/shared/lib/mobile-actions";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { act, fetchRun, stopOwnRun } from "../../../core/api";
 import type { RunDetail, Session } from "../../../core/api";
-import { isPhoneRun, outcomeOf, phoneRuns } from "../../../core/phone-runs";
+import { isPhoneRun, outcomeOf, phoneRuns, wantsBrowser } from "../../../core/phone-runs";
 import { openAlbumFrom } from "../../../gallery/album-origin";
-import { forgetPhoneJob, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
-import { downloadOnPhone, usePhone } from "../../../state/phone";
+import { canReadPageOnPhone, forgetPhoneJob, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
+import { downloadFromPage, downloadOnPhone, usePhone } from "../../../state/phone";
 import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
@@ -72,6 +72,14 @@ function PhoneRun({ id }: { id: string }) {
           .perform("again", () => downloadOnPhone([job!.spec]), (started) => (started > 0 ? `Queued ${job!.folder} on this phone.` : `This phone is downloading ${job!.folder} already.`))
           .then(() => undefined)
       }
+      openSite={
+        job && canReadPageOnPhone && wantsBrowser(job)
+          ? () =>
+              void pc.perform("site", () => downloadFromPage(job.spec), (started) =>
+                started === null ? "The site was closed before it was read." : started > 0 ? `Queued ${job.folder} on this phone.` : `This phone is downloading ${job.folder} already.`,
+              )
+          : undefined
+      }
       remove={{ body: "Its record and log leave this phone. Downloaded files stay in the library.", job: () => forgetPhoneJob(id) }}
     />
   );
@@ -128,10 +136,12 @@ interface RunViewProps {
   whyNotRemove: string;
   stop: () => void;
   again: () => Promise<void>;
+  /** Shows the page to the person and downloads from there. */
+  openSite?: () => void;
   remove: { body: string; job: (session: Session) => Promise<unknown> };
 }
 
-function RunView({ pc, here, detail, can, whyNotRemove, stop, again, remove: removal }: RunViewProps) {
+function RunView({ pc, here, detail, can, whyNotRemove, stop, again, openSite, remove: removal }: RunViewProps) {
   const colors = useColors();
   const shape = useShape();
   const tabSpace = useTabSpace();
@@ -212,6 +222,11 @@ function RunView({ pc, here, detail, can, whyNotRemove, stop, again, remove: rem
                 onPress={stop}
                 style={styles.button}
               />
+            ) : openSite ? (
+              <>
+                <PrimaryButton label="Open the site" disabled={busy} onPress={openSite} style={styles.button} />
+                <SecondaryButton label={pc.busy === "again" ? "Queuing…" : "Run again"} disabled={!can.again || busy} onPress={() => void again()} style={styles.button} />
+              </>
             ) : (
               <PrimaryButton
                 label={pc.busy === "again" ? "Queuing…" : "Run again"}

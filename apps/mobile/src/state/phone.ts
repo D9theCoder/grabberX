@@ -17,6 +17,7 @@ import {
   movePhoneFiles,
   onPhoneChange,
   phoneDownloadsAvailable,
+  readPageOnPhone,
   readPhoneAccounts,
   readPhoneFiles,
   readPhoneState,
@@ -146,8 +147,17 @@ export async function downloadOnPhone(specs: readonly JobSpec[]): Promise<number
   return (await queueOnPhone(specs)).length;
 }
 
-/** `downloadOnPhone`, answering the ids of the jobs it queued. */
-async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
+/**
+ * Opens a link's page for the person, who passes the check it may have, and then downloads what the page held. Null when
+ * they closed it, and otherwise how many downloads that queued.
+ */
+export async function downloadFromPage(spec: JobSpec): Promise<number | null> {
+  const id = newId();
+  return (await readPageOnPhone(spec.account, id)) ? (await queueOnPhone([spec], id)).length : null;
+}
+
+/** `downloadOnPhone`, answering the ids of the jobs it queued. `id` is for a single one, when it had to be known before. */
+async function queueOnPhone(specs: readonly JobSpec[], id?: string): Promise<string[]> {
   await startPhone();
   const dirs = phone.state;
   if (!dirs) throw new Error("This phone can't download by itself.");
@@ -165,7 +175,7 @@ async function queueOnPhone(specs: readonly JobSpec[]): Promise<string[]> {
     // One download of an account at a time, as on the PC.
     if (busy.has(folder.toLowerCase())) continue;
     busy.add(folder.toLowerCase());
-    jobs.push({ id: newId(), folder, site: siteKey(spec), spec, steps: phoneSteps(spec, dirs), simulate: spec.simulate });
+    jobs.push({ id: id ?? newId(), folder, site: siteKey(spec), spec, steps: phoneSteps(spec, dirs), simulate: spec.simulate });
   }
   if (jobs.length > 0 && !(await enqueuePhoneJobs(jobs))) throw new Error("Android didn't let the download start. Keep grabberX open and try again.");
   await read([]);

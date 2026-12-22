@@ -980,8 +980,15 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
 - **Uploads side by side:** most files are small photos, where the time goes into waiting for answers, not into bytes.
   - A file of up to 5 MB (Google's limit for it) goes up in one request, `uploadType=multipart`, instead of opening a
     session and then sending. Larger ones keep the resumable session, in 8 MB chunks.
-  - `uploadConcurrency` in `drive.json` (1 to 8, 4 unless changed; **Uploads at once**) files are sent at the same time,
-    of which at most two larger than 5 MB, so memory stays at a few chunks. Files in one account only: accounts still take turns.
+  - `uploadConcurrency` in `drive.json` (1 to 32, 4 unless changed; **Uploads at once**) files are sent at the same time,
+    of which at most two larger than 5 MB. The small ones on their way hold 96 MB together at most, and three previews of
+    videos are made at once. Files in one account only: accounts still take turns.
+  - Why 32: Google publishes no limit on uploads at once, but 325,000 quota units a minute for one user of a project, and a new
+    file costs 50 (<https://developers.google.com/workspace/drive/api/guides/limits>, read December 2026). That is about 108 files a
+    second. At a second each, 32 at once use a third of it and 128 would pass it. Google may refuse sooner, and its terms forbid getting
+    around a limit, so grabberX waits and slows down when told to.
+  - After "too many requests" the next pass sends half as many at once (never under 4 because of it), and each pass that
+    goes well doubles that again.
   - A subfolder's id is kept as a promise, so two files that need the same new folder never create it twice.
   - What ends a pass (below), a starting download, or turning sync off cancels every upload under way. A large one
     continues from its session next time. A small one whose answer was lost is found by the next listing.
@@ -1481,7 +1488,7 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   copies does not (ADR-39).
 - **Decision, Drive on the PC:** `drive.json` `keepOnPc` names Drive-only accounts kept whole on the PC. Their files are
   downloaded into the Drive cache after each catalog pass (`server/drive/keep.ts`), are never pruned and don't count
-  toward `cacheLimitMB`.
+  toward `cacheLimitMB`. Eight come at once, at most 512 MB together. When Google refuses, the rest waits for the next pass.
 - **Not done:** smoothed copies are not part of the plan; a kept file absent from today's list is removed and comes back
   with it.
 - **Decision, smaller sizes of what the phone keeps:** files and accounts kept by choice carry a quality for photos and
@@ -1618,10 +1625,32 @@ function canStart(next: Run, running: Run[], limit: number): boolean {
   gallery-dl then runs the same step with that in a file (`extractor.page.saved`), so names, archive and folders stay the same.
 - **When:** the page reader met a check or a `403`, found nothing, or read a page with no next page, since nothing in a page
   says for sure that it loads more (`needsBrowser` in `parse-line.ts`). Once a run. A check for updates asks for it only when reading failed.
-- **A check is passed by the person, never by us.** After 12 seconds the window is shown, for 3 minutes at most, and only to somebody who
-  pressed **Download** on this PC. A scheduled run, a check for updates and a phone's run show nothing and fail with
-  `browserCheck`, which says what to do. A check that was passed counts for later runs, as long as the site lets it.
+- **A check is passed by the person, never by us, and in their own browser.** The window is never shown: some checks never let it through, however
+  often a person passes them (seen with Cloudflare, December 2026), and we don't make it look like another browser. When a run that somebody started
+  on this PC meets a check that its cookies don't pass, `server/own-browser.ts` opens the page in the browser chosen for cookies, once a run. With
+  Firefox it then looks for a new mark of a passed check in that site's cookies (3 minutes at most), and takes the step again. Chrome's and Edge's
+  cookies can't be read like that, so the run ends and says to press **Run again**. A scheduled run, a check for updates and a phone's run open
+  nothing and fail with `browserCheck`, which says what to do.
+- **What was passed in Firefox counts for the run:** the page reader calls itself by that Firefox's version (`findFirefox`), since a passed check
+  counts for one browser only. While Firefox is open its newest cookies are in `cookies.sqlite-wal`, which gallery-dl leaves out (it opens the
+  database as `immutable`), so the page reader reads this site's from both, and gives yt-dlp the same cookies and name for the page's video.
+- **A page's player is started as a person would** (`play` in `electron/browse.cjs`, `"player"` in `page.js`): most ask for their video only after a
+  press. Only a player of 400 × 220 or more counts, in the page or a frame, so a small advertisement on a page of photos is left alone. Noted are
+  the first stream list a frame asks for (by its address or its type), else the longest file its player plays, each with the frame's own address, since
+  a player's host often gives its video to nothing else. A press can't lead the window away. The run's log says what was found.
+  When a player gave a video, the pictures of that read are left out.
+- **A page with a player gives no pictures before that** (`hold` in `grabberx_page.py`): they would be the video's poster and those of other videos.
+  Signs are a `<video>`, a frame that may go full screen, a part named "player", or a page that calls itself a video. On the PC the window starts the
+  player at once, and the pictures are taken only when it gives no video. On the phone the run ends and asks for **Open the site**, but never an
+  update, which nobody is there for. **Images** holds nothing back.
+- **On the phone** a script can't reach into a frame, where most players are. `androidx.webkit` puts `page.js` in each frame, which answers through a
+  message channel. What a page says is checked like what it asks for (`mayAsk`), since any page can write to that channel. A phone has no ffmpeg:
+  a stream made of `.ts` pieces is saved as it is, in a file called `.mp4`.
 - **The window is kept apart:** its own session (`persist:sites`), sandboxed, no preload, no permissions, no downloads, no sound, and no way to this PC
   or its network by address (`isLocalHost`). One at a time. The file with the cookies is deleted when the run ends.
 - **Only in the packaged app:** a run from source has no shell, so it stays at ADR-42.
-- **The phone alone** has no such window. It says that the site needs the PC.
+- **The phone alone** has the same in `PageActivity.kt`: a link that met a check, or gave nothing, has **Open the site** on its page in History.
+  The person passes the check there, the window reads the page with the same script (`electron/page/page.js`, an asset of the app), and a
+  new run takes the file (`Store.browsedOf`), which is deleted when that run ends. It is always on the screen, never opened by itself, and
+  keeps Android's own user agent. Android doesn't tell a cookie's domain, so the site's cookies go to its host and what is under it.
+  A site can still refuse the pictures to gallery-dl, whose requests don't look like that window's; nothing is done against that.

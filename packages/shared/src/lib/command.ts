@@ -68,13 +68,19 @@ export function checkSteps(spec: JobSpec, settings: CommandSettings, archiveCopy
 export interface PageReader {
   extractors: string;
   ffmpeg?: string;
+  /** The user's own Firefox: what it calls itself, and the folder of the profile used last. */
+  firefox?: { name: string; profile: string };
+  /** A browser window can start a page's player, so a page that has one gives nothing before that. */
+  browser?: boolean;
 }
+
+const HOLD = "extractor.page.hold=always";
 
 /**
  * The same step for a site gallery-dl doesn't know: its page is read instead (ADR-42). The filter, folders and archive
  * stay as they are. One process, since every worker would load the page and ask yt-dlp again.
  */
-export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media">, reader: PageReader): Step {
+export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media" | "advanced">, reader: PageReader): Step {
   return {
     label,
     argv: [
@@ -82,10 +88,20 @@ export function pageStep({ label, argv }: Step, spec: Pick<JobSpec, "media">, re
       reader.extractors,
       ...argv.slice(0, -1),
       ...flag("-o", spec.media === "images" ? "extractor.page.videos=false" : ""),
+      ...flag("-o", reader.browser ? HOLD : ""),
       ...flag("-o", reader.ffmpeg && `extractor.page.ffmpeg=${reader.ffmpeg}`),
+      // A check the user passed in Firefox counts for that browser only, and the cookies used here are Firefox's.
+      ...(spec.advanced.cookies.browser === "firefox" && !spec.advanced.cookies.profile?.trim() && reader.firefox
+        ? ["-o", `extractor.page.user-agent=${reader.firefox.name}`, "-o", `extractor.page.firefox=${reader.firefox.profile}`]
+        : []),
       `page:${argv.at(-1)}`,
     ],
   };
+}
+
+/** A page step that takes the pictures of a page whose player no browser could start. */
+export function withoutHold({ label, argv }: Step): Step {
+  return { label, argv: argv.filter((arg, at) => arg !== HOLD && argv[at + 1] !== HOLD) };
 }
 
 /** A page step that takes what the browser window read (`file`) instead of asking the site for the page (ADR-43). */
