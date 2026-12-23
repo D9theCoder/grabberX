@@ -171,6 +171,20 @@ describe("what is kept of an account", () => {
     expect(await everything(album)).toEqual(once);
   }, { runs: 20 });
 
+  holds("says after an import whose folder it is, and keeps what is known here already", [fc.boolean(), fc.boolean()], async (linked, known) => {
+    const source = { site: "instagram" as const, account: "someone" };
+    await state.takeAccountState("alice");
+    await state.startOwnAccount("alice", linked ? source : undefined);
+    const text = await state.exportMarks();
+    await state.takeAccountState("alice");
+    const here = { site: "reddit" as const, account: "alice" };
+    if (known) await state.rememberSources([{ folder: "alice", source: here }]);
+    await state.importMarks(text);
+    const { own, source: told } = await state.peekAccountMarks("alice");
+    expect({ own, told }).toEqual(known ? { own: undefined, told: here } : { own: true, told: linked ? source : undefined });
+    await state.takeAccountState("alice");
+  });
+
   holds("is all there however many changes come at once", [fc.array(fc.record({ do: fc.constantFrom("star" as const, "album" as const), account: name, post, on: fc.constant(true) }), { minLength: 2, maxLength: 12 })], async (acts) => {
     const album = await play([]);
     await Promise.all(acts.map((act) => (act.do === "star" ? state.setFavorites(act.account, [act.post], true) : state.changeAlbumPosts(album, [{ account: act.account, key: act.post }], true))));
@@ -228,7 +242,7 @@ describe("settings", () => {
     expect(await getCacheSettings()).toEqual(smoothCacheSchema.parse(Object.assign({}, before, ...changes)));
   }, { runs: 12 });
 
-  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
+  holds("all that is kept of an account follows its folder to a new name, with Drive on or off", [fc.record({ syncs: fc.subarray([...NAMES]), stays: fc.subarray([...NAMES]), onDrive: fc.subarray([...NAMES]), paused: fc.subarray([...NAMES]), starred: fc.subarray([...NAMES]), own: fc.subarray([...NAMES]), checked: fc.subarray([...NAMES]), ghost: fc.boolean() }), name, fc.boolean()], async (has, from, enabled) => {
     await fresh();
     await rm(box.media, { recursive: true, force: true });
     await mkdir(box.media);
@@ -245,14 +259,24 @@ describe("settings", () => {
       await store.saveRun(runOf(`2026-01-01T00-00-00_${account}`, jobSpec({ account, folder: account })));
     }
     for (const account of has.onDrive) await catalog.recordDriveUploadedFile({ account, path: "Image/1.jpg", fileId: account, size: 1, modifiedTime: "2026-01-01T00:00:00Z" } as never);
-    for (const account of has.starred) await state.setFavorites(account, ["111"], true);
     const { checkStore, waitingOf } = await import("@/server/update-check-store");
     // Each with a number of its own, and maybe one left by an earlier folder that had the new name.
     const found = [...has.checked, ...(has.ghost ? ["dave"] : [])].map((folder) => ({ folder, state: "stale" as const, newFiles: folder === "dave" ? 99 : NAMES.indexOf(folder as (typeof NAMES)[number]) + 1, more: false }));
     checkStore.state = { status: "done", total: found.length, checked: found.length, cancelled: false, results: found };
     checkStore.waiting.clear();
     for (const { folder, newFiles, more } of found) checkStore.waiting.set(folder, { newFiles, more });
+    // Saved for the next start, beside whose folders are the user's own.
+    const { changeCheckHistory, readCheckHistory } = await import("@/server/check-history");
+    await changeCheckHistory((history) => {
+      history.last = { at: 1, total: found.length, checked: found.length, cancelled: false, results: found };
+    });
+    for (const account of has.own) await state.startOwnAccount(account, undefined);
+    for (const account of has.starred) await state.setFavorites(account, ["111"], true);
     await moveAccountFolder(from, "dave");
+    expect((await readCheckHistory()).last?.results).toEqual(found.filter(({ folder }) => folder !== "dave").map((result) => (result.folder === from ? { ...result, folder: "dave" } : result)));
+    const own: string[] = [];
+    for (const account of [...NAMES, "dave"]) if ((await state.getAccountMarks(account)).own) own.push(account);
+    expect(own.sort()).toEqual(has.own.map((account) => (account === from ? "dave" : account)).sort());
     const results = checkStore.state.status === "done" ? checkStore.state.results : [];
     const kept = found.filter(({ folder }) => folder !== "dave").map((result) => (result.folder === from ? { ...result, folder: "dave" } : result));
     expect(results).toEqual(kept);

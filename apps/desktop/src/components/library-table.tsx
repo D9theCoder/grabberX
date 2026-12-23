@@ -50,6 +50,8 @@ export function LibraryTable({
   now,
   actions,
   stale,
+  selected,
+  onSelected,
 }: {
   rows: LibraryRow[];
   cards: Record<string, AccountCard | null>;
@@ -57,10 +59,11 @@ export function LibraryTable({
   actions: AccountActions;
   /** Folders the last update check found new files for, with the label to show. */
   stale: ReadonlyMap<string, string>;
+  selected: ReadonlySet<string>;
+  onSelected: (selected: ReadonlySet<string>) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState<SiteFilter>("all");
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const { busy, isPaused } = actions;
   const shadcn = useShadcn();
   const Part = shadcn ? SHADCN_PARTS : PLAIN_PARTS;
@@ -73,7 +76,7 @@ export function LibraryTable({
   const visible = rows.filter((row) => {
     if (siteFilter !== "all" && row.entry.site !== siteFilter) return false;
     if (statusFilter === "upToDate" && !row.entry.upToDate) return false;
-    if (statusFilter === "needsUpdate" && row.entry.upToDate) return false;
+    if (statusFilter === "needsUpdate" && (row.entry.upToDate || row.entry.ownFiles)) return false;
     if (statusFilter === "failed" && !row.entry.lastRunFailed && !row.entry.health) return false;
     if (statusFilter === "paused" && !isPaused(row.entry.folder)) return false;
     return true;
@@ -83,23 +86,18 @@ export function LibraryTable({
   const allVisibleSelected = visibleFolders.length > 0 && visibleFolders.every((folder) => selected.has(folder));
 
   function toggleSelected(folder: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(folder)) next.delete(folder);
-      else next.add(folder);
-      return next;
-    });
+    const next = new Set(selected);
+    if (!next.delete(folder)) next.add(folder);
+    onSelected(next);
   }
 
   function toggleSelectAllVisible() {
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const folder of visibleFolders) {
-        if (allVisibleSelected) next.delete(folder);
-        else next.add(folder);
-      }
-      return next;
-    });
+    const next = new Set(selected);
+    for (const folder of visibleFolders) {
+      if (allVisibleSelected) next.delete(folder);
+      else next.add(folder);
+    }
+    onSelected(next);
   }
 
   /** "…" while the folder is being read, a dash if it couldn't be. */
@@ -126,6 +124,7 @@ export function LibraryTable({
         </button>
       );
     }
+    if (entry.ownFiles) return <span>Your own files</span>;
     if (found) return <span className="font-medium text-link">{found}</span>;
     const health = entry.health && entry.health !== "failed" ? HEALTH_COPY[entry.health] : null;
     if (isPaused(entry.folder)) {
@@ -162,22 +161,6 @@ export function LibraryTable({
               ...sitesPresent.map((site) => ({ value: site, label: siteDef(site).label })),
             ]}
           />
-        ) : null}
-        {selected.size > 0 ? (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy === "selected"}
-              disabled={busy !== null}
-              onClick={() => actions.updateMany([...selected], "selected", () => setSelected(new Set()))}
-            >
-              Update selected ({formatCount(selected.size)})
-            </Button>
-            <Button variant="plain" size="sm" disabled={busy !== null} onClick={() => setSelected(new Set())}>
-              Clear
-            </Button>
-          </div>
         ) : null}
       </div>
 

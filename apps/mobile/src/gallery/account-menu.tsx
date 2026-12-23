@@ -70,8 +70,12 @@ export function useAccountMenu(
     onChanged?.();
   }
 
-  async function rename(folder: string, to: string) {
-    const done = await pc.perform("rename", (session) => act(session, { action: "account.rename", account: folder, to }));
+  async function rename(folder: string, to: string, undoing = false) {
+    const done = await pc.perform(
+      "rename",
+      (session) => act(session, { action: "account.rename", account: folder, to }),
+      (answer) => (answer.folder && !undoing ? { text: `Renamed ${folder} to ${answer.folder}.`, action: { label: "Undo", onPress: () => void rename(answer.folder!, folder, true) } } : `${to} has its old name again.`),
+    );
     if (!done?.folder) return;
     albumRenamed(folder, done.folder);
     await changed();

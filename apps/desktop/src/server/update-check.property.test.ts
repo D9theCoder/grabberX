@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { fc, holds } from "@grabberx/shared/testing/property";
-import type { LibraryEntry, RunEvent, Settings } from "@grabberx/shared/lib/spec";
+import type { LibraryEntry, Run, RunEvent, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
+import type { CheckResult } from "@/lib/update-check";
 import { buildUpdateSpec } from "@/lib/update-spec";
 import { changeCheckHistory, readCheckHistory } from "@/server/check-history";
 import { rememberSources } from "@/server/gallery-state";
@@ -168,3 +169,70 @@ holds("why an account can't be updated is said of a renamed one as if it had alw
   expect(checkStore.state.status === "done" && checkStore.state.results).toEqual([{ folder: to, state: "unknown", reason: reasonFor(to) }]);
   checkStore.state = { status: "idle" };
 });
+
+/** What a check said last of each account, and what the site would say now. */
+const answer = fc.constantFrom("new", "none", "signIn");
+holds("checking some accounts again answers for them alone, and a restart shows the same", [fc.array(fc.record({ was: answer, now: answer, again: fc.boolean(), paused: fc.boolean(), ranSince: fc.boolean() }), { minLength: 1, maxLength: 5 })], async (accounts) => {
+  const box = await makeSandbox();
+  const budget = new RequestBudget(() => NOW, () => 0);
+  try {
+    checkStore.waiting.clear();
+    const folders = accounts.map((_, n) => `acct${n}`);
+    const resultOf = (folder: string, said: string): CheckResult =>
+      said === "new" ? { folder, state: "stale", newFiles: 2, more: false } : said === "none" ? { folder, state: "current" } : { folder, state: "unknown", kind: "auth", reason: "The site asked you to sign in again.", page: `https://x.com/${folder}/media` };
+    const before = accounts.map(({ was }, n) => resultOf(folders[n]!, was));
+    checkStore.state = { status: "done", total: before.length, checked: before.length, cancelled: false, at: NOW - 1000, results: before };
+    const again = folders.filter((_, n) => accounts[n]!.again);
+    const asked = new Set<string>();
+    let runs: Run[] = [];
+    const make = () =>
+      new UpdateChecker({
+        startProcess: ({ argv, onEvent }) => {
+          const folder = /x\.com\/([^/]+)/.exec(argv.at(-1)!)![1]!;
+          asked.add(folder);
+          const { now } = accounts[folders.indexOf(folder)]!;
+          const done = new Promise<ProcessResult>((resolve) => {
+            setImmediate(() => {
+              if (now === "new") for (const path of ["1.jpg", "2.jpg"]) onEvent({ t: "file", kind: "saved", path });
+              if (now === "signIn") onEvent({ t: "log", level: "error", line: FAILS["asks to sign in"][0] });
+              resolve({ exitCode: now === "signIn" ? 16 : 0 });
+            });
+          });
+          return { pid: 1, done, stop: async () => {} };
+        },
+        listAccounts: async () => folders.map((folder) => ({ folder, layout: "byType" }) as LibraryEntry),
+        listRuns: async () => runs,
+        getSettings: async () => settingsOf({ mediaRoot: box.media, galleryDlPath: "gallery-dl", cookies: { browser: "none" }, pausedAccounts: folders.filter((_, n) => accounts[n]!.paused) }),
+        isActive: () => false,
+        pauseAccount: async () => {},
+        now: () => NOW,
+        budget,
+        sleep: async () => {},
+      });
+    for (const folder of folders) await putArchive(box.media, folder, ["twitter2120165612320411776_0_1"]);
+    await rememberSources(folders.map((folder) => ({ folder, source: { site: "x", account: folder } })));
+
+    const checker = make();
+    checker.recheck(again);
+    await checker.idle();
+    // A paused one too: the user picked it.
+    expect([...asked].sort()).toEqual(again);
+    const expected = accounts.map(({ was, now, again: wanted }, n) => resultOf(folders[n]!, wanted ? now : was));
+    const results = () => (checkStore.state.status === "done" ? [...checkStore.state.results].sort((a, b) => a.folder.localeCompare(b.folder)) : checkStore.state);
+    expect(results()).toEqual(expected);
+    if (again.length === 0) return;
+
+    // Waits for the save, which is queued before it.
+    await changeCheckHistory(() => {});
+    runs = accounts.flatMap(({ ranSince }, n) => (ranSince ? [{ ...runOf(`2026-12-16T13-00-00_${folders[n]}`, jobSpec({ account: folders[n]! })), status: "done" as const, startedAt: new Date(NOW + 1000).toISOString(), endedAt: new Date(NOW + 2000).toISOString() }] : []));
+    checkStore.state = { status: "idle" };
+    checkStore.waiting.clear();
+    const restarted = make();
+    await restarted.resume();
+    expect(restarted.snapshot()).toMatchObject({ status: "done", at: NOW });
+    expect(results()).toEqual(expected.filter((_, n) => !accounts[n]!.ranSince));
+  } finally {
+    await budget.flush();
+    await box.remove();
+  }
+}, { runs: 25 });

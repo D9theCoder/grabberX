@@ -3,12 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { pausedAccountList, setAccountPausedAction } from "@/app/actions";
+import { pausedAccountList, setAccountPausedAction, setAccountsPausedAction } from "@/app/actions";
 import { updateAccount, updateSelected } from "@/app/library/actions";
 import { useContextMenu } from "@/components/context-menu";
 import type { MenuEntry } from "@/components/context-menu";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { AlertIcon, ClockIcon, FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, ReloadIcon, SlidersIcon } from "@/components/icons";
+import { AlertIcon, ClockIcon, FolderIcon, OpenIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, ReloadIcon, SelectIcon, SlidersIcon } from "@/components/icons";
 import type { LibraryMessage } from "@/components/library-table";
 import { openAccountFolder } from "@/components/open-folder";
 import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
@@ -23,6 +23,8 @@ export function useAccountActions({
   version,
   driveOnly,
   isMixed = () => false,
+  ownFiles = () => false,
+  onSelect,
   onBusy: setBusy,
   onMessage: setMessage,
 }: {
@@ -33,6 +35,10 @@ export function useAccountActions({
   driveOnly: (folder: string) => boolean;
   /** The account holds downloads from more than one site and can be split. */
   isMixed?: (folder: string) => boolean;
+  /** The folder holds only the user's own files, so nothing about updates is offered. */
+  ownFiles?: (folder: string) => boolean;
+  /** Starts a selection with this account. */
+  onSelect?: (folder: string) => void;
   onBusy: (busy: string | null) => void;
   onMessage: (message: LibraryMessage | null) => void;
 }) {
@@ -43,6 +49,7 @@ export function useAccountActions({
   const [limiting, setLimiting] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [splitting, setSplitting] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -80,6 +87,23 @@ export function useAccountActions({
         } else setMessage({ tone: "danger", text: result.error });
       } catch {
         setMessage({ tone: "danger", text: "That account's pause couldn't be changed." });
+      }
+    });
+  }
+
+  function pauseMany(folders: string[], next: boolean) {
+    setBusy("selected");
+    startTransition(async () => {
+      try {
+        const result = await setAccountsPausedAction({ folders, paused: next });
+        if (result.ok) {
+          setPaused(result.data);
+          notifyPausedChanged();
+        } else setMessage({ tone: "danger", text: result.error });
+      } catch {
+        setMessage({ tone: "danger", text: "The pause for those accounts couldn't be changed." });
+      } finally {
+        setBusy(null);
       }
     });
   }
@@ -126,23 +150,34 @@ export function useAccountActions({
   function menuFor(folder: string): MenuEntry[] {
     const onPc = !driveOnly(folder);
     const mixed = onPc && isMixed(folder);
+    const updates = !ownFiles(folder);
     return [
       ...(mixed
         ? ([{ label: "Split mixed sites…", glassIcon: <AlertIcon />, disabled: busy !== null, onSelect: () => setSplitting(folder) }, "separator"] satisfies MenuEntry[])
         : []),
       { label: "Open", glassIcon: <OpenIcon />, onSelect: () => router.push(`/library/${encodeURIComponent(folder)}`) },
-      { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
-      { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting(folder) },
+      ...(updates
+        ? ([
+            { label: "Update", glassIcon: <ReloadIcon />, disabled: busy !== null, onSelect: () => update(folder) },
+            { label: "Update with limits…", glassIcon: <ClockIcon />, disabled: busy !== null, onSelect: () => setLimiting(folder) },
+          ] satisfies MenuEntry[])
+        : []),
+      ...(onPc ? [{ label: "Add files…", glassIcon: <PlusIcon />, onSelect: () => setAdding(folder) }] : []),
       { label: "Open folder", glassIcon: <FolderIcon />, onSelect: () => openFolder(folder) },
-      {
-        label: isPaused(folder) ? "Resume updates" : "Pause updates",
-        glassIcon: isPaused(folder) ? <PlayIcon /> : <PauseIcon />,
-        disabled: busy !== null || paused === null,
-        onSelect: () => togglePause(folder),
-      },
+      ...(updates
+        ? [
+            {
+              label: isPaused(folder) ? "Resume updates" : "Pause updates",
+              glassIcon: isPaused(folder) ? <PlayIcon /> : <PauseIcon />,
+              disabled: busy !== null || paused === null,
+              onSelect: () => togglePause(folder),
+            },
+          ]
+        : []),
+      ...(onSelect ? [{ label: "Select", glassIcon: <SelectIcon />, onSelect: () => onSelect(folder) }] : []),
       "separator",
       { label: "Rename…", glassIcon: <PencilIcon />, disabled: busy !== null, onSelect: () => setRenaming(folder) },
-      { label: "Download with options", glassIcon: <SlidersIcon />, onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) },
+      ...(updates ? [{ label: "Download with options", glassIcon: <SlidersIcon />, onSelect: () => router.push(`/?account=${encodeURIComponent(folder)}`) }] : []),
       ...(onPc
         ? (["separator", { label: "Delete folder…", glassIcon: <TrashIcon />, danger: true, disabled: busy !== null, onSelect: () => setDeleting(folder) }] satisfies MenuEntry[])
         : []),
@@ -160,6 +195,9 @@ export function useAccountActions({
     isPaused,
     update,
     updateMany,
+    pauseMany,
+    adding,
+    addFiles: setAdding,
     renaming,
     rename: setRenaming,
     limiting,

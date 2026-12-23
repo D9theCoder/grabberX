@@ -43,7 +43,7 @@ class ServicePrefs(context: Context) {
 
   /** A new PC or a new pairing starts the list of seen runs again, so nothing from before is announced. */
   fun setSession(session: PcSession?) {
-    val editor = prefs.edit().remove(SEEN).putBoolean(PRIMED, false)
+    val editor = prefs.edit().remove(SEEN).putBoolean(PRIMED, false).remove(TOLD)
     if (session == null) {
       editor.remove(BASE_URL).remove(TOKEN)
     } else {
@@ -80,6 +80,19 @@ class ServicePrefs(context: Context) {
     val kept = ids.toList().takeLast(SEEN_KEPT)
     prefs.edit().putString(SEEN, JSONArray(kept).toString()).putBoolean(PRIMED, true).apply()
   }
+
+  /** The accounts with new posts at the last look. Null before the first one, which only learns what is there. */
+  fun told(): Set<String>? {
+    val stored = prefs.getString(TOLD, null) ?: return null
+    return try {
+      val array = JSONArray(stored)
+      (0 until array.length()).map { array.getString(it) }.toSet()
+    } catch (error: Exception) {
+      null
+    }
+  }
+
+  fun saveTold(accounts: Collection<String>) = prefs.edit().putString(TOLD, JSONArray(accounts).toString()).apply()
 
   private fun key(): SecretKey {
     val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -124,9 +137,11 @@ class ServicePrefs(context: Context) {
     private const val TOKEN = "session.token"
     private const val SEEN = "runs.seen"
     private const val PRIMED = "runs.primed"
+    private const val TOLD = "new.told"
     private const val SEEN_KEPT = 300
 
     const val NOTIFY = "notify"
+    const val NOTIFY_NEW = "notifyNew"
     const val LOCK = "lock"
     const val LOCK_AFTER = "lockAfter"
     const val WIDGET_MODE = "widgetMode"
@@ -135,6 +150,7 @@ class ServicePrefs(context: Context) {
     /** Every choice with what it is until the person picks. */
     private val CHOICES = mapOf(
       NOTIFY to "off",
+      NOTIFY_NEW to "off",
       LOCK to "off",
       LOCK_AFTER to "0",
       WIDGET_MODE to "random",

@@ -47,6 +47,7 @@ export const ForwardIcon = createIcon("forward");
 export const ReloadIcon = createIcon("reload");
 export const StarIcon = createIcon("star");
 export const StackIcon = createIcon("stack");
+export const PlusIcon = createIcon("plus");
 export const GridIcon = createIcon("grid");
 export const SearchIcon = createIcon("search");
 export const DownloadCircleIcon = createIcon("downloadCircle");

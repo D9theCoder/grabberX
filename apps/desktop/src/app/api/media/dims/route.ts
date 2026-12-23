@@ -19,8 +19,7 @@ export async function GET(request: Request): Promise<Response> {
       const meta = await completeAccountMeta(account, await listAccountMedia(account));
       return Response.json({ ok: true, dimensions: meta.dimensions, durations: meta.durations });
     }
-    const listing = await listFolder(account, path);
-    const settings = await getSettings();
+    const [listing, settings] = await Promise.all([listFolder(account, path), getSettings()]);
     const { full } = await resolveMediaPath(settings.mediaRoot, account, path);
     const meta = await completeMeta(full, listing.files);
     return Response.json({ ok: true, dimensions: meta.dimensions, durations: meta.durations });

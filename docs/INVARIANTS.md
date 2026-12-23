@@ -55,6 +55,10 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A check for updates downloads nothing and writes only to its copy of the archive | Tried | `command.property`, `update-check.property` |
 | It says of every account what is true or that it could not tell, and leaves a site alone that asked for a rest | Tried | `update-check.property` |
 | Its answer names no account that left the library, deleted in the app or in Explorer, and loses none while the library can't be read | Tried | `update-check.property` |
+| Every account a check couldn't look at is in exactly one group, with the reason it was given | Tried | `run.property` |
+| What the last check found is still there after a restart, without the accounts that got a download since | Tried | `update-check.property` |
+| The downloads a user started make one notice, after the last of them, and the taskbar's bar is gone then | Tried | `queue-notice.property` |
+| A link anywhere in pasted text fills in its own account, and text without one does nothing | Tried | `account-input.property` |
 | An open page reloads at most twice for one version, and a second time only when the first brought back another | Tried | `refresh.property` |
 | A phone gives files the same names and folders as the PC | Tried | `command.property` |
 | A file a phone sends arrives whole or not at all, never over one that is here, and never back after it was deleted | Tried | `phone-sync.property` |
@@ -73,6 +77,9 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | A paired phone may what was switched on for it, over the connection it paired on, until it is signed out or unused for 90 days | Tried | `phones.property` |
 | A pairing code works once, within five minutes, whatever others guess meanwhile, and guesses are few | Tried | `phones.property` |
 | All that is kept of an account, also Drive's lists with Drive off and what a check found, goes along when its folder is renamed and comes back when a delete is undone | Tried | `state.property` |
+| An added file arrives whole, once, under a name the gallery shows, with a date a camera could have saved, and changes no archive | Tried | `own-files.property` |
+| An account is linked to one folder only, however it is written | Tried | `own-files.property` |
+| A folder of the user's own is never updated, and a linked one reads its whole account first | Tried | `own-files.property` |
 | An album holds each post once under a name of its own and keeps their order | Tried | `state.property` |
 | What was saved last is what is read, however busy Windows is while a file is replaced | Tried | `replace.property` |
 | The wait a site asked for ends within a day and a window, however often it is looked at, also after a restart | Tried | `state.property` |
@@ -231,6 +238,8 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | --- | --- | --- |
 | 79abe307 | The Library crashed in the browser and not on the server | Browser: `pages.spec` |
 | e34d5f48, 17bf1abf, b8a7b32b | Pages scrolled sideways, segmented controls took two rows, Download didn't fit | Browser: `pages.spec` |
+| after 1.2.17 | Drive's counts were written in the language of the PC, and could differ between the server and the page | Lint: `no-restricted-syntax` in `eslint.config.mjs` |
+| after 1.2.17 | The account header was too wide in a narrow window in shadcn | Browser: `pages.spec` |
 | e848580b, 9ea205a2 | Things moved by themselves | Browser: `shift.spec`, `drive.spec`, `storage.spec` |
 | e28bb1b9, c60c3475 | A double click beside a video's middle lost the zoom | Rule: `grid.property` (a skip stays inside the video); browser: `player.spec` |
 | 4d659d07, e7bc7efe, f449a4c8 | Fullscreen kept the header or had no way out; keys and focus of the viewer | Browser: `player.spec` |

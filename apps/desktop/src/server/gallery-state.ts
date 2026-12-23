@@ -32,6 +32,7 @@ interface Account {
   site?: SiteId;
   source?: AccountSource;
   gap?: HistoryGap;
+  own?: true;
   favorites: Set<string>;
   resume: Map<string, ResumePoint>;
 }
@@ -108,6 +109,7 @@ function parseAccount(value: Record<string, unknown>): Account {
   if (source) account.source = source;
   const gap = parseGap(value.gap);
   if (gap) account.gap = gap;
+  if (value.own === true) account.own = true;
   if (Array.isArray(value.favorites)) {
     for (const key of value.favorites) if (typeof key === "string") account.favorites.add(key);
   }
@@ -151,10 +153,10 @@ function parseState(raw: string): State | null {
 
 function plain(state: State) {
   const accounts = Object.fromEntries(
-    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, gap, favorites, resume }]) => [
+    [...state.accounts].map(([key, { seenAt, openedAt, views, site, source, gap, own, favorites, resume }]) => [
       key,
       // JSON leaves out what is undefined.
-      { seenAt, openedAt, views, site, source, gap, favorites: [...favorites], resume: Object.fromEntries(resume) },
+      { seenAt, openedAt, views, site, source, gap, own, favorites: [...favorites], resume: Object.fromEntries(resume) },
     ]),
   );
   return { baseline: state.baseline, accounts, albums: state.albums };
@@ -241,6 +243,7 @@ function marksOf(state: State, account: string): AccountMarks {
     ...(entry?.site === undefined ? {} : { site: entry.site }),
     ...(entry?.source === undefined ? {} : { source: entry.source }),
     ...(entry?.gap === undefined ? {} : { gap: entry.gap }),
+    ...(entry?.own ? { own: true } : {}),
     favorites: entry ? [...entry.favorites] : [],
     resume: entry ? Object.fromEntries(entry.resume) : {},
   };
@@ -427,6 +430,22 @@ export function returnAccountState(account: string, { entry, albums }: TakenAcco
   });
 }
 
+/** Starts the marks of a folder the user made. What was kept under its name belonged to a folder that is gone. */
+export function startOwnAccount(account: string, source: AccountSource | undefined): Promise<void> {
+  return update((state) => {
+    const key = folderKey(account);
+    state.accounts.set(key, {
+      ...emptyAccount(),
+      own: true,
+      // Nothing is new in a folder that was just made. Its first update reads the whole account: no post of it is here.
+      seenAt: Date.now(),
+      ...(source ? { source, site: source.site, gap: { at: new Date().toISOString() } } : {}),
+    });
+    for (const album of state.albums) removeAlbumPosts(album, album.posts.filter((post) => folderKey(post.account) === key), folderKey);
+    return true;
+  });
+}
+
 export function renameAccountState(from: string, to: string): Promise<void> {
   return update((state) => {
     const fromKey = folderKey(from);
@@ -548,6 +567,11 @@ export async function importMarks(text: string): Promise<ImportedMarks | null> {
       for (const [path, point] of theirs.resume) {
         if (ours.resume.has(path)) continue;
         ours.resume.set(path, point);
+        changed = true;
+      }
+      // Before its site and source, which would say that the folder is known here already.
+      if (theirs.own && !ours.own && !ours.site && !ours.source) {
+        ours.own = true;
         changed = true;
       }
       if (!ours.site && theirs.site) {

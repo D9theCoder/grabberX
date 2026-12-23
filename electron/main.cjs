@@ -197,13 +197,17 @@ function notify(kind, body, onClick) {
   notices.set(kind, notice);
 }
 
-/** The scheduled pass that just finished, as the server described it. Clicking opens History. */
-function showScheduledNotice(body) {
-  log.line(`automatic updates: ${body}`);
+/** What ended, as the server described it. Clicking opens History. */
+function showEndedNotice(kind, body) {
   if (!Notification.isSupported()) return;
-  notify("scheduled", body, () => {
+  notify(kind, body, () => {
     if (win && origin) void win.loadURL(`${origin}/history`);
   });
+}
+
+/** How far the user's own downloads are, on the taskbar. */
+function showQueueProgress(value) {
+  if (win && !win.isDestroyed()) win.setProgressBar(value);
 }
 
 const reading = new Map();
@@ -228,7 +232,14 @@ function handleServerMessage(message) {
   if (request) return reading.get(request.id)?.abort();
   const event = lib.parseServerMessage(message);
   if (!event) return;
-  if (event.kind === "scheduled-pass") showScheduledNotice(event.body);
+  if (event.kind === "queue-progress") return showQueueProgress(event.value);
+  if (event.kind === "scheduled-pass") {
+    log.line(`automatic updates: ${event.body}`);
+    showEndedNotice("scheduled", event.body);
+  } else if (!win || win.isDestroyed() || !win.isFocused()) {
+    // In front, the window shows it itself.
+    showEndedNotice("queue", event.body);
+  }
 }
 
 function createWindow() {

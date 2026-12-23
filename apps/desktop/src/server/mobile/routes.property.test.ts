@@ -49,6 +49,7 @@ const FIELDS: { [Name in PhoneAction["action"]]: Omit<Extract<PhoneAction, { act
   "account.restore": { account: "alice" },
   "account.pause": { account: "alice", paused: true },
   "updates.check": {},
+  "updates.recheck": {},
   "updates.stopCheck": {},
   "files.delete": { account: "alice", paths: ["Image/1_1.jpg"] },
   "files.restore": { account: "alice", paths: ["Image/1_1.jpg"] },

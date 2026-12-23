@@ -25,6 +25,10 @@
       android:permission="android.permission.BIND_JOB_SERVICE" />
 
     <receiver
+      android:name="expo.modules.grabberxservices.UpdateAllReceiver"
+      android:exported="false" />
+
+    <receiver
       android:name="expo.modules.grabberxservices.PhotoWidget"
       android:exported="false"
       android:label="@string/grabberx_widget_label">

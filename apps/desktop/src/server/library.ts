@@ -59,9 +59,11 @@ async function detectLayout(dir: string): Promise<DetectedLayout> {
 
 export async function resolveFolderLayout(folder: string): Promise<Layout> {
   const settings = await getSettings();
-  // Every record: history retention can be larger than listRuns' default window.
-  const runs = await listRuns(Number.MAX_SAFE_INTEGER);
-  const detected = await detectLayout(resolveAccountDir(settings.mediaRoot, folder));
+  const [runs, detected] = await Promise.all([
+    // Every record: history retention can be larger than listRuns' default window.
+    listRuns(Number.MAX_SAFE_INTEGER),
+    detectLayout(resolveAccountDir(settings.mediaRoot, folder)),
+  ]);
   return resolveLayout(folder, runs, detected === "unknown" ? null : { kind: detected });
 }
 

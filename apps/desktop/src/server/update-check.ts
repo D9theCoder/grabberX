@@ -7,11 +7,12 @@ import { coversWholeAccount, isAccountGoneLine } from "@/lib/account-gone";
 import { classifyError, needsBrowser } from "@grabberx/shared/lib/parse-line";
 import type { ErrorKind, JobSpec, LibraryEntry, Run, Settings } from "@grabberx/shared/lib/spec";
 import { NEW_FILES_CAP } from "@/lib/update-check";
-import type { CheckOutcome, CheckResult, UpdateCheckState } from "@/lib/update-check";
+import type { CheckOutcome, CheckResult, UnknownKind, UpdateCheckState } from "@/lib/update-check";
 import { clockTime, siteKey, siteName } from "@grabberx/shared/lib/request-site";
 import { newOnList } from "@/lib/x-list";
 import type { ListSweep } from "@/lib/x-list";
-import { buildUpdateSpec, folderKey, holdsSingles } from "@/lib/update-spec";
+import { siteDef } from "@grabberx/shared/lib/sites";
+import { buildUpdateSpec, folderKey, holdsNoAccount, runsForFolder } from "@/lib/update-spec";
 import { readArchiveTip } from "@/server/archive";
 import { changeCheckHistory, checkedOf, readCheckHistory } from "@/server/check-history";
 import type { AccountCheck, PendingCheck } from "@/server/check-history";
@@ -114,6 +115,14 @@ const REASONS: Partial<Record<ErrorKind, string>> = {
   browserCheck: "The site checks for a real person. Download it once to pass the check.",
 };
 
+const KINDS: Partial<Record<ErrorKind, UnknownKind>> = {
+  auth: "auth",
+  notFound: "notFound",
+  rateLimit: "rateLimit",
+  unsupported: "unsupported",
+  browserCheck: "browserCheck",
+};
+
 /** The site said no before it answered: the account keeps its place and is asked again later. */
 const LIMITED = Symbol("limited");
 
@@ -156,9 +165,30 @@ export class UpdateChecker {
     return this.begin();
   }
 
-  /** Goes on with a check that closing the app cut off. */
+  /** Asks again about these accounts alone, also a paused one, and keeps what is known of the others. */
+  recheck(folders: readonly string[]): UpdateCheckState {
+    if (this.running || folders.length === 0) return checkStore.state;
+    const { state } = checkStore;
+    return this.begin({ startedAt: this.deps.now(), total: folders.length, folders: [...folders], results: state.status === "idle" ? [] : state.results, done: 0, chosen: true });
+  }
+
+  /** Shows what the last check found, and goes on with one that closing the app cut off. */
   async resume(): Promise<void> {
-    const { pending } = await readCheckHistory();
+    const { pending, last } = await readCheckHistory();
+    if (last && checkStore.state.status === "idle") {
+      const [runs, accounts] = await Promise.all([this.deps.listRuns(), this.deps.listAccounts()]);
+      // A download since then makes the account's answer old, as `dropCheckResult` does while the app is open. It is
+      // seen in the archive too, for a run that was cleared from the history.
+      const savedAt = new Map(accounts.map((entry) => [folderKey(entry.folder), Date.parse(entry.lastRunAt ?? "")]));
+      const isOld = (folder: string) =>
+        (savedAt.get(folderKey(folder)) ?? 0) > last.at ||
+        runsForFolder(folder, runs).some((run) => !run.spec.simulate && Date.parse(run.endedAt ?? run.startedAt ?? "") > last.at);
+      const results = last.results.filter(({ folder }) => !isOld(folder));
+      if (checkStore.state.status === "idle") {
+        checkStore.state = { status: "done", ...last, results };
+        results.forEach(noteResult);
+      }
+    }
     if (pending && pending.folders.length > 0 && this.deps.now() - pending.startedAt < RESUME_WITHIN_MS) this.begin(pending);
   }
 
@@ -207,18 +237,29 @@ export class UpdateChecker {
     this.cancelled = false;
     this.abort = new AbortController();
     const results = pending?.results ?? [];
-    checkStore.state = { status: "checking", total: pending?.total ?? 0, checked: results.length, results };
+    checkStore.state = { status: "checking", total: pending?.total ?? 0, checked: pending?.done ?? results.length, results };
     this.running = this.run(pending)
       .catch((error: unknown) => console.error("grabberX: the update check stopped.", error))
       .finally(() => {
         const { state } = checkStore;
         if (state.status === "checking") {
           const { total, checked, results } = state;
-          checkStore.state = { status: "done", total, checked, results, cancelled: this.cancelled };
+          checkStore.state = { status: "done", total, checked, results, cancelled: this.cancelled, at: this.deps.now() };
         }
         this.running = null;
+        void this.saveLast();
       });
     return checkStore.state;
+  }
+
+  /** Queued behind the other changes to the file, so `changeCheckHistory` after it sees it. */
+  private saveLast(): Promise<void> {
+    return changeCheckHistory((history) => {
+      const { state } = checkStore;
+      if (state.status !== "done" || state.at === undefined) return;
+      const { status: _status, at, ...found } = state;
+      history.last = { ...found, at };
+    });
   }
 
   async cancel(): Promise<void> {
@@ -247,7 +288,8 @@ export class UpdateChecker {
     if (state.status !== "checking") return;
     const { add, ...rest } = patch;
     if (add) noteResult(add);
-    checkStore.state = { ...state, ...rest, results: add ? [...state.results, add] : state.results };
+    const others = add ? state.results.filter((result) => folderKey(result.folder) !== folderKey(add.folder)) : state.results;
+    checkStore.state = { ...state, ...rest, results: add ? [...others, add] : others };
   }
 
   private async run(pending?: PendingCheck): Promise<void> {
@@ -262,9 +304,9 @@ export class UpdateChecker {
     const paused = new Set(settings.pausedAccounts.map(folderKey));
     const left = pending ? new Set(pending.folders.map(folderKey)) : null;
     const now = this.deps.now();
-    const asked = accounts.filter((a) => !a.remote && !paused.has(folderKey(a.folder)) && (left === null || left.has(folderKey(a.folder))));
+    const asked = accounts.filter((a) => !a.remote && (pending?.chosen || !paused.has(folderKey(a.folder))) && (left === null || left.has(folderKey(a.folder))));
     const sources = await settleFolderSources(settings.mediaRoot, asked.map((entry) => entry.folder), runs);
-    const accountsHere = asked.filter((entry) => !holdsSingles(entry.folder, sources.get(folderKey(entry.folder))));
+    const accountsHere = asked.filter((entry) => !holdsNoAccount(entry.folder, sources.get(folderKey(entry.folder))));
     const queue = await mapLimit(accountsHere, 8, async (entry): Promise<Waiting> => {
       const from = sources.get(folderKey(entry.folder));
       const built = buildUpdateSpec(entry.folder, entry, runs, settings, { from });
@@ -273,7 +315,7 @@ export class UpdateChecker {
       return { entry, site: built.ok ? siteKey(built.data.spec) : "", known, score: scoreOf(known.checkedAt, wanted, now) };
     });
     queue.sort((a, b) => Number(b.score > a.score) - Number(a.score > b.score) || a.entry.folder.localeCompare(b.entry.folder));
-    const before = pending?.results.length ?? 0;
+    const before = pending ? (pending.done ?? pending.results.length) : 0;
     const total = before + queue.length;
     const startedAt = pending?.startedAt ?? this.deps.now();
     this.progress({ total });
@@ -288,7 +330,7 @@ export class UpdateChecker {
       this.progress({ current: folder, waiting: undefined });
       const outcome = await this.checkAccount(next, runs, settings, sweep, limits).catch((error: unknown) => {
         console.warn(`grabberX: could not check ${folder}.`, error);
-        return { state: "unknown", reason: "The check didn't finish." } as const;
+        return { state: "unknown", kind: "other", reason: "The check didn't finish." } as const;
       });
       // A cancelled account was only half read, and one that started downloading meanwhile is no longer stale.
       if (this.cancelled) return;
@@ -301,7 +343,7 @@ export class UpdateChecker {
       await changeCheckHistory((saved) => {
         const { state } = checkStore;
         if (queue.length === 0) delete saved.pending;
-        else saved.pending = { startedAt, total, folders: queue.map(({ entry }) => entry.folder), results: state.status === "idle" ? [] : state.results };
+        else saved.pending = { startedAt, ...(pending?.chosen ? { chosen: true } : {}), total, folders: queue.map(({ entry }) => entry.folder), done: total - queue.length, results: state.status === "idle" ? [] : state.results };
       });
     }
   }
@@ -343,14 +385,15 @@ export class UpdateChecker {
     sweep: ListSweep | null,
     limits: Map<string, number>,
   ): Promise<CheckOutcome | typeof LIMITED> {
-    if (this.deps.isActive(entry.folder)) return { state: "unknown", reason: "It's downloading right now." };
+    if (this.deps.isActive(entry.folder)) return { state: "unknown", kind: "busy", reason: "It's downloading right now." };
 
     const { budget, now } = this.deps;
     const archiveTip = await readArchiveTip(settings.mediaRoot, entry.folder);
     const from = (await settleFolderSources(settings.mediaRoot, [entry.folder], runs)).get(folderKey(entry.folder));
     const built = buildUpdateSpec(entry.folder, entry, runs, settings, { archiveTip, from });
-    if (!built.ok) return { state: "unknown", reason: built.error };
+    if (!built.ok) return { state: "unknown", kind: from?.source?.account === undefined ? "noSite" : "other", reason: built.error };
     const { spec } = built.data;
+    const unknown = (kind: UnknownKind, reason: string): CheckOutcome => ({ state: "unknown", kind, reason, page: siteDef(spec.site).urlFor(spec.account) });
 
     const listed = sweep && newOnList(sweep, { spec, ...known }, now());
     if (listed) return { state: "stale", newFiles: Math.min(listed, NEW_FILES_CAP), more: listed >= NEW_FILES_CAP };
@@ -358,7 +401,7 @@ export class UpdateChecker {
       await this.remember(entry.folder, { checkedAt: now() });
       return { state: "current" };
     }
-    if ((await budget.heldUntil(site)) !== null) return { state: "unknown", reason: REASONS.rateLimit! };
+    if ((await budget.heldUntil(site)) !== null) return unknown("rateLimit", REASONS.rateLimit!);
 
     let browsed: BrowsedPage | "check" | "failed" | null = null;
     const scratch = await mkdtemp(join(tmpdir(), "grabberx-check-"));
@@ -403,14 +446,15 @@ export class UpdateChecker {
         }
         const incomplete = report.rateLimited || report.timedOut || report.failed;
         if (newFiles >= NEW_FILES_CAP || (incomplete && newFiles > 0)) return { state: "stale", newFiles, more: true };
-        if (report.rateLimited) return (limits.get(site) ?? 0) < LIMITS_PER_SITE ? LIMITED : { state: "unknown", reason: REASONS.rateLimit! };
-        if (report.timedOut) return { state: "unknown", reason: "The site took too long to answer." };
+        if (report.rateLimited) return (limits.get(site) ?? 0) < LIMITS_PER_SITE ? LIMITED : unknown("rateLimit", REASONS.rateLimit!);
+        if (report.timedOut) return unknown("timeout", "The site took too long to answer.");
         if (report.failed && report.gone && newFiles === 0 && report.errorKind !== "auth" && coversWholeAccount(spec)) {
           await this.deps.pauseAccount(entry.folder);
-          return { state: "unknown", reason: "The account is gone or was taken down. Its updates are now paused." };
+          return unknown("gone", "The account is gone or was taken down. Its updates are now paused.");
         }
         if (report.failed) {
-          return { state: "unknown", reason: REASONS[report.errorKind ?? "unknown"] ?? "The check didn't finish." };
+          const kind = report.errorKind ?? "unknown";
+          return unknown(KINDS[kind] ?? "other", REASONS[kind] ?? "The check didn't finish.");
         }
         if (this.cancelled) break;
       }

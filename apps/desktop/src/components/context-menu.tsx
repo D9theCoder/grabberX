@@ -2,11 +2,12 @@
 
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon } from "@/components/icons";
+import { BackIcon, CopyIcon, ForwardIcon, ReloadIcon, SearchIcon } from "@/components/icons";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@/components/shadcn/dropdown-menu";
 import { usePresence } from "@/components/use-presence";
 import { cn } from "@/lib/cn";
+import { QUICK_JUMP_EVENT } from "@/lib/quick-jump";
 import { requestRefresh } from "@/lib/refresh";
 
 export interface MenuItem {
@@ -76,6 +77,9 @@ function pageEntries(): MenuEntry[] {
     { label: "Forward", icon: <ForwardIcon />, shortcut: "Alt+→", onSelect: () => window.history.forward() },
     { label: "Refresh", icon: <ReloadIcon />, shortcut: "F5", onSelect: requestRefresh },
   );
+  if (window.location.pathname !== "/welcome") {
+    entries.push("separator", { label: "Go to…", icon: <SearchIcon />, shortcut: "Ctrl+K", onSelect: () => window.dispatchEvent(new Event(QUICK_JUMP_EVENT)) });
+  }
   return entries;
 }
 

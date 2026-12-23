@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatCount } from "./format";
 import { mediaKindOf } from "./media-types";
 
 export const DRIVE_CACHE_MIN_MB = 128;
@@ -203,7 +204,7 @@ export function describeDriveAccount(account: DriveAccountStatus | undefined, se
     [account.remoteOnlyFiles, "Drive-only"],
     [account.pendingUploads, "waiting"],
   ] as const;
-  const parts = counts.filter(([n]) => n > 0).map(([n, what]) => `${n.toLocaleString()} ${what}`);
+  const parts = counts.filter(([n]) => n > 0).map(([n, what]) => `${formatCount(n)} ${what}`);
   return parts.join(" · ") || (selected ? "Ready" : "");
 }
 
@@ -253,8 +254,8 @@ export function describeDriveStatus(status: DriveStatus): { headline: string; de
   if (count === 0) return say("No accounts selected for Drive sync.", "Choose accounts below to start syncing.");
   const uploaded = status.accounts.reduce((sum, a) => sum + a.uploadedFiles, 0);
   const remoteOnly = status.accounts.reduce((sum, a) => sum + a.remoteOnlyFiles, 0);
-  const parts = [`${count} ${count === 1 ? "account" : "accounts"} synced`, `${uploaded.toLocaleString()} on Drive`];
-  if (remoteOnly > 0) parts.push(`${remoteOnly.toLocaleString()} Drive-only`);
+  const parts = [`${count} ${count === 1 ? "account" : "accounts"} synced`, `${formatCount(uploaded)} on Drive`];
+  if (remoteOnly > 0) parts.push(`${formatCount(remoteOnly)} Drive-only`);
   return say(`${parts.join(" · ")}.`);
 }
 

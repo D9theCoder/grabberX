@@ -1,48 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { deleteAccount, restoreAccount } from "@/app/library/actions";
-import { UndoBar } from "@/components/gallery/undo-bar";
+import { offerUndo } from "@/components/library/folder-undo";
 import { Alert } from "@/components/ui/alert";
 import { formatBytes, formatCount } from "@grabberx/shared/lib/format";
-
-/** The folder that was just deleted. Outside the pages: deleting from an account's page leaves it for the Library. */
-interface Offer {
-  folder: string;
-  text: string;
-  plain?: boolean;
-  files: [];
-}
-
-let offer: Offer | null = null;
-const listeners = new Set<() => void>();
-function setOffer(next: Offer | null) {
-  offer = next;
-  for (const listener of listeners) listener();
-}
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
-
-/** Undo for a deleted folder, over whichever page is open. */
-export function FolderUndo() {
-  const router = useRouter();
-  const current = useSyncExternalStore(subscribe, () => offer, () => null);
-
-  async function undo() {
-    if (!current) return;
-    const { folder } = current;
-    setOffer(null);
-    const result = await restoreAccount(folder).catch(() => null);
-    if (result?.ok) router.refresh();
-    const text = result?.ok ? `Brought back ${folder}` : (result?.error ?? `${folder} couldn't be brought back. Restore it from the Recycle Bin.`);
-    setOffer({ folder, text, plain: true, files: [] });
-  }
-
-  return <UndoBar deletion={current} onUndo={() => void undo()} onDismiss={() => current && offer === current && setOffer(null)} />;
-}
 
 function bodyOf(size: { files: number; bytes: number } | null): string {
   const what = size ? `All ${formatCount(size.files)} ${size.files === 1 ? "file" : "files"} (${formatBytes(size.bytes)})` : "Everything in the folder";
@@ -84,7 +46,11 @@ export function DeleteFolderDialog({
       if (!result.ok) return setError(result.error);
       const { onDrive } = result.data;
       const kept = onDrive > 0 ? `. ${formatCount(onDrive)} ${onDrive === 1 ? "file stays" : "files stay"} on Google Drive` : "";
-      setOffer({ folder, text: `Deleted ${folder}${kept}`, files: [] });
+      offerUndo(`Deleted ${folder}${kept}`, async () => {
+        const back = await restoreAccount(folder).catch(() => null);
+        if (back?.ok) return `Brought back ${folder}`;
+        return back?.error ?? `${folder} couldn't be brought back. Restore it from the Recycle Bin.`;
+      });
       close();
       onDeleted?.();
     } catch {

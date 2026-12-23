@@ -8,13 +8,12 @@ export const dynamic = "force-dynamic";
 
 export default async function WelcomePage() {
   if (await isConfigured()) redirect("/");
-  const settings = await getSettings();
-  const check = await checkGalleryDl();
+  const [settings, check, desktop] = await Promise.all([getSettings(), checkGalleryDl(), inDesktopShell()]);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-5 py-12">
       <WelcomeForm
-        desktop={await inDesktopShell()}
+        desktop={desktop}
         defaultMediaRoot={settings.mediaRoot}
         defaultBrowser={settings.cookies.browser}
         galleryDl={check.ok ? { ok: true, version: check.data.version } : { ok: false, error: check.error }}

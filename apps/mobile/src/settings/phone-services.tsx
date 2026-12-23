@@ -45,13 +45,13 @@ export function PhoneServicesSettings() {
     setChoices((now) => ({ ...now, [key]: value }));
   };
 
-  const changeNotify = async (value: ServiceChoices["notify"]) => {
+  const changeNotify = async <K extends "notify" | "notifyNew">(key: K, value: ServiceChoices[K]) => {
     setNote(null);
     if (value !== "off" && !(await mayNotify())) {
       setNote({ text: "Android isn't letting grabberX post notifications. You can allow them in the app's settings.", settings: true });
       return;
     }
-    change("notify", value);
+    change(key, value);
   };
 
   const changeLock = async (on: boolean) => {
@@ -90,7 +90,13 @@ export function PhoneServicesSettings() {
         title="Notifications"
         footer="The phone asks the PC about every 15 minutes, and about every minute while a download runs. Android may wait longer while the phone sleeps, and nothing comes while the phone can't reach the PC."
       >
-        <SelectRow label="Tell me about downloads" value={choices.notify} options={NOTIFY_OPTIONS} onChange={(value) => void changeNotify(value)} />
+        <SelectRow label="Tell me about downloads" value={choices.notify} options={NOTIFY_OPTIONS} onChange={(value) => void changeNotify("notify", value)} />
+        <SwitchRow
+          label="Tell me about new posts"
+          hint="After Check for updates on the PC, with Update all in the notification."
+          value={choices.notifyNew === "on"}
+          onChange={(on) => void changeNotify("notifyNew", on ? "on" : "off")}
+        />
       </Group>
       <Group title="App lock" footer="Asks for your fingerprint, face or the phone's screen lock when grabberX opens.">
         <SwitchRow label="Lock grabberX" value={choices.lock === "on"} onChange={(on) => void changeLock(on)} />

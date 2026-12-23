@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cancelUpdateCheck, startUpdateCheck, updateCheckState } from "@/app/library/actions";
+import { cancelUpdateCheck, recheckUnknown, startUpdateCheck, updateCheckState } from "@/app/library/actions";
 import { CHECK_CHANGED_EVENT } from "@/lib/update-check";
 import type { UpdateCheckState } from "@/lib/update-check";
 
@@ -50,6 +50,11 @@ export function useUpdateCheck(refreshKey: unknown, initial: UpdateCheckState = 
     state,
     start: async () => {
       setState(await startUpdateCheck());
+      announce();
+    },
+    /** Asks again about these accounts only, and keeps the other answers. */
+    recheck: async (folders: string[]) => {
+      setState(await recheckUnknown(folders));
       announce();
     },
     cancel: async () => {

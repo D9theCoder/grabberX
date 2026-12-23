@@ -3,7 +3,7 @@ import { cache } from "react";
 import type { AccountCard } from "@grabberx/shared/lib/gallery";
 import type { LibraryEntry } from "@grabberx/shared/lib/spec";
 import { viewScoreAt } from "@grabberx/shared/lib/view-score";
-import { enrichLibraryEntry, folderKey, groupRunsByFolder } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, groupRunsByFolder, holdsOwnFiles } from "@/lib/update-spec";
 import { settleFolderSources } from "@/server/folder-site";
 import { getAccountCard } from "@/server/gallery-media";
 import { accountSite, getAccountMarks } from "@/server/gallery-state";
@@ -33,11 +33,13 @@ export const loadLibraryRows = cache(async (): Promise<LibraryRow[]> => {
       const accountRuns = history.get(folderKey(account.folder)) ?? [];
       const enriched = enrichLibraryEntry(account, accountRuns, activeRuns);
       const site = await accountSite(enriched.folder, enriched.site);
-      const sites = sources.get(folderKey(account.folder))?.sites ?? [];
+      const from = sources.get(folderKey(account.folder));
+      const sites = from?.sites ?? [];
       const entry: LibraryEntry = {
         ...enriched,
         ...(site ? { site } : {}),
         ...(sites.length > 1 ? { mixedSites: sites } : {}),
+        ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
       };
       const { openedAt, views } = await getAccountMarks(entry.folder);
       const card = getAccountCard(entry.folder, entry.site).catch((error: unknown) => {

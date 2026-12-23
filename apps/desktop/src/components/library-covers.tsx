@@ -5,11 +5,12 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LibraryRow } from "@/app/library/library-data";
 import { LibraryEnter, rememberAlbumOrigin, useCardFlip } from "@/components/gallery/album-transition";
-import { AlertIcon, MoreIcon, StackIcon } from "@/components/icons";
+import { AlertIcon, CheckIcon, MoreIcon, StackIcon } from "@/components/icons";
 import { mixedSiteNames } from "@grabberx/shared/lib/site-split";
 import { PausedMark } from "@/components/paused-mark";
 import type { AccountActions } from "@/components/library/use-account-actions";
 import { CoverPicture } from "@/components/library-cover";
+import { cn } from "@/lib/cn";
 import { libraryColumnsTemplate } from "@/lib/library-columns";
 import type { LibraryColumns } from "@/lib/library-columns";
 import { WHEEL_STEP_START, wheelStep } from "@/lib/motion";
@@ -31,6 +32,8 @@ export function LibraryCovers({
   stale,
   actions,
   albums = [],
+  selected,
+  onToggle,
 }: {
   listRef: RefObject<HTMLUListElement | null>;
   columns: LibraryColumns;
@@ -45,6 +48,10 @@ export function LibraryCovers({
   actions: AccountActions;
   /** The user's own albums, before the accounts. */
   albums?: readonly AlbumSummary[];
+  /** Null while nothing is being selected: then a click opens the account. */
+  selected: ReadonlySet<string> | null;
+  /** Selects an account, or takes it out. Ctrl+click starts a selection. */
+  onToggle: (folder: string) => void;
 }) {
   useCardFlip(listRef, rows.map(({ entry }) => entry.folder).join("\0"));
 
@@ -102,7 +109,13 @@ export function LibraryCovers({
             <li key={entry.folder} data-album-id={entry.folder} className="group/item relative min-w-0" onContextMenu={(event) => actions.openMenu(event, entry.folder)}>
               <Link
                 href={`/library/${encodeURIComponent(entry.folder)}`}
-                onClick={(event) => rememberAlbumOrigin(entry.folder, event.currentTarget)}
+                tabIndex={selected ? -1 : undefined}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey) {
+                    event.preventDefault();
+                    onToggle(entry.folder);
+                  } else rememberAlbumOrigin(entry.folder, event.currentTarget);
+                }}
                 className={CARD}
               >
                 <span aria-hidden="true" data-album-cover data-cover-path={cover?.path} className={COVER}>
@@ -147,8 +160,32 @@ export function LibraryCovers({
                   {found.more ? "+" : ""}
                 </span>
               ) : null}
+              {selected ? (
+                // Over the whole card, so no press on it opens anything meanwhile.
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={selected.has(entry.folder)}
+                  aria-label={`Select ${entry.folder}`}
+                  onClick={() => onToggle(entry.folder)}
+                  className="absolute inset-0 z-10 rounded-[10px]"
+                >
+                  <span className="absolute inset-x-0 top-0 block aspect-square">
+                    {selected.has(entry.folder) ? <span className="absolute inset-0 rounded-[10px] shadow-[inset_0_0_0_3px_var(--color-primary)]" /> : null}
+                    <span
+                      className={cn(
+                        "absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full",
+                        selected.has(entry.folder) ? "bg-primary text-on-primary" : "bg-surface/90 shadow-float",
+                      )}
+                    >
+                      {selected.has(entry.folder) ? <CheckIcon strokeWidth={2.5} className="size-3.5" /> : null}
+                    </span>
+                  </span>
+                </button>
+              ) : null}
               <button
                 type="button"
+                tabIndex={selected ? -1 : undefined}
                 aria-label={`Actions for ${entry.folder}`}
                 aria-haspopup="menu"
                 onClick={(event) => actions.openMenu(event, entry.folder)}

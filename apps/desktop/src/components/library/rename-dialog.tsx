@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, useTransition } from "react";
 import { moveAccount } from "@/app/library/actions";
-import type { LibraryMessage } from "@/components/library-table";
+import { offerUndo } from "@/components/library/folder-undo";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle } from "@/components/liquid-glass/glass-dialog";
 import { useGlass, useShadcn } from "@/components/look-provider";
 import { Button } from "@/components/ui/button";
@@ -12,15 +12,7 @@ import { ShadcnDialog } from "@/components/ui/shadcn";
 import { TextField } from "@/components/ui/text-field";
 import { moveAccountMessage } from "@/lib/update-messages";
 
-function RenameForm({
-  folder,
-  onDone,
-  onMessage,
-}: {
-  folder: string;
-  onDone: () => void;
-  onMessage: (message: LibraryMessage) => void;
-}) {
+function RenameForm({ folder, onDone }: { folder: string; onDone: () => void }) {
   const [name, setName] = useState(folder);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
@@ -42,7 +34,11 @@ function RenameForm({
       try {
         const result = await moveAccount(folder, target);
         if (result.ok) {
-          onMessage(moveAccountMessage(folder, result.data.folder));
+          const moved = result.data.folder;
+          offerUndo(moveAccountMessage(folder, moved).text, async () => {
+            const back = await moveAccount(moved, folder);
+            return back.ok ? `${folder} has its old name again.` : back.error;
+          });
           onDone();
         } else {
           setError(result.error);
@@ -83,21 +79,13 @@ function RenameForm({
   );
 }
 
-export function RenameDialog({
-  folder,
-  onClose,
-  onMessage,
-}: {
-  folder: string | null;
-  onClose: () => void;
-  onMessage: (message: LibraryMessage) => void;
-}) {
+export function RenameDialog({ folder, onClose }: { folder: string | null; onClose: () => void }) {
   // Kept while the dialog fades out, so it never empties on the way.
   const [shown, setShown] = useState(folder);
   if (folder !== null && folder !== shown) setShown(folder);
   const glass = useGlass();
   const shadcn = useShadcn();
-  const form = shown !== null ? <RenameForm key={shown} folder={shown} onDone={onClose} onMessage={onMessage} /> : null;
+  const form = shown !== null ? <RenameForm key={shown} folder={shown} onDone={onClose} /> : null;
 
   if (shadcn) {
     return (

@@ -152,6 +152,8 @@ export interface LibraryEntry {
   health?: AccountHealth;
   /** True when the account exists only on Google Drive (no local folder or archive.sqlite3). */
   remote?: boolean;
+  /** Holds only files the user added, with no account behind it (ADR-45): there is nothing to update. */
+  ownFiles?: boolean;
 }
 
 export type AccountHint =

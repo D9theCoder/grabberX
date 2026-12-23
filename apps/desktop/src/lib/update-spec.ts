@@ -121,6 +121,11 @@ function newerIso(a: string | undefined, b: string | undefined): string | undefi
 /** The folder of single files from many pages (ADR-44): there is no account in it to update. */
 export const holdsSingles = (folder: string, from: FolderSource | undefined): boolean => isSinglesFolder(folder) && from?.source === undefined && from?.sites[0] === "url";
 
+/** The user's own files, not linked to an account (ADR-45). */
+export const holdsOwnFiles = (from: FolderSource | undefined): boolean => from?.own === true && from.source === undefined;
+
+export const holdsNoAccount = (folder: string, from: FolderSource | undefined): boolean => holdsSingles(folder, from) || holdsOwnFiles(from);
+
 /**
  * A Library "Update": the latest run's preferences without its one-off parts (preview, --range, dates,
  * --no-skip), plus a cutoff so it fetches only new posts.
@@ -138,6 +143,7 @@ export function buildUpdateSpec(
 ): ActionResult<UpdatePlan> {
   const { archiveTip, from } = options;
   if (holdsSingles(folder, from)) return { ok: false, error: `${folder} holds single files from different pages, so there is nothing to update.` };
+  if (holdsOwnFiles(from)) return { ok: false, error: `${folder} holds only your own files, so there is nothing to update.` };
   const all = runsForFolder(folder, runs);
   const history = runsOfSource(all.filter((run) => !isOnePostRun(run.spec)), from?.source);
   // Without this, a folder such as instagram_posts would be guessed to be an X account of that name.

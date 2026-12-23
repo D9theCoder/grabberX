@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { compareViews } from "@grabberx/shared/lib/view-score";
-import { GridIcon, ListIcon } from "@/components/icons";
+import { GridIcon, ListIcon, SelectIcon } from "@/components/icons";
+import { AccountSelectionBar, DeleteAccountsDialog } from "@/components/library/account-selection";
 import { captureCovers, coversAcross, settleCovers } from "@/components/library/cover-zoom";
 import type { CoverSnapshot } from "@/components/library/cover-zoom";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
+import { AddFilesDialog, NewFolderDialog } from "@/components/library/own-files-dialogs";
 import { RenameDialog } from "@/components/library/rename-dialog";
 import { SplitFolderDialog } from "@/components/library/split-folder-dialog";
 import { TidyDialog } from "@/components/library/tidy-dialog";
@@ -127,12 +129,21 @@ export function LibraryView({
   const [message, setMessage] = useState<LibraryMessage | null>(null);
   const [query, setQuery] = useState("");
   const [dismissedMixed, setDismissedMixed] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [deletingMany, setDeletingMany] = useState<string[] | null>(null);
+  const [making, setMaking] = useState(false);
   const check = useUpdateCheck(rows, initialCheck);
   const actions = useAccountActions({
     busy,
     version: rows,
     driveOnly: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.remote === true),
     isMixed: (folder) => rows.some((row) => row.entry.folder === folder && Boolean(row.entry.mixedSites?.length)),
+    ownFiles: (folder) => rows.some((row) => row.entry.folder === folder && row.entry.ownFiles === true),
+    onSelect: (folder) => {
+      setSelecting(true);
+      setSelected((current) => new Set([...current, folder]));
+    },
     onBusy: setBusy,
     onMessage: setMessage,
   });
@@ -172,6 +183,41 @@ export function LibraryView({
   const mixedRows = rows.filter((row) => row.entry.mixedSites && row.entry.mixedSites.length >= 2);
   const mixedKey = mixedRows.map((row) => `${row.entry.folder}:${row.entry.mixedSites!.join(",")}`).join("|");
   const showMixedNotice = mixedRows.length > 0 && dismissedMixed !== mixedKey;
+
+  // Without the ones that were renamed or deleted since.
+  const chosen = rows.filter((row) => selected.has(row.entry.folder)).map((row) => row.entry);
+  const chosenFolders = chosen.map((entry) => entry.folder);
+  const updatable = chosen.filter((entry) => !entry.remote && !entry.ownFiles).map((entry) => entry.folder);
+  const local = chosen.filter((entry) => !entry.remote).map((entry) => entry.folder);
+  const showBar = view === "covers" ? selecting : chosen.length > 0;
+
+  function endSelection() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  function toggle(folder: string) {
+    setSelecting(true);
+    const next = new Set(selected);
+    if (!next.delete(folder)) next.add(folder);
+    setSelected(next);
+  }
+
+  useEffect(() => {
+    if (!showBar) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
+      if ((event.target as Element | null)?.closest("input[type='search'], select")) return;
+      endSelection();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showBar]);
+
+  const totalOf = (folders: readonly string[]) => {
+    const known = folders.map((folder) => sizeOf(cards[folder]));
+    return known.every((size) => size !== null) ? { files: known.reduce((sum, size) => sum + size.files, 0), bytes: known.reduce((sum, size) => sum + size.bytes, 0) } : null;
+  };
 
   const found = staleResults(check.state);
   const staleCounts = new Map(found.map((result) => [result.folder, result]));
@@ -215,6 +261,11 @@ export function LibraryView({
               options={LIBRARY_COLUMN_OPTIONS}
             />
           ) : null}
+          {view === "covers" ? (
+            <Button aria-pressed={selecting} icon={<SelectIcon />} onClick={() => (selecting ? endSelection() : setSelecting(true))}>
+              Select
+            </Button>
+          ) : null}
           <Segmented
             label="View as"
             size="sm"
@@ -246,6 +297,9 @@ export function LibraryView({
             <Link href="/library?view=storage" className="hover:text-ink hover:underline">
               Storage
             </Link>
+            <button type="button" onClick={() => setMaking(true)} className="hover:text-ink hover:underline">
+              New folder
+            </button>
             <button type="button" onClick={() => setTidying(true)} className="hover:text-ink hover:underline">
               Tidy up
             </button>
@@ -287,7 +341,7 @@ export function LibraryView({
           </Link>
         </p>
       ) : view === "table" ? (
-        <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} />
+        <LibraryTable rows={shown} cards={cards} now={now} actions={actions} stale={staleLabels} selected={selected} onSelected={setSelected} />
       ) : (
         <LibraryCovers
           listRef={covers}
@@ -301,11 +355,42 @@ export function LibraryView({
           cards={cards}
           stale={staleCounts}
           actions={actions}
+          selected={selecting ? selected : null}
+          onToggle={toggle}
           albums={needle ? albums.filter((album) => album.name.toLowerCase().includes(needle)) : albums}
         />
       )}
 
-      <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} onMessage={setMessage} />
+      {showBar ? (
+        <AccountSelectionBar
+          count={chosen.length}
+          allPaused={chosenFolders.every(actions.isPaused)}
+          busy={busy !== null}
+          canUpdate={updatable.length > 0}
+          canDelete={local.length > 0}
+          onSelectAll={() => setSelected(new Set([...selected, ...shown.map((row) => row.entry.folder)]))}
+          onClear={() => setSelected(new Set())}
+          onUpdate={() => actions.updateMany(updatable, "selected", endSelection)}
+          onPause={() => actions.pauseMany(chosenFolders, !chosenFolders.every(actions.isPaused))}
+          onDelete={() => setDeletingMany(local)}
+          onDone={endSelection}
+        />
+      ) : null}
+      <DeleteAccountsDialog
+        folders={deletingMany}
+        size={deletingMany === null ? null : totalOf(deletingMany)}
+        onClose={() => setDeletingMany(null)}
+        onDeleted={(deleted) => {
+          const left = chosenFolders.filter((folder) => !deleted.includes(folder));
+          if (left.length === 0) endSelection();
+          else setSelected(new Set(left));
+          setDeletingMany((current) => current && current.filter((folder) => !deleted.includes(folder)));
+          router.refresh();
+        }}
+      />
+      <NewFolderDialog open={making} onClose={() => setMaking(false)} onMessage={setMessage} />
+      <AddFilesDialog folder={actions.adding} onClose={() => actions.addFiles(null)} onMessage={setMessage} />
+      <RenameDialog folder={actions.renaming} onClose={() => actions.rename(null)} />
       <UpdateLimitDialog folder={actions.limiting} onClose={() => actions.limit(null)} onMessage={setMessage} />
       <SplitFolderDialog
         folder={actions.splitting}

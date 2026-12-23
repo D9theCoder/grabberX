@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { GalleryItem } from "@grabberx/shared/lib/gallery";
 import { changesBetween } from "@/lib/gallery-changes";
 import type { AccountChanges, AccountFacts, AccountFiles } from "@/lib/gallery-changes";
-import { enrichLibraryEntry, folderKey } from "@/lib/update-spec";
+import { enrichLibraryEntry, folderKey, holdsOwnFiles } from "@/lib/update-spec";
 import { settleFolderSources } from "@/server/folder-site";
 import { singlesInfo } from "@/server/singles-list";
 import { completeAccountMeta, knownAccountMeta, listAccountMedia } from "@/server/gallery-media";
@@ -59,7 +59,8 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     localDir ? stat(join(localDir, "archive.sqlite3")).catch(() => null) : Promise.resolve(null),
   ]);
   const entry = enrichLibraryEntry({ folder: account, layout: "unknown", lastRunAt: archive?.mtime.toISOString() }, runs);
-  const sites = localDir === null ? [] : ((await settleFolderSources(settings.mediaRoot, [account], runs)).get(folderKey(account))?.sites ?? []);
+  const from = localDir === null ? undefined : (await settleFolderSources(settings.mediaRoot, [account], runs)).get(folderKey(account));
+  const sites = from?.sites ?? [];
   const site = await accountSite(account, entry.site);
   // Empty when a folder of that name is an account's own.
   const singles = isSinglesFolder(account) ? await singlesInfo() : {};
@@ -68,6 +69,7 @@ async function readAccount(account: string): Promise<{ facts: AccountFacts; item
     ...(sites.length > 1 ? { mixedSites: sites } : {}),
     marks,
     ...(Object.keys(singles).length > 0 ? { singles } : {}),
+    ...(holdsOwnFiles(from) ? { ownFiles: true } : {}),
     lastRunAt: entry.lastRunAt,
     runStatus: runQueue.findActive(account)?.status,
     waiting: waitingOf(account),

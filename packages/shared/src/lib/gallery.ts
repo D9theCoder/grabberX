@@ -65,6 +65,8 @@ export interface AccountMarks {
   /** Whose folder it is, once that was settled. Run history is pruned, and this stays. */
   source?: AccountSource;
   gap?: HistoryGap;
+  /** The user made the folder for files of their own (ADR-45). */
+  own?: true;
   /** Post keys. */
   favorites: string[];
   /** Keyed by item path. */

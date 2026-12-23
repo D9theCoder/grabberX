@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateAccount } from "@/app/library/actions";
 import { TrashIcon } from "@/components/gallery/gallery-icons";
-import { ClockIcon, FolderIcon } from "@/components/icons";
+import { ClockIcon, FolderIcon, PlusIcon } from "@/components/icons";
 import { DeleteFolderDialog } from "@/components/library/delete-folder";
+import { AddFilesDialog } from "@/components/library/own-files-dialogs";
 import { UpdateLimitDialog } from "@/components/library/update-limit-dialog";
 import { openAccountFolder } from "@/components/open-folder";
 import { Button, SwapLabel } from "@/components/ui/button";
@@ -30,13 +31,14 @@ export function HeaderActions({
   hasLocalFolder?: boolean;
   /** The folder just went to the Recycle Bin: there is nothing here to act on. */
   removed?: boolean;
-  /** Off in Singles, which has no account to update. */
+  /** Off in Singles and in a folder of the user's own files, which have no account to update. */
   updates?: boolean;
   size: { files: number; bytes: number };
 }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
   const [limiting, setLimiting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<UpdateMessage | null>(null);
 
@@ -63,7 +65,7 @@ export function HeaderActions({
   return (
     // The status has its own room: beside the buttons, or under them when the window is narrow. It covers nothing.
     <div className="flex min-w-0 flex-1 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-      <div className="flex gap-2">
+      <div className="flex min-w-0 flex-wrap justify-end gap-2">
         <GlassBar>
           {hasLocalFolder ? (
             <>
@@ -72,6 +74,9 @@ export function HeaderActions({
               </Button>
               <Button icon={<FolderIcon />} onClick={openFolder}>
                 Open folder
+              </Button>
+              <Button icon={<PlusIcon />} disabled={runStatus !== undefined} onClick={() => setAdding(true)}>
+                Add files
               </Button>
             </>
           ) : null}
@@ -98,6 +103,7 @@ export function HeaderActions({
       >
         {message?.text}
       </p>
+      <AddFilesDialog folder={adding ? account : null} onClose={() => setAdding(false)} onMessage={setMessage} />
       <UpdateLimitDialog folder={limiting ? account : null} onClose={() => setLimiting(false)} onMessage={setMessage} />
       <DeleteFolderDialog folder={deleting ? account : null} size={size} onClose={() => setDeleting(false)} onDeleted={() => router.push("/library")} />
     </div>

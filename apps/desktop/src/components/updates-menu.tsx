@@ -6,18 +6,21 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { pausedAccountList, setAccountPausedAction, stopRun } from "@/app/actions";
 import { updateAccount, updateAll, updateStale } from "@/app/library/actions";
+import { DeleteFolderDialog } from "@/components/library/delete-folder";
 import { FirstFilePrompt } from "@/components/first-file-prompt";
 import { PausedMark } from "@/components/paused-mark";
 import { ReloadIcon } from "@/components/icons";
 import { useTasks } from "@/components/task-bubble";
 import { Button, Spinner } from "@/components/ui/button";
+import { useNow } from "@/components/use-now";
 import { usePresence } from "@/components/use-presence";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { cn } from "@/lib/cn";
 import { notifyPausedChanged, PAUSED_CHANGED_EVENT } from "@/lib/paused-events";
 import { notifyRunsChanged, taskDetail } from "@/lib/task-list";
 import type { TaskSummary } from "@/lib/task-list";
-import { checkSummary, newFilesLabel, updatesOverview } from "@/lib/update-check";
+import { checkSummary, newFilesLabel, unknownGroups, updatesOverview } from "@/lib/update-check";
+import type { UnknownGroup } from "@/lib/update-check";
 import { updateAccountMessage, updateAllMessage } from "@/lib/update-messages";
 import { formatCount } from "@grabberx/shared/lib/format";
 
@@ -80,6 +83,68 @@ const ROW = "flex items-center gap-2 rounded-sm px-2 py-1.5";
 const ROW_BUTTON =
   "flex-none rounded-sm px-2 py-1 text-small font-medium text-link transition-colors duration-120 hover:bg-fill disabled:text-ink-3";
 
+/** The accounts one thing kept from being checked, with what can be done about it. */
+function UnknownSection({
+  group,
+  disabled,
+  onRecheck,
+  onUpdate,
+  onDelete,
+  onLeave,
+}: {
+  group: UnknownGroup;
+  disabled: boolean;
+  onRecheck: () => void;
+  onUpdate: (folder: string) => void;
+  onDelete: (folder: string) => void;
+  /** Another page is opened. */
+  onLeave: () => void;
+}) {
+  const { kind, title, results } = group;
+  return (
+    <section aria-label={title}>
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="m-0 text-small font-semibold">
+          {title} <span className="font-normal tabular-nums">{formatCount(results.length)}</span>
+        </h4>
+        <button type="button" disabled={disabled} onClick={onRecheck} className={cn(ROW_BUTTON, "-mr-2")}>
+          {results.length === 1 ? "Check again" : "Check these again"}
+        </button>
+      </div>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {results.map((result) => (
+          <li key={result.folder} title={result.reason} className="flex min-h-7 items-center gap-2">
+            <Link href={`/library/${encodeURIComponent(result.folder)}`} onClick={onLeave} className="min-w-0 flex-1 truncate font-medium text-ink hover:underline">
+              {result.folder}
+            </Link>
+            {kind === "other" ? <span className="min-w-0 flex-[2] truncate">{result.reason}</span> : null}
+            {(kind === "auth" || kind === "notFound") && result.page ? (
+              <a href={result.page} target="_blank" rel="noreferrer" aria-label={`Open the page of ${result.folder}`} className={cn(ROW_BUTTON, "-mr-2")}>
+                Open the page
+              </a>
+            ) : null}
+            {kind === "noSite" ? (
+              <Link href={`/?account=${encodeURIComponent(result.folder)}`} onClick={onLeave} aria-label={`Download ${result.folder}`} className={cn(ROW_BUTTON, "-mr-2")}>
+                Download…
+              </Link>
+            ) : null}
+            {kind === "browserCheck" ? (
+              <button type="button" disabled={disabled} aria-label={`Update ${result.folder}`} onClick={() => onUpdate(result.folder)} className={cn(ROW_BUTTON, "-mr-2")}>
+                Update
+              </button>
+            ) : null}
+            {kind === "gone" ? (
+              <button type="button" disabled={disabled} aria-label={`Delete ${result.folder}`} onClick={() => onDelete(result.folder)} className={cn(ROW_BUTTON, "-mr-2 text-danger")}>
+                Delete…
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * The one place for updates (bottom of the sidebar): Check for updates, every account updating with its progress,
  * what the last check found, and the paused accounts. The Library keeps Update in each account's menu.
@@ -95,6 +160,8 @@ export function UpdatesMenu() {
   const check = useUpdateCheck(`${tasks.length} ${open}`);
   const [paused, setPaused] = usePausedAccounts(open);
   const [busy, setBusy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const now = useNow(open, 30_000);
   const [message, setMessage] = useState<{ tone: "info" | "danger"; text: string } | null>(null);
   const [, startTransition] = useTransition();
   const router = useRouter();
@@ -107,10 +174,11 @@ export function UpdatesMenu() {
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpenOn(null);
+      // The question about deleting a folder is drawn over the page, not in the panel.
+      if (!root.current?.contains(event.target as Node) && !(event.target as Element).closest("[role='alertdialog'], [data-scrim]")) setOpenOn(null);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || document.querySelector("[role='alertdialog']")) return;
       setOpenOn(null);
       button.current?.focus();
     };
@@ -186,18 +254,25 @@ export function UpdatesMenu() {
       return null;
     });
 
+  const recheck = (key: string, results: readonly { folder: string }[]) =>
+    act(key, async () => {
+      await check.recheck(results.map((result) => result.folder));
+      return null;
+    });
+
   const openAccount = (folder: string) => {
     setOpen(false);
     router.push(`/library/${encodeURIComponent(folder)}`);
   };
 
-  const summary = check.state.status === "idle" ? "Look for new posts without downloading them." : checkSummary(check.state);
+  const summary = check.state.status === "idle" ? "Look for new posts without downloading them." : checkSummary(check.state, now || undefined);
   const label = checking ? "Checking for updates" : count > 0 ? `Updates: ${formatCount(count)}` : "Updates";
 
   return (
     // Not positioned itself: the panel hangs off the row that holds this button, so it clears the whole sidebar.
     <div ref={root} className="flex">
       <FirstFilePrompt tasks={tasks} />
+      <DeleteFolderDialog folder={deleting} size={null} onClose={() => setDeleting(null)} onDeleted={() => router.refresh()} />
       <button
         ref={button}
         type="button"
@@ -341,14 +416,25 @@ export function UpdatesMenu() {
 
             {unknown.length > 0 ? (
               <details className="border-t border-line px-2 pt-1.5 text-small text-ink-2">
-                <summary className="cursor-pointer py-1">Not checked ({unknown.length})</summary>
-                <ul className="m-0 flex list-none flex-col gap-1 p-0 pb-1.5">
-                  {unknown.map((result) => (
-                    <li key={result.folder}>
-                      <span className="font-medium text-ink">{result.folder}</span>: {result.reason}
-                    </li>
+                <summary className="cursor-pointer py-1">Not checked ({formatCount(unknown.length)})</summary>
+                <div className="flex flex-col gap-2 pb-1.5">
+                  {unknown.length > 1 ? (
+                    <button type="button" disabled={busy !== null || checking} onClick={() => recheck("again", unknown)} className={cn(ROW_BUTTON, "-ml-2 self-start")}>
+                      Check all {formatCount(unknown.length)} again
+                    </button>
+                  ) : null}
+                  {unknownGroups(unknown).map((group) => (
+                    <UnknownSection
+                      key={group.kind}
+                      group={group}
+                      disabled={busy !== null || checking}
+                      onRecheck={() => recheck(`again:${group.kind}`, group.results)}
+                      onUpdate={updateOne}
+                      onDelete={setDeleting}
+                      onLeave={() => setOpen(false)}
+                    />
                   ))}
-                </ul>
+                </div>
               </details>
             ) : null}
 
