@@ -165,6 +165,8 @@ export type PhoneActionResult =
       started?: number;
       skipped?: number;
       count?: number;
+      /** `runs.clearHistory`: runs that are over but whose record Windows didn't let go. */
+      kept?: number;
       /** `files.delete`: the paths that went to the Recycle Bin and the ones that did not. */
       deleted?: string[];
       /** `files.delete`: that was the account's last file, and its folder went to the Recycle Bin too. */

@@ -133,7 +133,6 @@ export const retriedMessage = (started = 0, skipped = 0) =>
     : `Queued ${counted(started, "account")} again${skipped > 0 ? `, ${formatCount(skipped)} already active` : ""}.`;
 export const stoppedMessage = (count = 0) => `Stopped ${counted(count, "run")}.`;
 export const unqueuedMessage = (count = 0) => `Took ${counted(count, "run")} out of the queue.`;
-export const clearedMessage = (count = 0) => `Cleared ${counted(count, "run")} from History.`;
 /** For updates the phone does itself. */
 export const updatedHereMessage = (started = 0, skipped = 0) =>
   started === 0

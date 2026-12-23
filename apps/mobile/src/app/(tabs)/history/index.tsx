@@ -3,12 +3,12 @@ import { useState } from "react";
 import type { ComponentType } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { formatCount } from "@grabberx/shared/lib/format";
+import { CLEAR_HISTORY_BODY, clearedText } from "@grabberx/shared/lib/history-groups";
 import type { PhoneAction, PhonePermission } from "@grabberx/shared/lib/mobile-actions";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { act, fetchHistory } from "../../../core/api";
-import type { ActionDone } from "../../../core/api";
+import type { ActionDone, Session } from "../../../core/api";
 import {
-  clearedMessage,
   filterRuns,
   HISTORY_FILTERS,
   historyRows,
@@ -18,9 +18,9 @@ import {
   unqueuedMessage,
   whyNot,
 } from "../../../core/runs";
-import { mergeRuns, phoneRuns } from "../../../core/phone-runs";
+import { isPhoneRun, mergeRuns, phoneRuns } from "../../../core/phone-runs";
 import { RunRow } from "../../../runs/run-parts";
-import { usePhone } from "../../../state/phone";
+import { clearPhoneRuns, usePhone } from "../../../state/phone";
 import { useLibrary } from "../../../state/library-context";
 import { useAct, usePc } from "../../../state/use-pc";
 import { openScreen } from "../../../ui/go";
@@ -55,8 +55,8 @@ export default function HistoryScreen() {
 
   const pullToRefresh = usePullRefresh(history.reload);
 
-  const { state: phone } = usePhone();
-  const runs = mergeRuns(history.data?.runs ?? [], phone ? phoneRuns(phone) : [], phone?.jobs ?? []);
+  const { state: phone, cleared } = usePhone();
+  const runs = mergeRuns(history.data?.runs, phone ? phoneRuns(phone, cleared) : [], phone?.jobs ?? []);
   const pcRuns = history.data?.runs ?? [];
   /** Something to show, from the PC or from this phone. */
   const known = history.data !== undefined || runs.length > 0;
@@ -69,10 +69,24 @@ export default function HistoryScreen() {
   const queued = pcRuns.filter((run) => run.status === "queued");
   const failed = filterRuns(pcRuns, "failed");
   const finished = filterRuns(pcRuns, "finished").length;
+  const ownFinished = filterRuns(runs, "finished").filter((run) => isPhoneRun(run.id)).length;
+  /** Why only this phone's own runs can be cleared; null when the PC's can too. */
+  const pcStays = whyNot(pc.away, access, "canManageRuns");
 
   async function perform(action: PhoneAction, done: (answer: ActionDone) => string) {
     await pc.perform(action.action, (session) => act(session, action), done);
     void history.reload();
+  }
+
+  async function clearAll(session: Session): Promise<{ removed: number; kept?: number }> {
+    if (pcStays) {
+      await clearPhoneRuns();
+      return { removed: ownFinished };
+    }
+    // The PC first: without its answer nothing is said to be cleared. It may hold more runs than it listed here.
+    const { count = 0, kept } = await act(session, { action: "runs.clearHistory" });
+    await clearPhoneRuns();
+    return { removed: count + ownFinished, kept };
   }
 
   /** One of the menu's actions: why it is off, and what pressing it does. */
@@ -191,19 +205,21 @@ export default function HistoryScreen() {
           () => void perform({ action: "runs.clearQueue" }, (done) => unqueuedMessage(done.count)),
           { icon: DequeueIcon },
         )}
-        {row(
-          "Clear finished runs",
-          "canManageRuns",
-          finished === 0,
-          () =>
+        <SheetRow
+          danger
+          label="Clear history"
+          icon={BinIcon}
+          disabled={pc.busy !== null || (pcStays ? ownFinished === 0 : finished + ownFinished === 0)}
+          hint={pcStays && ownFinished > 0 ? `Only this phone's own runs. ${pcStays}` : pcStays}
+          onPress={afterClosing(() => setMenu(false))(() =>
             confirm({
-              title: "Clear finished runs?",
-              body: "Their records and logs leave History on the PC. Downloaded files stay in the library.",
+              title: "Clear history?",
+              body: pcStays ? `Only this phone's own runs that are over go, with their logs. ${pcStays} Your downloaded files stay.` : CLEAR_HISTORY_BODY,
               action: "Clear",
-              onConfirm: () => void perform({ action: "runs.clearHistory" }, (done) => clearedMessage(done.count)),
+              onConfirm: () => void pc.perform("clear", clearAll, clearedText).then(() => history.reload()),
             }),
-          { danger: true, icon: BinIcon },
-        )}
+          )}
+        />
       </Menu>
     </Screen>
   );

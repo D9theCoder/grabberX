@@ -27,6 +27,7 @@ import { websitesOf } from "./singles";
 import { beginSweep, sweepTo } from "./selection";
 import { copyOfFile, losersTo, parseCopies, pcKeepWanted, phoneCopyId, phoneCopyWanted, stepsAside, stillHeld, withCopy, withPlayed } from "./smooth-copies";
 import type { CachedCopy, CopyWinner } from "./smooth-copies";
+import { clearableRuns, settleCleared } from "./cleared-runs";
 import { within } from "./start";
 
 const MB = 1024 * 1024;
@@ -440,7 +441,7 @@ describe("the album covers", () => {
 });
 
 describe("the runs of the phone and the PC", () => {
-  type Run = Parameters<typeof mergeRuns>[0][number];
+  type Run = Parameters<typeof mergeRuns>[1][number];
   type Job = Parameters<typeof mergeRuns>[2][number];
   const made = fc.uniqueArray(fc.record({ at: fc.integer({ min: 1, max: 50 }), where: fc.constantFrom("pc", "phone", "both", "sending") }), { selector: ({ at }) => at, maxLength: 20 });
   holds("each is listed once, the newest first", [made], (list) => {
@@ -449,7 +450,46 @@ describe("the runs of the phone and the PC", () => {
     const pc = sorted.filter(({ where }) => where !== "phone").map(({ at }) => run(at, `pc-${at}`));
     const phone = sorted.filter(({ where }) => where !== "pc").map(({ at }) => ({ ...run(at, `phone-${at}`), account: "a" }));
     const jobs = sorted.map(({ at, where }) => ({ id: `phone-${at}`, synced: where === "both" }) as unknown as Job);
+    // Until the PC says what it has, all of the phone's own are there; after that, what it was sent in full is the PC's to say.
+    expect(mergeRuns(undefined, phone, jobs)).toEqual(phone);
+    expect(mergeRuns([], phone, jobs).map(({ id }) => id)).toEqual(sorted.filter(({ where }) => where === "phone" || where === "sending").map(({ at }) => `phone-${at}`));
     expect(mergeRuns(pc, phone, jobs).map(({ id }) => id)).toEqual(sorted.map(({ at, where }) => (where === "pc" || where === "both" ? `pc-${at}` : `phone-${at}`)));
+  });
+});
+
+describe("clearing History", () => {
+  const status = fc.constantFrom("queued", "running", "stopping", "done", "failed", "stopped");
+  const step = fc.oneof(
+    { weight: 3, arbitrary: fc.record({ do: fc.constant("run" as const), status, synced: fc.boolean() }) },
+    { weight: 2, arbitrary: fc.record({ do: fc.constant("sync" as const), at: fc.nat(9) }) },
+    { weight: 1, arbitrary: fc.record({ do: fc.constant("clear" as const) }) },
+  );
+  // The phone's own runs came back after History was cleared, and only the PC's went.
+  holds("takes out every run of this phone that is over, however it ended, and forgets none the PC hasn't got in full", [fc.array(step, { maxLength: 25 })], (steps) => {
+    type Job = Parameters<typeof clearableRuns>[0][number];
+    let jobs: Job[] = [];
+    let cleared: string[] = [];
+    const settle = () => {
+      const next = settleCleared(jobs, cleared);
+      for (const id of next.forget) expect(jobs.find((job) => job.id === id)?.synced).toBe(true);
+      jobs = jobs.filter(({ id }) => !next.forget.includes(id));
+      cleared = settleCleared(jobs, next.cleared).cleared;
+    };
+    for (const [at, now] of steps.entries()) {
+      if (now.do === "run") jobs = [{ id: `phone-${at}`, status: now.status, synced: now.synced && ["done", "failed", "stopped"].includes(now.status), folder: "a", spec: {} } as unknown as Job, ...jobs];
+      else if (now.do === "sync") jobs = jobs.map((job, place) => (place === now.at && ["done", "failed", "stopped"].includes(job.status) ? { ...job, synced: true } : job));
+      else {
+        const before = jobs;
+        cleared = [...cleared, ...clearableRuns(jobs, cleared).map(({ id }) => id)];
+        settle();
+        const shown = jobs.filter(({ id }) => !cleared.includes(id));
+        expect(shown).toEqual(before.filter((job) => ["queued", "running", "stopping"].includes(job.status)));
+        expect(before.filter((job) => !job.synced).every((job) => jobs.includes(job))).toBe(true);
+      }
+      settle();
+    }
+    // Nothing that is gone is remembered.
+    expect(cleared.every((id) => jobs.some((job) => job.id === id && !job.synced))).toBe(true);
   });
 });
 

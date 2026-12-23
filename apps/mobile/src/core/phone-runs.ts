@@ -48,8 +48,9 @@ export function outcomeOf(job: PhoneJob): { tone: "info" | "danger"; text: strin
   return job.synced || job.spec.simulate ? null : { tone: "info", text: "Saved on this phone. It goes to your PC when it's in reach." };
 }
 
-/** `jobs` newest first, as the phone keeps them; one that waits says what for. */
-export function phoneRuns({ jobs, hold }: Pick<PhoneState, "jobs" | "hold">): MobileRunSummary[] {
+/** `jobs` newest first, as the phone keeps them; one that waits says what for. `cleared` left History (`cleared-runs.ts`). */
+export function phoneRuns({ jobs: all, hold }: Pick<PhoneState, "jobs" | "hold">, cleared: readonly string[] = []): MobileRunSummary[] {
+  const jobs = all.filter(({ id }) => !cleared.includes(id));
   const line = jobs.filter((job) => job.status === "queued").reverse();
   const running = jobs.some((job) => job.status === "running" || job.status === "stopping");
   return jobs.map((job) => {
@@ -80,13 +81,14 @@ const keyOf = (run: MobileRunSummary) => `${run.account.toLowerCase()}|${run.sta
 const timeOf = (run: MobileRunSummary) => (run.endedAt ? Date.parse(run.endedAt) : Infinity);
 
 /**
- * The PC's runs and the phone's as one list, newest first. A run the phone has sent is in both: the PC's record counts
- * once it has every file, the phone's until then.
+ * The PC's runs and the phone's as one list, newest first. A run the phone has sent is the PC's from the moment it has
+ * every file, the phone's until then: one that was cleared on the PC must not come back as the phone's. `pcRuns` is
+ * undefined while the PC hasn't said what it has.
  */
-export function mergeRuns(pc: readonly MobileRunSummary[], own: readonly MobileRunSummary[], jobs: readonly PhoneJob[]): MobileRunSummary[] {
+export function mergeRuns(pcRuns: readonly MobileRunSummary[] | undefined, own: readonly MobileRunSummary[], jobs: readonly PhoneJob[]): MobileRunSummary[] {
   const synced = new Set(jobs.filter((job) => job.synced).map((job) => job.id));
-  const onPc = new Set(pc.map(keyOf));
-  const mine = own.filter((run) => !(synced.has(run.id) && onPc.has(keyOf(run))));
+  const pc = pcRuns ?? [];
+  const mine = own.filter((run) => !pcRuns || !synced.has(run.id));
   const replaced = new Set(mine.map(keyOf));
   const rest = pc.filter((run) => !replaced.has(keyOf(run)));
   const merged: MobileRunSummary[] = [];

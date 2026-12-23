@@ -682,7 +682,9 @@ change (at most 120 ms) and otherwise finishes at once. Opening and closing then
 - **List** (320 px column, its own scroll): title, **Search** by account, a status filter (All, Done, Failed,
   Sign-in when any run needs one, Stopped), then runs grouped under Today, Yesterday, Earlier this week and by
   month. A row is the account's cover, its name, one line of outcome ("18 saved", "Nothing new", "Failed after 3
-  saved" in red) and the time. At the bottom: `Retry failed (n)` and `Clear history`, which asks first.
+  saved" in red) and the time. At the bottom: `Retry failed (n)` and `Clear history`, which asks first. It removes every
+  run that is over, however it ended, and says so; runs that are going or waiting stay, and so do the files. A record Windows doesn't let go is
+  counted in the answer.
 - **Chosen run** (the newest when the address names none): cover, account, start and duration; a red box with what
   went wrong and what to do; a group with Saved, Already in library, Failed, Media and Started by; folds for
   **Settings used**, **Command** and **Log** (open after a failure); then **Run again**, **Open folder** and
@@ -923,8 +925,9 @@ Photos is the reference for the gallery's layout and gestures. Targets are at le
   on the phone the form leaves out parallel downloads, metadata and the browser for cookies, and a site it isn't signed in
   to opens that sign-in when **Download** is pressed. There is no terminal command: the phone never sees PC paths. Without **Can start downloads**, one
   notice takes the form's place and names the switch to turn on in PC Settings → Phones.
-- **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and clearing in
-  the menu. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
+- **History.** The PC's runs, newest first, grouped by day, with **Retry failed**, **Stop all runs** and **Clear history** in
+  the menu. Clearing takes the PC's runs and the phone's own. Without the PC, or without "Can manage runs and history", it takes only the phone's
+  own and says so. One of those that the PC doesn't have in full yet is in the PC's History once it has arrived. A run shows its outcome, counters, the settings it used and its log, with **Run again**, **Open album** and
   **Delete from History**. The phone's own downloads are in the same list, marked "On this phone", until the PC has them.
 - **Settings.** Tabs in a bar at the bottom, where the thumb is, in place of the app's tab bar (Liquid Glass: a floating
   capsule whose lens slides between tabs, as the other groups); each keeps its own place, and the current one is

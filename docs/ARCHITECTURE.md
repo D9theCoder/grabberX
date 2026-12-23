@@ -164,6 +164,7 @@ type RunEvent =
   settings.json            gallery-dl path, media root, cookie browser/profile, defaults
   runs/<id>.json           Run record, written on status change (atomic: write tmp → rename)
   runs/<id>.log            raw stdout+stderr, appended as it streams
+  cleared-phone-runs.json  a phone's runs that were cleared while their files were still arriving
   backups/                 gallery.json as it was on each of the last 14 days it changed
   rate-limits.json         requests per site in this window, its budget and any cooldown (ADR-29)
   update-checks.json       when each account was last up to date, the X List's members, a check under way

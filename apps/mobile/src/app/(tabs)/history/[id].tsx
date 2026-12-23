@@ -9,8 +9,8 @@ import { act, fetchRun, stopOwnRun } from "../../../core/api";
 import type { RunDetail, Session } from "../../../core/api";
 import { isPhoneRun, outcomeOf, phoneRuns, wantsBrowser } from "../../../core/phone-runs";
 import { openAlbumFrom } from "../../../gallery/album-origin";
-import { canReadPageOnPhone, forgetPhoneJob, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
-import { downloadFromPage, downloadOnPhone, usePhone } from "../../../state/phone";
+import { canReadPageOnPhone, readPhoneLog, stopPhoneJob } from "../../../../modules/phone-downloads";
+import { clearPhoneRun, downloadFromPage, downloadOnPhone, usePhone } from "../../../state/phone";
 import { ACTIVE_POLL_MS, elapsedOf, IDLE_POLL_MS, needs, runLine, stopLabel, stopMethod } from "../../../core/runs";
 import { Progress, Status } from "../../../runs/run-parts";
 import { useLibrary } from "../../../state/library-context";
@@ -64,8 +64,8 @@ function PhoneRun({ id }: { id: string }) {
         at: Date.now(),
         reload: async () => {},
       }}
-      can={{ stop: run != null && isActiveStatus(run.status) && run.status !== "stopping", again: true, remove: job?.synced === true }}
-      whyNotRemove="Your PC doesn't have all its files yet."
+      can={{ stop: run != null && isActiveStatus(run.status) && run.status !== "stopping", again: true, remove: true }}
+      whyNotRemove=""
       stop={() => void pc.perform("stop", () => stopPhoneJob(id))}
       again={() =>
         pc
@@ -80,7 +80,13 @@ function PhoneRun({ id }: { id: string }) {
               )
           : undefined
       }
-      remove={{ body: "Its record and log leave this phone. Downloaded files stay in the library.", job: () => forgetPhoneJob(id) }}
+      remove={{
+        body: "Its record and log leave this phone. Downloaded files stay in the library.",
+        job: async () => {
+          clearPhoneRun(id);
+          return true;
+        },
+      }}
     />
   );
 }

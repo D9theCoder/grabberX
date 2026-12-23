@@ -159,7 +159,7 @@ export default function DownloadScreen() {
     : signIn
       ? ({ text: `This phone isn't signed in to ${signIn.label} yet. Download opens its sign-in page first.`, tone: "quiet" } as const)
       : hintLine(hint, derived.accountError, new Date(downloads.at || Date.now()));
-  const recent = recentRuns(mergeRuns(downloads.data?.runs ?? [], phone.state ? phoneRuns(phone.state) : [], phone.state?.jobs ?? []));
+  const recent = recentRuns(mergeRuns(downloads.data?.runs, phone.state ? phoneRuns(phone.state, phone.cleared) : [], phone.state?.jobs ?? []));
   let notice = said && pc.message ? pc.message : loadError ? { text: loadError, danger: true } : null;
   if (unread) notice = { text: "Nothing in what was shared looks like a link.", danger: true };
   // What the form's own lines don't say while Options is closed.

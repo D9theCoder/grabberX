@@ -21,7 +21,7 @@ import { readText, replaceFile, retryTransient, statOf } from "@/server/fs-retry
 import { fileStamp, isSettled } from "@/server/fs-stamp";
 import { listIdOf } from "@/lib/x-list";
 import { assertSafeMediaRoot, isDeviceName, isValidFolderName } from "@/server/paths";
-import { serial } from "@/server/pool";
+import { mapLimit, serial } from "@/server/pool";
 import { globalSingleton } from "@/server/singleton";
 import { notifySyncChange } from "@/server/sync-bus";
 
@@ -644,15 +644,57 @@ export async function readLogTail(id: string, maxBytes: number = LOG_TAIL_BYTES)
 }
 
 /** A record saved for a run that was then refused before it was queued. */
-export function discardRunRecord(id: string): Promise<void> {
+export async function discardRunRecord(id: string): Promise<void> {
   assertRunId(id);
-  return removeRunFiles(id);
+  await removeRunFiles(id);
 }
 
-async function removeRunFiles(id: string): Promise<void> {
-  await unlink(runFile(id)).catch(() => {});
-  await unlink(logFile(id)).catch(() => {});
+/** Whether the file is gone. Windows refuses for a moment while a virus scanner or a backup has it open. */
+async function removeFile(file: string): Promise<boolean> {
+  try {
+    await retryTransient(() => unlink(file), { attempts: 10 });
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/** Whether the record is gone. Its log goes only with it: a run that stays has to say what happened. */
+async function removeRunFiles(id: string): Promise<boolean> {
+  const gone = await removeFile(runFile(id));
+  if (gone) await removeFile(logFile(id));
   runCache.delete(runFile(id));
+  return gone;
+}
+
+const clearedPhoneRunsFile = () => stateFile("cleared-phone-runs.json");
+const clearedWrites = () => globalSingleton("store.clearedPhoneRuns", () => serial());
+/** More than any phone has waiting; the oldest go first. */
+const CLEARED_KEPT = 500;
+
+async function readClearedPhoneRuns(): Promise<string[]> {
+  const saved = await readJson(clearedPhoneRunsFile());
+  return Array.isArray(saved) ? saved.filter((id) => typeof id === "string" && isValidRunId(id)) : [];
+}
+
+/**
+ * Runs of a phone that left the history while their files were still on the way. The phone says again and again that
+ * such a run is arriving, and each time would bring it back.
+ */
+export const wasClearedArriving = async (id: string): Promise<boolean> => (await readClearedPhoneRuns()).includes(id);
+
+/** The run arrived in full, so it is a new thing to tell. */
+export function arrivedAfterAll(id: string): Promise<void> {
+  return clearedWrites()(async () => {
+    const saved = await readClearedPhoneRuns();
+    if (saved.includes(id)) await writeJson(clearedPhoneRunsFile(), saved.filter((other) => other !== id));
+  });
+}
+
+async function rememberArriving(doomed: readonly Run[]): Promise<void> {
+  const ids = doomed.filter((run) => run.phone && run.status === "interrupted").map((run) => run.id);
+  if (ids.length === 0) return;
+  await clearedWrites()(async () => writeJson(clearedPhoneRunsFile(), [...new Set([...(await readClearedPhoneRuns()), ...ids])].slice(-CLEARED_KEPT)));
 }
 
 /** A run may be the last to say whose account its folder is, or that posts are missing, so that is kept before it goes. */
@@ -674,12 +716,33 @@ async function rememberAccountsOf(doomed: readonly Run[], all: readonly Run[]): 
 
 // A queued, running or stopping record is live state: removing it would hide a run that is still going and leave the
 // queue writing to a file nobody lists. Active records never count as history.
-async function removeFinished(keep: number): Promise<number> {
+async function removeFinished(keep: number): Promise<ClearedHistory> {
   const all = await listRuns(Number.MAX_SAFE_INTEGER);
   const doomed = all.filter((run) => !isActiveStatus(run.status)).slice(keep);
   await rememberAccountsOf(doomed, all);
-  for (const run of doomed) await removeRunFiles(run.id);
-  return doomed.length;
+  await rememberArriving(doomed);
+  const gone = await mapLimit(doomed, 8, (run) => removeRunFiles(run.id));
+  const removed = gone.filter(Boolean).length;
+  if (removed > 0) notifySyncChange();
+  return { removed, kept: doomed.length - removed };
+}
+
+export interface ClearedHistory {
+  removed: number;
+  /** Runs that are over but whose record Windows didn't let go. */
+  kept: number;
+}
+
+/** Records nobody can read, which no list shows, and logs whose record is gone. A file that is only busy stays. */
+async function removeDebris(): Promise<void> {
+  const names = await readdir(runsDir()).catch(() => []);
+  const records = new Set(names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)));
+  await mapLimit([...records].filter(isValidRunId), 8, async (id) => {
+    const read = await readJsonFile(runFile(id));
+    if (read.kind === "damaged" || (read.kind === "ok" && !isRunRecord(read.value))) await removeRunFiles(id);
+  });
+  const logs = names.filter((name) => name.endsWith(".log")).map((name) => name.slice(0, -".log".length));
+  await mapLimit(logs.filter((id) => isValidRunId(id) && !records.has(id)), 8, (id) => removeFile(logFile(id)));
 }
 
 let pruning: Promise<number> | undefined;
@@ -691,7 +754,7 @@ export function pruneRuns(retention: number): Promise<number> {
     // Under the limit, which is the usual case, nothing needs reading: the folder listing is enough.
     if ((await listRunIds()).length <= keep) return 0;
     if ((await listRuns(Number.MAX_SAFE_INTEGER)).length <= keep) return 0;
-    return removeFinished(keep);
+    return (await removeFinished(keep)).removed;
   })().finally(() => {
     pruning = undefined;
   });
@@ -703,13 +766,18 @@ export async function deleteRun(id: string): Promise<boolean> {
   const run = await getRun(id);
   if (!run || isActiveStatus(run.status)) return false;
   await rememberAccountsOf([run], await listRuns(Number.MAX_SAFE_INTEGER));
-  await removeRunFiles(id);
-  return true;
+  await rememberArriving([run]);
+  return removeRunFiles(id);
 }
 
-/** Deletes all finished run records and logs, keeping active runs and downloaded media untouched. */
-export function clearFinishedRuns(): Promise<number> {
-  return removeFinished(0);
+/**
+ * Deletes the record and log of every run that is over, however it ended, and whatever is left of others. Active runs
+ * and downloaded files stay. `clearHistory` (`server/history.ts`) first ends the runs that only look active.
+ */
+export async function clearFinishedRuns(): Promise<ClearedHistory> {
+  const cleared = await removeFinished(0);
+  await removeDebris();
+  return cleared;
 }
 
 async function retireRuns(runs: readonly Run[], folder: string): Promise<void> {

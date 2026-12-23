@@ -11,6 +11,7 @@ const native = {
 
 vi.mock("react", () => ({ useSyncExternalStore: () => null }));
 vi.mock("react-native", () => ({ PermissionsAndroid: { PERMISSIONS: {}, request: vi.fn() }, Platform: { OS: "android", Version: 35 } }));
+vi.mock("./storage", () => ({ readDocNow: (_name: string, parse: (text: string | null) => unknown) => parse(null), writeDocNow: vi.fn() }));
 vi.mock("../../modules/phone-downloads", () => ({
   phoneDownloadsAvailable: true,
   readPhoneState: () => native.readState(),
@@ -20,6 +21,7 @@ vi.mock("../../modules/phone-downloads", () => ({
   movePhoneFiles: (from: string, to: string, paths: string[]) => native.move(from, to, paths),
   onPhoneChange: (listener: (what: readonly string[]) => void) => native.onChange(listener),
   enqueuePhoneJobs: vi.fn(),
+  forgetPhoneJob: vi.fn(),
   resumePhoneWork: vi.fn(),
   signInOnPhone: vi.fn(),
 }));

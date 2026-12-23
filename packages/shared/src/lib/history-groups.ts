@@ -23,6 +23,17 @@ export function timeLabel(at: Date, now: Date): string {
   return at.toLocaleDateString("en-US", days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
 }
 
+/** What clearing History asks first, in both apps. */
+export const CLEAR_HISTORY_BODY =
+  "Every run that is over goes, with its log: done, failed, stopped, interrupted and sign-in needed. Runs still going or waiting stay, and so do your downloaded files.";
+
+export function clearedText({ removed, kept = 0 }: { removed: number; kept?: number }): string {
+  const runs = (count: number) => `${formatCount(count)} ${count === 1 ? "run" : "runs"}`;
+  const cleared = removed === 0 ? "" : `Cleared ${runs(removed)}. `;
+  if (kept > 0) return `${cleared}${runs(kept)} couldn't be deleted, as Windows is still using the record. Try again in a moment.`;
+  return cleared ? `${cleared}Downloaded files stay.` : "There was nothing to clear.";
+}
+
 export function runSummary(run: Omit<Run, "steps" | "progress">): { text: string; tone: "default" | "danger" } {
   const plain = (text: string) => ({ text, tone: "default" as const });
   const danger = (text: string) => ({ text, tone: "danger" as const });

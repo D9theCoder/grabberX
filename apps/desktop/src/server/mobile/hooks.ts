@@ -38,7 +38,7 @@ import { currentDuplicates, forgetDuplicates, startDuplicateScan } from "@/serve
 import { recycleAccountFiles, restoreAccountFiles } from "@/server/file-commands";
 import { isFavoriteKeys, isGalleryAccount } from "@/server/gallery-input";
 import { setFavorites } from "@/server/gallery-state";
-import { getRunLive, listRunsLive } from "@/server/history";
+import { clearHistory, deleteFromHistory, getRunLive, listRunsLive } from "@/server/history";
 import { getAccountHint, listAccounts } from "@/server/library";
 import { deleteAccountFolder, restoreAccountFolder } from "@/server/account-removal";
 import { renameAccountFolder, updateAccountFolder, updateAccountFolders } from "@/server/library-commands";
@@ -91,7 +91,7 @@ import { screenRateOf, speedOf } from "@/server/smooth/screen";
 import { getSmoothSettings } from "@/server/smooth/settings";
 import { toolsDirFor } from "@/server/smooth/stream";
 import { clearStorage, pcStorage, setStorageLimit } from "@/server/storage";
-import { clearFinishedRuns, deleteRun, getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
+import { getRun, getSettings, isValidRunId, listRuns, readLogTail } from "@/server/store";
 
 const MAX_BODY_BYTES = 1024;
 const MAX_DOWNLOAD_BODY_BYTES = 16 * 1024;
@@ -256,7 +256,7 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
     }
     case "run.delete":
       if (!isValidRunId(action.runId)) return refused(404, NO_SUCH_RUN);
-      return (await deleteRun(action.runId)) ? ok() : refused(409, "That run can't be deleted right now.");
+      return (await deleteFromHistory(action.runId)) ? ok() : refused(409, "That run can't be deleted right now.");
     case "runs.retryFailed": {
       const result = await retryFailedRuns(action.runIds, { remote: true });
       return result ? ok(result) : refused(409, "There are no failed runs to retry.");
@@ -265,8 +265,10 @@ async function runPhoneAction(action: PhoneAction, remoteOwnRunsOnly: boolean): 
       return ok({ count: await runQueue.stopAll() });
     case "runs.clearQueue":
       return ok({ count: await runQueue.clearQueued() });
-    case "runs.clearHistory":
-      return ok({ count: await clearFinishedRuns() });
+    case "runs.clearHistory": {
+      const { removed, kept } = await clearHistory();
+      return ok({ count: removed, ...(kept > 0 ? { kept } : {}) });
+    }
     case "account.update": {
       const result = await updateAccountFolder(action.account, { remote: true, limit: action.limit });
       return result.ok ? ok({ runId: result.data.runId }) : { status: 409, body: result };

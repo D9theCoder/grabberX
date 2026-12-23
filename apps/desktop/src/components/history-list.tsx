@@ -18,7 +18,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { formatCount } from "@grabberx/shared/lib/format";
-import { dayGroupOf, runSummary, timeLabel } from "@grabberx/shared/lib/history-groups";
+import { CLEAR_HISTORY_BODY, clearedText, dayGroupOf, runSummary, timeLabel } from "@grabberx/shared/lib/history-groups";
 import { isActiveStatus } from "@grabberx/shared/lib/run-copy";
 import { folderNameFor } from "@grabberx/shared/lib/sites";
 import type { Run } from "@grabberx/shared/lib/spec";
@@ -148,10 +148,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
       if (result.ok) {
         setMessage({
           tone: "info",
-          text:
-            result.data.removed === 0
-              ? "No finished runs to clear."
-              : `Cleared ${formatCount(result.data.removed)} ${result.data.removed === 1 ? "run" : "runs"} from history. Downloaded files were untouched.`,
+          text: clearedText(result.data),
         });
         router.push("/history");
         router.refresh();
@@ -262,7 +259,7 @@ export function HistoryList({ runs, rows, now }: { runs: HistoryRun[]; rows: Lib
         onCancel={() => setConfirmClear(false)}
         onConfirm={clearHistory}
       >
-        Finished runs and their logs are removed. Downloaded files stay.
+        {CLEAR_HISTORY_BODY}
       </Alert>
     </div>
   );

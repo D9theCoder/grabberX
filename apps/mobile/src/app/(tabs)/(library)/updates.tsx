@@ -42,7 +42,7 @@ export default function UpdatesScreen() {
   const { updates, check, accounts, paused, overview, reloadRuns } = useUpdates();
   const downloads = usePc("downloads", fetchDownloads, (data) => (data && recentRuns(data.runs).active ? ACTIVE_POLL_MS : IDLE_POLL_MS));
   const { state: phone } = usePhone();
-  const active = mergeRuns(downloads.data?.runs ?? [], phone ? phoneRuns(phone) : [], phone?.jobs ?? []).filter((run) => isActiveStatus(run.status));
+  const active = mergeRuns(downloads.data?.runs, phone ? phoneRuns(phone) : [], phone?.jobs ?? []).filter((run) => isActiveStatus(run.status));
 
   // Away from the PC the phone updates accounts itself, but only the PC can look for new posts.
   const here = pc.away && phoneDownloadsAvailable;

@@ -1047,16 +1047,35 @@ export class RunQueue {
     }
   }
 
+  /** Whether the run is really going or waiting here, or is about to: its record is saved before it is registered. */
+  private isHere(id: string): boolean {
+    const run = this.runs.get(id);
+    return this.reserved.has(id) || this.active.has(id) || (run !== undefined && isActiveStatus(run.status));
+  }
+
+  /**
+   * Ends the records that say they are active while nothing here works on them: runs the app was closed on, or whose last
+   * record couldn't be saved. They would stay in the history for good. Another process may own them; then they are left.
+   */
+  async endLost(): Promise<void> {
+    await this.ready;
+    await this.markInterrupted();
+  }
+
   private async markInterrupted(): Promise<void> {
     if (!(await claimQueueLock())) return;
-    const stale = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => isActiveStatus(run.status));
+    const stale = (await listRuns(Number.MAX_SAFE_INTEGER)).filter((run) => isActiveStatus(run.status) && !this.isHere(run.id));
     if (stale.length === 0) return;
     const settings = await this.deps.getSettings().catch(() => undefined);
-    for (const run of stale) {
-      run.status = "interrupted";
-      run.endedAt ??= new Date().toISOString();
-      await saveRun(run).catch((error: unknown) => console.error("grabberX: could not mark a run as interrupted.", error));
-      if (settings) await this.sweep(run, settings);
+    for (const { id } of stale) {
+      // It may have ended, and its record been saved, since the list was read.
+      const run = await getRun(id);
+      if (!run || !isActiveStatus(run.status) || this.isHere(id)) continue;
+      const ended = this.runs.get(id);
+      const over = ended ? cloneRun(ended) : { ...run, status: "interrupted" as const, endedAt: run.endedAt ?? new Date().toISOString() };
+      await saveRun(over).catch((error: unknown) => console.error("grabberX: could not mark a run as interrupted.", error));
+      // Another download in the folder is still writing its own unfinished files.
+      if (settings && !this.findActive(folderNameFor(run.spec))) await this.sweep(run, settings);
     }
   }
 }

@@ -29,7 +29,7 @@ import { hasSite, holdForPhone, releasePhone } from "@/server/phone-hold";
 import { requestBudget } from "@/server/request-budget";
 import { runQueue } from "@/server/run-queue";
 import { folderProblem, prepareRunSpec } from "@/server/run-request";
-import { appendLog, getRun, getSettings, listRuns, saveRun } from "@/server/store";
+import { appendLog, arrivedAfterAll, getRun, getSettings, listRuns, saveRun, wasClearedArriving } from "@/server/store";
 import { dropCheckResult } from "@/server/update-check-store";
 import { folderChanged } from "@/server/warm-signal";
 
@@ -169,6 +169,8 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
   const before = await getRun(runId);
   // Its file moved on when it arrived the first time; saving the run again would point it at a folder that is gone.
   if (before && isSinglesFolder(folderNameFor(before.spec))) return answer({ runId });
+  // What it means for the next update was kept when it was cleared (`rememberAccountsOf`).
+  if (!before && status === "arriving" && (await wasClearedArriving(runId))) return answer({ runId });
   const errorKind = status !== "failed" ? undefined : diskFull ? "diskFull" : (before?.errorKind ?? errorKindOf(log ?? ""));
   const run: Run = {
     id: runId,
@@ -187,6 +189,7 @@ export async function recordPhoneRun(body: unknown): Promise<Answer<{ runId: str
     if (newest) run.newestPostId = newest;
   }
   await saveRun(run);
+  if (status !== "arriving") await arrivedAfterAll(runId);
   if (log && !before) await appendLog(runId, log);
   if (status === "done" && mayBeSingle(spec)) {
     const { dropEmptied, settleSingle } = await import("@/server/singles");

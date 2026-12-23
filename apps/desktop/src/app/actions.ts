@@ -12,13 +12,15 @@ import { lastLine, runGalleryDl } from "@/server/gallery-dl";
 import { forgetWalks } from "@/server/gallery-media";
 import { forgetAccountStats, getAccountHint } from "@/server/library";
 import { FolderBusyError } from "@/server/folder-claims";
+import { clearHistory, deleteFromHistory } from "@/server/history";
 import { runQueue } from "@/server/run-queue";
 import { pruneThumbCache } from "@/server/thumbs";
 import { prepareRunAgain, retryFailedRuns } from "@/server/run-commands";
 import { accountHintInput, prepareNewRunSpec } from "@/server/run-request";
 import { refreshScheduler } from "@/server/scheduler";
 import { setAccountPaused, updatePausedAccounts } from "@/server/settings-commands";
-import { clearFinishedRuns, deleteRun, getSettings, isValidRunId, saveSettings } from "@/server/store";
+import { getSettings, isValidRunId, saveSettings } from "@/server/store";
+import type { ClearedHistory } from "@/server/store";
 
 const VERSION_TIMEOUT_MS = 8000;
 const UPDATE_CHECK_TIMEOUT_MS = 30_000;
@@ -96,17 +98,17 @@ export async function stopAllRuns(): Promise<ActionResult<{ stopped: number }>> 
 export async function deleteRunAction(id: string): Promise<ActionResult<null>> {
   if (typeof id !== "string" || !isValidRunId(id)) return refuse(NO_SUCH_RUN);
   return attempt("The run couldn't be deleted.", async () => {
-    if (!(await deleteRun(id))) return refuse("That run can't be deleted right now.");
+    if (!(await deleteFromHistory(id))) return refuse("That run can't be deleted right now.");
     revalidate("/history", "/library");
     return succeed(null);
   });
 }
 
-export async function clearHistoryAction(): Promise<ActionResult<{ removed: number }>> {
+export async function clearHistoryAction(): Promise<ActionResult<ClearedHistory>> {
   return attempt("History couldn't be cleared.", async () => {
-    const removed = await clearFinishedRuns();
+    const cleared = await clearHistory();
     revalidate("/history", "/library");
-    return succeed({ removed });
+    return succeed(cleared);
   });
 }
 

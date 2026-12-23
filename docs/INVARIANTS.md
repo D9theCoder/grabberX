@@ -85,6 +85,8 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | The wait a site asked for ends within a day and a window, however often it is looked at, also after a restart | Tried | `state.property` |
 | Whose account a folder is stays settled, whatever runs come later or leave the history | Tried | `state.property` |
 | Many changes at once lose none | Tried | `state.property` |
+| Clearing History takes out every run but those the queue really has, and says how many it couldn't | Tried, on a disk that refuses | `history.property` |
+| A phone's run that was cleared stays out until it is there in full | Tried | `history.property` |
 | A delete from a phone says of each file once whether it is gone, and Undo brings back exactly those | Tried | `files.property` |
 | Clearing copies removes only what grabberX made | Tried | `files.property` |
 | The library, its archives, the keys and the records can't be cleared in Storage | Tried | `look.property` |
@@ -108,6 +110,7 @@ could find and a seed; `PROPERTY_SEED` plays it again. Put such an input into th
 | --- | --- | --- |
 | A kept file is never lost, joined from two copies or fetched twice, and in the end the phone holds what was asked for | Tried on 400,000 histories | `keep-engine.property` |
 | The list after the PC's changes is the PC's list; damage only makes it older | Tried | `phone.property` |
+| Clearing History takes out every run of the phone's own that is over, and forgets none the PC hasn't got in full | Tried | `phone.property` |
 | A favorite pressed away from the PC reaches it as it was pressed last | Tried | `phone.property` |
 | A smoothed copy kept on purpose is never removed, and the choice between copies settles | Proved: all 54 states by 3 choices | `phone.property` |
 | The list's distance and the grid's turn into each other, whatever the list guessed | Proved | `arithmetic.py`, `phone.property` |
@@ -202,6 +205,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | ed7e7b15, 9d792968 | A setting saved while another was written was lost, or turned Drive on again | Rule: `state.property` (settings) |
 | 6354a93a, a5db9168 | One cache setting put another back | Rule: `look.property`; example: `smooth/cache` |
 | ed44613e | A replaced file kept its old size for up to 10 minutes | Example: `media-tree` |
+| after 1.2.18 | Clearing History left runs behind: records only the disk called active, busy ones, unreadable ones, and a phone's that kept arriving | Rule: `history.property` |
 | e653c9d5 | Copies made by an older version stayed for good | Example: `offline/settings` |
 | 36d872d3, 9d792968, 053fa544 | Full reviews: library, run and Drive data lost on failures | Rule: `state.property`, `files.property`, `phone.property`; examples beside the code |
 
@@ -230,6 +234,7 @@ test of one case; **browser** a Playwright spec. **None** says why nothing here 
 | 3374778b | A phone showed no picture for a video until the PC had opened it | Example: `mobile/hooks` (a thumbnail of any file a phone asks for) |
 | 84c10aab | An album's cover faded instead of flying | Example: `use-album-flight` |
 | 45540e62, 82453d03 | Settings half typed were lost; a notice couldn't be closed | None: screens. `AGENTS.md` has the rule |
+| after 1.2.18 | The phone's own runs were back after History was cleared | Rule: `phone.property` (clearing History, the runs of the phone and the PC) |
 | after 1.2.18 | Leaving Settings on the phone always ended in the Library, never where it was opened | Rule: `way-back.property` |
 | f7821dec, a6b5cbec | The release build left code out | Build: `check-apk.mjs`, `phone-python.test.mjs` |
 | e28511db, dcc70782, b07f7e6f, 3f9c3a49, 5e1ac64e, 80554889, a144903c | Seek bar, slider, lens, glass after coming back, pinch zoom, menus, titles | None: drawn by the phone. `glass-layers.test.mjs`, `layout-motion.test.mjs`, `npm run frames` and a look at a phone |

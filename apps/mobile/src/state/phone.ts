@@ -10,10 +10,13 @@ import type { OfflineIndexFile } from "@grabberx/shared/lib/offline";
 import type { JobSpec, SiteId } from "@grabberx/shared/lib/spec";
 import { applyUpdateLimit } from "@grabberx/shared/lib/update-limits";
 import type { UpdateLimit } from "@grabberx/shared/lib/update-limits";
+import { clearableRuns, parseCleared, settleCleared } from "../core/cleared-runs";
 import { accountOnPc, inKnownFolder } from "../core/phone-folder";
+import { readDocNow, writeDocNow } from "./storage";
 import {
   dropMissingPhoneFiles,
   enqueuePhoneJobs,
+  forgetPhoneJob,
   movePhoneFiles,
   onPhoneChange,
   phoneDownloadsAvailable,
@@ -32,9 +35,11 @@ interface Phone {
   files: readonly PhoneFile[];
   /** The PC's accounts, as it last told them. */
   accounts: readonly PhoneAccount[];
+  /** Runs that were cleared from History before the PC had all their files. */
+  cleared: readonly string[];
 }
 
-let phone: Phone = { state: null, files: [], accounts: [] };
+let phone: Phone = { state: null, files: [], accounts: [], cleared: [] };
 const listeners = new Set<() => void>();
 let filesStarted: Promise<void> | null = null;
 let restStarted: Promise<void> | null = null;
@@ -53,6 +58,7 @@ async function read(what: readonly string[]) {
       what.includes("accounts") ? readPhoneAccounts() : phone.accounts,
     ]);
     set({ state, files, accounts });
+    dropCleared();
   } catch (error) {
     console.warn("Couldn't read the phone's downloads.", error);
   }
@@ -92,7 +98,8 @@ export function startPhoneRest(): Promise<void> {
     listen();
     try {
       const [state, accounts] = await Promise.all([readPhoneState(), readPhoneAccounts()]);
-      set({ state, accounts });
+      set({ state, accounts, cleared: readDocNow(CLEARED, parseCleared) });
+      dropCleared();
       // The phone's gallery can delete what it was shown; run in the background so startup never waits for external storage.
       if (state.open) void dropMissingPhoneFiles().catch(() => {});
     } catch (error) {
@@ -137,6 +144,42 @@ export async function mayShowNotification(): Promise<void> {
   if (asked || Platform.OS !== "android" || Number(Platform.Version) < 33) return;
   asked = true;
   await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
+}
+
+const CLEARED = "cleared-runs.json";
+
+function setCleared(cleared: readonly string[]): void {
+  if (cleared.length === phone.cleared.length && cleared.every((id, at) => id === phone.cleared[at])) return;
+  writeDocNow(CLEARED, JSON.stringify(cleared));
+  set({ cleared });
+}
+
+/** Cleared runs the PC has in full by now are forgotten for good. */
+function dropCleared(): void {
+  if (!phone.state || phone.cleared.length === 0) return;
+  const { forget, cleared } = settleCleared(phone.state.jobs, phone.cleared);
+  setCleared(cleared);
+  for (const id of forget) void forgetPhoneJob(id).catch((error) => console.warn("Couldn't forget a cleared run.", error));
+}
+
+/** Takes a run of the phone's own out of History; it has to be over. */
+export function clearPhoneRun(id: string): void {
+  setCleared([...new Set([...phone.cleared, id])]);
+  dropCleared();
+}
+
+/** Takes every run of the phone's own that is over out of History, however it ended. */
+export async function clearPhoneRuns(): Promise<void> {
+  if (!phoneDownloadsAvailable) return;
+  // The app sees the newest runs only: once they are gone, older ones may show.
+  for (let rounds = 0; rounds < 20; rounds++) {
+    const over = clearableRuns(phone.state?.jobs ?? [], phone.cleared).map(({ id }) => id);
+    if (over.length === 0) return;
+    setCleared([...phone.cleared, ...over]);
+    const { forget } = settleCleared(phone.state!.jobs, phone.cleared);
+    for (const id of forget) await forgetPhoneJob(id);
+    await read([]);
+  }
 }
 
 const newId = () => `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
