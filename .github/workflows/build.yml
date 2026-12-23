@@ -146,6 +146,15 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
 
+      # Next goes on from the last build with the same packages. Only here: the installer is always built from nothing, so
+      # nothing old in this cache can end up in a release.
+      - name: Cache the Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/.next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/desktop/src/**', 'apps/desktop/*.ts', 'apps/desktop/*.json', 'packages/shared/src/**') }}
+          restore-keys: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+
       - name: Page tests against a finished build
         run: npm run test:e2e
 
@@ -180,6 +189,7 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix electron
 
+      # No cache of Next's build here, on purpose (see windows-pages).
       # scripts/fetch-ffmpeg.mjs skips the download when build/ffmpeg holds a verified ffmpeg.exe and .archive-sha256.
       - name: Cache bundled FFmpeg
         id: ffmpeg-cache
