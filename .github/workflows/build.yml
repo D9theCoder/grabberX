@@ -109,6 +109,14 @@ jobs:
       - run: npm run typecheck
       # The cap is today's count of React Compiler warnings: it may go down, never up.
       - run: npm run lint -- --max-warnings 50
+
+      # scripts/fetch-gallery-dl.mjs downloads it again unless it matches the pinned SHA-256.
+      - name: Cache gallery-dl
+        uses: actions/cache@v4
+        with:
+          path: build/gallery-dl
+          key: ${{ runner.os }}-gallery-dl-${{ hashFiles('scripts/fetch-gallery-dl.mjs') }}
+
       # page-reader.test.ts runs the real gallery-dl; without it those tests are skipped.
       - run: npm run fetch:gallery-dl
       - run: npm test
@@ -179,6 +187,31 @@ jobs:
         with:
           path: build/ffmpeg
           key: ${{ runner.os }}-ffmpeg-${{ hashFiles('scripts/fetch-ffmpeg.mjs') }}
+
+      # The same cache as in windows-checks.
+      - name: Cache gallery-dl
+        uses: actions/cache@v4
+        with:
+          path: build/gallery-dl
+          key: ${{ runner.os }}-gallery-dl-${{ hashFiles('scripts/fetch-gallery-dl.mjs') }}
+
+      # Smooth motion's and LSFG's programs, with the stamps that say what they were built from. The build scripts use them
+      # only if the stamp and every file's hash still match (buildOnce in scripts/native/build.mjs), and build them otherwise.
+      # The key names all that goes into them. No restore-keys: only a new key saves a new cache.
+      - name: Look up the Rust version
+        id: rust
+        shell: bash
+        run: echo "version=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the native programs
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/svpflow/bin
+            build/svpflow/desktop.stamp.json
+            build/lsfg/bin
+            build/lsfg/desktop.stamp.json
+          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**') }}
 
       # The update target is this repository, so no owner or name is hardcoded. Without the signing secrets the
       # empty values below mean "unsigned"; add CSC_LINK (base64 .pfx) and CSC_KEY_PASSWORD to sign the installer.
@@ -264,6 +297,21 @@ jobs:
           python-version: "3.13"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # The libraries of the next two steps, kept between runs like the PC's (see the windows job). The linker's path
+      # holds the NDK's version. Both apps carry the same libraries, so they share one cache.
+      - name: Look up the Rust and NDK versions
+        id: rust
+        run: echo "version=$( (rustc -vV; echo "${ANDROID_NDK_HOME:-$(ls "$ANDROID_HOME/ndk")}") | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the phone's native libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/mobile/modules/smooth-motion/android/src/main/jniLibs
+            build/svpflow/android.stamp.json
+            build/lsfg/android.stamp.json
+          key: ${{ runner.os }}-native-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/native/**', 'scripts/svpflow/**', 'scripts/lsfg/**') }}
 
       # Smooth motion's native libraries, with the NDK the runner has (ADR-23).
       - name: Build open-svpflow for the phone
